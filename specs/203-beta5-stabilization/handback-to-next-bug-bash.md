@@ -924,7 +924,14 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
   `shared-governance.ps1:9215-9280`, called from `Get-SpecrewReviewedTreeSourceDrift` at :9346-9354) calls every
   changed path there a record except two: `iterations/002/plan.md` (the mirror's Status line, then the post-approval
   task statuses and Rework row) and `handback-to-next-bug-bash.md` (the parked entries). The hardening gate counts as a
-  record under `quality/`; the retro draft added nothing. Candidates: class the mirror-owned lines as records or diff them out; do not count the mirror
+  record under `quality/`; the retro draft added nothing.
+  - Why it returned after the maintainer's deferral (19:52:14 local; the reviewer session's reading):
+    `Test-SpecrewCoverageDeferralCurrent` (`shared-governance.ps1:8628-8654`) holds a deferral only while no source
+    path has moved past the deferral's `current_tree_at_deferral` (`b87cfa5c`). plan.md and the hand-back count as
+    source, so each approval's mirror write to plan.md Status and each hand-back edit re-arms the block. Seen after the
+    retro approval and after the closeout preparation; expected after each closeout approval. Measured on a throwaway
+    copy: after an allowance reset the coverage state reads `exhausted=False`, 2 of 2 rounds, drift still 2, so the
+    block's condition (which needs exhausted) no longer holds. Candidates: class the mirror-owned lines as records or diff them out; do not count the mirror
   writer's own change; word the block by what moved.
 
 - **G1. A host-injected turn is classified as a human reply, and its stale refusal arrives after the approval** (the
@@ -1007,6 +1014,32 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
   Nothing was recorded and the crossing stayed pending, which is right; the notice told the human their reply was
   refused when they had typed nothing. The same family as G1 (a non-human turn classified as a reply). Candidate: a
   turn the ledger or the host marks as a peer message is not classified as a verdict reply and gets no notice.
+
+- **An unspent reset approval is silent and has no way back** (203, 2026-12-01; iteration 002 DRIFT-066). At the
+  coverage block the maintainer typed `approved for allowance reset` (20:49:44 local). It was recorded as
+  `.specrew/review/allowance-reset/pending-allowance-reset.json` (`hook-captured-user-prompt`, `spent_at` null), and
+  the prompt hook said nothing at that turn.
+  - It changes nothing until an agent runs `specrew review --remediate allowance-reset --ack-reason "<why>"`
+    (`specrew-review.ps1:978-1050`), which needs a reason the bare line does not carry. The only notice that a step
+    and a reason were owed came from the crew's reply: "I haven't run the reset: the reset command needs your reason,
+    and you didn't give one."
+  - The reviewer session's reading: the approval has no withdrawal and no expiry (`Get-SpecrewAllowanceResetAuthorization`,
+    `HumanAuthorityStore.ps1:3507-3526`, returns it until `spent_at` is set); the block's condition
+    (`specrew-conformance-provider.ps1:1726-1747`) does not read it, so typing the line does not quiet the block; the
+    phrase recognizer (`Test-SpecrewAllowanceResetPhrase`, `HumanAuthorityStore.ps1:3372-3384`) accepts a tail after a
+    dash and stores the whole line, so a reason could ride on the typed line, while the block's menu
+    (`specrew-conformance-provider.ps1:2138`) offers the bare phrase only and never says a reason is owed.
+  - Measured on a throwaway copy (2026-12-01): the reset run from a project copy refused, naming the pinned engine
+    ("this project runs its reviewed engine from the pinned copy ... Run the same review from the pinned copy"); run
+    from a pinned engine at `f4a218411`, it accepted the copied capture, printed "Your review rounds are topped up ...
+    The reset grants one fix round and one verification round", stamped `spent_at`, and left the sign-off records, the
+    override files and the verdict history unchanged.
+  - Candidates: say at capture what the reset still needs (the reason, the run); offer the line with its reason in the
+    block's menu; let a pending reset be withdrawn or expire.
+
+- **A stale line in the implementer agent's file.** `.claude/agents/implementer.md:62` says the feature-closeout sync
+  clears `.specify/feature.json` and sets the session inactive; since 202 T032 that happens only at the feature-closeout
+  approval (`shared-governance.ps1:4908-4925`, then :9079-9153).
 
 ## Fixed in 203, for Completeness
 

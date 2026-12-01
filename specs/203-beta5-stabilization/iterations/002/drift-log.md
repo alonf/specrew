@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 65 (DRIFT-001 to DRIFT-065); corrected at the retro, the line had stood at 4 since DRIFT-004
-**Resolution rate**: 65 of 65 recorded; each entry's Class closure line states its product class, and the items not
+**Total drift events**: 66 (DRIFT-001 to DRIFT-066); corrected at the retro, the line had stood at 4 since DRIFT-004
+**Resolution rate**: 66 of 66 recorded; each entry's Class closure line states its product class, and the items not
 fixed in 203 are placed by the review's Gap Ledger or the hand-back note
 **Specification drift**: 1 (T029: US4 to US7, FR-012, FR-013 and FR-044 moved to the follow-up feature, DRIFT-007)
 
@@ -2414,4 +2414,31 @@ The following resolution strategies remain available if drift is detected later 
 - **The identity file's focus line** says "No active feature" beside the session state naming 203; it was so at
   `cf883ac0a` already. Hand-back entry (the reviewer session's candidate).
 - **Class closure**: NONE — recording only; the two new items are hand-back entries.
+- **Rework**: none.
+
+### DRIFT-066 — The allowance reset typed at the coverage block: recorded, never spent; the dry run; the closeouts' records-only push word
+
+- **What was typed.** At the coverage block of the closeout-preparation turn, the maintainer typed `approved for
+  allowance reset` alone (20:49:44 local on 2026-12-01), not the deferral the crew had recommended. Recorded in
+  `.specrew/review/allowance-reset/pending-allowance-reset.json` (`hook-captured-user-prompt`, campaign i002, turn
+  `ac1188fd`). The reset command needs a reason the line did not carry; the crew did not invent one and did not run it.
+- **Never spent, by the reviewer session's recommendation.** The maintainer asked the reviewer session "Do we need
+  another review round or not?" (typed there at 21:39 local) and then told it they do not need another round. The
+  reset approval stays recorded and unspent. The reviewer session ruled, as its own ruling under the delegation, that
+  an approval that will not be spent is not a pending step and no longer holds back records commits.
+- **The dry run** (a throwaway copy at `2c4324936` with the project's ignored state, home redirected and hashed, 0 of
+  12 changed; removed by exact path):
+  - Run from the copy's own scripts, the reset refused: the project runs its reviewed engine from the pinned copy.
+  - Run from a throwaway pinned engine at `f4a218411`: it accepted the copied capture and stamped `spent_at`; the
+    coverage state went from 0 to 2 of 2 rounds remaining, `exhausted` True to False, drift still 2, so the coverage
+    block's condition no longer holds; no open stop before or after; the sign-off record, both override files and
+    the 13 verdicts unchanged.
+  - Not run, the reviewer session having stopped the dry run when the maintainer answered: the iteration-closeout
+    sync on the copy.
+- **The push word for the closeouts**, relayed: "203: push records-only commits through the closeouts" (typed in the
+  reviewer session at 21:40 local). Its scope, in the reviewer session's words put to them before they answered:
+  records-only commits on this branch, plain push after the clean-tree, records-only and secret checks, through the
+  feature closeout; not code, the merge of main, a pull request, the merge into main, a pin move or a force push.
+- **Parked entries landed** in the hand-back: the deferral's re-arming, the unspent reset, the stale implementer line.
+- **Class closure**: NONE — recording only; hand-back entries.
 - **Rework**: none.
