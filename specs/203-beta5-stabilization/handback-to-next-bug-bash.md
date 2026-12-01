@@ -22,6 +22,25 @@ finding where one exists.
   journaled nothing.** 203 records only the suite's timing sites (B5F-051 site 1, and a 1,500 ms sleep used as a
   barrier); the dispatcher failure itself has no 203 record. Its home in 203's spec (US7, SC-007) moved to the follow-up
   feature (203 T029).
+  - **Sighting on Linux, 203, 2026-12-01** (recorded after iteration 002's closeout, whose drift log is sealed):
+    Cross-Platform Validation run 46729461698, job 142936487943 ("Deterministic fake-provider review runtime
+    (ubuntu-latest)"), on the records-only commit `177fe5d6d`; the same job passed on `998a4bf99` the same evening.
+    Case (e), four writers of 1,000 appends each: every writer recorded all 1,000, no line torn, no hash missing,
+    nothing in the outage buffer, no `.unhealthy` marker, and all four dispatcher pairs exited 0; but the journal held
+    4,009 lines for 4,000 appends, and the health record went to `degraded` three times ("the journal lock stayed held
+    past this hook fire's 1000 ms wait budget (The process cannot access the file '.../hook-output-authority.jsonl.lock'
+    because it is being used by another process.)"), each followed by `recovered` within about 1 s. What the 9 extra
+    lines are: not determined from the job log (they are not torn lines and not missing appends; whether they are
+    repeated appends after a wait-budget failure was not shown). The suite is on no rerun-exception list; the
+    maintainer's word, relayed by the reviewer session, was "203: rerun the failed job once" (22:06 local). Attempt 2,
+    job 142952958318, passed: 4,000 lines for 4,000 appends, no `degraded` transition; all three workflows then
+    concluded green on `177fe5d6d`.
+  - **Frequency** (Cross-Platform Validation, the last 200 runs on every branch, 2026-11-12 to 2026-12-01, read from the
+    job logs): case (e) failed twice. 2026-11-12, 206, `103a5e3b0`, run 43315180135, macOS: dispatcher pairs 2 to 4 did
+    not exit 0 (the sighting behind this item). 2026-12-01, 203, run 46729461698, Linux: the line count and the degraded
+    transitions above. The other failed fake-provider runs in that window were other suites (43981760363: the
+    privileged Linux review-fault suite and the review-fault suite; 43752912089: the path-identity structural guard).
+    Two sightings in 200 runs, on two platforms, with two different assertions.
 - **Item 42, a one-line approval with instructions (`approved for <to> - <instructions>`) is not captured, while the
   bare phrase is.** B5F-044 fixed approvals whose instructions run onto a second line or sit inside a paste; 206's
   one-line case, journaled with an empty `leading_text`, has no 203 record and no 203 test.
