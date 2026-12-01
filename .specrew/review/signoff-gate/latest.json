@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "boundary_type": "review-signoff",
-  "recorded_at": "2026-11-15T15:31:31Z",
+  "recorded_at": "2026-12-01T12:40:01Z",
   "decision": {
     "schema_version": "1.0",
     "decision": "allow",
@@ -13,147 +13,35 @@
     "override": {
       "schema_version": "1.0",
       "fact_type": "review-signoff-partial-override",
-      "request_id": "override-3526cb8302d3f9bc222913e9",
-      "target_tree_id": "63c5f030b0159e66154ec37a023bcf6bd124d67a",
-      "campaign_id": "cmp-203-beta5-stabilization-i001",
-      "run_id": "run-20261115-042146354-0a33bd36",
+      "request_id": "override-232393bb64b1537146308d0a",
+      "target_tree_id": "5ffafa6281840353fe552c9a5677797d32006318",
+      "campaign_id": "cmp-203-beta5-stabilization-i002",
+      "run_id": "run-20261130-174204521-e5052b4d",
       "authority_kind": "human",
       "authorized_by": "unattributed-human",
-      "verdict_text": "approved for partial review signoff - the two major findings of round E fail closed and go to iteration 002, and since round E only records changed, the status line of plan.md and drift entry DRIFT-082",
-      "rationale": "the two major findings of round E fail closed and go to iteration 002, and since round E only records changed, the status line of plan.md and drift entry DRIFT-082",
-      "response_hash": "78a4235684156addee2a63b970f1b903b41821766aff872e4ff3958af34aeebc",
+      "verdict_text": "approved for partial review signoff - round 6 major finding-15dd36faa8e90cb6 deferred to the show-stopper fix feature after 203; it fails closed",
+      "rationale": "round 6 major finding-15dd36faa8e90cb6 deferred to the show-stopper fix feature after 203; it fails closed",
+      "response_hash": "a5ceaaf2e4ef5f8ed2500560bbc17ffbb3f37075e2bcbc5a2053f4a953fe1be1",
       "evidence_source": "hook-captured-user-prompt",
       "source_event": "UserPromptSubmit",
       "host_kind": "claude",
-      "observed_at": "2026-11-15T15:30:52.519784Z",
-      "turn_identity": "413ac139b807a3086b10c8a04c8d5bbf6504ab93b7eebe466e3e4f0eec9e93d3"
+      "observed_at": "2026-12-01T12:38:59.7093843Z",
+      "turn_identity": "cb144679a5075faaac2292bf88be6cdbd6ac7366a3d228bd036c88faecd64e88"
     },
     "evidence_labels": null,
     "acknowledgement": null,
     "finding_items": [
       {
-        "kind": "not-covered",
-        "finding_id": "finding-92d636c25cdf83ab",
-        "title": "Validate the verdict sender before spending its review budget",
-        "location": "scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1:1208",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-b7b07e66ca150eca",
-        "title": "Supersede older pending answers before applying finding dispositions",
-        "location": "scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1:1733",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-fd0cf93f1b16d397",
-        "title": "Audit actual turn provenance instead of the provisional hook label",
-        "location": "scripts/internal/bootstrap/AuthorityAudit.ps1:42",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-ba2b0523f773fe6c",
-        "title": "Reserve the remaining budget atomically with launch-grant creation",
-        "location": "scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1:1302",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-f66997c749f3a07f",
-        "title": "Keep a controller-degraded review eligible for a retry on unchanged files",
-        "location": "scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1:1633",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-de62fce7d2cad5de",
-        "title": "Enforce the infrastructure cap when the project has no reviewer catalog",
-        "location": "scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1:1421",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-eba637987cd13ab4",
-        "title": "Match stop answers by campaign as well as run ID before landing them",
-        "location": "scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1:1789",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-1a77b13a0dc56d17",
-        "title": "Sender-check loaders bypass the configured live-engine pin",
-        "location": "extensions/specrew-speckit/scripts/shared-governance.ps1:8285",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-556353e04d60f238",
-        "title": "Design-decision capture trusts prompt origin without checking the transcript sender",
-        "location": "extensions/specrew-speckit/scripts/design-decision-store.ps1:104",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-56441c97175da7fe",
-        "title": "Presentation memory overrides a missing pending-verdict record",
-        "location": "extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1:1483",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-421330a967236c1a",
-        "title": "Valid approvals become unusable outside the 2 MiB transcript tail",
-        "location": "scripts/internal/bootstrap/HumanAuthorityStore.ps1:2500",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-da5795f88f58a95d",
-        "title": "Report authority-ledger reservation failures instead of returning silently",
-        "location": "scripts/internal/bootstrap/HandoverStore.ps1:1616",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-02f45da0301dd511",
-        "title": "Treat failed Pester discovery as a sweep failure",
-        "location": "tools/maintenance/sweep/run-suites.ps1:54",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-cf1fe81e0398f883",
-        "title": "Search the full transcript before falling back to a reused message ID",
-        "location": "scripts/internal/bootstrap/HumanAuthorityStore.ps1:2526",
-        "severity": "major",
-        "demoted_from": ""
-      },
-      {
-        "kind": "not-covered",
-        "finding_id": "finding-a537d3f72672e5f5",
-        "title": "Report failed reservations for recovered review-stop answers",
-        "location": "scripts/internal/bootstrap/HumanAuthorityStore.ps1:2052",
-        "severity": "major",
+        "kind": "follow-up",
+        "finding_id": "finding-feabee023d9ebef3",
+        "title": "Handle verdict-not-recorded before the literal approval-phrase filter",
+        "location": "scripts/internal/bootstrap/HandoverStore.ps1:939",
+        "severity": "minor",
         "demoted_from": ""
       }
     ],
     "feature_id": "203-beta5-stabilization",
-    "iteration_number": "001",
-    "campaign_id": "cmp-203-beta5-stabilization-i001"
+    "iteration_number": "002",
+    "campaign_id": "cmp-203-beta5-stabilization-i002"
   }
 }

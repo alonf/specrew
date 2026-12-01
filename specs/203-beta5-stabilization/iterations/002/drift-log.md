@@ -2340,3 +2340,47 @@ The following resolution strategies remain available if drift is detected later 
   names the request a line was bound to.
 - **Class closure**: NONE — recorded, not fixed; the four candidates are hand-back entries.
 - **Rework**: none.
+
+### DRIFT-064 — The partial sign-off: the line recorded against iteration 002's request, the second sync, and the review sign-off
+
+- **The records commit** `cf883ac0a` (review.md, DRIFT-061 to DRIFT-063, the canonical defer entry) was pushed under
+  the maintainer's exception for the derived block (about 13:07 local on 2026-11-26) and was green on all three
+  workflows (Test, Cross-Platform Validation, Specrew CI), every job run.
+- **Sync run 1** (about 12:03 local on 2026-12-01): refused after 43 s with
+  `records-only-delta-over-non-authorizing-result` and wrote a fresh request, `override-232393bb64b1537146308d0a`
+  (campaign `cmp-203-beta5-stabilization-i002`, tree `5ffafa62`, run `run-20261130-174204521-e5052b4d`), replacing the
+  stale iteration-001 request of DRIFT-063. It rewrote the tracked `signoff-gate/latest.json`; nothing else moved.
+- **The partial line**, typed alone by the maintainer at 14:38:59 local: `approved for partial review signoff - round 6
+  major finding-15dd36faa8e90cb6 deferred to the show-stopper fix feature after 203; it fails closed`. Judged by the
+  record: `override-authorizations/override-232393bb64b1537146308d0a.json` holds the text, the i002 campaign, the tree
+  and turn `cb144679`, from the prompt hook. Iteration 001's file was not touched again.
+- **Sync run 2**, at once, with no commit or edit in between: exit 0 after 50 s; the gate's decision
+  `human-authorized-partial-override`; the crossing before-implement -> review-signoff opened on `cf883ac0a` (tree
+  `f316401d`). The coverage line: last delivered review covered tree `1c3f2fb1`, 0 source files changed since, 0 of 2
+  rounds remaining.
+- **The sign-off**: the maintainer typed the bare `approved for review-signoff`; recorded at 19:24:18 local, the twelfth
+  verdict, turn `9d5ef038` (neither the refused 10:54 line `aedc08a8` nor the partial line), evidence
+  `hook-captured-from-transcript`. The mirror wrote plan.md Status `reviewing` and state.md phase `review-signoff`.
+- **The hook's retro line was not followed.** The prompt hook said "The retro stage begins in this turn ... the
+  approval was the instruction", as in both walks (G2). The crew followed the reviewer session's standing rule instead
+  (no retro until it relays the word) and did only the post-approval records.
+- **The sign-off listing names only the minor.** `iterations/002/review-signoff-listing.json` and the gate decision list
+  `finding-feabee023d9ebef3` as a follow-up; round 6's deferred major, `finding-15dd36faa8e90cb6`, is not listed. The
+  Gap Ledger and the defer entry carry it. Hand-back candidate, beside the defer gap.
+- **Where iteration 001's original authorization survives now.** Both syncs rewrote `latest.json`, so the tracked copy
+  no longer holds it; it is in that file's history at `cf883ac0a` and earlier, and in the ignored, untracked
+  `signoff-gate/history/20261115T153131Z-6a01c95f.json` on this machine. DRIFT-063's "and latest.json" held until sync
+  run 1.
+- **The reviewer session's relay, and what the crew recorded.** Relaying the maintainer's 11:18 word on
+  `finding-feabee023d9ebef3`, the reviewer session added a destination the maintainer had not said (the show-stopper fix
+  feature); the crew recorded the maintainer's words instead ("yes, move it to the follow-up feature"), and the reviewer
+  session confirmed them.
+- **Why the validator never raised the derived block.** With no authorship observation for review.md in the ignored
+  `.specrew/runtime/review-authorship.json`, the state is `unattributed` and the missing block only warns
+  (`validate-governance.ps1:1012-1072`). The maintainer's exception was never used, locally or in CI. Hand-back entry.
+- **Home hook files**: 12 of 12 unchanged around both syncs and after the sign-off.
+- **The post-approval records** (this commit): T027 deferred and T028 done in plan.md and the task ledger, the plan's
+  Rework row, the hardening gate's runtime evidence, the defer entry's partial-line time, and the parked hand-back
+  entries (DRIFT-057 to DRIFT-063).
+- **Class closure**: NONE — the sign-off is the iteration's own boundary; the listing gap is a hand-back entry.
+- **Rework**: none.

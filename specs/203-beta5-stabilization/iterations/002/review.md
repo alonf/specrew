@@ -87,7 +87,7 @@ on 2026-11-30; it was spent into `disp-62563c70e24653372a0a`.
 | T023 | Gap Ledger: B5F-050, B5F-059, B5F-083 | pass | 206's T034 rule; the sync and check sequence test. |
 | T025 | Gap Ledger: DRIFT-073; FR-027 | pass | The navigator reorder; stores load once per provider; one process deferred (B5F-092). The launcher half not redeployed. |
 | T026 | Gap Ledger: DRIFT-087 | pass | Measured, no limit moved (DRIFT-023 to DRIFT-026). |
-| T027 | FR-045, FR-011 | deferred | The live `stop the review here`: to the follow-up feature, the maintainer's "203 T027: check it live in the follow-up feature" (relayed, about 13:07 local on 2026-11-26). |
+| T027 | FR-045, FR-011 | deferred | The live `stop the review here`: to the follow-up feature, the maintainer's "203 T027: check it live in the follow-up feature" (relayed, about 13:07 local on 2026-11-26); decision f203-i002-gap-ledger-deferrals. |
 | T028 | FR-042, FR-045 | pass | Copilot: walked 2026-12-01 01:14 to 02:17 local in the scratch copy `cop`; Codex: 10:26 to 10:41 local in `cdx`. Each recorded the typed verdict once and nothing from the quoted, pasted or repeated phrase (DRIFT-062). |
 | T029 | TG-003 | pass | The spec amendment, applied with the plan. |
 | T030 | `f203-i002-merge-main-before-review` | pass | Main merged in before the campaign; the full sweep (DRIFT-051). |

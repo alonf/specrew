@@ -16,7 +16,11 @@
   (1) Round 6's `finding-15dd36faa8e90cb6` (major, `HumanAuthorityStore.ps1:2135`; DRIFT-061): typed by the
   maintainer at the review stop, `defer finding finding-15dd36faa8e90cb6 to the show-stopper fix feature after 203`
   (2026-11-30 21:13:25), spent into `disp-62563c70e24653372a0a`. The sign-off is a partial one because the sign-off
-  gate does not read a defer (DRIFT-061); the maintainer's partial review signoff line is recorded with the sign-off.
+  gate does not read a defer (DRIFT-061). The maintainer's partial line, typed alone at 14:38:59 local on 2026-12-01
+  after the first sign-off sync refused: `approved for partial review signoff - round 6 major
+  finding-15dd36faa8e90cb6 deferred to the show-stopper fix feature after 203; it fails closed`, recorded against
+  request `override-232393bb64b1537146308d0a` (campaign `cmp-203-beta5-stabilization-i002`); then
+  `approved for review-signoff`, recorded at 19:24:18 local (DRIFT-064).
   (2) Round 6's `finding-feabee023d9ebef3` (minor, `HandoverStore.ps1:939`; DRIFT-061): "yes, move it to the
   follow-up feature" (2026-12-01 11:18, relayed by the reviewer session, answering its question with the follow-up
   feature recommended).
@@ -30406,3 +30410,12 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: eca038dec746d669356e31542b1f9ee083d153f8
 - **Recorded At**: 2026-11-18T01:14:05Z
+
+## 2026-12-01T12:40:08Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: cf883ac0a86e9b5b191abaf624194f3bccee547c
+- **Recorded At**: 2026-12-01T12:40:01Z

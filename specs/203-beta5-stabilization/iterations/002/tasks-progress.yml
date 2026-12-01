@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "203-beta5-stabilization"
 iteration: "002"
-updated_at: "2026-11-22T22:40:47.8276521Z"
+updated_at: "2026-12-01T17:30:47.8993085Z"
 tasks:
   T017:
     title: "The agent invoker loses an exited child's output: `worktree-reviewer.ps1:1598` takes stdout only if the read task already finished, without waiting; the likely cause of `empty-result-retry` and `reviewer-hook-suppression` case 1 (DRIFT-014, DRIFT-016). Wait for both reads, bounded, after exit; report an unfinished read. Test red first (a child writing several MB and exiting at once). First in the batch (the maintainer's \"203 rerun: add reviewer-hook-suppression; T017 first\", 15:48 local); if the RED needs a seam, the extra 0.25 SP comes from the stated buffer as an overrun"
@@ -83,15 +83,15 @@ tasks:
     blocked_reason: ""
   T027:
     title: "F6: the live `stop the review here` on the pin at `da78b600` (the engine advanced at T014, iteration 001) at this iteration's first review stop, reading its disposition's `authorization_ref` (owed from T014, DRIFT-092 departure B); see Notes, Review and pin sequence"
-    status: "pending"
+    status: "deferred"
     started_at: ""
     completed_at: ""
     blocked_reason: ""
   T028:
     title: "Copilot and Codex capture walk before the merge, manual with records: a verdict typed after a compaction, a quoted phrase and a pasted phrase, on each host, after the pin advance; the maintainer types, the crew prepares and records (Notes, The walk)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-01T17:30:47.8961125Z"
+    completed_at: "2026-12-01T17:30:47.8961125Z"
     blocked_reason: ""
   T029:
     title: "Spec amendment: US4 to US7, FR-012, FR-013 and FR-044 marked moved to the follow-up feature; the traceability table and the capacity model amended"

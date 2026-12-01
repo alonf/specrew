@@ -166,10 +166,12 @@ next bug bash.
 
 ## Seen on a released install, 0.40.0-beta41
 
-**The maintainer's direction on the next beta**, typed in the reviewer session at about 01:28 local on 2026-11-24 and
-relayed: "OK, but the next beta must address the anoying bugs we have found". Nothing in 203's scope changes: 203 merges
-as planned and takes no more fixes for these. The 206 crew is triaging the recorded candidates read-only (this section,
-T, U and the entries parked with round 4), and the maintainer chooses the must-fix set from that.
+**The maintainer's decision on the next beta**, typed in the reviewer session at about 02:07 local on 2026-11-24 and
+relayed: "next beta: wait for 203 to merge before starting anything - but after that continue before the beta release
+to remove all show stoppers". Nothing starts before 203 merges. After the merge the 206 crew opens a fix feature for
+the show stoppers; the beta is cut only after that feature merges; the maintainer confirms the exact set at that
+feature's scope approval. Their earlier sentence stands (about 01:28 local): "OK, but the next beta must address the
+anoying bugs we have found". 203 takes no more fixes for these.
 
 Defects the maintainer met on a downstream project running the released 0.40.0-beta41, passed to the next bug bash
 ("Desktop H, I and J: pass them" and "Desktop K: pass it", typed in the reviewer session at 02:48 and 03:10 local on
@@ -610,6 +612,25 @@ fixed in 203.
   - Candidates: catch a launch failure and treat it as unavailable, with a named warning; call node with the lint
     tool's entry script, or `npx.cmd`, instead of the `.ps1` shim; give the refusal a recovery line.
   - Open: why earlier syncs in the same project passed. A downstream session is reproducing it read-only.
+  - **Correction (2026-11-30, the reviewer session; passed under the same decision): the cause above is wrong.** It
+    is the length of the command line, not the shim.
+    - `Invoke-MarkdownLintAutoFix` passes every changed Markdown file as a full path on one command line (`$fixArgs`
+      and `$checkArgs`, `shared-governance.ps1:5302-5303` and :5324-5325 on 203's head; :4787-4788 and :4809-4810 on
+      main and release 0.40.0). `Get-ChangedMarkdownFiles` returns all of the branch's changed Markdown since the base
+      ref, as absolute paths, so the list grows with every iteration.
+    - Over 32,767 characters `CreateProcess` refuses, and PowerShell's fallback reports the `StandardOutputEncoding`
+      message, which hides the real refusal. The reviewer's proof (PowerShell 7.6.10): `& node -e ... @a 2>&1`
+      returns with 29,891 characters of file arguments and throws that exact message with 90,092.
+    - Downstream, at review-signoff on release 0.40.0 (2026-11-30): it failed in the agent's shell and in the
+      maintainer's own terminal, and again with `npx` aliased to `npx.cmd`; a short `--version` call through the same
+      launcher passed. The project had 502 Markdown paths, 46,446 characters as full paths. Handed to the linter 40
+      paths at a time, the lint step ran to its end. This answers the open point: earlier syncs passed because the
+      list was shorter.
+    - The candidates above do not cure it (`npx.cmd` and node directly still pass the full list; through `cmd.exe` the
+      limit is 8,191). Candidates that do: batches sized by length; paths relative to the project root; catch a failed
+      launch and name the real reason with a recovery line.
+    - Weight: every Windows feature reaches it once its changed Markdown paths pass the limit, and from then on no
+      boundary sync runs. The reviewer session recommends it for the show-stopper set.
 
 - **U. A failed preflight names nothing and shows no diagnosis on the live path** (release
   0.40.0-beta41, Codex host, about 00:35 local on 2026-11-24; passed under the maintainer's 03:39 decision of
@@ -629,6 +650,89 @@ fixed in 203.
       (`review-campaign-orchestrator.ps1:683`).
   - Candidates: print the diagnosis section on the live path wherever a failed run carries one; make "fix what this
     message names" conditional on something being named.
+  - **On 203 itself** (passed 2026-11-30 under the same decision): round 6's first launch
+    (`run-20261126-111015607-230b650c`, 13:10 local on 2026-11-26, pin `f0578d86d`, target `f4a218411`) failed in
+    preflight after 4,759 s with `verification-command-failed:f203-i001-carried,f199-class-guards-a:diagnostics-require-command-scoped-disclosure`
+    and the same note. Not even the exit-versus-timeout fact per lane was shown, though the controller owns it. It
+    took four attempts to rerun the lanes by hand in the review layout (one lost to a crew filter bug, two to session
+    restarts); on 2026-11-30 both lanes passed alone (171 of 360 s, 87 of 270 s). The original cause cannot be read
+    from the record.
+  - **Downstream again** (passed 2026-12-01): release 0.40.0, Codex host, about 01:00 local, `specrew review --live` on
+    a seven-finding rework, the round approved by the typed phrase. The preflight failed after 415.3 s with
+    `verification-command-failed:specrew-governance:diagnostics-require-command-scoped-disclosure`, in the same
+    project and on the same command as on 2026-11-24 (316 s then); a round ran there on 2026-11-29 in between. The
+    human cannot tell a timeout from a named governance finding without rerunning the command by hand. Third sighting
+    of the shape; the same candidate: show the controller's exit-versus-timeout fact per command on the live path.
+
+- **B. The boundary sync's lint step lints and auto-fixes deployed files, then refuses on them** (release 0.40.0,
+  Windows, 2026-11-30; passed by the reviewer session under the maintainer's 03:39 decision of 2026-11-23).
+  - The lint step auto-fixed 214 files and stopped on seven violations, five in deployed files: four lines of a host
+    skill file under `.copilot/skills`, and MD046 at line 1518 of `.github/agents/squad.agent.md`, inside a block marked
+    specrew-managed. The project may not edit those files, and the refusal names no recovery.
+  - As read on the release: `Get-ChangedMarkdownFiles` (`shared-governance.ps1:4650-4740`) excludes only `.squad/`;
+    `scaffold-governance.ps1:313-344` writes `.markdownlint.json` to a project but no `.markdownlintignore` (Specrew's
+    own repository has one). An ignore-file entry removes a file from the run even when it is named by full path
+    (markdownlint-cli 0.47.0, project root as working folder).
+  - Candidates: exclude deployed and managed paths; scaffold an ignore file; never auto-fix a managed file; keep
+    Specrew's own deployed Markdown clean under the config it scaffolds; a recovery line in the refusal. Not known:
+    which of the 214 auto-fixed files were deployed files.
+
+- **C. The lint gate's own auto-fix makes the same sync refuse at the next gate** (release 0.40.0, at review-signoff,
+  2026-11-30; passed under the same decision; the reviewer session rates it below T and B, because it is recoverable).
+  - Once lint passed, it had auto-fixed 21 of the project's own Markdown files. The sync then stopped at
+    `gate-preflight.ps1:298`: "[working-tree] The boundary tree has 49 uncommitted product/methodology path(s); commit or
+    dispose them before rendering a packet". The lint message had said the opposite: "the boundary commit carries the
+    repaired files" (B4F-083 removed the halt after a successful auto-fix). The preflight counts every uncommitted path
+    whose writer is not `governance-record`, so it counts the sync's own repairs.
+  - On 203's head (`f4a218411`, read only) both halves are present: `sync-boundary-state.ps1:1536` and
+    `gate-preflight.ps1:206-208`.
+  - Candidates: class the gate's own repairs so the preflight does not count them, or say in the lint message that a
+    commit is owed before the packet. The reviewer session's first instruction downstream (that the edits ride in the
+    boundary commit) was wrong, by its own account, and was corrected.
+
+- **D. The state-truth refusal names a path the release gives no command for** (release 0.40.0, at review-signoff,
+  2026-11-30; passed under the same decision).
+  - An iteration whose 13 tasks were done by hand was refused: "state.md still says 'Execution has not started yet.'
+    even though evidence artifacts exist ... Repair state.md through the normal task-progress/resume/gate path or record
+    an explicit send-back". The only writers are internal (`task-progress.ps1`: `Set-TaskStatus` :751,
+    `Set-TaskComplete` :821, `Sync-IterationTaskProgress` :648). The extension ships no command for an agent to record
+    a task as started or done, and the refusal names no command and no send-back syntax. On 203's head: unchanged
+    (refusal text at `sync-boundary-state.ps1:969` and :1049; no caller of either writer under
+    `extensions/specrew-speckit`).
+  - The checkbox route exists for iteration 001 only: `Get-TaskProgressDerivedStatusHints` reads the feature-root
+    `tasks.md` only when the iteration number is 1 or lower (:252-255); later iterations take their ids from the plan's
+    Tasks table, and only `Set-TaskStatus` changes a status. Downstream the plan ids and the `tasks.md` ids are
+    different sets, so ticking boxes cannot move the ledger. The reviewer session first gave the checkbox route and
+    corrected it, by its own account.
+  - The resume path the refusal names did not run on a fresh Codex start downstream (both files kept their 2026-11-25
+    stamps); why was not checked.
+  - Candidates: an agent-facing task-status command, named in the refusal; or the before-implement packet saying how
+    progress is recorded.
+
+- **E. One boundary, five refusals, one at a time** (the same downstream sync; passed under the same decision). In
+  order, each found only after the one before was cleared, several needing a commit and a push: the lint launch (T),
+  lint findings in deployed files (B), a dirty tree plus review.md missing, the verdict commit not on the remote, and
+  state.md not started (D). The last three are legitimate and independent. Candidate: collect every preflight and
+  truth-gate failure before refusing, as `gate-preflight` already does for its own checks. A usability item, below T
+  and B.
+
+- **F. A review record written before the rework wedges the governance check, and so the review itself** (release
+  0.40.0, 2026-12-01; passed under the same decision).
+  - Downstream: the first sign-off attempt demanded review.md as an owed artifact; it was written; the findings were
+    then accepted for rework and the rework committed. The governance command in the review preflight now fails, so the
+    round that would cover the rework cannot start, and the preflight shows only entry U's token.
+  - The three rules, release against 203's head (read only):
+    - stale plan status beside review.md: unconditional on the release (:5075-5077); on the head an error only when
+      the review-signoff approval is `decided` (:5372-5376, 206 T034, `3a3ba8031`);
+    - a reviewing iteration requires every task terminal: the same on both (:5133-5134; head :5434-5435);
+    - an evidence run must cover the current tree: the same on both, and skipped inside the review preflight on both.
+  - On the release the wedge is the first two rules (`executing` fails the first, `reviewing` fails the second while
+    rework tasks are open). On the head the first stays quiet while the sign-off is pending, so the state is consistent
+    there; it still fires if a sign-off verdict was recorded before the rework. Not measured. Neither version names the
+    way back.
+  - Candidates: a named "returned to execution" state (the sync's truth-gate text mentions a send-back that has no
+    command); the validator naming the way back; the owed-artifact refusal saying review.md belongs after the last
+    round.
 
 - **The review stop answers folder is ignored in git since 2026-11-24** (`650740a04`, the reviewer session's ruling; the entry
   above that asked is answered). Captures are per-machine and stay out of git, as `7ebd9dbab` decided for the sibling
@@ -656,6 +760,9 @@ fixed in 203.
   DRIFT-056; passed under the maintainer's 03:39 decision of 2026-11-23). `Resolve-SpecrewAuthorizationSender` then reads
   the whole transcript. Measured on the maintainer's 20:04 defer turn, on the pin and on the head alike (32.9, 33.1 and
   29.7 s; 33.0, 33.4 and 18.4 s), so round 4's change did not slow it. Every consumer of an older typed line pays it.
+  Live, on the pin `f0578d86d` (2026-11-26, read only): resolving one peer message took 15.8 s, and the maintainer's
+  typed line after it, in the same process, 0.3 s. One sample. As read, not profiled: a tail match a person could not
+  have typed sends the lookup on to the whole transcript.
 
 - **The navigator suite fails 19 cases under Pester 6, because `Assert-MockCalled` is gone there** (found 2026-11-24 in
   WSL, where Pester 6.0.0 is installed beside 5.8.0 and loads first; the same 19 on `b797c6ab9` and on the head; passed
@@ -663,6 +770,212 @@ fixed in 203.
   CI's Cross-Platform lane pins Pester 5.7.1. Specrew CI's Deterministic gate runs the suite through the F-198 regression
   suite, and prints Pester 5.9.0 in two of its other steps; that step does not print its version. Three other suites call `Assert-MockCalled` (`review-campaign-verification`,
   `review-public-campaign-command`, `review-target-port`).
+
+## Parked in 203 Iteration 002 Until the Sign-off
+
+Found from the verification round to the sign-off (2026-11-24 to 2026-12-01) and kept out of the tree until the
+review was signed off, so that the reviewed state did not move. Each was passed by the reviewer session under the
+maintainer's standing word of 2026-11-23 03:39 local, "You should auto pass any finding: again: pass it", unless a
+line says otherwise. Recording only; none is fixed in 203 unless it says so.
+
+- **Round 6's major, `finding-15dd36faa8e90cb6`** (`HumanAuthorityStore.ps1:2135`): a review-stop answer the prompt
+  hook missed is reserved by the recovery path, then lost without a report when the stop-answer writer fails; T021's
+  report reaches only the earlier reservation-failure branch. Fails closed. Deferred by the maintainer's typed line to
+  the show-stopper fix feature after 203 (iteration 002 DRIFT-061, review.md Gap Ledger).
+
+- **Round 5's minor, `finding-2f9ca15060fe18b2`** (`specrew-review.ps1:1397`, "Preserve partial landing outcomes in the
+  failure message"): the catch around the whole stop-answer landing says none of the typed lines was applied, but the
+  landing writes a campaign fact before it stamps the capture as spent, so a failure after the first write leaves a
+  line applied while the message says none was. The crew's: fix 4 (`33a90a5c8`) added the sentence, true only for the
+  unreadable-store case its red case tested. Inferred, not reproduced: the stop text's "is applied at the next review
+  launch" could be shown for a line already written. Candidates: report what was persisted before the failure, or say
+  the application could not be fully confirmed. Placed in the follow-up feature by the maintainer ("203 minor finding
+  2f9ca150: move it to the follow-up feature", about 13:07 local on 2026-11-26, relayed; DRIFT-057).
+
+- **A Codex transcript entry takes another session's reservation by text** (the claim step; the reviewer session's
+  ruling on the maintainer's "Fix codex", about 02:57 local on 2026-11-26: the guard lands in 203, the cause comes
+  here, decided with entry A below).
+  - Where: the claim step (`$claimPending`) of `Resolve-SpecrewTranscriptEntryActIdentity`
+    (`HumanAuthorityStore.ps1:1703-1720`), read by `Read-SpecrewCitedTypedTurn` (:1909). A transcript entry with no
+    record of its own hook output claims the newest prompt-event reservation on the ledger with the same text. The
+    session guard (:1715) applies only when both sides name a session.
+  - Why only Codex: a Codex rollout line carries no record uuid and no per-line session, so the guard is skipped and the
+    entry can claim a row of any session and host; Codex's own reservations carry no prompt event, so only other
+    hosts' rows are candidates; the claim runs before the history branch (:1751) that would find the entry's own row.
+  - What it caused before 203's guard (fix 5, `31f0a7aa4`): in a scratch copy, the earlier phrase took the
+    maintainer's iteration-001 sign-off reservation (row 289, typed in Claude on 2026-11-15), the writer handed back
+    that verdict, and the hook said "Verdict captured" with nothing recorded.
+  - What remains (the safe direction), pinned by `codex-capture-line-agrees-with-record.tests.ps1` case 3: a Codex
+    approval that only the turn end reads from the transcript is not recorded there and nothing is said; sent again,
+    its prompt says it was matched to an approval already on record and asks for the phrase again; that turn's end
+    records it once. With several earlier Claude reservations of the same text, it can take more than one re-send.
+    This project's ledger holds one (row 289), so a Codex session here that reads `approved for review-signoff` from
+    its transcript takes it. A phrase typed at the prompt is not exposed.
+  - Why decided with entry A: with the claim fixed, the earlier phrase resolves to its own row and, once a crossing
+    opens, is recorded the way Claude does today. Neither change is safe alone. Candidate: a row is claimed only by an
+    entry of its own host (`host_kind` in the row list at :1681, one condition at :1715), with entry A's rule.
+
+- **Round 6's minor, `finding-feabee023d9ebef3`** (`HandoverStore.ps1:939`), beside the claim step: for the alias
+  `approved for review`, a `verdict-not-recorded` refusal returns before its disclosure, so the human gets no retype
+  line. Fails closed: nothing is recorded; the explanation is missing. Placed in the follow-up feature by the
+  maintainer: "yes, move it to the follow-up feature" (11:18 local on 2026-12-01, relayed; DRIFT-061). Which feature
+  takes it up is decided at that feature's scope approval.
+
+- **A. A typed approval phrase with no crossing open is recorded later** (the live check of 2026-11-26 on the pin
+  `f0578d86d`; the reviewer session's ruling that day recommends it for the show-stopper set). Precondition: an
+  assistant message holds a marker for the crossing without a crossing id (the accepted gap DRIFT-199-I002-016,
+  `bare-marker-bypasses-identity`; the gate-stop skill's text still shows the bare form). Order: that message; the
+  phrase alone, with no crossing open; the sync opens the crossing; "Thank you, carry on."
+
+  | Host | `551bf5cde` (main's engine) | 203 (`f0578d86d`) |
+  | --- | --- | --- |
+  | Claude | recorded at the phrase, no crossing open | refused at the phrase ("nothing was recorded"); recorded at "Thank you", crediting the earlier phrase |
+  | Codex | recorded at the phrase, no crossing open | refused at the phrase; nothing recorded (B) |
+  | Copilot | prompt hook "nothing was recorded"; the same turn's Stop records it | refused at both; nothing recorded |
+
+  The new shape on 203 turns a phrase the human was told was not recorded into an approval without another approving
+  message. With a crossing id in the marker it is refused. Candidates: refuse a bare marker when the pending state
+  carries a crossing id; never credit a phrase older than the crossing's `recorded_at`.
+
+- **B. On Codex, "Verdict captured" was printed with nothing recorded** (same corner, 203's engine at `f0578d86d`): at
+  "Thank you, carry on." the prompt hook printed "Verdict captured: approved for review-signoff ... The retro stage
+  begins in this turn" while the crossing was still pending. **Fixed in 203**: fix 5 (`31f0a7aa4`, test first; DRIFT-059)
+  reads a capture's outcome from the record, not from the writer's return; `f49b3bf51` pins the second capture.
+
+- **C. A conformance timeout at Stop skips that turn's check** (Copilot and Codex, after a captured verdict, 22 s of
+  30): fail-open, no block, no stop-block or journal row; the turn-history row is still written; the next turn blocked
+  on what looks like its leftover. The navigator was skipped for the budget in the same Stops.
+
+- **The peer name is empty for a peer message delivered mid-turn.** A message from the reviewer session that arrived as
+  a queued command (`record_kind` `queued_command`) was classed peer, `could_be_typed` false, with an empty `peer_name`;
+  the same session's non-queued message named it. Today a refusal reads "it came from another Claude session, not from
+  you typing it"; it should name the session. The message text carries the name; whether the record's origin does was
+  not checked. Seen on the pin `f0578d86d` (2026-11-26) and on `f4a218411` (2026-11-30).
+
+- **A Codex SessionStart hook in a copy of a project wrote into the other copy** (seen building the T028 copies,
+  00:40 local on 2026-11-26): it rewrote the other copy's `iterations/002/state.md` Updated line, because
+  `start-context.json`'s `session_state.feature_path` is absolute and named it. The same run's bootstrap journal called
+  the anchor "non-portable (different worktree)" and cleared it, and the write still happened. Not traced to a line.
+  Reach: a copied or moved project's hooks can write into the original.
+
+- **Hook payload and time, one cold sample each** (2026-11-26): SessionStart payload 65,810 characters on Copilot and
+  12,415 on Codex against a host cap of 10,000 (the hook warns); SessionStart 18.2 s on Copilot and 11.3 s on Codex
+  (host limit 30 s); the prompt hook 5.6 to 7.5 s.
+
+- **A window that inherits `CLAUDE_PROJECT_DIR` sends Copilot's hooks to that project**, not the one it runs in (shown
+  in the scratch copies: working folder one copy, the variable naming another; the hooks wrote to the other).
+
+- **The pin script checks no approval of its own.** `scripts/internal/live-engine-pin.ps1 -Action Advance -Commit <sha>`
+  moves this project's live engine with no captured approval; the rule that the maintainer types `advance the pin`
+  lives with the crew. It enforces (:119-135) a readable pin, a commit that resolves, a clean pin folder before and
+  after, HEAD equal to the target, then the bindings file and, last, the record. Candidate: check a captured
+  `advance the pin` for the target commit before moving, and write it into the record.
+
+- **A session start alone rewrites two governed records and leaves the tree dirty.** A resume with no boundary event
+  rewrites the active iteration's `state.md` (Updated) and `tasks-progress.yml` (`updated_at`); only the stamps change,
+  and git warns that both now carry CRLF. On 203 the dirty tree blocked a review round and a sweep until the two files
+  were restored by hand (19:06 and 19:30 local on 2026-11-30, on the reviewer session's ruling); the T028 walk saw it at
+  the first prompt on Copilot and on Codex. As read: `coordinator-resume.ps1:165` calls `Get-TaskProgressSummary` (a GET
+  verb), which calls `Sync-IterationTaskProgress` (`task-progress.ps1:858`); its content always differs by the fresh
+  `updated_at` (:352), so the file is always rewritten, and `Update-IterationStateFromTaskProgress` stamps `state.md`
+  unconditionally (:618). The guard at :659-676 (B4F-063) stops it only on a sealed iteration. Candidates: write and
+  stamp only when a task entry changed; the same for `state.md`; or keep the GET path read-only.
+
+- **A human defer at a budget stop does not let the sign-off release** (found in the T028 copy `cop` at `f4a218411`,
+  2026-11-30; it is why 203's own iteration 002 sign-off was a partial one).
+  - The maintainer typed `defer finding finding-15dd36faa8e90cb6 to the show-stopper fix feature after 203` at round
+    6's budget stop; the landing recorded the disposition and the engine printed "the review of these files has ended
+    clean ... nothing is open". The sign-off sync then refused (`records-only-delta-over-non-authorizing-result`); on the
+    exact digest it would refuse as `complete-current-actionable-findings`. The only route without a reset is
+    `approved for partial review signoff - <reason>`.
+  - Why (`review-signoff-evidence-gate.ps1`): `Resolve-ReviewCampaignVerdictPacketDecision` decides from the latest
+    result's own findings (:1086-1088, :1105-1108, :1183-1185) and from accept-current or require-correction facts
+    (:851-871, :1089-1099, :1173-1182), which the stop-here landing writes and a defer does not. Finding dispositions are
+    read only at :1385, after a route has released, and only to block it. A fresh review is not reachable on that tree
+    (`review-tree-unchanged`, then `review-round-budget-exhausted` at 2 of 2).
+  - Nothing states it was intended. FR-011 gives a defer no consequence beyond its destination; the open-findings
+    comment (ruling of 2026-11-09) and the gate's own text (:1387-1388) say a typed defer or drop closes a finding. The
+    defer line said it "closes it here"; neither stop line says a defer leaves the sign-off on the partial path; the
+    refusal says "Run a fresh review", which that tree refuses.
+  - Candidates: count a human defer or drop of every gating finding as an answer on the release routes, as
+    accept-current is; or say on the defer line that the sign-off will still need the partial line; make "Run a fresh
+    review" conditional on a round being reachable.
+  - At 203's own partial sign-off (2026-12-01, DRIFT-064) the gate's decision and `review-signoff-listing.json` listed
+    only round 6's minor as a follow-up; the deferred major, which the partial line named, is not in the listing.
+  - Same gate: `co_review_gate_enforcement` is parsed and has no effect (`signoff-gate-wiring.ps1:26-50` returns true in
+    every case); a reader of the setting's name would expect a switch.
+
+- **"Product source has moved" over a status line the engine wrote** (measured on a throwaway copy at `f4a218411`,
+  2026-11-30). The coverage-decision Stop block (`specrew-conformance-provider.ps1:2130-2143`, selected at :1726-1746)
+  fires at a material stop when implementation is authorized, coverage is exhausted, source drift is above 0 and no
+  deferral is current. Drift counts a path under the active feature unless it is an execution record
+  (`shared-governance.ps1:9255-9258`): review.md, state.md and tasks-progress.yml are; plan.md is not. The typed verdict's
+  own mirror step (`Sync-SpecrewCrossingMirrors`, :4322) rewrote plan.md's Status `executing` to `reviewing` in the same
+  second, so drift became 1 and the block fired at that turn's Stop, telling the agent to offer `approved for allowance
+  reset`, `continue without coverage until the review phase` and `hold implementation here`. A records-only delta was
+  quiet before the verdict. The T028 Codex walk's sign-off turn did not show it (a conversational turn with only the
+  hook's writes). Candidates: class the mirror-owned lines as records or diff them out; do not count the mirror
+  writer's own change; word the block by what moved.
+
+- **G1. A host-injected turn is classified as a human reply, and its stale refusal arrives after the approval** (the
+  T028 Copilot walk, copy `cop`, 2026-12-01). Copilot cannot show a Stop-hook message, so the host sends it back as a
+  user-role turn. The ledger labels those turns `host-injected`, but the prompt hook's verdict classifier judged two as
+  replies and wrote `verdict-not-captured-disclosed` rows. One of those refusals was delivered 26 minutes after the
+  crossing was approved, in one block with "'review-signoff' is already approved ... Nothing is waiting for your
+  approval now", so the human was told on one screen to send the phrase and that nothing was waiting. Candidates: skip
+  classification for a turn the ledger marks host-injected; drop a pending not-recorded notice once its crossing is
+  approved. Not seen on Codex, where hook prompts arrive as `hook_prompt` items.
+
+- **G2. The capture turn tells the agent to start the retro, against the instruction on the approval's own line.** In
+  both walks the maintainer typed `approved for review-signoff - record it and stop, no retro work` (on Copilot
+  "approve for", stored as "approved for"), and the prompt hook said: "Verdict captured: approved for review-signoff. The retro
+  stage begins in this turn ... Do not ask the human to start it; the approval was the instruction." The refocus core
+  says the same. On Copilot the agent went for the retro sync and was stopped by a denied permission; on Codex the agent
+  followed the human. The gate-stop skill offers the instruction-bearing line as the way to approve with instructions.
+  Candidate: when the captured verdict carries instructions, the hook says to follow them and does not order the next
+  stage. The real sign-off of 203 iteration 002 (bare phrase, 2026-12-01) got the same line; the crew followed the
+  reviewer session's standing rule (no retro until relayed) instead.
+
+- **G3. A packet on a non-Claude host can describe the wrong iteration** (Copilot walk). Step 2's packet described
+  iteration 001's review. Product causes, present in the real project too: the start prompt's fixed browse line
+  (`coordinator-prompt-surgery.ps1:143`) names `iterations/001/`; the pending-verdict artifact names the crossing, commit
+  and tree but no iteration; the start prompt's Next Actions line names iteration 001. The copy's own stub review.md
+  added to it. Candidates: the browse line names the active iteration; the pending-verdict artifact names the iteration
+  and its review record.
+
+- **G4. One Stop block carries two instructions that cannot both be followed** (Codex walk, the pasted phrase). The
+  block held first "Tell the human in one sentence that their approval did not register ... then present the packet
+  again" with the turn-end demand and the marker, then "----- AND ALSO -----" and "Say it to them in your reply, word for
+  word, and add nothing else to it:" with the not-recorded notice. The agent did only the second; the re-block was
+  capped. The quoted phrase got only the notice. The block's "recorded without a session identity" line came from the
+  walk's fixture. Candidate: when the reply is a disclosed not-recorded notice, do not also demand the packet in the same
+  block, or order the two and drop "add nothing else".
+
+- **Smaller observations from the walk.** The stored `verdict_text` is normalized (typed "approve for", stored "approved
+  for"; by design, `ConversationCaptureAccessor.ps1:399-406` and :425-445), so a reader of the verdict history cannot
+  see what was typed. On Copilot every turn end needed a host permission prompt for `declare-turn-end.ps1` (7 prompts,
+  one wait of 12 minutes); Codex asked none. On Codex the human was told "already approved" twice in one turn (the
+  agent from the prompt hook's context, then the Stop block word for word). After `/compact`, Codex reused the earlier
+  turn token, kept because it had not been consumed; by design as far as the record shows.
+
+- **A partial-sign-off line was recorded against another iteration's 16-day-old request** (203, 2026-12-01; iteration
+  002 DRIFT-063). At about 10:56 local the maintainer typed the partial line before the records commit and before the
+  first sign-off sync; the crew had just told them it would not be recorded, and it was. The prompt hook found
+  `pending-override.json` from 2026-11-15 (iteration 001's campaign and tree), treated the line as a newer reason for
+  that request, wrote a supersession row and replaced iteration 001's authorization file in place. The original survives
+  in the gate's history decision, in `latest.json`, in the turn ledger and in iteration 001's DRIFT-085. The reviewer
+  session saw the stale file at 10:52 and warned nobody, by its own account. Candidates: (1) clear a spent pending
+  request once its sign-off uses it; (2) bind a partial line only to a request of the active campaign and current tree;
+  (3) keep a superseded authorization instead of overwriting it (the supersession row keeps the old turn and time, not
+  the text); (4) say so when a line is bound to another iteration's request.
+
+- **The derived independent-review block is required only when the record's authorship was observed.** With no
+  observation in the git-ignored `.specrew/runtime/review-authorship.json`, `Test-ReviewDerivedIndependenceBlock`
+  (`validate-governance.ps1:1012-1072`) reads the state as `unattributed` and only warns. 203 iteration 002's review.md
+  has none, so the maintainer's exception for the missing block (about 13:07 local on 2026-11-26) was never used,
+  locally or in CI. The rule's comment says records written after the block existed "meet the full standard
+  immediately"; that holds only on the machine that observed the writing. The question for the next bug bash: should
+  the observation travel with the record, or should a fresh checkout read absence differently?
 
 ## Fixed in 203, for Completeness
 

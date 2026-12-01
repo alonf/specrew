@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "feature_id": "203-beta5-stabilization",
+  "iteration": "002",
+  "campaign_id": "cmp-203-beta5-stabilization-i002",
+  "run_id": "",
+  "decision": "human-authorized-partial-override",
+  "recorded_at": "2026-12-01T12:40:01+00:00",
+  "items": [
+    {
+      "kind": "follow-up",
+      "finding_id": "finding-feabee023d9ebef3",
+      "title": "Handle verdict-not-recorded before the literal approval-phrase filter",
+      "location": "scripts/internal/bootstrap/HandoverStore.ps1:939",
+      "severity": "minor",
+      "demoted_from": ""
+    }
+  ]
+}
