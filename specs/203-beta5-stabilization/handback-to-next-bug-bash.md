@@ -914,7 +914,13 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
   second, so drift became 1 and the block fired at that turn's Stop, telling the agent to offer `approved for allowance
   reset`, `continue without coverage until the review phase` and `hold implementation here`. A records-only delta was
   quiet before the verdict. The T028 Codex walk's sign-off turn did not show it (a conversational turn with only the
-  hook's writes). Candidates: class the mirror-owned lines as records or diff them out; do not count the mirror
+  hook's writes). At 203's own sign-off (2026-12-01) it fired at the post-approval turn's Stop and at the next, with "2
+  source file(s) changed since". Read, not run: since the reviewed head `f4a218411` the digest differs only under
+  `specs/203-beta5-stabilization/`, and the classifier (`Test-SpecrewLifecycleExecutionRecordPath`,
+  `shared-governance.ps1:9215-9280`, called from `Get-SpecrewReviewedTreeSourceDrift` at :9346-9354) calls every
+  changed path there a record except two: `iterations/002/plan.md` (the mirror's Status line, then the post-approval
+  task statuses and Rework row) and `handback-to-next-bug-bash.md` (the parked entries). The hardening gate counts as a
+  record under `quality/`; the retro draft added nothing. Candidates: class the mirror-owned lines as records or diff them out; do not count the mirror
   writer's own change; word the block by what moved.
 
 - **G1. A host-injected turn is classified as a human reply, and its stale refusal arrives after the approval** (the

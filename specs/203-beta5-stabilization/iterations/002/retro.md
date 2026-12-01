@@ -97,6 +97,10 @@ maintainer's `approved for partial review signoff - <reason>` bound to it, the s
 sign-off took a second approval. The reviewer session recommended the defer without knowing it would leave the
 sign-off on the partial path (its own account). A scratch sync found it before the real one, so nothing was spent.
 
+- **The sign-off's listing leaves out the deferred major**: the gate's decision and `review-signoff-listing.json` name
+  only round 6's minor as a follow-up; the major the partial line named is carried by the Gap Ledger and the defer
+  entry only (measured: DRIFT-064).
+
 **Judgment**: the stop's own lines say a defer closes the finding; a human cannot tell from them that the sign-off will
 still need the partial line. Iteration 001's requirement (the ordinary review end takes one approval) holds only when
 no finding is deferred.
@@ -110,6 +114,10 @@ file in place, and no notice said so. The reviewer session had seen the stale re
 (its own account). A throwaway copy showed iteration 002's sign-off could not be falsified by it; the real first sync
 wrote a fresh request, and the maintainer's line typed after it was recorded there (DRIFT-064).
 
+- **Iteration 001's original override now survives only in git history and an ignored file**: both sign-off syncs
+  rewrote the tracked `latest.json`, so the authorization replaced on 2026-12-01 is in that file's history at
+  `cf883ac0a` and earlier, and in the untracked `signoff-gate/history/20261115T153131Z-6a01c95f.json` on this machine
+  (measured: DRIFT-064).
 **Judgment**: two misses, one cause: both of us described what the hook would do without reading the pending state it
 reads.
 
