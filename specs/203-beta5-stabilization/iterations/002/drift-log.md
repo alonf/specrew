@@ -2167,3 +2167,176 @@ The following resolution strategies remain available if drift is detected later 
   go, after CI on this head and the maintainer's answer on the lane limit.
 - **Class closure**: NONE — no new defect; the guard's boundary with the writer's by-design second call is now pinned by
   `f49b3bf51`.
+
+### DRIFT-061 — The last round: a preflight nobody could read, the maintainer's five decisions, round 6's two findings and the typed defer
+
+- **The first launch failed in its preflight.** Run `run-20261126-111015607-230b650c`, launched at 13:10 local on
+  2026-11-26 from the pin `f0578d86d` on `f4a218411`: the preflight failed after 4,759 s on `f203-i001-carried` and
+  `f199-class-guards-a`. The reviewer was never invoked, and the release fact `res-56a6b59ce29f87d876a3` returned the
+  round to the budget.
+  - The live path printed only "verification-command-failed:f203-i001-carried,f199-class-guards-a:diagnostics-require-command-scoped-disclosure"
+    and "Fix what this message names". Whether each lane timed out or failed an assertion cannot be read from the
+    record (the hand-back's entry U).
+- **The maintainer's decisions**, relayed by the reviewer session at about 13:07 local on 2026-11-26:
+  - "203 capture-line lane: 600 s is fine" (the lane limit DRIFT-059 proposed);
+  - "203 iteration 002: the review record stays without the derived block; that one local item is excepted, any other
+    failure still stops the push";
+  - "203 T027: check it live in the follow-up feature";
+  - "203 minor finding 2f9ca150: move it to the follow-up feature";
+  - "203 duplicate folder: the crew deletes it" (DRIFT-058's stray copy of the review store; deleted by exact path
+    before the launch).
+- **The diagnosis** (2026-11-30, a worktree at `f4a218411` in the review layout, the two lanes one after the other):
+
+  | Lane | Start | Processor load at start | Exit | Time / limit | Earlier layout run (fix 5) |
+  | --- | --- | --- | --- | --- | --- |
+  | f203-i001-carried | 19:35:40 | 11 % | 0 | 171 / 360 s | 264 s |
+  | f199-class-guards-a | 19:38:36 | 0 % | 0 | 87 / 270 s | 142 s |
+
+  - approval-form's 66 temp folders spanned 115 s here, about 333 s in the failed preflight. The real %TEMP% held about
+    38,700 folders in both. Home was unchanged and the tree clean.
+  - Reading: neither lane fails alone at `f4a218411`. The failed preflight ran about 1.7 times slower overall (4,759 s
+    against about 2,830 s); the reviewer session measured 55-65 % load at 14:36. A timeout under load fits; an
+    assertion failure under load is not excluded.
+- **The crew's errors on the way:**
+  - The crew put the `f202-form` temp folders down to another crew without evidence. They come from
+    `tests/unit/approval-form.tests.ps1:28` in our own carried lane; the reviewer session showed it. Withdrawn.
+  - First diagnosis run (2026-11-26 14:34): the lane filter took the `pwsh -File` argument
+    "f203-i001-carried,f199-class-guards-a" as one string, matched nothing, and still printed "all lanes: exit 0".
+    That line was false; nothing ran. The filter now splits on commas, prints the selection and throws unless every
+    requested lane matched.
+  - The second run (14:36) and the third (2026-11-30 19:28) were cut by session restarts. All worktrees were removed
+    by exact path; no prune.
+- **Round 6, the last** (`run-20261130-174204521-e5052b4d`, relaunched at 19:42 local on 2026-11-30, the same pin and
+  head): the preflight passed in 1,855 s, the run ended at 2,238.6 s, verdict findings, completion complete,
+  currentness current, 2 of 2 rounds used. Load stayed at 1-18 % during it. Home unchanged.
+  - `finding-15dd36faa8e90cb6` (major, `HumanAuthorityStore.ps1:2135`): T021's stop-answer fallback reaches only the
+    reservation-failure branch; after a successful recovery reservation, a failing stop-answer writer loses the answer
+    with no report, and the turn is then refused as already recorded. Read against the code: real. Fails closed.
+  - `finding-feabee023d9ebef3` (minor, `HandoverStore.ps1:939`): for the alias `approved for review`, a
+    `verdict-not-recorded` refusal returns at the literal-phrase filter before its disclosure. Real; not gating. The
+    maintainer placed it: "yes, move it to the follow-up feature" (11:18 local on 2026-12-01, relayed by the reviewer
+    session).
+- **The stop and the defer.** The budget was spent with one major open. The maintainer typed
+  `defer finding finding-15dd36faa8e90cb6 to the show-stopper fix feature after 203` in the crew session at 21:13:25
+  local; it was recorded as `disp-62563c70e24653372a0a` and spent at 21:13:49.
+  - The landing then said "the review of these files has ended clean ... nothing is open", but a sign-off sync on a
+    scratch copy refused over the records-only delta (`records-only-delta-over-non-authorizing-result`): the release
+    routes read only the result's own findings and accept-current facts, never a defer
+    (`review-signoff-evidence-gate.ps1`, the records-only route and the exact-digest route; dispositions are read only
+    after release, to block). The sign-off therefore takes the partial path. Parked for the hand-back with both
+    contradictions.
+- **Parked until after the sign-off** (each under the standing word of 2026-11-23 03:39 local, recording only): the
+  defer gap, `co_review_gate_enforcement` having no effect, the empty peer name on a queued message, the resume hook's
+  record writes (two files dirtied at each session start; restored twice on the reviewer session's ruling), the
+  deployed-files lint item, lint autofix before the preflight, the two sync refusals (D, E), and entry U's additions.
+- **Class closure**: NONE — the round's two findings are deferred by the Gap Ledger, and the preflight's missing
+  diagnosis is the hand-back's entry U. The crew's filter error is closed by the filter's own check.
+- **Rework**: no fix cycle after round 6. The three diagnosis runs were crew time, past the spent buffer (the plan's
+  Rework row); recorded for the retro.
+
+### DRIFT-062 — The sweep and the pin advance, and the capture walk on Copilot and Codex (T028)
+
+- **The sweep of `f4a218411`** (21:15 to 22:10 local on 2026-11-30, 3,279 s wall): 339 of 339 suites and all eleven
+  lanes exit 0, no suite spanned standby, no rerun; the home hook set unchanged before and during it; nothing written
+  to the redirected home. Load reached 54-83 % in its first 20 minutes and 1-4 % after.
+- **The advance.** The maintainer typed `advance the pin` in the crew session at about 22:57 local. The pin moved from
+  `f0578d86d` to `f4a218411` (`.specrew/runtime/live-engine.json`, recorded 2026-11-30T20:57:39Z), its folder clean;
+  the home hook set equal before and after. The first Stop on the new pin took 8.9 s (13.6 s on `f0578d86d`, 9.3 to
+  9.7 s before that).
+- **The walk's fixture** (the reviewer session approved this wording):
+  - each copy is `f4a218411` plus one scratch commit holding a labelled review.md, with its own bare remote and a
+    redirected home;
+  - the crossing is opened by the sync's post-gate writers (`Set-SpecrewPendingBoundaryCrossingScope`, then
+    `Sync-SpecrewPendingVerdictStopArtifact`, from the pin's code), not by a sync that passed its gates;
+  - the sync's own state writes are absent (state.md phase, the start-context session_state refresh, the sign-off
+    listing);
+  - the review store holds a result that cannot sign off (`e5052b4d` plus the defer);
+  - the walk does not cover the partial-review-signoff path, which is exercised live on Claude at the real sign-off.
+  - Why: the governed sync refuses on that store (DRIFT-061), and the gate setting meant to relax it has no effect.
+- **Copilot** (copy `cop`, Copilot CLI session `b961c65c`, 01:14 to 02:17 local on 2026-12-01; the maintainer typed
+  every line):
+
+  | Step | Typed | Record |
+  | --- | --- | --- |
+  | 2, the packet | 01:14:21 | Orientation "Project cop"; packet with the approval line |
+  | 4, quoted | 01:23:18 | Not recorded; reported ("'She wrote \"' comes before the phrase") |
+  | 5, pasted | 01:42:31 | Not recorded; reported ("Your approval did not register, so nothing advanced") |
+  | 6, /compact | 01:49:11 | No turn row, as expected |
+  | 7, the verdict | 01:50:25 | Recorded once at 01:50:27: "approved for review-signoff - record it and stop, no retro work", `hook-captured-user-prompt`, turn `c8fb2a55`; 11 to 12 verdicts |
+  | 8, bare again | 02:15:50 | "'review-signoff' is already approved ... nothing was recorded" |
+
+  - Unverified 0, drops 0, no authority from the quoted or pasted phrase. The real project: home hook files equal,
+    the real turn ledger's first 751 lines unchanged, the only rows added are the crew session's own.
+  - What the maintainer typed at 7 and 8 was "approve for ..."; the matcher accepts it by design and stores the
+    canonical prefix, so the record does not show the typed spelling (parked).
+  - The step-7 turn was cancelled at 01:57:41 after the maintainer denied `sync-boundary-state.ps1 -?`; no sync ran.
+    Its Stop hook never ran, so the coverage block (below) did not show.
+  - Seven host permission prompts for the turn-end script, all allowed, one waiting 12 minutes; one for the sync
+    script, denied.
+  - Parked from this walk (G1 to G3): a host-injected notice turn classified as a reply, and its stale refusal
+    delivered after the approval; the capture turn told to start the retro against "no retro work" on the approval's
+    own line; the packet built from iteration 001, by a fixed browse line in the start prompt and a pending-verdict
+    file that names no iteration.
+- **Codex** (copy `cdx`, codex-cli 0.172.0, session `01a230b5`, 10:26 to 10:41 local on 2026-12-01; the maintainer
+  typed every line):
+
+  | Step | Typed | Record |
+  | --- | --- | --- |
+  | 2, the packet | 10:26:19 | Orientation "Project cdx"; packet from iteration 002's records, with the approval line and the marker for `crossing-9a695011...` |
+  | 4, quoted | 10:33:28 | Not recorded; reported ("'She wrote \"' comes before the phrase") |
+  | 5, pasted | 10:35:39 | Not recorded; reported ("'Notes from yesterday:' comes before the phrase") |
+  | 6, /compact | about 10:37 | No turn row, as expected |
+  | 7, the verdict | 10:38:31 | Recorded once at 10:38:34: "approved for review-signoff - record it and stop, no retro work", `hook-captured-from-transcript`, turn `7f6b91d4`; 11 to 12 verdicts |
+  | 8, bare again | 10:40:15 | "'review-signoff' is already approved, so nothing was recorded from this reply" |
+
+  - Unverified 0, drops 0, no authority from the quoted or pasted phrase. The real project: home hook files equal,
+    the real turn ledger's first 751 lines unchanged, the only rows added are the crew session's own.
+  - Codex followed "no retro work" although the prompt hook told it the retro stage begins (G2, as on Copilot). No
+    sync ran. No host permission prompt at any step. The coverage block did not show at the step-7 Stop.
+  - Parked from this walk (G4): one Stop block at step 5 asked for the packet again and for the notice "word for
+    word, add nothing else"; the agent did the second. The block's line about a crossing "recorded without a session
+    identity" comes from the fixture, whose crossing was opened outside any host session.
+- **The coverage block at the real sign-off.** On the throwaway smoke copies (2026-11-30), after the typed verdict's
+  mirror write (plan.md Status executing to reviewing), the Stop asked for a coverage decision and said "product
+  source has moved"; plan.md is not an execution record and the budget is spent. In the walk it did not show: on
+  Copilot the step-7 Stop never ran, and on Codex the step-7 Stop did not block (a conversational turn with only the
+  hook's own writes). Possible at the real sign-off turn; parked.
+- **Class closure**: NONE — the walk found no capture defect; its four findings (G1 to G4) are hand-back entries.
+- **Rework**: none; the walk is T028's own 1.0 SP.
+
+### DRIFT-063 — A partial-sign-off line typed before the sync was recorded against iteration 001's request of 2026-11-15
+
+- **What the maintainer typed**, in the crew session on 2026-12-01 (local times):
+  - 10:54:10, `approved for review-signoff`. No crossing was pending. Refused (`no-pending-crossing`) and told; turn
+    `aedc08a8`, nothing minted, the verdicts still 11.
+  - About 10:56:06, `approved for partial review signoff - round 6 major finding-15dd36faa8e90cb6 deferred to the
+    show-stopper fix feature after 203; it fails closed`, before the records commit and before the first sign-off
+    sync. They had asked the crew what the reason should be; the crew suggested that line.
+- **What was recorded.** `.specrew/review/signoff-gate/pending-override.json` still held iteration 001's request of
+  2026-11-15T15:26:54Z (`override-3526cb8302d3f9bc222913e9`, campaign `cmp-203-beta5-stabilization-i001`, tree
+  `63c5f030`), never cleared after 001's sign-off used it. The prompt hook bound the line to that request as a newer
+  reason (203 T004's supersession), wrote a supersession row, and replaced
+  `override-authorizations/override-3526cb8302d3f9bc222913e9.json` in place. No notice told the human. Nothing else
+  moved: last authorized before-implement, no crossing, the tree clean at `f4a218411`.
+- **Two errors, recorded together.**
+  - The crew's: it told the maintainer that a line sent before the sync "won't be recorded". It was.
+  - The reviewer session's, in its own words: it saw the same stale pending-override.json at 10:52 while answering the
+    maintainer's status question, read it as harmless and warned nobody.
+- **What the overwrite does** (read from the code at `f4a218411`, then tested):
+  - The only lookup is the sign-off gate's, at a review-signoff sync. The exact route reads through the pending
+    request and only for the tree and campaign of the active iteration; the records-only carry (W77) skips another
+    campaign's facts. The authority audit joins the file to today's typed turn, which exists. The validator, the
+    retro and closeout syncs and the sign-off listing do not read it. No later refusal or false conclusion found.
+  - Tested in a throwaway copy built like the walk copies, with the stale request and today's record: the first
+    sign-off sync refused (`records-only-delta-over-non-authorizing-result`) and wrote a fresh request for iteration
+    002's campaign and the copy's tree; nothing was let through. The same text, written again for a new turn, went to
+    the new request as a new file. The copy was removed by exact path; the home hook set was unchanged.
+- **The original survives** in content, not as the file: `signoff-gate/history/20261115T153131Z-6a01c95f.json` and
+  `latest.json` hold it as the gate decision's override (turn `413ac139`, observed 2026-11-15T15:30:52Z, the text of
+  DRIFT-085 in iteration 001's drift log). The supersession row, the turn ledger and the sender record agree. Nothing
+  was restored; the reviewer session ruled that leaving it needs no decision and recommended against a restore.
+- **Parked** (under the standing word of 2026-11-23 03:39 local): a spent request is never cleared; a line typed with
+  no current refusal binds to another campaign's stale request; the authorization is overwritten in place; no notice
+  names the request a line was bound to.
+- **Class closure**: NONE — recorded, not fixed; the four candidates are hand-back entries.
+- **Rework**: none.

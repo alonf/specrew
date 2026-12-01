@@ -1,5 +1,38 @@
 ## 2026-08-03 — F-198 iteration-011 phase 2: APPROVE WITH INSTRUCTIONS — tag basis re-cut to authorization-integrity
 
+### 2026-12-01 — Verdict: 203 iteration 002 gap ledger - every open item deferred
+
+- **Decision ID**: f203-i002-gap-ledger-deferrals
+- **Type**: defer
+- **Affected Requirement**: FR-026, FR-027 (item 1, T021's report branches); FR-045, FR-011 (item 5, T027); none for
+  the others
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-12-01T09:18:05Z
+- **Next Action**: item 1 in the show-stopper fix feature after 203; items 2, 3, 5 and 6 in the follow-up feature;
+  item 4 in bug bash 2.
+- **Disposition**: The open items in iteration 002's review.md Gap Ledger, each with the maintainer's own words that
+  place it (local times, UTC+2; the relayed ones came through the reviewer session under the delegation).
+  (1) Round 6's `finding-15dd36faa8e90cb6` (major, `HumanAuthorityStore.ps1:2135`; DRIFT-061): typed by the
+  maintainer at the review stop, `defer finding finding-15dd36faa8e90cb6 to the show-stopper fix feature after 203`
+  (2026-11-30 21:13:25), spent into `disp-62563c70e24653372a0a`. The sign-off is a partial one because the sign-off
+  gate does not read a defer (DRIFT-061); the maintainer's partial review signoff line is recorded with the sign-off.
+  (2) Round 6's `finding-feabee023d9ebef3` (minor, `HandoverStore.ps1:939`; DRIFT-061): "yes, move it to the
+  follow-up feature" (2026-12-01 11:18, relayed by the reviewer session, answering its question with the follow-up
+  feature recommended).
+  (3) Round 5's `finding-2f9ca15060fe18b2` (minor, `specrew-review.ps1:1397`; DRIFT-057): "203 minor finding
+  2f9ca150: move it to the follow-up feature" (2026-11-26 about 13:07, relayed).
+  (4) Round 3's `finding-9cc1155f2c83f5f7`, the host-tool-folder remainder (DRIFT-055, DRIFT-056): typed by the
+  maintainer, `defer finding finding-9cc1155f2c83f5f7 to bug bash 2` (2026-11-23 20:04:56), spent into
+  `disp-2f210242f95f9f689245`.
+  (5) T027, the live `stop the review here` owed from T014 (DRIFT-092 of iteration 001): "203 T027: check it live in
+  the follow-up feature" (2026-11-26 about 13:07, relayed).
+  (6) Moved out by the plan (plan.md, Notes, Moved out), to the follow-up feature: B5F-076, B5F-073, B5F-072 and the
+  rest of B5F-051's census by "OK for all" (2026-11-16 11:34, relayed; f203-i002-merge-then-follow-up); B5F-080 by
+  "option 1 it is" (2026-11-16 11:49, relayed; f203-i002-scope-option-1); T024 (B5F-075) by "203 T022: 1"
+  (2026-11-16 14:17, relayed; f203-i002-t022-narrowed-records-rule); B5F-092, the hook providers in one process, by
+  "203 T025: build the navigator reorder; stores load once is met; defer one process" (2026-11-18 11:36, relayed).
+
 ### 2026-11-16 — Decision: 203 iteration 002 - both sweep allowances renewed, T026 widened, a new full sweep tonight
 
 - **Decision ID**: f203-i002-sweep-yes-renew-allowances-widen-t026
