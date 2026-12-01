@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 64 (DRIFT-001 to DRIFT-064); corrected at the retro, the line had stood at 4 since DRIFT-004
-**Resolution rate**: 64 of 64 recorded; each entry's Class closure line states its product class, and the items not
+**Total drift events**: 65 (DRIFT-001 to DRIFT-065); corrected at the retro, the line had stood at 4 since DRIFT-004
+**Resolution rate**: 65 of 65 recorded; each entry's Class closure line states its product class, and the items not
 fixed in 203 are placed by the review's Gap Ledger or the hand-back note
 **Specification drift**: 1 (T029: US4 to US7, FR-012, FR-013 and FR-044 moved to the follow-up feature, DRIFT-007)
 
@@ -2384,4 +2384,34 @@ The following resolution strategies remain available if drift is detected later 
   Rework row, the hardening gate's runtime evidence, the defer entry's partial-line time, and the parked hand-back
   entries (DRIFT-057 to DRIFT-063).
 - **Class closure**: NONE — the sign-off is the iteration's own boundary; the listing gap is a hand-back entry.
+- **Rework**: none.
+
+### DRIFT-065 — The coverage answer, the push, the retro sync and the retro approval
+
+- **The coverage block** fired at the Stop of the post-approval turn and of the retro-draft turn, each time with "2
+  source file(s) changed since": `iterations/002/plan.md` and the hand-back note (the hand-back names the classifier
+  lines). The crew relayed it each time and answered nothing. The maintainer typed `continue without coverage until
+  the review phase` at 19:52:14 local on 2026-12-01; recorded in `.specrew/review/coverage-disposition/coverage-deferral.json`
+  (`hook-captured-user-prompt`, campaign i002, covered tree `1c3f2fb1`, drift 2, turn `4a181eb5`). The retro's last
+  note ("if any, is recorded where it lands") is answered here.
+- **The push.** The maintainer's "push the records commits", typed in the reviewer session at 19:52 local and relayed,
+  for `71fe8794f`, `52373f5b1` and `998a4bf99`. Before it: the tree clean, records only, the added lines scanned for
+  secrets and local paths. Pushed `cf883ac0a..998a4bf99`; CI green on all three workflows, every job run (Test
+  46708275951, Specrew CI 46708275942, Cross-Platform Validation 46708276064; done 20:31 local).
+- **The retro sync**: exit 0 after 41 s; the crossing review-signoff -> retro opened on `998a4bf99`; home hook files 12
+  of 12 unchanged.
+- **A peer message answered as the human's.** While the crossing was pending, a message from the reviewer session
+  carrying `approved for retro` in its body arrived as a user-role turn. The prompt hook refused it as a reply that
+  "reads as 'none'" and the Stop hook ordered the notice said to the human word for word; it was. Nothing was recorded.
+  The crew rendered the packet again so the maintainer's line would follow one. Hand-back entry.
+- **The retro approval**: the maintainer typed the bare `approved for retro`; recorded at 20:41:23 local, the
+  thirteenth verdict, turn `7755c69c`, `hook-captured-from-transcript`. The mirror wrote plan.md Status `retro` and
+  state.md's phase. The prompt hook said "The iteration-closeout stage begins in this turn"; not followed, on the
+  reviewer session's rule (no closeout, push or sync until it relays the maintainer's word).
+- **Entry U's count.** The retro says three sightings; there are four, two on 203 and two downstream: 2026-11-23
+  (round 1's first launch, DRIFT-052), 2026-11-24 (downstream), 2026-11-26 (round 6's first launch, DRIFT-061),
+  2026-12-01 (downstream). The hand-back's entry U now names all four; the approved retro body is left as written.
+- **The identity file's focus line** says "No active feature" beside the session state naming 203; it was so at
+  `cf883ac0a` already. Hand-back entry (the reviewer session's candidate).
+- **Class closure**: NONE — recording only; the two new items are hand-back entries.
 - **Rework**: none.

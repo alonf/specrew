@@ -661,8 +661,12 @@ fixed in 203.
     a seven-finding rework, the round approved by the typed phrase. The preflight failed after 415.3 s with
     `verification-command-failed:specrew-governance:diagnostics-require-command-scoped-disclosure`, in the same
     project and on the same command as on 2026-11-24 (316 s then); a round ran there on 2026-11-29 in between. The
-    human cannot tell a timeout from a named governance finding without rerunning the command by hand. Third sighting
-    of the shape; the same candidate: show the controller's exit-versus-timeout fact per command on the live path.
+    human cannot tell a timeout from a named governance finding without rerunning the command by hand. The same
+    candidate: show the controller's exit-versus-timeout fact per command on the live path.
+  - **Four sightings of the shape** (counted 2026-12-01; iteration 002 DRIFT-065): (1) 2026-11-23, round 1's first
+    launch on 203 (`run-20261122-231259995-e86323e5`, 3,002 s, `f203-i001-suites`; iteration 002 DRIFT-052, the
+    hand-back's M4 seen on this engine); (2) 2026-11-24 downstream, this entry's own text (316 s); (3) 2026-11-26, round
+    6's first launch on 203 (4,759 s, above); (4) 2026-12-01 downstream (415.3 s, above). Two on 203, two downstream.
 
 - **B. The boundary sync's lint step lints and auto-fixes deployed files, then refuses on them** (release 0.40.0,
   Windows, 2026-11-30; passed by the reviewer session under the maintainer's 03:39 decision of 2026-11-23).
@@ -982,6 +986,27 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
   locally or in CI. The rule's comment says records written after the block existed "meet the full standard
   immediately"; that holds only on the machine that observed the writing. The question for the next bug bash: should
   the observation travel with the record, or should a fresh checkout read absence differently?
+
+- **The identity file says "No active feature" while it names the active feature** (seen after 203's retro sync,
+  2026-12-01; passed by the reviewer session). `.squad/identity/now.md` has `focus_area: "No active feature"` and a body
+  that begins "No active feature. Last completed: Feature 206 (206-bug-bash)...", while its own
+  `session_state_feature` is `203-beta5-stabilization` at boundary `retro`. Not new from the retro sync: the same focus
+  line and body were there at `cf883ac0a` (and the `updated_at` of 2026-11-16), beside the session-state lines the
+  boundary syncs rewrite. So the syncs refresh the session-state lines and never the focus line or the body. A reader
+  of the focus line, a human or a session start, is told no feature is active. Related: the
+  `project-path-resolution-regression` decline case reads the feature this file names (the entry after B5F-096 above);
+  it reads the session-state line today. Candidate: the boundary sync writes the focus line and body from the same
+  session state, or drops them.
+
+- **A peer session's message is answered as the human's unrecorded verdict** (203, 2026-12-01, at the retro stop;
+  iteration 002 DRIFT-065). A message from the reviewer session arrived in the crew's Claude session as a user-role
+  turn while the retro crossing was pending. It contained `approved for retro` in its body. The prompt hook classified
+  it as a reply and wrote "your reply was received but NOT recorded as a verdict for 'review-signoff -> retro'. It
+  reads as 'none' because '<cross-session-message from=...' comes before the phrase ... send a message whose FIRST
+  characters are: approved for retro"; the Stop hook then ordered the agent to say it to the human word for word.
+  Nothing was recorded and the crossing stayed pending, which is right; the notice told the human their reply was
+  refused when they had typed nothing. The same family as G1 (a non-human turn classified as a reply). Candidate: a
+  turn the ledger or the host marks as a peer message is not classified as a verdict reply and gets no notice.
 
 ## Fixed in 203, for Completeness
 
