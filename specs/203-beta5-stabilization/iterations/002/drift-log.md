@@ -22,9 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 4 (DRIFT-001 to DRIFT-004)
-**Resolution rate**: 4 of 4 handled locally; each entry's Class closure line states its product class
-**Specification drift**: None detected
+**Total drift events**: 64 (DRIFT-001 to DRIFT-064); corrected at the retro, the line had stood at 4 since DRIFT-004
+**Resolution rate**: 64 of 64 recorded; each entry's Class closure line states its product class, and the items not
+fixed in 203 are placed by the review's Gap Ledger or the hand-back note
+**Specification drift**: 1 (T029: US4 to US7, FR-012, FR-013 and FR-044 moved to the follow-up feature, DRIFT-007)
 
 ## Events
 
