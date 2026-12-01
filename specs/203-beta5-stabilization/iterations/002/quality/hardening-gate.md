@@ -10,6 +10,8 @@
 **Approval Ref**: `—`
 **Reviewed By**: Planner (Claude), planning-time analysis; the reviewer order codex, copilot, claude covers the lenses at implement
 **Reviewed At**: 2026-11-16T09:55:13Z
+**Post-Implementation Verification**: recorded - the four blocking concerns carry runtime evidence from the review campaign, the full sweep of `f4a218411` and the T028 walk, each with what it does not cover (commit `71fe8794f`); the operational row is not blocking and states the launcher's state
+**Verified At**: 2026-12-01T17:35:00Z
 
 <!--
   Concern Review schema (validator-enforced):
