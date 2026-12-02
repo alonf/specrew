@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "boundary_type": "review-signoff",
-  "recorded_at": "2026-11-17T20:16:31Z",
+  "recorded_at": "2026-12-01T12:40:01Z",
   "decision": {
     "schema_version": "1.0",
     "decision": "allow",
@@ -13,21 +13,35 @@
     "override": {
       "schema_version": "1.0",
       "fact_type": "review-signoff-partial-override",
-      "request_id": "override-7aaeb4d8ef72cd2428caf13b",
-      "target_tree_id": "d8d7953228ecf9911d357e10fde8fc8777b22c59",
-      "campaign_id": "cmp-206-bug-bash-i002",
-      "run_id": "run-20261117-175417271-a471ffb6",
+      "request_id": "override-232393bb64b1537146308d0a",
+      "target_tree_id": "5ffafa6281840353fe552c9a5677797d32006318",
+      "campaign_id": "cmp-203-beta5-stabilization-i002",
+      "run_id": "run-20261130-174204521-e5052b4d",
       "authority_kind": "human",
       "authorized_by": "unattributed-human",
-      "verdict_text": "approved for partial review signoff - round 4 read the whole iteration and I stopped on it; only review.md and the drift log changed since",
-      "rationale": "round 4 read the whole iteration and I stopped on it; only review.md and the drift log changed since",
-      "response_hash": "9977e38c078be830c06189df8eec2855dce6a6615c7f1a244c26447147df4f8f",
+      "verdict_text": "approved for partial review signoff - round 6 major finding-15dd36faa8e90cb6 deferred to the show-stopper fix feature after 203; it fails closed",
+      "rationale": "round 6 major finding-15dd36faa8e90cb6 deferred to the show-stopper fix feature after 203; it fails closed",
+      "response_hash": "a5ceaaf2e4ef5f8ed2500560bbc17ffbb3f37075e2bcbc5a2053f4a953fe1be1",
       "evidence_source": "hook-captured-user-prompt",
       "source_event": "UserPromptSubmit",
       "host_kind": "claude",
-      "observed_at": "2026-11-17T20:15:56.0453104Z"
+      "observed_at": "2026-12-01T12:38:59.7093843Z",
+      "turn_identity": "cb144679a5075faaac2292bf88be6cdbd6ac7366a3d228bd036c88faecd64e88"
     },
     "evidence_labels": null,
-    "acknowledgement": null
+    "acknowledgement": null,
+    "finding_items": [
+      {
+        "kind": "follow-up",
+        "finding_id": "finding-feabee023d9ebef3",
+        "title": "Handle verdict-not-recorded before the literal approval-phrase filter",
+        "location": "scripts/internal/bootstrap/HandoverStore.ps1:939",
+        "severity": "minor",
+        "demoted_from": ""
+      }
+    ],
+    "feature_id": "203-beta5-stabilization",
+    "iteration_number": "002",
+    "campaign_id": "cmp-203-beta5-stabilization-i002"
   }
 }

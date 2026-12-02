@@ -154,6 +154,13 @@ $cases = @(
     @('claude', 'print-userpromptsubmit-typed-hebrew', 'prompt', 'typed-user', 'recorded typed prompt (Hebrew)'),
     @('claude', 'tui-userpromptsubmit-typed', 'prompt', 'typed-user', 'recorded typed prompt'),
     @('claude', 'tui-userpromptsubmit-host-injected-task-notification', 'prompt', 'host-injected', 'recorded host-injected <task-notification>'),
+    # Feature 203 T013 (reviewer ruling 2026-11-12): a cross-session (peer) message is another session's text, not the
+    # human's; the origin the dispatcher hands the providers is what the turn ledger records as turn_origin. ASSEMBLED
+    # payload (claude/peer-message/provenance.json): verbatim wrapper, body the approval phrase alone on its own line.
+    @('claude', 'assembled-userpromptsubmit-peer-message', 'prompt', 'host-injected', 'ASSEMBLED cross-session (peer) message'),
+    # Recorded 2026-11-12 (Claude Code 2.1.322, maintainer ruling): the hook's input for a peer message is the wrapper alone,
+    # without the "Another Claude session sent a message:" line the transcript record adds.
+    @('claude', 'tui-userpromptsubmit-peer-message', 'prompt', 'host-injected', 'recorded cross-session (peer) message'),
     @('codex', 'tui-userpromptsubmit-typed', 'prompt', 'typed-user', 'recorded typed prompt'),
     @('codex', 'exec-userpromptsubmit-typed', 'prompt', 'typed-user', 'recorded typed prompt (exec)'),
     @('codex', 'synthetic-userpromptsubmit-host-injected', 'prompt-journaled', 'host-injected', 'SYNTHETIC host-injected text caught by the journal match'),
@@ -197,10 +204,17 @@ try {
                 $sid = if ($payload.PSObject.Properties['session_id']) { $payload.session_id } else { $payload.sessionId }
                 Assert-Equal (Get-ArgValue $hand '--session-id') (Get-SafeSessionId $sid) "$prefix - the session id comes from the declared field map"
                 # Feature 202 iteration 002, T017 (FR-027): the host's own message ID reaches the provider, from the
-                # declared field map: Claude prompt_id, Codex turn_id; Copilot declares none and sends none.
-                $expectedMessageId = if ($payload.PSObject.Properties['prompt_id']) { [string]$payload.prompt_id } elseif ($payload.PSObject.Properties['turn_id']) { [string]$payload.turn_id } else { $null }
-                Assert-Equal (Get-ArgValue $hand '--message-id') $expectedMessageId "$prefix - the message id comes from the declared field map"
-                Assert-Equal (Get-ArgValue $hand '--message-identity') $(if ($h -eq 'copilot') { 'none' } else { 'declared' }) "$prefix - the binding's message-identity declaration"
+                # declared field map: Claude prompt_id, Codex turn_id. Feature 203 T003 (FR-016, DA-2): Copilot sends none,
+                # and its binding declares a stand-in built from the payload (tests/unit/typed-turn-identity.Tests.ps1).
+                if ($h -eq 'copilot') {
+                    Assert-True ([string](Get-ArgValue $hand '--message-id') -match '^[0-9a-f]{64}$') "$prefix - the provider receives the stand-in message id"
+                    Assert-Equal (Get-ArgValue $hand '--message-identity') 'stand-in' "$prefix - the binding's message-identity declaration"
+                }
+                else {
+                    $expectedMessageId = if ($payload.PSObject.Properties['prompt_id']) { [string]$payload.prompt_id } elseif ($payload.PSObject.Properties['turn_id']) { [string]$payload.turn_id } else { $null }
+                    Assert-Equal (Get-ArgValue $hand '--message-id') $expectedMessageId "$prefix - the message id comes from the declared field map"
+                    Assert-Equal (Get-ArgValue $hand '--message-identity') 'declared' "$prefix - the binding's message-identity declaration"
+                }
             }
             'start' {
                 $r = Invoke-DeployedHook -Fixture $fx -NativeEvent $nativeStart[$h] -StdinBytes $bytes

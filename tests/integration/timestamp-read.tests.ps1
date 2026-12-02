@@ -110,7 +110,7 @@ $decisionRecord = [ordered]@{
     schema_version = $script:SpecrewDesignDecisionSchemaVersion; feature_ref = '001-x'; key = 'k'
     question = 'q'; options = @(@{ id = '1'; summary = 'a' }, @{ id = '2'; summary = 'b' }); chosen = '1'; rationale = 'r'
     confirmation = $script:SpecrewDesignDecisionConfirmation; confirmation_scope = $script:SpecrewDesignDecisionScope
-    human_turn = 'design decision: option 1 - because'; recorded_at = [DateTimeOffset]::UtcNow.ToString('o')
+    human_turn = 'design decision: option 1'; turn_identity = 'turn-1'; recorded_at = [DateTimeOffset]::UtcNow.ToString('o')
 }
 $roundTripped = ($decisionRecord | ConvertTo-Json -Depth 6 -Compress | ConvertFrom-Json)
 Assert-True ($roundTripped.recorded_at -is [datetime]) 'the fixture is real: recorded_at came back as a [datetime]'
@@ -153,7 +153,8 @@ Assert-True ($providerText -notmatch '\[datetime\]::Parse\(\$recordedRaw\)' -and
 Write-Host '  --- Case 6: the T017 approval checks on ledger rows whose observed_at survived JSON as a [datetime] ---'
 $authorityStore = Join-Path $repoRoot 'scripts/internal/bootstrap/HumanAuthorityStore.ps1'
 . $authorityStore
-$root6 = Join-Path ([IO.Path]::GetTempPath()) ('tsr6-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+. (Join-Path $repoRoot 'tests/support/cited-typed-turn.ps1')
+$root6 =Join-Path ([IO.Path]::GetTempPath()) ('tsr6-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
 try {
     New-Item -ItemType Directory -Path (Join-Path $root6 '.specrew/authority') -Force | Out-Null
     $ledger6 = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $root6
@@ -244,20 +245,19 @@ finally { if (Test-Path -LiteralPath $root9) { Remove-Item -LiteralPath $root9 -
 # Round 9 on the stored-time fix: two allowance-reset paths still sent a stored observed_at through a [string] cast. The
 # round approval derived from a reset stored that rendering as its own time, and the "has this capture already paid for
 # a reset?" guard compared it. A `+00:00` capture came back hours off in any zone but UTC, and both lost the fraction.
-Write-Host '  --- Case 10: the reset''s round approval and the reset reuse guard read the capture time as an instant ---'
+Write-Host '  --- Case 10: the reset reuse guard reads the capture time as an instant ---'
 foreach ($form in @(@{ n = '+00:00'; f = { param($t) $t.ToString('o') } }, @{ n = 'Z'; f = { param($t) $t.UtcDateTime.ToString('o') } })) {
     $root10 = Join-Path ([IO.Path]::GetTempPath()) ('tsr10-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
     try {
         New-Item -ItemType Directory -Path (Join-Path $root10 '.specrew') -Force | Out-Null
         $typed10 = [DateTimeOffset]::new(2026, 10, 20, 9, 15, 0, 900, [TimeSpan]::Zero)
-        $null = Write-SpecrewAllowanceResetAuthorization -ProjectRoot $root10 -Response 'approved for allowance reset' -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -NowUtc (& $form.f $typed10)
+        # Feature 203 T013 (B5F-066): the reset approval is used only when the human typed it - a real-shaped typed turn.
+        $turn10 = New-SpecrewTypedTurnFixture -ProjectRoot $root10 -Text 'approved for allowance reset'
+        $null = Write-SpecrewAllowanceResetAuthorization -ProjectRoot $root10 -Response 'approved for allowance reset' -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity $turn10.TurnIdentity -NowUtc (& $form.f $typed10)
         $capture10 = Get-SpecrewAllowanceResetAuthorization -ProjectRoot $root10
         Assert-True ($null -ne $capture10 -and $capture10.observed_at -is [datetime]) ('{0} capture: the fixture is real, observed_at came back from JSON as a [datetime]' -f $form.n)
 
-        $null = Write-SpecrewReviewRoundApprovalFromReset -ProjectRoot $root10 -ResetApproval $capture10 -ResetId 'reset-tsr10'
-        $round10 = Get-SpecrewReviewRoundApprovalAuthorization -ProjectRoot $root10
-        $roundAt10 = if ($null -ne $round10) { ConvertTo-SpecrewAuthorityInstant -Value $round10.observed_at } else { $null }
-        Assert-True ($null -ne $roundAt10 -and $roundAt10.UtcTicks -eq $typed10.UtcTicks) ('{0} capture: the round approval the reset answers carries the typed time to the tick (got: {1})' -f $form.n, $(if ($null -ne $roundAt10) { $roundAt10.ToString('o') } else { 'null' }))
+        # Feature 203 T008: the reset no longer derives a round approval (rounds need none); its reuse guard remains.
 
         $campaign10 = 'cmp-tsr10'
         $resets10 = Join-Path $root10 ('.specrew/review/authority/campaigns/' + $campaign10 + '/budget-resets')

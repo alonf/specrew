@@ -1,6 +1,23 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Get-SpecrewEngineInternalRoot {
+    # Feature 203 T002 (DA-8): the scripts/internal root that engine helpers load from. No live-engine pin
+    # configured -> the project's own scripts/internal, as before. A valid pin -> the pin's. A configured but
+    # unusable pin -> $null, so callers load nothing rather than fall back to unreviewed project-tree code.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $helper = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
+        # A pin record with the helper missing is a configured pin that cannot be resolved (T002 round 5, finding 3).
+        if (Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf) { return $null }
+        return (Join-Path $ProjectRoot 'scripts/internal')
+    }
+    if (-not (Get-Command Resolve-SpecrewLiveEngineInternalRoot -ErrorAction SilentlyContinue)) { . $helper }
+    $resolved = Resolve-SpecrewLiveEngineInternalRoot -ProjectRoot $ProjectRoot
+    if ([bool]$resolved.Refused) { return $null }
+    return [string]$resolved.Root
+}
+
 function Resolve-ProjectPath {
     # Resolve a project path argument against PowerShell's current location rather than the
     # .NET process CurrentDirectory, which on Windows often stays at the shell startup dir
@@ -2317,8 +2334,10 @@ function Select-SpecrewProductSourcePaths {
     if ($candidates.Count -eq 0) { return @() }
 
     if (-not (Get-Command -Name 'Get-ContinuousCoReviewMachineryPaths' -ErrorAction SilentlyContinue)) {
-        $resolverPath = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1'
-        if (Test-Path -LiteralPath $resolverPath -PathType Leaf) { try { . $resolverPath } catch { $null = $_ } }
+        $resolverPath = $null
+        $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ($engineInternal) { $resolverPath = Join-Path $engineInternal 'continuous-co-review/worktree-reviewer.ps1' }
+        if ($resolverPath -and (Test-Path -LiteralPath $resolverPath -PathType Leaf)) { try { . $resolverPath } catch { $null = $_ } }
     }
     $machineryRoots = @()
     if (Get-Command -Name 'Get-ContinuousCoReviewMachineryPaths' -ErrorAction SilentlyContinue) {
@@ -2874,6 +2893,24 @@ function Get-SpecrewReplyRecordingHealthLine {
     catch { return $null }
 }
 
+function Get-SpecrewAuthorizationSenderHealthLine {
+    # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): ONE line, shown while an approval was used whose transcript
+    # record carried none of the fields that say who sent it (an older Claude), so the text rules alone decided it was the
+    # human's. That is the unprotected path, and it must be visible. $null when no such approval has been used.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    try {
+        $path = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/runtime/authorization-sender-unverified.jsonl'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+        $rows = @(Get-Content -LiteralPath $path -ErrorAction Stop | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null } } | Where-Object { $null -ne $_ })
+        if ($rows.Count -eq 0) { return $null }
+        $last = [string]$rows[$rows.Count - 1].checked_at
+        # Maintainer ruling 2026-11-12: shown by host. Codex and Copilot record no sender, and an older Claude may not either.
+        $byHost = @($rows | Group-Object { $h = [string]$_.host_kind; if ([string]::IsNullOrWhiteSpace($h)) { 'claude' } else { $h } } | Sort-Object Name | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join ', '
+        return ('Approvals: {0} used since {1} that Specrew could not confirm you typed ({2}): the host records no sender, so only the text rules checked them. On Claude, update Claude Code so the sender is recorded.' -f $rows.Count, $(if ($last) { $last } else { 'an earlier session' }), $byHost)
+    }
+    catch { return $null }
+}
+
 function Get-SpecrewPendingVerdictState {
     # F-174 iteration 011 (T006, FR-027 / decision f174-i011-verdict-authority-stop-hook): is the session's
     # WORKING boundary ahead of the last HUMAN-AUTHORIZED boundary? A committed / in-progress boundary is NOT an
@@ -3220,9 +3257,28 @@ function Write-SpecrewCrossingMintRefusal {
         [AllowNull()][string[]]$Missing,
         [AllowNull()][string]$ExpectedUnder,
         [AllowNull()][string]$Iteration,
-        [AllowNull()][string]$NowUtc
+        [AllowNull()][string]$NowUtc,
+        # Feature 203 T012 (FR-041): the typed turn the refused sync ran in. The sync has no message of its own, so when the
+        # caller names none it is the newest turn the prompt hook reserved (Find-SpecrewNewestTypedTurn).
+        [AllowNull()][AllowEmptyString()][string]$TurnIdentity
     )
     $when = if ([string]::IsNullOrWhiteSpace($NowUtc)) { (Get-Date).ToUniversalTime().ToString('o') } else { $NowUtc }
+    # Maintainer ruling 2026-11-12: the record says how it got its turn. A sync can run in a continuation nobody typed (a
+    # background task finishing, a scheduled task), and then the newest typed turn is an older, unrelated message.
+    $turnSource = if ([string]::IsNullOrWhiteSpace($TurnIdentity)) { '' } else { 'caller' }
+    if ([string]::IsNullOrWhiteSpace($TurnIdentity)) {
+        try {
+            if (-not (Get-Command Find-SpecrewNewestTypedTurn -ErrorAction SilentlyContinue)) {
+                $decisionStore = Join-Path $PSScriptRoot 'design-decision-store.ps1'
+                if (Test-Path -LiteralPath $decisionStore -PathType Leaf) { . $decisionStore }
+            }
+            if (Get-Command Find-SpecrewNewestTypedTurn -ErrorAction SilentlyContinue) {
+                $newestTurn = Find-SpecrewNewestTypedTurn -ProjectRoot $ProjectRoot -Text ''
+                if ([bool]$newestTurn.Found) { $TurnIdentity = [string]$newestTurn.TurnIdentity; $turnSource = 'newest-typed-turn' }
+            }
+        }
+        catch { $TurnIdentity = '' }
+    }
     $iterationText = if ([string]::IsNullOrWhiteSpace($Iteration)) { '' } else { (' for iteration {0}' -f $Iteration) }
     $whereText = if ([string]::IsNullOrWhiteSpace($ExpectedUnder)) { '' } else { (' (expected under {0})' -f $ExpectedUnder) }
     $message = ("The '{0}' -> '{1}' crossing was not opened: '{1}' owes {2}{3}{4} and it does not exist. The approvals already recorded are unchanged, and no new verdict is being asked for. Produce {2} through the '{1}' stage's own step, then run that boundary's sync again." -f $FromBoundary, $ToBoundary, (@($Missing) -join ', '), $iterationText, $whereText)
@@ -3231,7 +3287,7 @@ function Write-SpecrewCrossingMintRefusal {
         $journal = Join-Path (Resolve-ProjectPath -Path $ProjectRoot) '.specrew/runtime/handover-journal.jsonl'
         $dir = Split-Path -Parent $journal
         if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        (([pscustomobject]@{ event = 'crossing-not-minted-owed-artifacts-absent'; recorded_at = $when; from = $FromBoundary; to = $ToBoundary; missing = @($Missing); expected_under = $ExpectedUnder; iteration = $Iteration; message = $message }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8
+        (([pscustomobject]@{ event = 'crossing-not-minted-owed-artifacts-absent'; recorded_at = $when; from = $FromBoundary; to = $ToBoundary; missing = @($Missing); expected_under = $ExpectedUnder; iteration = $Iteration; message = $message; turn_identity = [string]$TurnIdentity; turn_identity_source = $turnSource }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8
     }
     catch { $null = $_ }
     return $message
@@ -3873,7 +3929,7 @@ function Test-SpecrewBoundaryAuthorization {
     # would otherwise authorize the current cycle's same-named crossing with zero human
     # involvement. It consumes THE shared cycle-scoped matcher the unreconciled primitive
     # uses - one read, no per-site copy to drift.
-    $matchedVerdict = Find-SpecrewCycleScopedAuthorization -History @($enforcementState.EffectiveState['verdict_history']) -ToBoundary $requestedCanonical -FromBoundary $matchFromBoundary -LastAuthorizedBoundary ([string]$enforcementState.EffectiveState['last_authorized_boundary'])
+    $matchedVerdict = Find-SpecrewCycleScopedAuthorization -ProjectRoot $ProjectRoot -History @($enforcementState.EffectiveState['verdict_history']) -ToBoundary $requestedCanonical -FromBoundary $matchFromBoundary -LastAuthorizedBoundary ([string]$enforcementState.EffectiveState['last_authorized_boundary'])
 
     if ($null -ne $matchedVerdict) {
         Add-SpecrewBoundaryEnforcementLedgerEntry -ProjectRoot $ProjectRoot -Boundary $requestedCanonical -EnforcementAction 'authorized' -CurrentBoundary $displayCurrentBoundary -RequestedBoundary $requestedCanonical -LaunchMode $launchMode -AgentResponseSnippet $snippet -Reason 'Persisted authorization matched the requested boundary.'
@@ -3932,6 +3988,11 @@ function Find-SpecrewCycleScopedAuthorization {
     #   - A cycle-reset edge (from == 'iteration-closeout' into plan-or-later-before-closeout)
     #     starts the current cycle: the edge itself may match, and everything older stops.
     param(
+        # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): mandatory, so every caller runs the sender check on the
+        # verdict it would use; a captured verdict the human did not type covers nothing.
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectRoot,
+
         [AllowNull()]
         [object[]]$History,
 
@@ -3966,6 +4027,11 @@ function Find-SpecrewCycleScopedAuthorization {
         $entryMatches = ($to -eq $targetTo) -and
         ($null -eq $targetFrom -or $from -eq $targetFrom) -and
         ((-not $RequireAuthorizingHuman) -or (-not [string]::IsNullOrWhiteSpace($human)))
+        # Feature 203 T013 (B5F-066): a verdict captured from the conversation covers its crossing only when the human typed
+        # it. A declared out-of-band authorization (recorded as a bypass) has no captured turn to check.
+        if ($entryMatches -and ([string]$entryMap['evidence_source']) -match '^hook-captured') {
+            $entryMatches = [bool](Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $entryMap -Purpose ('approval for ' + $to))
+        }
         if ($to -eq 'iteration-closeout') {
             if (-not $walkedMidCycle -and $entryMatches) { return $entryMap }
             return $null
@@ -4052,7 +4118,7 @@ function Get-SpecrewUnreconciledBoundary {
     # iteration's crossing. The cycle scoping lives in Find-SpecrewCycleScopedAuthorization,
     # THE shared matcher this primitive and the live authorization gate both consume - a
     # per-site copy of the scan is exactly how a live gate can stay cycle-blind.
-    $reconciledEntry = Find-SpecrewCycleScopedAuthorization -History $history -ToBoundary $working -RequireAuthorizingHuman -LastAuthorizedBoundary $lastAuthorized
+    $reconciledEntry = Find-SpecrewCycleScopedAuthorization -ProjectRoot $ProjectRoot -History $history -ToBoundary $working -RequireAuthorizingHuman -LastAuthorizedBoundary $lastAuthorized
     if ($null -ne $reconciledEntry) { return $null }
 
     return [pscustomobject]@{
@@ -4417,6 +4483,99 @@ function Get-SpecrewCrossingMirrorIssues {
     return $issues.ToArray()
 }
 
+function Get-SpecrewReviewEngineLoadPath {
+    # Feature 203 T007: the review engine's loader, from the same module tree the approval capture loads its other helpers
+    # from (Resolve-SpecrewModuleInternalDirectory: the live-engine pin, SPECREW_MODULE_PATH, this file's module tree, the
+    # installed module the extension was deployed from). $null when none carries it.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $internal = $null
+    try { $internal = Resolve-SpecrewModuleInternalDirectory -ProjectRoot $ProjectRoot } catch { $internal = $null }
+    if ([string]::IsNullOrWhiteSpace($internal)) { return $null }
+    $load = Join-Path $internal 'continuous-co-review/_load.ps1'
+    if (Test-Path -LiteralPath $load -PathType Leaf) { return $load }
+    return $null
+}
+
+function New-SpecrewReviewBudgetRefusal {
+    # Feature 203 T007 (DRIFT-048): one refusal of the before-implement verdict for its review budget. The capture reports
+    # it as 'review-budget-refused' and shows the message as written, so the message carries the whole refusal standard:
+    # what was not recorded, that nothing else changed, and the one action that unblocks it.
+    param([Parameter(Mandatory)][string]$Message)
+    $refusal = [System.InvalidOperationException]::new($Message)
+    $refusal.Data['specrew_reason'] = 'review-budget-refused'
+    return $refusal
+}
+
+function Invoke-SpecrewReviewBudgetSnapshot {
+    # Feature 203 T007 (FR-002, FR-003, FR-008): recording the before-implement verdict snapshots the plan's review budget
+    # for this iteration into a single grant, citing the verdict entry. Called by Add-SpecrewBoundaryAuthorization BEFORE
+    # the verdict is saved, so whenever no grant can be written nothing is recorded: the refusal says why and how to go
+    # on, and the human approves again. That covers a budget the snapshot refuses (above co_review_max_rounds, an unknown
+    # reviewer, a block it cannot read), an approval that names no feature or iteration, and a review engine that cannot
+    # be loaded. A before-implement verdict recorded without a grant would leave the iteration nothing to spend and no
+    # way to make a grant, since a second approval for a boundary already crossed authorizes nothing (maintainer ruling,
+    # DRIFT-048). Every refusal carries Data['specrew_reason'] = 'review-budget-refused' for the capture.
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [AllowNull()][AllowEmptyString()][string]$FeatureRef,
+        [AllowNull()][AllowEmptyString()][string]$IterationNumber,
+        [Parameter(Mandatory)][string]$VerdictEntry,
+        [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T012 (FR-041): the typed turn the verdict was captured from, named on the budget grant it snapshots.
+        [AllowNull()][AllowEmptyString()][string]$TurnIdentity = ''
+    )
+    $feature = if ([string]::IsNullOrWhiteSpace($FeatureRef)) { '' } else { Split-Path -Leaf $FeatureRef.Trim() }
+    $iteration = if ([string]::IsNullOrWhiteSpace($IterationNumber)) { '' } else { $IterationNumber.Trim() }
+    if ($iteration -match '^\d{1,2}$') { $iteration = '{0:000}' -f [int]$iteration }
+    $resync = 'Sync the before-implement boundary again, naming the feature and the iteration (sync-boundary-state.ps1 -BoundaryType before-implement -FeatureRef <feature> -IterationNumber <NNN>), then send: approved for before-implement'
+    if ([string]::IsNullOrWhiteSpace($feature)) {
+        throw (New-SpecrewReviewBudgetRefusal -Message ('Specrew did not record the before-implement approval, because the lifecycle state names no feature for it, so the review budget it grants cannot be recorded. Nothing else was changed. ' + $resync))
+    }
+    if ($iteration -notmatch '^\d{3,}$') {
+        throw (New-SpecrewReviewBudgetRefusal -Message ("Specrew did not record the before-implement approval, because the lifecycle state names no iteration of {0} for it, so the review budget it grants cannot be recorded. Nothing else was changed. {1}" -f $feature, $resync))
+    }
+    $loadedFrom = $null
+    if (-not (Get-Command Resolve-ReviewBudgetForIteration -ErrorAction SilentlyContinue)) {
+        $loadedFrom = Get-SpecrewReviewEngineLoadPath -ProjectRoot $ProjectRoot
+        if ($null -ne $loadedFrom) { . $loadedFrom }
+    }
+    if (-not (Get-Command Resolve-ReviewBudgetForIteration -ErrorAction SilentlyContinue)) {
+        $why = if ($null -eq $loadedFrom) { 'no Specrew review engine was found to load' } else { ("the review engine at {0} has no review budget support, so it is older than the approval capture" -f (Split-Path -Parent (Split-Path -Parent $loadedFrom))) }
+        throw (New-SpecrewReviewBudgetRefusal -Message ("Specrew did not record the before-implement approval, because {0}, so the review budget it grants cannot be recorded. Nothing else was changed. Run specrew update to bring the project's Specrew files and its review engine to the same version, then send: approved for before-implement" -f $why))
+    }
+    $resolution = Resolve-ReviewBudgetForIteration -RepoRoot $ProjectRoot -FeatureId $feature -IterationNumber $iteration
+    if (-not [bool]$resolution.ok) {
+        throw (New-SpecrewReviewBudgetRefusal -Message ([string]$resolution.refusal))
+    }
+    $campaignId = Get-ReviewCampaignIdForIteration -FeatureId $feature -IterationNumber $iteration
+    $grantArgs = @{ CampaignId = $campaignId; Resolution = $resolution; VerdictEntry = $VerdictEntry; ObservedAt = $ObservedAt }
+    # A review engine older than T012 has no -TurnIdentity; the grant is still written, without the turn.
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity) -and (Get-Command New-ReviewBudgetGrantFact).Parameters.ContainsKey('TurnIdentity')) { $grantArgs['TurnIdentity'] = $TurnIdentity }
+    $fact = New-ReviewBudgetGrantFact @grantArgs
+    $null = Add-ReviewCampaignBudgetGrantFact -StoreRoot (Join-Path $ProjectRoot '.specrew/review/authority') -Fact $fact
+    return $fact
+}
+
+function Invoke-SpecrewReviewBudgetPlanGate {
+    # Feature 203 T007 (FR-002): the plan sync refuses a plan whose review budget the before-implement snapshot would
+    # refuse, so the problem is met where the plan is written and not when the human approves the implementation.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][AllowEmptyString()][string]$FeatureRef)
+    $feature = if ([string]::IsNullOrWhiteSpace($FeatureRef)) { '' } else { Split-Path -Leaf $FeatureRef.Trim() }
+    if ([string]::IsNullOrWhiteSpace($feature)) { return $null }
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot "specs/$feature/plan.md") -PathType Leaf)) { return $null }
+    if (-not (Get-Command Test-ReviewBudgetPlan -ErrorAction SilentlyContinue)) {
+        $load = Get-SpecrewReviewEngineLoadPath -ProjectRoot $ProjectRoot
+        if ($null -ne $load) { . $load }
+    }
+    if (-not (Get-Command Test-ReviewBudgetPlan -ErrorAction SilentlyContinue)) {
+        Write-Warning 'The plan''s review budget was not checked here because the review engine could not be loaded; the before-implement approval checks it again.'
+        return $null
+    }
+    $check = Test-ReviewBudgetPlan -RepoRoot $ProjectRoot -FeatureId $feature
+    if (-not [bool]$check.ok) { throw ([string]$check.refusal) }
+    return $check
+}
+
 function Add-SpecrewBoundaryAuthorization {
     param(
         [Parameter(Mandatory = $true)]
@@ -4476,7 +4635,30 @@ function Add-SpecrewBoundaryAuthorization {
         # surface, or a capture that missed its original stop). Recorded on the entry so
         # retroactive approvals are auditably distinct.
         [AllowNull()]
-        [string]$Kind
+        [string]$Kind,
+
+        # Feature 203 T004 (FR-022): A CAPTURED LABEL IS HONOURED ONLY THROUGH THE TURN IT CITES. The 2026-08-12 ruling
+        # above made a non-capture caller declare itself, and left the captured labels on the caller's word: an agent
+        # that cited the maintainer's real `confirm` turn got a verdict recorded (spec US2 scenario 5). A captured
+        # source now needs the turn it came from: the host's id for it (or its act identity) and the host's record to
+        # read it back from - the transcript, or the prompt as the host delivered it, which the prompt hook's own
+        # reservation must vouch for. The turn is re-read and classified (Resolve-SpecrewCitedTypedAct), and only a
+        # boundary verdict for this crossing is recorded, with the verdict line the turn says. Write-SpecrewTypedAct is
+        # the writer that calls this; a direct call gets no further than it would.
+        [AllowNull()]
+        [string]$TurnIdentity,
+
+        [AllowNull()]
+        [string]$TranscriptPath,
+
+        [AllowNull()]
+        [string]$PromptText,
+
+        [AllowNull()]
+        [string]$HostKind,
+
+        [AllowNull()]
+        [string]$MessageIdentity
     )
 
     $currentCanonical = if ([string]::IsNullOrWhiteSpace($CurrentBoundary)) { $null } else { Resolve-SpecrewCanonicalBoundaryType -Boundary $CurrentBoundary -ParameterName 'CurrentBoundary' }
@@ -4530,6 +4712,49 @@ function Add-SpecrewBoundaryAuthorization {
         throw "Boundary enforcement state is malformed: $($enforcementState.Issues -join '; ')"
     }
 
+    $effectiveEvidenceSource = if ([string]::IsNullOrWhiteSpace($EvidenceSource)) { 'unspecified' } else { $EvidenceSource.Trim() }
+    # The sources the capture path actually emits, read from HandoverStore.ps1 rather than composed.
+    # W45 added 'hook-captured-user-prompt': the prompt-entry event's own text, on hosts whose prompt
+    # event carries no transcript path - the same channel and label the partial-signoff, workshop-repair
+    # and round-approval writers use. It is captured provenance, not out-of-band: the hook saw the
+    # human's typed turn at the moment they submitted it.
+    $capturedEvidenceSources = @('hook-captured-from-transcript', 'hook-captured-from-transcript-pending-artifact', 'hook-captured-user-prompt')
+    $isCapturedProvenance = $capturedEvidenceSources -ccontains $effectiveEvidenceSource
+    # Feature 203 T004 (FR-022): the cited turn, re-derived before anything is read as a duplicate or written.
+    $citedTurnIdentity = $null
+    if ($isCapturedProvenance) {
+        if (-not (Get-Command Resolve-SpecrewCitedTypedAct -ErrorAction SilentlyContinue)) {
+            throw "A captured verdict is recorded only from the typed turn it came from, and the reader for that turn is not loaded; nothing was recorded."
+        }
+        if ([string]::IsNullOrWhiteSpace($TurnIdentity)) {
+            throw ("A captured verdict is recorded only from the typed turn it came from, and no turn was cited; nothing was recorded. " +
+                "Pass -TurnIdentity with the host's record of that turn, or, if a human approved out of band, -OutOfBandReason with a non-capture -EvidenceSource.")
+        }
+        $cited = Resolve-SpecrewCitedTypedAct -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -MessageIdentity $MessageIdentity
+        if ([string]$cited.Kind -ceq 'none' -and [string]$cited.Reason -ceq 'already-recorded') {
+            foreach ($recorded in @($enforcementState.EffectiveState['verdict_history'])) {
+                $recordedMap = if ($recorded -is [System.Collections.IDictionary]) { $recorded } else { $recorded | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 }
+                if ($null -ne $recordedMap -and [string]$recordedMap['turn_identity'] -ceq [string]$cited.TurnIdentity) {
+                    return [pscustomobject]@{
+                        AuthorizedBoundary = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$recordedMap['to_boundary'])
+                        StoredVerdict      = [string]$recordedMap['verdict_text']
+                        RecordedAt         = [string]$recordedMap['recorded_at']
+                        DirectiveSentinel  = 'SPECREW_BOUNDARY_AUTHORIZED'
+                    }
+                }
+            }
+        }
+        if ([string]$cited.Kind -cne 'boundary-verdict') {
+            throw ("The cited turn is not a boundary verdict ({0}: {1}); nothing was recorded." -f [string]$cited.Kind, [string]$cited.Reason)
+        }
+        $expectedTarget = '{0}->{1}' -f [string]$currentCanonical, $authorizedCanonical
+        if ([string]$cited.Target -cne $expectedTarget) {
+            throw ("The cited verdict answers '{0}', not '{1}'; nothing was recorded." -f [string]$cited.Target, $expectedTarget)
+        }
+        $VerdictText = [string]$cited.VerdictText
+        $citedTurnIdentity = [string]$cited.TurnIdentity
+    }
+
     # IDEMPOTENCE ON (CROSSING + VERDICT TEXT) - T004/FR-010, maintainer constraint 2026-08-10.
     #
     # ONE human verdict reaches this writer TWICE BY DESIGN: Invoke-SpecrewBoundaryVerdictCapture is
@@ -4576,15 +4801,6 @@ function Add-SpecrewBoundaryAuthorization {
     foreach ($entry in @($enforcementState.State['verdict_history'])) {
         $verdictHistory.Add($entry) | Out-Null
     }
-    $effectiveEvidenceSource = if ([string]::IsNullOrWhiteSpace($EvidenceSource)) { 'unspecified' } else { $EvidenceSource.Trim() }
-
-    # The sources the capture path actually emits, read from HandoverStore.ps1 rather than composed.
-    # W45 added 'hook-captured-user-prompt': the prompt-entry event's own text, on hosts whose prompt
-    # event carries no transcript path - the same channel and label the partial-signoff, workshop-repair
-    # and round-approval writers use. It is captured provenance, not out-of-band: the hook saw the
-    # human's typed turn at the moment they submitted it.
-    $capturedEvidenceSources = @('hook-captured-from-transcript', 'hook-captured-from-transcript-pending-artifact', 'hook-captured-user-prompt')
-    $isCapturedProvenance = $capturedEvidenceSources -ccontains $effectiveEvidenceSource
     $isOutOfBand = -not $isCapturedProvenance
     if ($isOutOfBand -and [string]::IsNullOrWhiteSpace($OutOfBandReason)) {
         throw ("This authorization was not recorded by Specrew's verdict capture, so it cannot be recorded as one. " +
@@ -4613,6 +4829,20 @@ function Add-SpecrewBoundaryAuthorization {
     # 202 T011 (FR-026): new entries name their feature. Added after the id, which hashes a fixed field list, so the
     # id derivation is unchanged; legacy entries are never rewritten.
     if (-not [string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { $newAuthorization['feature_ref'] = $authorizationFeatureRef }
+    # Feature 203 T004 (FR-022, FR-023): a captured entry names the act identity it was re-derived from, never the text.
+    if (-not [string]::IsNullOrWhiteSpace($citedTurnIdentity)) { $newAuthorization['turn_identity'] = $citedTurnIdentity }
+    # Feature 203 T007 (FR-003): the before-implement verdict snapshots the review budget before it is saved, so a refused
+    # budget records neither (Invoke-SpecrewReviewBudgetSnapshot).
+    if ($authorizedCanonical -ceq 'before-implement') {
+        $budgetSession = if ($null -ne $enforcementState.Context -and $enforcementState.Context.Contains('session_state') -and $null -ne $enforcementState.Context['session_state']) { ConvertTo-SpecrewBoundaryMap -Value $enforcementState.Context['session_state'] } else { $null }
+        # The session's iteration belongs to the session's feature; when the pending crossing names another feature, it is
+        # not this approval's iteration, and the snapshot refuses rather than grant the wrong one.
+        $budgetSessionFeature = if ($null -ne $budgetSession -and $budgetSession.Contains('feature_ref') -and -not [string]::IsNullOrWhiteSpace([string]$budgetSession['feature_ref'])) { Split-Path -Leaf ([string]$budgetSession['feature_ref']).Trim() } else { '' }
+        $budgetFeature = if ([string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { '' } else { Split-Path -Leaf ([string]$authorizationFeatureRef).Trim() }
+        $budgetIteration = if ($null -ne $budgetSession -and $budgetSession.Contains('iteration_number') -and $budgetSessionFeature -ceq $budgetFeature) { [string]$budgetSession['iteration_number'] } else { $null }
+        $null = Invoke-SpecrewReviewBudgetSnapshot -ProjectRoot $ProjectRoot -FeatureRef $authorizationFeatureRef -IterationNumber $budgetIteration `
+            -VerdictEntry ([string]$newAuthorization['authorization_id']) -ObservedAt $effectiveRecordedAt -TurnIdentity $citedTurnIdentity
+    }
     $verdictHistory.Add($newAuthorization) | Out-Null
 
     # THE BYPASS RECORD IS THE POINT. Without this, a declared out-of-band authorization would still
@@ -8114,8 +8344,10 @@ function Get-SpecrewReviewCoverageState {
     # Source drift since the covered tree, on the ONE refined classification (machinery-aware,
     # execution-records-quiet, standard-artifacts-stale).
     if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue)) {
-        $digestHelper = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1'
-        if (Test-Path -LiteralPath $digestHelper -PathType Leaf) { try { . $digestHelper } catch { $null = $_ } }
+        $digestHelper = $null
+        $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ($engineInternal) { $digestHelper = Join-Path $engineInternal 'continuous-co-review/reviewed-state-digest.ps1' }
+        if ($digestHelper -and (Test-Path -LiteralPath $digestHelper -PathType Leaf)) { try { . $digestHelper } catch { $null = $_ } }
     }
     if (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue) {
         try {
@@ -8135,8 +8367,10 @@ function Get-SpecrewReviewCoverageState {
     # Rounds remaining, from the ONE production counter - never a parallel reimplementation. The
     # engine ladder-loads from the project's own deployed bundle (or this repository's source).
     if (-not (Get-Command -Name 'Get-ReviewCampaignRoundBudgetState' -ErrorAction SilentlyContinue)) {
-        $engineLoad = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/_load.ps1'
-        if (Test-Path -LiteralPath $engineLoad -PathType Leaf) { try { . $engineLoad } catch { $null = $_ } }
+        $engineLoad = $null
+        $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ($engineInternal) { $engineLoad = Join-Path $engineInternal 'continuous-co-review/_load.ps1' }
+        if ($engineLoad -and (Test-Path -LiteralPath $engineLoad -PathType Leaf)) { try { . $engineLoad } catch { $null = $_ } }
     }
     if (Get-Command -Name 'Get-ReviewCampaignRoundBudgetState' -ErrorAction SilentlyContinue) {
         try {
@@ -8287,6 +8521,8 @@ function Write-SpecrewCoverageDeferralAuthorization {
         [Parameter(Mandatory)][string]$Response,
         [AllowNull()][string]$HostKind,
         [AllowNull()][string]$SourceEvent,
+        # 203 T004 (FR-021): the typed act's identity; a later deferral supersedes the held one with a recorded fact.
+        [AllowNull()][string]$TurnIdentity,
         [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
     )
     if (-not (Get-Command -Name 'ConvertTo-SpecrewHumanAuthoritySourceEvent' -ErrorAction SilentlyContinue)) { return $null }
@@ -8316,6 +8552,17 @@ function Write-SpecrewCoverageDeferralAuthorization {
         current_tree_at_deferral = $(if ($null -ne $coverage) { [string]$coverage.current_tree } else { '' })
         source_drift_at_deferral = $(if ($null -ne $coverage) { [int]$coverage.source_drift_count } else { 0 })
         observed_at = $NowUtc
+        turn_identity = [string]$TurnIdentity
+    }
+    # 203 T004 (FR-021): the deferral used to overwrite with no record of what it replaced. With the act's identity, the
+    # same message is the same act, an older one arriving late keeps the newer, and a later one journals what it retires.
+    if ([IO.File]::Exists($path) -and (Get-Command Resolve-SpecrewTypedActSupersession -ErrorAction SilentlyContinue)) {
+        $existing = $null
+        try { $existing = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { $existing = $null }
+        $succession = Resolve-SpecrewTypedActSupersession -Existing $existing -TurnIdentity $TurnIdentity -NowUtc $NowUtc `
+            -JournalPath (Join-Path $root 'supersessions.jsonl') -FactType 'coverage-deferral'
+        if ($succession -cin @('same-act', 'keep-newer')) { return $existing }
+        if ($succession -ceq 'refused') { return $null }
     }
     $json = $fact | ConvertTo-Json -Depth 8
     if (Get-Command Write-SpecrewFileAtomic -ErrorAction SilentlyContinue) { Write-SpecrewFileAtomic -Path $path -Content $json }
@@ -8325,6 +8572,36 @@ function Write-SpecrewCoverageDeferralAuthorization {
         Clear-SpecrewQuestionUiPhraseObservation -ProjectRoot $ProjectRoot
     }
     return $fact
+}
+
+function Test-SpecrewAuthorizationSenderForUse {
+    # Feature 203 T013 (B5F-066; maintainer rulings 2026-11-12): the store readers in this file run the same check as the
+    # bootstrap store's (Test-SpecrewAuthorizationRecordSender): an authorization is used only when the human typed the
+    # message it came from. This file is loaded by the sync scripts without the bootstrap store, so the check is loaded on
+    # demand from the engine beside this file, or the installed module. A check that cannot be loaded refuses: an
+    # authorization whose sender cannot be confirmed is not used.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose)
+    if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
+        # Iteration review round C, finding 1: the check is loaded through the pin-aware loader beside this file
+        # (Import-SpecrewAuthorizationSenderCheck): a configured live-engine pin is its only source, and an unusable pin, or
+        # a loader that cannot be found, resolves none.
+        $liveEnginePath = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+        try {
+            if (-not (Get-Command Import-SpecrewAuthorizationSenderCheck -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $liveEnginePath -PathType Leaf)) { . $liveEnginePath }
+            if (Get-Command Import-SpecrewAuthorizationSenderCheck -ErrorAction SilentlyContinue) { $null = Import-SpecrewAuthorizationSenderCheck -ProjectRoot $ProjectRoot }
+        }
+        catch { $null = $_ }
+    }
+    if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
+        $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose }
+        $pinned = Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf
+        $text = if ($pinned) { "Specrew: this {0} was not used, because the reviewed engine this project is pinned to cannot confirm that you typed it (the pinned copy has no such check, or cannot be used). Nothing else changed. The crew can move the pin to a reviewed commit that has the check (scripts/internal/live-engine-pin.ps1); ask it to, then type the line again in the terminal session." }
+        else { "Specrew: this {0} was not used, because Specrew could not load the check that confirms you typed it. Nothing else changed. Run 'specrew update' (or reinstall Specrew), then type the line again in the terminal session." }
+        try { [Console]::Error.WriteLine(($text -f $what)) } catch { $null = $_ }
+        return $false
+    }
+    return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $Record -Purpose $Purpose)
 }
 
 function Get-SpecrewCoverageDeferralAuthorization {
@@ -8343,6 +8620,8 @@ function Get-SpecrewCoverageDeferralAuthorization {
     if ([string]$fact.fact_type -cne 'coverage-deferral' -or [string]$fact.authority_kind -cne 'human') { return $null }
     if ([string]$fact.response_hash -cne (Get-SpecrewCoverageAuthorityHash -Text ([string]$fact.verdict_text))) { return $null }
     if (-not [bool](Test-SpecrewCoverageDeferralPhrase -Text ([string]$fact.verdict_text)).Matched) { return $null }
+    # Feature 203 T013 (B5F-066): used only when the human typed it.
+    if (-not (Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $fact -Purpose 'coverage deferral')) { return $null }
     return $fact
 }
 
@@ -8687,6 +8966,23 @@ function Resolve-SpecrewModuleInternalDirectory {
         [AllowNull()][object[]]$InstalledModules
     )
 
+    # Feature 203 T002 (DA-8): a configured live-engine pin is the only source; an unusable one resolves nothing.
+    $liveEngineHelper = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+    if (Test-Path -LiteralPath $liveEngineHelper -PathType Leaf) {
+        if (-not (Get-Command Resolve-SpecrewLiveEngineInternalRoot -ErrorAction SilentlyContinue)) { . $liveEngineHelper }
+        $liveEngine = Resolve-SpecrewLiveEngineInternalRoot -ProjectRoot $ProjectRoot
+        if ([bool]$liveEngine.Pin.Configured) {
+            if ([bool]$liveEngine.Refused) { return $null }
+            $pinned = [string]$liveEngine.Root
+            if ((Test-Path -LiteralPath (Join-Path $pinned 'session-management.ps1') -PathType Leaf) -and
+                (Test-Path -LiteralPath (Join-Path $pinned 'feature-claims.ps1') -PathType Leaf)) { return $pinned }
+            return $null
+        }
+    }
+    elseif (Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf) {
+        return $null   # a pin record with the helper missing resolves nothing (T002 round 5, finding 3)
+    }
+
     $candidates = [System.Collections.Generic.List[string]]::new()
     if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_MODULE_PATH)) { $candidates.Add((Join-Path $env:SPECREW_MODULE_PATH 'scripts/internal')) }
     if (-not [string]::IsNullOrWhiteSpace($ExtensionScriptsRoot)) { $candidates.Add((Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $ExtensionScriptsRoot))) 'scripts/internal')) }
@@ -8959,19 +9255,26 @@ function Test-SpecrewLifecycleExecutionRecordPath {
         'drift-log.md', 'state.md', 'tasks-progress.yml',
         'review.md', 'reviewer-index.md', 'code-map.md', 'coverage-evidence.md', 'dependency-report.md', 'review-diagrams.md',
         'dashboard.md', 'security-surface.md',
-        'review-signoff.md', 'retro.md'
+        'review-signoff.md', 'review-signoff-listing.json', 'retro.md'
     )
     $comparison = [System.StringComparison]::OrdinalIgnoreCase
     foreach ($name in $recordFiles) {
         if ($relative.Equals($name, $comparison)) { return $true }
     }
-    if ($relative.StartsWith('closeout', $comparison) -and $relative -notmatch '/') { return $true }
+    # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d): a closeout* name and the descendants of quality/,
+    # checklists/, dashboards/ and gates/ are records only when they are a record KIND, the document and data forms the
+    # lifecycle writes there. Anything else is source wherever it sits (a script under quality/ can run). This list is for
+    # places where nothing executes data files; do not copy it to a place where a .yml or .json is an agent definition or
+    # hook settings. The gate's fallback copy of this function holds the same list (records-only-source-repo-narrowed
+    # holds the two bodies equal).
+    $recordKind = [IO.Path]::GetExtension($relative).ToLowerInvariant() -cin @('.md', '.markdown', '.txt', '.rst', '.adoc', '.json', '.jsonl', '.yml', '.yaml')
+    if ($relative.StartsWith('closeout', $comparison) -and $relative -notmatch '/') { return $recordKind }
 
     # workshop/ IS DELIBERATELY ABSENT (maintainer ruling, 2026-08-11): the workshop holds the binding
     # standard the implementation is judged against - INPUT by the ruling's own test. An allowlist is
     # safe because omissions nag; that safety is void for any entry wrongly included.
     foreach ($directory in @('quality/', 'checklists/', 'dashboards/', 'gates/')) {
-        if ($relative.StartsWith($directory, $comparison)) { return $true }
+        if ($relative.StartsWith($directory, $comparison)) { return $recordKind }
     }
     return $false
 }
@@ -9058,8 +9361,10 @@ function Get-SpecrewReviewCurrentTreeId {
     param([Parameter(Mandatory)][string]$ProjectRoot)
     try {
         if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue)) {
-            $helper = Join-Path $ProjectRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1'
-            if (Test-Path -LiteralPath $helper -PathType Leaf) { . $helper }
+            $helper = $null
+            $engineInternal = Get-SpecrewEngineInternalRoot -ProjectRoot $ProjectRoot
+            if ($engineInternal) { $helper = Join-Path $engineInternal 'continuous-co-review/reviewed-state-digest.ps1' }
+            if ($helper -and (Test-Path -LiteralPath $helper -PathType Leaf)) { . $helper }
         }
         if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue)) { return '' }
         $state = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $ProjectRoot

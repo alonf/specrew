@@ -129,234 +129,21 @@ function Test-ReviewAuthorityIdentifier {
 }
 
 function Resolve-ReviewCampaignPauseDecision {
-    # SPECREW-AUTHORITY-CONTROL: review-round-budget
-    # SPECREW-AUTHORITY-CONTROL: review-result-produced
-    # T001 / FR-001..FR-004. The PURE decision the pause surface renders from: what the round found,
-    # what it has cost, whether anything actually gates, and which options the human may choose.
-    #
-    # Ledger F8 is the reason this exists: without a pause the loop ran 15 fix rounds on one target
-    # with no sanctioned way to stop. Two rules are load-bearing here. MINORS NEVER GATE - they are
-    # carried as recorded follow-ups, so a documentation nit can never hold sign-off hostage. And the
-    # recommendation is derived from SEVERITY ALONE and never selects for the human: the numbered
-    # options are always offered, because a recommendation that auto-continues rebuilds the loop.
+    # Feature 203 T008 step (iii) (maintainer ruling 2026-11-09): what a stop's pause fact records about the budget, and
+    # nothing else. The old numbered menu this used to build (options, gating counts, a severity-derived recommendation)
+    # had no live reader: its two renderers had no production caller and are deleted. A stop's reason is written by that
+    # stop's own writer, so the recommendation starts empty and no old menu sentence can reach a stop surface. The other
+    # parameters are accepted for older callers and not read.
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()][object[]]$Findings = @(),
         [Parameter(Mandatory)][int]$RoundsUsed,
         [Parameter(Mandatory)][int]$BudgetTotal,
         [double]$ElapsedMinutes = 0,
-
-        # The terminal RESULT, so an unfinished run can be told from a clean one. Optional and $null by
-        # default: every existing caller keeps its exact behaviour, and only a caller that HAS the result
-        # gains the new surface. Absent, the decision is computed from findings as before.
         [AllowNull()]$Result = $null
     )
-
-    $blocking = 0; $major = 0; $minor = 0
-    $demoted = 0; $demotedFromBlocking = 0; $demotedFromMajor = 0
-    $gatingLocations = [Collections.Generic.List[string]]::new()
-    $gatingFindings = [Collections.Generic.List[object]]::new()
-    # A PHANTOM FINDING IS A LIE ON THE ONE SURFACE THAT MUST NOT LIE.
-    #
-    # Measured while wiring this surface to the public command: `@($null)` in PowerShell is an array of
-    # ONE null element, not an empty array. A result whose `findings` property is null or absent -
-    # which is exactly what an incomplete or invalid result looks like, i.e. a round that FAILED -
-    # therefore arrived here as a single unusable element, fell through the severity test to the minor
-    # bucket, and produced `minor_count = 1` with the recommendation "Nothing here blocks you. Stopping
-    # here saves the minor findings as follow-ups." A finding that does not exist, and an instruction to
-    # save it.
-    #
-    # Filtered HERE rather than at the call site on purpose (rule 2 - assert the property, not the
-    # instances): every caller is covered, including ones written later, instead of the one call site
-    # that happened to be looked at. `findings = @()` was always correct and stays correct.
-    #
-    # THE FLATTEN IS NOT DEFENSIVE TIDINESS - it is the fix for the worst defect this iteration found.
-    # Get-ReviewAuthorityProperty returns collections with `Write-Output -NoEnumerate`, so wrapping the
-    # CALL in @() - `@(Get-ReviewAuthorityProperty -Object $Result -Name 'findings')` - yields an array
-    # of ONE element whose type is Object[]: the findings array itself, nested. (Assigning to a variable
-    # first and wrapping THAT behaves differently and correctly, which is what made this invisible.)
-    # The wrapper element has no `severity`, so it fell past the blocking/major test into the minor
-    # bucket, and EVERY round produced blocking=0, major=0, minor=1, demoted=0, gating=FALSE - whatever
-    # the reviewer actually found. A round with two blocking findings rendered as "Nothing found that
-    # needs your attention."
-    #
-    # An element that is itself a collection is definitionally not a finding, so expanding one level is
-    # always right and never masks a real finding.
-    $normalizedFindings = [Collections.Generic.List[object]]::new()
-    foreach ($candidate in @($Findings)) {
-        if ($null -eq $candidate) { continue }
-        if ($candidate -is [System.Collections.IEnumerable] -and $candidate -isnot [string] -and $candidate -isnot [System.Collections.IDictionary]) {
-            foreach ($inner in $candidate) { if ($null -ne $inner) { $normalizedFindings.Add($inner) | Out-Null } }
-            continue
-        }
-        $normalizedFindings.Add($candidate) | Out-Null
-    }
-    foreach ($finding in $normalizedFindings) {
-        $severity = ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'severity')).Trim().ToLowerInvariant()
-        # T005/FR-006 visibility (maintainer ruling 2026-08-10). A demoted finding IS a minor by now,
-        # so it is counted in the minor bucket like any other; this counts the SUBSET of those minors
-        # the reviewer had actually reported as gating. Without it the surface can only say "3 minor
-        # findings", and the human cannot tell that one of them was a security finding the reviewer
-        # meant to stop on. A demotion the human cannot see is a silencing.
-        if ([bool](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted')) {
-            $demoted++
-            switch (([string](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted_from')).Trim().ToLowerInvariant()) {
-                'blocking' { $demotedFromBlocking++ }
-                'major' { $demotedFromMajor++ }
-            }
-        }
-        if ($severity -ceq 'blocking' -or $severity -ceq 'major') {
-            if ($severity -ceq 'blocking') { $blocking++ } else { $major++ }
-            $location = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'location')
-            $gatingLocations.Add($location)
-            $gatingFindings.Add([pscustomobject]@{
-                    severity = $severity
-                    title    = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'title')
-                    location = $location
-                })
-        }
-        else { $minor++ }
-    }
-
-    # AN ABSENT REVIEW MUST NEVER READ AS A CLEAN ONE.
-    #
-    # Measured on a live dogfood run: verdict=incomplete, completion=none, validation=not-produced,
-    # findings=0. The review TIMED OUT and produced nothing. `findings=0` is technically true and
-    # semantically a lie - it means WE DO NOT KNOW, not NOTHING WAS FOUND - and the agent read it as
-    # "no blocking defect" and carried on implementing.
-    #
-    # This is the failure the whole feature exists to prevent, arriving through the one door nobody
-    # guarded: a detector that produced NOTHING being read as a detector that FOUND nothing. The same
-    # shape as a green suite whose evidence was deleted.
-    #
-    # So counts from a run that did not finish are NOT presented as findings counts at all, and the
-    # decision surface says plainly that there is no evidence either way.
-    $resultProduced = $true
-    if ($null -ne $Result) {
-        $resultCompletion = ([string](Get-ReviewAuthorityProperty -Object $Result -Name 'completion')).Trim().ToLowerInvariant()
-        $resultValidation = ([string](Get-ReviewAuthorityProperty -Object $Result -Name 'validation')).Trim().ToLowerInvariant()
-        if (-not [string]::IsNullOrWhiteSpace($resultCompletion) -and $resultCompletion -cne 'complete') { $resultProduced = $false }
-        if (-not [string]::IsNullOrWhiteSpace($resultValidation) -and $resultValidation -cne 'valid') { $resultProduced = $false }
-    }
-    $budgetExhausted = $RoundsUsed -ge $BudgetTotal
-    $continuationAvailable = -not $budgetExhausted
-    $budgetRefusal = if ($budgetExhausted) {
-        ('The round budget for this review is spent ({0} of {1} rounds used), so another round is not on offer. ' -f $RoundsUsed, $BudgetTotal) +
-        'That limit exists because repeated rounds keep costing you time and money long after they stop finding much. ' +
-        # W76: the phrase before the flag, for the reason recorded in Get-SpecrewAuthorityFlagPhraseMap.
-        'If this review genuinely needs more rounds, the human can top the allowance up: their typed reply `approved for allowance reset`, as a normal chat message - a reply inside a question UI or picker is not captured. Once they have typed it: specrew review --remediate allowance-reset --ack-reason "why this review needs more rounds"'
-    }
-    else { $null }
-
-    if (-not $resultProduced) {
-        $options = [Collections.Generic.List[object]]::new()
-        if ($continuationAvailable) {
-            $options.Add([pscustomobject]@{ id = 1; choice = 'fix-and-continue'; reply = 'run another round'; text = 'run another round - the review runs again on your files; this approves one round, and your typed reply `approved for review round` (as a normal chat message - a reply inside a question UI or picker is not captured) is that approval' })
-        }
-        $options.Add([pscustomobject]@{ id = 3; choice = 'abandon'; reply = 'abandon this review campaign'; text = 'abandon this review campaign - nothing further runs and nothing is signed off; this spends nothing' })
-        return [pscustomobject][ordered]@{
-            blocking_count         = 0
-            major_count            = 0
-            minor_count            = 0
-            carried_followups      = 0
-            demoted_count          = 0
-            demoted_from_blocking  = 0
-            demoted_from_major     = 0
-            gating                 = $true
-            evidence_state          = 'not-produced'
-            gating_locations       = @()
-            gating_findings        = @()
-            rounds_used            = $RoundsUsed
-            budget_total           = $BudgetTotal
-            budget_exhausted       = $budgetExhausted
-            continuation_available = $continuationAvailable
-            elapsed_minutes        = $ElapsedMinutes
-            result_produced        = $false
-            recommendation         = $(if ($continuationAvailable) {
-                    'This review did not finish, so it found nothing AND cleared nothing - there is no evidence either way about your files. Do not read this as a clean result. Ask the human to approve another round - their typed reply - as a normal chat message; a reply inside a question UI or picker is not captured - ``approved for review round`` is the approval, and Specrew captures it from the conversation. Once they have typed it, run: specrew review --live --approve-round'
-                } else {
-                    'This review did not finish, so it found nothing AND cleared nothing - there is no evidence either way about your files. Do not read this as a clean result. The round budget is spent; reset it explicitly or abandon this campaign.'
-                })
-            budget_refusal         = $budgetRefusal
-            options                = @($options)
-        }
-    }
-
-    $gating = ($blocking + $major) -gt 0
-
-    # A RECOMMENDATION MUST NOT SAY "NOTHING BLOCKS YOU" WHEN FINDINGS WERE DEMOTED.
-    #
-    # Measured on a live dogfood run: blocking 0, major 0, minor 6, demoted 4 - and the surface said
-    # "Nothing here blocks you. Stopping here saves the minor findings as follow-ups." The reviewer had
-    # reported four of those six as MAJOR, including a containment bypass at the entry point (a directory
-    # symlink passed as the root is followed) and an incomplete scan printing an authoritative clean
-    # summary. Both real, both with real consequences.
-    #
-    # demoted_count was already carried - the visibility ruling landed and the SURFACE names the
-    # demotions. The RECOMMENDATION ignored it, and the recommendation is the sentence a human acts on.
-    # So the two halves of the same screen disagreed, and the one giving advice was the one that was
-    # wrong.
-    #
-    # This does NOT loosen the eligibility test. That test stops gold-plating and is doing its job. The
-    # defect is that a well-founded finding written in the wrong voice is indistinguishable from an
-    # unfounded one - so the human is told to read them, rather than the contract quietly deciding for
-    # them.
-    $demotionAdvice = if ($demoted -gt 0) {
-        ' {0} finding{1} {2} downgraded for not stating a concrete failure scenario - read {3} before you decide.' -f
-            $demoted, $(if ($demoted -eq 1) { '' } else { 's' }), $(if ($demoted -eq 1) { 'was' } else { 'were' }), $(if ($demoted -eq 1) { 'it' } else { 'them' })
-    }
-    else { '' }
-
-    $recommendation = if ($blocking -gt 0) {
-        'Fix the blocking findings before you sign off - they describe behaviour that is wrong or unsafe.' + $demotionAdvice
-    }
-    elseif ($major -gt 0) {
-        'Look at the major findings; fix what matters to you, then stop here.' + $demotionAdvice
-    }
-    elseif ($minor -gt 0) {
-        $(if ($demoted -gt 0) { 'Nothing was reported as blocking.' } else { 'Nothing here blocks you.' }) +
-        ' Stopping here saves the minor findings as follow-ups.' + $demotionAdvice
-    }
-    else {
-        'Nothing was found. Stopping here completes your sign-off.' + $demotionAdvice
-    }
-
-    # Option ids are stable: 1 fix-and-continue, 2 stop-here, 3 abandon. Option 1 disappears when the
-    # budget is spent - the refusal is structural, not a warning the human can talk past.
-    #
-    # The allowance reset is deliberately NOT a numbered option (maintainer ruling 2026-08-10). A
-    # refusal must name its exact next step, so the reset command is stated in prose; but a
-    # sanctioned bypass rendered as a numbered choice becomes one keystroke inside the very flow the
-    # budget exists to interrupt. Exhaustion has to feel different from an ordinary continuation.
-    $options = [Collections.Generic.List[object]]::new()
-    if ($continuationAvailable) {
-        $options.Add([pscustomobject]@{ id = 1; choice = 'fix-and-continue'; reply = 'run another round'; text = 'run another round - fixes go in and one more review runs on your files; this approves one round, and your typed reply `approved for review round` (as a normal chat message - a reply inside a question UI or picker is not captured) is that approval' })
-    }
-    $options.Add([pscustomobject]@{ id = 2; choice = 'stop-here'; reply = 'stop the review here'; text = 'stop the review here - remaining findings become follow-ups, a final check runs on your files exactly as they are now, and review sign-off completes; this spends nothing' })
-    $options.Add([pscustomobject]@{ id = 3; choice = 'abandon'; reply = 'abandon this review campaign'; text = 'abandon this review campaign - nothing further runs and nothing is signed off; this spends nothing' })
-
-    return [pscustomobject][ordered]@{
-        blocking_count         = $blocking
-        major_count            = $major
-        minor_count            = $minor
-        carried_followups      = $minor
-        demoted_count          = $demoted
-        demoted_from_blocking  = $demotedFromBlocking
-        demoted_from_major     = $demotedFromMajor
-        gating                 = $gating
-        evidence_state          = 'produced'
-        gating_locations       = @($gatingLocations | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-        gating_findings        = @($gatingFindings)
-        rounds_used            = $RoundsUsed
-        budget_total           = $BudgetTotal
-        budget_exhausted       = $budgetExhausted
-        continuation_available = $continuationAvailable
-        elapsed_minutes        = $ElapsedMinutes
-        result_produced        = $true
-        recommendation         = $recommendation
-        budget_refusal         = $budgetRefusal
-        options                = @($options)
-    }
+    $null = $Findings; $null = $ElapsedMinutes; $null = $Result
+    return [pscustomobject][ordered]@{ rounds_used = $RoundsUsed; budget_total = $BudgetTotal; recommendation = '' }
 }
 
 function Test-ReviewCampaignPendingPauseQuiet {
@@ -386,6 +173,28 @@ function Test-ReviewCampaignPendingPauseQuiet {
     return [pscustomobject]@{ confers_quiet = $true; reason = 'pause-pending-on-current-tree' }
 }
 
+function Test-ReviewAuthorityFindingResolutionsField {
+    # Feature 203 T008 step (iii) (maintainer ruling 2026-11-09): the reviewer's answer to each open finding it was given,
+    # `resolved` or `still-open`, by the finding's id. Optional: a candidate that answers nothing leaves every finding open.
+    # Closed shape per entry, because this field closes findings: an entry the controller cannot read closes nothing.
+    param([Parameter(Mandatory)]$Object, [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors)
+    if ((Get-ReviewAuthorityPropertyNames -Object $Object) -notcontains 'finding_resolutions') { return }
+    $entries = Get-ReviewAuthorityProperty -Object $Object -Name 'finding_resolutions'
+    if ($null -eq $entries -or $entries -is [string] -or $entries -isnot [System.Collections.IEnumerable]) { Add-ReviewAuthorityError -Errors $Errors -Message 'invalid-array:finding_resolutions'; return }
+    $count = 0
+    foreach ($entry in @($entries)) {
+        $count++
+        if ($count -gt 200) { Add-ReviewAuthorityError -Errors $Errors -Message 'too-many:finding_resolutions'; return }
+        $names = @(Get-ReviewAuthorityPropertyNames -Object $entry)
+        if (@($names | Where-Object { $_ -cnotin @('finding_id', 'status') }).Count -gt 0 -or $names.Count -ne 2) { Add-ReviewAuthorityError -Errors $Errors -Message 'invalid-shape:finding_resolutions'; continue }
+        Test-ReviewAuthorityStringField -Object $entry -Name 'finding_id' -Errors $Errors -MaxLength 64
+        Test-ReviewAuthorityStringField -Object $entry -Name 'status' -Errors $Errors -MaxLength 16 -Enum @('resolved', 'still-open')
+    }
+}
+
+# Feature 203 T008 step (iii) (FR-006): the four stops, and the only reasons a review pauses for the human.
+$script:ReviewCampaignStopKinds = @('a-budget-spent', 'b-dispute-or-defer', 'c-judgment', 'd-host-outside-order')
+
 function New-ReviewCampaignPendingPauseFact {
     # The pause recorded as a FACT (design Option B). A derived pause could only be inferred, which
     # made the quiet-state read heuristic and lost the surface verbatim on resume.
@@ -395,35 +204,50 @@ function New-ReviewCampaignPendingPauseFact {
         [Parameter(Mandatory)][string]$RunId,
         [Parameter(Mandatory)][string]$TargetDigest,
         [Parameter(Mandatory)]$Decision,
+        [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T008 step (iii) (FR-006): which stop this is, why, and for (d) the reviewer the engine would try next.
+        [AllowEmptyString()][string]$StopKind = '',
+        [AllowEmptyString()][string]$StopReason = '',
+        [AllowEmptyString()][string]$NextHost = ''
+    )
+    $fact = New-ReviewCampaignPendingPauseFactBody -CampaignId $CampaignId -RunId $RunId -TargetDigest $TargetDigest -Decision $Decision -ObservedAt $ObservedAt
+    # A stop's reason is its own writer's (maintainer ruling 2026-11-09); the fact carries one only when that writer set it.
+    if (-not [string]::IsNullOrWhiteSpace([string]$Decision.recommendation)) { $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue ([string]$Decision.recommendation) }
+    if (-not [string]::IsNullOrWhiteSpace($StopKind)) {
+        if ($script:ReviewCampaignStopKinds -cnotcontains $StopKind) { throw "review-stop-kind-unknown:$StopKind" }
+        $fact | Add-Member -NotePropertyName stop_kind -NotePropertyValue $StopKind
+        $fact | Add-Member -NotePropertyName stop_reason -NotePropertyValue $StopReason
+        if (-not [string]::IsNullOrWhiteSpace($NextHost)) { $fact | Add-Member -NotePropertyName next_host -NotePropertyValue $NextHost }
+    }
+    return $fact
+}
+
+function New-ReviewCampaignPendingPauseFactBody {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$CampaignId,
+        [Parameter(Mandatory)][string]$RunId,
+        [Parameter(Mandatory)][string]$TargetDigest,
+        [Parameter(Mandatory)]$Decision,
         [Parameter(Mandatory)][string]$ObservedAt
     )
     return [pscustomobject][ordered]@{
-        schema_version   = '1.0'
-        fact_type        = 'pending-pause'
-        campaign_id      = $CampaignId
-        run_id           = $RunId
-        target_digest    = $TargetDigest
-        blocking_count   = [int]$Decision.blocking_count
-        major_count      = [int]$Decision.major_count
-        minor_count      = [int]$Decision.minor_count
-        # Carried into the RECORD, not only onto the surface: otherwise the pause a later reader finds
-        # says "one minor finding" about a round in which the reviewer reported a blocking one.
-        demoted_count    = [int]$Decision.demoted_count
-        evidence_state   = [string]$Decision.evidence_state
-        result_produced  = [bool]$Decision.result_produced
-        rounds_used      = [int]$Decision.rounds_used
-        budget_total     = [int]$Decision.budget_total
-        elapsed_minutes  = [double]$Decision.elapsed_minutes
-        recommendation   = [string]$Decision.recommendation
-        observed_at      = $ObservedAt
+        schema_version = '1.0'
+        fact_type      = 'pending-pause'
+        campaign_id    = $CampaignId
+        run_id         = $RunId
+        target_digest  = $TargetDigest
+        rounds_used    = [int]$Decision.rounds_used
+        budget_total   = [int]$Decision.budget_total
+        observed_at    = $ObservedAt
     }
 }
 
 function New-ReviewCampaignBudgetResetFact {
     # THE CEILING'S WAY OUT, which the ceiling has been advertising and the engine refused.
     #
-    # `Cost so far ... Round budget: 4 of 4 used` withdrew option 1 and told the consumer, in prose,
-    # `specrew review --remediate allowance-reset`. Under campaign authority that command threw - every
+    # `Cost so far ... Round budget: 4 of 4 used` withdrew option 1 and told the consumer, in prose, to run the
+    # allowance-reset remediation. Under campaign authority that command threw - every
     # remediation except override-block was rejected - so a consumer who reached the ceiling was told
     # exactly one way forward, followed it verbatim, and was refused. Permanently wedged, with no route
     # to another round short of editing configuration or abandoning the campaign. It surfaced only
@@ -438,10 +262,12 @@ function New-ReviewCampaignBudgetResetFact {
         [Parameter(Mandatory)][string]$CampaignId,
         [Parameter(Mandatory)][string]$AuthorizedBy,
         [Parameter(Mandatory)][string]$Reason,
-        [Parameter(Mandatory)][string]$ObservedAt
+        [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T012 (FR-041): the typed turn of the `approved for allowance reset` the reset spends.
+        [AllowEmptyString()][string]$TurnIdentity = ''
     )
     $token = Get-ReviewCampaignStableToken -Value "$CampaignId/$ObservedAt/$Reason" -Length 20
-    return [pscustomobject][ordered]@{
+    $fact = [pscustomobject][ordered]@{
         schema_version = '1.0'
         fact_type      = 'round-budget-reset'
         campaign_id    = $CampaignId
@@ -451,6 +277,8 @@ function New-ReviewCampaignBudgetResetFact {
         reason         = $Reason
         observed_at    = $ObservedAt
     }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim() }
+    return $fact
 }
 
 function New-ReviewCampaignPauseDecisionFact {
@@ -461,10 +289,12 @@ function New-ReviewCampaignPauseDecisionFact {
     param(
         [Parameter(Mandatory)][string]$CampaignId,
         [Parameter(Mandatory)][string]$RunId,
-        [Parameter(Mandatory)][ValidateSet('fix-and-continue', 'stop-here', 'abandon')][string]$Choice,
-        [Parameter(Mandatory)][string]$ObservedAt
+        [Parameter(Mandatory)][ValidateSet('stop-here', 'answered')][string]$Choice,
+        [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T012 (FR-024, FR-041): the typed turn of the answer this decision lands.
+        [AllowEmptyString()][string]$TurnIdentity = ''
     )
-    return [pscustomobject][ordered]@{
+    $fact = [pscustomobject][ordered]@{
         schema_version = '1.0'
         fact_type      = 'pause-decision'
         campaign_id    = $CampaignId
@@ -472,36 +302,8 @@ function New-ReviewCampaignPauseDecisionFact {
         choice         = $Choice
         observed_at    = $ObservedAt
     }
-}
-
-function Test-ReviewCampaignContinuationAuthorized {
-    # FR-003: continuation is always an explicit human choice, and each choice authorizes exactly ONE
-    # round. RoundsSinceDecision is what makes the grant single-run: a decision already spent cannot
-    # be replayed into a second round.
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]$PendingPause,
-        [AllowEmptyCollection()][object[]]$PauseDecisions = @(),
-        [int]$RoundsSinceDecision = 0,
-        [int]$RoundsUsed = 0,
-        [int]$BudgetTotal = 4
-    )
-    $runId = [string](Get-ReviewAuthorityProperty -Object $PendingPause -Name 'run_id')
-    $answer = @($PauseDecisions | Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'run_id') -ceq $runId }) | Select-Object -First 1
-    if ($null -eq $answer) {
-        return [pscustomobject]@{ authorized = $false; reason = 'pause-decision-pending'; choice = $null }
-    }
-    $choice = [string](Get-ReviewAuthorityProperty -Object $answer -Name 'choice')
-    if ($choice -cne 'fix-and-continue') {
-        return [pscustomobject]@{ authorized = $false; reason = ('choice-does-not-continue:' + $choice); choice = $choice }
-    }
-    if ($BudgetTotal -le 0 -or $RoundsUsed -ge $BudgetTotal) {
-        return [pscustomobject]@{ authorized = $false; reason = 'review-round-budget-exhausted'; choice = $choice }
-    }
-    if ($RoundsSinceDecision -ge 1) {
-        return [pscustomobject]@{ authorized = $false; reason = 'single-run-grant-already-spent'; choice = $choice }
-    }
-    return [pscustomobject]@{ authorized = $true; reason = 'human-authorized-single-round'; choice = $choice }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim() }
+    return $fact
 }
 
 function Test-ReviewCampaignFeatureIdentity {
@@ -702,7 +504,8 @@ function Test-ReviewAuthorityContractObject {
         [Parameter(Mandatory)][ValidateSet(
             'ReviewCampaign', 'ReviewRun', 'ReviewInvocation', 'ReviewerCandidate', 'ReviewResult',
             'GrantFact', 'ReservationFact', 'SpendFact', 'ReleaseFact', 'ClaimFact', 'HumanDispositionFact', 'RecoveryFact',
-            'ReviewFinalizationFact', 'PendingPauseFact', 'PauseDecisionFact', 'RoundBudgetResetFact'
+            'ReviewFinalizationFact', 'PendingPauseFact', 'PauseDecisionFact', 'RoundBudgetResetFact', 'BudgetGrantFact', 'AllowedReviewerFact',
+            'FindingDispositionFact'
         )][string]$ContractName,
         [Parameter(Mandatory)]$InputObject,
         [string]$ExpectedCampaignId,
@@ -716,25 +519,46 @@ function Test-ReviewAuthorityContractObject {
         'ReviewCampaign' { @('schema_version', 'campaign_id', 'target_lineage', 'created_at') }
         'ReviewRun' { @('schema_version', 'campaign_id', 'run_id', 'target_digest', 'harness_id', 'state') }
         'ReviewInvocation' { @('schema_version', 'campaign_id', 'run_id', 'target_digest', 'snapshot_path', 'review_scope', 'prompt_path', 'candidate_result_path', 'candidate_report_path', 'deadline') }
-        'ReviewerCandidate' { @('schema_version', 'run_id', 'target_digest', 'completion', 'verdict', 'summary', 'findings', 'examined_paths') }
-        'ReviewResult' { @('schema_version', 'campaign_id', 'run_id', 'target_digest', 'harness_id', 'completion', 'verdict', 'runtime_outcome', 'termination_verified', 'containment', 'currentness', 'validation', 'can_approve_current', 'failure_reason', 'summary', 'findings', 'started_at', 'ended_at', 'duration_ms', 'examined_paths') }
-        'GrantFact' { @('schema_version', 'fact_type', 'campaign_id', 'grant_id', 'slots', 'authority_kind', 'authorization_ref', 'observed_at') }
-        'ReservationFact' { @('schema_version', 'fact_type', 'campaign_id', 'reservation_id', 'grant_id', 'slot', 'run_id', 'observed_at') }
+        # Feature 203 T008 step (iii) (2026-11-09 ruling): finding_resolutions answers the open findings the reviewer was given.
+        'ReviewerCandidate' { @('schema_version', 'run_id', 'target_digest', 'completion', 'verdict', 'summary', 'findings', 'examined_paths', 'finding_resolutions') }
+        'ReviewResult' { @('schema_version', 'campaign_id', 'run_id', 'target_digest', 'harness_id', 'completion', 'verdict', 'runtime_outcome', 'termination_verified', 'containment', 'currentness', 'validation', 'can_approve_current', 'failure_reason', 'summary', 'findings', 'started_at', 'ended_at', 'duration_ms', 'examined_paths', 'review_collected', 'reviewer_host', 'finding_resolutions') }
+        # Feature 203 T008 (FR-009): a launch grant names the reviewer the engine chose for that round.
+        'GrantFact' { @('schema_version', 'fact_type', 'campaign_id', 'grant_id', 'slots', 'authority_kind', 'authorization_ref', 'observed_at', 'reviewer_host', 'turn_identity', 'turn_identity_source') }
+        # Feature 203 T008 (FR-009, FR-006(d)): `allow reviewer <host>` appends a reviewer to the campaign's approved order.
+        'AllowedReviewerFact' { @('schema_version', 'fact_type', 'campaign_id', 'host', 'authority_kind', 'authorization_ref', 'observed_at', 'turn_identity') }
+        # Feature 203 T008 step (iii) (FR-011): the human's typed `defer finding <id> to <destination>`, `drop finding <id>` or
+        # `fix finding <id>` for one open finding. Defer and drop close it; fix keeps it open for the crew.
+        'FindingDispositionFact' { @('schema_version', 'fact_type', 'campaign_id', 'finding_key', 'answer', 'argument', 'authority_kind', 'authorization_ref', 'observed_at', 'turn_identity') }
+        # Feature 203 T007 (FR-003): the review budget, snapshotted from the plan when the before-implement verdict is recorded.
+        'BudgetGrantFact' { @(
+            'schema_version', 'fact_type', 'campaign_id', 'grant_id', 'budget_total', 'host_order', 'host_order_stated',
+            'infra_failure_cap', 'budget_source', 'ceiling', 'plan_path', 'plan_hash', 'verdict_entry', 'authority_kind', 'observed_at',
+            # Feature 203 T008 (DRIFT-052 item 2): a floor grant records why it is the floor and the verdict time it counts from.
+            'floor_reason', 'counts_from',
+            # Feature 203 T012 (FR-041): the typed turn of the before-implement verdict the grant was snapshotted from.
+            'turn_identity', 'turn_identity_source'
+        ) }
+        # Feature 203 T012 (FR-024): a reservation cites the budget grant and the reset that opened the current window, and the
+        # typed turn that authorized it; grant_id is the launch grant whose slot it holds, which may be older than the window.
+        'ReservationFact' { @('schema_version', 'fact_type', 'campaign_id', 'reservation_id', 'grant_id', 'slot', 'run_id', 'observed_at', 'budget_grant_id', 'reset_id', 'turn_identity', 'turn_identity_source') }
         'SpendFact' { @('schema_version', 'fact_type', 'campaign_id', 'reservation_id', 'run_id', 'invocation_started_at') }
         'ReleaseFact' { @('schema_version', 'fact_type', 'campaign_id', 'reservation_id', 'run_id', 'reason', 'observed_at') }
         'ClaimFact' { @('schema_version', 'fact_type', 'campaign_id', 'run_id', 'target_lineage', 'generation', 'disposition', 'observed_at') }
-        'HumanDispositionFact' { @('schema_version', 'fact_type', 'disposition_id', 'campaign_id', 'run_id', 'target_digest', 'decision', 'authority_kind', 'authorized_by', 'authorization_ref', 'rationale', 'observed_at') }
+        'HumanDispositionFact' { @('schema_version', 'fact_type', 'disposition_id', 'campaign_id', 'run_id', 'target_digest', 'decision', 'authority_kind', 'authorized_by', 'authorization_ref', 'rationale', 'observed_at', 'turn_identity') }
         'ReviewFinalizationFact' { @('schema_version', 'fact_type', 'campaign_id', 'run_id', 'reviewed_digest', 'finalization_commit') }
         'PendingPauseFact' { @(
             'schema_version', 'fact_type', 'campaign_id', 'run_id', 'target_digest', 'blocking_count',
             'major_count', 'minor_count', 'demoted_count', 'rounds_used', 'budget_total', 'elapsed_minutes',
-            'evidence_state', 'result_produced', 'recommendation', 'observed_at'
+            'evidence_state', 'result_produced', 'recommendation', 'observed_at',
+            # Feature 203 T008 step (iii) (FR-006, FR-011): which of the four stops this pause is. A pause without one was
+            # written before step (iii), when every round paused; it is history and stops nothing.
+            'stop_kind', 'stop_reason', 'next_host'
         ) }
-        'PauseDecisionFact' { @('schema_version', 'fact_type', 'campaign_id', 'run_id', 'choice', 'observed_at') }
+        'PauseDecisionFact' { @('schema_version', 'fact_type', 'campaign_id', 'run_id', 'choice', 'observed_at', 'turn_identity') }
         # The round budget is topped up by RECORDING a decision, never by mutating a count. Rounds
         # already run are immutable facts and stay on the record; this fact says where the human chose
         # to start counting again, and carries who chose and why.
-        'RoundBudgetResetFact' { @('schema_version', 'fact_type', 'campaign_id', 'reset_id', 'authority_kind', 'authorized_by', 'reason', 'observed_at') }
+        'RoundBudgetResetFact' { @('schema_version', 'fact_type', 'campaign_id', 'reset_id', 'authority_kind', 'authorized_by', 'reason', 'observed_at', 'turn_identity') }
         'RecoveryFact' { @(
             'schema_version', 'fact_type', 'campaign_id', 'run_id', 'target_digest', 'harness_id', 'target_lineage',
             'runtime_id', 'platform', 'containment_kind', 'containment_id', 'process_id', 'process_started_at',
@@ -758,6 +582,17 @@ function Test-ReviewAuthorityContractObject {
     if ($fields -contains 'target_digest') { Test-ReviewAuthorityStringField -Object $InputObject -Name 'target_digest' -Errors $errors -MaxLength 128 }
     if ($fields -contains 'harness_id') { Test-ReviewAuthorityStringField -Object $InputObject -Name 'harness_id' -Errors $errors -MaxLength 64 }
     if ($fields -contains 'disposition_id') { Test-ReviewAuthorityIdField -Object $InputObject -Name 'disposition_id' -Kind disposition -Errors $errors }
+    # Feature 203 T012 (FR-024, FR-041): the typed human turn that authorized the record. Optional, because every fact stored
+    # before T012 lacks it and must still read; the authority audit (AuthorityAudit.ps1) is what fails a record without one.
+    if ($fields -contains 'turn_identity') { Test-ReviewAuthorityStringField -Object $InputObject -Name 'turn_identity' -Errors $errors -MaxLength 256 -Optional }
+    # Maintainer ruling 2026-11-12: a record whose turn is not its own message's says where it borrowed it from.
+    if ($fields -contains 'turn_identity_source') {
+        Test-ReviewAuthorityStringField -Object $InputObject -Name 'turn_identity_source' -Errors $errors -MaxLength 32 -Optional -Enum @('window', 'cited-verdict')
+    }
+    if ($ContractName -ceq 'ReservationFact') {
+        Test-ReviewAuthorityStringField -Object $InputObject -Name 'budget_grant_id' -Errors $errors -MaxLength 64 -Optional
+        Test-ReviewAuthorityStringField -Object $InputObject -Name 'reset_id' -Errors $errors -MaxLength 128 -Optional
+    }
 
     switch ($ContractName) {
         'ReviewCampaign' {
@@ -782,6 +617,7 @@ function Test-ReviewAuthorityContractObject {
             # it behaves exactly as before, so no project already in flight is refused by a field it
             # has never heard of. The rule lives in the ingest degrade, not in this contract.
             Test-ReviewAuthorityExaminedPathsField -Object $InputObject -Name 'examined_paths' -Errors $errors
+            Test-ReviewAuthorityFindingResolutionsField -Object $InputObject -Errors $errors
         }
         'ReviewResult' {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'completion' -Errors $errors -MaxLength 16 -Enum @('complete', 'partial', 'none')
@@ -801,6 +637,12 @@ function Test-ReviewAuthorityContractObject {
             # projection. The declared-coverage rule was reachable only because nothing downstream
             # could see what the reviewer said it had read.
             Test-ReviewAuthorityExaminedPathsField -Object $InputObject -Name 'examined_paths' -Errors $errors
+            # Feature 203 T008 (DRIFT-052 item 3): whether a complete review was collected, the fact a round is spent on.
+            # Optional: a result written before T008 has none, and its completion stands in for it.
+            Test-ReviewAuthorityBooleanField -Object $InputObject -Name 'review_collected' -Errors $errors -Optional
+            # Feature 203 T008 (FR-009): which reviewer ran, so its infrastructure failures can be counted. Optional for the same reason.
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'reviewer_host' -Errors $errors -MaxLength 64 -Optional
+            Test-ReviewAuthorityFindingResolutionsField -Object $InputObject -Errors $errors
         }
         'GrantFact' {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 16 -Enum @('grant')
@@ -809,6 +651,49 @@ function Test-ReviewAuthorityContractObject {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'authority_kind' -Errors $errors -MaxLength 16 -Enum @('human')
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'authorization_ref' -Errors $errors -MaxLength 256
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'reviewer_host' -Errors $errors -MaxLength 64 -Optional
+        }
+        'AllowedReviewerFact' {
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 32 -Enum @('allowed-reviewer')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'host' -Errors $errors -MaxLength 64
+            $allowedHost = [string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'host')
+            if (-not [string]::IsNullOrEmpty($allowedHost) -and $allowedHost -cnotmatch '^[a-z][a-z0-9-]{0,31}$') { Add-ReviewAuthorityError -Errors $errors -Message 'invalid-value:host' }
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'authority_kind' -Errors $errors -MaxLength 16 -Enum @('human')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'authorization_ref' -Errors $errors -MaxLength 256
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
+        }
+        'BudgetGrantFact' {
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 16 -Enum @('budget-grant')
+            Test-ReviewAuthorityIdField -Object $InputObject -Name 'grant_id' -Kind grant -Errors $errors
+            # The floor is 2 (FR-001); the ceiling is co_review_max_rounds, which may be set below the floor.
+            Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'budget_total' -Errors $errors -Minimum 2 -Maximum 100
+            Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'ceiling' -Errors $errors -Minimum 1 -Maximum 100
+            Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'infra_failure_cap' -Errors $errors -Minimum 1 -Maximum 10
+            Test-ReviewAuthorityBooleanField -Object $InputObject -Name 'host_order_stated' -Errors $errors
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'budget_source' -Errors $errors -MaxLength 32 -Enum @('plan', 'floor-raised', 'floor-not-stated', 'floor-no-grant')
+            # A floor grant (no grant was snapshotted, so the engine grants the FR-008 floor citing the recorded verdict)
+            # never reads the plan: it names no plan, and it says why it is the floor and when its rounds count from.
+            $isFloorGrant = [string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'budget_source') -ceq 'floor-no-grant'
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'plan_path' -Errors $errors -MaxLength 512 -AllowEmpty:$isFloorGrant
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'floor_reason' -Errors $errors -MaxLength 1000 -Optional:(-not $isFloorGrant)
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'counts_from' -Errors $errors -MaxLength 64 -Optional:(-not $isFloorGrant)
+            if ($isFloorGrant -and -not [string]::IsNullOrEmpty([string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'plan_path'))) {
+                Add-ReviewAuthorityError -Errors $errors -Message 'invalid-value:plan_path:floor-grant-reads-no-plan'
+            }
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'plan_hash' -Errors $errors -MaxLength 64 -AllowEmpty:$isFloorGrant
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'verdict_entry' -Errors $errors -MaxLength 128
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'authority_kind' -Errors $errors -MaxLength 16 -Enum @('human')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
+            $order = Get-ReviewAuthorityProperty -Object $InputObject -Name 'host_order'
+            if ($null -ne $order -and $order -isnot [System.Collections.IEnumerable]) { Add-ReviewAuthorityError -Errors $errors -Message 'invalid-type:host_order' }
+            elseif (@($order).Count -gt 16) { Add-ReviewAuthorityError -Errors $errors -Message 'too-many:host_order' }
+            else {
+                foreach ($hostName in @($order)) {
+                    if ($hostName -isnot [string] -or $hostName -cnotmatch '^[a-z][a-z0-9-]{0,31}$') { Add-ReviewAuthorityError -Errors $errors -Message 'invalid-value:host_order'; break }
+                }
+            }
+            $planHash = [string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'plan_hash')
+            if (-not [string]::IsNullOrEmpty($planHash) -and $planHash -cnotmatch '^[0-9a-f]{64}$') { Add-ReviewAuthorityError -Errors $errors -Message 'invalid-value:plan_hash' }
         }
         'ReservationFact' {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 16 -Enum @('reservation')
@@ -858,11 +743,16 @@ function Test-ReviewAuthorityContractObject {
         }
         'PendingPauseFact' {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 32 -Enum @('pending-pause')
-            foreach ($name in @('blocking_count', 'major_count', 'minor_count', 'demoted_count', 'rounds_used')) {
-                Test-ReviewAuthorityIntegerField -Object $InputObject -Name $name -Errors $errors -Minimum 0 -Maximum ([int]::MaxValue)
+            Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'rounds_used' -Errors $errors -Minimum 0 -Maximum ([int]::MaxValue)
+            # Feature 203 T008 step (iii): the finding counts are no longer written (nothing live read them); a fact stored
+            # before carries them and stays valid.
+            foreach ($name in @('blocking_count', 'major_count', 'minor_count', 'demoted_count')) {
+                if ((Get-ReviewAuthorityPropertyNames -Object $InputObject) -contains $name) {
+                    Test-ReviewAuthorityIntegerField -Object $InputObject -Name $name -Errors $errors -Minimum 0 -Maximum ([int]::MaxValue)
+                }
             }
             Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'budget_total' -Errors $errors -Minimum 1 -Maximum ([int]::MaxValue)
-            Test-ReviewAuthorityStringField -Object $InputObject -Name 'recommendation' -Errors $errors -MaxLength 4000
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'recommendation' -Errors $errors -MaxLength 4000 -Optional
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
             $pauseNames = Get-ReviewAuthorityPropertyNames -Object $InputObject
             if ($pauseNames -contains 'evidence_state') {
@@ -874,6 +764,24 @@ function Test-ReviewAuthorityContractObject {
             if (($pauseNames -contains 'evidence_state') -xor ($pauseNames -contains 'result_produced')) {
                 Add-ReviewAuthorityError -Errors $errors -Message 'incomplete-group:pause-evidence-state'
             }
+            if ($pauseNames -contains 'stop_kind') {
+                Test-ReviewAuthorityStringField -Object $InputObject -Name 'stop_kind' -Errors $errors -MaxLength 32 -Enum $script:ReviewCampaignStopKinds
+            }
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'stop_reason' -Errors $errors -MaxLength 64 -Optional
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'next_host' -Errors $errors -MaxLength 64 -Optional
+        }
+        'FindingDispositionFact' {
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 32 -Enum @('finding-disposition')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'finding_key' -Errors $errors -MaxLength 256
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'answer' -Errors $errors -MaxLength 8 -Enum @('defer', 'drop', 'fix')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'argument' -Errors $errors -MaxLength 512 -Optional
+            if ([string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'answer') -ceq 'defer' -and
+                [string]::IsNullOrWhiteSpace([string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'argument'))) {
+                Add-ReviewAuthorityError -Errors $errors -Message 'missing-destination:argument'
+            }
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'authority_kind' -Errors $errors -MaxLength 16 -Enum @('human')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'authorization_ref' -Errors $errors -MaxLength 256
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
         }
         'RecoveryFact' {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 16 -Enum @('recovery')
@@ -1202,7 +1110,9 @@ function Resolve-ReviewCampaignReservationDecision {
         [Parameter(Mandatory)][string]$RunId,
         [Parameter(Mandatory)][string]$ReservationId,
         [Parameter(Mandatory)][string]$ObservedAt,
-        [object[]]$Grants = @(), [object[]]$Reservations = @(), [object[]]$Spends = @(), [object[]]$Releases = @()
+        [object[]]$Grants = @(), [object[]]$Reservations = @(), [object[]]$Spends = @(), [object[]]$Releases = @(),
+        # Feature 203 T012 (FR-024): the window the reservation is spent in, and the typed turn that opened it.
+        [AllowEmptyString()][string]$BudgetGrantId = '', [AllowEmptyString()][string]$ResetId = '', [AllowEmptyString()][string]$TurnIdentity = ''
     )
     if (-not (Test-ReviewAuthorityIdentifier -Value $RunId -Kind run) -or -not (Test-ReviewAuthorityIdentifier -Value $ReservationId -Kind reservation)) {
         return [pscustomobject]@{ permitted = $false; reason = 'invalid-reservation-identity'; fact = $null }
@@ -1221,6 +1131,15 @@ function Resolve-ReviewCampaignReservationDecision {
         schema_version = '1.0'; fact_type = 'reservation'; campaign_id = $CampaignId
         reservation_id = $ReservationId; grant_id = [string]$slot.grant_id; slot = [int]$slot.slot
         run_id = $RunId; observed_at = $ObservedAt
+    }
+    # Feature 203 T012 (FR-024): the slot's launch grant may have been minted in an older window (a released slot is reused),
+    # so the reservation names the window it is spent in, and the turn that opened that window, on its own record.
+    if (-not [string]::IsNullOrWhiteSpace($BudgetGrantId)) { $fact | Add-Member -NotePropertyName budget_grant_id -NotePropertyValue $BudgetGrantId.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($ResetId)) { $fact | Add-Member -NotePropertyName reset_id -NotePropertyValue $ResetId.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) {
+        $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim()
+        # Borrowed from the grant or reset that opened the window, not typed for this reservation.
+        $fact | Add-Member -NotePropertyName turn_identity_source -NotePropertyValue 'window'
     }
     return [pscustomobject]@{ permitted = $true; reason = 'slot-available'; fact = $fact }
 }

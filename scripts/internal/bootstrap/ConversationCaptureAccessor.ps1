@@ -129,6 +129,51 @@ function Test-SpecrewTurnIsHumanVerdictEvidence {
     return -not (Test-SpecrewConversationMachineryEnvelope -Text ([string](Get-SpecrewConversationProp $Turn 'text')))
 }
 
+function Get-SpecrewHookTranscriptTailLines {
+    # Feature 203 T025 (DRIFT-073): the transcript tail the hook dispatcher read once for this hook run, found through
+    # SPECREW_HOOK_TRANSCRIPT_TAIL; $null whenever it cannot answer exactly what reading $Path now would, and the caller
+    # reads the file itself as before: another transcript, a transcript that has grown since (a host still flushing the
+    # turn), a wider byte window than was handed over, an unknown schema, or anything unreadable.
+    #   -MaxBytes: the backward byte window Get-SpecrewTranscriptTailLines reads (the same clamp, the same dropped partial
+    #              first line when the window starts mid-file); the lines come back as that reader returns them.
+    #   -MinLines: Get-Content -Tail semantics instead - the last MinLines complete lines, answered only when the window
+    #              holds that many complete lines or the whole file.
+    # The same reader lives in scripts/internal/bootstrap/ConversationCaptureAccessor.ps1 for the bootstrap side; a test
+    # keeps the two identical.
+    [OutputType([string[]])]
+    param([AllowNull()][string]$Path, [int]$MaxBytes = 2097152, [int]$MinLines = 0)
+    $metaPath = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL
+    if ([string]::IsNullOrWhiteSpace($metaPath) -or [string]::IsNullOrWhiteSpace($Path)) { return $null }
+    try {
+        $cached = Get-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        $handOver = if ($null -ne $cached -and [string]$cached.meta_path -ceq $metaPath) { $cached } else { $null }
+        if ($null -eq $handOver) {
+            if (-not [System.IO.File]::Exists($metaPath)) { return $null }
+            $meta = [System.IO.File]::ReadAllText($metaPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
+            if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { return $null }
+            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path) }
+            Set-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -Value $handOver
+        }
+        $meta = $handOver.meta
+        if ([string]$meta.source_path -cne [System.IO.Path]::GetFullPath($Path)) { return $null }
+        $sourceLength = [int64]$meta.source_length
+        if (-not [System.IO.File]::Exists($Path) -or [System.IO.FileInfo]::new($Path).Length -ne $sourceLength) { return $null }
+        $window = [int64]$handOver.bytes.Length
+        if ($window -ne [int64]$meta.window_bytes -or $window -gt $sourceLength) { return $null }
+        $bytesToRead = if ($MinLines -gt 0) { $window } else { [int64][Math]::Min($sourceLength, [int64][Math]::Max(4096, $MaxBytes)) }
+        if ($bytesToRead -gt $window -or $bytesToRead -le 0) { return $null }
+        $text = [System.Text.Encoding]::UTF8.GetString($handOver.bytes, [int]($window - $bytesToRead), [int]$bytesToRead)
+        $parts = @($text -split "`r?`n")
+        $wholeFile = ($bytesToRead -ge $sourceLength)
+        if (-not $wholeFile -and $parts.Count -gt 1) { $parts = @($parts | Select-Object -Skip 1) }
+        if ($MinLines -le 0) { return , @($parts) }
+        if ($parts.Count -gt 0 -and $parts[-1] -eq '') { $parts = @($parts | Select-Object -First ($parts.Count - 1)) }
+        if (-not $wholeFile -and $parts.Count -lt $MinLines) { return $null }
+        return , @($parts | Select-Object -Last $MinLines)
+    }
+    catch { return $null }
+}
+
 function Get-SpecrewTranscriptTailLines {
     # Fast bounded tail reader for hook hot paths. Get-Content -Tail is seconds-scale on large Codex JSONL
     # transcripts on Windows; Stop hooks call this several times, so use a backward byte window and drop the
@@ -141,6 +186,9 @@ function Get-SpecrewTranscriptTailLines {
         [int]$MaxBytes = 2097152
     )
     if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+    # Feature 203 T025: the tail the hook dispatcher read once for this hook run answers when it is exactly this read.
+    $handedOver = Get-SpecrewHookTranscriptTailLines -Path $Path -MaxBytes $MaxBytes
+    if ($null -ne $handedOver) { return @($handedOver | Select-Object -Last $MaxLines) }
     try {
         $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
         try {
@@ -571,6 +619,28 @@ function Resolve-SpecrewBoundaryVerdictText {
     return [string]$form.Text
 }
 
+function Test-SpecrewVerdictNamesBoundary {
+    # Feature 203 T005 (FR-020): does a verdict's named boundary list include this boundary, reading aliases as one
+    # boundary (`review` is `review-signoff`)? A verdict approves the boundary it is going TO. Accepting the "from" end
+    # too let `approved for tasks`, retyped while tasks -> before-implement waits, cross before-implement.
+    [OutputType([bool])]
+    param([AllowNull()][string[]]$Named, [AllowNull()][string[]]$Boundary)
+    $canon = {
+        param([string]$b)
+        $v = ([string]$b).Trim().ToLowerInvariant()
+        if (Get-Command Normalize-SpecrewCanonicalBoundaryType -ErrorAction SilentlyContinue) {
+            try { $v = [string](Normalize-SpecrewCanonicalBoundaryType -Boundary $v) } catch { $null = $_ }
+        }
+        $v
+    }
+    $targets = @(@($Boundary) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { & $canon ([string]$_) })
+    foreach ($name in @($Named)) {
+        if ([string]::IsNullOrWhiteSpace([string]$name)) { continue }
+        if ($targets -ccontains (& $canon ([string]$name))) { return $true }
+    }
+    return $false
+}
+
 function Get-SpecrewPromptEntryBoundaryVerdict {
     # W45 (2026-08-22): CAPTURE THE VERDICT BEFORE THE TURN STARTS, EVEN WITH NO TRANSCRIPT.
     #
@@ -591,13 +661,16 @@ function Get-SpecrewPromptEntryBoundaryVerdict {
     # fabrications it produced both fired ~37s after a packet render, on machinery turns. Here the text
     # is the live prompt: it cannot be stale, cannot be the agent's, and cannot be a re-read of an
     # earlier turn, because the host hands it over exactly once, when the human submits it. Every
-    # conservatism the tokenizer enforces still applies, and a transcript-bearing host never reaches
-    # this path at all.
+    # conservatism the tokenizer enforces still applies. A transcript-bearing host reaches this path only
+    # when the waiting crossing's packet has left the tail (Feature 203 T005, Get-SpecrewOutOfTailPromptVerdict),
+    # and then with -RequireNamedTarget and only for a packet this session verifiably showed.
     [OutputType([pscustomobject])]
     param(
         [Parameter()][AllowNull()][string]$ProjectRoot,
         [Parameter()][AllowNull()][string]$LastUserMessage,
-        [Parameter()][AllowNull()][string]$HostKind
+        [Parameter()][AllowNull()][string]$HostKind,
+        # Feature 203 T005 (FR-019): the reply must name the crossing's target boundary, because no packet is in view.
+        [switch]$RequireNamedTarget
     )
 
     $result = [pscustomobject]@{ Found = $false; FromBoundary = $null; ToBoundary = $null; VerdictText = $null; HumanText = $null; Reason = 'no-prompt' }
@@ -629,17 +702,37 @@ function Get-SpecrewPromptEntryBoundaryVerdict {
         $result.Reason = ("not-approval:{0}" -f $verdict.Action)
         return $result
     }
+    # Feature 203 T004 (DA-3): the phrase starts the message, as Resolve-SpecrewTypedAct requires. The token reader alone
+    # took 'I approved for tasks yesterday' as an approval of the waiting crossing; the boundary writer refused it, and
+    # the human was then told a verdict they never gave had failed to record.
+    if ($text.TrimStart() -notmatch '^(?i)approv(?:e|ed)\b') {
+        $result.Reason = 'not-standalone'
+        return $result
+    }
+
+    # Feature 203 T005 (FR-020): another authority family's act answers its own writer, not this crossing: `approved for
+    # review round` reads the boundary `review`, and `approved for allowance reset` names none.
+    if (Get-Command Get-SpecrewTypedAuthorityShape -ErrorAction SilentlyContinue) {
+        $otherFamily = $null
+        try { $otherFamily = Get-SpecrewTypedAuthorityShape -Text $text } catch { $otherFamily = $null }
+        if ($null -ne $otherFamily) {
+            $result.Reason = 'other-authority-family'
+            return $result
+        }
+    }
 
     # Contradiction cross-check against the ONE pending crossing - the same rule the marker path
     # applies. A human who named a different boundary makes the tie ambiguous -> un-authorized.
     $named = @($verdict.NamedBoundaries)
     if ($named.Count -gt 0) {
-        $pendingSet = @($pendingFromMarker, $pendingToMarker, [string]$pending.PendingFromBoundary, [string]$pending.PendingToBoundary) |
-            Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -Unique
-        if (@($named | Where-Object { $pendingSet -contains $_ }).Count -eq 0) {
+        if (-not (Test-SpecrewVerdictNamesBoundary -Named $named -Boundary @($pendingToMarker, [string]$pending.PendingToBoundary))) {
             $result.Reason = 'named-boundary-contradicts-pending'
             return $result
         }
+    }
+    elseif ($RequireNamedTarget) {
+        $result.Reason = 'no-named-target'
+        return $result
     }
 
     $result.Found = $true
@@ -668,7 +761,11 @@ function Get-SpecrewCapturedBoundaryVerdict {
         [int]$MaxTailLines = 500,
         [Parameter()][AllowNull()][string]$HostKind
     )
-    $result = [pscustomobject]@{ Found = $false; FromBoundary = $null; ToBoundary = $null; VerdictText = $null; HumanText = $null; Reason = 'no-transcript'; MarkerCrossingId = $null }
+    # Feature 203 T004 (FR-022): the captured human turn's own message id and text travel with the verdict, so the writer
+    # can cite that turn and re-read it; both are empty when the verdict came from the prompt this hook was handed.
+    # Feature 203 T005 (FR-019): WaitingMarkerInTail says whether the waiting crossing's own packet marker is in the tail
+    # this reader read; $null when no crossing waits or it could not tell.
+    $result = [pscustomobject]@{ Found = $false; FromBoundary = $null; ToBoundary = $null; VerdictText = $null; HumanText = $null; Reason = 'no-transcript'; MarkerCrossingId = $null; MessageId = ''; TurnText = ''; EntryId = ''; WaitingMarkerInTail = $null }
     if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not (Test-Path -LiteralPath $TranscriptPath -PathType Leaf)) { return $result }
     # F-197 iter-004 (T070, #2885): one shared memoized parse (path,mtime,MaxLines); finalize with -Raw here.
     # The shared extract holds only user/assistant message turns; a tail with no message turns falls through to
@@ -698,6 +795,24 @@ function Get-SpecrewCapturedBoundaryVerdict {
     # capture reads it so a marker rendered against one crossing cannot capture against a successor.
     $markerRx = [regex]::new('SPECREW-VERDICT-BOUNDARY:\s*([a-z-]+)\s*(?:->|→|to)\s*([a-z-]+)(?:\s*@\s*(crossing-[0-9a-f]{8,}))?', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 
+    # Feature 203 T005 (FR-019): the crossing that waits, read once. Only its own marker can pair a reply here.
+    $waitingFrom = ''; $waitingTo = ''
+    if (-not [string]::IsNullOrWhiteSpace($ProjectRoot) -and (Get-Command Get-SpecrewPendingVerdictState -ErrorAction SilentlyContinue)) {
+        $waiting = $null
+        try { $waiting = Get-SpecrewPendingVerdictState -ProjectRoot $ProjectRoot } catch { $waiting = $null }
+        if ($null -ne $waiting -and [bool]$waiting.HasPendingVerdict) {
+            $waitingFrom = ([string]$waiting.PendingFromMarkerBoundary).ToLowerInvariant()
+            $waitingTo = ([string]$waiting.PendingToMarkerBoundary).ToLowerInvariant()
+            $result.WaitingMarkerInTail = $false
+            foreach ($turn in $turns) {
+                if ([string]$turn.role -ne 'assistant') { continue }
+                foreach ($found in $markerRx.Matches([string]$turn.text)) {
+                    if ($found.Groups[1].Value.ToLowerInvariant() -ceq $waitingFrom -and $found.Groups[2].Value.ToLowerInvariant() -ceq $waitingTo) { $result.WaitingMarkerInTail = $true }
+                }
+            }
+        }
+    }
+
     # Newest marker/response pair with a CLEAR approval wins. A newer marker with no response yet is just awaiting
     # the next user turn and must not mask an earlier approved marker that the hook has not had a chance to record.
     $sawMarker = $false
@@ -722,6 +837,9 @@ function Get-SpecrewCapturedBoundaryVerdict {
 
         $mFrom = $mm.Groups[1].Value.ToLowerInvariant()
         $mTo = $mm.Groups[2].Value.ToLowerInvariant()
+        # Feature 203 T005 (FR-019): the packet that was answered is the answer. A marker that is not the waiting crossing's
+        # is passed over; this one's refusal ends the read, where it used to walk back to an older answered pair.
+        $markerIsWaiting = ([string]::IsNullOrEmpty($waitingTo) -or ($mFrom -ceq $waitingFrom -and $mTo -ceq $waitingTo))
 
         # T004 / FR-010: the first VERDICT-BEARING human turn after that packet wins, and non-verdict turns in
         # between are scanned PAST rather than treated as the answer.
@@ -740,13 +858,28 @@ function Get-SpecrewCapturedBoundaryVerdict {
         # that packet, not this one. Without the bound a forward scan could attribute a newer packet's approval
         # to an older crossing, which is the fabrication direction.
         $humanText = $null
+        $humanTurn = $null
         for ($j = $i + 1; $j -lt $turns.Count; $j++) {
             if ([string]$turns[$j].role -eq 'assistant' -and $markerRx.IsMatch([string]$turns[$j].text)) { break }
             if (-not (Test-SpecrewTurnIsHumanVerdictEvidence -Turn $turns[$j])) { continue }
             $candidateText = Resolve-SpecrewBoundaryVerdictText -Text ([string]$turns[$j].text) -HostKind $HostKind
             $candidate = Test-SpecrewHumanVerdictToken -Text $candidateText
             if (-not $candidate.IsApproval -and -not $candidate.IsSendBack -and -not $candidate.IsDiscuss) { continue }
+            # Feature 203 T004 (round 12): an approval that does not start the message is a mention, not a verdict, so it
+            # is scanned past here like any other non-verdict turn; a send-back or discuss request still wins the window.
+            if ($candidate.IsApproval -and -not $candidate.IsSendBack -and -not $candidate.IsDiscuss -and
+                $candidateText.TrimStart() -notmatch '^(?i)approv(?:e|ed)\b') { continue }
+            # Feature 203 T004 (B5F-029 finding 1): another authority family's act (`approved for allowance reset`,
+            # `approved for review round`, a partial sign-off) does start the message, but it answers its own writer, not
+            # this packet, so it is scanned past too; the shared shape table is the one that says which family a text is.
+            if ($candidate.IsApproval -and -not $candidate.IsSendBack -and -not $candidate.IsDiscuss -and
+                (Get-Command Get-SpecrewTypedAuthorityShape -ErrorAction SilentlyContinue)) {
+                $otherFamily = $null
+                try { $otherFamily = Get-SpecrewTypedAuthorityShape -Text $candidateText } catch { $otherFamily = $null }
+                if ($null -ne $otherFamily) { continue }
+            }
             $humanText = $candidateText
+            $humanTurn = $turns[$j]
             break
         }
         if ([string]::IsNullOrWhiteSpace($humanText)) { $sawAwaiting = $true; continue }
@@ -754,16 +887,23 @@ function Get-SpecrewCapturedBoundaryVerdict {
         $verdict = Test-SpecrewHumanVerdictToken -Text $humanText
         if (-not $verdict.IsApproval) {
             if ([string]::IsNullOrWhiteSpace($result.Reason) -or $result.Reason -eq 'no-transcript') { $result.Reason = ("not-approval:{0}" -f $verdict.Action) }
+            if ($markerIsWaiting) { return $result }
+            continue
+        }
+        # Feature 203 T004 (DA-3): the phrase starts the message, as Resolve-SpecrewTypedAct and the prompt-entry reader
+        # require; 'I approved for tasks yesterday' is no verdict, not a verdict that failed to record.
+        if ($humanText.TrimStart() -notmatch '^(?i)approv(?:e|ed)\b') {
+            if ([string]::IsNullOrWhiteSpace($result.Reason) -or $result.Reason -eq 'no-transcript') { $result.Reason = 'not-standalone' }
             continue
         }
 
-        # Contradiction cross-check: if the human NAMED boundaries, at least one must match the marker's from/to;
+        # Contradiction cross-check: if the human NAMED boundaries, one must be the marker's target (FR-020, T005);
         # a human who named a DIFFERENT boundary makes the tie ambiguous -> un-authorized (safety rule).
         $named = @($verdict.NamedBoundaries)
         if ($named.Count -gt 0) {
-            $markerSet = @($mFrom, $mTo)
-            if (@($named | Where-Object { $markerSet -contains $_ }).Count -eq 0) {
+            if (-not (Test-SpecrewVerdictNamesBoundary -Named $named -Boundary @($mTo))) {
                 if ([string]::IsNullOrWhiteSpace($result.Reason) -or $result.Reason -eq 'no-transcript') { $result.Reason = 'named-boundary-contradicts-marker' }
+                if ($markerIsWaiting) { return $result }
                 continue
             }
         }
@@ -787,6 +927,13 @@ function Get-SpecrewCapturedBoundaryVerdict {
         $result.MarkerCrossingId = if ($mm.Groups[3].Success) { $mm.Groups[3].Value.ToLowerInvariant() } else { $null }
         $result.VerdictText = Get-SpecrewCapturedVerdictText -HumanText $humanText -ToBoundary $mTo
         $result.HumanText = $humanText
+        if ($null -ne $humanTurn -and $humanTurn.PSObject.Properties['message_id']) {
+            $result.MessageId = [string]$humanTurn.message_id
+            $result.TurnText = [string]$humanTurn.text
+            # Co-review round 8 (T004): the entry's own record, by which the writer tells it from another message with
+            # the same id and text.
+            if ($humanTurn.PSObject.Properties['entry_id']) { $result.EntryId = [string]$humanTurn.entry_id }
+        }
         $result.Reason = 'captured'
         return $result
     }
@@ -943,6 +1090,20 @@ function Get-SpecrewConversationTurnRolePartsFromObject {
     return [pscustomobject]@{ role = $role; parts = @($parts); verdict_evidence = $verdictEvidence }
 }
 
+function ConvertTo-SpecrewTypedActText {
+    # The wrappers a host or a redaction leaves in a message (query and environment wrappers, '[REDACTED]', a task
+    # notification, an aborted-turn marker), removed. Feature 203 T004 (co-review round 9, finding 1): ONE TEXT FORM FOR
+    # BOTH RECORDING PATHS. The transcript reader removed these and the prompt hook keyed the text as received, so a message
+    # carrying one had two keys and, once spent, was recorded again by the turn end. The prompt router and the act identity
+    # read the message through this too. Not trimmed: the caller trims, as each path did.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    $text = $Text -replace '</?user_query>', '' -replace '</?environment_details>', '' -replace '\[REDACTED\]', ''
+    $text = $text -replace '<task-notification>[\s\S]*?</task-notification>', '[task-notification]'
+    return ($text -replace '<turn_aborted>[\s\S]*?</turn_aborted>', '[turn aborted]')
+}
+
 function Format-SpecrewConversationTurnText {
     # The FINALIZE step: turn a shared {role; parts} extract into the final {role; text} a consumer needs, with
     # its OWN -Raw flag. -Raw (T002) preserves the message text VERBATIM (newlines + '## ' structure intact) for
@@ -964,9 +1125,7 @@ function Format-SpecrewConversationTurnText {
     }
     # strip query/redaction wrappers + the most obvious system-injected blocks (keep a short marker so the
     # signal survives without the bulk). These are targeted removals; they do not touch '## ' packet structure.
-    $text = $text -replace '</?user_query>', '' -replace '</?environment_details>', '' -replace '\[REDACTED\]', ''
-    $text = $text -replace '<task-notification>[\s\S]*?</task-notification>', '[task-notification]'
-    $text = $text -replace '<turn_aborted>[\s\S]*?</turn_aborted>', '[turn aborted]'
+    $text = ConvertTo-SpecrewTypedActText -Text $text
     # -Raw preserves internal whitespace (newlines + the markdown structure the packet round-trip needs); the
     # default flattens it for the bounded tail. Both trim the outer edges.
     $text = if ($Raw) { $text.Trim() } else { ($text -replace '\s+', ' ').Trim() }

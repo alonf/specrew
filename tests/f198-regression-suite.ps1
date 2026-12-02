@@ -117,6 +117,7 @@ $registry = @(
     # filesystem, the mutation gate that proves that harness can FAIL, and the grant write-scope
     # regression for DRIFT-198-I009-028.
     @{ area = 'the ONE path-identity primitive + structural enforcement (DRIFT-198-I009-015/016/017/027/031/033)'; path = 'tests/continuous-co-review/unit/path-identity.Tests.ps1'; kind = 'pester' }
+    @{ area = 'B5F-042 follow-up and B5F-039: every test that runs a hook-writing entry point or the preflight home check gives itself a private home (CI red on c7b55e5c)'; path = 'tests/unit/test-home-isolation.Tests.ps1'; kind = 'pester' }
     @{ area = 'path identity DIFFERENTIAL harness - the volume is the oracle (DRIFT-198-I009-032/033)'; path = 'tests/continuous-co-review/unit/path-identity-volume-differential.Tests.ps1'; kind = 'pester' }
     @{ area = 'differential harness falsifiability - mutation gate (maintainer decision 2026-07-29)'; path = 'tests/continuous-co-review/unit/path-identity-mutation-gate.Tests.ps1'; kind = 'pester'; serial = $true }
     @{ area = 'machinery path resolution + case-distinct dedup (DRIFT-198-I009-016/019)'; path = 'tests/continuous-co-review/unit/worktree-reviewer-machinery-paths.Tests.ps1'; kind = 'pester' }
@@ -149,6 +150,9 @@ $registry = @(
     @{ area = 'reviewer independence/fallback (shared engine)'; path = 'tests/continuous-co-review/unit/reviewer-independence-fallback.Tests.ps1'; kind = 'pester' }
     @{ area = 'empty-result retry-once (shared engine)'; path = 'tests/continuous-co-review/unit/empty-result-retry.Tests.ps1'; kind = 'pester' }
     @{ area = 'reviewer hook suppression - empty-exit0 root cause (shared engine)'; path = 'tests/continuous-co-review/unit/reviewer-hook-suppression.Tests.ps1'; kind = 'pester' }
+    @{ area = 'agent invoker drains an exited child''s output (T017, shared engine)'; path = 'tests/continuous-co-review/unit/agent-invoker-output-drain.Tests.ps1'; kind = 'pester' }
+    @{ area = 'bounded deterministic suite runner names and stops a hung suite (T015)'; path = 'tests/continuous-co-review/unit/bounded-suite-runner.Tests.ps1'; kind = 'pester' }
+    @{ area = 'bootstrap journal append claim: a vanished claim is never stale (T016)'; path = 'tests/unit/bootstrap-journal-claim-age.Tests.ps1'; kind = 'pester' }
     @{ area = 'file-primary reviewer result - codex empty-stdout file delivery (shared engine)'; path = 'tests/continuous-co-review/unit/reviewer-file-primary-result.Tests.ps1'; kind = 'pester' }
     @{ area = 'reviewed-state digest + exec-bit restoration (T034b partial)'; path = 'tests/continuous-co-review/unit/reviewed-state-digest.Tests.ps1'; kind = 'pester' }
     @{ area = 'universal recorded-run runner - language/framework-neutral evidence (T018/FR-015)'; path = 'tests/continuous-co-review/unit/recorded-run.Tests.ps1'; kind = 'pester' }
@@ -226,7 +230,7 @@ $registry = @(
     @{ area = 'Beta3 manual-walk hook isolation - Claude project hooks stay silent on Copilot and still dispatch under Claude'; path = 'tests/integration/refocus-deploy.tests.ps1'; kind = 'script'; serial = $true }
     @{ area = 'Beta3 workshop-before-spec preflight - exact gate, no state mutation, malformed bindings refuse'; path = 'tests/integration/specify-workshop-routing.tests.ps1'; kind = 'script'; serial = $true }
     @{ area = 'Beta3 code-lens artifact floor - valid manifest plus command-written reviewer authorization required before specify'; path = 'tests/unit/design-gate-code-implementation-artifact.tests.ps1'; kind = 'script' }
-    @{ area = 'Beta3 review authorization UX - concrete setup labels and --approve-round guidance, never generic authorization-ref placeholders'; path = 'tests/unit/authorization-ref-not-the-advice.tests.ps1'; kind = 'script' }
+    @{ area = 'Beta3 review authorization UX - concrete setup labels, never generic authorization-ref placeholders (203 T008: no --approve-round)'; path = 'tests/unit/authorization-ref-not-the-advice.tests.ps1'; kind = 'script' }
     @{ area = 'Beta3 installed module wrapper - GNU equals form preserves Windows drive paths across pwsh -File'; path = 'tests/unit/module-wrapper-windows-drive-equals.tests.ps1'; kind = 'script' }
     @{ area = 'Beta3 Windows init preflight - disposable Spec Kit probe stays short and outside long consumer paths'; path = 'tests/unit/spec-kit-preflight-path.Tests.ps1'; kind = 'pester' }
     @{ area = 'Beta3 project-rules register - host-neutral launch path carries no coordinator persona assignment'; path = 'tests/integration/multi-host-launch-path.tests.ps1'; kind = 'script' }

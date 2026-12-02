@@ -24,7 +24,11 @@ param(
     # T014: per-host event/output shaping. The neutral -Event vocabulary stays
     # host-blind (SessionStart | PostToolUse | UserPromptSubmit | PreToolUse);
     # the BINDING (per-host hook config) names both when it registers.
-    [ValidatePattern('^[A-Za-z0-9_.-]+$')][string]$HostKind = 'claude'
+    [ValidatePattern('^[A-Za-z0-9_.-]+$')][string]$HostKind = 'claude',
+    # Feature 203 T002 (DA-8): the project this fire belongs to, passed by the launcher when it runs this
+    # dispatcher from a live-engine pin. A pin is a checkout of the repository with its own .specrew, so walking up
+    # from this file would find the pin, not the project. Without it, the root is found as before.
+    [string]$ProjectRoot
 )
 
 function Write-EarlyDecisionOnlyNoopIfNeeded {
@@ -43,6 +47,12 @@ function Write-EarlyDecisionOnlyNoopIfNeeded {
 # fail — a kill switch placed after catalog/state parsing never gets reached when
 # the bug is in catalog/state parsing. Decision-only hosts still require no-op
 # JSON; use only the baked binding so the switch remains independent of project state.
+# B5F-040 (maintainer ruling 2026-11-11): no git command on the hook path takes an optional lock. The conformance
+# provider runs `git status` in the project on PostToolUse, UserPromptSubmit and Stop; plain `git status` may take
+# .git/index.lock to write refreshed stat data back, and a host that kills the hook mid-run then leaves the lock, so the
+# next commit in the project fails (the 203 worktree, 2026-11-10 16:08:07). Set here, before any provider starts, so
+# this process and every provider it starts inherit it.
+$env:GIT_OPTIONAL_LOCKS = '0'
 if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_REFOCUS_DISABLE)) {
     Write-EarlyDecisionOnlyNoopIfNeeded -EventName $Event -EncodedBinding $HostBinding
     exit 0
@@ -547,10 +557,15 @@ function ConvertFrom-DispatcherRuntimeBinding {
         #   followup-message  -> {"followup_message":...}              (cursor - best-effort re-triggered turn, NOT a hard same-turn block)
         #   none              -> cannot block; degrades to the cooperative instruction only
         StopBlockShape          = [string](Get-DispatcherMapValue -Map $Runtime -Key 'StopBlockShape' -Default 'none')
+        # Feature 203 T006 (FR-027, DA-4): the output field a host shows to the human and not to the model ('' when the host has
+        # none verified). A line a provider marks for the human goes there; on a host with none it is the turn end's stop.
+        VisibleLineField        = [string](Get-DispatcherMapValue -Map $Runtime -Key 'VisibleLineField' -Default '')
         # Feature 202 T002 (DA-1, option B): the host's declared input contract (host.psd1). $null when the
         # binding predates it; ConvertTo-SpecrewTurnRecord then uses the host-neutral defaults below.
         InputFieldMap           = Get-DispatcherMapValue -Map $Runtime -Key 'InputFieldMap'
-        OriginRules             = Get-DispatcherMapValue -Map $Runtime -Key 'OriginRules'
+        # Feature 203 T003 (FR-016, DA-2): how a host with no message id builds its stand-in identity; $null otherwise.
+        MessageIdentity         = Get-DispatcherMapValue -Map $Runtime -Key 'MessageIdentity'
+        OriginRules            = Get-DispatcherMapValue -Map $Runtime -Key 'OriginRules'
         InputTransform          = [string](Get-DispatcherMapValue -Map $Runtime -Key 'InputTransform' -Default '')
         # Feature 202 iteration 002, T016 (FR-028, DA-1): this host's payload signature and the other hosts'.
         PayloadSignature         = Get-DispatcherMapValue -Map $Runtime -Key 'PayloadSignature'
@@ -622,10 +637,45 @@ function Write-DispatcherUnrecognizedPayloadLog {
     catch { $null = $_ }
 }
 
+function Get-DispatcherLiveEngine {
+    # Feature 203 T002 (DA-8): the live-engine pin, or $null when no root is known or no pin is configured and the
+    # helper is not deployed. Beside the deployed copy; the scripts/internal twin finds it in the source tree.
+    # A pin record that exists while the helper is missing or fails refuses (round 1, finding 4): reading that as
+    # "no pin" would silently replace a configured pin with today's resolution.
+    param([AllowNull()][string]$ProjectRoot)
+    if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    $recordExists = Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf
+    $refused = [pscustomobject]@{ Refused = $true; Root = $null
+        Pin = [pscustomobject]@{ Configured = $true; Valid = $false; Root = $null; Commit = $null; Reason = 'helper-unavailable'; Detail = $null } }
+    $helper = @((Join-Path $PSScriptRoot 'live-engine-resolution.ps1'), (Join-Path $PSScriptRoot '../../extensions/specrew-speckit/scripts/live-engine-resolution.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace([string]$helper)) { if ($recordExists) { return $refused }; return $null }
+    try {
+        if (-not (Get-Command Resolve-SpecrewLiveEngineInternalRoot -ErrorAction SilentlyContinue)) { . $helper }
+        return (Resolve-SpecrewLiveEngineInternalRoot -ProjectRoot $ProjectRoot)
+    }
+    catch {
+        if ($recordExists) {
+            Write-DispatcherWarn -Code 'LIVE_ENGINE_REFUSED' -Message ("live-engine helper failed with a pin record present; refusing: {0}" -f $_.Exception.Message)
+            return $refused
+        }
+        return $null
+    }
+}
+
 function Find-DispatcherHostManifestPath {
     param([string]$Kind, [AllowNull()][string]$ProjectRoot)
     $starts = New-Object System.Collections.Generic.List[string]
-    foreach ($start in @($env:SPECREW_MODULE_PATH, $PSScriptRoot, $ProjectRoot)) {
+    # A valid pin supplies the host bindings. A configured but unusable pin skips the project tree: the providers
+    # refuse visibly, and the installed module's bindings only route the event to that refusal.
+    $liveEngine = Get-DispatcherLiveEngine -ProjectRoot $ProjectRoot
+    $pinConfigured = ($null -ne $liveEngine -and [bool]$liveEngine.Pin.Configured)
+    $walkStarts = if ($pinConfigured) { @() } else { @($env:SPECREW_MODULE_PATH, $PSScriptRoot, $ProjectRoot) }
+    if ($pinConfigured -and -not [bool]$liveEngine.Refused) {
+        $pinned = Join-Path ([string]$liveEngine.Pin.Root) ("hosts/{0}/host.psd1" -f $Kind)
+        if (Test-Path -LiteralPath $pinned -PathType Leaf) { return $pinned }
+    }
+    foreach ($start in $walkStarts) {
         if (-not [string]::IsNullOrWhiteSpace($start) -and (Test-Path -LiteralPath $start -PathType Container)) {
             $starts.Add((Resolve-Path -LiteralPath $start).Path) | Out-Null
         }
@@ -698,8 +748,23 @@ function Test-IsB3DeliveryEvent {
     return (Test-DispatcherEventInList -EventName $EventName -Events @(Get-DispatcherMapValue -Map $Binding -Key 'B3DeliveryEvents' -Default @('PostToolUse', 'UserPromptSubmit')))
 }
 
+function Test-DispatcherIsDeployedCopy {
+    return ($PSScriptRoot -match '[\\/]\.specify[\\/]extensions[\\/]specrew-speckit[\\/]scripts[\\/]?$')
+}
+
+function Get-DispatcherEngineScriptsDir {
+    # The deployed extension scripts this fire loads its catalog and providers from: the dispatcher's own folder
+    # when it is a deployed copy (the project's, or a live-engine pin's - Feature 203 T002), else the project's.
+    param([string]$ProjectRoot)
+    if (Test-DispatcherIsDeployedCopy) { return $PSScriptRoot }
+    return (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts')
+}
+
 function Get-DispatcherProjectRoot {
     # Resolve the project root (the dir holding .specrew) so the dispatcher works from ANY host cwd.
+    #
+    # An explicit root (Feature 203 T002: the launcher passes the host's project directory when it runs a pinned
+    # dispatcher) is used as given and never walked from; one without a .specrew is not a Specrew project.
     #
     # When THIS dispatcher is the DEPLOYED copy — its own directory is
     # <project>/.specify/extensions/specrew-speckit/scripts — its location reliably identifies the project the
@@ -708,7 +773,12 @@ function Get-DispatcherProjectRoot {
     # ~/.specrew), which a cwd-first walk-up would wrongly resolve. When it is the in-repo SOURCE copy
     # (scripts/internal, used in dev/tests) the dispatcher's own location is the framework repo rather than the
     # target project, so resolve from the cwd FIRST (the project under test), falling back to $PSScriptRoot.
-    $isDeployedCopy = $PSScriptRoot -match '[\\/]\.specify[\\/]extensions[\\/]specrew-speckit[\\/]scripts[\\/]?$'
+    param([AllowNull()][string]$ExplicitRoot)
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
+        if (-not (Test-Path -LiteralPath (Join-Path $ExplicitRoot '.specrew') -PathType Container)) { return $null }
+        return (Resolve-Path -LiteralPath $ExplicitRoot).Path
+    }
+    $isDeployedCopy = Test-DispatcherIsDeployedCopy
     $starts = if ($isDeployedCopy) { @($PSScriptRoot, (Get-Location).Path) } else { @((Get-Location).Path, $PSScriptRoot) }
     foreach ($start in $starts) {
         $candidate = $start
@@ -756,6 +826,8 @@ $script:DefaultTurnOriginRules = @(
     @{ Origin = 'host-injected'; Rule = 'hook-output-journal' },
     @{ Origin = 'host-injected'; Rule = 'prompt-pattern'; Pattern = '(?is)^\s*<(?:task-notification|hook_prompt|turn_aborted|system-reminder|environment_context)\b' },
     @{ Origin = 'host-injected'; Rule = 'prompt-pattern'; Pattern = '(?is)^\s*(?:Specrew:|Specrew\s+review\s+[-—]|\[specrew-|AWAITING YOUR VERDICT:|BOUNDARY NOT READY FOR A VERDICT:|Campaign review authority\b)' },
+    # Feature 203 T013 (B5F-064): another Claude session's message, in the wrapper Claude Code delivers it in.
+    @{ Origin = 'host-injected'; Rule = 'prompt-pattern'; Pattern = '(?s)^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\b' },
     @{ Origin = 'typed-user'; Rule = 'prompt-present' }
 )
 
@@ -799,6 +871,44 @@ function Get-DispatcherTurnFieldValue {
         if (-not [string]::IsNullOrWhiteSpace([string]$node)) { return [string]$node }
     }
     return $null
+}
+
+function ConvertTo-DispatcherEpochMilliseconds {
+    # A payload instant as UTC epoch milliseconds: Copilot's own channel sends a number, its Claude-hook channel an ISO
+    # string, which ConvertFrom-Json may already have turned into a DateTime. $null when it is neither.
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [DateTimeOffset]) { return $Value.ToUnixTimeMilliseconds() }
+    if ($Value -is [datetime]) { return ([DateTimeOffset]$Value.ToUniversalTime()).ToUnixTimeMilliseconds() }
+    $text = ([string]$Value).Trim()
+    if ($text -match '^\d{10,16}$') { return [int64]$text }
+    $parsed = [DateTimeOffset]::MinValue
+    if ([DateTimeOffset]::TryParse($text, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { return $parsed.ToUnixTimeMilliseconds() }
+    return $null
+}
+
+function Get-DispatcherStandInMessageId {
+    # Feature 203 T003 (FR-016, DA-2): the stand-in message id a binding declares (MessageIdentity Kind 'stand-in'): the
+    # session id, the instant in UTC epoch milliseconds and the prompt text, hashed. Every part must be present, or there
+    # is no identity, and the turn records nothing (FR-015).
+    param($Payload, $Binding, [AllowEmptyString()][string]$SessionId, [AllowEmptyString()][string]$TypedText)
+    $declared = Get-DispatcherMapValue -Map $Binding -Key 'MessageIdentity'
+    if ($null -eq $declared -or [string](Get-DispatcherMapValue -Map $declared -Key 'Kind' -Default '') -cne 'stand-in') { return $null }
+    if ([string]::IsNullOrWhiteSpace($SessionId) -or [string]::IsNullOrWhiteSpace($TypedText) -or $null -eq $Payload) { return $null }
+    $epochMs = $null
+    foreach ($path in @(Get-DispatcherTurnFieldPaths -Binding $Binding -Field 'Timestamp')) {
+        if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        $node = $Payload
+        foreach ($segment in $path.Split('.')) {
+            if ($null -eq $node -or $node -isnot [psobject] -or $null -eq $node.PSObject.Properties[$segment]) { $node = $null; break }
+            $node = $node.PSObject.Properties[$segment].Value
+        }
+        $epochMs = ConvertTo-DispatcherEpochMilliseconds -Value $node
+        if ($null -ne $epochMs) { break }
+    }
+    if ($null -eq $epochMs) { return $null }
+    $sha = { param([string]$s) ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.UTF8Encoding]::new($false).GetBytes($s)))).ToLowerInvariant() }
+    return (& $sha ('stand-in|{0}|{1}|{2}' -f $SessionId.Trim().ToLowerInvariant(), $epochMs, (& $sha $TypedText.Trim())))
 }
 
 function Get-DispatcherTurnFieldPaths {
@@ -910,6 +1020,19 @@ function ConvertTo-SpecrewTurnRecord {
     # the only recording path for a typed approval.
     $messageIdPaths = @(Get-DispatcherTurnFieldPaths -Binding $Binding -Field 'MessageId' | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
     $messageId = if ($isPromptEvent -and $messageIdPaths.Count -gt 0) { Get-DispatcherTurnFieldValue -Payload $Payload -Paths $messageIdPaths } else { $null }
+    $messageIdentity = if ($messageIdPaths.Count -gt 0) { 'declared' } else { 'none' }
+    # Feature 203 T003 (FR-016, DA-2): a host that sends no message id may declare a stand-in built from the payload alone,
+    # so every path that sees the prompt computes one key. Without it the prompt path keyed the turn on the time the hook
+    # ran, and Copilot's two channels for one prompt ran 727 ms apart (research.md R1).
+    if ($isPromptEvent -and $messageIdPaths.Count -eq 0) {
+        $standIn = Get-DispatcherStandInMessageId -Payload $Payload -Binding $Binding -SessionId ([string]$sessionId) -TypedText ([string]$typedText)
+        if (-not [string]::IsNullOrWhiteSpace($standIn)) { $messageId = $standIn; $messageIdentity = 'stand-in' }
+        # Feature 203 T004 (FR-016; option 1, 2026-11-04): a binding may declare the prompt event's own position key
+        # instead (Cursor, Antigravity). The provider builds it from the event; the turn end stays 'none'.
+        $declaredIdentity = Get-DispatcherMapValue -Map $Binding -Key 'MessageIdentity'
+        if ([string]::IsNullOrWhiteSpace([string]$messageId) -and $null -ne $declaredIdentity -and
+            [string](Get-DispatcherMapValue -Map $declaredIdentity -Key 'Kind' -Default '') -ceq 'position-key') { $messageIdentity = 'position-key' }
+    }
     return [ordered]@{
         schema           = 'specrew-turn-record/v1'
         event            = $EventName
@@ -923,7 +1046,7 @@ function ConvertTo-SpecrewTurnRecord {
         stop_hook_active = ($stopHookActive -eq $true -or [string]$stopHookActive -eq 'True')
         tool             = $tool
         message_id       = if ([string]::IsNullOrWhiteSpace([string]$messageId)) { $null } else { [string]$messageId }
-        message_identity = if ($messageIdPaths.Count -gt 0) { 'declared' } else { 'none' }
+        message_identity = $messageIdentity
     }
 }
 
@@ -939,7 +1062,7 @@ function ConvertTo-DispatcherTurnRecordArgument {
 function Get-DispatcherCatalog {
     param([string]$ProjectRoot)
     foreach ($path in @(
-            (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/refocus-scopes.json'),
+            (Join-Path (Split-Path -Parent (Get-DispatcherEngineScriptsDir -ProjectRoot $ProjectRoot)) 'refocus-scopes.json'),
             (Join-Path $ProjectRoot 'extensions/specrew-speckit/refocus-scopes.json')
         )) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
@@ -955,12 +1078,19 @@ function Get-DispatcherCatalog {
 function Resolve-ProviderCommandPath {
     param([string]$ProjectRoot, [string]$Command)
     # Security control (lens 5 / FR-004): provider commands MUST resolve under the
-    # project's deployed extension tree — an out-of-tree command is refused.
-    $deployedDir = Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts'
+    # deployed extension tree this fire runs from (the project's, or a live-engine pin's) — an out-of-tree
+    # command is refused.
+    $deployedDir = Get-DispatcherEngineScriptsDir -ProjectRoot $ProjectRoot
     $candidate = Join-Path $deployedDir (Split-Path -Leaf $Command)
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
-    # Self-host fallback: the Specrew repo's own internal scripts dir.
+    # Self-host fallback: the Specrew repo's own internal scripts dir, or the live-engine pin's when one is
+    # configured (Feature 203 T002); an unusable pin offers no fallback.
     $selfHost = Join-Path $ProjectRoot 'scripts/internal'
+    $liveEngine = Get-DispatcherLiveEngine -ProjectRoot $ProjectRoot
+    if ($null -ne $liveEngine -and [bool]$liveEngine.Pin.Configured) {
+        if ([bool]$liveEngine.Refused) { return $null }
+        $selfHost = [string]$liveEngine.Root
+    }
     $candidate = Join-Path $selfHost (Split-Path -Leaf $Command)
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
     return $null
@@ -1037,6 +1167,103 @@ function Invoke-ProviderProcess {
     finally {
         $proc.Dispose()
     }
+}
+
+function New-DispatcherHookGitSnapshot {
+    # Feature 203 T025 (F3, the hook cost; DRIFT-073): ONE git snapshot per hook run, handed to the providers. Each
+    # provider is its own pwsh process, and each re-asked the same read-only questions - is this a work tree, the
+    # prefix, HEAD, the short HEAD, the branch, the last subject, the working tree's status: 23 git processes per Stop
+    # run on 3ced8938b, about 0.2 s each. The dispatcher asks them once, in three processes, and writes the answers to a
+    # file the providers find through SPECREW_HOOK_GIT_SNAPSHOT (Get-SpecrewHookGitSnapshot reads it). A provider that
+    # finds no snapshot for its own project root asks git itself, exactly as before, so a missing or failed snapshot
+    # costs time and never changes an answer. The status listing is taken as the turn-delta core always took it
+    # (porcelain v1, every untracked file, core.quotepath=false, confined to the project with `-- .`).
+    # Returns the snapshot file's path, or $null when no snapshot was written.
+    param([AllowNull()][string]$ProjectRoot)
+    if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    try {
+        $root = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
+        $revParse = @(& git -C $root rev-parse --is-inside-work-tree --show-prefix --abbrev-ref HEAD 2>$null)
+        $revParseOk = ($LASTEXITCODE -eq 0 -and $revParse.Count -eq 3 -and ([string]$revParse[0]).Trim() -ceq 'true')
+        $headLines = @(& git -C $root log -1 '--format=%H%n%h%n%s' 2>$null)
+        $headOk = ($LASTEXITCODE -eq 0 -and $headLines.Count -ge 2 -and -not [string]::IsNullOrWhiteSpace([string]$headLines[0]))
+        $statusLines = @()
+        $statusOk = $false
+        if ($revParseOk) {
+            $statusLines = @(& git -c core.quotepath=false -C $root status --porcelain=v1 --untracked-files=all -- . 2>$null | ForEach-Object { [string]$_ })
+            $statusOk = ($LASTEXITCODE -eq 0)
+        }
+        $snapshot = [ordered]@{
+            schema       = '1'
+            project_root = $root
+            taken_at     = [DateTimeOffset]::UtcNow.ToString('o')
+            rev_parse_ok = $revParseOk
+            inside       = $(if ($revParseOk) { ([string]$revParse[0]).Trim() } else { '' })
+            prefix       = $(if ($revParseOk) { ([string]$revParse[1]).Trim() } else { '' })
+            branch       = $(if ($revParseOk) { ([string]$revParse[2]).Trim() } else { '' })
+            head_ok      = $headOk
+            head         = $(if ($headOk) { ([string]$headLines[0]).Trim() } else { '' })
+            head_short   = $(if ($headOk) { ([string]$headLines[1]).Trim() } else { '' })
+            subject      = $(if ($headOk -and $headLines.Count -ge 3) { ([string]$headLines[2]).Trim() } else { '' })
+            status_ok    = $statusOk
+            status_lines = @($statusLines)
+        }
+        $directory = Join-Path ([System.IO.Path]::GetTempPath()) 'specrew-hook-run'
+        [void][System.IO.Directory]::CreateDirectory($directory)
+        # Snapshots of earlier runs that did not get to remove their own (a killed hook) are cleared here.
+        foreach ($stale in @([System.IO.Directory]::GetFiles($directory, 'git-*.json'))) {
+            try { if (([DateTime]::UtcNow - [System.IO.File]::GetLastWriteTimeUtc($stale)).TotalMinutes -gt 30) { [System.IO.File]::Delete($stale) } } catch { $null = $_ }
+        }
+        $path = Join-Path $directory ('git-{0}-{1}.json' -f $PID, [guid]::NewGuid().ToString('N').Substring(0, 12))
+        [System.IO.File]::WriteAllText($path, ($snapshot | ConvertTo-Json -Depth 4 -Compress), [System.Text.UTF8Encoding]::new($false))
+        return $path
+    }
+    catch { return $null }
+}
+
+function New-DispatcherHookTranscriptTail {
+    # Feature 203 T025 (DRIFT-073): ONE transcript tail read per hook run, handed to the providers. A Stop run read the
+    # tail five times in three processes: three 2 MB windows in the handover's stores and two Get-Content -Tail in the
+    # conformance provider, which is seconds-scale on a large transcript on Windows. The dispatcher reads the same 2 MB
+    # backward window once, writes it beside a small record of what it is (the transcript's full path and its length
+    # then), and names the record in SPECREW_HOOK_TRANSCRIPT_TAIL. Get-SpecrewHookTranscriptTailLines answers from it only
+    # while the transcript is exactly that long - a host still flushing the turn makes it grow, and then the reader reads
+    # the file as before - and only for a window it covers. Returns the record's path and the window's, or $null.
+    param([AllowNull()][string]$TranscriptPath)
+    if ([string]::IsNullOrWhiteSpace($TranscriptPath)) { return $null }
+    try {
+        $source = [System.IO.Path]::GetFullPath($TranscriptPath)
+        if (-not [System.IO.File]::Exists($source)) { return $null }
+        $fs = [System.IO.File]::Open($source, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        try {
+            $length = $fs.Length
+            if ($length -le 0) { return $null }
+            $window = [int64][Math]::Min($length, [int64]2097152)
+            [void]$fs.Seek(-$window, [System.IO.SeekOrigin]::End)
+            $bytes = New-Object byte[] ([int]$window)
+            $offset = 0
+            while ($offset -lt $window) {
+                $read = $fs.Read($bytes, $offset, ([int]$window - $offset))
+                if ($read -le 0) { break }
+                $offset += $read
+            }
+            if ($offset -ne $window) { return $null }
+        }
+        finally { $fs.Dispose() }
+        $directory = Join-Path ([System.IO.Path]::GetTempPath()) 'specrew-hook-run'
+        [void][System.IO.Directory]::CreateDirectory($directory)
+        foreach ($stale in @([System.IO.Directory]::GetFiles($directory, 'tail-*'))) {
+            try { if (([DateTime]::UtcNow - [System.IO.File]::GetLastWriteTimeUtc($stale)).TotalMinutes -gt 30) { [System.IO.File]::Delete($stale) } } catch { $null = $_ }
+        }
+        $stem = Join-Path $directory ('tail-{0}-{1}' -f $PID, [guid]::NewGuid().ToString('N').Substring(0, 12))
+        $tailPath = $stem + '.bin'
+        $metaPath = $stem + '.json'
+        [System.IO.File]::WriteAllBytes($tailPath, $bytes)
+        $meta = [ordered]@{ schema = '1'; source_path = $source; source_length = $length; window_bytes = $window; tail_path = $tailPath }
+        [System.IO.File]::WriteAllText($metaPath, ($meta | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
+        return [pscustomobject]@{ meta = $metaPath; tail = $tailPath }
+    }
+    catch { return $null }
 }
 
 # ---------------------------------------------------------------------------
@@ -1356,7 +1583,7 @@ function Get-DispatcherRecordingDisclosure {
 }
 
 function Write-InjectionOutput {
-    param([string]$EventName, [string]$Payload, $Binding, [AllowNull()][string]$ProjectRoot)
+    param([string]$EventName, [string]$Payload, $Binding, [AllowNull()][string]$ProjectRoot, [string[]]$VisibleLines = @())
     # F-174 iter-11 (P2): cap-overflow observability. Every current hook host caps its output (claude STDOUT +
     # additionalContext at 10,000 chars on v2.1.177; codex drops oversized additionalContext; copilot/cursor
     # caps unverified-but-suspected). When the ASSEMBLED payload (all provider fragments joined - the bootstrap
@@ -1369,6 +1596,8 @@ function Write-InjectionOutput {
         Write-DispatcherWarn -Code 'PAYLOAD_OVERSIZE' -Message ("assembled {0} payload is {1} chars (> the 10000 host hook-output cap); the host will drop it to a file + preview and the directive may not reach the model - a provider's inlined content needs tightening (F-174 P2)" -f $EventName, $Payload.Length)
     }
     $renderedOutput = ConvertTo-DispatcherInjectionOutput -EventName $EventName -Payload $Payload -Binding $Binding
+    $visibleField = [string](Get-DispatcherMapValue -Map $Binding -Key 'VisibleLineField' -Default '')
+    if (-not [string]::IsNullOrWhiteSpace($visibleField) -and @($VisibleLines).Count -gt 0) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $visibleField -Lines $VisibleLines }
     $decisionOnly = Test-DispatcherEventInList -EventName $EventName -Events @(Get-DispatcherMapValue -Map $Binding -Key 'DecisionOnlyEvents' -Default @())
     $script:DispatcherRecordingDegradedThisFire = $false
     $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text $Payload -EventName $EventName -OutputKind 'payload'
@@ -1383,6 +1612,7 @@ function Write-InjectionOutput {
         if (-not [string]::IsNullOrWhiteSpace($disclosure)) {
             $Payload = ([string]$Payload).TrimEnd() + "`n`n" + $disclosure
             $renderedOutput = ConvertTo-DispatcherInjectionOutput -EventName $EventName -Payload $Payload -Binding $Binding
+            if (-not [string]::IsNullOrWhiteSpace($visibleField) -and @($VisibleLines).Count -gt 0) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $visibleField -Lines $VisibleLines }
             $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text $Payload -EventName $EventName -OutputKind 'payload'
             if ($recorded -and ([string]$renderedOutput).Trim() -cne ([string]$Payload).Trim()) {
                 $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text ([string]$renderedOutput) -EventName $EventName -OutputKind 'envelope'
@@ -1416,6 +1646,27 @@ function Write-DecisionOnlyNoopIfNeeded {
 # The blocking StopBlockShapes (a host that force-continues the turn); 'none' is excluded (cannot block).
 $script:SpecrewStopBlockShapes = @('decision-block', 'decision-continue', 'followup-message')
 
+function Complete-DispatcherTurnEnd {
+    # Feature 203 T011 (DRIFT-054): the ordering rule's one call site. The turn-end store lives beside this dispatcher in the
+    # deployed scripts folder; a store that cannot be loaded or a session it cannot place leaves the turn open (fail-open:
+    # the next Stop judges it again) and says so on stderr.
+    param([string]$ProjectRoot, [string]$HostKind, [string]$SessionId, [bool]$Blocked, [string[]]$BlockedBy = @(), [string[]]$BlockNotEmitted = @())
+    try {
+        if (-not (Get-Command -Name 'Complete-SpecrewTurnEnd' -ErrorAction SilentlyContinue)) {
+            $storePath = Join-Path $PSScriptRoot 'turn-end-store.ps1'
+            if (-not (Test-Path -LiteralPath $storePath -PathType Leaf)) {
+                $storePath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'extensions/specrew-speckit/scripts/turn-end-store.ps1'
+            }
+            if (Test-Path -LiteralPath $storePath -PathType Leaf) { . $storePath }
+        }
+        if (-not (Get-Command -Name 'Complete-SpecrewTurnEnd' -ErrorAction SilentlyContinue) -or [string]::IsNullOrWhiteSpace($ProjectRoot)) { return }
+        $paths = Get-SpecrewTurnEndPaths -ProjectRoot $ProjectRoot -HostKind $HostKind -SessionId $SessionId
+        if ($null -eq $paths) { return }
+        $null = Complete-SpecrewTurnEnd -StateRoot ([string]$paths.StateRoot) -Blocked $Blocked -BlockedBy $BlockedBy -BlockNotEmitted $BlockNotEmitted
+    }
+    catch { Write-DispatcherWarn -Code 'TURN_END_COMMIT_FAILED' -Message $_.Exception.Message }
+}
+
 function Write-StopBlockOutput {
     # FR-004/FR-005/FR-015 (185): emit the host's STOP-BLOCK envelope (to the hook's stdout) so the agent
     # force-continues and renders the 6-section re-entry packet AT the stop (the $Reason carries the directive).
@@ -1426,9 +1677,13 @@ function Write-StopBlockOutput {
         [string]$Shape,
         [string]$Reason,
         [AllowNull()][string]$ProjectRoot,
-        [string]$EventName = 'Stop'
+        [string]$EventName = 'Stop',
+        [AllowEmptyString()][string]$VisibleField = '',
+        [string[]]$VisibleLines = @()
     )
     $renderedOutput = ConvertTo-DispatcherStopBlockOutput -Shape $Shape -Reason $Reason
+    $showField = (-not [string]::IsNullOrWhiteSpace($VisibleField) -and @($VisibleLines).Count -gt 0)
+    if ($showField) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $VisibleField -Lines $VisibleLines }
     if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
         $script:DispatcherRecordingDegradedThisFire = $false
         $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text $Reason -EventName $EventName -OutputKind 'payload'
@@ -1440,6 +1695,7 @@ function Write-StopBlockOutput {
             if (-not [string]::IsNullOrWhiteSpace($disclosure)) {
                 $Reason = ([string]$Reason).TrimEnd() + "`n`n" + $disclosure
                 $renderedOutput = ConvertTo-DispatcherStopBlockOutput -Shape $Shape -Reason $Reason
+                if ($showField) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $VisibleField -Lines $VisibleLines }
                 $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text $Reason -EventName $EventName -OutputKind 'payload'
                 if ($recorded) { $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text ([string]$renderedOutput) -EventName $EventName -OutputKind 'envelope' }
             }
@@ -1538,7 +1794,9 @@ function Restore-DispatcherUndeliveredNotRecordedLine {
             $at = if ($row.PSObject.Properties['recorded_at']) { ConvertTo-DispatcherInstant -Value $row.recorded_at } else { $null }
             if ($null -eq $at -or $at -lt $script:DispatcherStartedUtc) { continue }
             $retype = if ($retypes.ContainsKey([string]$row.entry_key)) { [string]$retypes[[string]$row.entry_key] } else { '' }
-            if (-not [string]::IsNullOrWhiteSpace($retype) -and $delivered.Contains(("your earlier '{0}'" -f $retype))) { continue }
+            # Feature 203 T006: every reason's line quotes the phrase; the 202 check matched only "your earlier '<phrase>'", so the
+            # origin-unconfirmed line ("your '<phrase>' was received") read as undelivered and was said again at every message.
+            if (-not [string]::IsNullOrWhiteSpace($retype) -and $delivered.Contains(("'{0}'" -f $retype))) { continue }
             (([pscustomobject][ordered]@{ event = 'authority-phrase-not-recorded-undelivered'; entry_key = [string]$row.entry_key; host_kind = [string]$row.host_kind; session_id = $rowSession; recorded_at = [DateTimeOffset]::UtcNow.ToString('o') }) | ConvertTo-Json -Compress) |
                 Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
             $restored++
@@ -1546,6 +1804,70 @@ function Restore-DispatcherUndeliveredNotRecordedLine {
         if ($restored -gt 0) { Write-DispatcherWarn -Code 'NOT_RECORDED_LINE_UNDELIVERED' -Message 'the not-recorded approval line marked during this prompt did not reach the human, so it is said again at the next prompt' }
     }
     catch { Write-DispatcherWarn -Code 'NOT_RECORDED_LINE_UNDELIVERED' -Message ("could not restore the undelivered not-recorded line: {0}" -f $_.Exception.Message) }
+}
+
+# Feature 203 T006 (FR-027, DA-4): A LINE FOR THE HUMAN. A provider prefixes a line with this marker when the human must read
+# it in this turn (a typed approval that recorded nothing). The marker is removed and the line stays in what the model gets;
+# a host whose binding names a VisibleLineField also shows it to the human there (Claude: systemMessage, research.md R3).
+# A host with none verified gets it as the turn end's stop, once: the model is told to say it (FR-027, a keep in B5F-004).
+$script:SpecrewVisibleLineMarker = '<<<SPECREW-VISIBLE-LINE>>>'
+
+function Split-DispatcherVisibleLines {
+    param([AllowEmptyString()][string]$Text)
+    $visible = [System.Collections.Generic.List[string]]::new()
+    $kept = foreach ($line in ([string]$Text -split '\r?\n')) {
+        if ($line.StartsWith($script:SpecrewVisibleLineMarker)) {
+            $said = $line.Substring($script:SpecrewVisibleLineMarker.Length).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($said) -and -not $visible.Contains($said)) { $visible.Add($said) }
+            $said
+        }
+        else { $line }
+    }
+    return [pscustomobject]@{ Text = ((@($kept) -join "`n").Trim()); Visible = [string[]]$visible.ToArray() }
+}
+
+function Add-DispatcherVisibleLineField {
+    # The host's visible field on the JSON it is sent; output that is not a JSON object becomes one, since the human-facing
+    # field is the only part of a plain Stop output any host shows.
+    param([AllowNull()][AllowEmptyString()][string]$Rendered, [AllowNull()][AllowEmptyString()][string]$Field, [string[]]$Lines = @())
+    $said = @(@($Lines) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    if ([string]::IsNullOrWhiteSpace($Field) -or $said.Count -eq 0) { return $Rendered }
+    $object = $null
+    if (([string]$Rendered).TrimStart().StartsWith('{')) { try { $object = [string]$Rendered | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch { $object = $null } }
+    if ($null -eq $object) { $object = @{} }
+    $object[$Field] = ($said -join "`n")
+    return ($object | ConvertTo-Json -Depth 10 -Compress)
+}
+
+function Get-DispatcherVisiblePendingPath {
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId)
+    if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    $key = -join ([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(('{0}|{1}' -f ([string]$HostKind).ToLowerInvariant(), [string]$SessionId))) | Select-Object -First 8 | ForEach-Object { $_.ToString('x2') })
+    return (Join-Path $ProjectRoot (".specrew/runtime/visible-line-pending/{0}.txt" -f $key))
+}
+
+function Save-DispatcherVisiblePending {
+    # A host with no visible field: the lines the prompt event gave the model are owed to the human at this turn's end.
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId, [string[]]$Lines = @())
+    $path = Get-DispatcherVisiblePendingPath -ProjectRoot $ProjectRoot -HostKind $HostKind -SessionId $SessionId
+    if ($null -eq $path -or @($Lines).Count -eq 0) { return }
+    try {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path)) | Out-Null
+        [IO.File]::AppendAllLines($path, [string[]]@($Lines), [Text.UTF8Encoding]::new($false))
+    }
+    catch { Write-DispatcherWarn -Code 'VISIBLE_LINE_PENDING' -Message ("could not keep the human's line for the turn end: {0}" -f $_.Exception.Message) }
+}
+
+function Pop-DispatcherVisiblePending {
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId)
+    $path = Get-DispatcherVisiblePendingPath -ProjectRoot $ProjectRoot -HostKind $HostKind -SessionId $SessionId
+    if ($null -eq $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    try {
+        $lines = @([IO.File]::ReadAllLines($path) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        Remove-Item -LiteralPath $path -Force
+        return $lines
+    }
+    catch { return @() }
 }
 
 function ConvertTo-DispatcherStopBlockOutput {
@@ -1574,6 +1896,14 @@ function Resolve-DispatcherHookHealthModulePath {
     # holds it, then fall back to the installed module base. Returns $null if it is not found.
     param([AllowNull()][string]$ProjectRoot)
     $rel = 'scripts/internal/continuous-co-review/hook-health-receipt.ps1'
+    # Feature 203 T002: a configured live-engine pin is the only source; an unusable one resolves nothing.
+    $liveEngine = Get-DispatcherLiveEngine -ProjectRoot $ProjectRoot
+    if ($null -ne $liveEngine -and [bool]$liveEngine.Pin.Configured) {
+        if ([bool]$liveEngine.Refused) { return $null }
+        $pinned = Join-Path ([string]$liveEngine.Pin.Root) $rel
+        if (Test-Path -LiteralPath $pinned -PathType Leaf) { return $pinned }
+        return $null
+    }
     foreach ($start in @($env:SPECREW_MODULE_PATH, $PSScriptRoot, $ProjectRoot)) {
         if ([string]::IsNullOrWhiteSpace($start) -or -not (Test-Path -LiteralPath $start -PathType Container)) { continue }
         $candidate = (Resolve-Path -LiteralPath $start).Path
@@ -1680,7 +2010,7 @@ try {
     $earlyHostRuntimeBinding = Resolve-DispatcherHostRuntimeBinding -Kind $HostKind -ProjectRoot $null -EncodedBinding $HostBinding
 
     # Self-gate: a stray hook firing outside a Specrew project is a silent no-op.
-    $projectRoot = Get-DispatcherProjectRoot
+    $projectRoot = Get-DispatcherProjectRoot -ExplicitRoot $ProjectRoot
     if ($null -eq $projectRoot) {
         Write-DecisionOnlyNoopIfNeeded -EventName $Event -Binding $earlyHostRuntimeBinding
         exit 0
@@ -1790,6 +2120,23 @@ try {
     # dropping one directive. Collect distinct reasons here and MERGE them below so BOTH survive. A single
     # blocking provider collapses to a 1-element list = identical output to the old single-reason path.
     $stopBlockReasons = New-Object System.Collections.Generic.List[string]
+    # Feature 203 T011 (DRIFT-054): which checks blocked, for the turn's history line.
+    $stopBlockProviders = New-Object System.Collections.Generic.List[string]
+    # Feature 203 T006: the lines providers marked for the human (Split-DispatcherVisibleLines).
+    $visibleLines = New-Object System.Collections.Generic.List[string]
+    # Feature 203 T025: one git snapshot for this hook run, for the providers that read git state; inherited by each
+    # provider process through the environment and removed when the providers are done.
+    $hookGitSnapshotPath = $null
+    $hookTranscriptTail = $null
+    if (@($providers | Where-Object { [string]$_.id -in @('handover', 'conformance', 'co-review-navigator', 'bootstrap') }).Count -gt 0) {
+        $hookGitSnapshotPath = New-DispatcherHookGitSnapshot -ProjectRoot $projectRoot
+        if (-not [string]::IsNullOrWhiteSpace($hookGitSnapshotPath)) { $env:SPECREW_HOOK_GIT_SNAPSHOT = $hookGitSnapshotPath }
+        # The same hand-over for the transcript's tail, for the providers that read it.
+        if (@($providers | Where-Object { [string]$_.id -in @('handover', 'conformance') }).Count -gt 0) {
+            $hookTranscriptTail = New-DispatcherHookTranscriptTail -TranscriptPath ([string]$turnRecord.transcript_path)
+            if ($null -ne $hookTranscriptTail) { $env:SPECREW_HOOK_TRANSCRIPT_TAIL = [string]$hookTranscriptTail.meta }
+        }
+    }
     foreach ($provider in $providers) {
         $kind = if ($provider.PSObject.Properties['kind']) { [string]$provider.kind } else { 'inject' }
         $providerId = [string]$provider.id
@@ -1983,9 +2330,12 @@ try {
                 if ((-not [string]::IsNullOrWhiteSpace($thisReason)) -and (-not $stopBlockReasons.Contains($thisReason))) {
                     $stopBlockReasons.Add($thisReason) | Out-Null
                 }
+                if (-not $stopBlockProviders.Contains([string]$providerId)) { $stopBlockProviders.Add([string]$providerId) | Out-Null }
             }
             else {
-                $fragments.Add((New-DispatcherFragment -ProviderId $providerId -Text $stdoutTrim -Order $providerOrder)) | Out-Null
+                $split = Split-DispatcherVisibleLines -Text $stdoutTrim
+                foreach ($said in $split.Visible) { if (-not $visibleLines.Contains($said)) { $visibleLines.Add($said) | Out-Null } }
+                if (-not [string]::IsNullOrWhiteSpace($split.Text)) { $fragments.Add((New-DispatcherFragment -ProviderId $providerId -Text $split.Text -Order $providerOrder)) | Out-Null }
                 if ($providerId -eq 'refocus' -and $null -ne $sessionState -and -not $stateCorrupt) {
                     $facts = Get-BannerFacts -Payload $result.StdOut
                     $outcome = if ($result.StdErr -match 'WARN BUDGET_EXCEEDED') { 'budget-clipped' } else { 'injected' }
@@ -2002,6 +2352,14 @@ try {
             [Console]::Error.Write($result.StdErr)
         }
     }
+    if (-not [string]::IsNullOrWhiteSpace($hookGitSnapshotPath)) {
+        Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue
+        try { [System.IO.File]::Delete($hookGitSnapshotPath) } catch { $null = $_ }
+    }
+    if ($null -ne $hookTranscriptTail) {
+        Remove-Item Env:\SPECREW_HOOK_TRANSCRIPT_TAIL -ErrorAction SilentlyContinue
+        foreach ($handedOverFile in @([string]$hookTranscriptTail.meta, [string]$hookTranscriptTail.tail)) { try { [System.IO.File]::Delete($handedOverFile) } catch { $null = $_ } }
+    }
 
     if ($null -ne $sessionState -and -not $stateCorrupt -and $stateDirty) {
         Save-SessionState -Path $sessionStatePath -State $sessionState
@@ -2012,6 +2370,30 @@ try {
         if (-not $hasBootstrap) {
             $fragments.Add((New-DispatcherFragment -ProviderId 'fallback' -Text (New-GovernedProviderFailureFallback -HostKind $HostKind -FailedProviders $failedSessionStartProviders.ToArray()) -Order 0)) | Out-Null
         }
+    }
+
+    # Feature 203 T006 (FR-027): on a host with no visible field, a line for the human is owed to this turn's end: the prompt
+    # event gives it to the model and keeps it; the turn end stops once with it, so the model says it. A host that cannot block
+    # keeps it as context only, which is all it has. A turn end already continuing from a block keeps it for the next one.
+    $visibleField = [string](Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'VisibleLineField' -Default '')
+    $isStopEvent = $Event -in @('Stop', 'agentStop', 'stop')
+    if ([string]::IsNullOrWhiteSpace($visibleField)) {
+        if ($isStopEvent) {
+            $owed = @(@(Pop-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId) + @($visibleLines.ToArray()) | Select-Object -Unique)
+            if ($owed.Count -gt 0) {
+                $owedShape = [string](Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'StopBlockShape' -Default 'none')
+                if ($owedShape -in $script:SpecrewStopBlockShapes -and -not [bool]$turnRecord.stop_hook_active) {
+                    $stopBlockReasons.Add(("Specrew: the human must see the following, and this host cannot show it to them directly. Say it to them in your reply, word for word, and add nothing else to it:`n`n{0}" -f ($owed -join "`n"))) | Out-Null
+                }
+                elseif ($owedShape -in $script:SpecrewStopBlockShapes) { Save-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Lines $owed }
+                else {
+                    $kept = @($owed | Where-Object { $_ -notin $visibleLines })
+                    if ($kept.Count -gt 0) { $fragments.Add((New-DispatcherFragment -ProviderId 'visible-line' -Text ($kept -join "`n") -Order 1000)) | Out-Null }
+                }
+            }
+        }
+        elseif ($visibleLines.Count -gt 0) { Save-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Lines $visibleLines.ToArray() }
+        $visibleLines.Clear()
     }
 
     # STOP-BLOCK short-circuit (FR-004/FR-005/FR-015): a Stop-class consumer asked to force-continue the turn so
@@ -2035,19 +2417,24 @@ try {
         $alreadyContinuing = [bool]$turnRecord.stop_hook_active
         $blockShape = [string](Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'StopBlockShape' -Default 'none')
         if ((-not $alreadyContinuing) -and ($blockShape -in $script:SpecrewStopBlockShapes)) {
-            Write-StopBlockOutput -Shape $blockShape -Reason $mergedStopBlockReason -ProjectRoot $projectRoot -EventName $Event
-            if ($Event -eq 'UserPromptSubmit') {
-                Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $projectRoot -SessionId $sessionId -DeliveredPayload $mergedStopBlockReason
+            if ($isStopEvent) { Complete-DispatcherTurnEnd -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Blocked $true -BlockedBy $stopBlockProviders.ToArray() }
+            Write-StopBlockOutput -Shape $blockShape -Reason $mergedStopBlockReason -ProjectRoot $projectRoot -EventName $Event -VisibleField $visibleField -VisibleLines $visibleLines.ToArray()
+            if ($Event -eq 'UserPromptSubmit' -or $isStopEvent) {
+                Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $projectRoot -SessionId $sessionId -DeliveredPayload ($mergedStopBlockReason + "`n" + ($visibleLines -join "`n"))
             }
             exit 0
         }
         # else: host already continuing OR cannot block -> fall through to the normal path (cooperative degrade).
     }
 
+    # Feature 203 T011 (DRIFT-054; maintainer ruling 2026-11-10): every Stop check has run and none blocked (or the host would
+    # not take a block), so the turn ends here, and only here.
+    if ($isStopEvent) { Complete-DispatcherTurnEnd -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Blocked $false -BlockNotEmitted $stopBlockProviders.ToArray() }
+
     $deliveredPayload = ''
     if ($fragments.Count -gt 0) {
         $deliveredPayload = Join-DispatcherFragments -Fragments $fragments.ToArray() -EventName $Event
-        Write-InjectionOutput -EventName $Event -Payload $deliveredPayload -Binding $hostRuntimeBinding -ProjectRoot $projectRoot
+        Write-InjectionOutput -EventName $Event -Payload $deliveredPayload -Binding $hostRuntimeBinding -ProjectRoot $projectRoot -VisibleLines $visibleLines.ToArray()
         $script:DispatcherDeliveredPayload = $deliveredPayload
         if ($Event -eq 'UserPromptSubmit') {
             Clear-DispatcherUndeliveredOrientationStamp -ProjectRoot $projectRoot -SessionId $sessionId
@@ -2057,7 +2444,7 @@ try {
     elseif (Test-DispatcherEventInList -EventName $Event -Events @(Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'DecisionOnlyEvents' -Default @())) {
         Write-InjectionOutput -EventName $Event -Payload '' -Binding $hostRuntimeBinding -ProjectRoot $projectRoot
     }
-    if ($Event -eq 'UserPromptSubmit') {
+    if ($Event -eq 'UserPromptSubmit' -or $isStopEvent) {
         Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $projectRoot -SessionId $sessionId -DeliveredPayload $deliveredPayload
     }
     exit 0

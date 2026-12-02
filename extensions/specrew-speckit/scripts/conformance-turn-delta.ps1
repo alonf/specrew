@@ -7,6 +7,75 @@
 $script:SpecrewTurnManagedPathPattern = '^\.(agents|claude|copilot|cursor|github|specify|squad|specrew)[/\\]|^\.(gitattributes|gitignore|markdownlint\.json)$'
 $script:SpecrewTurnStartEvents = @('userpromptsubmit', 'preinvocation')
 
+function Get-SpecrewHookGitSnapshot {
+    # Feature 203 T025 (DRIFT-073): the git snapshot the hook dispatcher took once for this hook run, found through
+    # SPECREW_HOOK_GIT_SNAPSHOT, when it describes $ProjectRoot; $null otherwise, and the caller asks git itself exactly as
+    # before. A snapshot about another root, an unreadable file or an unknown schema is never used. The same reader lives
+    # in scripts/internal/bootstrap/ProjectMetadataAccessor.ps1 for the bootstrap side; a test keeps the two identical.
+    [OutputType([pscustomobject])]
+    param([AllowNull()][AllowEmptyString()][string]$ProjectRoot)
+    $path = [string]$env:SPECREW_HOOK_GIT_SNAPSHOT
+    if ([string]::IsNullOrWhiteSpace($path) -or [string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    try {
+        $cached = Get-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        $snapshot = if ($null -ne $cached -and [string]$cached.path -ceq $path) { $cached.snapshot } else { $null }
+        if ($null -eq $snapshot) {
+            if (-not [System.IO.File]::Exists($path)) { return $null }
+            $snapshot = [System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
+            Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value ([pscustomobject]@{ path = $path; snapshot = $snapshot })
+        }
+        $wanted = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
+        if ([string]$snapshot.schema -cne '1' -or [string]$snapshot.project_root -cne $wanted) { return $null }
+        return $snapshot
+    }
+    catch { return $null }
+}
+
+function Get-SpecrewHookTranscriptTailLines {
+    # Feature 203 T025 (DRIFT-073): the transcript tail the hook dispatcher read once for this hook run, found through
+    # SPECREW_HOOK_TRANSCRIPT_TAIL; $null whenever it cannot answer exactly what reading $Path now would, and the caller
+    # reads the file itself as before: another transcript, a transcript that has grown since (a host still flushing the
+    # turn), a wider byte window than was handed over, an unknown schema, or anything unreadable.
+    #   -MaxBytes: the backward byte window Get-SpecrewTranscriptTailLines reads (the same clamp, the same dropped partial
+    #              first line when the window starts mid-file); the lines come back as that reader returns them.
+    #   -MinLines: Get-Content -Tail semantics instead - the last MinLines complete lines, answered only when the window
+    #              holds that many complete lines or the whole file.
+    # The same reader lives in scripts/internal/bootstrap/ConversationCaptureAccessor.ps1 for the bootstrap side; a test
+    # keeps the two identical.
+    [OutputType([string[]])]
+    param([AllowNull()][string]$Path, [int]$MaxBytes = 2097152, [int]$MinLines = 0)
+    $metaPath = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL
+    if ([string]::IsNullOrWhiteSpace($metaPath) -or [string]::IsNullOrWhiteSpace($Path)) { return $null }
+    try {
+        $cached = Get-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        $handOver = if ($null -ne $cached -and [string]$cached.meta_path -ceq $metaPath) { $cached } else { $null }
+        if ($null -eq $handOver) {
+            if (-not [System.IO.File]::Exists($metaPath)) { return $null }
+            $meta = [System.IO.File]::ReadAllText($metaPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
+            if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { return $null }
+            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path) }
+            Set-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -Value $handOver
+        }
+        $meta = $handOver.meta
+        if ([string]$meta.source_path -cne [System.IO.Path]::GetFullPath($Path)) { return $null }
+        $sourceLength = [int64]$meta.source_length
+        if (-not [System.IO.File]::Exists($Path) -or [System.IO.FileInfo]::new($Path).Length -ne $sourceLength) { return $null }
+        $window = [int64]$handOver.bytes.Length
+        if ($window -ne [int64]$meta.window_bytes -or $window -gt $sourceLength) { return $null }
+        $bytesToRead = if ($MinLines -gt 0) { $window } else { [int64][Math]::Min($sourceLength, [int64][Math]::Max(4096, $MaxBytes)) }
+        if ($bytesToRead -gt $window -or $bytesToRead -le 0) { return $null }
+        $text = [System.Text.Encoding]::UTF8.GetString($handOver.bytes, [int]($window - $bytesToRead), [int]$bytesToRead)
+        $parts = @($text -split "`r?`n")
+        $wholeFile = ($bytesToRead -ge $sourceLength)
+        if (-not $wholeFile -and $parts.Count -gt 1) { $parts = @($parts | Select-Object -Skip 1) }
+        if ($MinLines -le 0) { return , @($parts) }
+        if ($parts.Count -gt 0 -and $parts[-1] -eq '') { $parts = @($parts | Select-Object -First ($parts.Count - 1)) }
+        if (-not $wholeFile -and $parts.Count -lt $MinLines) { return $null }
+        return , @($parts | Select-Object -Last $MinLines)
+    }
+    catch { return $null }
+}
+
 function Get-SpecrewTurnHash {
     [CmdletBinding()]
     param([AllowEmptyString()][string]$Text)
@@ -46,16 +115,26 @@ function Get-SpecrewTurnSnapshot {
     }
 
     try {
-        $inside = ([string](& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)).Trim()
-        if ($LASTEXITCODE -ne 0 -or $inside -ne 'true') { return $empty }
-        $prefix = ([string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)).Trim() -replace '\\', '/'
-        if ($LASTEXITCODE -ne 0) { return $empty }
+        # Feature 203 T025: the hook run's one git snapshot answers these when it describes this project; its listing is
+        # the exact command below (porcelain v1, every untracked file, core.quotepath=false, `-- .`).
+        $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
+        if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok -and [bool]$hookSnapshot.status_ok) {
+            $prefix = ([string]$hookSnapshot.prefix).Trim() -replace '\\', '/'
+            $head = if ([bool]$hookSnapshot.head_ok) { [string]$hookSnapshot.head } else { '(unborn)' }
+            $statusLines = @($hookSnapshot.status_lines | ForEach-Object { [string]$_ })
+        }
+        else {
+            $inside = ([string](& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)).Trim()
+            if ($LASTEXITCODE -ne 0 -or $inside -ne 'true') { return $empty }
+            $prefix = ([string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)).Trim() -replace '\\', '/'
+            if ($LASTEXITCODE -ne 0) { return $empty }
 
-        $head = ([string](& git -C $ProjectRoot rev-parse HEAD 2>$null)).Trim()
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { $head = '(unborn)' }
+            $head = ([string](& git -C $ProjectRoot rev-parse HEAD 2>$null)).Trim()
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { $head = '(unborn)' }
 
-        $statusLines = @(& git -c core.quotepath=false -C $ProjectRoot status --porcelain=v1 --untracked-files=all -- . 2>$null)
-        if ($LASTEXITCODE -ne 0) { return $empty }
+            $statusLines = @(& git -c core.quotepath=false -C $ProjectRoot status --porcelain=v1 --untracked-files=all -- . 2>$null)
+            if ($LASTEXITCODE -ne 0) { return $empty }
+        }
 
         $entries = [System.Collections.Generic.List[object]]::new()
         foreach ($rawLine in $statusLines) {

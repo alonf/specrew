@@ -31,6 +31,7 @@ Write-Host '  --- preconditions ---'
 foreach ($f in @($governance, $syncWrapper)) { Assert-True (Test-Path -LiteralPath $f -PathType Leaf) ('present: ' + (Split-Path -Leaf $f)) }
 if ($script:Failures -gt 0) { Write-Host 'INCONCLUSIVE'; exit 1 }
 . $governance
+. (Join-Path $PSScriptRoot '..\support\cited-typed-turn.ps1')
 
 # The repository's own stores, before: nothing in this suite may write them.
 $guarded = @('.specrew/closed-iterations.yml', '.specrew/start-context.json', '.specify/feature.json', '.squad/decisions.md',
@@ -151,10 +152,38 @@ function Read-PointerFeature {
     return [string](Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json).feature_directory
 }
 # The validator's closure rule, loaded from its file so the text asserted is the text shipped.
-$validatorText = Get-Content -LiteralPath (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1') -Raw -Encoding UTF8
-$fnStart = $validatorText.IndexOf('function Test-SessionStateBoundaryCanonical {')
-$fnEnd = $validatorText.IndexOf("`nfunction ", $fnStart + 10)
-Invoke-Expression $validatorText.Substring($fnStart, $fnEnd - $fnStart)
+# Lifted by dependency (203 T030, at 203's merge of main): the rule, every validator function it calls (transitively), and
+# the top-level assignments of the script variables those functions use. Feature 206 made the rule call its new
+# Add-ValidatorStopMessage, which reads $script:ValidatorStopMessages; a lift of the one function by text broke on that,
+# and the next helper the rule gains is lifted the same way.
+$validatorAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1'), [ref]$null, [ref]$null)
+$validatorFunctions = @{}
+foreach ($definition in $validatorAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+    if (-not $validatorFunctions.ContainsKey($definition.Name)) { $validatorFunctions[$definition.Name] = $definition }
+}
+$lifted = [ordered]@{}
+$pending = [System.Collections.Generic.Queue[string]]::new()
+$pending.Enqueue('Test-SessionStateBoundaryCanonical')
+while ($pending.Count -gt 0) {
+    $name = $pending.Dequeue()
+    if ($lifted.Contains($name)) { continue }
+    $lifted[$name] = $validatorFunctions[$name]
+    foreach ($call in $validatorFunctions[$name].FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        $called = $call.GetCommandName()
+        if ($called -and $validatorFunctions.ContainsKey($called) -and -not $lifted.Contains($called)) { $pending.Enqueue($called) }
+    }
+}
+$scriptVariables = @($lifted.Values | ForEach-Object {
+        $_.FindAll({ param($node) $node -is [System.Management.Automation.Language.VariableExpressionAst] -and $node.VariablePath.IsScript }, $true) |
+            ForEach-Object { $_.VariablePath.UserPath -replace '^script:', '' }
+    } | Sort-Object -Unique)
+foreach ($statement in $validatorAst.EndBlock.Statements) {
+    if ($statement -is [System.Management.Automation.Language.AssignmentStatementAst] -and $statement.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+        $statement.Left.VariablePath.IsScript -and $scriptVariables -contains ($statement.Left.VariablePath.UserPath -replace '^script:', '')) {
+        Invoke-Expression $statement.Extent.Text
+    }
+}
+foreach ($definition in $lifted.Values) { Invoke-Expression $definition.Extent.Text }
 function Invoke-ClosureRule {
     param([string]$Root)
     # It reports through Write-Host (the information stream) and returns a count; the contradiction lines are kept.
@@ -186,7 +215,8 @@ try {
     Assert-True ((Get-IndexEntryCount -Root $root) -eq 0) 'asking again still leaves iteration 001 out of the index'
 
     Write-Host '  --- 3: the human''s approval ---'
-    $verdict = Add-SpecrewBoundaryAuthorization -ProjectRoot $root -CurrentBoundary 'retro' -AuthorizedBoundary 'iteration-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for iteration-closeout' -EvidenceSource 'hook-captured-from-transcript' 2>$null
+    $cite = New-SpecrewCitedVerdictTurn -Text 'approved for iteration-closeout'
+    $verdict = Add-SpecrewBoundaryAuthorization -ProjectRoot $root -CurrentBoundary 'retro' -AuthorizedBoundary 'iteration-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for iteration-closeout' -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null
     Assert-True ($null -ne $verdict -and [string]$verdict.AuthorizedBoundary -ceq 'iteration-closeout') 'the approval is recorded'
     Assert-True ((Get-IndexEntryCount -Root $root) -eq 1) 'and the capture adds iteration 001 to the index, once'
     Assert-True (Test-SpecrewIterationClosed -ProjectRoot $root -Feature '001-fixture' -Iteration '001') 'Test-SpecrewIterationClosed now reads it as closed'
@@ -224,7 +254,8 @@ try {
     Assert-True (@(Invoke-ClosureRule -Root $root).Count -eq 0) ('the validator does not call the pending state a contradiction (got: {0})' -f (@(Invoke-ClosureRule -Root $root) -join ' | '))
 
     Write-Host '  --- 6: the human''s feature-closeout approval ---'
-    $verdict6 = Add-SpecrewBoundaryAuthorization -ProjectRoot $root -CurrentBoundary 'iteration-closeout' -AuthorizedBoundary 'feature-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for feature-closeout' -EvidenceSource 'hook-captured-from-transcript' 2>$null
+    $cite = New-SpecrewCitedVerdictTurn -Text 'approved for feature-closeout'
+    $verdict6 = Add-SpecrewBoundaryAuthorization -ProjectRoot $root -CurrentBoundary 'iteration-closeout' -AuthorizedBoundary 'feature-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for feature-closeout' -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null
     Assert-True ($null -ne $verdict6 -and [string]$verdict6.AuthorizedBoundary -ceq 'feature-closeout') 'the approval is recorded'
     Assert-True ((Read-SessionActive -Root $root) -eq $false) 'the session is now inactive'
     Assert-True ((Read-FrontmatterActive -Path (Join-Path $root '.specrew/last-start-prompt.md')) -eq 'false') 'and the launch prompt''s state says so'

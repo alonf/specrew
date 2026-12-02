@@ -213,6 +213,33 @@ function Resolve-SpecrewWorkshopStateTransition {
     }
 }
 
+function Test-SpecrewWorkshopRecordSender {
+    # Feature 203 T013 (B5F-066; maintainer rulings 2026-11-12): a workshop record is used only when the human typed the reply
+    # it came from. The bootstrap store's check where it is loaded, else shared-governance's loader; neither loaded refuses.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][string]$Purpose)
+    if ($null -eq $Record) { return $false }
+    if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
+        # T013 (the workshop scripts that load only this store: confirm-workshop-agenda.ps1, repair-workshop-controller-state.ps1)
+        # and iteration review round C, finding 1: the check is loaded through the same pin-aware loader shared-governance uses
+        # (Import-SpecrewAuthorizationSenderCheck, beside this file): a configured live-engine pin is its only source, and an
+        # unusable pin, or a loader that cannot be found, resolves none.
+        $liveEnginePath = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+        try {
+            if (-not (Get-Command Import-SpecrewAuthorizationSenderCheck -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $liveEnginePath -PathType Leaf)) { . $liveEnginePath }
+            if (Get-Command Import-SpecrewAuthorizationSenderCheck -ErrorAction SilentlyContinue) { $null = Import-SpecrewAuthorizationSenderCheck -ProjectRoot $ProjectRoot }
+        }
+        catch { $null = $_ }
+    }
+    if (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue) { return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $Record -Purpose $Purpose) }
+    $what = if ($Purpose) { $Purpose } else { 'workshop answer' }
+    $pinned = Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf
+    $text = if ($pinned) { "Specrew: this {0} was not used, because the reviewed engine this project is pinned to cannot confirm that you typed it (the pinned copy has no such check, or cannot be used). Nothing else changed. The crew can move the pin to a reviewed commit that has the check (scripts/internal/live-engine-pin.ps1); ask it to, then type the line again in the terminal session." }
+    else { "Specrew: this {0} was not used, because Specrew could not load the check that confirms you typed it. Nothing else changed. Run 'specrew update', then type the line again in the terminal session." }
+    try { [Console]::Error.WriteLine(($text -f $what)) } catch { $null = $_ }
+    return $false
+}
+
 function Get-SpecrewWorkshopRepairAuthorization {
     [CmdletBinding()]
     param(
@@ -231,6 +258,8 @@ function Get-SpecrewWorkshopRepairAuthorization {
         if ([string]$record.authorization -cne 'human-approved') { throw 'workshop-repair-authority-record-invalid' }
         $latest = $record
     }
+    # Feature 203 T013 (B5F-066): used only when the human typed it.
+    if ($null -ne $latest -and -not (Test-SpecrewWorkshopRecordSender -ProjectRoot $ProjectRoot -Record $latest -Purpose 'workshop repair')) { return $null }
     return $latest
 }
 
@@ -243,7 +272,9 @@ function Write-SpecrewWorkshopRepairAuthorization {
         [Parameter(Mandatory)][string]$ProjectRoot,
         [Parameter(Mandatory)][string]$Response,
         [AllowNull()][string]$HostKind,
-        [AllowNull()][string]$SourceEvent
+        [AllowNull()][string]$SourceEvent,
+        # Feature 203 T013 (B5F-066): the typed turn, so the record can be checked against its transcript record when used.
+        [AllowNull()][string]$TurnIdentity
     )
 
     if ($Response.Trim() -cne 'approved for workshop repair') { return $null }
@@ -279,6 +310,7 @@ function Write-SpecrewWorkshopRepairAuthorization {
         host_kind        = [string]$HostKind
         recorded_at      = [DateTimeOffset]::UtcNow.ToString('o')
     }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $record['turn_identity'] = $TurnIdentity.Trim() }
     $path = Get-SpecrewWorkshopRepairAuthorityPath -ProjectRoot $root
     $dir = Split-Path -Parent $path
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -929,7 +961,9 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         # Co-review round 5 (202): the session the reply was typed in; T022 records its outcome in that session's own folder.
         [AllowNull()][string] $SessionId,
         # T020 (FR-031, DA-2): the host's ID for this message, so every receipt one message produces is bound to it.
-        [AllowNull()][string] $MessageId
+        [AllowNull()][string] $MessageId,
+        # Feature 203 T013 (B5F-066): the typed turn, so the receipt can be checked against its transcript record when used.
+        [AllowNull()][string] $TurnIdentity
     )
 
     $script:SpecrewWorkshopLastReceiptOutcome = $null
@@ -1058,6 +1092,7 @@ function Write-SpecrewWorkshopAuthorityReceipt {
                 recorded_at        = [DateTimeOffset]::UtcNow.ToString('o')
             }
             if (-not [string]::IsNullOrWhiteSpace($MessageId)) { $record['message_id'] = [string]$MessageId }
+            if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $record['turn_identity'] = $TurnIdentity.Trim() }
             if ($wideDelegation) { $record['delegation_breadth'] = 'remaining-lenses' }
             if ($phase -eq 'lens' -and [string]$authority.confirmation -ceq 'human-confirmed' -and (Test-SpecrewWorkshopReviewerPick -Response $Response -Question $(if ($question.PSObject.Properties['question']) { [string]$question.question } else { '' }))) { $record['answer_kind'] = 'reviewer-pick' }
             if ($phase -eq 'agenda') {
@@ -1248,6 +1283,8 @@ function Get-SpecrewWorkshopAuthorityReceipt {
             if (-not [string]::IsNullOrWhiteSpace($Confirmation) -and [string]$record.confirmation -cne $Confirmation) { continue }
             $latest = $record
         }
+        # Feature 203 T013 (B5F-066): used only when the human typed the reply.
+        if ($null -ne $latest -and -not (Test-SpecrewWorkshopRecordSender -ProjectRoot $ProjectRoot -Record $latest -Purpose 'workshop answer')) { return $null }
         return $latest
     }
     catch { throw ('workshop-authority-store-invalid:' + $_.Exception.Message) }
@@ -1286,7 +1323,11 @@ function Get-SpecrewWorkshopLensClosingReceipt {
     for ($i = $forLens.Count - 1; $i -ge 0; $i--) {
         $c = [string]$forLens[$i].confirmation
         if ($c -ceq 'human-confirmed' -and $forLens[$i].PSObject.Properties['answer_kind'] -and [string]$forLens[$i].answer_kind -ceq 'reviewer-pick') { continue }
-        if ($c -ceq 'human-delegated' -and $forLens[$i].PSObject.Properties['delegation_breadth'] -and [string]$forLens[$i].delegation_breadth -ceq 'remaining-lenses') { return $forLens[$i] }
+        if ($c -ceq 'human-delegated' -and $forLens[$i].PSObject.Properties['delegation_breadth'] -and [string]$forLens[$i].delegation_breadth -ceq 'remaining-lenses') {
+            # Feature 203 T013 (B5F-066): the delegation the lens closes on is checked like the newest receipt.
+            if (-not (Test-SpecrewWorkshopRecordSender -ProjectRoot $ProjectRoot -Record $forLens[$i] -Purpose 'workshop delegation')) { return $null }
+            return $forLens[$i]
+        }
         break
     }
     return $latest

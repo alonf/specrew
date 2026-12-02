@@ -12,7 +12,13 @@ function Expand-HookCommandText {
     param([Parameter(Mandatory)][string]$Command)
     $encoded = [regex]::Match($Command, '-EncodedCommand\s+(\S+)')
     if (-not $encoded.Success) { return $Command }
-    return [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded.Groups[1].Value.Trim('"', "'")))
+    $decoded = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded.Groups[1].Value.Trim('"', "'")))
+    # Claude's command runs the launcher generated beside its settings, which carries the binding (203 DRIFT-016).
+    $projectLauncher = Join-Path $proj '.claude/specrew-hook-launch.ps1'
+    if ($decoded.Contains('.claude/specrew-hook-launch.ps1') -and (Test-Path -LiteralPath $projectLauncher -PathType Leaf)) {
+        $decoded += "`n" + (Get-Content -LiteralPath $projectLauncher -Raw)
+    }
+    return $decoded
 }
 
 $repoRoot = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -34,9 +40,10 @@ try {
     $stopCmd = [string]$cfg.hooks.Stop[0].hooks[0].command
 
     # Extract the baked -HostBinding base64 the deployed hook actually passes the dispatcher.
-    $m = [regex]::Match((Expand-HookCommandText -Command $stopCmd), '-HostBinding\s+(\S+)')
+    # The generated Claude launcher assigns it ($HostBinding = '...'); a command string passes it as -HostBinding.
+    $m = [regex]::Match((Expand-HookCommandText -Command $stopCmd), '\$HostBinding = ''([^'']+)''|-HostBinding\s+([A-Za-z0-9+/=]+)')
     Assert-True ($m.Success) 'the deployed Stop command bakes a -HostBinding'
-    $encoded = $m.Groups[1].Value.Trim('"', "'")
+    $encoded = @(@($m.Groups[1].Value, $m.Groups[2].Value) | Where-Object { $_ })[0].Trim('"', "'")
 
     # (a) DECODE the baked binding and assert StopBlockShape is present + correct (the direct F1 catch).
     $decoded = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
@@ -120,7 +127,7 @@ try {
     # Codex production path uses the generated per-machine launcher, not the dispatcher directly. Cover that
     # wrapper too: an allowed Stop must still be valid Codex Stop JSON after all providers run.
     Copy-Item -LiteralPath $dispatcher -Destination (Join-Path $scriptsDir 'specrew-hook-dispatcher.ps1') -Force
-    $launcherPath = Join-Path $home2 '.specrew/specrew-hook-launch.ps1'
+    $launcherPath = [string](@(Get-ChildItem -Path (Join-Path $home2 '.specrew/hooks') -Recurse -Filter 'specrew-hook-launch.ps1' -ErrorAction SilentlyContinue | ForEach-Object FullName) + '')[0]
     Assert-True (Test-Path -LiteralPath $launcherPath -PathType Leaf) 'codex deployer produced the per-machine hook launcher'
     $launcherOut = Join-Path $proj 'launcher-codex.out'
     $launcherErr = Join-Path $proj 'launcher-codex.err'

@@ -32,22 +32,49 @@ Describe 'authority controls have production consumers' {
         }
     }
 
-    It 'budget exhaustion is consumed before both answer recording and campaign invocation' {
-        $cli = script:Get-ScriptAst 'scripts/specrew-review.ps1'
-        (script:Get-MemberAsts $cli 'budget_exhausted').Count | Should -BeGreaterThan 0
-
+    It 'budget exhaustion is consumed before the launch grant and before campaign invocation' {
+        # Feature 203 T008 step (iii) (DRIFT-052 fix 8, maintainer ruling 2026-11-09). This case used to require the
+        # orchestrator to call Test-ReviewCampaignContinuationAuthorized, the per-round pause's continuation check, which
+        # step (iii) removed; the budget is consumed by the counter's continuation_available instead. The property is
+        # unchanged and asserted by ORDER, not presence: inside Invoke-ReviewCampaignCommand the continuation_available
+        # check comes before Add-ReviewCampaignLaunchGrant and before Invoke-ReviewCampaignRun.
+        #
+        # The case's former other half, "before answer recording" (the review command checked the budget before recording
+        # a pause answer), is class A: an exhausted budget must not refuse the answer that tops it up, because
+        # `approved for allowance reset` has to land while the budget is spent (FR-007).
         $orchestrator = script:Get-ScriptAst 'scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1'
-        $calls = script:Get-CommandAsts $orchestrator 'Test-ReviewCampaignContinuationAuthorized'
-        $calls.Count | Should -BeGreaterThan 0
-        ($calls.Extent.Text -join "`n") | Should -Match '-RoundsUsed'
-        ($calls.Extent.Text -join "`n") | Should -Match '-BudgetTotal'
+        $command = @($orchestrator.FindAll({
+                    param($node)
+                    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Invoke-ReviewCampaignCommand'
+                }, $true))
+        $command.Count | Should -Be 1
+        $budgetChecks = @(script:Get-MemberAsts $command[0] 'continuation_available')
+        $budgetChecks.Count | Should -BeGreaterThan 0 -Because 'the launch consumes the budget counter'
+        $grants = @(script:Get-CommandAsts $command[0] 'Add-ReviewCampaignLaunchGrant')
+        $runs = @(script:Get-CommandAsts $command[0] 'Invoke-ReviewCampaignRun')
+        $grants.Count | Should -BeGreaterThan 0
+        $runs.Count | Should -BeGreaterThan 0
+        $firstCheck = ($budgetChecks | ForEach-Object { $_.Extent.StartOffset } | Measure-Object -Minimum).Minimum
+        foreach ($grant in $grants) { $firstCheck | Should -BeLessThan $grant.Extent.StartOffset -Because 'no launch grant is minted before the budget is checked' }
+        foreach ($run in $runs) { $firstCheck | Should -BeLessThan $run.Extent.StartOffset -Because 'no reviewer is invoked before the budget is checked' }
     }
 
-    It 'not-produced evidence is consumed by both live and resumed human surfaces' {
-        $navigator = script:Get-ScriptAst 'scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1'
-        (script:Get-MemberAsts $navigator 'result_produced').Count | Should -BeGreaterOrEqual 1
-        $source = $navigator.Extent.Text
-        ([regex]::Matches($source, "Get-ReviewAuthorityProperty\s+-Object\s+\`$Fact\s+-Name\s+'result_produced'")).Count | Should -BeGreaterThan 0
+    It 'a review that did not complete is consumed by the engine and by the human sign-off surface' {
+        # Feature 203 T008 step (iii) (maintainer ruling 2026-11-09). The case used to require the navigator's resumed pause
+        # surface to read result_produced; that renderer had no production caller and is deleted (class A for that half).
+        # The property keeps its HUMAN half: one answer to "did a complete review come back", review_collected, is read by
+        # the engine (Test-ReviewResultSpendsRound: a run without one is free and never counts as clean) AND by the sign-off
+        # gate's review-partial route, which tells the human the latest review did not complete.
+        $orchestrator = script:Get-ScriptAst 'scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1'
+        $spends = @($orchestrator.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Test-ReviewResultSpendsRound' }, $true))
+        $spends.Count | Should -Be 1
+        $spends[0].Extent.Text | Should -Match "-Name 'review_collected'"
+        $spends[0].Extent.Text | Should -Match 'SPECREW-AUTHORITY-CONSUMER: review-result-produced'
+
+        $gate = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1') -Raw
+        $partial = [regex]::Match($gate, "(?s)SPECREW-AUTHORITY-CONSUMER: review-result-produced.{0,600}?-Route 'review-partial'")
+        $partial.Success | Should -BeTrue -Because 'the review-partial route is the live human surface for a review that did not complete'
+        $partial.Value | Should -Match 'review_collected'
     }
 
     It 'agenda authority compares the captured structured digest with the exact proposed agenda' {

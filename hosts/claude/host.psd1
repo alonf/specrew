@@ -74,6 +74,9 @@
             # FR-004 (185) stop-block lever (verified, research/stop-block-capability-matrix.md): Claude Stop
             # supports {"decision":"block","reason":...} + a built-in stop_hook_active / 8-block loop cap.
             StopBlockShape          = 'decision-block'
+            # Feature 203 T006 (FR-027, DA-4; research.md R3, verified 2026-11-02 with the maintainer observing): a hook's
+            # systemMessage is shown to the human and not to the model.
+            VisibleLineField        = 'systemMessage'
             BootstrapDeliveryMode   = 'pointer'
             # Feature 202 T002 (DA-1, option B): this host's INPUT contract is data. The dispatcher's single
             # normalizer (ConvertTo-SpecrewTurnRecord) reads it; shared code names no host. Field paths may be
@@ -100,6 +103,10 @@
                 @{ Origin = 'host-injected'; Rule = 'hook-output-journal' },
                 @{ Origin = 'host-injected'; Rule = 'prompt-pattern'; Pattern = '(?is)^\s*<(?:task-notification|hook_prompt|turn_aborted|system-reminder|environment_context)\b' },
                 @{ Origin = 'host-injected'; Rule = 'prompt-pattern'; Pattern = '(?is)^\s*(?:Specrew:|Specrew\s+review\s+[-\u2014]|\[specrew-|AWAITING YOUR VERDICT:|BOUNDARY NOT READY FOR A VERDICT:|Campaign review authority\b)' },
+                # Feature 203 T013 (B5F-064; maintainer ruling 2026-11-12): another Claude session's message reaches the prompt
+                # hook as a prompt, wrapped by the host. The hook runs before the host writes the message's transcript record
+                # (turnOrigin peer), so the wrapper is what it can see; the record decides wherever a reader can read it.
+                @{ Origin = 'host-injected'; Rule = 'prompt-pattern'; Pattern = '(?s)^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\b' },
                 @{ Origin = 'typed-user'; Rule = 'prompt-present' }
             )
         }

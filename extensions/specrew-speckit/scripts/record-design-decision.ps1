@@ -26,7 +26,7 @@
       -OptionId '1','2','3' `
       -OptionSummary 'one script, three functions','a module per concern','a pipeline of filters' `
       -Chosen 2 -Rationale 'the concerns are tested separately and the team already works this way' `
-      -HumanTurn 'design decision: option 2 - I want the concerns testable on their own'
+      -HumanTurn 'design decision: option 2'
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -69,8 +69,44 @@ if ($OptionId.Count -ne $OptionSummary.Count) {
 }
 if (-not (Test-SpecrewDesignDecisionPhrase -Text $HumanTurn)) {
     throw ("The human's reply is not a design decision. A design decision starts with 'design decision' - for example: " +
-        "`"design decision: option 2 - the concerns are testable on their own`". An 'approved for <boundary>' reply is a " +
+        "`"design decision: option 2`". An 'approved for <boundary>' reply is a " +
         'boundary verdict and authorizes proceeding, not a choice between designs; the two are recorded separately on purpose.')
+}
+# Feature 203 T004 (FR-014, FR-022; maintainer's decision 2026-11-04, option 1): -HumanTurn counts only when it is the
+# human's newest typed message as the prompt hook recorded it. The agent supplies the text; the host's record vouches for
+# it. Nothing else is accepted as the human's word, so the decision is recorded in the same turn as their reply.
+$turn = Find-SpecrewNewestTypedTurn -ProjectRoot $root -Text $HumanTurn
+if (-not $turn.Found -or -not [string]::IsNullOrWhiteSpace([string]$turn.Reason)) {
+    $when = if ($null -ne $turn.ObservedAt) { ([DateTimeOffset]$turn.ObservedAt).ToLocalTime().ToString('HH:mm') } else { '' }
+    $why = switch ([string]$turn.Reason) {
+        'no-typed-turn' { 'no message from the human has been recorded in this project yet, so there is nothing to tie it to' }
+        'host-record-unreadable' { "the record of the human's messages could not be read, so their newest message cannot be known" }
+        'newest-turn-differs' { "the newest message the human sent (at $when) is not this text, so the decision cannot be tied to their reply" }
+        'not-typed-by-human' { "the newest message (at $when) was not typed by the human, so it is not their decision" }
+        default { 'the human reply it names could not be confirmed' }
+    }
+    throw ("This design decision was not recorded: {0}. Nothing else has changed. Record it in the same turn as the human's reply, with -HumanTurn exactly as they typed it, or ask them to type the decision again ('design decision: option <n>')." -f $why)
+}
+# Iteration review round C, finding 2: the reservation carries the dispatcher's label for the prompt, and a scheduled prompt
+# whose whole text is the decision arrives unwrapped and is labelled typed-user. Who sent it is read from the host's own
+# transcript record of that message, by the same check the authorization consumers run (Resolve-SpecrewAuthorizationSender),
+# loaded through the pin-aware loader; a check that cannot be loaded refuses.
+$senderCheckLoaded = $false
+$liveEnginePath = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+try {
+    if (Test-Path -LiteralPath $liveEnginePath -PathType Leaf) { . $liveEnginePath; $senderCheckLoaded = [bool](Import-SpecrewAuthorizationSenderCheck -ProjectRoot $root) }
+}
+catch { $senderCheckLoaded = $false }
+if (-not $senderCheckLoaded -or -not (Get-Command Resolve-SpecrewAuthorizationSender -ErrorAction SilentlyContinue)) {
+    throw "This design decision was not recorded: Specrew could not load the check that confirms the human typed it. Nothing else has changed. Ask the human to type the decision again once the check is available ('design decision: option <n>')."
+}
+$turnHost = if ([string]::IsNullOrWhiteSpace([string]$turn.HostKind)) { 'claude' } else { [string]$turn.HostKind }
+$sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $root -TurnIdentity ([string]$turn.TurnIdentity) -Purpose 'design decision' -HostKind $turnHost
+if (-not [bool]$sender.accepted) {
+    $when = if ($null -ne $turn.ObservedAt) { ([DateTimeOffset]$turn.ObservedAt).ToLocalTime().ToString('HH:mm') } else { '' }
+    $why = if ([string]$sender.sender -ceq 'not-found') { "the newest message (at {0}) could not be found in the conversation, so it cannot be confirmed that the human typed it" -f $when }
+    else { "the newest message (at {0}) was not typed by the human (its sender: {1}), so it is not their decision" -f $when, [string]$sender.sender }
+    throw ("This design decision was not recorded: {0}. Nothing else has changed. Ask the human to type the decision themselves in the terminal session ('design decision: option <n>')." -f $why)
 }
 if ($Key -cnotmatch '^[a-z][a-z0-9-]{1,63}$') {
     throw "The decision key must be a short lowercase slug (letters, digits and hyphens), for example 'decomposition-style'. Got '$Key'."
@@ -86,9 +122,14 @@ $record = [pscustomobject][ordered]@{
     options            = @($options)
     chosen             = $Chosen.Trim()
     rationale          = $Rationale.Trim()
-    confirmation       = 'crew-declared-human-reply'
+    # 203 T006: verified against the typed turn below, which the record names (design-decision-store.ps1).
+    confirmation       = $script:SpecrewDesignDecisionConfirmation
     confirmation_scope = 'design-decision'
     human_turn         = $HumanTurn.Trim()
+    # 203 T004: the typed turn the prompt hook recorded, which vouches for human_turn.
+    turn_identity      = [string]$turn.TurnIdentity
+    turn_host          = [string]$turn.HostKind
+    turn_observed_at   = ([DateTimeOffset]$turn.ObservedAt).ToUniversalTime().ToString('o')
     recorded_at        = [DateTimeOffset]::UtcNow.ToString('o')
 }
 
@@ -106,6 +147,15 @@ if (-not $validation.valid) {
             ("The chosen option '{0}' is not one of the options recorded ({1}). Record the options the human actually saw, then the one they picked." -f $record.chosen, (($options | ForEach-Object { $_.id }) -join ', '))
         }
         'design-decision-option-ids-not-unique' { 'Two options share an id, so the choice would be ambiguous.' }
+        'design-decision-human-turn-names-no-option' {
+            ("The human's reply does not name one of the options recorded ({0}), so it does not say which one they chose. Ask them to type the decision with its option, for example 'design decision: option {1}'." -f (($options | ForEach-Object { $_.id }) -join ', '), [string]$options[0].id)
+        }
+        'design-decision-human-turn-not-a-decision' {
+            ("The human's reply is not a decision in the form that records one ('{0}'): a decision is the option alone, with nothing after it, so nothing in the same sentence can ask, reject or set a condition. Ask them to type it in that form, for example 'design decision: option {1}'; their reason goes in -Rationale." -f $record.human_turn, [string]$options[0].id)
+        }
+        'design-decision-chosen-not-the-human-choice' {
+            ("The human's reply chose option '{0}', not '{1}'. Record the option they named." -f (Get-SpecrewDesignDecisionChoice -Text $record.human_turn), $record.chosen)
+        }
         default { 'The decision could not be recorded in a form the gate can read.' }
     }
     throw ("This design decision was not recorded, and nothing else has changed. {0}" -f $guidance)
@@ -117,20 +167,33 @@ if (-not (Test-Path -LiteralPath $featureDir -PathType Container)) {
     throw ("This feature has no directory yet, so there is nowhere to record the decision: '{0}'. Create the governed feature first." -f $featureDir)
 }
 
-$document = [ordered]@{ schema_version = '1.0'; feature_ref = (Split-Path -Leaf $FeatureRef); decisions = [ordered]@{} }
+# Feature 203 T008 step (iv) (DRIFT-041 item 3, DRIFT-045 item 3): EARLIER RECORDS KEEP THEIR BYTES. ConvertFrom-Json turns
+# an ISO date string into a local DateTime, so reading the document back and writing it again rewrote every earlier
+# record's dates in this machine's offset (B5F-029's record went from +00:00 to +02:00 on 1782a5a8). The document is read
+# as text with date parsing off, only this decision's key is set, and it is written with the serializer ConvertTo-Json
+# uses, so everything else stays as it was written. -DateKind String would do it too, but only from PowerShell 7.5.
+function ConvertFrom-SpecrewDecisionJsonText {
+    param([Parameter(Mandatory)][string]$Text)
+    $reader = [Newtonsoft.Json.JsonTextReader]::new([IO.StringReader]::new($Text))
+    $reader.DateParseHandling = [Newtonsoft.Json.DateParseHandling]::None
+    try { return , [Newtonsoft.Json.Linq.JToken]::ReadFrom($reader) } finally { $reader.Close() }
+}
+
+$documentToken = ConvertFrom-SpecrewDecisionJsonText -Text (ConvertTo-Json -InputObject ([ordered]@{ schema_version = '1.0'; feature_ref = (Split-Path -Leaf $FeatureRef); decisions = [ordered]@{} }) -Depth 4)
 if (Test-Path -LiteralPath $path -PathType Leaf) {
     $existing = Read-SpecrewDesignDecisions -ProjectRoot $root -FeatureRef $FeatureRef
     if (-not $existing.valid) {
         throw ("The recorded design decisions for this feature could not be read, so nothing was changed. Ask for them to be repaired, then record this decision again. ({0})" -f $existing.reason)
     }
-    foreach ($entry in $existing.decisions.GetEnumerator()) { $document.decisions[$entry.Key] = $entry.Value }
+    $documentToken = ConvertFrom-SpecrewDecisionJsonText -Text ([IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false)))
 }
-$replaced = $document.decisions.Contains($Key)
-$document.decisions[$Key] = $record
+$decisionsToken = $documentToken.Item('decisions')
+$replaced = ($null -ne $decisionsToken.Item($Key))
+$decisionsToken.Item($Key) = ConvertFrom-SpecrewDecisionJsonText -Text (ConvertTo-Json -InputObject $record -Depth 12)
 
 $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
 try {
-    [System.IO.File]::WriteAllText($temp, ($document | ConvertTo-Json -Depth 12), [System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::WriteAllText($temp, $documentToken.ToString([Newtonsoft.Json.Formatting]::Indented), [System.Text.UTF8Encoding]::new($false))
     [System.IO.File]::Move($temp, $path, $true)
 }
 finally {
@@ -152,5 +215,6 @@ if ($AsJson) {
     return
 }
 
-Write-Output ("Recorded the '{0}' design decision for {1}: option {2} of {3}, with the reason you gave. The gate reads it from {4}." -f
-    $Key, (Split-Path -Leaf $FeatureRef), $record.chosen, (($options | ForEach-Object { $_.id }) -join '/'), $path)
+# Feature 203 T006 (DRIFT-039 item b): the rationale is the crew's words (-Rationale), so this never says it is the human's.
+Write-Output ("Recorded the '{0}' design decision for {1}: option {2} of {3}, from the human's reply '{5}'. The rationale recorded with it is the crew's summary. The gate reads it from {4}." -f
+    $Key, (Split-Path -Leaf $FeatureRef), $record.chosen, (($options | ForEach-Object { $_.id }) -join '/'), $path, $record.human_turn)

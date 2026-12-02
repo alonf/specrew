@@ -394,7 +394,7 @@ function Get-SpecrewCarriedSignoffOverrideAuthorization {
         if ($accepted -ceq [string]$CurrentTreeId) { continue }
         $changed = @()
         try {
-            $output = & git -C $ProjectRoot diff --name-only $accepted $CurrentTreeId 2>$null
+            $output = & git -C $ProjectRoot diff --no-renames --name-only $accepted $CurrentTreeId 2>$null
             if ($LASTEXITCODE -ne 0) { continue }
             $changed = @(@($output) | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         }
@@ -407,8 +407,90 @@ function Get-SpecrewCarriedSignoffOverrideAuthorization {
     return $best
 }
 
+function Test-ReviewCampaignPathIsRecordKind {
+    # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d): the document and data forms the lifecycle writes as
+    # records. For places where nothing executes data files only; a .yml or .json elsewhere can be an agent definition or
+    # hook settings, which is why the source repository's machinery and host directories are decided by name, not by this.
+    # The extension names a kind of file, so it is compared without case on every volume.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
+    return ([IO.Path]::GetExtension($Path).ToLowerInvariant() -cin @('.md', '.markdown', '.txt', '.rst', '.adoc', '.json', '.jsonl', '.yml', '.yaml'))
+}
+
+function Test-ReviewCampaignPathIsHostCommandConfig {
+    # Round 3 of 203 iteration 002's review (finding-9cc1155f2c83f5f7; the reviewer session's rulings inside the
+    # maintainer's "203 deployed files: fix it in 203"): a project's own configuration in an exempt host folder that names
+    # commands the host starts - hooks and MCP servers. Downstream these are source: a record kind (.json) in a host
+    # folder the shared classifier exempts, and still they decide what runs. No Specrew deployer writes any of them inside
+    # the project (Specrew's own Claude hooks go to .claude/settings.local.json, a machinery entry; its Cursor and Copilot
+    # hooks go to the home folder). THIS IS A LIST OF NAMES: a new host, or a new configuration file of this class for an
+    # existing host, needs a new entry here.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][StringComparison]$Comparison)
+    foreach ($name in @('.claude/settings.json', '.cursor/hooks.json', '.cursor/mcp.json', '.copilot/mcp-config.json')) {
+        if ($Path.Equals($name, $Comparison)) { return $true }
+    }
+    return ($Path.StartsWith('.copilot/hooks/', $Comparison) -and $Path.EndsWith('.json', [StringComparison]::OrdinalIgnoreCase))
+}
+
+function Test-ReviewCampaignSourceRepoTextPathIsRecord {
+    # Feature 203 T022 (the maintainer's "203 T022: 1", B5F-087): in the Specrew source repository a Markdown or text file
+    # is records only in a named records place - the active feature's records allowlist under specs/, what the syncs and
+    # the scribe write under .squad, the two .specrew logs and review output, docs/**/*.md outside docs/methodology,
+    # proposals/**, and the root prose files. Everything else is source, whichever host directory it sits in: a list of
+    # source places is always one host directory behind. An allowlist on purpose, failing toward source - a wrong "source"
+    # costs one review round, a wrong "records" is unread text that agents execute. The caller has already decided that
+    # the path is Markdown or text; -Comparison is the volume's rule for which FILE a path names.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [AllowNull()][AllowEmptyString()][string]$FeatureId,
+        [Parameter(Mandatory)][StringComparison]$Comparison
+    )
+
+    if ($Path.StartsWith('specs/', $Comparison)) {
+        return Test-ReviewCampaignPathIsFeatureProcessRecord -Path $Path -FeatureId $FeatureId -Comparison $Comparison
+    }
+    # Round 2 of 203 iteration 002's review: this is the source repository's whole records list outside specs/, for every
+    # kind of file. An exact name is a record whatever its extension; a path under a prefix is a record only when it is a
+    # record kind. The non-text names below came from the census of what this repository's records, boundary, closeout
+    # and review commits write under .specrew and .squad (on this branch and on main, 2026-11-23): the lifecycle event log,
+    # the feature claims, the closed-iterations list, the validator summary, the start context, the version-check cache,
+    # the refocus channel record, and the sign-off gate, test evidence and pause decision records. Added before round 3,
+    # from the crew's reading of the writers (the census read past commits, and no stop answer had been committed yet):
+    # the review stop answers (.specrew/review/stop-answer/, written at a review stop; gitignored since 2026-11-24, and kept
+    # here for a project whose ignore file predates that) and the work-kind bypass audit (.specrew/bypass-audit/). Left out on purpose,
+    # so they stay source: the verification plans, config.yml, iteration-config.yml, reviewer-hosts.json, work-kind.yml,
+    # roadmap.yml, repository-governance.yml, .squad/config.json, .squad/casting/**, the host mirrors and their
+    # .specrew-managed markers, .claude/settings.local.json and .github/workflows/**.
+    foreach ($record in @(
+            '.squad/decisions.md', '.squad/decisions-archive.md', '.squad/identity/now.md',
+            '.specrew/cross-platform-backlog.md', '.specrew/reviewer-regression-log.md',
+            '.squad/events/lifecycle-events.jsonl', '.squad/active-features.yml',
+            '.specrew/closed-iterations.yml', '.specrew/last-validator-summary.json', '.specrew/start-context.json',
+            '.specrew/version-check-cache.json', '.specrew/runtime/refocus-channel1.json',
+            'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'NOTICE.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md')) {
+        if ($Path.Equals($record, $Comparison)) { return $true }
+    }
+    foreach ($prefix in @(
+            '.squad/decisions/', '.squad/log/', '.squad/orchestration-log/',
+            '.specrew/review/inline/', '.specrew/review/signoff-gate/', '.specrew/review/test-evidence/',
+            '.specrew/review/pause-decision/', '.specrew/review/stop-answer/', '.specrew/bypass-audit/', 'proposals/')) {
+        if ($Path.StartsWith($prefix, $Comparison)) { return (Test-ReviewCampaignPathIsRecordKind -Path $Path) }
+    }
+    if ($Path.StartsWith('docs/', $Comparison) -and $Path.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase) -and
+        -not $Path.StartsWith('docs/methodology/', $Comparison)) { return $true }
+
+    $segments = $Path.Split('/')
+    if ($segments.Count -eq 4 -and $Path.StartsWith('.squad/agents/', $Comparison) -and
+        -not [string]::IsNullOrWhiteSpace($segments[2]) -and $segments[3].Equals('history.md', $Comparison)) {
+        return $true
+    }
+    return $false
+}
+
 function Test-ReviewCampaignDeltaIsRecordsOnly {
-    # FR-009. Reviewable content is everything that is NOT the methodology machinery and NOT the
+    # FR-009. Subject to the source-repository guard below, reviewable content excludes the machinery and
     # lifecycle records tree. The machinery list comes from the ONE FR-012 resolver so this can never
     # drift from the digest and worktree strips; `specs/` is reviewable to a reviewer but is records,
     # not implementation, which is the distinction that stops a drift-log commit invalidating the
@@ -458,6 +540,7 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
 
     $recordsRoots = @()
     try {
+        $isSpecrewSourceRepo = Test-ContinuousCoReviewSpecrewSourceRepo -RepoRoot $resolvedRoot
         foreach ($machinery in @(Get-ContinuousCoReviewMachineryPaths -RepoRoot $resolvedRoot)) {
             if (-not [string]::IsNullOrWhiteSpace($machinery)) { $recordsRoots += (([string]$machinery -replace '\\', '/').Trim('/')) }
         }
@@ -504,6 +587,34 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
     foreach ($raw in @($ChangedPaths)) {
         $path = ([string]$raw -replace '\\', '/').Trim().Trim('/')
         if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        # Feature 203 T022: in the source repo, text is records only in named places; .specify and
+        # non-Markdown docs are source. Wrong "records" is unread text that agents execute;
+        # wrong "source" costs one review round. Apply this before machinery or shared classification.
+        if ($isSpecrewSourceRepo) {
+            # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d; the reviewer session's ruling): in the one
+            # repository where the machinery and host directories ARE the product, a rule of kind is not enough (a .yml
+            # there can be an agent definition, a .json the hook settings), so every path is records only in a named
+            # records place - under specs/ the active feature's records, elsewhere Test-ReviewCampaignSourceRepoTextPathIsRecord's
+            # names - and source otherwise, whatever its extension. The machinery list and the shared classifier no longer
+            # answer here.
+            if (-not (Test-ReviewCampaignSourceRepoTextPathIsRecord -Path $path -FeatureId $FeatureId -Comparison $comparison)) {
+                return $false
+            }
+            continue
+        }
+        # Downstream, round 3 of 203 iteration 002's review (finding-9cc1155f2c83f5f7). The maintainer decided "203
+        # deployed files: fix it in 203" (2026-11-23, about 13:14 local), then narrowed it to the parts that work: "203 host
+        # folders: record the limit, follow up" (about 14:44 local). Three parts, each proven through the reviewed-state
+        # digest by records-only-covers-what-deployment-writes.Tests.ps1:
+        #   1. the project's own hook and MCP server configuration is source by name;
+        #   2. the shared classifier's directory exemption counts record kinds only (below), which also covers round 2's
+        #      C1 row, a script under docs/;
+        #   3. the generated Claude launcher is a downstream-only machinery entry (Get-ContinuousCoReviewMachineryPaths).
+        # THE RECORDED LIMIT: every path on the machinery list (the host tool folders: a framework subfolder, .agents,
+        # .antigravitycli, a marked folder, and the tool folders .specify, .specrew and .squad) is stripped from the
+        # reviewer's worktree and from the reviewed-state digest, so a change there never reaches this check. Bringing a
+        # project's own runnable files there into the review is a follow-up proposal, not a rule here.
+        if (Test-ReviewCampaignPathIsHostCommandConfig -Path $path -Comparison $comparison) { return $false }
         $isRecords = $false
         foreach ($root in $recordsRoots) {
             if ([string]::IsNullOrWhiteSpace($root)) { continue }
@@ -517,15 +628,45 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
         }
         # The shared source classifier, outside specs/ only (see the block above): a host mirror, a
         # document, or a dot-directory deployment write is not the reviewed surface. specs/ paths that
-        # the allowlist did not accept keep staling - they are review INPUT.
+        # the allowlist did not accept keep staling - they are review INPUT. A path the classifier exempts by its
+        # directory alone is records only when it is a record kind (part 2 above): a script in .claude/ or docs/ can run.
+        # The classifier's directory exemptions ignore case; this gate's do not. A path the classifier exempts only by
+        # ignoring case (Docs/check.ps1 against docs/ on a case-sensitive volume) is a different path on this volume, so
+        # the two disagree and the path stays source: fail closed (round 1 of 203 iteration 002, finding-a0cc0ae3cd9703dc).
         if (-not $isRecords -and $null -ne $sharedClassifier -and
             -not $path.StartsWith('specs/', $comparison) -and
-            -not (& $sharedClassifier -Path $path)) {
+            -not (Test-ReviewCampaignPathMatchesExemptPrefixOnlyIgnoringCase -Path $path -Comparison $comparison) -and
+            -not (& $sharedClassifier -Path $path) -and
+            (Test-ReviewCampaignPathIsRecordKind -Path $path)) {
             $isRecords = $true
         }
         if (-not $isRecords) { return $false }
     }
     return $true
+}
+
+function Test-ReviewCampaignPathMatchesExemptPrefixOnlyIgnoringCase {
+    # True when $Path starts with one of the shared classifier's exempt directory prefixes
+    # (Test-SpecrewReviewAuthorshipSourcePath in shared-governance.ps1) only when case is ignored, and not under the
+    # volume's own rule. On a case-insensitive volume the two always agree, so this is false there. The list must hold
+    # every directory exemption of the classifier; its extension rule (.md, .txt and the like) names a kind of file, not
+    # a place, and stays case-insensitive on every volume. A directory missing here FAILS TOWARD RECORDS: the classifier
+    # is then asked, exempts the path by ignoring case, and the commit reads as records-only. The case "every directory
+    # the shared classifier exempts, written in another case, is source on a case-sensitive volume" in
+    # tests/continuous-co-review/unit/records-only-source-repo-narrowed.Tests.ps1 reads the classifier's rules from its
+    # source and holds the two equal.
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][StringComparison]$Comparison)
+    $exemptPrefixes = @(
+        'specs/', 'docs/', '.specrew/', '.squad/', '.specify/', '.agents/', '.cursor/', '.copilot/', '.claude/',
+        '.github/skills/', '.github/agents/', '.github/prompts/', '.github/instructions/', '.github/chatmodes/',
+        '.github/ISSUE_TEMPLATE/', '.github/'
+    )
+    foreach ($prefix in $exemptPrefixes) {
+        if ($Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and -not $Path.StartsWith($prefix, $Comparison)) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Test-ReviewCampaignPathIsFeatureProcessRecord {
@@ -577,12 +718,20 @@ function Test-ReviewCampaignPathIsFeatureProcessRecord {
     $recordFiles = @(
         'drift-log.md', 'state.md', 'tasks-progress.yml',
         'review.md', 'reviewer-index.md', 'code-map.md', 'coverage-evidence.md', 'dependency-report.md', 'review-diagrams.md',
-        'review-signoff.md', 'retro.md'
+        'dashboard.md', 'security-surface.md',
+        'review-signoff.md', 'review-signoff-listing.json', 'retro.md'
     )
     foreach ($name in $recordFiles) {
         if ($relative.Equals($name, $Comparison)) { return $true }
     }
-    if ($relative.StartsWith('closeout', $Comparison) -and $relative -notmatch '/') { return $true }
+    # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d): a closeout* name and the descendants of quality/,
+    # checklists/, dashboards/ and gates/ are records only when they are a record KIND, the document and data forms the
+    # lifecycle writes there. Anything else is source wherever it sits (a script under quality/ can run). This list is for
+    # places where nothing executes data files; do not copy it to a place where a .yml or .json is an agent definition or
+    # hook settings. The gate's fallback copy of this function holds the same list (records-only-source-repo-narrowed
+    # holds the two bodies equal).
+    $recordKind = [IO.Path]::GetExtension($relative).ToLowerInvariant() -cin @('.md', '.markdown', '.txt', '.rst', '.adoc', '.json', '.jsonl', '.yml', '.yaml')
+    if ($relative.StartsWith('closeout', $Comparison) -and $relative -notmatch '/') { return $recordKind }
 
     # workshop/ IS DELIBERATELY ABSENT (maintainer ruling, 2026-08-11, on the signoff round's finding).
     # It sat in this list and was the one entry that inverted the list's own safety argument. A design
@@ -593,7 +742,7 @@ function Test-ReviewCampaignPathIsFeatureProcessRecord {
     # precisely the SILENCING failure this allowlist exists to make impossible. An allowlist is safe
     # because omissions nag; that safety is void for any entry wrongly INCLUDED.
     foreach ($directory in @('quality/', 'checklists/', 'dashboards/', 'gates/')) {
-        if ($relative.StartsWith($directory, $Comparison)) { return $true }
+        if ($relative.StartsWith($directory, $Comparison)) { return $recordKind }
     }
     return $false
 }
@@ -863,7 +1012,7 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
             }
             catch { $null = $_ }
         }
-        return New-ReviewCampaignVerdictPacketDecision -Route 'review-required' -Reason 'no-authoritative-campaign-result' -Message ('No completed review covers your files as they are now. Approving a review round is the human''s decision and costs one of their rounds, so ASK them for it: their typed reply `approved for review round` (as a normal chat message - a reply inside a question UI or picker is not captured) is the approval, and Specrew captures it from the conversation. Once they have typed it, run specrew review --live --approve-round yourself. If they prefer not to spend a round, they can review the artifacts themselves and say what they conclude.' + $w52DeferralNote) -CampaignId $CampaignId -TargetDigest $CurrentDigest -ImplementerAction 'request-authorized-review'
+        return New-ReviewCampaignVerdictPacketDecision -Route 'review-required' -Reason 'no-authoritative-campaign-result' -Message ('No completed review covers your files as they are now. Run the review: specrew review --live. The review budget approved with the implementation pays for the round.' + $w52DeferralNote) -CampaignId $CampaignId -TargetDigest $CurrentDigest -ImplementerAction 'request-authorized-review'
     }
 
     # A newer claimed invocation supersedes every older result, including an older clean result.
@@ -924,10 +1073,37 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
                 [string](Get-ReviewAuthorityProperty -Object $latest -Name 'runtime_outcome') -ceq 'completed' -and
                 [string](Get-ReviewAuthorityProperty -Object $latest -Name 'completion') -ceq 'complete' -and
                 [string](Get-ReviewAuthorityProperty -Object $latest -Name 'validation') -ceq 'valid' -and
-                [string](Get-ReviewAuthorityProperty -Object $latest -Name 'verdict') -ceq 'pass' -and
+                [string](Get-ReviewAuthorityProperty -Object $latest -Name 'verdict') -cin @('pass', 'findings') -and
                 [string](Get-ReviewAuthorityProperty -Object $latest -Name 'containment') -ceq 'verified' -and
                 [bool](Get-ReviewAuthorityProperty -Object $latest -Name 'termination_verified')
             )
+            # Feature 203 T008 (cf2285d7's sibling, FR-004, FR-009): a review whose findings are all non-gating authorizes on its
+            # own terms - it releases on the exact digest - so a records commit must not take it away either. Same rule as that
+            # release: no open blocking or major finding, and no identity-bound require-correction for the reviewed tree. The
+            # campaign's open-finding ledger is still consulted after this route, so a finding still open keeps it from release.
+            if ($recordsOnlyAuthorizes -and [string](Get-ReviewAuthorityProperty -Object $latest -Name 'verdict') -ceq 'findings') {
+                # A findings verdict that lists none is an inconsistent review (maintainer, 2026-11-09), never one that authorizes.
+                $listed = @(@(Get-ReviewAuthorityProperty -Object $latest -Name 'findings') | ForEach-Object { $_ } | Where-Object { $null -ne $_ })
+                $emptyList = ($listed.Count -eq 0)
+                $gatingOpen = @($listed | Where-Object { [string]$_.resolution -ceq 'open' -and [string]$_.severity -in @('blocking', 'major') }).Count -gt 0
+                $correctionRequired = @($HumanDispositions | Where-Object {
+                        (Test-ReviewAuthorityContractObject -ContractName HumanDispositionFact -InputObject $_ -ExpectedCampaignId $CampaignId -ExpectedRunId $latestRunId -ExpectedTargetDigest ([string]$latest.target_digest)).valid -and
+                        [string]$_.decision -ceq 'require-correction'
+                    }).Count -gt 0
+                # Feature 203 T022 (F4; DRIFT-078, DRIFT-091): THE HUMAN'S STOP AUTHORIZES ON ITS OWN TERMS TOO. An accept-current
+                # disposition recorded for this result at the digest it reviewed is the human's answer to its open findings -
+                # the same answer that releases it on that exact digest - so the review record the sign-off sync itself
+                # demands, committed after the stop, must not take it away and cost a second typed line. Only for a records-only
+                # difference (this branch); a code change after the stop still stales, and require-correction still wins.
+                $humanAccepted = Test-ReviewCampaignDispositionAcceptsResult -HumanDispositions $HumanDispositions -CampaignId $CampaignId `
+                    -RunId $latestRunId -CurrentDigest ([string]$latest.target_digest)
+                # Round 4 of 203 iteration 002's review (finding-4fa0bbeaf9c0ec00): the empty list stays a refusal outside the
+                # human-acceptance alternative, as it is at the exact digest; a human acceptance answers listed findings, and
+                # an inconsistent review has none to answer. The partial-coverage override and its carried form
+                # (Get-SpecrewCarriedSignoffOverrideAuthorization; the explicit override below) are the documented human
+                # escape hatch, not bypasses of this rule.
+                $recordsOnlyAuthorizes = ((-not $emptyList) -and ((-not $gatingOpen -and -not $correctionRequired) -or $humanAccepted))
+            }
             if (-not $recordsOnlyAuthorizes) {
                 return New-ReviewCampaignVerdictPacketDecision -Route 'review-stale' -Reason 'records-only-delta-over-non-authorizing-result' -Message 'Only governance and records files changed since your last review, but that review did not finish with a result that can sign anything off. Run a fresh review of your files as they are now: specrew review --live' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'request-current-digest-review'
             }
@@ -969,13 +1145,17 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
             'The review ran out of time before it finished (' + [string]$latest.failure_reason + '), so it produced no usable result. ' +
             'Reviews of this size often need a longer window: raise co_review_timeout_seconds in .specrew/config.yml, ' +
             'or pass --timeout-seconds on the next run, then run the review again.'
-        ) -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'report-failure-and-request-rerun-grant'
+        ) -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'rerun-within-budget'
     }
-    if ([string]$latest.completion -cne 'complete') {
-        return New-ReviewCampaignVerdictPacketDecision -Route 'review-partial' -Reason 'latest-review-incomplete' -Message 'Validated partial findings remain advisory, but a complete separately authorized run is required.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'use-partial-findings-and-request-rerun-grant'
+    # SPECREW-AUTHORITY-CONSUMER: review-result-produced
+    # Feature 203 T008 step (iii) (maintainer ruling 2026-11-09): one answer to "did a complete review come back" -
+    # review_collected, as the engine reads it; a result written before T008 has none, and its completion stands in.
+    $latestCollected = if ((Get-ReviewAuthorityPropertyNames -Object $latest) -contains 'review_collected') { [bool](Get-ReviewAuthorityProperty -Object $latest -Name 'review_collected') } else { [string]$latest.completion -ceq 'complete' }
+    if (-not $latestCollected) {
+        return New-ReviewCampaignVerdictPacketDecision -Route 'review-partial' -Reason 'latest-review-incomplete' -Message 'The latest review did not complete, so it cannot clear your files, and any findings it reported stay open. The next round runs within the review budget approved with the implementation; nothing is needed from you for it.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'use-partial-findings-and-request-rerun-grant'
     }
     if ([string]$latest.validation -cne 'valid' -or [string]$latest.currentness -cne 'current') {
-        return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason ('latest-review-' + [string]$latest.runtime_outcome) -Message ('The campaign review failed: ' + [string]$latest.failure_reason) -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'report-failure-and-request-rerun-grant'
+        return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason ('latest-review-' + [string]$latest.runtime_outcome) -Message ('The campaign review failed: ' + [string]$latest.failure_reason) -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'rerun-within-budget'
     }
     # The SAME predicate the pause guard above consults. Reaching here means the sequential gates have
     # already excluded every other shape, so this is equivalent to the conjunction it replaces - and
@@ -984,6 +1164,12 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         return New-ReviewCampaignVerdictPacketDecision -Route 'boundary-clean' -Reason 'complete-current-clean-result' -Message 'Your review passed, and it covers your files exactly as they are now.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -RenderBoundaryPacket $true -ImplementerAction 'render-boundary-packet'
     }
     if ([string]$latest.verdict -ceq 'findings') {
+        # Maintainer correction 2026-11-09: a reviewer that says "findings" and lists none is an INCONSISTENT review - most
+        # likely its findings were lost or could not be read - never a clean one. The candidate contract refuses that shape at
+        # intake; a stored result carrying it refuses here, before any release, including the non-gating one below.
+        if (@(@($latest.findings) | ForEach-Object { $_ } | Where-Object { $null -ne $_ }).Count -eq 0) {
+            return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'findings-verdict-without-findings' -Message 'The latest review said it found problems but listed none, so its result is inconsistent - most likely its findings were lost or could not be read. It cannot sign anything off; the next round runs within the review budget approved with the implementation.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'rerun-within-budget'
+        }
         $matchingDispositions = @($HumanDispositions | Where-Object {
             $v = Test-ReviewAuthorityContractObject -ContractName HumanDispositionFact -InputObject $_ -ExpectedCampaignId $CampaignId -ExpectedRunId $latestRunId -ExpectedTargetDigest $CurrentDigest
             $v.valid
@@ -996,11 +1182,19 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         }
         $actionable = @($latest.findings | Where-Object { [string]$_.resolution -ceq 'open' -and [string]$_.severity -in @('blocking', 'major') }).Count -gt 0
         if ($actionable -or $requiresCorrection) {
-            return New-ReviewCampaignVerdictPacketDecision -Route 'review-actionable' -Reason 'complete-current-actionable-findings' -Message 'The exact current review has actionable findings; suppress the boundary packet, correct them, and run a separately authorized review.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'fix-and-request-rerun-grant'
+            return New-ReviewCampaignVerdictPacketDecision -Route 'review-actionable' -Reason 'complete-current-actionable-findings' -Message 'The review of your files as they are now has findings to fix. They are fixed within the approved tasks, and the next round checks the fixes within the review budget.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'fix-and-request-rerun-grant'
+        }
+        # Feature 203 T008 step (iii) (FR-004, FR-013; maintainer ruling 2026-11-09): non-gating findings never block sign-off.
+        # A complete, current, valid review of these files whose findings are all non-gating releases the boundary, and the
+        # sign-off lists each one as a follow-up (or as demoted, with the reviewer's severity).
+        $nonGatingRelease = ([string]$latest.validation -ceq 'valid' -and [string]$latest.currentness -ceq 'current' -and
+            [string]$latest.containment -ceq 'verified' -and [string]$latest.target_digest -ceq $CurrentDigest)
+        if ($nonGatingRelease) {
+            return New-ReviewCampaignVerdictPacketDecision -Route 'boundary-clean' -Reason 'complete-current-follow-ups-only' -Message 'Your review found nothing that blocks sign-off, and it covers your files exactly as they are now.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -RenderBoundaryPacket $true -ImplementerAction 'render-boundary-packet'
         }
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-human-decision' -Reason 'complete-current-advisory-findings' -Message 'The exact current review has advisory findings that require a narrow human disposition before any boundary packet.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -AskNarrowQuestion $true -ImplementerAction 'ask-narrow-non-boundary-question'
     }
-    return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason ('latest-review-' + [string]$latest.runtime_outcome) -Message ('The campaign review failed: ' + [string]$latest.failure_reason) -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'report-failure-and-request-rerun-grant'
+    return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason ('latest-review-' + [string]$latest.runtime_outcome) -Message ('The campaign review failed: ' + [string]$latest.failure_reason) -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'rerun-within-budget'
 }
 
 function Get-ReviewCampaignVerdictPacketDecision {
@@ -1139,6 +1333,64 @@ function Get-ReviewCampaignVerdictPacketDecision {
         -FeatureId $FeatureId -HumanDispositions $dispositions -PendingPause $pendingPause `
         -SignoffGateDecision $recordedGateDecision -ChangedPathsSinceResult $changedSinceResult `
         -ChangedPathsSinceActiveRun $changedSinceActiveRun
+    # Feature 203 T008 step (iii) (DRIFT-052 item 3; FR-013): a finding still open - from a round, or from a run that
+    # brought back only part of a review - keeps the review from counting as clean, so it cannot release the sign-off,
+    # whatever the latest result says. It closes only by a fix the next round confirms, or by the human's typed line.
+    # Feature 203 T008 step (iii) (FR-011, FR-013): the sign-off names what the review leaves behind, finding by finding.
+    # Fail closed (maintainer, 2026-11-09): a sign-off that cannot list what the review leaves behind does not release.
+    # Correction 3 (DRIFT-052): the listing is structured; the lines are rendered from it, the crossing stores it, and the
+    # demotion lead counts the reviewer's own severity from `demoted_from`, never by parsing a rendered line.
+    $findingItems = @()
+    try { $findingItems = @(Get-ReviewCampaignSignoffFindings -StoreRoot $StoreRoot -CampaignId $CampaignId) }
+    catch {
+        return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'signoff-listing-unreadable' `
+            -Message ('Specrew could not list the findings this review leaves behind, so it cannot ask for your sign-off yet. What could not be read: ' + $_.Exception.Message) `
+            -CampaignId $CampaignId -RunId ([string]$packet.run_id) -TargetDigest ([string]$digest.tree_id) -ImplementerAction 'repair-review-state'
+    }
+    # Feature 203 T022 (F4; B5F-071's second half, DRIFT-091): THE HUMAN'S STOP COUNTS FOR THE OPEN ONES. The stop's landing
+    # records an accept-current disposition for the latest result at the digest that round reviewed; the stop packet showed
+    # every finding still open, so each one open now was open when the human accepted. Those findings are not fixed and
+    # stay listed - as accepted at the stop, not as merely "still open" - but they no longer hold the sign-off: the human
+    # has answered them. A require-correction anywhere in the matching set wins (Test-ReviewCampaignDispositionAcceptsResult),
+    # and a later claimed round makes a newer latest result that this acceptance does not name, so a finding a later round
+    # reports is never covered by an earlier stop.
+    $acceptedAtStop = $false
+    if ($null -ne $latestResult -and [string]$latestResult.verdict -ceq 'findings') {
+        $acceptedAtStop = Test-ReviewCampaignDispositionAcceptsResult -HumanDispositions $dispositions -CampaignId $CampaignId `
+            -RunId ([string]$latestResult.run_id) -CurrentDigest ([string]$latestResult.target_digest)
+    }
+    if ($acceptedAtStop) {
+        foreach ($item in @($findingItems | Where-Object { [string]$_.kind -ceq 'not-covered' })) {
+            $item | Add-Member -NotePropertyName accepted -NotePropertyValue $true -Force
+        }
+    }
+    $findingLines = @($findingItems | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ })
+    $packet | Add-Member -NotePropertyName finding_items -NotePropertyValue $findingItems -Force
+    $packet | Add-Member -NotePropertyName feature_id -NotePropertyValue ([string]$FeatureId) -Force
+    $packet | Add-Member -NotePropertyName iteration_number -NotePropertyValue ([string]$IterationNumber) -Force
+    if ($findingLines.Count -gt 0) {
+        # When the ingestor demoted anything, the release leads with that, never with "found nothing that blocks".
+        $demoted = @($findingItems | Where-Object { [string]$_.kind -ceq 'demoted' })
+        if ($demoted.Count -gt 0 -and [bool]$packet.render_boundary_packet) {
+            $bySeverity = @($demoted | Group-Object -Property { [string]$_.demoted_from } | Sort-Object Name |
+                    ForEach-Object { '{0} {1} finding{2}' -f $_.Count, $_.Name, $(if ($_.Count -eq 1) { '' } else { 's' }) })
+            $lead = ('The reviewer reported {0}. Specrew recorded {1} as minor because {2} no concrete failure scenario. Read {3} below before you approve.' -f `
+                    ($bySeverity -join ' and '), $(if ($demoted.Count -eq 1) { 'it' } else { 'them' }), $(if ($demoted.Count -eq 1) { 'it states' } else { 'they state' }), $(if ($demoted.Count -eq 1) { 'it' } else { 'them' }))
+            $packet.message = $lead
+        }
+        $packet.message = ([string]$packet.message + [Environment]::NewLine + ($findingLines -join [Environment]::NewLine))
+        $packet | Add-Member -NotePropertyName finding_lines -NotePropertyValue $findingLines -Force
+    }
+    if ([bool]$packet.render_boundary_packet -or [string]$packet.route -cin @('boundary-clean', 'review-current')) {
+        $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+        if ($openFindings.Count -gt 0 -and -not $acceptedAtStop) {
+            $openMessage = ('{0} from the review {1} still open, so the review has not ended clean. A finding closes when the next round confirms its fix, or with your typed defer or drop line.' -f `
+                    $(if ($openFindings.Count -eq 1) { '1 finding' } else { ('{0} findings' -f $openFindings.Count) }), $(if ($openFindings.Count -eq 1) { 'is' } else { 'are' }))
+            if ($findingLines.Count -gt 0) { $openMessage = $openMessage + [Environment]::NewLine + ($findingLines -join [Environment]::NewLine) }
+            return New-ReviewCampaignVerdictPacketDecision -Route 'review-findings-open' -Reason 'open-findings' -Message $openMessage `
+                -CampaignId $CampaignId -RunId ([string]$packet.run_id) -TargetDigest ([string]$digest.tree_id) -ImplementerAction 'proceed'
+        }
+    }
     if ($null -eq $finalizationEnvelope) { return $packet }
     if ([string]$packet.route -cne 'boundary-clean') {
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'review-finalization-result-not-clean' -Message 'The finalization envelope is valid but its bound result is not an authorizing clean result; authority fails closed.' -CampaignId $CampaignId -RunId ([string]$finalizationEnvelope.run_id) -TargetDigest ([string]$digest.tree_id) -ImplementerAction 'repair-review-state'
@@ -1204,6 +1456,10 @@ function Get-ContinuousCoReviewSignoffGateDecision {
         $decision = New-ContinuousCoReviewSignoffGateDecision -Decision $(if ($packet.gate_allows) { 'allow' } else { 'block' }) -Reason $packet.reason -Message $packet.message -CurrentTreeId $packet.target_digest -MatchedRunId $packet.run_id
         foreach ($property in @('route', 'campaign_id', 'render_boundary_packet', 'render_verdict_marker', 'gate_allows', 'ask_narrow_question', 'implementer_action', 'reviewed_digest', 'reviewed_commit', 'finalization_commit')) {
             $decision | Add-Member -NotePropertyName $property -NotePropertyValue $packet.$property
+        }
+        # Correction 3: what the crossing stores. Absent on the routes that return before the listing is built.
+        foreach ($property in @('finding_items', 'feature_id', 'iteration_number')) {
+            if ($null -ne $packet.PSObject.Properties[$property]) { $decision | Add-Member -NotePropertyName $property -NotePropertyValue $packet.$property -Force }
         }
         return $decision
     }

@@ -133,4 +133,107 @@ Describe 'Continuous co-review service lease-gated spawn (T019 step 6 piece 2b)'
         [string]$reg.failure_reason | Should -Match 'lease-owner-handoff-failed'
         (Get-ContinuousCoReviewLineageLease -RepoRoot $repo -LineageId 'L-handoff') | Should -BeNullOrEmpty -Because 'the lease is released so the lineage is not stuck'
     }
+
+    It 'T015 site 13: after a failed handoff the stop WAITS for the supervisor to exit, even when the kill takes effect late (deterministic)' {
+        # B5F-051 site 13 (DRIFT-004): the stop was Stop-Process -Force with no wait, and process termination is
+        # asynchronous, so the supervisor could still be listed when the transaction returned (the CI flake on the
+        # case above). Here the kill is made late on purpose: the mocked Stop-Process starts a separate killer that
+        # ends the supervisor about 1.5 s later and returns at once. A transaction that does not wait for the exit
+        # returns while the supervisor is still alive.
+        $repo = Join-Path $TestDrive 'lease-handoff-late'
+        New-Item -ItemType Directory -Path $repo -Force | Out-Null
+        $pwshPath = (Get-Process -Id $PID).Path
+        $sleeper = [System.Diagnostics.ProcessStartInfo]::new($pwshPath)
+        $sleeper.UseShellExecute = $false
+        foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120')) { [void]$sleeper.ArgumentList.Add($a) }
+        $script:LateFixtureProcess = [System.Diagnostics.Process]::Start($sleeper)
+        $script:LatePwsh = $pwshPath
+        if ($IsWindows) {
+            Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ ReturnValue = 0; ProcessId = $script:LateFixtureProcess.Id } }
+        }
+        else {
+            Mock -CommandName Start-Process -MockWith { $script:LateFixtureProcess }
+        }
+        Mock -CommandName Update-ContinuousCoReviewLineageLeaseOwnerProcess -MockWith { $false }
+        Mock -CommandName Stop-Process -MockWith {
+            $killer = [System.Diagnostics.ProcessStartInfo]::new($script:LatePwsh)
+            $killer.UseShellExecute = $false
+            foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', ("Start-Sleep -Milliseconds 1500; Stop-Process -Id {0} -Force -ErrorAction SilentlyContinue" -f $script:LateFixtureProcess.Id))) { [void]$killer.ArgumentList.Add($a) }
+            [void][System.Diagnostics.Process]::Start($killer)
+        }
+        try {
+            { Start-ContinuousCoReviewServiceRun -RepoRoot $repo -RunId 'handoff-late' -TreeId '3333333333333333333333333333333333333333' -LineageId 'L-handoff-late' -Detached } |
+                Should -Throw -ExpectedMessage '*lease-owner-handoff-failed*'
+            $script:LateFixtureProcess.Refresh()
+            $script:LateFixtureProcess.HasExited | Should -BeTrue -Because 'the transaction returns only after the stopped supervisor has actually exited'
+        }
+        finally {
+            if (-not $script:LateFixtureProcess.HasExited) { try { $script:LateFixtureProcess.Kill() } catch { $null = $_ } }
+        }
+    }
+
+    It 'a stop that has not taken effect is never reported as done: the throw and the registry say the reviewer was still running (203 iteration 002, round 4)' {
+        # Round 4 of 203 iteration 002's review (minor): the throw said "the spawned reviewer was stopped" whatever the wait
+        # found, and the registry added "(never an unprotected running reviewer)" to a reviewer it had just found running.
+        $repo = Join-Path $TestDrive 'lease-handoff-still-running'
+        New-Item -ItemType Directory -Path $repo -Force | Out-Null
+        $pwshPath = (Get-Process -Id $PID).Path
+        $sleeper = [System.Diagnostics.ProcessStartInfo]::new($pwshPath)
+        $sleeper.UseShellExecute = $false
+        foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120')) { [void]$sleeper.ArgumentList.Add($a) }
+        $script:StillRunningFixtureProcess = [System.Diagnostics.Process]::Start($sleeper)
+        if ($IsWindows) {
+            Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ ReturnValue = 0; ProcessId = $script:StillRunningFixtureProcess.Id } }
+        }
+        else {
+            Mock -CommandName Start-Process -MockWith { $script:StillRunningFixtureProcess }
+        }
+        Mock -CommandName Update-ContinuousCoReviewLineageLeaseOwnerProcess -MockWith { $false }
+        # The stop is requested and does not take effect within the wait.
+        Mock -CommandName Stop-Process -MockWith { }
+        Mock -CommandName Wait-ContinuousCoReviewProcessExit -MockWith { $false }
+        try {
+            $thrown = $null
+            try { Start-ContinuousCoReviewServiceRun -RepoRoot $repo -RunId 'handoff-still-running' -TreeId '4444444444444444444444444444444444444444' -LineageId 'L-handoff-still-running' -Detached }
+            catch { $thrown = $_.Exception.Message }
+            $thrown | Should -Match 'lease-owner-handoff-failed'
+            $thrown | Should -Not -Match 'the spawned reviewer was stopped' -Because 'the wait found the reviewer still running'
+            $thrown | Should -Match 'still running'
+            $reg = Get-Content -LiteralPath (Join-Path $repo '.specrew/review/pending/handoff-still-running.json') -Raw | ConvertFrom-Json
+            [string]$reg.status | Should -Be 'failed'
+            [string]$reg.failure_reason | Should -Match 'still running'
+            [string]$reg.failure_reason | Should -Not -Match 'never an unprotected running reviewer' -Because 'that claim is false for a reviewer found running'
+        }
+        finally {
+            if (-not $script:StillRunningFixtureProcess.HasExited) { try { $script:StillRunningFixtureProcess.Kill() } catch { $null = $_ } }
+        }
+    }
+
+    It 'a stop that took effect keeps both sentences: the throw says the reviewer was stopped, the registry says never an unprotected running reviewer' {
+        $repo = Join-Path $TestDrive 'lease-handoff-stopped-text'
+        New-Item -ItemType Directory -Path $repo -Force | Out-Null
+        $pwshPath = (Get-Process -Id $PID).Path
+        $sleeper = [System.Diagnostics.ProcessStartInfo]::new($pwshPath)
+        $sleeper.UseShellExecute = $false
+        foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120')) { [void]$sleeper.ArgumentList.Add($a) }
+        $script:StoppedTextFixtureProcess = [System.Diagnostics.Process]::Start($sleeper)
+        if ($IsWindows) {
+            Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ ReturnValue = 0; ProcessId = $script:StoppedTextFixtureProcess.Id } }
+        }
+        else {
+            Mock -CommandName Start-Process -MockWith { $script:StoppedTextFixtureProcess }
+        }
+        Mock -CommandName Update-ContinuousCoReviewLineageLeaseOwnerProcess -MockWith { $false }
+        try {
+            $thrown = $null
+            try { Start-ContinuousCoReviewServiceRun -RepoRoot $repo -RunId 'handoff-stopped-text' -TreeId '5555555555555555555555555555555555555555' -LineageId 'L-handoff-stopped-text' -Detached }
+            catch { $thrown = $_.Exception.Message }
+            $thrown | Should -Match 'the spawned reviewer was stopped'
+            $reg = Get-Content -LiteralPath (Join-Path $repo '.specrew/review/pending/handoff-stopped-text.json') -Raw | ConvertFrom-Json
+            [string]$reg.failure_reason | Should -Match 'the spawned reviewer was stopped \(never an unprotected running reviewer\)'
+        }
+        finally {
+            if (-not $script:StoppedTextFixtureProcess.HasExited) { try { $script:StoppedTextFixtureProcess.Kill() } catch { $null = $_ } }
+        }
+    }
 }

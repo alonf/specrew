@@ -140,6 +140,9 @@ try {
     Set-Content -LiteralPath (Join-Path $scratch '.specrew\config.yml') -Value 'version: 1' -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $featureRoot 'spec.md') -Value '# Repair fixture' -Encoding UTF8
     Copy-Item -LiteralPath $authoritySource -Destination $projectAuthority -Force
+    # Iteration review round C, finding 1: the store loads its sender check through the pin-aware loader beside it, which a
+    # deployment always ships (live-engine-resolution.ps1); without it the store refuses rather than guess an engine.
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $authoritySource) 'live-engine-resolution.ps1') -Destination (Split-Path -Parent $projectAuthority) -Force
     $productMarkdownPath = Join-Path $featureRoot 'workshop\product-domain.md'
     $productStructuredPath = Join-Path $featureRoot 'workshop\product-domain.yml'
     [IO.File]::WriteAllText($productMarkdownPath, "# Product domain`n", [Text.UTF8Encoding]::new($false))
@@ -171,9 +174,23 @@ try {
     Assert-True ($noAuthorityMessage -notmatch '(?i)\bcontroller\b|lens-applicability|governed writer') 'in project language, with no machinery vocabulary'
 
     . $projectAuthority
+    # Feature 203 T013 (B5F-066): the project's deployed copy finds the engine the way a project's does - through the module
+    # the launcher names (SPECREW_MODULE_PATH), here the engine under test - since the installed Specrew may predate the check.
+    $priorModulePath = $env:SPECREW_MODULE_PATH
+    $env:SPECREW_MODULE_PATH = $repoRoot
+    # Feature 203 T013 (B5F-066): the repair is used only when the human typed the approval - the record names the typed
+    # turn, whose transcript record (the shape Claude writes for a typed message) the turn's ledger row points at. The
+    # fixture is built in its own module scope, so the check it loads does not reach the repair script this test runs in
+    # this process: that script has to load the check itself, as it does when it runs on its own.
+    $typedTurnModule = New-Module -Name 'WorkshopRepairTypedTurnFixture' -ArgumentList (Join-Path $repoRoot 'tests\support\cited-typed-turn.ps1') -ScriptBlock {
+        param($HelperPath)
+        . $HelperPath
+        Export-ModuleMember -Function New-SpecrewTypedTurnFixture
+    }
     $wrongReply = Write-SpecrewWorkshopRepairAuthorization -ProjectRoot $scratch -Response 'yes, repair it' -HostKind 'test' -SourceEvent 'UserPromptSubmit'
     Assert-True ($null -eq $wrongReply) 'ordinary assent cannot authorize a workshop repair'
-    $authorization = Write-SpecrewWorkshopRepairAuthorization -ProjectRoot $scratch -Response 'approved for workshop repair' -HostKind 'test' -SourceEvent 'UserPromptSubmit'
+    $repairTurn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text 'approved for workshop repair'
+    $authorization = Write-SpecrewWorkshopRepairAuthorization -ProjectRoot $scratch -Response 'approved for workshop repair' -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity ([string]$repairTurn.TurnIdentity)
     Assert-True ($null -ne $authorization -and [string]$authorization.proposal_id -eq [string]$proposal.proposal_id) 'exact typed human reply authorizes only the bound repair proposal'
 
     [IO.File]::AppendAllText($statePath, ' ', [Text.UTF8Encoding]::new($false))
@@ -212,6 +229,8 @@ try {
     Assert-True ($oldAuthorityMessage -match 'type: approved for workshop repair') 'and the refusal names the phrase that would authorize the NEW proposal'
 }
 finally {
+    if (Get-Variable -Name typedTurnModule -ErrorAction SilentlyContinue) { Remove-Module -ModuleInfo $typedTurnModule -ErrorAction SilentlyContinue }
+    if (Get-Variable -Name priorModulePath -ErrorAction SilentlyContinue) { $env:SPECREW_MODULE_PATH = $priorModulePath }
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
 

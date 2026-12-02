@@ -38,6 +38,8 @@ verdict = "pass", "findings", or "incomplete"
 summary = concise plain text
 findings = array of objects with exactly: local_id, severity, title, description, and optional location
 examined_paths = array of the repo-relative paths you actually opened and read
+finding_resolutions = only when the review scope lists open findings from earlier rounds: an array of objects with
+exactly finding_id (the id as listed) and status ("resolved" or "still-open"), one per listed finding
 
 Keep the candidate well inside the schema bounds: summary at most __MAX_SUMMARY_CHARACTERS__ characters;
 no more than __MAX_FINDINGS__ findings; each local_id at most __MAX_LOCAL_ID_CHARACTERS__ characters,
@@ -45,6 +47,9 @@ title at most __MAX_TITLE_CHARACTERS__, description at most __MAX_DESCRIPTION_CH
 at most __MAX_LOCATION_CHARACTERS__. Shorten prose instead of exceeding a budget; never truncate the JSON object.
 
 Each `severity` is one of `blocking`, `major`, `minor`, or `note`. Use unique, run-local `local_id` values.
+Every blocking or major finding states a concrete failure scenario, or it is not one: its `description`
+includes the literal clause `Failure scenario: <concrete inputs or state -> the wrong output, crash, or false state that follows>`.
+A blocking or major finding without that clause is recorded as minor. Minor findings and notes need no scenario.
 `location`, when present, must be one plain JSON string such as `path/to/file:line`; never an object,
 array, number, or boolean. Omit it when there is no grounded source location.
 A complete pass has `completion="complete"`, `verdict="pass"`, and an empty findings array. A complete

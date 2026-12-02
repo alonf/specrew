@@ -129,25 +129,23 @@ function Start-SessionTurn {
     param($Fixture, [string]$Session, [string]$UserText, [string]$Origin = 'typed-user')
     $arguments = @('--host-kind', 'claude', '--source-event', 'UserPromptSubmit')
     if (-not [string]::IsNullOrWhiteSpace($Session)) { $arguments += @('--session-id', $Session) }
-    if (-not [string]::IsNullOrWhiteSpace($UserText)) { $arguments += @('--last-user-message', $UserText, '--turn-origin', $Origin) }
+    if (-not [string]::IsNullOrWhiteSpace($UserText)) { $arguments += @('--last-user-message', $UserText, '--turn-origin', $Origin, '--message-identity', 'declared', '--message-id', ('prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12))) }
     $out = Invoke-Pwsh -Root $Fixture.Root -Script $provider -Arguments $arguments
     $m = [regex]::Match($out, '-Token\s+([0-9a-f]{16,})')
     return $(if ($m.Success) { $m.Groups[1].Value } else { '' })
 }
 
 function Complete-SessionTurn {
-    # Declares the turn end with the draft, writes the transcript the host would hold (the typed reply, then
-    # the draft as the visible reply), and runs the Stop. Returns whether the Stop blocked.
+    # Declares the turn end (203 T011 follow-up: no draft), writes the transcript the host would hold (the typed
+    # reply, then the visible reply), and runs the Stop. Returns whether the Stop blocked.
     param($Fixture, [string]$Session, [string]$Token, [string]$Kind, [string]$UserText, [string]$Reply)
     $script:Turn++
-    $draft = Join-Path $Fixture.Root (".specrew/runtime/draft-{0}.md" -f $script:Turn)
-    [System.IO.File]::WriteAllText($draft, $Reply, [System.Text.UTF8Encoding]::new($false))
-    $declareArgs = @('-Kind', $Kind, '-MessagePath', $draft, '-Summary', ('turn {0}' -f $script:Turn))
+    $declareArgs = @('-Kind', $Kind, '-Summary', ('turn {0}' -f $script:Turn))
     if (-not [string]::IsNullOrWhiteSpace($Token)) { $declareArgs += @('-Token', $Token) }
     $null = Invoke-Pwsh -Root $Fixture.Root -Script $declare -Arguments $declareArgs
     $transcript = Join-Path $Fixture.Root (".specrew/runtime/transcript-{0}.jsonl" -f $script:Turn)
     $lines = @(
-        ([pscustomobject]@{ type = 'user'; message = [pscustomobject]@{ role = 'user'; content = @([pscustomobject]@{ type = 'text'; text = $UserText }) } } | ConvertTo-Json -Depth 8 -Compress),
+        ([pscustomobject]@{ type = 'user'; promptId = ('prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12)); origin = [pscustomobject]@{ kind = 'human' }; turnOrigin = 'human'; promptSource = 'typed'; message = [pscustomobject]@{ role = 'user'; content = @([pscustomobject]@{ type = 'text'; text = $UserText }) } } | ConvertTo-Json -Depth 8 -Compress),
         ([pscustomobject]@{ type = 'assistant'; message = [pscustomobject]@{ role = 'assistant'; content = @([pscustomobject]@{ type = 'text'; text = $Reply }) } } | ConvertTo-Json -Depth 8 -Compress)
     )
     [System.IO.File]::WriteAllLines($transcript, [string[]]$lines, [System.Text.UTF8Encoding]::new($false))
@@ -265,7 +263,7 @@ try {
     $captureTranscript = Join-Path $f.Root '.specrew/runtime/transcript-capture.jsonl'
     $captureLines = @(
         ([pscustomobject]@{ type = 'assistant'; message = [pscustomobject]@{ role = 'assistant'; content = @([pscustomobject]@{ type = 'text'; text = (Get-Packet -Fixture $f -Note 'Your approval did not register, so here is the decision again.') }) } } | ConvertTo-Json -Depth 8 -Compress),
-        ([pscustomobject]@{ type = 'user'; message = [pscustomobject]@{ role = 'user'; content = @([pscustomobject]@{ type = 'text'; text = 'approved for before-implement' }) } } | ConvertTo-Json -Depth 8 -Compress)
+        ([pscustomobject]@{ type = 'user'; promptId = 'prompt-capture'; origin = [pscustomobject]@{ kind = 'human' }; turnOrigin = 'human'; promptSource = 'typed'; message = [pscustomobject]@{ role = 'user'; content = @([pscustomobject]@{ type = 'text'; text = 'approved for before-implement' }) } } | ConvertTo-Json -Depth 8 -Compress)
     )
     [System.IO.File]::WriteAllLines($captureTranscript, [string[]]$captureLines, [System.Text.UTF8Encoding]::new($false))
     $null = Invoke-Pwsh -Root $f.Root -Script $handover -Arguments @('--host-kind', 'claude', '--source-event', 'UserPromptSubmit', '--session-id', $s, '--transcript-path', $captureTranscript, '--last-user-message', 'approved for before-implement', '--turn-origin', 'typed-user')
@@ -338,6 +336,25 @@ try {
     Remove-Item -LiteralPath $parenDir -Recurse -Force -ErrorAction SilentlyContinue
     foreach ($attempt in 'Yes, approved for before-implement', "  approved for before-implement.`nAlso run the lint.", 'approved for before-implement - is the plan committed?') {
         Assert-True (Test-SpecrewReplyCarriesApprovalPhrase -Reply $attempt -ApprovalPhrase 'approved for before-implement') ("an approval attempt still counts: '{0}'" -f ($attempt -replace "`n", ' / '))
+    }
+
+    # -----------------------------------------------------------------------------------------------
+    # Feature 203 iteration review round C (finding 3; T011, FR-046): the record fails closed whatever the turn
+    # declares. A crossing this session already presented must not suppress the block once its pending record
+    # has gone missing or become unreadable - the fresh-session fixtures never reached that transition.
+    Write-Host 'Case 8: a presented crossing whose pending record then disappears or breaks still blocks and names the record'
+    foreach ($break in 'missing', 'unreadable') {
+        $h = New-PendingFixture; $fixtures.Add($h)
+        $sh = "sess-h-$break"
+        $h1 = Invoke-SessionTurn -Fixture $h -Session $sh -UserText 'Continue.' -Kind 'boundary' -Reply (Get-Packet -Fixture $h -Note 'Presented.')
+        $h2 = Invoke-SessionTurn -Fixture $h -Session $sh -UserText 'Where are we?' -Kind 'conversational' -Reply "At the tasks boundary.`n`n$mention"
+        Assert-True ((-not $h1.Blocked) -and (-not $h2.Blocked)) ("{0}: presented once, then suppressed while the record is intact" -f $break)
+        $stopRecord = Join-Path $h.Root '.specrew/runtime/pending-verdict-stop.md'
+        if ($break -eq 'missing') { Remove-Item -LiteralPath $stopRecord -Force }
+        else { [System.IO.File]::WriteAllBytes($stopRecord, [byte[]](0xFF, 0xFE, 0x00, 0xD8, 0xC3, 0x28, 0xA0, 0xA1)) }
+        $h3 = Invoke-SessionTurn -Fixture $h -Session $sh -UserText 'And now?' -Kind 'conversational' -Reply "Still at the tasks boundary.`n`n$mention"
+        Assert-True ($h3.Blocked) ("{0}: a conversational turn after the presented crossing's record broke is blocked" -f $break)
+        Assert-True ($h3.Output -match 'pending-verdict-stop\.md') ("{0}: the block names the broken pending-verdict record" -f $break)
     }
 }
 finally {

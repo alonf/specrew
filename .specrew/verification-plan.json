@@ -1,15 +1,218 @@
 {
   "schema_version": "1.0",
-  "plan_id": "f206.i002.review.v1",
+  "plan_id": "f199.i003.slice.v1",
   "commands": [
     {
-      "command_id": "f206-unit-suites",
+      "command_id": "iteration-001-governance-203",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "extensions/specrew-speckit/scripts/validate-governance.ps1",
+        "-ProjectPath",
+        ".",
+        "-IterationPath",
+        "specs/203-beta5-stabilization/iterations/001",
+        "-NoCacheRead",
+        "-NoParallel"
+      ],
+      "timeout_seconds": 180,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Explicit governance validation of the ACTIVE iteration - feature 203 iteration 001 (re-pointed 2026-11-01 after T002's first review round failed before the reviewer ran, 203 DRIFT-008: the lane still named 202's closed iteration 003, which now fails on closed-iteration records). Before that: Explicit governance validation of the ACTIVE iteration - feature 202 iteration 003 (re-pointed 2026-10-21 before iteration 003's review round: iteration 002 is sealed, iteration 003 DRIFT-001). Before that: iteration 002 (re-pointed 2026-10-17 at iteration 002's before-implement, iteration 002 DRIFT-002: iteration 001 is sealed). Earlier history: RE-POINTED 2026-10-13 for the THIRD time (202 DRIFT-011): the plan still named 199's closed stub iteration 003, which fails on records a sealed stub never had (no task rows, no Completed date, no retro sections), and on a review check that now reads 202's campaign as the active one. The recurrence the 199 entries predicted. Making the command name the active iteration rather than a number remains open (beta4 owned it; now beta5)."
+    },
+    {
+      "command_id": "f203-i001-suites",
       "executable": "pwsh",
       "arguments": [
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$r = Invoke-Pester -Path 'tests/unit/recovery-choice-no-console.tests.ps1','tests/unit/overclaim-dirty-check-separator.tests.ps1','tests/unit/instruction-classifier-managed-blocks.tests.ps1','tests/unit/iteration-closed-definition.tests.ps1','tests/unit/legacy-frozen-judged-by-nothing.tests.ps1','tests/unit/closed-check-since-and-ruling.tests.ps1','tests/unit/review-verdict-names-status.tests.ps1','tests/unit/nightly-tracking-issue.tests.ps1','tests/unit/start-written-files-record.tests.ps1','tests/unit/fresh-clone-first-start.tests.ps1','tests/unit/resume-path-inside-project.tests.ps1','tests/unit/squad-probe-temp-folder.tests.ps1','tests/unit/init-dry-run-names-project.tests.ps1','tests/unit/sc001-fixture-identity.tests.ps1','tests/unit/no-node-preset-for-this-repo.tests.ps1','tests/unit/record-before-approval.tests.ps1','tests/unit/deferred-task-verdict.tests.ps1','tests/unit/closeout-dashboard-redraw.tests.ps1','tests/unit/closeout-completed-and-open-rows.tests.ps1','tests/unit/release-script-refuses-unasked-publish.tests.ps1' -PassThru -Output None; foreach ($t in @($r.Failed)) { Write-Host (\"FAILED: {0}\" -f $t.ExpandedPath) }; if ($r.FailedCount -gt 0 -or $r.Result -ne 'Passed') { exit 1 }; exit 0"
+        "$fail = 0; foreach ($s in @('tests/unit/authority-audit.Tests.ps1','tests/unit/live-engine-resolution.tests.ps1','tests/unit/live-engine-hook-root.tests.ps1','tests/unit/hook-command-length.tests.ps1','tests/unit/hook-binding-per-project.tests.ps1','tests/unit/typed-turn-identity.Tests.ps1','tests/unit/typed-act-classifier.Tests.ps1','tests/unit/typed-act-writer.Tests.ps1','tests/unit/not-recorded-report.Tests.ps1','tests/unit/position-key-identity.Tests.ps1','tests/unit/design-decision-cited-turn.Tests.ps1','tests/unit/specify-mirror-record.Tests.ps1','tests/continuous-co-review/unit/records-only-source-repo-narrowed.Tests.ps1','tests/unit/review-end-one-approval.Tests.ps1','tests/unit/plan-crossing-pending.tests.ps1','tests/integration/hook-run-git-snapshot.tests.ps1','tests/unit/hook-git-snapshot-reader.tests.ps1','tests/unit/hook-transcript-tail.tests.ps1','tests/unit/hook-command-plain-refusal.tests.ps1','tests/unit/boundary-sync-reader-feature-aware.tests.ps1','tests/unit/review-link-file-url-local-path.tests.ps1','tests/integration/record-phase-line-sync-and-check.tests.ps1')) { & pwsh -NoProfile -NonInteractive -File $s *> $null; if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 suite FAILED: $s\" } }; exit $fail"
+      ],
+      "timeout_seconds": 1500,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 203 iteration 001 suites, added 2026-11-01 with T002 (203 DRIFT-007, DRIFT-008). live-engine-resolution: with no pin configured engine resolution is today's; a valid pin loads engine code from the pin only; a configured pin that is missing or corrupt refuses in plain words and loads nothing. live-engine-hook-root (the maintainer's condition (a)): hook events run through a configured pin, by Claude's deployed command and by the per-machine launcher, write only into the project - nothing into the pin (which has its own .specrew) or the profile's .specrew, and none of the project's own deployed engine copies run; a pin that cannot be found refuses visibly. Measured together 59.5 s against 150 s (2.52x). Re-timed after review round 1 (DRIFT-010: the launcher commit check, the pin-script dirty-pin cases, the dispatcher helper-error cases and the turn-end store case): 67.8 s, so the timeout went 150 to 165 s (2.43x). Re-timed with T001's first commit (round 2 findings 2 to 4: the Create rollback, the Remove of a non-worktree folder, the accessor helper-missing case): 79.1 s, so the timeout went 165 to 190 s (2.40x). Re-timed with the T002 hook-command-length follow-up (DRIFT-016, hook-command-length.tests.ps1 added): 81.7 s, so the timeout went 190 to 200 s. Re-timed with round 4 finding 1 (DRIFT-020, hook-binding-per-project.tests.ps1 added: two projects deployed into one home from engines with different Antigravity bindings each keep their own): 90 s under the lane's environment, within the 200 s timeout (2.2x). Re-timed with round 5 findings 1 and 3 (DRIFT-021: two launcher implementations in both deploy orders; the pin helper missing): 113 s under the lane's environment, so the timeout went 200 to 250 s (2.2x). T003 (2026-11-02): typed-turn-identity (Copilot's two hook channels give one prompt one stand-in identity, from the payload alone) and typed-act-classifier (one act or none per typed turn: a queued approval counts as typed, a compaction summary and a pasted transcript do not, a verdict pairs with the waiting crossing): 19 s together, within the 250 s timeout. T004 (2026-11-04): typed-act-writer (the cited turn is re-read and only the act it derives is written) and position-key-identity (Cursor and Antigravity: the position key on the prompt path, and one message whose prompt hook fires twice records one act); the timeout went 250 to 600 s until the sweep re-times the lane. design-decision-cited-turn (2026-11-04, option 1: a design decision is recorded only as the human's newest typed message). Re-timed on 4230b030 (2026-11-04, the T004 sweep, the lane's environment): 204 s, so the timeout went 600 to 450 s (2.2x). specify-mirror-record (2026-11-07, T002 follow-up, B5F-033): the .specify mirror's install record is written only from an exact copy of extensions/, a hand edit in .specify is refused and the record left as it was, and this repository's committed mirror and record match. self-repo-review-integrity (2026-11-07): validates a copy of this tree with iteration 001 in reviewing status, where the validator applies W43, and finds no integrity error; a control with one deployed file hand-edited must report it. review-budget-snapshot (T007, 2026-11-08; DRIFT-048): the before-implement verdict snapshots the plan's review budget into one grant citing the verdict; the floor is 2; a budget above co_review_max_rounds, naming an unknown reviewer or unreadable is refused at the plan sync and at the snapshot, where nothing is recorded and the hook says why. Also refused, with the recovery step: an approval whose lifecycle state names no feature or iteration, and one when no current review engine loads (no grant, no verdict; maintainer ruling 2026-11-08). The plan template carries the section and its example grants as written. pinned-review-launch (T008, DRIFT-051): a review launch for a pinned project loads the pin's engine, from the pin's own review command only; another copy or an unusable pin is refused in plain words before anything is written; with no pin, resolution is unchanged. review-budget-loop (T008, DRIFT-052): a launch spends the campaign's budget grant, or the FR-008 floor citing the recorded before-implement verdict, with no per-round approval; a round is spent only when a complete review was collected; no reviewer is invoked past the budget. review-signoff-after-clean-round (T008, FR-013): the sign-off check refuses code changed after the last clean round, a test-only change included; a records-only change does not reopen it. T022 and T023 (2026-11-18, iteration 002 DRIFT-035): records-only-source-repo-narrowed (the narrowed records rule in the source repository), review-end-one-approval (the human's stop counts for the findings it accepted and survives the review record) and plan-crossing-pending (a folder waiting for its plan verdict), added to this lane when every-suite-is-named-by-a-lane found them in no lane in the Phase 10 sweep of 3ced8938b; about 2 to 5 minutes more against the 900 s timeout (365 s in that sweep). T025 (2026-11-18, the hook cost, DRIFT-073): hook-run-git-snapshot (one git snapshot per Stop run through the real dispatcher on a scratch clone), hook-git-snapshot-reader (the two reader copies identical; a snapshot answers only for its own project) and hook-transcript-tail (one transcript tail read per hook run), about 40 s more (464 s on c108f00e5); T006's launcher half: hook-command-plain-refusal (the generated Claude hook command refuses in plain text), about 15 s more. T031 (B5F-093): boundary-sync-reader-feature-aware (the boundary sync reader answers for the session's own feature), about 30 s more. DRIFT-048 (2026-11-19, Linux CI): review-link-file-url-local-path (a file URL in a review link reads as its local path on every OS: four slashes on Linux and macOS are not a UNC host), about 10 s more. T023 (ii) (2026-11-19): record-phase-line-sync-and-check (the boundary sync's state-truth gate and the governance check together over the review sign-off and retro sequences: a record before its verdict is accepted, the verdict makes the check require the next phase line, the sync moves plan.md there), about 20 s more. The timeout went 900 to 1,500 s on 2026-11-23 (the maintainer's \"203 lane limit: raise f203-i001-suites to 1500\", about 13:15 local; iteration 002 DRIFT-053): 465 s standalone at 05:47, 679 s at 08:07 and 767 s in review round 3's preflight, on a machine that keeps slowing."
+    },
+    {
+      "command_id": "f203-i001-verdict-review",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/unit/verdict-pairing.Tests.ps1','tests/unit/review-signoff-after-clean-round.Tests.ps1','tests/unit/pinned-review-launch.Tests.ps1')) { & pwsh -NoProfile -NonInteractive -File $s *> $null; if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 verdict review suite FAILED: $s\" } }; exit $fail"
+      ],
+      "timeout_seconds": 900,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 203 iteration 001 suites, added 2026-11-01 with T002 (203 DRIFT-007, DRIFT-008). live-engine-resolution: with no pin configured engine resolution is today's; a valid pin loads engine code from the pin only; a configured pin that is missing or corrupt refuses in plain words and loads nothing. live-engine-hook-root (the maintainer's condition (a)): hook events run through a configured pin, by Claude's deployed command and by the per-machine launcher, write only into the project - nothing into the pin (which has its own .specrew) or the profile's .specrew, and none of the project's own deployed engine copies run; a pin that cannot be found refuses visibly. Measured together 59.5 s against 150 s (2.52x). Re-timed after review round 1 (DRIFT-010: the launcher commit check, the pin-script dirty-pin cases, the dispatcher helper-error cases and the turn-end store case): 67.8 s, so the timeout went 150 to 165 s (2.43x). Re-timed with T001's first commit (round 2 findings 2 to 4: the Create rollback, the Remove of a non-worktree folder, the accessor helper-missing case): 79.1 s, so the timeout went 165 to 190 s (2.40x). Re-timed with the T002 hook-command-length follow-up (DRIFT-016, hook-command-length.tests.ps1 added): 81.7 s, so the timeout went 190 to 200 s. Re-timed with round 4 finding 1 (DRIFT-020, hook-binding-per-project.tests.ps1 added: two projects deployed into one home from engines with different Antigravity bindings each keep their own): 90 s under the lane's environment, within the 200 s timeout (2.2x). Re-timed with round 5 findings 1 and 3 (DRIFT-021: two launcher implementations in both deploy orders; the pin helper missing): 113 s under the lane's environment, so the timeout went 200 to 250 s (2.2x). T003 (2026-11-02): typed-turn-identity (Copilot's two hook channels give one prompt one stand-in identity, from the payload alone) and typed-act-classifier (one act or none per typed turn: a queued approval counts as typed, a compaction summary and a pasted transcript do not, a verdict pairs with the waiting crossing): 19 s together, within the 250 s timeout. T004 (2026-11-04): typed-act-writer (the cited turn is re-read and only the act it derives is written) and position-key-identity (Cursor and Antigravity: the position key on the prompt path, and one message whose prompt hook fires twice records one act); the timeout went 250 to 600 s until the sweep re-times the lane. design-decision-cited-turn (2026-11-04, option 1: a design decision is recorded only as the human's newest typed message). Re-timed on 4230b030 (2026-11-04, the T004 sweep, the lane's environment): 204 s, so the timeout went 600 to 450 s (2.2x). specify-mirror-record (2026-11-07, T002 follow-up, B5F-033): the .specify mirror's install record is written only from an exact copy of extensions/, a hand edit in .specify is refused and the record left as it was, and this repository's committed mirror and record match. self-repo-review-integrity (2026-11-07): validates a copy of this tree with iteration 001 in reviewing status, where the validator applies W43, and finds no integrity error; a control with one deployed file hand-edited must report it. review-budget-snapshot (T007, 2026-11-08; DRIFT-048): the before-implement verdict snapshots the plan's review budget into one grant citing the verdict; the floor is 2; a budget above co_review_max_rounds, naming an unknown reviewer or unreadable is refused at the plan sync and at the snapshot, where nothing is recorded and the hook says why. Also refused, with the recovery step: an approval whose lifecycle state names no feature or iteration, and one when no current review engine loads (no grant, no verdict; maintainer ruling 2026-11-08). The plan template carries the section and its example grants as written. pinned-review-launch (T008, DRIFT-051): a review launch for a pinned project loads the pin's engine, from the pin's own review command only; another copy or an unusable pin is refused in plain words before anything is written; with no pin, resolution is unchanged. review-budget-loop (T008, DRIFT-052): a launch spends the campaign's budget grant, or the FR-008 floor citing the recorded before-implement verdict, with no per-round approval; a round is spent only when a complete review was collected; no reviewer is invoked past the budget. review-signoff-after-clean-round (T008, FR-013): the sign-off check refuses code changed after the last clean round, a test-only change included; a records-only change does not reopen it."
+    },
+    {
+      "command_id": "f203-i001-budget",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/unit/review-budget-loop.Tests.ps1','tests/unit/review-budget-snapshot.Tests.ps1')) { & pwsh -NoProfile -NonInteractive -File $s *> $null; if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 budget suite FAILED: $s\" } }; exit $fail"
+      ],
+      "timeout_seconds": 900,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 203 iteration 001 suites, added 2026-11-01 with T002 (203 DRIFT-007, DRIFT-008). live-engine-resolution: with no pin configured engine resolution is today's; a valid pin loads engine code from the pin only; a configured pin that is missing or corrupt refuses in plain words and loads nothing. live-engine-hook-root (the maintainer's condition (a)): hook events run through a configured pin, by Claude's deployed command and by the per-machine launcher, write only into the project - nothing into the pin (which has its own .specrew) or the profile's .specrew, and none of the project's own deployed engine copies run; a pin that cannot be found refuses visibly. Measured together 59.5 s against 150 s (2.52x). Re-timed after review round 1 (DRIFT-010: the launcher commit check, the pin-script dirty-pin cases, the dispatcher helper-error cases and the turn-end store case): 67.8 s, so the timeout went 150 to 165 s (2.43x). Re-timed with T001's first commit (round 2 findings 2 to 4: the Create rollback, the Remove of a non-worktree folder, the accessor helper-missing case): 79.1 s, so the timeout went 165 to 190 s (2.40x). Re-timed with the T002 hook-command-length follow-up (DRIFT-016, hook-command-length.tests.ps1 added): 81.7 s, so the timeout went 190 to 200 s. Re-timed with round 4 finding 1 (DRIFT-020, hook-binding-per-project.tests.ps1 added: two projects deployed into one home from engines with different Antigravity bindings each keep their own): 90 s under the lane's environment, within the 200 s timeout (2.2x). Re-timed with round 5 findings 1 and 3 (DRIFT-021: two launcher implementations in both deploy orders; the pin helper missing): 113 s under the lane's environment, so the timeout went 200 to 250 s (2.2x). T003 (2026-11-02): typed-turn-identity (Copilot's two hook channels give one prompt one stand-in identity, from the payload alone) and typed-act-classifier (one act or none per typed turn: a queued approval counts as typed, a compaction summary and a pasted transcript do not, a verdict pairs with the waiting crossing): 19 s together, within the 250 s timeout. T004 (2026-11-04): typed-act-writer (the cited turn is re-read and only the act it derives is written) and position-key-identity (Cursor and Antigravity: the position key on the prompt path, and one message whose prompt hook fires twice records one act); the timeout went 250 to 600 s until the sweep re-times the lane. design-decision-cited-turn (2026-11-04, option 1: a design decision is recorded only as the human's newest typed message). Re-timed on 4230b030 (2026-11-04, the T004 sweep, the lane's environment): 204 s, so the timeout went 600 to 450 s (2.2x). specify-mirror-record (2026-11-07, T002 follow-up, B5F-033): the .specify mirror's install record is written only from an exact copy of extensions/, a hand edit in .specify is refused and the record left as it was, and this repository's committed mirror and record match. self-repo-review-integrity (2026-11-07): validates a copy of this tree with iteration 001 in reviewing status, where the validator applies W43, and finds no integrity error; a control with one deployed file hand-edited must report it. review-budget-snapshot (T007, 2026-11-08; DRIFT-048): the before-implement verdict snapshots the plan's review budget into one grant citing the verdict; the floor is 2; a budget above co_review_max_rounds, naming an unknown reviewer or unreadable is refused at the plan sync and at the snapshot, where nothing is recorded and the hook says why. Also refused, with the recovery step: an approval whose lifecycle state names no feature or iteration, and one when no current review engine loads (no grant, no verdict; maintainer ruling 2026-11-08). The plan template carries the section and its example grants as written. pinned-review-launch (T008, DRIFT-051): a review launch for a pinned project loads the pin's engine, from the pin's own review command only; another copy or an unusable pin is refused in plain words before anything is written; with no pin, resolution is unchanged. review-budget-loop (T008, DRIFT-052): a launch spends the campaign's budget grant, or the FR-008 floor citing the recorded before-implement verdict, with no per-round approval; a round is spent only when a complete review was collected; no reviewer is invoked past the budget. review-signoff-after-clean-round (T008, FR-013): the sign-off check refuses code changed after the last clean round, a test-only change included; a records-only change does not reopen it."
+    },
+    {
+      "command_id": "f203-i001-authority-sender",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/unit/mint-path-fixtures.Tests.ps1','tests/unit/authorization-sender.Tests.ps1','tests/unit/authorization-consumers.Tests.ps1','tests/integration/cross-host-real-hook-replay.tests.ps1','tests/unit/review-launch-verdict-sender.Tests.ps1','tests/unit/transcript-turn-author.Tests.ps1')) { & pwsh -NoProfile -NonInteractive -File $s *> $null; if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 authority-sender suite FAILED: $s\" } }; exit $fail"
+      ],
+      "timeout_seconds": 600,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 203 iteration 001 suites, added 2026-11-01 with T002 (203 DRIFT-007, DRIFT-008). live-engine-resolution: with no pin configured engine resolution is today's; a valid pin loads engine code from the pin only; a configured pin that is missing or corrupt refuses in plain words and loads nothing. live-engine-hook-root (the maintainer's condition (a)): hook events run through a configured pin, by Claude's deployed command and by the per-machine launcher, write only into the project - nothing into the pin (which has its own .specrew) or the profile's .specrew, and none of the project's own deployed engine copies run; a pin that cannot be found refuses visibly. Measured together 59.5 s against 150 s (2.52x). Re-timed after review round 1 (DRIFT-010: the launcher commit check, the pin-script dirty-pin cases, the dispatcher helper-error cases and the turn-end store case): 67.8 s, so the timeout went 150 to 165 s (2.43x). Re-timed with T001's first commit (round 2 findings 2 to 4: the Create rollback, the Remove of a non-worktree folder, the accessor helper-missing case): 79.1 s, so the timeout went 165 to 190 s (2.40x). Re-timed with the T002 hook-command-length follow-up (DRIFT-016, hook-command-length.tests.ps1 added): 81.7 s, so the timeout went 190 to 200 s. Re-timed with round 4 finding 1 (DRIFT-020, hook-binding-per-project.tests.ps1 added: two projects deployed into one home from engines with different Antigravity bindings each keep their own): 90 s under the lane's environment, within the 200 s timeout (2.2x). Re-timed with round 5 findings 1 and 3 (DRIFT-021: two launcher implementations in both deploy orders; the pin helper missing): 113 s under the lane's environment, so the timeout went 200 to 250 s (2.2x). T003 (2026-11-02): typed-turn-identity (Copilot's two hook channels give one prompt one stand-in identity, from the payload alone) and typed-act-classifier (one act or none per typed turn: a queued approval counts as typed, a compaction summary and a pasted transcript do not, a verdict pairs with the waiting crossing): 19 s together, within the 250 s timeout. T004 (2026-11-04): typed-act-writer (the cited turn is re-read and only the act it derives is written) and position-key-identity (Cursor and Antigravity: the position key on the prompt path, and one message whose prompt hook fires twice records one act); the timeout went 250 to 600 s until the sweep re-times the lane. design-decision-cited-turn (2026-11-04, option 1: a design decision is recorded only as the human's newest typed message). Re-timed on 4230b030 (2026-11-04, the T004 sweep, the lane's environment): 204 s, so the timeout went 600 to 450 s (2.2x). specify-mirror-record (2026-11-07, T002 follow-up, B5F-033): the .specify mirror's install record is written only from an exact copy of extensions/, a hand edit in .specify is refused and the record left as it was, and this repository's committed mirror and record match. self-repo-review-integrity (2026-11-07): validates a copy of this tree with iteration 001 in reviewing status, where the validator applies W43, and finds no integrity error; a control with one deployed file hand-edited must report it. review-budget-snapshot (T007, 2026-11-08; DRIFT-048): the before-implement verdict snapshots the plan's review budget into one grant citing the verdict; the floor is 2; a budget above co_review_max_rounds, naming an unknown reviewer or unreadable is refused at the plan sync and at the snapshot, where nothing is recorded and the hook says why. Also refused, with the recovery step: an approval whose lifecycle state names no feature or iteration, and one when no current review engine loads (no grant, no verdict; maintainer ruling 2026-11-08). The plan template carries the section and its example grants as written. pinned-review-launch (T008, DRIFT-051): a review launch for a pinned project loads the pin's engine, from the pin's own review command only; another copy or an unusable pin is refused in plain words before anything is written; with no pin, resolution is unchanged. review-budget-loop (T008, DRIFT-052): a launch spends the campaign's budget grant, or the FR-008 floor citing the recorded before-implement verdict, with no per-round approval; a round is spent only when a complete review was collected; no reviewer is invoked past the budget. review-signoff-after-clean-round (T008, FR-013): the sign-off check refuses code changed after the last clean round, a test-only change included; a records-only change does not reopen it."
+    },
+    {
+      "command_id": "f203-i001-t008-suites",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/unit/review-signoff-lists-findings.Tests.ps1','tests/unit/retro-reads-signoff-listing.Tests.ps1','tests/unit/review-crew-stops.Tests.ps1','tests/unit/review-decision-surface.Tests.ps1','tests/unit/review-loop-stops.Tests.ps1','tests/unit/review-navigator-stops.Tests.ps1','tests/unit/review-stop-answers.Tests.ps1','tests/unit/review-stop-answers-launcher.Tests.ps1','tests/unit/review-stop-here.Tests.ps1','tests/unit/design-decision-dates-kept.tests.ps1','tests/integration/turn-end-after-stop-block.tests.ps1','tests/unit/hook-git-optional-locks.tests.ps1','tests/continuous-co-review/unit/review-preflight-home.Tests.ps1','tests/unit/test-home-isolation.Tests.ps1')) { & pwsh -NoProfile -NonInteractive -File $s *> $null; if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 T008 suite FAILED: $s\" } }; exit $fail"
+      ],
+      "timeout_seconds": 1500,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 203 iteration 001, T008's own suites (and, from 2026-11-11, B5F-040's hook-git-optional-locks: no git command on the hook path takes an optional lock; B5F-042's review-preflight-home: the preflight's suites run in a temporary home, and a changed real home fails the round), added 2026-11-10 when every-suite-is-named-by-a-lane found them in no lane (the sweep on 8eff07e1). The review loop and its stops (review-loop-stops, review-stop-here, review-stop-answers, review-navigator-stops, review-decision-surface), the sign-off listing and its storage (review-signoff-lists-findings, retro-reads-signoff-listing), and the crew's stop writers (review-crew-stops). A lane of its own because f203-i001-suites already uses 748 of its 900 seconds. T011 (2026-11-10): turn-end-after-stop-block, a reply after a stop-hook block is recorded as a turn end (DRIFT-054). B5F-042 follow-up (2026-11-11): test-home-isolation, every test that runs a hook-writing entry point or the preflight home check gives itself a private home. Review round 4 (2026-11-23, iteration 002 DRIFT-056): review-stop-answers-launcher, the typed stop lines land through the real launcher (41 s); limit unchanged."
+    },
+    {
+      "command_id": "f203-i001-validator-scope",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        "tests/integration/validate-governance-changed-only.tests.ps1"
       ],
       "timeout_seconds": 1200,
       "env_refs": [
@@ -33,18 +236,18 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 206: the eight Pester suites iteration 001's tasks wrote (T001, T002, T003, T006, T008, T009, T011, T012), the five iteration 002's Phase 5 wrote (T020, T022, T023, T025, T024), and Phase 7's (T033, T035, T036, T028). Each was read for home writes before it ran; none deploys hooks or runs specrew-update, and those that run specrew start or init do it in temp folders they create with the user profile pointed at a temp file. The eight measured 285 s in the review layout (2026-11-15); the five add about 145 s; against 1200 s."
+      "label": "Feature 203 iteration 001, added 2026-11-07 with T002's follow-up (B5F-033; 203 DRIFT-047). validate-governance-changed-only was red from 040fb169 and in no lane: its fixture copies this repository's .specify, whose install record no longer matched the mirror synced in every commit. Own lane because the suite alone takes about 670 s. Also proves a hand edit to a deployed file, with its source unchanged, still fails the validator (W43)."
     },
     {
-      "command_id": "f206-changed-integration",
+      "command_id": "f203-i002-capture-line",
       "executable": "pwsh",
       "arguments": [
         "-NoProfile",
         "-NonInteractive",
-        "-Command",
-        "$fail = 0; $r = Invoke-Pester -Path 'tests/integration/closed-iterations-are-history.tests.ps1' -PassThru -Output None; foreach ($t in @($r.Failed)) { Write-Host (\"FAILED: {0}\" -f $t.ExpandedPath) }; if ($r.FailedCount -gt 0 -or $r.Result -ne 'Passed') { $fail = 1 }; foreach ($s in @('tests/integration/non-specrew-session-bypass.tests.ps1','tests/integration/distribution-module-publish.ps1','tests/integration/project-path-resolution-regression.ps1')) { & pwsh -NoProfile -NonInteractive -File $s *> $null; if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"FAILED: $s\" } }; exit $fail"
+        "-File",
+        "tests/integration/codex-capture-line-agrees-with-record.tests.ps1"
       ],
-      "timeout_seconds": 420,
+      "timeout_seconds": 600,
       "env_refs": [
         "PATH",
         "PATHEXT",
@@ -66,18 +269,18 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 206: the two integration suites whose fixtures iteration 001 changed for T008 and T009 (DRIFT-206-I001-003 and -009), measured alone 23 s (2026-11-13), and iteration 002's T028 publish suite, tests/integration/distribution-module-publish.ps1, per push by the maintainer's answer of 2026-11-16 (77 s alone; home hook files, PowerShellGet's folder and the repository unchanged; it clears PSGALLERY_API_KEY itself). Also T024's SC-001 script, tests/integration/project-path-resolution-regression.ps1, per push by the same answer (87 s alone, 2026-11-16; home hook files and the repository unchanged; its fixture is a temp folder with its own git repository). About 190 s in all, against 420 s."
+      "label": "Feature 203 iteration 002, added 2026-11-26 with the maintainer's 'Fix codex' (about 02:57 local, relayed by the reviewer session; its ruling: the guard in 203, the cause to the hand-back). A hook that says a verdict was captured has recorded one: the part-D shape on Codex through the deployed hooks (the false 'Verdict captured' line and the foreign minted rows), with the normal capture and the second bare phrase on Codex, Claude and Copilot beside it. Own lane because the suite runs fifteen deployed hook processes across three hosts, about 190 s."
     },
     {
-      "command_id": "f206-census-guard",
+      "command_id": "f203-i001-carried",
       "executable": "pwsh",
       "arguments": [
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$fail = 0; foreach ($s in @('tests/unit/every-suite-is-named-by-a-lane.tests.ps1','tests/unit/full-sweep-direct-exit.tests.ps1')) { & pwsh -NoProfile -NonInteractive -File $s *> $null; if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"FAILED: $s\" } }; exit $fail"
+        "$suites = @('tests/unit/cross-host-workshop.tests.ps1','tests/unit/turn-record-contract.tests.ps1','tests/unit/twin-copy-parity.tests.ps1','tests/unit/orientation-order.tests.ps1','tests/unit/host-binding-match.tests.ps1','tests/unit/approval-form.tests.ps1','tests/unit/typed-authority-capture.tests.ps1','tests/integration/session-orientation-rendered.tests.ps1','tests/integration/workshop-agenda-confirmation.tests.ps1','tests/integration/workshop-material-packet-language.tests.ps1'); $r = @($suites | ForEach-Object -ThrottleLimit 6 -Parallel { & pwsh -NoProfile -NonInteractive -File $_ *> $null; [pscustomobject]@{ Suite = $_; Code = $LASTEXITCODE } }); $fail = 0; if ($r.Count -ne 10) { $fail = 1; Write-Host \"f203 carried: $($r.Count) of 10 suites reported\" }; foreach ($x in @($r | Where-Object { $_.Code -ne 0 })) { $fail = 1; Write-Host \"f203 carried suite FAILED: $($x.Suite)\" }; $p = Invoke-Pester -Path tests/continuous-co-review/unit/records-only-covers-what-deployment-writes.Tests.ps1 -PassThru -Output None; if ($p.FailedCount -gt 0) { $fail = 1; Write-Host 'f203 carried suite FAILED: tests/continuous-co-review/unit/records-only-covers-what-deployment-writes.Tests.ps1' }; exit $fail"
       ],
-      "timeout_seconds": 120,
+      "timeout_seconds": 360,
       "env_refs": [
         "PATH",
         "PATHEXT",
@@ -99,18 +302,17 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 206 iteration 001: the lane guard on the shared test census (T013, T015; it lists the release sweep with -ListOnly and runs a fixture sweep in a temp repository) and the sweep's direct-exit check. Measured alone 9 s against 120 s (2026-11-13, home hook files and the repository unchanged)."
+      "label": "Feature 203 iteration 001, suites carried from the parked 202 and 199 slice lanes (2026-11-01, maintainer ruling; 203 DRIFT-017, B5F-016): the ones that exercise code 203 changes - the hook deployer (cross-host-workshop, turn-record-contract, twin-copy-parity, host-binding-match, records-only-covers-what-deployment-writes), the baked host binding (orientation-order) and the workshop accessor (approval-form, round-approval-typed-authority, session-orientation-rendered, workshop-agenda-confirmation, workshop-material-packet-language). The ten script suites run in parallel (throttle 6, result count pinned so a swallowed suite cannot pass); the Pester suite runs after them. Measured 2026-11-01: 148.8 s, timeout 360 s (2.42x)."
     },
     {
-      "command_id": "f206-structural-guards",
+      "command_id": "f199-class-guards-a",
       "executable": "pwsh",
       "arguments": [
         "-NoProfile",
-        "-NonInteractive",
         "-Command",
-        "$r = Invoke-Pester -Path 'tests/continuous-co-review/unit/path-identity.Tests.ps1','tests/continuous-co-review/unit/authority-control-consumer-guard.Tests.ps1' -PassThru -Output None; foreach ($t in @($r.Failed)) { Write-Host (\"FAILED: {0}\" -f $t.ExpandedPath) }; if ($r.FailedCount -gt 0 -or $r.Result -ne 'Passed') { exit 1 }; exit 0"
+        "$fail = 0; $results = @('tests/integration/verdict-capture-blocks.tests.ps1','tests/bootstrap/ConversationCapture.Tests.ps1','tests/unit/no-internal-ids-in-emitted-strings.tests.ps1','tests/unit/package-filelist-completeness.tests.ps1','tests/unit/hook-event-coverage.tests.ps1','tests/unit/refusal-names-what-failed.tests.ps1','tests/unit/partial-signoff-refusal-names-the-sequence.tests.ps1','tests/unit/authority-capture-never-drops-silently.tests.ps1','tests/unit/every-suite-is-named-by-a-lane.tests.ps1','tests/unit/scaffold-reports-what-it-did.tests.ps1','tests/unit/clarify-refusal-names-the-form.tests.ps1','tests/integration/workshop-resolve-prefers-open-feature.tests.ps1','tests/integration/workshop-intake-completion-survives-agenda.tests.ps1','tests/integration/turn-end-update-transition.tests.ps1','tests/integration/turn-end-session-identity.tests.ps1','tests/integration/timestamp-read.tests.ps1','tests/integration/crew-charter-ownership.tests.ps1') | ForEach-Object -Parallel { $s = $_; & pwsh -NoProfile -NonInteractive -File $s *> $null; [pscustomobject]@{ Suite = $s; ExitCode = $LASTEXITCODE } } -ThrottleLimit 6; foreach ($r in @($results)) { if ($r.ExitCode -ne 0) { $fail = 1; Write-Host \"class-guard FAILED: $($r.Suite)\" } }; if (@($results).Count -ne 17) { $fail = 1; Write-Host \"class-guard FAILED: parallel run returned $(@($results).Count) results, expected 17\" }; exit $fail"
       ],
-      "timeout_seconds": 120,
+      "timeout_seconds": 270,
       "env_refs": [
         "PATH",
         "PATHEXT",
@@ -132,18 +334,17 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 206 iteration 002 (DRIFT-206-I002-008, reviewer ruling 2026-11-15): two of the three repository-wide structural guards Specrew CI's Deterministic gate runs and 206's other lanes did not: path identity (no case rule from the OS family) and authority-control consumers. The third, consumer-language.Tests.ps1, stays in CI only: it counts the design-workshop surfaces with git ls-files, and in the review preflight's layout the .specify mirror is restored untracked, so its surface count cannot pass there (feature 203's test; hand-over). Read for home writes: neither starts specrew, runs a child shell or touches the home folder."
+      "label": "CLASS-GUARD lane: PERMANENT, never selected by what a task happens to touch (maintainer ruling 2026-08-10, DRIFT-199-I001-017). VERDICT-CAPTURE RUNS FIRST and is the reason this lane is not optional: of the four defects existing fixtures caught in one session, three failed toward silencing or nagging, but the over-broad approval rule failed toward FABRICATION - capture inventing an authorization the human never gave. That is the one direction where a miss is unrecoverable, because a false authorization in the ledger is indistinguishable from a real one, so the T032 fabrication fixtures and the 23 not-approve cases must not be guarded only when someone happens to edit capture. The rest guard defect CLASSES structurally across the engine - the one path-identity primitive, the volume-derived case rule, and the machinery-path policy - where the file that breaks them is rarely the file being edited. The path-identity guard DID catch the third instance of its class the moment the call was written; it was simply never run, and a red guard was committed unnoticed. A guard only guards code whose author runs it. PARALLELIZED 2026-10-14 (202 DRIFT-013): the old \"roughly 20 s combined\" had grown to 31 sequential child pwsh processes plus 4 Pester files, measured by the maintainer at exit 0 in 243 s against this lane's 120 s timeout, so the engine killed a passing lane in the frozen copy and the run reported only a sealed failure. The suites now run 6 at a time with the result count pinned to 31, so a swallowed suite cannot read as a pass. Measured cold with only these env_refs: 109.4 s; the 270 s timeout keeps the 2.4x headroom convention. Still cheap enough that omitting it can never be justified by budget. Membership guard added 2026-08-26 (maintainer ruling): it LISTS and COMPARES rather than executing, so it costs seconds and belongs in the fast lane - a suite written into no lane fails here immediately, which is what stops the next one being written into silence. Package-completeness guard added 2026-08-30: the batch added exactly two machinery files and BOTH were absent from Specrew.psd1's FileList, so both were fully tested, fully mirrored, parity-clean - and reached no downstream project at all. The package IS the FileList; this guard COMPUTES the omission set rather than listing files to check, because a hand-enumerated guard over a hand-enumerated manifest repeats the defect one layer up. Per-event hook coverage added 2026-08-30: on Codex CLI, SessionStart and Stop receipts existed, UserPromptSubmit receipts never did, and health reported healthy because it classifies aggregate liveness rather than asking whether every DECLARED event has one. Specrew rendered orientation and packets while recording no typed authorization at all. Both sets were already computable and nothing compared them - the same shape as the FileList omission. Refusal-attribution guard added 2026-08-30: a workshop rejected for an underscore in a binding NAME was told about its VALUE, shown a value that was valid, and given casing advice irrelevant to underscores - the fifth measured instance of a refusal that accurately describes what it checked and misdescribes what went wrong. Silent-drop guard added 2026-08-31: a valid human authorization was matched, rejected for length, and discarded with no message - the capture reads the rationale as everything to end-of-message. A phrase that matched and was then rejected must say so and say what to do; a phrase that never matched stays silent. Positive-exemption guard added 2026-09-05: the workshop's outside-work stop had an exemption for the turn that opens a workshop, and it had never fired once in the 22 days since it was written - it hashed the spec placeholder against the upstream template while the governed wrapper had already replaced that template with a much shorter stub, so it failed on size before reaching a hash. Nothing noticed, because a predicate declining for a real reason and one whose condition CANNOT be met behave identically, and every test around it asserted only that the guard STOPS things. A suite written entirely in the negative agrees with a dead exemption perfectly. So this guard asserts the POSITIVE half - that the exemption fires for the stub the scaffold itself writes - and it renders that stub from the scaffold's own literal rather than a pasted copy, because the defect was the scaffold and the predicate drifting apart while each stayed internally correct. Every future exemption belongs here. Post-agenda intake guard added 2026-09-09: confirming a workshop agenda CLEARS the controller's topic map, and three separate crews read that emptiness as silent data loss - one of them re-ran the lens writer to \"restore\" the intake entry and left the whole feature reading workshop-record-not-selected, so every lens stopped. The outcome depended on which agent was in the room, and discipline is not a control. The guard runs here because it is a defect CLASS with two halves that must not drift apart: a writer that refuses the reopen and a reader that tolerates the key already written into projects in the field. Silent-effect guard added 2026-09-05: the feature scaffold printed BRANCH_NAME and the agent reported the feature scaffolded, while the project sat on master with no such branch - Spec Kit 0.12.9 moved branch creation into an optional git extension that specrew init does not install, so nothing in a project created today makes branches. It went unseen because THIS repository still branches: its .specify copies date from 2026-04-17 and predate the split, so the tree Specrew is developed in is not shaped like the trees it creates. The guard asserts the scaffold now says which of the four things happened, in a sentence, and that the four are distinguishable - a field named after an effect and printed whether or not the effect occurred is not a report. RESTORED AND SPLIT 2026-10-15 (202 T015, DRIFT-029): re-timed cold with only these env_refs, the single lane passed in 164.6 s against 270 s (1.64x, under the 2.4x floor). Its parallel set alone took 132.3 s, so the set itself is split: -a holds verdict capture first, the next 15 suites and crew-charter-ownership (75 s alone, the heaviest), measured 78.6 s (3.44x); -b holds the other 14 suites and the Pester block, measured 62.1 s (4.35x). Every suite of the old lane is in exactly one half."
     },
     {
-      "command_id": "f206-governance-206",
+      "command_id": "f199-class-guards-b",
       "executable": "pwsh",
       "arguments": [
         "-NoProfile",
-        "-NonInteractive",
         "-Command",
-        "& ./extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -IterationPath specs/206-bug-bash/iterations/002; exit $LASTEXITCODE"
+        "$fail = 0; $results = @('tests/integration/sealed-iteration-writers.tests.ps1','tests/integration/plan-sync-target-iteration.tests.ps1','tests/integration/review-advisory-session-scope.tests.ps1','tests/unit/readiness-verdict-line.tests.ps1','tests/unit/mechanical-checks-applicability.tests.ps1','tests/unit/closeout-gate-git-warnings.tests.ps1','tests/unit/scope-base-ref-env.tests.ps1','tests/unit/lint-gate-autofix-proceeds.tests.ps1','tests/unit/extension-deploy-refocus-digests.tests.ps1','tests/unit/review-output-is-quiet.tests.ps1','tests/unit/coverage-state-active-iteration.tests.ps1','tests/unit/workshop-confirm-not-bound.tests.ps1','tests/integration/version-label-one-resolver.tests.ps1','tests/integration/workshop-agenda-vocabulary.tests.ps1','tests/unit/round-phrase-never-boundary-verdict.tests.ps1') | ForEach-Object -Parallel { $s = $_; & pwsh -NoProfile -NonInteractive -File $s *> $null; [pscustomobject]@{ Suite = $s; ExitCode = $LASTEXITCODE } } -ThrottleLimit 6; foreach ($r in @($results)) { if ($r.ExitCode -ne 0) { $fail = 1; Write-Host \"class-guard FAILED: $($r.Suite)\" } }; if (@($results).Count -ne 15) { $fail = 1; Write-Host \"class-guard FAILED: parallel run returned $(@($results).Count) results, expected 15\" }; $r = Invoke-Pester -Path tests/continuous-co-review/unit/path-identity.Tests.ps1,tests/continuous-co-review/unit/path-identity-volume-differential.Tests.ps1,tests/continuous-co-review/unit/worktree-reviewer-machinery-paths.Tests.ps1,tests/continuous-co-review/unit/reviewed-state-digest-cost.Tests.ps1 -PassThru -Output None; if ($r.FailedCount -gt 0) { $fail = 1 }; exit $fail"
       ],
-      "timeout_seconds": 120,
+      "timeout_seconds": 270,
       "env_refs": [
         "PATH",
         "PATHEXT",
@@ -165,40 +366,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 206: the governance validator on the iteration under review only (iteration 002). Measured 38 s in the review layout against 120 s (2026-11-15, home hook files and the repository unchanged)."
-    },
-    {
-      "command_id": "f206-deployed-hash-record",
-      "executable": "pwsh",
-      "arguments": [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        ". ./extensions/specrew-speckit/scripts/shared-governance.ps1; $r = Test-SpecrewDeployedExtensionIntegrity -ProjectRoot .; if (-not $r.checked) { Write-Host 'FAILED: no readable hash record (.specrew-extension-runtime.json), so nothing was checked'; exit 1 }; foreach ($p in @($r.drifted)) { Write-Host ('DRIFTED: {0}' -f $p) }; foreach ($p in @($r.missing)) { Write-Host ('MISSING: {0}' -f $p) }; if (@($r.drifted).Count + @($r.missing).Count -gt 0) { exit 1 }; Write-Host 'deployed copies match their hash record'; exit 0"
-      ],
-      "timeout_seconds": 60,
-      "env_refs": [
-        "PATH",
-        "PATHEXT",
-        "SYSTEMROOT",
-        "COMSPEC",
-        "TEMP",
-        "TMP",
-        "TMPDIR",
-        "HOME",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "PROGRAMFILES",
-        "PROGRAMFILES(X86)",
-        "PROGRAMDATA",
-        "PSModulePath"
-      ],
-      "provenance": {
-        "kind": "project-config",
-        "source": ".specrew/verification-plan.json"
-      },
-      "label": "Feature 206 (bug list item 10): every file under .specify/extensions/specrew-speckit/ matches its entry in .specrew-extension-runtime.json. Stricter than the validator, which skips the check when the record is absent. Measured alone 1 s against 60 s (2026-11-13, home hook files and the repository unchanged)."
+      "label": "CLASS-GUARD lane: PERMANENT, never selected by what a task happens to touch (maintainer ruling 2026-08-10, DRIFT-199-I001-017). VERDICT-CAPTURE RUNS FIRST and is the reason this lane is not optional: of the four defects existing fixtures caught in one session, three failed toward silencing or nagging, but the over-broad approval rule failed toward FABRICATION - capture inventing an authorization the human never gave. That is the one direction where a miss is unrecoverable, because a false authorization in the ledger is indistinguishable from a real one, so the T032 fabrication fixtures and the 23 not-approve cases must not be guarded only when someone happens to edit capture. The rest guard defect CLASSES structurally across the engine - the one path-identity primitive, the volume-derived case rule, and the machinery-path policy - where the file that breaks them is rarely the file being edited. The path-identity guard DID catch the third instance of its class the moment the call was written; it was simply never run, and a red guard was committed unnoticed. A guard only guards code whose author runs it. PARALLELIZED 2026-10-14 (202 DRIFT-013): the old \"roughly 20 s combined\" had grown to 31 sequential child pwsh processes plus 4 Pester files, measured by the maintainer at exit 0 in 243 s against this lane's 120 s timeout, so the engine killed a passing lane in the frozen copy and the run reported only a sealed failure. The suites now run 6 at a time with the result count pinned to 31, so a swallowed suite cannot read as a pass. Measured cold with only these env_refs: 109.4 s; the 270 s timeout keeps the 2.4x headroom convention. Still cheap enough that omitting it can never be justified by budget. Membership guard added 2026-08-26 (maintainer ruling): it LISTS and COMPARES rather than executing, so it costs seconds and belongs in the fast lane - a suite written into no lane fails here immediately, which is what stops the next one being written into silence. Package-completeness guard added 2026-08-30: the batch added exactly two machinery files and BOTH were absent from Specrew.psd1's FileList, so both were fully tested, fully mirrored, parity-clean - and reached no downstream project at all. The package IS the FileList; this guard COMPUTES the omission set rather than listing files to check, because a hand-enumerated guard over a hand-enumerated manifest repeats the defect one layer up. Per-event hook coverage added 2026-08-30: on Codex CLI, SessionStart and Stop receipts existed, UserPromptSubmit receipts never did, and health reported healthy because it classifies aggregate liveness rather than asking whether every DECLARED event has one. Specrew rendered orientation and packets while recording no typed authorization at all. Both sets were already computable and nothing compared them - the same shape as the FileList omission. Refusal-attribution guard added 2026-08-30: a workshop rejected for an underscore in a binding NAME was told about its VALUE, shown a value that was valid, and given casing advice irrelevant to underscores - the fifth measured instance of a refusal that accurately describes what it checked and misdescribes what went wrong. Silent-drop guard added 2026-08-31: a valid human authorization was matched, rejected for length, and discarded with no message - the capture reads the rationale as everything to end-of-message. A phrase that matched and was then rejected must say so and say what to do; a phrase that never matched stays silent. Positive-exemption guard added 2026-09-05: the workshop's outside-work stop had an exemption for the turn that opens a workshop, and it had never fired once in the 22 days since it was written - it hashed the spec placeholder against the upstream template while the governed wrapper had already replaced that template with a much shorter stub, so it failed on size before reaching a hash. Nothing noticed, because a predicate declining for a real reason and one whose condition CANNOT be met behave identically, and every test around it asserted only that the guard STOPS things. A suite written entirely in the negative agrees with a dead exemption perfectly. So this guard asserts the POSITIVE half - that the exemption fires for the stub the scaffold itself writes - and it renders that stub from the scaffold's own literal rather than a pasted copy, because the defect was the scaffold and the predicate drifting apart while each stayed internally correct. Every future exemption belongs here. Post-agenda intake guard added 2026-09-09: confirming a workshop agenda CLEARS the controller's topic map, and three separate crews read that emptiness as silent data loss - one of them re-ran the lens writer to \"restore\" the intake entry and left the whole feature reading workshop-record-not-selected, so every lens stopped. The outcome depended on which agent was in the room, and discipline is not a control. The guard runs here because it is a defect CLASS with two halves that must not drift apart: a writer that refuses the reopen and a reader that tolerates the key already written into projects in the field. Silent-effect guard added 2026-09-05: the feature scaffold printed BRANCH_NAME and the agent reported the feature scaffolded, while the project sat on master with no such branch - Spec Kit 0.12.9 moved branch creation into an optional git extension that specrew init does not install, so nothing in a project created today makes branches. It went unseen because THIS repository still branches: its .specify copies date from 2026-04-17 and predate the split, so the tree Specrew is developed in is not shaped like the trees it creates. The guard asserts the scaffold now says which of the four things happened, in a sentence, and that the four are distinguishable - a field named after an effect and printed whether or not the effect occurred is not a report. RESTORED AND SPLIT 2026-10-15 (202 T015, DRIFT-029): re-timed cold with only these env_refs, the single lane passed in 164.6 s against 270 s (1.64x, under the 2.4x floor). Its parallel set alone took 132.3 s, so the set itself is split: -a holds verdict capture first, the next 15 suites and crew-charter-ownership (75 s alone, the heaviest), measured 78.6 s (3.44x); -b holds the other 14 suites and the Pester block, measured 62.1 s (4.35x). Every suite of the old lane is in exactly one half. JOINED 2026-10-15 (202, B4F-116): round-phrase-never-boundary-verdict - with the review decision pending, the typed round approval is never captured as a boundary verdict (a fabricated authorization if it were). Lane re-timed cold with it: 71.3 s (3.79x)."
     }
   ]
 }

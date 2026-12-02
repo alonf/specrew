@@ -18,14 +18,22 @@ param(
     [switch]$Remove,
     [switch]$Force,
     # Test seam: override the user-home root so suites never touch the real one.
-    [string]$UserHomeOverride
+    [string]$UserHomeOverride,
+    # Feature 203 (review round 3, finding 1): print this host's runtime binding and change nothing. The live-engine
+    # pin script runs the PIN's deployer with it, so the binding the pinned hooks use comes from the reviewed commit.
+    [switch]$EmitBindingOnly
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $projectRoot = (Resolve-Path -LiteralPath $ProjectPath).Path
-$userHome = if (-not [string]::IsNullOrWhiteSpace($UserHomeOverride)) { $UserHomeOverride } else { [Environment]::GetFolderPath('UserProfile') }
+# SPECREW_USER_HOME_OVERRIDE is the same seam for callers that cannot pass the parameter, such as specrew init run
+# by a test (T002 round 5, finding 4): GetFolderPath ignores USERPROFILE, so without it a test's init writes the real
+# home's hooks. Unset in normal use.
+$userHome = if (-not [string]::IsNullOrWhiteSpace($UserHomeOverride)) { $UserHomeOverride }
+elseif (-not [string]::IsNullOrWhiteSpace($env:SPECREW_USER_HOME_OVERRIDE)) { $env:SPECREW_USER_HOME_OVERRIDE }
+else { [Environment]::GetFolderPath('UserProfile') }
 
 function Test-ManifestKey {
     param($Map, [string]$Key)
@@ -195,6 +203,14 @@ function Get-HostRuntimeBindingEncoded {
         }
         $stableRuntime['InputFieldMap'] = $fieldMap
     }
+    # Feature 203 T003 (FR-016, DA-2): a host with no message id declares how its stand-in identity is built.
+    if (Test-ManifestKey -Map $runtime -Key 'MessageIdentity') {
+        $rawIdentity = Get-ManifestValue -Map $runtime -Key 'MessageIdentity'
+        $stableRuntime['MessageIdentity'] = [ordered]@{
+            From = @(@(Get-ManifestValue -Map $rawIdentity -Key 'From' -Default @()) | ForEach-Object { [string]$_ })
+            Kind = [string](Get-ManifestValue -Map $rawIdentity -Key 'Kind' -Default '')
+        }
+    }
     if (Test-ManifestKey -Map $runtime -Key 'OriginRules') {
         $rules = foreach ($rule in @(Get-ManifestValue -Map $runtime -Key 'OriginRules')) {
             $stableRule = [ordered]@{}
@@ -234,6 +250,10 @@ if (-not (Test-ManifestKey -Map $hostManifest -Key 'RefocusHookBindings') -or $n
     throw "Host manifest '$hostManifestPath' is missing RefocusHookBindings."
 }
 $hookBindings = Get-ManifestValue -Map $hostManifest -Key 'RefocusHookBindings'
+if ($EmitBindingOnly) {
+    Write-Output (Get-HostRuntimeBindingEncoded -Bindings $hookBindings)
+    exit 0
+}
 $dispatcherRelPath = [string](Get-ManifestValue -Map $hookBindings -Key 'DispatcherPath')
 if ([string]::IsNullOrWhiteSpace($dispatcherRelPath)) {
     throw "Host manifest '$hostManifestPath' is missing RefocusHookBindings.DispatcherPath."
@@ -258,8 +278,99 @@ if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_MODULE_PATH) -and (Test-Path 
 # The per-machine launcher used by launcher command modes. It lives outside any project
 # because those configs may be shared across projects; it resolves whichever project the
 # live session is in, then hands off to that project's deployed dispatcher.
-$launcherPath = (Join-Path $userHome '.specrew/specrew-hook-launch.ps1') -replace '\\', '/'
+# Per-machine launchers and baked bindings live in one content-addressed store, each file named by the id of its
+# content and written once (Feature 203 T002, review rounds 4 and 5): a command names the exact launcher and binding
+# it needs, so a deploy from another project or another engine adds files instead of changing the ones it uses.
+$hookStoreRoot = Join-Path $userHome '.specrew/hooks'
+$script:launcherPath = $null
+$script:launcherBodyCache = $null
 $optOutMarker = Resolve-ProjectPathFromManifest -RelativePath ([string](Get-ManifestValue -Map $hookBindings -Key 'OptOutMarkerFile')) -FieldName 'OptOutMarkerFile'
+# The generated launcher of a guarded-project-encoded host sits beside its project settings file; the command names
+# it relative to the host's project root.
+$settingsDirRel = (Split-Path -Parent ([string](Get-ManifestValue -Map $hookBindings -Key 'SettingsFile'))) -replace '\\', '/'
+$projectLauncherRelPath = if ([string]::IsNullOrWhiteSpace($settingsDirRel)) { 'specrew-hook-launch.ps1' } else { $settingsDirRel.TrimEnd('/') + '/specrew-hook-launch.ps1' }
+$projectLauncherPath = Join-Path (Split-Path -Parent $settingsPath) 'specrew-hook-launch.ps1'
+
+function Get-LiveEnginePinLauncherText {
+    # Feature 203 T002 (DA-8): the launcher half of the live-engine pin, shared by the per-machine launcher and the
+    # generated project launcher. It reads $projectRoot and $dispatcher and leaves $pinArgs for the dispatcher call. With no pin
+    # record it changes nothing. With one, $dispatcher becomes the pin's copy and $pinArgs carries the project root,
+    # so the pinned dispatcher never walks up from the pin (which has its own .specrew). The pin is checked here,
+    # before any of its code runs (a dispatcher checking its own pin would be unreviewed code deciding whether it may
+    # run): its HEAD, read from its git files without starting git, must be the recorded commit. A record whose pin
+    # cannot be found or is not at that commit refuses in plain words; nothing falls back to this project's copy.
+    #
+    # Feature 203 T006 (DRIFT-018): each refusal is written as plain text and exits 1. A throw reached the host in pwsh's
+    # error view: a source excerpt, the message wrapped behind a '|' gutter, ANSI color codes, or CLIXML.
+    #
+    # The host binding comes from the pin too (review round 3, finding 1): it holds the rules for what counts as a typed
+    # approval, so the one baked into this launcher by whatever deploy ran last does not apply. The pin script writes
+    # the pin's bindings stamped with its commit; a stamp that is not the pin's commit refuses, before any pin code
+    # runs. Both launchers name the host in $HostKind and leave the binding to pass in $HostBinding.
+    param([string]$DispatcherRelPath)
+    $refusal = 'Specrew could not load its reviewed engine for this project, so it recorded nothing from this turn. The pinned copy named in .specrew/runtime/live-engine.json could not be found, or is not at the reviewed commit it was set to. Your earlier approvals and answers are unchanged. To fix it, the crew can re-create the pinned copy with scripts/internal/live-engine-pin.ps1. Should it do that?'
+    $bindingRefusal = 'Specrew could not load its reviewed engine for this project, so it recorded nothing from this turn. The host settings in .specrew/runtime/live-engine-bindings.json are missing, or were written for a different commit than the pinned copy. Your earlier approvals and answers are unchanged. To fix it, the crew can re-create the pinned copy with scripts/internal/live-engine-pin.ps1. Should it do that?'
+    $text = @'
+$pinArgs = @{};
+$pinRecord = Join-Path $projectRoot '.specrew/runtime/live-engine.json';
+if (Test-Path -LiteralPath $pinRecord -PathType Leaf) {
+    $pinRoot = ''; $pinCommit = ''; $pinHead = '';
+    try { $pinData = Get-Content -LiteralPath $pinRecord -Raw | ConvertFrom-Json; $pinRoot = [string]$pinData.path; $pinCommit = ([string]$pinData.commit).ToLowerInvariant() } catch { $pinRoot = '' };
+    if (-not [string]::IsNullOrWhiteSpace($pinRoot)) {
+        try {
+            $pinGitDir = Join-Path $pinRoot '.git';
+            if (Test-Path -LiteralPath $pinGitDir -PathType Leaf) { $pinGitDir = ([string](Get-Content -LiteralPath $pinGitDir -TotalCount 1) -replace '^gitdir:\s*', '').Trim(); if (-not [IO.Path]::IsPathRooted($pinGitDir)) { $pinGitDir = Join-Path $pinRoot $pinGitDir } };
+            $pinHead = ([string](Get-Content -LiteralPath (Join-Path $pinGitDir 'HEAD') -TotalCount 1)).Trim().ToLowerInvariant()
+        } catch { $pinHead = '' }
+    };
+    $pinned = if ([string]::IsNullOrWhiteSpace($pinRoot)) { '' } else { Join-Path $pinRoot '__DISPATCHER__' };
+    if ([string]::IsNullOrWhiteSpace($pinned) -or $pinCommit -notmatch '^[0-9a-f]{40}$' -or $pinHead -ne $pinCommit -or -not (Test-Path -LiteralPath $pinned -PathType Leaf)) { [Console]::Error.WriteLine('__REFUSAL__'); exit 1 };
+    $pinBinding = '';
+    try { $pinBindings = Get-Content -LiteralPath (Join-Path $projectRoot '.specrew/runtime/live-engine-bindings.json') -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop; if (([string]$pinBindings.commit).ToLowerInvariant() -eq $pinCommit -and $null -ne $pinBindings.bindings.PSObject.Properties[$HostKind]) { $pinBinding = [string]$pinBindings.bindings.$HostKind } } catch { $pinBinding = '' };
+    if ([string]::IsNullOrWhiteSpace($pinBinding)) { [Console]::Error.WriteLine('__BINDING_REFUSAL__'); exit 1 };
+    $dispatcher = $pinned; $HostBinding = $pinBinding; $pinArgs['ProjectRoot'] = $projectRoot
+};
+'@
+    return $text.Replace('__DISPATCHER__', $DispatcherRelPath).Replace('__REFUSAL__', $refusal.Replace("'", "''")).Replace('__BINDING_REFUSAL__', $bindingRefusal.Replace("'", "''"))
+}
+
+function Get-GuardedProjectRootVariable {
+    $projectRootVariables = @(Get-ManifestValue -Map $hookBindings -Key 'ProjectRootEnvironmentVariables' -Default @())
+    $projectRootVariable = @($projectRootVariables | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -First 1)
+    if ($projectRootVariable.Count -ne 1) {
+        throw "Host manifest '$hostManifestPath' uses CommandMode=guarded-project-encoded but does not declare exactly one usable ProjectRootEnvironmentVariables entry."
+    }
+    return [string]$projectRootVariable[0]
+}
+
+function Install-ProjectHookLauncher {
+    # Feature 203 T002 follow-up (DRIFT-016): the launcher of a guarded-project-encoded host, generated beside the
+    # project's hook settings and tracked with them, so it is exactly as trusted as those settings. It holds what the
+    # encoded command used to carry inline: the host's project-root variable, the live-engine pin check (which still
+    # runs before any pin code) and the baked binding. Idempotent: same bytes every deploy.
+    $escapedVariable = (Get-GuardedProjectRootVariable).Replace("'", "''")
+    $escapedDispatcher = $dispatcherRelPath.Replace("'", "''")
+    $body = @(
+        '# Specrew project hook launcher - GENERATED by deploy-refocus-hooks.ps1 (do NOT edit by hand; re-deploy instead).'
+        'param([Parameter(Mandatory = $true)][string]$Event)'
+        ('$HostKind = ''{0}''' -f $HostKind.Replace("'", "''"))
+        ('$HostBinding = ''{0}''' -f ([string]$hostRuntimeBinding).Replace("'", "''"))
+        # The kill switch comes first, as in the per-machine launcher and the dispatcher, so it still works when the pin
+        # check below would refuse (review round 3, finding 2). Decision-only events still get their no-op answer.
+        'if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_REFOCUS_DISABLE)) {'
+        '    try { if (@(([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($HostBinding)) | ConvertFrom-Json).DecisionOnlyEvents | ForEach-Object { [string]$_ }) -contains $Event) { @{} | ConvertTo-Json -Compress } } catch { $null = $_ }'
+        '    exit 0'
+        '}'
+        ('$projectRoot = [Environment]::GetEnvironmentVariable(''{0}''); if ([string]::IsNullOrWhiteSpace($projectRoot)) {{ exit 0 }}' -f $escapedVariable)
+        ('$dispatcher = Join-Path $projectRoot ''{0}''' -f $escapedDispatcher)
+        (Get-LiveEnginePinLauncherText -DispatcherRelPath $escapedDispatcher).Trim()
+        # Feature 203 T006 (DRIFT-018): a refusal is plain text; a throw reached the host in pwsh's error view.
+        'if (-not (Test-Path -LiteralPath $dispatcher -PathType Leaf)) { [Console]::Error.WriteLine("Specrew could not find its hook dispatcher at ''$dispatcher'', so it recorded nothing from this turn. Your earlier approvals and answers are unchanged. To fix it, the crew can redeploy this project''s hooks with specrew update. Should it do that?"); exit 1 }'
+        'if ([string]::IsNullOrWhiteSpace($HostBinding)) { & $dispatcher -Event $Event -HostKind $HostKind @pinArgs } else { & $dispatcher -Event $Event -HostKind $HostKind -HostBinding $HostBinding @pinArgs }'
+    ) -join "`n"
+    New-Item -ItemType Directory -Path (Split-Path -Parent $projectLauncherPath) -Force | Out-Null
+    [System.IO.File]::WriteAllText($projectLauncherPath, $body + "`n", [System.Text.UTF8Encoding]::new($false))
+}
 
 function Get-SpecrewHookCommand {
     param([string]$EventName)
@@ -287,37 +398,36 @@ function Get-SpecrewHookCommand {
             return ('pwsh -NoProfile -ExecutionPolicy Bypass -File "{0}" -Event {1} -HostKind {2}{3}' -f $target, $EventName, $HostKind, $hostBindingArg)
         }
         'guarded-project-encoded' {
-            $projectRootVariables = @(Get-ManifestValue -Map $hookBindings -Key 'ProjectRootEnvironmentVariables' -Default @())
-            $projectRootVariable = @($projectRootVariables | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -First 1)
-            if ($projectRootVariable.Count -ne 1) {
-                throw "Host manifest '$hostManifestPath' uses CommandMode=guarded-project-encoded but does not declare exactly one usable ProjectRootEnvironmentVariables entry."
-            }
-            $escapedVariable = ([string]$projectRootVariable[0]).Replace("'", "''")
-            $escapedDispatcher = $dispatcherRelPath.Replace("'", "''")
+            $escapedVariable = (Get-GuardedProjectRootVariable).Replace("'", "''")
+            $escapedLauncher = $projectLauncherRelPath.Replace("'", "''")
             $escapedEvent = $EventName.Replace("'", "''")
-            $hostBindingEncodedArg = ''
-            if (-not [string]::IsNullOrWhiteSpace($hostRuntimeBinding)) {
-                $hostBindingEncodedArg = " -HostBinding '" + ($hostRuntimeBinding.Replace("'", "''")) + "'"
-            }
-            $scriptText = ('$projectRoot = [Environment]::GetEnvironmentVariable(''{0}''); if ([string]::IsNullOrWhiteSpace($projectRoot)) {{ exit 0 }}; $dispatcher = Join-Path $projectRoot ''{1}''; if (-not (Test-Path -LiteralPath $dispatcher -PathType Leaf)) {{ throw "Specrew dispatcher not found at ''$dispatcher''." }}; & $dispatcher -Event ''{2}'' -HostKind {3}{4}' -f $escapedVariable, $escapedDispatcher, $escapedEvent, $HostKind, $hostBindingEncodedArg)
+            # Feature 203 T002 follow-up (DRIFT-016): the command only finds and runs the project's generated launcher
+            # (Install-ProjectHookLauncher), which holds the baked binding and the live-engine pin check. Inline, they
+            # made the encoded command longer than cmd.exe's 8,191-character limit, and every hook failed.
+            # Feature 203 T025 (T006's launcher half, DRIFT-018): a missing launcher is refused in plain text with exit 1. A throw
+            # here reached the host as CLIXML with ANSI color codes, because the command runs through -EncodedCommand.
+            $scriptText = ('$projectRoot = [Environment]::GetEnvironmentVariable(''{0}''); if ([string]::IsNullOrWhiteSpace($projectRoot)) {{ exit 0 }}; $launcher = Join-Path $projectRoot ''{1}''; if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {{ [Console]::Error.WriteLine("Specrew could not find its hook launcher at ''$launcher'', so it recorded nothing from this turn. Your earlier approvals and answers are unchanged. To fix it, the crew can redeploy this project''s hooks with specrew update. Should it do that?"); exit 1 }}; & $launcher -Event ''{2}''' -f $escapedVariable, $escapedLauncher, $escapedEvent)
             $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
             return ('pwsh -NoProfile -ExecutionPolicy Bypass -EncodedCommand {0}' -f $encoded)
         }
         'launcher-file' {
-            return ('pwsh -NoProfile -ExecutionPolicy Bypass -File "{0}" -Event {1} -HostKind {2}{3}{4}' -f $launcherPath, $EventName, $HostKind, $modulePathArg, $hostBindingArg)
+            return ('pwsh -NoProfile -ExecutionPolicy Bypass -File "{0}" -Event {1} -HostKind {2}{3}{4}' -f (Get-HookLauncherPath), $EventName, $HostKind, $modulePathArg, $hostBindingArg)
         }
         'launcher-encoded' {
-            $escapedLauncher = $launcherPath.Replace("'", "''")
+            $escapedLauncher = (Get-HookLauncherPath).Replace("'", "''")
             $escapedEvent = $EventName.Replace("'", "''")
             $modulePathEncodedArg = ''
             if (-not [string]::IsNullOrWhiteSpace($launcherModulePath)) {
                 $modulePathEncodedArg = " -ModulePath '" + ($launcherModulePath.Replace("'", "''")) + "'"
             }
-            $hostBindingEncodedArg = ''
+            # The baked binding is not in this command: encoded, it alone took the command to about 7,350 characters
+            # (DRIFT-016). Install-HookLauncher writes it to the store under its content id, and the command names
+            # that id, so every project keeps the binding it was deployed with (round 4, finding 1).
+            $bindingIdArg = ''
             if (-not [string]::IsNullOrWhiteSpace($hostRuntimeBinding)) {
-                $hostBindingEncodedArg = " -HostBinding '" + ($hostRuntimeBinding.Replace("'", "''")) + "'"
+                $bindingIdArg = ' -BindingId ' + (Get-HookContentId -Text $hostRuntimeBinding)
             }
-            $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(("& '{0}' -Event '{1}' -HostKind {2}{3}{4}" -f $escapedLauncher, $escapedEvent, $HostKind, $modulePathEncodedArg, $hostBindingEncodedArg)))
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(("& '{0}' -Event '{1}' -HostKind {2}{3}{4}" -f $escapedLauncher, $escapedEvent, $HostKind, $modulePathEncodedArg, $bindingIdArg)))
             return ('pwsh -NoProfile -ExecutionPolicy Bypass -EncodedCommand {0}' -f $encoded)
         }
         default {
@@ -386,14 +496,56 @@ function ConvertTo-PowerShellStringArrayLiteral {
     return ('@({0})' -f ($items -join ', '))
 }
 
+function Get-HookContentId {
+    # The content address of a store file: the first 32 hex digits of the SHA-256 of its text. Feature 203 T002
+    # (review rounds 4 and 5): commands name launchers and bindings by this id, so a deploy from another project or
+    # another engine writes a different file instead of changing the one an existing command uses.
+    param([string]$Text)
+    $hash = [System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text.Trim()))
+    return ([Convert]::ToHexString($hash).Substring(0, 32).ToLowerInvariant())
+}
+
+function Write-HookStoreFile {
+    # Writes a content-addressed store file once. An existing file with the same name already holds this content;
+    # one that does not (damaged or edited) is restored, never replaced with other content.
+    param([string]$Path, [string]$Text)
+    $current = if (Test-Path -LiteralPath $Path -PathType Leaf) { [System.IO.File]::ReadAllText($Path) } else { $null }
+    if ($current -ceq $Text) { return }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
+    [System.IO.File]::WriteAllText($Path, $Text, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Get-HookLauncherPath {
+    # ~/.specrew/hooks/<content id>/specrew-hook-launch.ps1 for this engine's launcher. The file name stays
+    # specrew-hook-launch.ps1, which is how deploys and the health check recognize Specrew's own commands.
+    if ([string]::IsNullOrWhiteSpace($script:launcherPath)) {
+        $script:launcherPath = (Join-Path (Join-Path $hookStoreRoot (Get-HookContentId -Text (Get-HookLauncherBody))) 'specrew-hook-launch.ps1') -replace '\\', '/'
+    }
+    return $script:launcherPath
+}
+
 function Install-HookLauncher {
-    # Generate the per-machine launcher (~/.specrew/specrew-hook-launch.ps1) used by launcher command modes.
-    # Idempotent: same bytes every deploy. The launcher is intentionally
+    # Write this engine's per-machine launcher, and the host's baked binding when its command leaves it out, to the
+    # content-addressed store. Neither is ever replaced with other content: other projects' commands, deployed from
+    # other engines, keep the files they name.
+    Write-HookStoreFile -Path (Get-HookLauncherPath) -Text (Get-HookLauncherBody)
+    if ($hookCommandMode -eq 'launcher-encoded' -and -not [string]::IsNullOrWhiteSpace($hostRuntimeBinding)) {
+        $bindingText = $hostRuntimeBinding.Trim()
+        Write-HookStoreFile -Path (Join-Path $hookStoreRoot ("bindings/{0}-{1}.binding" -f $HostKind, (Get-HookContentId -Text $bindingText))) -Text $bindingText
+        # The shared ~/.specrew/hook-bindings/<host>.binding of 0999ff62 to 7abcd180 is left in place: this launcher never
+        # reads it, but commands deployed from those commits still do (review round 6, finding 1).
+    }
+}
+
+function Get-HookLauncherBody {
+    # The per-machine launcher used by launcher command modes. The same engine always produces the same bytes, so
+    # its content id is stable. The launcher is intentionally
     # SELF-CONTAINED — it runs BEFORE any project is known, so it cannot dot-source project files; it does only
     # the minimal bootstrap resolution needed to FIND the deployed dispatcher, then hands off (the dispatcher
     # re-resolves the project from its own $PSScriptRoot). A single-quoted here-string keeps the launcher's own
     # $env:/$raw/${...} literal — it is NOT expanded at deploy time. The launcher path is the only deploy-time
     # value, and it is baked into the command string (Get-SpecrewHookCommand), not into the launcher body.
+    if (-not [string]::IsNullOrEmpty($script:launcherBodyCache)) { return $script:launcherBodyCache }
     $projectRootEnvVarLiteral = ConvertTo-PowerShellStringArrayLiteral -Values @(Get-HookLauncherProjectRootEnvVars)
     # This here-string GENERATES the launcher file, and the one internal id in it sits inside a
     # comment of that generated file - the sanctioned half of the provenance rule. The generator
@@ -411,9 +563,28 @@ param(
     [Parameter(Mandatory = $true)][string]$Event,
     [string]$HostKind = 'unknown',
     [string]$HostBinding,
+    [string]$BindingId,
     [string]$ModulePath,
     [int]$ProviderTimeoutSeconds = 20
 )
+# An encoded host command leaves the baked binding out (it alone would near the command-line limit) and names it by
+# content id instead; deploy writes it to the store beside this launcher's folder once. Only the file the command
+# names is read, and only when its content still matches the id, so one project's deploy cannot change another's.
+# A named binding that cannot be read or verified refuses below, after the kill switch: running without it would
+# apply whatever rules a manifest found elsewhere holds (review round 6, finding 2).
+$bindingUnverified = $false
+if ([string]::IsNullOrWhiteSpace($HostBinding) -and -not [string]::IsNullOrWhiteSpace($BindingId)) {
+    $bindingUnverified = $true
+    if ($HostKind -match '^[A-Za-z0-9_.-]+$' -and $BindingId -match '^[0-9a-f]{32}$') {
+        $bindingFile = Join-Path (Split-Path -Parent $PSScriptRoot) ("bindings/{0}-{1}.binding" -f $HostKind, $BindingId)
+        try {
+            $bindingText = ([IO.File]::ReadAllText($bindingFile)).Trim()
+            $bindingHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($bindingText)))
+            if ($bindingHash.Substring(0, 32).ToLowerInvariant() -eq $BindingId) { $HostBinding = $bindingText; $bindingUnverified = $false }
+        }
+        catch { $HostBinding = $null }
+    }
+}
 function Test-LauncherDecisionOnlyEvent {
     param([string]$EventName, [string]$EncodedBinding)
     if ([string]::IsNullOrWhiteSpace($EncodedBinding)) { return $false }
@@ -437,6 +608,11 @@ if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_REFOCUS_DISABLE)) {
     Write-LauncherDecisionNoopIfNeeded -EventName $Event -EncodedBinding $HostBinding
     exit 0
 }
+if ($bindingUnverified) {
+    # Plain text, not an error record: this is what the host shows the human.
+    [Console]::Error.WriteLine('Specrew could not load the host settings this hook was set up with, so it recorded nothing from this turn. The settings file the hook names, in .specrew/hooks/bindings under your user folder, is missing or was changed after it was written. Your earlier approvals and answers are unchanged. To fix it, the crew can redeploy this project''s hooks with specrew update. Should it do that?')
+    exit 1
+}
 $ErrorActionPreference = 'Stop'
 
 # Dev-tree dogfood path: when specrew init/update ran from an imported development tree, bake that module
@@ -447,16 +623,19 @@ if (-not [string]::IsNullOrWhiteSpace($ModulePath) -and (Test-Path -LiteralPath 
 
 # The dispatcher's project-relative subpath — the SENTINEL we look for when walking up a candidate root. We key
 # on the dispatcher FILE (not a .specrew dir) so a stray ~/.specrew up the cwd tree never mis-resolves a project
-# (this launcher itself lives under ~/.specrew).
+# (this launcher itself lives under ~/.specrew). A live-engine pin record is a sentinel too (Feature 203 T002, review
+# rounds 4 to 6): a pinned project is found at its own folder even when its deployed dispatcher is missing, so the
+# walk never passes it to reach an ancestor project's dispatcher, and the pin decides below.
 $dispatcherSub = '.specify/extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1'
+$pinRecordSub = '.specrew/runtime/live-engine.json'
 $projectRootEnvVars = __SPECREW_PROJECT_ROOT_ENV_VARS__
 
-function Find-DispatcherUpTree {
-    param([string]$Start, [string]$Sub)
+function Find-ProjectUpTree {
+    param([string]$Start)
     $candidate = $Start
     while (-not [string]::IsNullOrWhiteSpace($candidate)) {
-        $probe = Join-Path $candidate $Sub
-        if (Test-Path -LiteralPath $probe -PathType Leaf) { return $probe }
+        if ((Test-Path -LiteralPath (Join-Path $candidate $dispatcherSub) -PathType Leaf) -or
+            (Test-Path -LiteralPath (Join-Path $candidate $pinRecordSub) -PathType Leaf)) { return $candidate }
         $parent = Split-Path -Parent $candidate
         if ($parent -eq $candidate) { break }
         $candidate = $parent
@@ -505,20 +684,26 @@ if (-not [string]::IsNullOrWhiteSpace($payloadCwd)) { $candidates.Add($payloadCw
 foreach ($r in $payloadRoots) { if (-not [string]::IsNullOrWhiteSpace($r)) { $candidates.Add($r) } }
 try { $candidates.Add((Get-Location).Path) } catch { $null = $_ }
 
-$dispatcher = $null
+$projectRoot = $null
 foreach ($start in $candidates) {
-    $found = Find-DispatcherUpTree -Start $start -Sub $dispatcherSub
-    if (-not [string]::IsNullOrWhiteSpace($found)) { $dispatcher = $found; break }
+    $found = Find-ProjectUpTree -Start $start
+    if (-not [string]::IsNullOrWhiteSpace($found)) { $projectRoot = $found; break }
 }
-if ([string]::IsNullOrWhiteSpace($dispatcher)) {
+if ([string]::IsNullOrWhiteSpace($projectRoot)) {
     Write-LauncherDecisionNoopIfNeeded -EventName $Event -EncodedBinding $HostBinding
     exit 0
 }
 
+# A project with a live-engine pin runs the pin's dispatcher, told this project's root; a pin that cannot be
+# found refuses (the one exit that is not 0), and nothing falls back to the project's deployed copy. A project
+# found by its pin record alone has no deployed dispatcher, so only the pin can run it.
+$dispatcher = Join-Path $projectRoot $dispatcherSub
+__SPECREW_LIVE_ENGINE_PIN__
+
 # Hand off to the project's deployed dispatcher. Pass the captured payload via -EventJson so the dispatcher does
 # not try to re-read the now-consumed stdin (only when non-empty). The dispatcher's stdout (injection output)
 # flows through this process to the host. Always exit 0.
-$dispatchArgs = @{ Event = $Event; HostKind = $HostKind; ProviderTimeoutSeconds = $ProviderTimeoutSeconds }
+$dispatchArgs = @{ Event = $Event; HostKind = $HostKind; ProviderTimeoutSeconds = $ProviderTimeoutSeconds } + $pinArgs
 if (-not [string]::IsNullOrWhiteSpace($raw)) { $dispatchArgs['EventJson'] = $raw }
 if (-not [string]::IsNullOrWhiteSpace($HostBinding)) { $dispatchArgs['HostBinding'] = $HostBinding }
 try { & $dispatcher @dispatchArgs }
@@ -529,8 +714,9 @@ catch {
 exit 0
 '@
     $launcherBody = $launcherBody.Replace('__SPECREW_PROJECT_ROOT_ENV_VARS__', $projectRootEnvVarLiteral)
-    New-Item -ItemType Directory -Path (Split-Path -Parent $launcherPath) -Force | Out-Null
-    [System.IO.File]::WriteAllText($launcherPath, $launcherBody, [System.Text.UTF8Encoding]::new($false))
+    $launcherBody = $launcherBody.Replace('__SPECREW_LIVE_ENGINE_PIN__', (Get-LiveEnginePinLauncherText -DispatcherRelPath '.specify/extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1'))
+    $script:launcherBodyCache = $launcherBody
+    return $launcherBody
 }
 
 function Test-IsSpecrewGroup {
@@ -710,6 +896,7 @@ if ($hookConfigShape -eq 'named-definition') {
     if ($Remove) {
         Remove-SpecrewNamedHookDefinitions -SettingsObject $settings
         Save-Target -SettingsObject $settings
+        if ($hookCommandMode -eq 'guarded-project-encoded' -and (Test-Path -LiteralPath $projectLauncherPath -PathType Leaf)) { Remove-Item -LiteralPath $projectLauncherPath -Force }
         New-Item -ItemType Directory -Path (Split-Path -Parent $optOutMarker) -Force | Out-Null
         [System.IO.File]::WriteAllText($optOutMarker, ("opted out {0}`n" -f (Get-Date).ToUniversalTime().ToString('o')), [System.Text.UTF8Encoding]::new($false))
         Write-Output ("[specrew-refocus] {0} hooks removed; opt-out recorded (re-enable: deploy-refocus-hooks.ps1 -HostKind {0} -Force)" -f $HostKind)
@@ -725,6 +912,7 @@ if ($hookConfigShape -eq 'named-definition') {
     }
 
     if ($hookCommandMode -in @('launcher-file', 'launcher-encoded')) { Install-HookLauncher }
+    if ($hookCommandMode -eq 'guarded-project-encoded') { Install-ProjectHookLauncher }
     Remove-SpecrewNamedHookDefinitions -SettingsObject $settings
     $hookName = Get-SpecrewNamedHookName -SettingsObject $settings
     $eventGroups = Get-HostEventGroups
@@ -769,6 +957,7 @@ if ($Remove) {
         Remove-SpecrewEntriesFromEventMap -EventMap $eventMap
         Save-Target -SettingsObject $settings
     }
+    if ($hookCommandMode -eq 'guarded-project-encoded' -and (Test-Path -LiteralPath $projectLauncherPath -PathType Leaf)) { Remove-Item -LiteralPath $projectLauncherPath -Force }
     New-Item -ItemType Directory -Path (Split-Path -Parent $optOutMarker) -Force | Out-Null
     [System.IO.File]::WriteAllText($optOutMarker, ("opted out {0}`n" -f (Get-Date).ToUniversalTime().ToString('o')), [System.Text.UTF8Encoding]::new($false))
     Write-Output ("[specrew-refocus] {0} hooks removed; opt-out recorded (re-enable: deploy-refocus-hooks.ps1 -HostKind {0} -Force)" -f $HostKind)
@@ -786,6 +975,7 @@ if ($Force -and (Test-Path -LiteralPath $optOutMarker -PathType Leaf)) {
 # --- install: strip our old entries, append current ones -------------------------
 # Launcher command modes point at a per-machine launcher, so it must exist before their hooks fire.
 if ($hookCommandMode -in @('launcher-file', 'launcher-encoded')) { Install-HookLauncher }
+if ($hookCommandMode -eq 'guarded-project-encoded') { Install-ProjectHookLauncher }
 
 Remove-SpecrewEntriesFromEventMap -EventMap $eventMap
 

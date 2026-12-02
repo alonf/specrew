@@ -1,5 +1,213 @@
 ## 2026-08-03 — F-198 iteration-011 phase 2: APPROVE WITH INSTRUCTIONS — tag basis re-cut to authorization-integrity
 
+### 2026-12-01 — Verdict: 203 iteration 002 gap ledger - every open item deferred
+
+- **Decision ID**: f203-i002-gap-ledger-deferrals
+- **Type**: defer
+- **Affected Requirement**: FR-026, FR-027 (item 1, T021's report branches); FR-045, FR-011 (item 5, T027); none for
+  the others
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-12-01T09:18:05Z
+- **Next Action**: item 1 in the show-stopper fix feature after 203; items 2, 3, 5 and 6 in the follow-up feature;
+  item 4 in bug bash 2.
+- **Disposition**: The open items in iteration 002's review.md Gap Ledger, each with the maintainer's own words that
+  place it (local times, UTC+2; the relayed ones came through the reviewer session under the delegation).
+  (1) Round 6's `finding-15dd36faa8e90cb6` (major, `HumanAuthorityStore.ps1:2135`; DRIFT-061): typed by the
+  maintainer at the review stop, `defer finding finding-15dd36faa8e90cb6 to the show-stopper fix feature after 203`
+  (2026-11-30 21:13:25), spent into `disp-62563c70e24653372a0a`. The sign-off is a partial one because the sign-off
+  gate does not read a defer (DRIFT-061). The maintainer's partial line, typed alone at 14:38:59 local on 2026-12-01
+  after the first sign-off sync refused: `approved for partial review signoff - round 6 major
+  finding-15dd36faa8e90cb6 deferred to the show-stopper fix feature after 203; it fails closed`, recorded against
+  request `override-232393bb64b1537146308d0a` (campaign `cmp-203-beta5-stabilization-i002`); then
+  `approved for review-signoff`, recorded at 19:24:18 local (DRIFT-064).
+  (2) Round 6's `finding-feabee023d9ebef3` (minor, `HandoverStore.ps1:939`; DRIFT-061): "yes, move it to the
+  follow-up feature" (2026-12-01 11:18, relayed by the reviewer session, answering its question with the follow-up
+  feature recommended).
+  (3) Round 5's `finding-2f9ca15060fe18b2` (minor, `specrew-review.ps1:1397`; DRIFT-057): "203 minor finding
+  2f9ca150: move it to the follow-up feature" (2026-11-26 about 13:07, relayed).
+  (4) Round 3's `finding-9cc1155f2c83f5f7`, the host-tool-folder remainder (DRIFT-055, DRIFT-056): typed by the
+  maintainer, `defer finding finding-9cc1155f2c83f5f7 to bug bash 2` (2026-11-23 20:04:56), spent into
+  `disp-2f210242f95f9f689245`.
+  (5) T027, the live `stop the review here` owed from T014 (DRIFT-092 of iteration 001): "203 T027: check it live in
+  the follow-up feature" (2026-11-26 about 13:07, relayed).
+  (6) Moved out by the plan (plan.md, Notes, Moved out), to the follow-up feature: B5F-076, B5F-073, B5F-072 and the
+  rest of B5F-051's census by "OK for all" (2026-11-16 11:34, relayed; f203-i002-merge-then-follow-up); B5F-080 by
+  "option 1 it is" (2026-11-16 11:49, relayed; f203-i002-scope-option-1); T024 (B5F-075) by "203 T022: 1"
+  (2026-11-16 14:17, relayed; f203-i002-t022-narrowed-records-rule); B5F-092, the hook providers in one process, by
+  "203 T025: build the navigator reorder; stores load once is met; defer one process" (2026-11-18 11:36, relayed).
+
+### 2026-11-16 — Decision: 203 iteration 002 - both sweep allowances renewed, T026 widened, a new full sweep tonight
+
+- **Decision ID**: f203-i002-sweep-yes-renew-allowances-widen-t026
+- **Type**: scope-amendment
+- **Affected Requirement**: none (sweep rules for iteration 002, the use of the stated review buffer, T026's scope)
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-11-16T21:07:00Z
+- **Decision**: As the reviewer session put it to the maintainer, one answer meaning: (1) fix items 1, 2, 3 and 5 of
+  the red Phase 8 sweep before the phase is pushed, 0.7 SP from the 2 SP review buffer, recorded as such; (2) renew
+  both 14 November allowances for iteration 002 on the same terms (source: iteration 001's DRIFT-077) - "The 1,500 s
+  per-suite limit in full sweeps" and "the start-command test: when it times out under sweep load, it counts as green
+  if it passes alone and in CI, recorded each time"; (3) widen T026 to the three slow suites (+0.25 SP from the
+  buffer) and run it before the next phase, so any limit question comes to the maintainer with a cause; (4) run a new
+  full sweep on the fixed tip overnight, then the push if it is green. A ruling and a scope decision, not a boundary
+  approval. Task rows stay at 20.0 SP; the 0.7 and the 0.25 are buffer use on record (about 1.05 SP left).
+- **The maintainer's words**: "203 sweep: yes", typed to the reviewer session at 23:07 local (UTC+2) on 2026-11-16,
+  relayed by `specrewreviewer-98` under the wider delegation, answering the answer line the reviewer session had
+  defined. The four fixes themselves were on the maintainer's earlier "Fix them", typed directly in the 203 session at
+  about 22:50 local.
+- **Next Action**: the timing measurement ends; this records commit; the full sweep of the new tip at 1,500 s per
+  suite; on green, the gated push of Phase 8 and CI; then T026 as widened, before Phase 9.
+
+### 2026-11-16 — Decision: 203 - reviewer-hook-suppression joins the records-only rerun rule; T017 first in the batch
+
+- **Decision ID**: f203-i002-rerun-reviewer-hook-suppression-t017-first
+- **Type**: scope-amendment
+- **Affected Requirement**: none (a CI rule and the order of a defect fix)
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-11-16T13:48:01Z
+- **Decision**: On 203's records-only pushes, a failure of `reviewer-hook-suppression.Tests.ps1` case 1 gets one rerun
+  and the sighting is recorded; a second failure on the same push stops; a push that changes code gets no exception;
+  the rule ends when T017 lands. T017 moves to the front of iteration 002's batch, ahead of T015. T017 stays at 0.5 SP
+  in the plan; if its failing-first test needs a seam, the extra 0.25 SP comes from the stated review buffer as a
+  recorded overrun.
+- **The maintainer's words**: "203 rerun: add reviewer-hook-suppression; T017 first", typed directly in the 203
+  session at 15:48 local (UTC+2) on 2026-11-16, answering the crew's recommendation to their question "What should we
+  do, and how and when we will solve this issue?".
+- **Next Action**: tasks.md and plan.md put T017 first; the tasks boundary is brought again.
+
+### 2026-11-16 — Decision: 203 iteration 002 - T022 narrows the records-only rule; T024 moves to the follow-up feature
+
+- **Decision ID**: f203-i002-t022-narrowed-records-rule
+- **Type**: scope-amendment
+- **Affected Requirement**: FR-011 (T024, the boundary coverage line, moves out); FR-005, FR-006 (T022)
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-11-16T12:21:24Z
+- **Decision**: T022 lets a human-accepted stop cover a records-only difference, so the definition of records-only
+  decides what reaches sign-off unread. The gate's classifier (`Test-ReviewCampaignDeltaIsRecordsOnly`) accepts today
+  as records a script under `docs/`, a `.specify` mirror or hash-record change, product Markdown outside `specs/`, and
+  a code file renamed into a records path through the acceptance carry (B5F-087). Option 1: fix it in T022 (4.0 to
+  4.5 SP): in the Specrew source repository those kinds count as source, every case gets a refusing test, the rename
+  edge is closed, downstream projects keep today's behaviour; T024 (0.5 SP, B5F-075) moves to the follow-up feature
+  so the task rows stay at 20.0.
+- **The maintainer's words**: "203 T022: 1", typed to the reviewer session specrewreviewer-98 at 2026-11-16 14:17
+  local (UTC+2) and relayed under the wider delegation, answering "203 T022: 1, 2 or 3". Option 1 as shown: "Fix it
+  in T022, and move T024 out to the follow-up feature (recommended)." "In the Specrew repo those three kinds count as
+  source, every case gets a refusing test, and the rename edge is closed. Downstream projects keep today's
+  behaviour." "This costs about 0.5 SP (the crew's judgment). T024 (0.5 SP, the wording of the coverage line) moves
+  out so the rows stay at 20.0. T022 already makes the sign-off packet state records and code separately, which
+  covers most of what T024 was for." Option 2 was the same fix with capacity raised to 20.5; option 3 was T022 as
+  drafted with the gaps recorded as B5F-087.
+- **A correction to the option text, checked by the crew**: T024's line is not the line T022's sign-off packet
+  states. It is the coverage line the sync writes into every boundary stop (`Get-SpecrewReviewCoverageLine`,
+  `shared-governance.ps1`). With T024 out, that line keeps counting records as source files and keeps stating the
+  campaign's own round count at every stop; T022's packet states records and code apart only at the review sign-off.
+- **Next Action**: tasks.md and plan.md amended; the tasks boundary is brought again.
+
+### 2026-11-16 — Decision: 203 iteration 002 - main is merged into 203 before the review campaign; T023 relies on 206's fix
+
+- **Decision ID**: f203-i002-merge-main-before-review
+- **Type**: scope-amendment
+- **Affected Requirement**: none (B5F-050, B5F-059 and B5F-083 are lifecycle defects, not requirement-scoped)
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-11-16T10:24:02Z
+- **Decision**: Feature 206's T034 (`3a3ba803`, on `206-bug-bash`) already fixes the governance-check half of
+  B5F-050 and B5F-059 in the same function T023 planned to change, and the maintainer's merge order puts 206 on main
+  first. So T023 shrinks from 1.5 to 0.75 SP: B5F-083 through the same enforcement-state reader as 206 (0.5), and a
+  test of the sync and the governance check together (0.25), written after main is merged in; 206's T034 is the one
+  design for the rule. A new task, T030 (1.5 SP, the crew's judgment, the middle of 1.0 to 2.0): when the build tasks
+  are done and 206 is on main, the crew merges main into 203 (a merge, not a rebase), runs the full sweep, and then
+  starts the review, so the campaign reviews the tree that will merge. Task rows 20.0 of 20; the 2.0 SP buffer stays
+  in the plan's text, a stated total of 22.0 SP. B5F-080 stays out. Fallback, if 206 is not on main by then: the
+  merge moves after closeout and the crew asks the maintainer for the red-push allowance at that time. 205 has an
+  iteration 004 ahead and will probably not be on main by then; whether to take 206 alone or wait is decided when it
+  arrives. Before merging, the crew tells the reviewer session, which confirms with the maintainer what is on main.
+- **The maintainer's words**: "203: 1", typed to the reviewer session specrewreviewer-98 at 2026-11-16 12:22 local
+  (UTC+2) and relayed under the wider delegation, answering the choice put to them as "203 merge: 1", "203 merge: 2"
+  or "203 merge: 3". Option 1 as shown to them: "Option 1: merge main into 203 before 203's review (recommended)",
+  with the conditions above. Options 2 and 3 were the merge after closeout with two red pushes, and a port of 206's
+  fix into 203; in all three, T023 shrank to 0.75 SP and relied on 206's fix.
+- **Next Action**: The plan is amended (T023, T030, the review and pin sequence, the merge notes, the expected
+  conflicts) and brought to the plan boundary.
+
+### 2026-11-16 — Decision: 203 iteration 002 scope - option 1, B5F-080 out, the full 2 SP buffer stated in the plan's text
+
+- **Decision ID**: f203-i002-scope-option-1
+- **Type**: scope-amendment
+- **Affected Requirement**: none (B5F-080 is a defect of the task writer, not requirement-scoped)
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-11-16T09:52:12Z
+- **Decision**: The merge shape (`f203-i002-merge-then-follow-up`) adds the Copilot and Codex capture walk (1.0 SP),
+  the per-suite time limit and step-level `timeout-minutes` for the deterministic suites (0.5 SP) and the spec
+  amendment (0.25 SP) to iteration 002. To make room, B5F-080 (0.5 SP) moves out: the task rows total 19.25 of 20
+  SP, and the 2.0 SP review buffer is stated in the plan's text (Phase Baseline "Rework" row and Notes), not as a
+  task row, so the stated total with the buffer is 21.25 SP. The plan's capacity check counts task rows only.
+- **B5F-080's destination**: the follow-up feature. It will occur once more, at iteration 002's last task (the task
+  writer rewriting state.md's Iteration Status); that occurrence is the known defect, not a new one.
+- **The maintainer's words**: "option 1 it is", typed to the reviewer session specrewreviewer-98 at 2026-11-16 11:49
+  local (UTC+2) and relayed under the wider delegation. They answered option 1 as shown to them: "B5F-080 out, full
+  2 SP buffer", with task rows of 19.25 of 20 and a buffer of 2.0 stated in the plan's text; the reviewer session had
+  written that it would take an answer to include the buffer being stated in the plan's text unless they said
+  otherwise, and they did not.
+- **Next Action**: The plan for iteration 002 is written to this scope.
+
+### 2026-11-16 — Decision: 203 merges after iteration 002; the rest of its spec moves to a follow-up feature
+
+- **Decision ID**: f203-i002-merge-then-follow-up
+- **Type**: scope-amendment
+- **Affected Requirement**: FR-012, FR-013, FR-028 to FR-040, FR-044 (US4 to US7, T009, T010 and the three-host walk)
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\002
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-11-16T09:36:52Z
+- **Decision**: Feature 203 closes after iteration 002 and merges into main. The spec's remaining scope, US4 to US7
+  (FR-028 to FR-040), T009 (FR-013), T010 (FR-012) and the three-host walk (FR-044), moves to a follow-up feature, with
+  B5F-051's other timing sites, B5F-076, B5F-073 and B5F-072. Before the merge, a short Copilot and Codex walk of the
+  capture cases (about 1 SP, the crew's estimate) checks live the capture code that iteration 001 checked on Claude
+  only. The spec is amended to say which requirements moved; the traceability check is to read them as moved, not as
+  gaps. This departs from the specify verdict's two iterations with the walk at the end of iteration 2 (2026-10-31).
+- **The maintainer's words**: "OK for all", typed to the reviewer session specrewreviewer-98 at 2026-11-16 11:34 local
+  (UTC+2) and relayed under the wider delegation. They answered two lines put to them to accept or change, quoted as
+  shown: "203: A, A-buffered, merge then follow-up, order as recommended, advance after the first batch, remove the
+  link, measure first, launcher with F3, census later" and "203 rerun: yes". This entry records the third point,
+  "merge then follow-up"; all nine are in iteration 002's design-analysis.md, Human Decision.
+- **Next Action**: The plan places the Copilot and Codex capture walk and the spec amendment; the follow-up feature
+  opens through its own specify stop, when the maintainer chooses.
+
+### 2026-11-16 — Verdict: 203 iteration 001 gap ledger - every open item deferred to iteration 002
+
+- **Decision ID**: f203-i001-gap-ledger-deferrals
+- **Type**: defer
+- **Affected Requirement**: none (no gap is requirement-scoped)
+- **Affected Iteration**: specs\203-beta5-stabilization\iterations\001
+- **Approving Human**: Alon Fliess
+- **Recorded At**: 2026-11-16T00:14:02Z
+- **Next Action**: Fix each item in iteration 002's first batch, behind a failing test where it is a defect.
+- **Disposition**: The open items in iteration 001's review.md Gap Ledger, each with the maintainer's own words that
+  place it (local times, UTC+2; the relayed ones came through the reviewer session under the wider delegation).
+  (1) Round E's two major findings, `finding-cf1fe81e0398f883` and `finding-a537d3f72672e5f5` (DRIFT-083,
+  DRIFT-084): the maintainer typed `stop the review here` (2026-11-15 11:17) and then `approved for partial review
+  signoff - the two major findings of round E fail closed and go to iteration 002, and since round E only records
+  changed, the status line of plan.md and drift entry DRIFT-082` (2026-11-15 17:30).
+  (2) The hook cost (DRIFT-073), placed by a condition the maintainer accepted, not by words of theirs about the hook
+  cost: their "Yes fix all (203)" (2026-11-14 20:30, relayed) answered a recommendation whose third condition, shown to
+  them before they answered, read "one more fix rides in the batch and no others: the
+  `hook-command-length.tests.ps1:90` working directory; the hook cost (DRIFT-073), the lease-handoff flake and every
+  other open item stay for iteration 002" (DRIFT-076); and their "203: yes" (2026-11-15 01:19, relayed) placed
+  DRIFT-078 in iteration 002's first batch alongside the hook cost.
+  (3) DRIFT-078, with DRIFT-091 and B5F-071 as one design input: "203: yes" (2026-11-15 01:19, relayed) and "Yes for
+  all" (2026-11-15 19:02, relayed), which recorded the requirement that the ordinary review end takes one approval.
+  (4) T014's live `stop the review here` on the advanced engine, owed at iteration 002's first review stop: "Yes to
+  all three" (2026-11-15 20:57, relayed), departure B (DRIFT-092).
+  (5) The missing test for the retry-idempotency hardening row, "a second top-up with no round between grants no
+  extra window": "accept the rehearsal, closeout fixes yes, retry row yes" (2026-11-16 02:13, typed), its third part
+  (DRIFT-094).
+  Not in this entry, because no decision of the maintainer's places them: the `t008` lane's time (DRIFT-087) and
+  B5F-071 to B5F-080; the retro lists them to be placed at iteration 002's planning.
 ### 2026-11-17 — Verdict: 206 iteration 002 gap ledger - every open item deferred to the next bug bash
 
 - **Decision ID**: f206-i002-gap-ledger-deferrals
@@ -29583,6 +29791,175 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Auth Commit Hash**: c758ac1c8eb1083901bb6bf7f40abebe5f025cb1
 - **Recorded At**: 2026-10-24T22:55:05Z
 
+## 2026-10-31T09:29:46Z — Boundary sync: specify
+
+- **Boundary Type**: specify
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: (none)
+- **Task ID**: (none)
+- **Auth Commit Hash**: fe1b9ac0ca57b353072cb029603442e303945428
+- **Recorded At**: 2026-10-31T09:29:45Z
+
+## 2026-10-31T09:34:56Z — Boundary sync: clarify
+
+- **Boundary Type**: clarify
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: (none)
+- **Task ID**: (none)
+- **Auth Commit Hash**: 63047896306ef1f926a862e8938ae70277df39db
+- **Recorded At**: 2026-10-31T09:34:56Z
+
+## 2026-10-31T10:30:35Z — Boundary sync warning: clarify
+
+- **Boundary Type**: clarify
+- **Latest Recorded Boundary**: clarify
+- **Recorded At**: 2026-10-31T10:30:35Z
+- **Warning**: Expected next boundary 'plan' but received 'clarify'.
+
+## 2026-10-31T10:30:35Z — Boundary sync: clarify
+
+- **Boundary Type**: clarify
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: (none)
+- **Task ID**: (none)
+- **Auth Commit Hash**: 8f2095204ffe2d3d6b7526f97046745096abbb26
+- **Recorded At**: 2026-10-31T10:30:35Z
+
+## 2026-10-31T11:20:19Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 16f058277e1a9feb55165715a27a524efaee9039
+- **Recorded At**: 2026-10-31T11:20:19Z
+
+## 2026-10-31T11:20:35Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: plan
+- **Recorded At**: 2026-10-31T11:20:35Z
+- **Warning**: Expected next boundary 'tasks' but received 'plan'.
+
+## 2026-10-31T11:20:35Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 16f058277e1a9feb55165715a27a524efaee9039
+- **Recorded At**: 2026-10-31T11:20:35Z
+
+## 2026-10-31T11:21:43Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: plan
+- **Recorded At**: 2026-10-31T11:21:43Z
+- **Warning**: Expected next boundary 'tasks' but received 'plan'.
+
+## 2026-10-31T11:21:44Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: a4f6b87e29b377d6f20da0277cbdd16a6f6d9bee
+- **Recorded At**: 2026-10-31T11:21:44Z
+
+## 2026-10-31T11:40:50Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 30e104602cbb62ea50c158384a202d4f74f5c0be
+- **Recorded At**: 2026-10-31T11:40:49Z
+
+## 2026-10-31T22:55:23Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: e8d6911cee9834581283455714db46ae41d77eb7
+- **Recorded At**: 2026-10-31T22:55:22Z
+
+## 2026-11-15T15:31:41Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: c28b2af6c6f757b72c25a2ea6df3b94e45da567c
+- **Recorded At**: 2026-11-15T15:31:31Z
+
+## 2026-11-15T19:15:16Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 654fd0edfb5d2eb5e67a42613fca1e35c7e4fc7e
+- **Recorded At**: 2026-11-15T19:15:06Z
+
+## 2026-11-16T00:40:20Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: d536e2d57b619e898a59507cfe45d0ec33b92e1d
+- **Recorded At**: 2026-11-16T00:40:04Z
+
+## 2026-11-16T11:31:09Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-11-16T11:31:09Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-11-16T11:31:14Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: af9df07d0e82a70415906ef5415d8e90135489fd
+- **Recorded At**: 2026-11-16T11:31:09Z
+
+## 2026-11-16T12:07:47Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 9b75ae7ba659eafb620bd138dd4183448b8ca1fa
+- **Recorded At**: 2026-11-16T12:07:37Z
+
+## 2026-11-16T14:44:53Z — Boundary sync warning: tasks
+
+- **Boundary Type**: tasks
+- **Latest Recorded Boundary**: tasks
+- **Recorded At**: 2026-11-16T14:44:53Z
+- **Warning**: Expected next boundary 'before-implement' but received 'tasks'.
+
+## 2026-11-16T14:44:58Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 7a7b83dfba1e0fdf1d12454c87815cc635bfb250
+- **Recorded At**: 2026-11-16T14:44:53Z
+
+## 2026-11-16T17:23:42Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: fa5694435d63f87efac13db1e4509ac3863d61f2
+- **Recorded At**: 2026-11-16T17:23:33Z
 ## 2026-11-09T22:40:05Z — Boundary sync: specify
 
 - **Boundary Type**: specify
@@ -30033,3 +30410,39 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: eca038dec746d669356e31542b1f9ee083d153f8
 - **Recorded At**: 2026-11-18T01:14:05Z
+
+## 2026-12-01T12:40:08Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: cf883ac0a86e9b5b191abaf624194f3bccee547c
+- **Recorded At**: 2026-12-01T12:40:01Z
+
+## 2026-12-01T18:32:47Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 998a4bf992f5218b0ac169b051e8c4e22bbe5405
+- **Recorded At**: 2026-12-01T18:32:40Z
+
+## 2026-12-01T20:18:15Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 177fe5d6dfb809254a7b3025690e3b9e41ea17c2
+- **Recorded At**: 2026-12-01T20:18:10Z
+
+## 2026-12-02T00:08:00Z — Boundary sync: feature-closeout
+
+- **Boundary Type**: feature-closeout
+- **Feature Ref**: 203-beta5-stabilization
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 90efa85db32c5a3f94d24d6e6d2aa5f644409ee9
+- **Recorded At**: 2026-12-02T00:07:54Z

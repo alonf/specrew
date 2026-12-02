@@ -109,8 +109,13 @@ Describe 'FR-009 the records-only exemption covers what deployment actually writ
         Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths @('.github/agents/x.md') -RepoRoot '' -FeatureId $script:Feature | Should -BeFalse
     }
 
-    It 'the source repo still classifies its own mirrors as machinery, unchanged' {
-        Test-RecordsOnly -Paths @('.github/agents/squad.agent.md') -Root $script:RepoRoot | Should -BeTrue
+    It 'the source repo classifies its own host mirrors as source (feature 203 T022); downstream they stay machinery' {
+        # Amended by feature 203 T022 (the maintainer's "203 T022: 1", 2026-11-16): in the Specrew source repository a
+        # host mirror is what the agents working here load, so a commit of one stales the round. The downstream answer
+        # this case used to pin beside it is kept by the ACCEPTANCE case above and by
+        # records-only-source-repo-narrowed.Tests.ps1.
+        Test-RecordsOnly -Paths @('.github/agents/squad.agent.md') -Root $script:RepoRoot | Should -BeFalse
+        Test-RecordsOnly -Paths @('.github/agents/squad.agent.md') | Should -BeTrue
     }
 }
 
@@ -135,5 +140,159 @@ Describe 'FR-009 one classifier, not a parallel list' {
         # And the scope guard is real: the classifier must not be consulted for specs/ paths.
         $fn = [regex]::Match($gate, '(?s)function Test-ReviewCampaignDeltaIsRecordsOnly.+?\r?\nfunction ').Value
         $fn.Contains("StartsWith('specs/'") | Should -BeTrue -Because 'inside specs/ the INPUT/OUTPUT allowlist stays authoritative'
+    }
+}
+
+# Round 3 of 203 iteration 002's review, finding-9cc1155f2c83f5f7 (major). The maintainer decided "203 deployed files: fix
+# it in 203" (2026-11-23, about 13:14 local), then narrowed it to the parts that work: "203 host folders: record the limit,
+# follow up" (about 14:44 local), after an end-to-end probe showed that downstream the reviewed-state digest strips the
+# whole machinery list, so a change under a host tool folder never reaches the records-only check.
+#   - The project's own hook and MCP server configuration is source by name.
+#   - The shared classifier's directory exemption counts record kinds only: a script in .claude/, .cursor/, .copilot/ or
+#     docs/ outside the machinery list can run.
+#   - The generated Claude launcher, .claude/specrew-hook-launch.ps1, is a downstream-only machinery entry; the Specrew
+#     source repository keeps reviewing it.
+#   - THE RECORDED LIMIT: downstream, a project's own file under a host tool folder (a framework subfolder, .agents,
+#     .antigravitycli, a marked folder) is outside the review - not in the reviewer's worktree and not in the digest. A
+#     follow-up proposal brings it in; it will turn the limit case below around.
+# A records-only case for the sign-off path is proven through the digest (digest, change, digest, then the check on the
+# real delta), not by calling the check with a delta that may never occur.
+Describe 'downstream: what can run in a host folder is source where the review can see it (round 3 finding 2)' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1')
+        $script:HostFixtures = @()
+        function script:New-HostFixture {
+            param([Parameter(Mandatory)][string]$Name, [string[]]$Files = @())
+            $root = Join-Path ([IO.Path]::GetTempPath()) ('fr009-f2-' + $Name + '-' + [guid]::NewGuid().ToString('N'))
+            $ext = Join-Path $root '.specify/extensions/specrew-speckit/scripts'
+            New-Item -ItemType Directory -Path $ext -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1') `
+                -Destination (Join-Path $ext 'shared-governance.ps1') -Force
+            foreach ($file in $Files) {
+                $full = Join-Path $root $file
+                New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force | Out-Null
+                Set-Content -LiteralPath $full -Value 'fixture' -Encoding utf8NoBOM
+            }
+            $script:HostFixtures += @($root)
+            return $root
+        }
+        $script:HostRoot = script:New-HostFixture -Name 'plain' -Files @(
+            '.claude/hooks/pre.ps1', '.cursor/hooks/run.sh', '.copilot/hooks/x.ps1', '.github/ISSUE_TEMPLATE/check.ps1',
+            '.claude/settings.json', '.cursor/hooks.json', '.cursor/mcp.json', '.copilot/mcp-config.json',
+            '.copilot/hooks/specrew-refocus.json', '.claude/specrew-hook-launch.ps1')
+    }
+
+    AfterAll {
+        foreach ($root in @($script:HostFixtures)) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'runnable files in host folders outside the machinery list are source' {
+        foreach ($path in @('.claude/hooks/pre.ps1', '.cursor/hooks/run.sh', '.copilot/hooks/x.ps1', '.github/ISSUE_TEMPLATE/check.ps1')) {
+            Test-RecordsOnly -Paths @($path) -Root $script:HostRoot | Should -BeFalse -Because "$path can run and no machinery entry names its place"
+        }
+    }
+
+    It 'the project''s own hook and MCP server configuration is source by name' {
+        foreach ($path in @('.claude/settings.json', '.cursor/hooks.json', '.copilot/hooks/specrew-refocus.json', '.cursor/mcp.json', '.copilot/mcp-config.json')) {
+            Test-RecordsOnly -Paths @($path) -Root $script:HostRoot | Should -BeFalse -Because "$path names the commands the host runs"
+        }
+    }
+
+    It 'the deployed Claude launcher is on the downstream machinery list, and not on the source repository''s' {
+        @(Get-ContinuousCoReviewMachineryPaths -RepoRoot $script:HostRoot) | Should -Contain '.claude/specrew-hook-launch.ps1'
+        @(Get-ContinuousCoReviewMachineryPaths -RepoRoot $script:RepoRoot) | Should -Not -Contain '.claude/specrew-hook-launch.ps1'
+    }
+}
+
+Describe 'downstream, through the reviewed-state digest: the sign-off path sees what the records-only check decides (round 3 finding 2)' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/_load.ps1')
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1')
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1')
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1')
+        $script:DigestFixtures = @()
+        # A committed git project. -Source adds both source-repository detection files (Specrew.psd1 and the loader).
+        function script:New-DigestFixture {
+            param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string[]]$Files, [switch]$Source)
+            $root = Join-Path ([IO.Path]::GetTempPath()) ('fr009-f2d-' + $Name + '-' + [guid]::NewGuid().ToString('N'))
+            $ext = Join-Path $root '.specify/extensions/specrew-speckit/scripts'
+            New-Item -ItemType Directory -Path $ext -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1') `
+                -Destination (Join-Path $ext 'shared-governance.ps1') -Force
+            $all = @($Files + @('src/app.ps1'))
+            if ($Source) { $all += @('Specrew.psd1', 'scripts/internal/continuous-co-review/_load.ps1') }
+            foreach ($file in $all) {
+                $full = Join-Path $root $file
+                New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force | Out-Null
+                Set-Content -LiteralPath $full -Value 'v1' -Encoding utf8NoBOM
+            }
+            & git -C $root init -q 2>$null
+            & git -C $root -c user.name=fixture -c user.email=fixture@example.invalid -c core.autocrlf=false add -A 2>$null
+            & git -C $root -c user.name=fixture -c user.email=fixture@example.invalid commit -q -m base 2>$null
+            $script:DigestFixtures += @($root)
+            return $root
+        }
+        # Digest, change one file, digest again, then the check on the real delta between the two.
+        function script:Invoke-ChangeThroughDigest {
+            param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Path)
+            $before = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Root -NoCache
+            $before.ok | Should -BeTrue -Because ([string]$before.failure_reason)
+            Set-Content -LiteralPath (Join-Path $Root $Path) -Value 'v2' -Encoding utf8NoBOM
+            $after = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Root -NoCache
+            $after.ok | Should -BeTrue -Because ([string]$after.failure_reason)
+            $delta = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $Root -ReviewedDigest ([string]$before.tree_id) -CurrentDigest ([string]$after.tree_id))
+            Set-Content -LiteralPath (Join-Path $Root $Path) -Value 'v1' -Encoding utf8NoBOM
+            $recordsOnly = $null
+            if ($delta.Count -gt 0) { $recordsOnly = [bool](Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $delta -RepoRoot $Root -FeatureId '001-fixture') }
+            return [pscustomobject]@{ Moved = ([string]$after.tree_id -cne [string]$before.tree_id); Delta = $delta; RecordsOnly = $recordsOnly }
+        }
+        $script:Downstream = script:New-DigestFixture -Name 'downstream' -Files @(
+            '.claude/hooks/pre.ps1', '.claude/settings.json', '.claude/notes.md', '.claude/specrew-hook-launch.ps1',
+            '.cursor/mcp.json', '.github/skills/release/scripts/publish.ps1', '.agents/skills/release/scripts/publish.ps1')
+        $script:SourceShaped = script:New-DigestFixture -Name 'source' -Files @('.claude/specrew-hook-launch.ps1') -Source
+    }
+
+    AfterAll {
+        foreach ($root in @($script:DigestFixtures)) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'a script in a host folder outside the machinery list moves the digest and reads as source' {
+        $r = script:Invoke-ChangeThroughDigest -Root $script:Downstream -Path '.claude/hooks/pre.ps1'
+        $r.Moved | Should -BeTrue
+        $r.Delta | Should -Be @('.claude/hooks/pre.ps1')
+        $r.RecordsOnly | Should -BeFalse
+    }
+
+    It 'the project''s own hook and MCP server configuration moves the digest and reads as source' {
+        foreach ($path in @('.claude/settings.json', '.cursor/mcp.json')) {
+            $r = script:Invoke-ChangeThroughDigest -Root $script:Downstream -Path $path
+            $r.Moved | Should -BeTrue -Because $path
+            $r.RecordsOnly | Should -BeFalse -Because "$path names the commands the host runs"
+        }
+    }
+
+    It 'a document in a host folder moves the digest and stays records (pinned)' {
+        $r = script:Invoke-ChangeThroughDigest -Root $script:Downstream -Path '.claude/notes.md'
+        $r.Moved | Should -BeTrue
+        $r.RecordsOnly | Should -BeTrue
+    }
+
+    It 'the generated Claude launcher is downstream machinery: a change to it does not move the digest' {
+        $r = script:Invoke-ChangeThroughDigest -Root $script:Downstream -Path '.claude/specrew-hook-launch.ps1'
+        $r.Moved | Should -BeFalse -Because 'a redeploy that changes the generated launcher does not stale a review'
+    }
+
+    It 'in the Specrew source repository a change to the launcher moves the digest and reads as source (pinned)' {
+        $r = script:Invoke-ChangeThroughDigest -Root $script:SourceShaped -Path '.claude/specrew-hook-launch.ps1'
+        $r.Moved | Should -BeTrue
+        $r.RecordsOnly | Should -BeFalse
+    }
+
+    It 'THE RECORDED LIMIT ("203 host folders: record the limit, follow up", 2026-11-23): a project''s own script under a host tool folder does not move the digest, so no review stales; the follow-up turns this case around' {
+        foreach ($path in @('.github/skills/release/scripts/publish.ps1', '.agents/skills/release/scripts/publish.ps1')) {
+            $r = script:Invoke-ChangeThroughDigest -Root $script:Downstream -Path $path
+            $r.Moved | Should -BeFalse -Because "$path is under a folder the downstream strip and digest leave out (the recorded limit)"
+        }
     }
 }

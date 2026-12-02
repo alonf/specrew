@@ -372,6 +372,16 @@ function Invoke-ReviewCampaignFrozenVerification {
     $executionFailure = $null
     $cleanupFailure = $null
     $preparationComplete = $false
+    # B5F-042 (maintainer ruling 2026-11-11): THE PLAN'S SUITES RUN IN A TEMPORARY HOME, AND THE REAL ONE IS CHECKED. On
+    # 2026-11-11 a preflight on main ran suites that deploy hooks with no redirect, and they rewrote the maintainer's own
+    # hook files (B5F-039). Every suite now gets a fresh home under the system temp folder (the runner passes it in its
+    # baseline), removed in the finally below on success, failure and cancel; the real home's hook files are hashed
+    # before and after, and any change fails the preflight before a round is spent, naming each file and restoring none.
+    $priorUserHome = [Environment]::GetEnvironmentVariable('SPECREW_USER_HOME_OVERRIDE')
+    $realHome = Get-ReviewPreflightRealHome
+    $realHomeBefore = Get-ReviewPreflightHomeHookState -HomeRoot $realHome
+    $temporaryHome = $null
+    $temporaryHomeFailure = $null
     # W39: mark this plan run as a REVIEW PREFLIGHT. The round about to fire is what refreshes the
     # cited run, so gating its own preflight on cited-run freshness makes the fix unreachable by the
     # only thing that can apply it. Set narrowly around this call and always cleared.
@@ -382,6 +392,8 @@ function Invoke-ReviewCampaignFrozenVerification {
     # the freshness rule the round exists to satisfy.
     $env:SPECREW_REVIEW_PREFLIGHT = $snapshotPath
     try {
+        $temporaryHome = New-ReviewPreflightTemporaryHome -ForbiddenRoots @($snapshotPath)
+        $env:SPECREW_USER_HOME_OVERRIDE = $temporaryHome
         $support = Add-ReviewCampaignVerificationSupport -Snapshot $Snapshot
         $execution = Invoke-ContinuousCoReviewVerificationPlan -RepoRoot $snapshotPath -Plan $selected.plan
     }
@@ -389,12 +401,36 @@ function Invoke-ReviewCampaignFrozenVerification {
     finally {
         if ($null -eq $priorPreflightMarker) { Remove-Item Env:SPECREW_REVIEW_PREFLIGHT -ErrorAction SilentlyContinue }
         else { $env:SPECREW_REVIEW_PREFLIGHT = $priorPreflightMarker }
+        if ($null -eq $priorUserHome) { Remove-Item Env:SPECREW_USER_HOME_OVERRIDE -ErrorAction SilentlyContinue }
+        else { $env:SPECREW_USER_HOME_OVERRIDE = $priorUserHome }
+        if (-not [string]::IsNullOrWhiteSpace($temporaryHome)) {
+            try { if ([IO.Directory]::Exists($temporaryHome)) { [IO.Directory]::Delete($temporaryHome, $true) } }
+            catch { $temporaryHomeFailure = [string]$_.Exception.Message }
+        }
         if ($null -ne $support) {
             try { Remove-ReviewCampaignVerificationSupport -SnapshotPath $snapshotPath -Manifest $support }
             catch { $cleanupFailure = [string]$_.Exception.Message }
         }
     }
     try {
+    # B5F-042: a changed real home stops here, before every other outcome, and nothing is restored: the human decides.
+    $realHomeChanges = @(Compare-ReviewPreflightHomeHookState -Before $realHomeBefore -After (Get-ReviewPreflightHomeHookState -HomeRoot $realHome))
+    if ($realHomeChanges.Count -gt 0) {
+        $named = @($realHomeChanges | Select-Object -First 40)
+        $reason = 'verification-changed-real-home:' + ($named -join '; ')
+        if ($realHomeChanges.Count -gt $named.Count) { $reason += ('; and {0} more' -f ($realHomeChanges.Count - $named.Count)) }
+        if ($reason.Length -gt 1900) { $reason = $reason.Substring(0, 1890) + ' ...' }
+        return [pscustomobject]@{
+            ok = $false; reason = $reason; state = 'verification-preflight-failed'
+            review_scope_suffix = ''; command_count = $(if ($null -ne $execution) { [int]$execution.command_count } else { 0 }); evidence_count = $(if ($null -ne $execution) { @($execution.evidence).Count } else { 0 })
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($temporaryHomeFailure)) {
+        return [pscustomobject]@{
+            ok = $false; reason = ('verification-temporary-home-cleanup-failed:' + $temporaryHomeFailure); state = 'verification-preflight-failed'
+            review_scope_suffix = ''; command_count = 0; evidence_count = 0
+        }
+    }
     if (-not [string]::IsNullOrWhiteSpace($cleanupFailure)) {
         return [pscustomobject]@{
             ok = $false; reason = ('verification-support-cleanup-failed:' + $cleanupFailure); state = 'verification-preflight-failed'
@@ -644,7 +680,7 @@ function Complete-ReviewPreInvocationFailure {
     $ingress = Invoke-ReviewResultIngress -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $TargetDigest -HarnessId $HarnessId -RuntimeOutcome $RuntimeOutcome -Invoked $false -TerminationVerified $true -Containment $Containment -Currentness unknown -StartedAt $StartedAt -EndedAt $ObservedAt -DurationMs $DurationMs -FailureReason $Reason
     $ingress | Add-Member -NotePropertyName slot_restored -NotePropertyValue $slotRestored -Force
     $ingress | Add-Member -NotePropertyName slot_restored_note -NotePropertyValue $(
-        if ($slotRestored) { 'The review did not start, so no round was used and the authorization you already gave is still available. You do not need to issue a new one; fix what this message names and run the review again.' }
+        if ($slotRestored) { 'The review did not start, so no round of the review budget was used, and that round is still available. Fix what this message names and run the review again.' }
         else { '' }
     ) -Force
     return $ingress
@@ -672,12 +708,31 @@ function Get-ReviewCampaignRoundBudgetTotal {
     return $default
 }
 
+function Test-ReviewResultSpendsRound {
+    # Feature 203 T008 (FR-004; DRIFT-052 item 3, ruled 2026-11-08): a round is spent when a complete review was
+    # collected, whatever the exit. A run that never reached a reviewer, or reached one and brought back no complete
+    # review, is free; its partial findings stay open (they are not a clean round).
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Result)
+    if ([string](Get-ReviewAuthorityProperty -Object $Result -Name 'runtime_outcome') -in @('preflight-failed', 'claim-contended', 'launch-failed')) { return $false }
+    # SPECREW-AUTHORITY-CONSUMER: review-result-produced
+    if ((Get-ReviewAuthorityPropertyNames -Object $Result) -contains 'review_collected') {
+        return [bool](Get-ReviewAuthorityProperty -Object $Result -Name 'review_collected')
+    }
+    # A result written before T008 carries no review_collected; its completion is the nearest record of one.
+    return ([string](Get-ReviewAuthorityProperty -Object $Result -Name 'completion') -ceq 'complete')
+}
+
 function Get-ReviewCampaignRoundBudgetState {
     <#
-    One production counter for the runaway fuse. A round counts only when a reviewer was
-    invoked (FR-014), and an immutable human reset moves the counting origin. Authority-store
-    corruption and malformed timestamps throw: callers must refuse before any reservation or
-    reviewer launch rather than substitute a permissive zero.
+    The one counter (FR-004): rounds_used against budget_total. Feature 203 T008: the total is the campaign's budget
+    grant (T007's snapshot, or the FR-008 floor the launch grants when none was snapshotted), counted from the
+    before-implement verdict; after a reset (FR-007) it is one fix and one verification round, counted from the reset.
+    A round counts only when a complete review was collected (Test-ReviewResultSpendsRound). A launch still in flight
+    (reserved, not released, no result yet) does not count as used, but it holds its round: continuation_available is
+    false when the used and in-flight rounds together reach the total, so two launches cannot both take the last one.
+    Authority-store corruption and malformed timestamps throw: callers must refuse before any reservation or reviewer
+    launch rather than substitute a permissive zero. RepoRoot is accepted for older callers and no longer read.
     #>
     [CmdletBinding()]
     param(
@@ -687,42 +742,1408 @@ function Get-ReviewCampaignRoundBudgetState {
         [AllowEmptyString()][string]$RepoRoot = ''
     )
 
-    $budgetTotal = Get-ReviewCampaignRoundBudgetTotal -RepoRoot $RepoRoot
+    # SPECREW-AUTHORITY-CONTROL: review-round-budget
+    # SPECREW-AUTHORITY-CONSUMER: floor-grant
+    $grant = Get-ReviewCampaignBudgetGrant -StoreRoot $StoreRoot -CampaignId $CampaignId
     $reset = Get-ReviewCampaignLatestBudgetReset -StoreRoot $StoreRoot -CampaignId $CampaignId
     $resetAt = if ($null -eq $reset) { $null } else {
         ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $reset -Name 'observed_at') -FieldName 'round-budget-reset.observed_at'
     }
-    $runIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $invokedResults = [Collections.Generic.List[object]]::new()
-
-    foreach ($result in @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
-        $runId = [string](Get-ReviewAuthorityProperty -Object $result -Name 'run_id')
-        if ((-not [string]::IsNullOrWhiteSpace($ExcludeRunId)) -and $runId -ceq $ExcludeRunId) { continue }
-        if ([string](Get-ReviewAuthorityProperty -Object $result -Name 'runtime_outcome') -in @('preflight-failed', 'claim-contended', 'launch-failed')) { continue }
-        $startedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $result -Name 'started_at') -FieldName "review-result[$runId].started_at"
-        if ($null -ne $resetAt -and $startedAt -le $resetAt) { continue }
-        $null = $runIds.Add($runId)
-        $invokedResults.Add($result) | Out-Null
+    $origin = $null
+    $budgetTotal = $script:ReviewBudgetFloor
+    $source = 'floor'
+    $authorityRef = $null
+    # Feature 203 T012 (FR-024): the window's citations - the budget grant, the reset that opened the window when one did,
+    # and the typed turn of whichever opened it - which every launch grant and reservation in the window names.
+    $budgetGrantId = ''; $windowResetId = ''; $windowTurn = ''
+    if ($null -ne $grant) {
+        $countsFrom = Get-ReviewAuthorityProperty -Object $grant -Name 'counts_from'
+        if ($null -eq $countsFrom -or [string]::IsNullOrWhiteSpace([string]$countsFrom)) { $countsFrom = Get-ReviewAuthorityProperty -Object $grant -Name 'observed_at' }
+        $origin = ConvertTo-ReviewAuthorityTimestamp -Value $countsFrom -FieldName 'budget-grant.counts_from'
+        $budgetTotal = [int](Get-ReviewAuthorityProperty -Object $grant -Name 'budget_total')
+        $source = 'grant'
+        $authorityRef = [string](Get-ReviewAuthorityProperty -Object $grant -Name 'grant_id')
+        $budgetGrantId = $authorityRef
+        $windowTurn = [string](Get-ReviewAuthorityProperty -Object $grant -Name 'turn_identity')
+    }
+    if ($null -ne $resetAt -and ($null -eq $origin -or $resetAt -gt $origin)) {
+        $origin = $resetAt
+        $budgetTotal = $script:ReviewBudgetFloor
+        $source = 'reset'
+        $authorityRef = [string](Get-ReviewAuthorityProperty -Object $reset -Name 'reset_id')
+        $windowResetId = $authorityRef
+        $windowTurn = [string](Get-ReviewAuthorityProperty -Object $reset -Name 'turn_identity')
     }
 
-    # A valid pending-pause fact is a second durable proof that a round reached the reviewer
-    # terminal. This covers a result that was lost after invocation without silently accepting a
-    # malformed pause; Get-ReviewCampaignPauseRecords validates and throws on corruption.
-    foreach ($record in @(Get-ReviewCampaignPauseRecords -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
-        $runId = [string](Get-ReviewAuthorityProperty -Object $record.pause -Name 'run_id')
+    $runIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $resultRunIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $spentResults = [Collections.Generic.List[object]]::new()
+    foreach ($result in @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        $runId = [string](Get-ReviewAuthorityProperty -Object $result -Name 'run_id')
+        $null = $resultRunIds.Add($runId)
         if ((-not [string]::IsNullOrWhiteSpace($ExcludeRunId)) -and $runId -ceq $ExcludeRunId) { continue }
-        $pausedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $record.pause -Name 'observed_at') -FieldName "pending-pause[$runId].observed_at"
-        if ($null -ne $resetAt -and $pausedAt -le $resetAt) { continue }
-        $null = $runIds.Add($runId)
+        if (-not (Test-ReviewResultSpendsRound -Result $result)) { continue }
+        $startedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $result -Name 'started_at') -FieldName "review-result[$runId].started_at"
+        if ($null -ne $origin -and $startedAt -le $origin) { continue }
+        if ($runIds.Add($runId)) { $spentResults.Add($result) | Out-Null }
+    }
+
+    $releasedIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($release in @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind releases)) {
+        $null = $releasedIds.Add([string](Get-ReviewAuthorityProperty -Object $release -Name 'reservation_id'))
+    }
+    $inFlight = 0
+    foreach ($reservation in @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind reservations)) {
+        $runId = [string](Get-ReviewAuthorityProperty -Object $reservation -Name 'run_id')
+        if ((-not [string]::IsNullOrWhiteSpace($ExcludeRunId)) -and $runId -ceq $ExcludeRunId) { continue }
+        if ($releasedIds.Contains([string](Get-ReviewAuthorityProperty -Object $reservation -Name 'reservation_id'))) { continue }
+        if ($resultRunIds.Contains($runId)) { continue }
+        $inFlight++
     }
 
     return [pscustomobject][ordered]@{
         rounds_used            = $runIds.Count
         budget_total           = $budgetTotal
         budget_exhausted       = ($runIds.Count -ge $budgetTotal)
-        continuation_available = ($runIds.Count -lt $budgetTotal)
-        invoked_results        = @($invokedResults)
+        continuation_available = (($runIds.Count + $inFlight) -lt $budgetTotal)
+        in_flight              = $inFlight
+        invoked_results        = @($spentResults)
         reset_at               = $resetAt
+        counts_from            = $origin
+        budget_source          = $source
+        authority_ref          = $authorityRef
+        budget_grant_id        = $budgetGrantId
+        reset_id               = $windowResetId
+        turn_identity          = $windowTurn
+    }
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Feature 203 T007 (FR-001, FR-002, FR-003, FR-008): THE REVIEW BUDGET, DECLARED ONCE IN THE PLAN AND SNAPSHOTTED ONCE.
+#
+# Before 203 the engine had no budget of its own: each `approved for review round` minted a one-slot grant, and the cap
+# was `co_review_max_rounds`, read from `.specrew/config.yml` at every round. Now the feature plan states the budget in
+# a `## Review budget` section, a fenced YAML block with one entry per iteration (or one flat entry for all of them):
+#
+#     iteration-002:
+#       rounds: 4
+#       host_order: [codex, copilot, claude]
+#       infra_failure_cap: 2
+#
+# Recording the before-implement verdict snapshots that iteration's entry into a single grant fact, which cites the
+# verdict entry it was recorded with; the engine reads the grant, never the plan, after that (T008 spends it). The floor
+# is 2 rounds, one review and one fix verification: a plan that states fewer, or none, gets 2. `co_review_max_rounds`
+# becomes the ceiling, and a budget above it is refused at the plan sync and again at the snapshot.
+# ---------------------------------------------------------------------------------------------------------------------
+$script:ReviewBudgetFloor = 2
+$script:ReviewBudgetDefaultInfraFailureCap = 2
+$script:ReviewBudgetSettings = @('rounds', 'host_order', 'infra_failure_cap', 'model')
+
+function Get-ReviewBudgetCeiling {
+    # The ceiling is the runaway fuse's own reader, so the two can never disagree about the configured value.
+    [CmdletBinding()]
+    param([AllowEmptyString()][string]$RepoRoot = '')
+    $value = [int](Get-ReviewCampaignRoundBudgetTotal -RepoRoot $RepoRoot)
+    $isSet = $false
+    if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) {
+        $configPath = Join-Path $RepoRoot '.specrew/config.yml'
+        if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+            $isSet = @(Get-Content -LiteralPath $configPath -Encoding UTF8 | Where-Object { $_ -match '^\s*co_review_max_rounds:\s*[''"]?[1-9]\d*[''"]?\s*(?:#.*)?$' }).Count -gt 0
+        }
+    }
+    $where = if ($isSet) { 'co_review_max_rounds in .specrew/config.yml' } else { 'co_review_max_rounds in .specrew/config.yml, which is not set, so the default applies' }
+    return [pscustomobject][ordered]@{ value = $value; is_set = $isSet; where = $where }
+}
+
+function Get-ReviewBudgetIterationKey {
+    param([Parameter(Mandatory)][string]$IterationNumber)
+    $digits = ([string]$IterationNumber).Trim()
+    if ($digits -notmatch '^\d+$') { throw "review-budget-invalid-iteration:$IterationNumber" }
+    return ('iteration-{0:000}' -f [int]$digits)
+}
+
+function Get-ReviewCampaignIdForIteration {
+    # The one derivation of a campaign id from its feature and iteration (Resolve-ReviewCampaignPublicIdentity uses it).
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber)
+    $featureSlug = ConvertTo-ReviewCampaignSlug -Value $FeatureId -MaximumLength 44
+    return "cmp-$featureSlug-i$IterationNumber"
+}
+
+function Read-ReviewBudgetPlanBlock {
+    # The plan's `## Review budget` section, read without a YAML library (the stance is no new dependency): one fenced
+    # block of `iteration-NNN:` entries with indented settings, or flat settings for every iteration. Settings are
+    # rounds, host_order ([a, b] or a `- a` list), infra_failure_cap, and model (descriptive, not used). Anything else in
+    # the block is a problem, never skipped: a misspelt setting would otherwise leave the floor in place unnoticed.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$PlanPath)
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $entries = [ordered]@{}
+    $result = [ordered]@{ found = $false; block_text = ''; entries = $entries; problems = $problems }
+    if (-not (Test-Path -LiteralPath $PlanPath -PathType Leaf)) { return [pscustomobject]$result }
+    $lines = @(([IO.File]::ReadAllText($PlanPath)) -split '\r?\n')
+    $start = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^##\s+Review budget\s*$') { $start = $i; break } }
+    if ($start -lt 0) { return [pscustomobject]$result }
+    $result.found = $true
+    $end = $lines.Count
+    for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^#{1,2}\s') { $end = $i; break } }
+    $open = -1; $close = -1
+    for ($i = $start + 1; $i -lt $end; $i++) {
+        if ($open -lt 0) { if ($lines[$i] -match '^\s*(```|~~~)') { $open = $i }; continue }
+        if ($lines[$i] -match '^\s*(```|~~~)\s*$') { $close = $i; break }
+    }
+    if ($open -lt 0 -or $close -lt 0) {
+        $problems.Add('the Review budget section has no complete fenced YAML block') | Out-Null
+        return [pscustomobject]$result
+    }
+    $body = if ($close -gt $open + 1) { @($lines[($open + 1)..($close - 1)]) } else { @() }
+    $result.block_text = (($body | ForEach-Object { $_.TrimEnd() }) -join "`n").Trim()
+
+    $newEntry = { [ordered]@{ rounds = $null; host_order = [System.Collections.Generic.List[string]]::new(); host_order_stated = $false; infra_failure_cap = $null } }
+    $current = $null      # the iteration-NNN entry being read, or $null for the flat entry
+    $listOpen = $false    # host_order: with its items on the following `- item` lines
+    foreach ($raw in $body) {
+        $line = $raw -replace '(^|\s)#.*$', ''
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $indent = $line.Length - $line.TrimStart().Length
+        $text = $line.Trim()
+        $entryKey = if ($indent -gt 0 -and $null -ne $current) { $current } else { '*' }
+        $label = if ($entryKey -ceq '*') { 'the budget' } else { $entryKey }
+        if ($text -match '^-\s*(?<item>\S.*)$') {
+            if (-not $listOpen) { $problems.Add(("{0}: the list item '{1}' does not belong to host_order" -f $label, $text)) | Out-Null; continue }
+            $entries[$entryKey].host_order.Add(([string]$Matches['item']).Trim().Trim('"', "'")) | Out-Null
+            continue
+        }
+        $listOpen = $false
+        if ($indent -eq 0 -and $text -match '^(?<key>iteration-\d{3,}):\s*$') {
+            $current = [string]$Matches['key']
+            if ($entries.Contains($current)) { $problems.Add(("{0} is stated twice" -f $current)) | Out-Null }
+            else { $entries[$current] = & $newEntry }
+            continue
+        }
+        if ($indent -eq 0) { $current = $null; $entryKey = '*'; $label = 'the budget' }
+        if ($text -notmatch '^(?<key>[A-Za-z_][A-Za-z0-9_-]*):\s*(?<value>.*)$') {
+            $problems.Add(("{0}: the line '{1}' is not a setting" -f $label, $text)) | Out-Null
+            continue
+        }
+        $key = [string]$Matches['key']; $value = ([string]$Matches['value']).Trim()
+        if (-not $entries.Contains($entryKey)) { $entries[$entryKey] = & $newEntry }
+        $entry = $entries[$entryKey]
+        switch -CaseSensitive ($key) {
+            'rounds' {
+                if ($value -match '^\d+$') { $entry.rounds = [int]$value }
+                else { $problems.Add(("{0}: rounds is '{1}', not a whole number" -f $label, $value)) | Out-Null }
+            }
+            'infra_failure_cap' {
+                if ($value -match '^\d+$' -and [int]$value -ge 1 -and [int]$value -le 10) { $entry.infra_failure_cap = [int]$value }
+                else { $problems.Add(("{0}: infra_failure_cap is '{1}', not a whole number from 1 to 10" -f $label, $value)) | Out-Null }
+            }
+            'host_order' {
+                $entry.host_order_stated = $true
+                if ([string]::IsNullOrEmpty($value)) { $listOpen = $true }
+                elseif ($value -match '^\[(?<items>.*)\]$') {
+                    foreach ($item in @(([string]$Matches['items']) -split ',')) {
+                        $name = $item.Trim().Trim('"', "'")
+                        if (-not [string]::IsNullOrWhiteSpace($name)) { $entry.host_order.Add($name) | Out-Null }
+                    }
+                }
+                else { $problems.Add(("{0}: host_order is '{1}'; write it as a bracketed list of reviewer names, such as [first-reviewer, second-reviewer]" -f $label, $value)) | Out-Null }
+            }
+            'model' { }
+            default { $problems.Add(("{0}: '{1}' is not a review budget setting (rounds, host_order, infra_failure_cap)" -f $label, $key)) | Out-Null }
+        }
+    }
+    return [pscustomobject]$result
+}
+
+function Get-ReviewBudgetEntryProblems {
+    # The checks one entry must pass wherever it is read: known reviewers, no repeats, and within the ceiling.
+    param([Parameter(Mandatory)][string]$Label, [Parameter(Mandatory)]$Entry, [Parameter(Mandatory)]$Ceiling, [string[]]$KnownHosts = @())
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($hostName in @($Entry.host_order)) {
+        $name = ([string]$hostName).ToLowerInvariant()
+        if (@($KnownHosts).Count -gt 0 -and @($KnownHosts) -cnotcontains $name) {
+            $problems.Add(("{0} names the reviewer '{1}', which Specrew does not know (it knows {2})" -f $Label, $hostName, ($KnownHosts -join ', '))) | Out-Null
+        }
+        elseif (-not $seen.Add($name)) { $problems.Add(("{0} names the reviewer '{1}' twice" -f $Label, $hostName)) | Out-Null }
+    }
+    $stated = $Entry.rounds
+    $total = if ($null -eq $stated -or [int]$stated -lt $script:ReviewBudgetFloor) { $script:ReviewBudgetFloor } else { [int]$stated }
+    if ($total -gt [int]$Ceiling.value) {
+        $asks = if ($null -ne $stated -and [int]$stated -ge $script:ReviewBudgetFloor) { "asks for $total rounds" } else { "gets the floor of $total rounds" }
+        $problems.Add(("{0} {1}, and this project allows at most {2} ({3})" -f $Label, $asks, [int]$Ceiling.value, [string]$Ceiling.where)) | Out-Null
+    }
+    return @($problems)
+}
+
+function Get-ReviewBudgetKnownHosts {
+    if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewerHostRows' -ErrorAction SilentlyContinue)) { return @() }
+    try { return @(Get-ContinuousCoReviewReviewerHostRows | ForEach-Object { ([string]$_.host).ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique) } # specrew-dedup-not-a-path: reviewer host ids, ASCII and lowercased first
+    catch { return @() }
+}
+
+function Format-ReviewBudgetRefusal {
+    # The refusal standard: what was not done, that nothing else changed, and the one action that unblocks it.
+    param([Parameter(Mandatory)][ValidateSet('before-implement', 'plan')][string]$Point, [Parameter(Mandatory)][string]$PlanPath, [Parameter(Mandatory)][string[]]$Problems)
+    $overCeiling = @($Problems | Where-Object { $_ -match 'allows at most' }).Count -gt 0
+    $fix = if ($overCeiling) { "Lower rounds in the plan's Review budget section, or raise co_review_max_rounds in .specrew/config.yml" } else { "Correct the plan's Review budget section" }
+    $what = if ($Point -ceq 'before-implement') { 'Specrew did not record the before-implement approval' } else { 'The plan boundary was not synced' }
+    $then = if ($Point -ceq 'before-implement') { 'then send: approved for before-implement' } else { 'then run the plan sync again' }
+    return ("{0}, because the review budget in {1} cannot be used: {2}. Nothing else was changed. {3}, {4}" -f $what, $PlanPath, ($Problems -join '; '), $fix, $then)
+}
+
+function Resolve-ReviewBudgetForIteration {
+    # This iteration's budget as the snapshot takes it: its own entry, else the flat entry, else the floor.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber)
+    $planPath = "specs/$FeatureId/plan.md"
+    $block = Read-ReviewBudgetPlanBlock -PlanPath (Join-Path $RepoRoot $planPath)
+    $ceiling = Get-ReviewBudgetCeiling -RepoRoot $RepoRoot
+    $key = Get-ReviewBudgetIterationKey -IterationNumber $IterationNumber
+    $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($p in @($block.problems)) { $problems.Add($p) | Out-Null }
+    $entry = if ($block.entries.Contains($key)) { $block.entries[$key] } elseif ($block.entries.Contains('*')) { $block.entries['*'] } else { $null }
+    $label = if ($block.entries.Contains($key)) { $key } else { 'the budget' }
+    if ($null -eq $entry) { $entry = [ordered]@{ rounds = $null; host_order = @(); host_order_stated = $false; infra_failure_cap = $null } }
+    foreach ($p in @(Get-ReviewBudgetEntryProblems -Label $label -Entry $entry -Ceiling $ceiling -KnownHosts @(Get-ReviewBudgetKnownHosts))) { $problems.Add($p) | Out-Null }
+    $stated = $entry.rounds
+    $source = if ($null -eq $stated) { 'floor-not-stated' } elseif ([int]$stated -lt $script:ReviewBudgetFloor) { 'floor-raised' } else { 'plan' }
+    $total = if ($source -ceq 'plan') { [int]$stated } else { $script:ReviewBudgetFloor }
+    $cap = if ($null -ne $entry.infra_failure_cap) { [int]$entry.infra_failure_cap } else { $script:ReviewBudgetDefaultInfraFailureCap }
+    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([string]$block.block_text))).ToLowerInvariant()
+    return [pscustomobject][ordered]@{
+        ok                = ($problems.Count -eq 0)
+        problems          = @($problems)
+        refusal           = $(if ($problems.Count -gt 0) { Format-ReviewBudgetRefusal -Point 'before-implement' -PlanPath $planPath -Problems @($problems) } else { $null })
+        iteration_key     = $key
+        budget_total      = $total
+        budget_source     = $source
+        host_order        = @($entry.host_order | ForEach-Object { ([string]$_).ToLowerInvariant() })
+        host_order_stated = [bool]$entry.host_order_stated
+        infra_failure_cap = $cap
+        ceiling           = [int]$ceiling.value
+        plan_path         = $planPath
+        plan_hash         = $hash
+    }
+}
+
+function Test-ReviewBudgetPlan {
+    # FR-002 at the plan sync: every entry the plan states, not only the iteration being planned, since the plan states
+    # them all at once. A plan with no Review budget section passes: it gets the floor at the snapshot (FR-008).
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$FeatureId)
+    $planPath = "specs/$FeatureId/plan.md"
+    $block = Read-ReviewBudgetPlanBlock -PlanPath (Join-Path $RepoRoot $planPath)
+    $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($p in @($block.problems)) { $problems.Add($p) | Out-Null }
+    if ($block.found) {
+        $ceiling = Get-ReviewBudgetCeiling -RepoRoot $RepoRoot
+        $known = @(Get-ReviewBudgetKnownHosts)
+        foreach ($entryKey in @($block.entries.Keys)) {
+            $label = if ($entryKey -ceq '*') { 'the budget' } else { $entryKey }
+            foreach ($p in @(Get-ReviewBudgetEntryProblems -Label $label -Entry $block.entries[$entryKey] -Ceiling $ceiling -KnownHosts $known)) { $problems.Add($p) | Out-Null }
+        }
+    }
+    return [pscustomobject][ordered]@{
+        ok       = ($problems.Count -eq 0)
+        found    = [bool]$block.found
+        problems = @($problems)
+        refusal  = $(if ($problems.Count -gt 0) { Format-ReviewBudgetRefusal -Point 'plan' -PlanPath $planPath -Problems @($problems) } else { $null })
+    }
+}
+
+function New-ReviewBudgetGrantFact {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)]$Resolution, [Parameter(Mandatory)][string]$VerdictEntry, [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T012 (FR-041): the typed turn of the before-implement verdict, when it was captured from one.
+        [AllowEmptyString()][string]$TurnIdentity = '')
+    $fact = [pscustomobject][ordered]@{
+        schema_version    = '1.0'
+        fact_type         = 'budget-grant'
+        campaign_id       = $CampaignId
+        grant_id          = ('grant-' + (Get-ReviewCampaignStableToken -Value "$CampaignId/budget/$VerdictEntry" -Length 20))
+        budget_total      = [int]$Resolution.budget_total
+        host_order        = @($Resolution.host_order)
+        host_order_stated = [bool]$Resolution.host_order_stated
+        infra_failure_cap = [int]$Resolution.infra_failure_cap
+        budget_source     = [string]$Resolution.budget_source
+        ceiling           = [int]$Resolution.ceiling
+        plan_path         = [string]$Resolution.plan_path
+        plan_hash         = [string]$Resolution.plan_hash
+        verdict_entry     = $VerdictEntry
+        authority_kind    = 'human'
+        observed_at       = $ObservedAt
+    }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim() }
+    return $fact
+}
+
+function Add-ReviewCampaignBudgetGrantFact {
+    # Immutable: an identical fact is idempotent success, a conflicting one fails closed (the store's CreateNew rule).
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)]$Fact)
+    $campaignId = [string](Get-ReviewAuthorityProperty -Object $Fact -Name 'campaign_id')
+    $grantId = [string](Get-ReviewAuthorityProperty -Object $Fact -Name 'grant_id')
+    $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $campaignId) + "/budget-grants/$grantId.json"
+    return Write-ReviewAuthorityImmutableFact -StoreRoot $StoreRoot -RelativePath $relative -Fact $Fact -ContractName BudgetGrantFact -ExpectedCampaignId $campaignId
+}
+
+function Get-ReviewCampaignBudgetGrant {
+    # The campaign's budget grant: the newest, when a later before-implement verdict for the same iteration wrote another.
+    # $null when there is none. A malformed grant throws, so a caller refuses rather than spends on a guess.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/budget-grants'
+    $path = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath $relative
+    if (-not [System.IO.Directory]::Exists($path)) { return $null }
+    $grants = foreach ($file in [System.IO.Directory]::EnumerateFiles($path, '*.json', [System.IO.SearchOption]::TopDirectoryOnly)) {
+        Read-ReviewAuthorityFactFile -Path $file -ContractName BudgetGrantFact -ExpectedCampaignId $CampaignId
+    }
+    $newest = @($grants | Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'budget-grant.observed_at' }) | Select-Object -Last 1
+    return $newest
+}
+
+function Get-ReviewJsonStringProperty {
+    param([Parameter(Mandatory)][System.Text.Json.JsonElement]$Element, [Parameter(Mandatory)][string]$Name)
+    if ($Element.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { return '' }
+    $value = [System.Text.Json.JsonElement]::new()
+    if ($Element.TryGetProperty($Name, [ref]$value) -and $value.ValueKind -eq [System.Text.Json.JsonValueKind]::String) { return [string]$value.GetString() }
+    return ''
+}
+
+function Get-ReviewCampaignBeforeImplementVerdict {
+    # Feature 203 T008 (DRIFT-052 item 2): the before-implement verdict the lifecycle ledger recorded for this feature's
+    # active iteration, or $null. Read from .specrew/start-context.json, as written: System.Text.Json keeps the
+    # recorded time as its text (ConvertFrom-Json would turn it into a local DateTime). Ledger entries do not name
+    # their iteration, so only the session's own iteration has an identifiable verdict; for any other iteration this
+    # is $null and the launch is refused rather than spend a verdict that was not that iteration's.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber)
+    $path = Join-Path $RepoRoot '.specrew/start-context.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $normalize = { param($value) $text = ([string]$value).Trim(); if ($text -match '^\d+$') { '{0:000}' -f [int]$text } else { $text } }
+    $document = $null
+    try { $document = [System.Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($path)) }
+    catch { return $null }
+    try {
+        $context = $document.RootElement
+        $session = [System.Text.Json.JsonElement]::new()
+        if ($context.ValueKind -ne [System.Text.Json.JsonValueKind]::Object -or -not $context.TryGetProperty('session_state', [ref]$session)) { return $null }
+        $sessionFeature = Get-ReviewJsonStringProperty -Element $session -Name 'feature_ref'
+        if ([string]::IsNullOrWhiteSpace($sessionFeature) -or (Split-Path -Leaf $sessionFeature.Trim()) -cne $FeatureId) { return $null }
+        if ((& $normalize (Get-ReviewJsonStringProperty -Element $session -Name 'iteration_number')) -cne (& $normalize $IterationNumber)) { return $null }
+        $enforcement = [System.Text.Json.JsonElement]::new()
+        $history = [System.Text.Json.JsonElement]::new()
+        if (-not $context.TryGetProperty('boundary_enforcement', [ref]$enforcement) -or $enforcement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { return $null }
+        if (-not $enforcement.TryGetProperty('verdict_history', [ref]$history) -or $history.ValueKind -ne [System.Text.Json.JsonValueKind]::Array) { return $null }
+        $found = $null
+        foreach ($entry in $history.EnumerateArray()) {
+            if ((Get-ReviewJsonStringProperty -Element $entry -Name 'to_boundary') -cne 'before-implement') { continue }
+            $entryFeature = Get-ReviewJsonStringProperty -Element $entry -Name 'feature_ref'
+            if ([string]::IsNullOrWhiteSpace($entryFeature) -or (Split-Path -Leaf $entryFeature.Trim()) -cne $FeatureId) { continue }
+            $authorizationId = Get-ReviewJsonStringProperty -Element $entry -Name 'authorization_id'
+            $recordedAt = Get-ReviewJsonStringProperty -Element $entry -Name 'recorded_at'
+            if ([string]::IsNullOrWhiteSpace($authorizationId) -or [string]::IsNullOrWhiteSpace($recordedAt)) { continue }
+            $found = [pscustomobject][ordered]@{ authorization_id = $authorizationId; recorded_at = $recordedAt }
+            # Feature 203 T012 (FR-041): the floor grant names the verdict's typed turn when the entry carries one.
+            $entryTurn = Get-ReviewJsonStringProperty -Element $entry -Name 'turn_identity'
+            if (-not [string]::IsNullOrWhiteSpace($entryTurn)) { $found | Add-Member -NotePropertyName turn_identity -NotePropertyValue $entryTurn }
+        }
+        return $found
+    }
+    finally { $document.Dispose() }
+}
+
+function New-ReviewCampaignFloorGrantFact {
+    # SPECREW-AUTHORITY-CONTROL: floor-grant
+    # Feature 203 T008 (FR-008; DRIFT-052 item 2, ruled 2026-11-08): a campaign whose before-implement verdict was
+    # recorded before Specrew snapshotted review budgets has no budget grant. It gets the floor of 2 rounds, citing that
+    # verdict: no host order (the engine's first pick that is not the code's writer), the default infrastructure cap, and
+    # no plan read. It is not a stop and not a reset; its rounds count from the verdict.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)]$Verdict, [Parameter(Mandatory)][string]$ObservedAt, [AllowEmptyString()][string]$RepoRoot = '')
+    $ceiling = Get-ReviewBudgetCeiling -RepoRoot $RepoRoot
+    $fact = [pscustomobject][ordered]@{
+        schema_version    = '1.0'
+        fact_type         = 'budget-grant'
+        campaign_id       = $CampaignId
+        grant_id          = ('grant-' + (Get-ReviewCampaignStableToken -Value "$CampaignId/budget-floor/$([string]$Verdict.authorization_id)" -Length 20))
+        budget_total      = [int]$script:ReviewBudgetFloor
+        host_order        = @()
+        host_order_stated = $false
+        infra_failure_cap = [int]$script:ReviewBudgetDefaultInfraFailureCap
+        budget_source     = 'floor-no-grant'
+        ceiling           = [int]$ceiling.value
+        plan_path         = ''
+        plan_hash         = ''
+        verdict_entry     = [string]$Verdict.authorization_id
+        authority_kind    = 'human'
+        observed_at       = $ObservedAt
+        floor_reason      = ('The before-implement approval {0}, recorded {1}, was given before Specrew recorded review budgets, so no budget was snapshotted for this campaign. It gets the floor of {2} rounds: one review and one fix verification, with no host order and the default cap, and the plan is not read.' -f [string]$Verdict.authorization_id, [string]$Verdict.recorded_at, [int]$script:ReviewBudgetFloor)
+        counts_from       = [string]$Verdict.recorded_at
+    }
+    # Feature 203 T012 (FR-041): the verdict's typed turn, when the verdict was captured from one.
+    $verdictTurn = if ($null -ne $Verdict -and $Verdict.PSObject.Properties['turn_identity']) { [string]$Verdict.turn_identity } else { '' }
+    if (-not [string]::IsNullOrWhiteSpace($verdictTurn)) {
+        $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $verdictTurn.Trim()
+        # Borrowed: the floor grant is written at a launch, citing a verdict typed earlier.
+        $fact | Add-Member -NotePropertyName turn_identity_source -NotePropertyValue 'cited-verdict'
+    }
+    return $fact
+}
+
+function Get-ReviewCampaignVerdictHistoryEntry {
+    # Feature 203 iteration review, round A finding 1: the lifecycle ledger's entry for one recorded verdict, by its
+    # authorization id, as a map (the shape the shared verdict matcher hands the sender check), or $null.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [AllowEmptyString()][string]$AuthorizationId)
+    if ([string]::IsNullOrWhiteSpace($AuthorizationId)) { return $null }
+    $path = Join-Path $RepoRoot '.specrew/start-context.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $context = $null
+    try { $context = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -Depth 32 -ErrorAction Stop } catch { return $null }
+    if ($context -isnot [System.Collections.IDictionary] -or $context['boundary_enforcement'] -isnot [System.Collections.IDictionary]) { return $null }
+    foreach ($entry in @($context['boundary_enforcement']['verdict_history'])) {
+        if ($entry -is [System.Collections.IDictionary] -and [string]$entry['authorization_id'] -ceq $AuthorizationId) { return $entry }
+    }
+    return $null
+}
+
+function Test-ReviewCampaignVerdictSender {
+    # Feature 203 iteration review, round A finding 1 (B5F-066): the before-implement verdict a review budget comes from is
+    # used only when the human typed it. The verdict is captured, and its budget snapshotted, at the prompt hook, before the
+    # host writes the transcript record that names the sender; the launch is where the budget is used, so the launch runs
+    # the same check the boundary matcher runs on that verdict. A declared out-of-band verdict has no captured turn to check.
+    # The check is the engine's own (the bootstrap store beside this folder); one that cannot be loaded refuses.
+    [OutputType([bool])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [AllowNull()]$Entry)
+    if ($null -eq $Entry) { return $false }
+    if (([string]$Entry['evidence_source']) -notmatch '^hook-captured') { return $true }
+    if (-not (Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Test-SpecrewAuthorizationRecordSender'))) { return $false }
+    return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $RepoRoot -Record $Entry -Purpose 'before-implement approval this review budget comes from')
+}
+
+function Import-ReviewCampaignHumanAuthorityStore {
+    # Feature 203 iteration 002, round 4's stop (the maintainer's "land it with a preloaded launch, fix the loader in 203",
+    # 2026-11-23 22:52 local): ONE LOADER FOR THE BOOTSTRAP STORE BESIDE THIS FOLDER. The budget verdict's sender check and
+    # the landing of typed stop lines both read it, and the review command's live path does not load it: the landing found
+    # its reader missing and returned nothing, with no word, so a typed defer, drop, fix, allow reviewer or judgment answer
+    # never landed through a plain launch. Loaded as one module imported globally (the sender check's own construct, moved
+    # here). Returns whether every required function is present afterwards.
+    [OutputType([bool])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string[]]$RequiredFunctions)
+    $missing = { @($RequiredFunctions | Where-Object { -not (Get-Command -Name $_ -ErrorAction SilentlyContinue) }) }
+    if (@(& $missing).Count -eq 0) { return $true }
+    $dir = Join-Path (Split-Path -Parent $PSScriptRoot) 'bootstrap'
+    $store = Join-Path $dir 'HumanAuthorityStore.ps1'
+    $accessor = Join-Path $dir 'ConversationCaptureAccessor.ps1'
+    if ((Test-Path -LiteralPath $store -PathType Leaf) -and (Test-Path -LiteralPath $accessor -PathType Leaf)) {
+        try {
+            $null = New-Module -Name 'SpecrewAuthorizationSenderCheck' -ArgumentList $accessor, $store -ScriptBlock {
+                param($AccessorPath, $StorePath)
+                . $AccessorPath
+                . $StorePath
+                Export-ModuleMember -Function *
+            } | Import-Module -Global -Force -DisableNameChecking -PassThru
+        }
+        catch { $null = $_ }
+    }
+    return (@(& $missing).Count -eq 0)
+}
+
+function New-ReviewCampaignVerdictNotConfirmedRefusal {
+    param([Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber, [AllowEmptyString()][string]$AuthorizationId)
+    return [pscustomobject]@{
+        ok = $false; reason = 'review-budget-verdict-not-confirmed'; budget_grant = $null; floor_verdict = $null
+        detail = ('Specrew did not start the review, because it could not confirm that you typed the before-implement approval ({0}) this review budget for {1} iteration {2} comes from: either the message was not typed by you, or the conversation it came from can no longer be found. Nothing was launched, recorded or spent.' -f $(if ([string]::IsNullOrWhiteSpace($AuthorizationId)) { 'not recorded' } else { $AuthorizationId }), $FeatureId, $IterationNumber)
+    }
+}
+
+function Resolve-ReviewCampaignLaunchAuthority {
+    # Feature 203 T008 (FR-003, FR-010): what a launch spends. Read only, so a refusal writes nothing. The campaign's
+    # budget grant when there is one; otherwise the recorded before-implement verdict the floor grant will cite; with
+    # neither, a refusal. Store corruption throws, for the caller to refuse.
+    # Iteration review round A finding 1: either way the verdict is checked for its sender first (Test-ReviewCampaignVerdictSender).
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
+        [Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber
+    )
+    $grant = $null
+    if ([IO.Directory]::Exists($StoreRoot)) { $grant = Get-ReviewCampaignBudgetGrant -StoreRoot $StoreRoot -CampaignId $CampaignId }
+    if ($null -ne $grant) {
+        $cited = [string](Get-ReviewAuthorityProperty -Object $grant -Name 'verdict_entry')
+        if (-not (Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited))) {
+            return New-ReviewCampaignVerdictNotConfirmedRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -AuthorizationId $cited
+        }
+        return [pscustomobject]@{ ok = $true; reason = 'budget-grant'; detail = ''; budget_grant = $grant; floor_verdict = $null }
+    }
+    $verdict = Get-ReviewCampaignBeforeImplementVerdict -RepoRoot $RepoRoot -FeatureId $FeatureId -IterationNumber $IterationNumber
+    if ($null -ne $verdict) {
+        if (-not (Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)))) {
+            return New-ReviewCampaignVerdictNotConfirmedRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -AuthorizationId ([string]$verdict.authorization_id)
+        }
+        return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict }
+    }
+    return [pscustomobject]@{
+        ok = $false; reason = 'review-budget-no-verdict'; budget_grant = $null; floor_verdict = $null
+        detail = ('Specrew did not start the review, because no before-implement approval is recorded for {0} iteration {1}, and review rounds are approved with the implementation, so there is no review budget to spend. Nothing was launched, recorded or spent. Once this iteration has its before-implement approval (approved for before-implement), run the review again.' -f $FeatureId, $IterationNumber)
+    }
+}
+
+function Add-ReviewCampaignLaunchGrant {
+    # Feature 203 T008 (FR-010): the one-slot grant a launch reserves, minted from the budget grant (or the reset that
+    # topped it up), never from a per-round approval. The budget gate has already confirmed a round is left; this only
+    # gives the reservation a slot. A slot that a pre-invocation failure released is reused, not minted again. Two
+    # launches racing derive the same ordinal and so the same grant: one wins its slot, the other is refused.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$AuthorityRef, [Parameter(Mandatory)][string]$ObservedAt,
+        [AllowEmptyString()][string]$ReviewerHost = '',
+        # Feature 203 T012 (FR-041): the typed turn of the grant or reset that opened the window ($AuthorityRef).
+        [AllowEmptyString()][string]$TurnIdentity = '')
+    $grants = @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind grants)
+    $state = Get-ReviewCampaignAllowanceState -CampaignId $CampaignId -Grants $grants `
+        -Reservations @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind reservations) `
+        -Spends @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind spend) `
+        -Releases @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind releases)
+    if (-not $state.valid) { throw ('review-store-corruption:allowance-invalid:' + (@($state.errors) -join ',')) }
+    if (@($state.available).Count -gt 0) { return $null }
+    $ordinal = @($grants | Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'authorization_ref') -ceq $AuthorityRef }).Count + 1
+    $fact = [pscustomobject][ordered]@{
+        schema_version = '1.0'; fact_type = 'grant'; campaign_id = $CampaignId
+        grant_id = ('grant-' + (Get-ReviewCampaignStableToken -Value "$CampaignId/$AuthorityRef/launch/$ordinal" -Length 20))
+        slots = 1; authority_kind = 'human'; authorization_ref = $AuthorityRef; observed_at = $ObservedAt
+    }
+    # Feature 203 T008 (FR-009): the reviewer the engine chose for this round, which an empty host order approves.
+    if (-not [string]::IsNullOrWhiteSpace($ReviewerHost)) { $fact | Add-Member -NotePropertyName reviewer_host -NotePropertyValue $ReviewerHost.Trim().ToLowerInvariant() }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) {
+        $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim()
+        # Borrowed from the grant or reset that opened the window, not typed for this launch.
+        $fact | Add-Member -NotePropertyName turn_identity_source -NotePropertyValue 'window'
+    }
+    try { $null = Add-ReviewCampaignGrantFact -StoreRoot $StoreRoot -Fact $fact }
+    catch {
+        # The same ordinal minted by a concurrent launch, with its own time: that launch's grant is the one.
+        if ($_.Exception.Message -notlike 'review-store-corruption:conflicting-immutable-fact:*') { throw }
+    }
+    return $fact
+}
+
+function Add-ReviewCampaignAllowedReviewerFact {
+    # SPECREW-AUTHORITY-CONTROL: allowed-reviewer
+    # Feature 203 T008 (FR-009, FR-006(d)): the human's `allow reviewer <host>` appends that reviewer to the campaign's
+    # approved order. Immutable and idempotent: allowing the same reviewer twice records it once.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$HostName,
+        [Parameter(Mandatory)][string]$AuthorizationRef, [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T012 (FR-041): the typed turn of the `allow reviewer <host>` line.
+        [AllowEmptyString()][string]$TurnIdentity = '')
+    $name = $HostName.Trim().ToLowerInvariant()
+    $fact = [pscustomobject][ordered]@{
+        schema_version = '1.0'; fact_type = 'allowed-reviewer'; campaign_id = $CampaignId; host = $name
+        authority_kind = 'human'; authorization_ref = $AuthorizationRef; observed_at = $ObservedAt
+    }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim() }
+    $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + "/allowed-reviewers/$name.json"
+    try { return Write-ReviewAuthorityImmutableFact -StoreRoot $StoreRoot -RelativePath $relative -Fact $fact -ContractName AllowedReviewerFact -ExpectedCampaignId $CampaignId }
+    catch {
+        # Allowed already, under another reference or time: the reviewer is in the order, which is all the fact says.
+        if ($_.Exception.Message -like 'review-store-corruption:conflicting-immutable-fact:*') { return $null }
+        throw
+    }
+}
+
+function Get-ReviewCampaignAllowedReviewers {
+    # The reviewers the human allowed with `allow reviewer <host>`, in the order they were allowed.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/allowed-reviewers'
+    $path = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath $relative
+    if (-not [IO.Directory]::Exists($path)) { return @() }
+    $facts = foreach ($file in [IO.Directory]::EnumerateFiles($path, '*.json', [IO.SearchOption]::TopDirectoryOnly)) {
+        Read-ReviewAuthorityFactFile -Path $file -ContractName AllowedReviewerFact -ExpectedCampaignId $CampaignId
+    }
+    return @($facts | Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'allowed-reviewer.observed_at' } |
+            ForEach-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'host') })
+}
+
+function Get-ReviewCampaignReviewerCatalog {
+    # The project's reviewer catalog (its reviewer-hosts file), or $null when it has none or it cannot be read.
+    param([Parameter(Mandatory)][string]$RepoRoot, [AllowEmptyString()][string]$ReviewerConfigPath = '')
+    $path = if ([string]::IsNullOrWhiteSpace($ReviewerConfigPath)) { Join-Path $RepoRoot '.specrew/reviewer-hosts.json' } else { $ReviewerConfigPath }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    if (-not (Get-Command -Name 'Get-ContinuousCoReviewReviewerHostCatalog' -ErrorAction SilentlyContinue)) { return $null }
+    try { return Get-ContinuousCoReviewReviewerHostCatalog -Configuration (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 100) }
+    catch { return $null }
+}
+
+function Resolve-ReviewCampaignReviewerHost {
+    # Feature 203 T008 (FR-009, FR-006(d); DRIFT-052 item 4, ruled 2026-11-08): THE ENGINE CHOOSES THE REVIEWER.
+    #
+    # The approved order is the budget grant's host order, plus every reviewer the human allowed since. A grant that
+    # states no order approves exactly one reviewer: the engine's first pick that is not the code's writer, recorded on
+    # that round's launch grant and read back from it for every later round. The current reviewer is the first in the
+    # order with fewer than infra_failure_cap consecutive infrastructure failures (invoked runs that brought back no
+    # complete review) since the last spent round. With every reviewer in the order past the cap, the cycle stops at (d)
+    # and names the reviewer the engine would try next. With no catalog to pick from, the launch's own reviewer is the
+    # first one (round B finding 3). Only with no order, no reviewer set up and no reviewer named for the launch is
+    # nothing enforced (Enforced = $false).
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
+        [AllowEmptyString()][string]$ReviewerConfigPath = '', [AllowEmptyString()][string]$CodeWriterHost = '',
+        # The reviewer the command would run this launch on: the first reviewer when there is no catalog to pick from.
+        [AllowEmptyString()][string]$LaunchHost = ''
+    )
+    $grant = Get-ReviewCampaignBudgetGrant -StoreRoot $StoreRoot -CampaignId $CampaignId
+    $cap = if ($null -ne $grant) { [int](Get-ReviewAuthorityProperty -Object $grant -Name 'infra_failure_cap') } else { [int]$script:ReviewBudgetDefaultInfraFailureCap }
+    if ($cap -lt 1) { $cap = [int]$script:ReviewBudgetDefaultInfraFailureCap }
+    $order = [Collections.Generic.List[string]]::new()
+    if ($null -ne $grant) {
+        # Assigned before wrapping: the accessor returns a collection unenumerated, so @(accessor) is one element.
+        $grantOrder = Get-ReviewAuthorityProperty -Object $grant -Name 'host_order'
+        foreach ($h in @($grantOrder)) {
+            $name = ([string]$h).Trim().ToLowerInvariant()
+            if (-not [string]::IsNullOrWhiteSpace($name) -and -not $order.Contains($name)) { $order.Add($name) }
+        }
+    }
+    $catalog = Get-ReviewCampaignReviewerCatalog -RepoRoot $RepoRoot -ReviewerConfigPath $ReviewerConfigPath
+    $writer = ([string]$CodeWriterHost).Trim().ToLowerInvariant()
+    $pickFrom = {
+        param([string[]]$Excluded)
+        if ($null -eq $catalog -or -not (Get-Command -Name 'Select-ContinuousCoReviewReviewerCandidate' -ErrorAction SilentlyContinue)) { return '' }
+        $remaining = @($catalog.hosts | Where-Object { @($Excluded) -notcontains ([string]$_.host).ToLowerInvariant() })
+        if ($remaining.Count -eq 0) { return '' }
+        $candidate = Select-ContinuousCoReviewReviewerCandidate -Catalog ([pscustomobject]@{ hosts = $remaining }) -CodeWriterHost $writer
+        if ($null -eq $candidate) { return '' }
+        return ([string]$candidate.host).ToLowerInvariant()
+    }
+    if ($order.Count -eq 0) {
+        # The approved one, as the first round recorded it; before any round, the engine's pick now.
+        $recorded = @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind grants |
+                Where-Object { -not [string]::IsNullOrWhiteSpace([string](Get-ReviewAuthorityProperty -Object $_ -Name 'reviewer_host')) } |
+                Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'grant.observed_at' }) | Select-Object -First 1
+        $first = if ($null -ne $recorded) { ([string](Get-ReviewAuthorityProperty -Object $recorded -Name 'reviewer_host')).ToLowerInvariant() } else { & $pickFrom @() }
+        # Iteration review round B finding 3 (FR-009, FR-006(d)): with no catalog to pick from, the reviewer this launch runs
+        # on (an explicit --host, or the command's own default) is the approved first one, recorded on its launch grant, so
+        # infra_failure_cap counts its failures and the cycle still stops at (d).
+        if ([string]::IsNullOrWhiteSpace($first)) { $first = ([string]$LaunchHost).Trim().ToLowerInvariant() }
+        if (-not [string]::IsNullOrWhiteSpace($first)) { $order.Add($first) }
+    }
+    # SPECREW-AUTHORITY-CONSUMER: allowed-reviewer
+    foreach ($allowed in @(Get-ReviewCampaignAllowedReviewers -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        if (-not [string]::IsNullOrWhiteSpace($allowed) -and -not $order.Contains($allowed)) { $order.Add($allowed) }
+    }
+    if ($order.Count -eq 0) { return [pscustomobject]@{ Enforced = $false; Host = ''; Order = @(); NextHost = ''; Cap = $cap; Exhausted = $false } }
+
+    $failures = @{}
+    $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
+            Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' })
+    foreach ($result in $results) {
+        if ([string](Get-ReviewAuthorityProperty -Object $result -Name 'runtime_outcome') -in @('preflight-failed', 'claim-contended', 'launch-failed')) { continue }
+        if (Test-ReviewResultSpendsRound -Result $result) { $failures = @{}; continue }
+        $ranOn = ([string](Get-ReviewAuthorityProperty -Object $result -Name 'reviewer_host')).ToLowerInvariant()
+        if ([string]::IsNullOrWhiteSpace($ranOn)) { continue }
+        $failures[$ranOn] = 1 + $(if ($failures.ContainsKey($ranOn)) { [int]$failures[$ranOn] } else { 0 })
+    }
+    $current = @($order | Where-Object { -not $failures.ContainsKey($_) -or [int]$failures[$_] -lt $cap }) | Select-Object -First 1
+    if ($null -ne $current) { return [pscustomobject]@{ Enforced = $true; Host = [string]$current; Order = @($order); NextHost = ''; Cap = $cap; Exhausted = $false } }
+    return [pscustomobject]@{ Enforced = $true; Host = ''; Order = @($order); NextHost = (& $pickFrom @($order)); Cap = $cap; Exhausted = $true }
+}
+
+function Format-ReviewCampaignHostOrderExhaustedDetail {
+    param([Parameter(Mandatory)]$Decision)
+    $order = (@($Decision.Order) -join ', ')
+    $next = [string]$Decision.NextHost
+    $lead = 'Specrew did not start another review round, because every reviewer in the approved order ({0}) failed to bring back a complete review {1} times in a row, so the next reviewer is outside the order that was approved. Nothing was launched, recorded or spent.' -f $order, [int]$Decision.Cap
+    if ([string]::IsNullOrWhiteSpace($next)) {
+        return ($lead + ' No other reviewer is set up for this project. Once the human has named one: specrew review --host <name> --authorization-ref reviewer-chosen-by-human, then the human can type allow reviewer <name>.')
+    }
+    return ($lead + (' The next reviewer would be {0}. To continue with it, the human can type, as a normal chat message (a reply inside a question UI or picker is not captured): allow reviewer {0}' -f $next))
+}
+
+function Format-ReviewCampaignBudgetSpentDetail {
+    param([Parameter(Mandatory)]$BudgetState)
+    $since = if ([string]$BudgetState.budget_source -ceq 'reset') { ' since the last allowance reset' } else { '' }
+    $running = if ([int]$BudgetState.in_flight -gt 0) { (' {0} more {1} still running.' -f [int]$BudgetState.in_flight, $(if ([int]$BudgetState.in_flight -eq 1) { 'round is' } else { 'rounds are' })) } else { '' }
+    return ('Specrew did not start another review round, because this iteration''s review budget is used: {0} of {1} rounds{2}.{3} Nothing was launched, recorded or spent. The human can type approved for allowance reset, as a normal chat message (a reply inside a question UI or picker is not captured); it grants one fix round and one verification round.' -f [int]$BudgetState.rounds_used, [int]$BudgetState.budget_total, $since, $running)
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Feature 203 T008 step (iii) (FR-005, FR-006, FR-011, FR-013; DRIFT-052 items 3 and 5, and the 2026-11-09 ruling on stop
+# (c)): THE LOOP RUNS WITHOUT A HUMAN UNTIL ONE OF FOUR STOPS.
+#
+# Before step (iii) every round that collected a review wrote a pending pause, and the next round waited for the human's
+# answer or for the files to move. Now a round writes a pause fact only for a stop: (a) the budget spent with findings
+# open, (b) a dispute or a proposed deferral, (c) a judgment call, which includes a reviewer that changed the frozen copy
+# it reviewed, and (d) a next reviewer outside the approved order. A clean round ends the review; a fix-needed round hands
+# straight back to the crew, and the next round is refused, for free, until the files have moved.
+#
+# What is open is read from the results, never stored as a count: a finding from a round, or from a run that brought back
+# only part of a review, stays open until a later complete round on moved files does not report it again (a fix), or the
+# human's typed line defers or drops it. A pause written before step (iii) carries no stop_kind; it is history and stops
+# nothing.
+# ---------------------------------------------------------------------------------------------------------------------
+$script:ReviewCampaignGatingSeverities = @('blocking', 'major')
+
+function Get-ReviewCampaignFindingKey {
+    # A finding is identified by the id the controller gave it when it was reported (maintainer ruling 2026-11-09). Its
+    # location and title are not identity: a reworded title or a shifted line would make an open finding look "not reported
+    # again", and it would close with nobody fixing it.
+    [OutputType([string])]
+    param([Parameter(Mandatory)]$Finding)
+    return [string](Get-ReviewAuthorityProperty -Object $Finding -Name 'finding_id')
+}
+
+function Add-ReviewCampaignFindingDisposition {
+    # SPECREW-AUTHORITY-CONTROL: finding-disposition
+    # The human's typed `defer finding <id> to <destination>`, `drop finding <id>` or `fix finding <id>`, for one open
+    # finding. Immutable; a second answer for the same finding is a new fact, and the newest one stands.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$FindingKey,
+        [Parameter(Mandatory)][ValidateSet('defer', 'drop', 'fix')][string]$Answer, [AllowEmptyString()][string]$Argument = '',
+        [Parameter(Mandatory)][string]$AuthorizationRef, [Parameter(Mandatory)][string]$ObservedAt,
+        # Feature 203 T012 (FR-041): the typed turn of the finding's answer.
+        [AllowEmptyString()][string]$TurnIdentity = ''
+    )
+    $fact = [pscustomobject][ordered]@{
+        schema_version = '1.0'; fact_type = 'finding-disposition'; campaign_id = $CampaignId; finding_key = $FindingKey
+        answer = $Answer; argument = $Argument; authority_kind = 'human'; authorization_ref = $AuthorizationRef; observed_at = $ObservedAt
+    }
+    # Only a deferral names a destination; an empty argument is left out rather than stored empty.
+    if ([string]::IsNullOrWhiteSpace($Argument)) { $fact.PSObject.Properties.Remove('argument') }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim() }
+    $token = Get-ReviewCampaignStableToken -Value ('{0}/{1}/{2}/{3}' -f $FindingKey, $Answer, $Argument, $ObservedAt) -Length 20
+    $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + "/finding-dispositions/disp-$token.json"
+    return Write-ReviewAuthorityImmutableFact -StoreRoot $StoreRoot -RelativePath $relative -Fact $fact -ContractName FindingDispositionFact -ExpectedCampaignId $CampaignId
+}
+
+function Get-ReviewCampaignFindingDispositions {
+    # The newest typed answer per finding key.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/finding-dispositions'
+    $directory = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath $relative
+    $latest = @{}
+    if (-not [IO.Directory]::Exists($directory)) { return $latest }
+    $facts = foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) {
+        Read-ReviewAuthorityFactFile -Path $file -ContractName FindingDispositionFact -ExpectedCampaignId $CampaignId
+    }
+    foreach ($fact in @($facts | Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'finding-disposition.observed_at' })) {
+        $latest[[string](Get-ReviewAuthorityProperty -Object $fact -Name 'finding_key')] = $fact
+    }
+    return $latest
+}
+
+function Get-ReviewCampaignOpenFindings {
+    # The findings still open in this campaign, oldest first. A finding opens when a round, or a run that brought back only
+    # part of a review, reports it at a gating severity. It closes only when a later round that collected a complete review
+    # of moved files answers it `resolved` (its finding_resolutions; the open findings are given to that reviewer), or when
+    # the human's typed line defers or drops it (maintainer ruling 2026-11-09). `still-open`, no answer, or `resolved` on
+    # files that did not move keeps it open; `fix finding` keeps it open for the crew.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $open = [ordered]@{}
+    $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
+            Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'runtime_outcome') -notin @('preflight-failed', 'claim-contended', 'launch-failed') } |
+            Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' })
+    foreach ($result in $results) {
+        $digest = [string](Get-ReviewAuthorityProperty -Object $result -Name 'target_digest')
+        $runId = [string](Get-ReviewAuthorityProperty -Object $result -Name 'run_id')
+        $collected = Test-ReviewResultSpendsRound -Result $result
+        $resultFindings = Get-ReviewAuthorityProperty -Object $result -Name 'findings'
+        $reported = [ordered]@{}
+        foreach ($finding in @($resultFindings)) {
+            if ($null -eq $finding) { continue }
+            $severity = ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'severity')).Trim().ToLowerInvariant()
+            if ($script:ReviewCampaignGatingSeverities -cnotcontains $severity) { continue }
+            $key = Get-ReviewCampaignFindingKey -Finding $finding
+            $reported[$key] = [pscustomobject][ordered]@{
+                finding_key = $key; finding_id = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'finding_id')
+                severity = $severity; title = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'title')
+                location = Get-ReviewAuthorityProperty -Object $finding -Name 'location'
+                run_id = $runId; target_digest = $digest; source = $(if ($collected) { 'round' } else { 'partial' })
+            }
+        }
+        if ($collected) {
+            # The reviewer's explicit `resolved`, on files that moved since the finding was reported, is its fix.
+            $answered = Get-ReviewAuthorityProperty -Object $result -Name 'finding_resolutions'
+            foreach ($answer in @($answered | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
+                $answeredId = [string](Get-ReviewAuthorityProperty -Object $answer -Name 'finding_id')
+                if ([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status') -cne 'resolved' -or -not $open.Contains($answeredId)) { continue }
+                if ([string]$open[$answeredId].target_digest -cne $digest) { $open.Remove($answeredId) }
+            }
+        }
+        foreach ($key in $reported.Keys) { $open[$key] = $reported[$key] }
+    }
+    # SPECREW-AUTHORITY-CONSUMER: finding-disposition
+    $dispositions = Get-ReviewCampaignFindingDispositions -StoreRoot $StoreRoot -CampaignId $CampaignId
+    return @($open.Values | Where-Object {
+            $answer = if ($dispositions.ContainsKey([string]$_.finding_key)) { [string]$dispositions[[string]$_.finding_key].answer } else { '' }
+            $answer -cnotin @('defer', 'drop')
+        })
+}
+
+function Add-ReviewCampaignOpenFindingsToScope {
+    # The open findings, by id, appended to what the reviewer is asked to do, with the answer the controller reads back.
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$ReviewScope, [AllowEmptyCollection()][object[]]$OpenFindings = @())
+    $findings = @($OpenFindings | Where-Object { $null -ne $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.finding_id) })
+    if ($findings.Count -eq 0) { return $ReviewScope }
+    $lines = [Collections.Generic.List[string]]::new()
+    $lines.Add('') | Out-Null
+    $lines.Add('Open findings from earlier rounds. For each one, say in finding_resolutions whether it is resolved in the files as they are now (status "resolved") or not (status "still-open"). Do not report them again as new findings.') | Out-Null
+    foreach ($finding in $findings) {
+        $location = $finding.location
+        $where = if ($null -eq $location) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) }
+        $lines.Add(('- {0} ({1}) {2}{3}' -f [string]$finding.finding_id, [string]$finding.severity, [string]$finding.title, $where)) | Out-Null
+    }
+    return ($ReviewScope + [Environment]::NewLine + ($lines -join [Environment]::NewLine))
+}
+
+function Test-ReviewResultContainmentViolated {
+    # The reviewer changed the frozen copy it reviewed (the 2026-11-09 ruling): such a result never counts as clean.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Result)
+    return ([string](Get-ReviewAuthorityProperty -Object $Result -Name 'containment') -ceq 'violated' -or
+        [string](Get-ReviewAuthorityProperty -Object $Result -Name 'runtime_outcome') -ceq 'containment-violated')
+}
+
+function Get-ReviewCampaignLoopState {
+    # Where the loop stands: the last round that collected a review, the findings still open, and whether the review has
+    # ended clean. Clean means the last such round reviewed the files without changing them and nothing is open; a
+    # containment-violated round is never clean (the 2026-11-09 ruling), whatever it found.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $lastSpent = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
+            Where-Object { Test-ReviewResultSpendsRound -Result $_ } |
+            Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' }) | Select-Object -Last 1
+    $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+    $violated = ($null -ne $lastSpent -and (Test-ReviewResultContainmentViolated -Result $lastSpent))
+    $lastComplete = ($null -ne $lastSpent -and [string](Get-ReviewAuthorityProperty -Object $lastSpent -Name 'completion') -ceq 'complete')
+    # A judgment the human gave on that round's own stop lets the crew run it again on the same files.
+    $judged = $false
+    if ($null -ne $lastSpent) {
+        $lastRunId = [string](Get-ReviewAuthorityProperty -Object $lastSpent -Name 'run_id')
+        $record = @(Get-ReviewCampaignPauseRecords -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.run_id -ceq $lastRunId }) | Select-Object -First 1
+        $judged = ($null -ne $record -and [bool]$record.answered -and [string](Get-ReviewAuthorityProperty -Object $record.pause -Name 'stop_kind') -ceq 'c-judgment')
+    }
+    # Fix 6 (maintainer ruling 2026-11-09): `stop the review here` - answering a stop, or typed between stops - ends the
+    # campaign's rounds until an allowance reset recorded after it reopens the review.
+    $reset = Get-ReviewCampaignLatestBudgetReset -StoreRoot $StoreRoot -CampaignId $CampaignId
+    $resetAt = if ($null -ne $reset) { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $reset -Name 'observed_at') -FieldName 'round-budget-reset.observed_at' } else { $null }
+    $stoppedHere = $false
+    foreach ($record in @(Get-ReviewCampaignPauseRecords -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { $_.answered })) {
+        if ([string](Get-ReviewAuthorityProperty -Object $record.decision -Name 'choice') -cne 'stop-here') { continue }
+        $stoppedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $record.decision -Name 'observed_at') -FieldName 'pause-decision.observed_at'
+        if ($null -eq $resetAt -or $stoppedAt -gt $resetAt) { $stoppedHere = $true }
+    }
+    return [pscustomobject][ordered]@{
+        stopped_here = $stoppedHere
+        last_spent_result = $lastSpent
+        last_spent_run_id = $(if ($null -ne $lastSpent) { [string](Get-ReviewAuthorityProperty -Object $lastSpent -Name 'run_id') } else { '' })
+        last_spent_digest = $(if ($null -ne $lastSpent) { [string](Get-ReviewAuthorityProperty -Object $lastSpent -Name 'target_digest') } else { '' })
+        open_findings = $openFindings
+        containment_violated = $violated
+        rerun_judged = $judged
+        # Iteration review round B finding 2 (FR-004, FR-005): SPENT IS NOT COVERED. A round is spent when a complete review
+        # was collected, but the controller can still degrade it (a review that examined no source on a source tree, a
+        # complete review from a run that then failed) to a result that cannot approve the files. Such a round ends
+        # nothing: only a complete result is clean coverage.
+        last_spent_complete = $lastComplete
+        ended_clean = ($lastComplete -and -not $violated -and $openFindings.Count -eq 0)
+    }
+}
+
+function Get-ReviewCampaignOpenStop {
+    # The newest stop still waiting for the human, or $null. A stop closes with the human's answer (its pause decision);
+    # (a) also closes with an allowance reset after it, and (d) with a reviewer allowed after it.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $records = @(Get-ReviewCampaignPauseRecords -StoreRoot $StoreRoot -CampaignId $CampaignId |
+            Where-Object { -not [string]::IsNullOrWhiteSpace([string](Get-ReviewAuthorityProperty -Object $_.pause -Name 'stop_kind')) -and -not $_.answered })
+    if ($records.Count -eq 0) { return $null }
+    $reset = Get-ReviewCampaignLatestBudgetReset -StoreRoot $StoreRoot -CampaignId $CampaignId
+    $resetAt = if ($null -ne $reset) { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $reset -Name 'observed_at') -FieldName 'round-budget-reset.observed_at' } else { $null }
+    $allowedAt = $null
+    $allowedRelative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/allowed-reviewers'
+    $allowedRoot = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath $allowedRelative
+    if ([IO.Directory]::Exists($allowedRoot)) {
+        foreach ($file in [IO.Directory]::EnumerateFiles($allowedRoot, '*.json', [IO.SearchOption]::TopDirectoryOnly)) {
+            $allowed = Read-ReviewAuthorityFactFile -Path $file -ContractName AllowedReviewerFact -ExpectedCampaignId $CampaignId
+            $at = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $allowed -Name 'observed_at') -FieldName 'allowed-reviewer.observed_at'
+            if ($null -eq $allowedAt -or $at -gt $allowedAt) { $allowedAt = $at }
+        }
+    }
+    # A record is bound to a name first: inside a switch, $_ is the switch's own value.
+    $stillOpen = @(foreach ($record in $records) {
+            $closed = switch ([string](Get-ReviewAuthorityProperty -Object $record.pause -Name 'stop_kind')) {
+                # (a) is about the open findings: with every one fixed, deferred or dropped there is nothing left to decide.
+                'a-budget-spent' { ($null -ne $resetAt -and $resetAt -gt $record.observed_at) -or @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId).Count -eq 0 }
+                'd-host-outside-order' { $null -ne $allowedAt -and $allowedAt -gt $record.observed_at }
+                default { $false }
+            }
+            if (-not $closed) { $record }
+        })
+    if ($stillOpen.Count -eq 0) { return $null }
+    return $stillOpen[-1].pause
+}
+
+function Format-ReviewCampaignStopSurface {
+    # FR-011: every review stop in one layout - why; what happened, counted; the one decision; the lines the human can
+    # send, each stating its consequence. No line asks for a round (FR-006).
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)]$Stop, [AllowEmptyCollection()][object[]]$OpenFindings = @(), [AllowNull()]$PendingCrossing = $null,
+        # One sentence per line the human already typed for this stop (Get-ReviewCampaignStopStoredAnswerLines).
+        [AllowEmptyCollection()][string[]]$StoredAnswerLines = @()
+    )
+    $kind = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'stop_kind')
+    $reason = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'stop_reason')
+    $used = [int](Get-ReviewAuthorityProperty -Object $Stop -Name 'rounds_used'); $total = [int](Get-ReviewAuthorityProperty -Object $Stop -Name 'budget_total')
+    $findings = @($OpenFindings | Where-Object { $null -ne $_ })
+    $stopLine = @{ line = 'stop the review here'; does = 'ends the review now; the sign-off lists every finding still open as not covered' }
+    switch ($kind) {
+        'a-budget-spent' {
+            $why = ('the review budget is spent ({0} of {1} rounds) and {2} still open.' -f $used, $total, $(if ($findings.Count -eq 1) { '1 finding is' } else { ('{0} findings are' -f $findings.Count) }))
+            $decision = 'Decide what happens to the open findings.'
+            $sendable = @(
+                @{ line = 'approved for allowance reset'; does = 'grants one fix round and one verification round, and the review goes on; type it as a normal chat message (a reply inside a question UI or picker is not captured)' }
+                $stopLine
+                @{ line = 'defer finding <id> to <backlog item or iteration>'; does = 'moves that finding to the place you name and closes it here; the destination is required' }
+                @{ line = 'drop finding <id>'; does = 'closes that finding with no fix' }
+            )
+        }
+        'b-dispute-or-defer' {
+            # Each writer's own reason (maintainer ruling 2026-11-09): Add-ReviewCampaignCrewStop records which act raised it.
+            $recommendation = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'recommendation')
+            $why = if ($reason -ceq 'dispute' -and -not [string]::IsNullOrWhiteSpace($recommendation)) { 'the crew disputes ' + $recommendation }
+            elseif ($reason -ceq 'propose-defer' -and -not [string]::IsNullOrWhiteSpace($recommendation)) { 'the crew proposes to defer ' + $recommendation }
+            else { 'the crew disputes a finding, or proposes to defer it: ' + $recommendation }
+            $decision = 'Decide what happens to that finding.'
+            $sendable = @(
+                @{ line = 'fix finding <id>'; does = 'the crew fixes it within the approved tasks, and the next round checks the fix' }
+                @{ line = 'defer finding <id> to <backlog item or iteration>'; does = 'moves that finding to the place you name and closes it here; the destination is required' }
+                @{ line = 'drop finding <id>'; does = 'closes that finding with no fix' }
+            )
+        }
+        'c-judgment' {
+            $why = if ($reason -ceq 'containment-violated') {
+                'the reviewer changed the frozen copy of your files it was reviewing, so its review cannot count as clean, whatever it found.'
+            }
+            else { 'the crew needs your judgment: ' + [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'recommendation') }
+            $decision = 'Decide how the review goes on.'
+            $sendable = @(
+                @{ line = 'your answer, in your own words'; does = 'the crew follows it; the review waits for it' }
+                $stopLine
+            )
+        }
+        'd-host-outside-order' {
+            $nextHost = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'next_host')
+            $why = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'recommendation')
+            $decision = 'Decide whether another reviewer may continue the review.'
+            $sendable = @(
+                $(if (-not [string]::IsNullOrWhiteSpace($nextHost)) { @{ line = ('allow reviewer {0}' -f $nextHost); does = ('adds {0} to the approved order, and the review goes on with it' -f $nextHost) } })
+                $stopLine
+            ) | Where-Object { $null -ne $_ }
+        }
+        default { throw "review-stop-kind-unknown:$kind" }
+    }
+    $lines = [Collections.Generic.List[string]]::new()
+    $lines.Add('Specrew review stopped - your decision is needed.') | Out-Null
+    $lines.Add('Why: ' + $why) | Out-Null
+    $lines.Add(('What happened: {0} of {1} rounds used; {2} open.' -f $used, $total, $(if ($findings.Count -eq 1) { '1 finding' } else { ('{0} findings' -f $findings.Count) }))) | Out-Null
+    foreach ($finding in $findings) {
+        $location = $finding.location
+        $where = if ($null -eq $location) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) }
+        $lines.Add(('  - {0} ({1}) {2}{3}' -f $(if ($finding.finding_id) { $finding.finding_id } else { $finding.finding_key }), $finding.severity, $finding.title, $where)) | Out-Null
+    }
+    $lines.Add('Your decision: ' + $decision) | Out-Null
+    $lines.Add('Send one of these lines as a normal chat message (a reply inside a question UI or picker is not captured):') | Out-Null
+    foreach ($entry in @($sendable)) { $lines.Add(('  {0} - {1}' -f $entry.line, $entry.does)) | Out-Null }
+    # Feature 203 iteration 002, round 4's stop: a line the human already typed is named, waiting or not applied, so the stop
+    # never asks again for a line it has, and never hides one it could not apply.
+    foreach ($stored in @($StoredAnswerLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) { $lines.Add([string]$stored) | Out-Null }
+    # Fix 5 (maintainer classification 2026-11-09; T003's adjudication): when a lifecycle crossing is recorded and waiting,
+    # the stop says it does not decide that approval, naming the crossing by its boundaries. The identifier stays on the
+    # agent's channel (Build-ReviewCampaignStopAgentDirective). A half-written crossing names nothing.
+    $crossingFrom = ''; $crossingTo = ''
+    if ($null -ne $PendingCrossing) {
+        foreach ($name in @('from_boundary', 'to_boundary', 'working_boundary')) {
+            $property = $PendingCrossing.PSObject.Properties[$name]
+            $value = if ($null -ne $property -and $null -ne $property.Value) { [string]$property.Value } else { '' }
+            switch ($name) { 'from_boundary' { $crossingFrom = $value } 'to_boundary' { $crossingTo = $value } 'working_boundary' { if ([string]::IsNullOrWhiteSpace($crossingTo)) { $crossingTo = $value } } }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($crossingTo)) {
+        $step = if ([string]::IsNullOrWhiteSpace($crossingFrom)) { ('the move to {0}' -f $crossingTo) } else { ('the move from {0} to {1}' -f $crossingFrom, $crossingTo) }
+        $lines.Add(('This review stop does not decide the approval you still owe for {0}; that approval is answered on its own, as before.' -f $step)) | Out-Null
+    }
+    return @($lines)
+}
+
+function Invoke-ReviewCampaignStopAnswerLanding {
+    # SPECREW-AUTHORITY-CONSUMER: stop-answer
+    # Feature 203 T008 step (iii) (FR-006, FR-011; DRIFT-052 item 5): THE NEXT LAUNCH READS THE ANSWER. The hook captured
+    # the human's typed stop line bound to the open stop (Write-SpecrewStopAnswerAuthorization); before a launch the review
+    # command lands each one as the campaign's own fact, then spends it: `allow reviewer <host>` as the allowed-reviewer
+    # fact (closing (d)), `defer`/`drop`/`fix finding <id>` as that finding's disposition, and free text at (c) as the
+    # stop's answer. A line naming a finding that is not open is left unspent and reported. The capture store is read
+    # through the two functions passed in (the bootstrap module's by default), so the engine takes no dependency on it.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
+        [scriptblock]$ReadAnswers, [scriptblock]$CompleteAnswer
+    )
+    if ($null -eq $ReadAnswers) {
+        # Feature 203 iteration 002, round 4's stop: the landing loads the store it reads. A store that cannot be loaded is
+        # a named failure the review command reports, never an empty result (which applied nothing and said nothing).
+        if (-not (Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerAuthorizations', 'Complete-SpecrewStopAnswerAuthorization'))) {
+            throw 'stop-answer-reader-unavailable: the store of typed stop lines (scripts/internal/bootstrap/HumanAuthorityStore.ps1) could not be loaded'
+        }
+        # Bound by value: a closure's own scope cannot see a function the caller dot-sourced.
+        $reader = (Get-Command -Name 'Get-SpecrewStopAnswerAuthorizations').ScriptBlock
+        $ReadAnswers = { param($runId) & $reader -ProjectRoot $ProjectRoot -RunId $runId -CampaignId $CampaignId }.GetNewClosure()
+    }
+    if ($null -eq $CompleteAnswer) { $CompleteAnswer = { param($answer, $ref) Complete-SpecrewStopAnswerAuthorization -Path ([string]$answer.path) -AuthorizationRef $ref } }
+    $landed = [Collections.Generic.List[object]]::new(); $skipped = [Collections.Generic.List[object]]::new()
+    $stop = Get-ReviewCampaignOpenStop -StoreRoot $StoreRoot -CampaignId $CampaignId
+    if ($null -eq $stop) {
+        # Maintainer ruling 2026-11-09: with no stop open, the human's typed `stop the review here` (captured unbound) halts
+        # the active campaign - recorded as a stop answered `stop-here`, which launches no further round until an allowance
+        # reset reopens the review (fix 6).
+        $halt = Invoke-ReviewCampaignHaltLanding -ProjectRoot $ProjectRoot -StoreRoot $StoreRoot -CampaignId $CampaignId
+        return [pscustomobject]@{ landed = @($(if ($null -ne $halt) { $halt })); skipped = @() }
+    }
+    $stopRunId = [string](Get-ReviewAuthorityProperty -Object $stop -Name 'run_id')
+    $stopKind = [string](Get-ReviewAuthorityProperty -Object $stop -Name 'stop_kind')
+    $answerRef = { param($a) 'typed-stop-answer:' + ([string]$a.response_hash).Substring(0, [Math]::Min(32, ([string]$a.response_hash).Length)) }
+    # What happens to each line is decided once, by the plan the stop text reads too (Resolve-ReviewCampaignStopAnswerPlan).
+    $plan = @(Resolve-ReviewCampaignStopAnswerPlan -Answers @(& $ReadAnswers $stopRunId | Where-Object { $null -ne $_ }) -Stop $stop -CampaignId $CampaignId `
+            -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
+    foreach ($step in $plan) {
+        $answer = $step.answer
+        if ([string]$step.action -ceq 'skip') { $skipped.Add([pscustomobject]@{ answer = $answer; reason = [string]$step.reason }) | Out-Null; continue }
+        if ([string]$step.action -ceq 'superseded') {
+            $null = & $CompleteAnswer $answer ('superseded-by:' + (& $answerRef $step.superseded_by))
+            $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'superseded-by-newer-answer' }) | Out-Null
+            continue
+        }
+        $kind = [string]$answer.answer
+        $ref = & $answerRef $answer
+        # Feature 203 T012 (FR-024, FR-041): each landed fact names the answer's typed turn.
+        $answerTurn = if ($answer.PSObject.Properties['turn_identity']) { [string]$answer.turn_identity } else { '' }
+        $at = [DateTimeOffset]::UtcNow.ToString('o')
+        switch ($kind) {
+            'allow-reviewer' {
+                $null = Add-ReviewCampaignAllowedReviewerFact -StoreRoot $StoreRoot -CampaignId $CampaignId -HostName ([string]$answer.argument) -AuthorizationRef $ref -ObservedAt $at -TurnIdentity $answerTurn
+            }
+            { $_ -cin @('defer', 'drop', 'fix') } {
+                # Read again here: a line landed earlier in this loop may have closed the finding.
+                $named = [string]$answer.finding
+                $target = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $named -or [string]$_.finding_key -ceq $named }) | Select-Object -First 1
+                if ($null -eq $target) { $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'finding-not-open' }) | Out-Null; continue }
+                $null = Add-ReviewCampaignFindingDisposition -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingKey ([string]$target.finding_key) `
+                    -Answer $kind -Argument ([string]$answer.argument) -AuthorizationRef $ref -ObservedAt $at -TurnIdentity $answerTurn
+            }
+            'judgment' {
+                $decisionFact = New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $stopRunId -Choice answered -ObservedAt $at -TurnIdentity $answerTurn
+                $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $StoreRoot -Fact $decisionFact
+            }
+        }
+        # A dispute or deferral stop (b) is answered once its finding has the human's line.
+        if ($stopKind -ceq 'b-dispute-or-defer' -and $kind -cin @('defer', 'drop', 'fix')) {
+            try { $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $StoreRoot -Fact (New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $stopRunId -Choice answered -ObservedAt $at -TurnIdentity $answerTurn) }
+            catch { if ($_.Exception.Message -notlike 'review-store-corruption:conflicting-immutable-fact:*') { throw } }
+        }
+        $null = & $CompleteAnswer $answer $ref
+        $landed.Add($answer) | Out-Null
+    }
+    return [pscustomobject]@{ landed = @($landed); skipped = @($skipped) }
+}
+
+function Resolve-ReviewCampaignStopAnswerPlan {
+    # What the landing does with each unspent typed line bound to the open stop, decided before anything is written: land,
+    # superseded (spent, naming the newer line) or skip (left unspent, with a reason). The landing follows it, and the stop
+    # text reads it to say the same thing (Feature 203 iteration 002, round 4's stop). Pure: it reads and writes nothing.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()][object[]]$Answers = @(), [Parameter(Mandatory)]$Stop, [Parameter(Mandatory)][string]$CampaignId,
+        [AllowEmptyCollection()][object[]]$OpenFindings = @()
+    )
+    $stopKind = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'stop_kind')
+    $plan = [Collections.Generic.List[object]]::new()
+    $step = { param($a, [string]$Action, [string]$Reason, $By) [pscustomobject]@{ answer = $a; action = $Action; reason = $Reason; superseded_by = $By } }
+    # Iteration review round B finding 4 (FR-006, FR-011): A LINE ANSWERS THE STOP IT WAS TYPED FOR. Captures are filed by run
+    # ID, and two campaigns can each hold an open stop on the same explicit run ID; a line bound to another campaign's stop,
+    # or to another kind of stop, is not this stop's answer. It is left unspent, for the stop it was typed for.
+    $answers = @(foreach ($a in @($Answers | Where-Object { $null -ne $_ })) {
+            $forCampaign = if ($a.PSObject.Properties['campaign_id']) { [string]$a.campaign_id } else { '' }
+            $forKind = if ($a.PSObject.Properties['stop_kind']) { [string]$a.stop_kind } else { '' }
+            if ($forCampaign -cne $CampaignId -or $forKind -cne $stopKind) { $plan.Add((& $step $a 'skip' 'typed-for-another-stop' $null)) | Out-Null; continue }
+            $a
+        })
+    # Iteration review round A finding 2 (FR-021): THE NEWEST LINE FOR A FINDING IS THE HUMAN'S INSTRUCTION. The reader hands
+    # the unspent lines oldest first; for each finding open now, only the newest `defer`/`drop`/`fix` line naming it is
+    # applied. An older line for the same finding is not applied: it is spent as superseded, naming the newer line, so it
+    # cannot land later. (Before, the older line closed the finding and the newer one was skipped as finding-not-open.)
+    $openNow = @($OpenFindings | Where-Object { $null -ne $_ })
+    $targetKeyOf = {
+        param($a)
+        if ([string]$a.answer -cnotin @('defer', 'drop', 'fix')) { return '' }
+        $named = [string]$a.finding
+        $hit = @($openNow | Where-Object { [string]$_.finding_id -ceq $named -or [string]$_.finding_key -ceq $named }) | Select-Object -First 1
+        if ($null -eq $hit) { return '' }
+        return [string]$hit.finding_key
+    }
+    $newestFor = @{}
+    foreach ($a in $answers) { $key = & $targetKeyOf $a; if ($key) { $newestFor[$key] = $a } }
+    foreach ($answer in $answers) {
+        $kind = [string]$answer.answer
+        $targetKey = & $targetKeyOf $answer
+        if ($targetKey -and -not [object]::ReferenceEquals($newestFor[$targetKey], $answer)) { $plan.Add((& $step $answer 'superseded' 'superseded-by-newer-answer' $newestFor[$targetKey])) | Out-Null; continue }
+        $outcome = switch ($kind) {
+            'allow-reviewer' { 'land' }
+            { $_ -cin @('defer', 'drop', 'fix') } { if ($targetKey) { 'land' } else { 'finding-not-open' } }
+            'judgment' { if ($stopKind -ceq 'c-judgment') { 'land' } else { 'not-a-judgment-stop' } }
+            default { 'unknown-answer' }
+        }
+        if ($outcome -ceq 'land') { $plan.Add((& $step $answer 'land' '' $null)) | Out-Null }
+        else { $plan.Add((& $step $answer 'skip' $outcome $null)) | Out-Null }
+    }
+    return @($plan)
+}
+
+function Get-ReviewCampaignStopStoredAnswerLines {
+    # Feature 203 iteration 002, round 4's stop (FR-011; the promise at the review command's landing call: a line that cannot
+    # land stays unspent and the stop says so again): one sentence per unspent line the human typed for this stop. A line the
+    # next launch applies is waiting; a line it cannot apply is named with its reason; a store that cannot be read is said.
+    [OutputType([string[]])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
+        [Parameter(Mandatory)]$Stop, [AllowEmptyCollection()][object[]]$OpenFindings = @()
+    )
+    $unreadable = 'Specrew could not check whether you already typed a line for this stop; a line you typed may be waiting.'
+    if (-not (Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerAuthorizations'))) { return @($unreadable) }
+    $runId = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'run_id')
+    $answers = @()
+    try { $answers = @(Get-SpecrewStopAnswerAuthorizations -ProjectRoot $ProjectRoot -RunId $runId -CampaignId $CampaignId | Where-Object { $null -ne $_ }) }
+    catch { return @($unreadable) }
+    $because = @{
+        'typed-for-another-stop' = 'it was typed for a different review stop'
+        'finding-not-open'       = 'the finding it names is not open'
+        'not-a-judgment-stop'    = 'this stop does not take an answer in your own words'
+        'unknown-answer'         = 'Specrew does not recognize that line'
+    }
+    $lines = [Collections.Generic.List[string]]::new()
+    foreach ($step in @(Resolve-ReviewCampaignStopAnswerPlan -Answers $answers -Stop $Stop -CampaignId $CampaignId -OpenFindings $OpenFindings)) {
+        $typed = [string]$step.answer.verdict_text
+        switch ([string]$step.action) {
+            'land' { $lines.Add(('Your line "{0}" is recorded and is applied at the next review launch.' -f $typed)) | Out-Null }
+            'superseded' { $lines.Add(('Your line "{0}" is replaced by the newer line you typed for the same finding.' -f $typed)) | Out-Null }
+            default {
+                $reason = if ($because.ContainsKey([string]$step.reason)) { $because[[string]$step.reason] } else { [string]$step.reason }
+                $lines.Add(('Your line "{0}" was recorded but is not applied: {1}.' -f $typed, $reason)) | Out-Null
+            }
+        }
+    }
+    return @($lines)
+}
+
+function Get-ReviewCampaignSignoffFindings {
+    # Feature 203 T008 step (iii) (FR-011, FR-013; maintainer rulings 2026-11-09): what the review leaves behind, finding by
+    # finding (id, title, where, severity), never only a count. Every finding still open is not covered (after `stop the
+    # review here` too); every non-gating finding of the reviewed head is a follow-up; every finding the ingestor demoted is
+    # named with the reviewer's original severity, because a demoted blocker opens no finding and the loop can end clean on
+    # it. Structured (correction 3): the sign-off renders these, the crossing stores them, and the demotion lead reads
+    # `demoted_from` here rather than parsing a rendered line.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $where = { param($f) $l = Get-ReviewAuthorityProperty -Object $f -Name 'location'; if ($null -eq $l -or [string]::IsNullOrWhiteSpace([string]$l)) { '' } elseif ($l -is [string]) { $l } else { $l | ConvertTo-Json -Compress -Depth 4 } }
+    $item = { param([string]$Kind, $f, [string]$Severity, [string]$From)
+        [pscustomobject][ordered]@{
+            kind = $Kind; finding_id = [string](Get-ReviewAuthorityProperty -Object $f -Name 'finding_id'); title = [string](Get-ReviewAuthorityProperty -Object $f -Name 'title')
+            location = [string](& $where $f); severity = $Severity; demoted_from = $From
+        } }
+    $items = [Collections.Generic.List[object]]::new()
+    foreach ($open in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        $items.Add((& $item 'not-covered' $open ([string]$open.severity) '')) | Out-Null
+    }
+    $loop = Get-ReviewCampaignLoopState -StoreRoot $StoreRoot -CampaignId $CampaignId
+    if ($null -ne $loop.last_spent_result) {
+        $reviewed = Get-ReviewAuthorityProperty -Object $loop.last_spent_result -Name 'findings'
+        foreach ($finding in @($reviewed | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
+            $severity = ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'severity')).Trim().ToLowerInvariant()
+            if ($script:ReviewCampaignGatingSeverities -ccontains $severity) { continue }
+            if ([bool](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted')) {
+                $items.Add((& $item 'demoted' $finding $severity ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted_from')))) | Out-Null
+            }
+            else { $items.Add((& $item 'follow-up' $finding $severity '')) | Out-Null }
+        }
+    }
+    return @($items)
+}
+
+function Format-ReviewCampaignSignoffFindingLine {
+    # One line of the sign-off listing, rendered from one structured item of Get-ReviewCampaignSignoffFindings.
+    [OutputType([string])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Item)
+    $at = if ([string]::IsNullOrWhiteSpace([string]$Item.location)) { '' } else { ' at ' + [string]$Item.location }
+    switch -CaseSensitive ([string]$Item.kind) {
+        'not-covered' {
+            # Feature 203 T022: a finding the human accepted at the stop is still not fixed, so it stays not covered; the line
+            # says the human answered it, so the sign-off does not read as if the stop had been ignored.
+            $acceptedFlag = $Item.PSObject.Properties['accepted']
+            if ($null -ne $acceptedFlag -and [bool]$acceptedFlag.Value) {
+                return ('Not covered (open, accepted at your stop): {0} ({1}) {2}{3}' -f [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at)
+            }
+            return ('Not covered (still open): {0} ({1}) {2}{3}' -f [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at)
+        }
+        'demoted' { return ('Demoted: {0} {1}{2} - the reviewer reported it as {3}; it was recorded as {4} because it states no concrete failure scenario.' -f [string]$Item.finding_id, [string]$Item.title, $at, [string]$Item.demoted_from, [string]$Item.severity) }
+        'follow-up' { return ('Follow-up: {0} ({1}) {2}{3}' -f [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at) }
+        default { throw ('review-signoff-listing-unknown-kind:' + [string]$Item.kind) }
+    }
+}
+
+function Get-ReviewCampaignSignoffFindingLines {
+    # The sign-off listing as the human reads it: one line per structured item.
+    [OutputType([string[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    return @(@(Get-ReviewCampaignSignoffFindings -StoreRoot $StoreRoot -CampaignId $CampaignId) | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ })
+}
+
+function Add-ReviewCampaignCrewStop {
+    # Feature 203 T008 step (iii) (FR-006, FR-011; maintainer ruling 2026-11-09, condition 2): THE CREW'S OWN ENTRY POINTS FOR
+    # STOPS (b) AND (c). The crew raises the stop - it disputes an open finding, proposes to defer one, or asks the human for
+    # a judgment - and the human's typed line answers it (Invoke-ReviewCampaignStopAnswerLanding). Each writer sets its own
+    # reason, never a sentence from the old menu. One stop at a time: while one waits for the human, no other is raised. A
+    # refusal says why in plain words, returns written = $false and writes nothing.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$StoreRoot,
+        [Parameter(Mandatory)][string]$CampaignId,
+        [Parameter(Mandatory)][ValidateSet('dispute', 'propose-defer', 'ask')][string]$Kind,
+        [AllowEmptyString()][string]$FindingId = '',
+        [AllowEmptyString()][string]$Text = '',
+        [AllowEmptyString()][string]$TargetDigest = 'unresolved',
+        [string]$ObservedAt = ([DateTimeOffset]::UtcNow.ToString('o'))
+    )
+    $refuse = { param([string]$Reason, [string]$Message) [pscustomobject]@{ written = $false; reason = $Reason; message = ($Message + ' Nothing was recorded.'); stop = $null; surface = @() } }
+    $FindingId = ([string]$FindingId).Trim(); $Text = ([string]$Text).Trim()
+    switch ($Kind) {
+        'dispute' {
+            if ([string]::IsNullOrWhiteSpace($FindingId)) { return (& $refuse 'finding-required' 'A dispute names the finding it disputes: --dispute <finding-id> --reason <why>.') }
+            if ([string]::IsNullOrWhiteSpace($Text)) { return (& $refuse 'reason-required' 'A dispute needs the crew''s reason, so the human can judge it: --dispute <finding-id> --reason <why>.') }
+        }
+        'propose-defer' {
+            if ([string]::IsNullOrWhiteSpace($FindingId)) { return (& $refuse 'finding-required' 'A deferral names the finding it would move: --propose-defer <finding-id> --to <backlog item or iteration>.') }
+            if ([string]::IsNullOrWhiteSpace($Text)) { return (& $refuse 'destination-required' 'A deferral needs the place the finding would go: --propose-defer <finding-id> --to <backlog item or iteration>.') }
+        }
+        'ask' {
+            if ([string]::IsNullOrWhiteSpace($Text)) { return (& $refuse 'question-required' 'A question for the human needs its text: --ask <question>.') }
+        }
+    }
+    if ($Text.Length -gt 2000) { return (& $refuse 'text-too-long' 'The text is longer than 2000 characters; say it shorter.') }
+    if ($null -ne (Get-ReviewCampaignOpenStop -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        return (& $refuse 'stop-already-open' 'A review stop is already waiting for the human''s typed line, and it is answered first.')
+    }
+    if ([bool](Get-ReviewCampaignLoopState -StoreRoot $StoreRoot -CampaignId $CampaignId).stopped_here) {
+        return (& $refuse 'review-stopped-here' 'The human stopped the review here, so there is no review left to raise a stop in.')
+    }
+    $label = ''
+    if ($Kind -cne 'ask') {
+        $finding = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $FindingId -or [string]$_.finding_key -ceq $FindingId }) | Select-Object -First 1
+        if ($null -eq $finding) {
+            return (& $refuse 'finding-not-open' ('Finding {0} is not open in this review, so there is nothing to {1}.' -f $FindingId, $(if ($Kind -ceq 'dispute') { 'dispute' } else { 'defer' })))
+        }
+        $label = ('{0} ({1})' -f $(if ($finding.finding_id) { [string]$finding.finding_id } else { [string]$finding.finding_key }), [string]$finding.title)
+    }
+    $recommendation = switch ($Kind) {
+        'dispute' { '{0}: {1}' -f $label, $Text }
+        'propose-defer' { '{0} to {1}.' -f $label, $Text }
+        default { $Text }
+    }
+    $budget = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $CampaignId
+    $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed ([int]$budget.rounds_used) -BudgetTotal ([Math]::Max(1, [int]$budget.budget_total))
+    $runId = 'run-crew-' + (Get-ReviewCampaignStableToken -Value ('{0}/{1}/{2}/{3}/{4}' -f $CampaignId, $Kind, $FindingId, $Text, $ObservedAt) -Length 20)
+    $stopKind = if ($Kind -ceq 'ask') { 'c-judgment' } else { 'b-dispute-or-defer' }
+    $fact = New-ReviewCampaignPendingPauseFact -CampaignId $CampaignId -RunId $runId -TargetDigest $(if ([string]::IsNullOrWhiteSpace($TargetDigest)) { 'unresolved' } else { $TargetDigest }) `
+        -Decision $decision -ObservedAt $ObservedAt -StopKind $stopKind -StopReason $Kind
+    $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue $recommendation -Force
+    $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact
+    $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+    return [pscustomobject]@{ written = $true; reason = $Kind; message = ''; stop = $fact; surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings) }
+}
+
+function Invoke-ReviewCampaignHaltLanding {
+    # The typed `stop the review here`, captured with no stop open (bound to no run), lands as a stop of its own: a pause
+    # fact (stop (c), reason human-halt) answered `stop-here` in the same act, then the capture is spent. Returns the capture
+    # it landed, or $null when there is none.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    if (-not (Get-Command -Name 'Get-SpecrewPauseDecisionAuthorization' -ErrorAction SilentlyContinue)) { return $null }
+    $capture = Get-SpecrewPauseDecisionAuthorization -ProjectRoot $ProjectRoot -Choice stop-here
+    if ($null -eq $capture -or -not [string]::IsNullOrWhiteSpace([string]$capture.run_id)) { return $null }
+    $at = [DateTimeOffset]::UtcNow.ToString('o')
+    $digest = 'unresolved'
+    try { $state = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $ProjectRoot; if ($null -ne $state -and [bool]$state.ok) { $digest = [string]$state.tree_id } } catch { $digest = 'unresolved' }
+    $budget = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $CampaignId
+    $runId = 'run-halt-' + (Get-ReviewCampaignStableToken -Value ('{0}/{1}' -f $CampaignId, [string]$capture.response_hash + [string]$capture.observed_at) -Length 20)
+    $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed ([int]$budget.rounds_used) -BudgetTotal ([Math]::Max(1, [int]$budget.budget_total))
+    $fact = New-ReviewCampaignPendingPauseFact -CampaignId $CampaignId -RunId $runId -TargetDigest $digest -Decision $decision -ObservedAt $at -StopKind 'c-judgment' -StopReason 'human-halt'
+    $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue 'The human stopped the review here between stops.' -Force
+    $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact
+    $haltTurn = if ($capture.PSObject.Properties['turn_identity']) { [string]$capture.turn_identity } else { '' }
+    $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $StoreRoot -Fact (New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $runId -Choice stop-here -ObservedAt $at -TurnIdentity $haltTurn)
+    if (Get-Command -Name 'Complete-SpecrewPauseDecisionAuthorization' -ErrorAction SilentlyContinue) {
+        $null = Complete-SpecrewPauseDecisionAuthorization -ProjectRoot $ProjectRoot -Choice stop-here -AuthorizationRef ('review-halt:' + $runId)
+    }
+    return $capture
+}
+
+function New-ReviewCampaignOpenStopRefusal {
+    # The launch refused because a stop waits for the human: nothing reserved, launched or spent, and the stop's own
+    # surface carried out so the CLI and the navigator show the same text.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Identity, [Parameter(Mandatory)][string]$StoreRoot, [AllowNull()]$DesignContext,
+        [Parameter(Mandatory)]$Stop, [AllowEmptyCollection()][object[]]$Diagnostics = @()
+    )
+    $kind = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'stop_kind')
+    $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId ([string]$Identity.campaign_id))
+    # Feature 203 iteration 002, round 4's stop: the refusal names the lines the human already typed for this stop. The
+    # project is the one whose campaign store this is (<project>/.specrew/review/authority); any other store names none.
+    $storedLines = @()
+    $fullStore = [IO.Path]::GetFullPath($StoreRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    if ((($fullStore -replace '\\', '/') -split '/' | Select-Object -Last 3) -join '/' -ceq '.specrew/review/authority') {
+        $projectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $fullStore))
+        try { $storedLines = @(Get-ReviewCampaignStopStoredAnswerLines -ProjectRoot $projectRoot -StoreRoot $StoreRoot -CampaignId ([string]$Identity.campaign_id) -Stop $Stop -OpenFindings $openFindings) }
+        catch { $storedLines = @('Specrew could not check whether you already typed a line for this stop; a line you typed may be waiting.') }
+    }
+    return [pscustomobject][ordered]@{
+        status = 'paused'; reason = ('review-stop-open:' + $kind)
+        reason_detail = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'recommendation')
+        stop_kind = $kind; next_host = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'next_host')
+        invoked = $false; result = $null
+        campaign_id = [string]$Identity.campaign_id; run_id = [string]$Identity.run_id; target_lineage = [string]$Identity.target_lineage
+        store_root = [IO.Path]::GetFullPath($StoreRoot); authority_mode = 'campaign'
+        design_context = if ($null -ne $DesignContext) { [string]$DesignContext.classification } else { '' }
+        resolved_design_context = if ($null -ne $DesignContext) { @($DesignContext.resolved_refs) } else { @() }
+        unresolved_design_context = @()
+        pause = $Stop; pause_decision = $null; pause_run_id = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'run_id')
+        pause_surface = @(Format-ReviewCampaignStopSurface -Stop $Stop -OpenFindings $openFindings -StoredAnswerLines $storedLines)
+        continuation_authorized = $false; continuation_reason = ('review-stop-open:' + $kind)
+        diagnostics = @($Diagnostics)
     }
 }
 
@@ -778,12 +2199,12 @@ function Add-ReviewCampaignRoundPause {
         [AllowEmptyString()][string]$RepoRoot = ''
     )
 
-    # A prior ROUND is one that reached a terminal: it published a result, or it recorded a pause,
-    # or both. Infrastructure failures are excluded here for the same reason FR-014 keeps them off
-    # the allowance - a consumer must not be charged a round for an engine defect.
+    # Feature 203 T008 (DRIFT-052 item 3): the rounds used are the prior rounds that collected a complete review, plus
+    # this one only when it did too. A run that brought back no complete review costs no round, so its pause must not
+    # say it did.
     $budgetState = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $CampaignId -ExcludeRunId $RunId -RepoRoot $RepoRoot
     $invokedPrior = @($budgetState.invoked_results)
-    $roundsUsed = [int]$budgetState.rounds_used + 1
+    $roundsUsed = [int]$budgetState.rounds_used + $(if (Test-ReviewResultSpendsRound -Result $Result) { 1 } else { 0 })
 
     $elapsedMs = [double]([long](Get-ReviewAuthorityProperty -Object $Result -Name 'duration_ms'))
     foreach ($prior in $invokedPrior) {
@@ -803,21 +2224,31 @@ function Add-ReviewCampaignRoundPause {
         -RoundsUsed $roundsUsed -BudgetTotal ([int]$budgetState.budget_total) `
         -ElapsedMinutes ([Math]::Round($elapsedMs / 60000, 0))
 
-    $fact = New-ReviewCampaignPendingPauseFact -CampaignId $CampaignId -RunId $RunId -TargetDigest $TargetDigest -Decision $decision -ObservedAt $ObservedAt
+    # Feature 203 T008 step (iii) (FR-005, FR-006; DRIFT-052 item 5): a round writes a pause fact only for a stop. A
+    # reviewer that changed the frozen copy stops at (c) and never counts as clean (the 2026-11-09 ruling); the round
+    # that spends the last of the budget with a finding still open stops at (a). Any other round - clean, or fix-needed
+    # within the budget - writes nothing: the crew fixes and runs the next round, and no stop asks for one.
+    $stopKind = ''; $stopReason = ''
+    $openFindings = @()
+    if (Test-ReviewResultContainmentViolated -Result $Result) { $stopKind = 'c-judgment'; $stopReason = 'containment-violated' }
+    else {
+        $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+        if ($roundsUsed -ge [int]$budgetState.budget_total -and $openFindings.Count -gt 0) { $stopKind = 'a-budget-spent'; $stopReason = 'budget-spent' }
+    }
+    if ([string]::IsNullOrWhiteSpace($stopKind)) {
+        return [pscustomobject]@{ recorded = $false; decision = $decision; fact = $null; surface = $null; stop_kind = '' }
+    }
+    $fact = New-ReviewCampaignPendingPauseFact -CampaignId $CampaignId -RunId $RunId -TargetDigest $TargetDigest -Decision $decision -ObservedAt $ObservedAt `
+        -StopKind $stopKind -StopReason $stopReason
+    # The stop's own reason (maintainer ruling 2026-11-09): never a sentence from the old menu.
+    $stopReasonText = if ($stopKind -ceq 'c-judgment') { 'The reviewer changed the frozen copy of your files it was reviewing, so its review cannot count as clean, whatever it found.' }
+    else { 'The review budget is spent and findings are still open.' }
+    $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue $stopReasonText -Force
     $recorded = $false
     try { $recorded = [bool](Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact).created }
     catch { $recorded = $false }
-
-    if (-not (Get-Command -Name 'Format-ReviewCampaignPauseSurface' -ErrorAction SilentlyContinue)) {
-        $navigator = Join-Path $PSScriptRoot 'continuous-co-review-navigator.ps1'
-        if (Test-Path -LiteralPath $navigator -PathType Leaf) { try { . $navigator } catch { $null = $_ } }
-    }
-    $surface = if (Get-Command -Name 'Format-ReviewCampaignPauseSurface' -ErrorAction SilentlyContinue) {
-        Format-ReviewCampaignPauseSurface -ProjectName $ProjectName -Decision $decision
-    }
-    else { $null }
-
-    return [pscustomobject]@{ recorded = $recorded; decision = $decision; fact = $fact; surface = $surface }
+    $surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings)
+    return [pscustomobject]@{ recorded = $recorded; decision = $decision; fact = $fact; surface = $surface; stop_kind = $stopKind }
 }
 
 function Invoke-ReviewCampaignStopHereLanding {
@@ -846,6 +2277,8 @@ function Invoke-ReviewCampaignStopHereLanding {
         [Parameter(Mandatory)][string]$AuthorizedBy,
         [Parameter(Mandatory)][string]$AuthorizationRef,
         [Parameter(Mandatory)][string]$Rationale,
+        # Feature 203 T012 (FR-024, FR-041): the typed turn of the `stop the review here` this landing spends.
+        [AllowEmptyString()][string]$TurnIdentity = '',
         [scriptblock]$GatingPrecondition,
         [scriptblock]$VerifyPort,
         [scriptblock]$AcceptPort,
@@ -854,7 +2287,7 @@ function Invoke-ReviewCampaignStopHereLanding {
 
     $context = [pscustomobject]@{
         project_root = $ProjectRoot; store_root = $StoreRoot; campaign_id = $CampaignId; run_id = $RunId
-        authorized_by = $AuthorizedBy; authorization_ref = $AuthorizationRef; rationale = $Rationale
+        authorized_by = $AuthorizedBy; authorization_ref = $AuthorizationRef; rationale = $Rationale; turn_identity = $TurnIdentity
     }
 
     if ($null -eq $VerifyPort) {
@@ -941,7 +2374,7 @@ function Invoke-ReviewCampaignStopHereLanding {
             param($ctx)
             $disposition = Add-ReviewCampaignHumanDisposition -StoreRoot $ctx.store_root -CampaignId $ctx.campaign_id `
                 -RunId $ctx.run_id -Decision accept-current -AuthorizedBy $ctx.authorized_by `
-                -AuthorizationRef $ctx.authorization_ref -Rationale $ctx.rationale
+                -AuthorizationRef $ctx.authorization_ref -Rationale $ctx.rationale -TurnIdentity ([string]$ctx.turn_identity)
             return [pscustomobject]@{ ok = ($null -ne $disposition); reason = 'residuals-accepted' }
         }
     }
@@ -1130,7 +2563,7 @@ function Invoke-ReviewCampaignStopHereLanding {
         # naming only "minor findings" told a human who had just accepted two majors that nothing
         # above minor remained. The severity-neutral phrase is honest for both shapes; the accepted
         # counts themselves live in the pause record and the result, not in this scope.
-        ('Review is signed off. Any remaining findings are saved as follow-ups, and the final check ran on your files exactly as they were{0}.' -f $ran)
+        ('Review is signed off. Any remaining findings are listed, one by one, in the review sign-off, and the final check ran on your files exactly as they were{0}.' -f $ran)
     }
     else {
         $whatFailed = switch ($failedStep) {
@@ -1326,7 +2759,7 @@ function Resolve-ReviewCampaignPublicIdentity {
         # conclude the feature did not exist and to propose bypassing the gate.
         throw ('Specrew could not work out which feature this review is for. It looked at the lifecycle ' +
             'state, the active feature record, and the branch name, and none of them named one. ' +
-            'Tell it directly: specrew review --live --feature <feature-id> --approve-round. Approving the round is the human''s decision - their typed reply `approved for review round` (as a normal chat message - a reply inside a question UI or picker is not captured) is captured from the conversation, and the command consumes it.')
+            'Tell it directly: specrew review --live --feature <feature-id>. The review budget approved with the implementation pays for the round.')
     }
     $featureDirectory = Join-Path $root "specs/$feature"
     if (-not (Test-Path -LiteralPath $featureDirectory -PathType Container)) { throw "review-campaign-feature-missing:$feature" }
@@ -1342,7 +2775,7 @@ function Resolve-ReviewCampaignPublicIdentity {
     if (-not (Test-ReviewCampaignIterationIdentity -Value $iteration)) { throw 'review-campaign-active-iteration-unresolved' }
 
     $featureSlug = ConvertTo-ReviewCampaignSlug -Value $feature -MaximumLength 44
-    $campaignId = "cmp-$featureSlug-i$iteration"
+    $campaignId = Get-ReviewCampaignIdForIteration -FeatureId $feature -IterationNumber ([string]$iteration)
     $lineageId = "lin-$featureSlug"
     if ([string]::IsNullOrWhiteSpace($RunId)) {
         # DRIFT-199-I001-007: the stamp separator must stay LOWERCASE-SAFE. Run ids become
@@ -1415,7 +2848,6 @@ function Invoke-ReviewCampaignCommand {
         [string]$ReviewerHost,
         [switch]$ReviewerHostExplicit,
         [string]$Model,
-        [string]$GrantAuthorizationRef,
         [AllowEmptyCollection()][string[]]$DesignContextRefs = @(),
         [AllowEmptyCollection()][string[]]$ExcludedPathPatterns = @(),
         [string]$ReviewScope = 'Review the complete frozen target and return the versioned candidate JSON contract.',
@@ -1425,7 +2857,12 @@ function Invoke-ReviewCampaignCommand {
         [string]$StagingRoot,
         [string]$TargetRoot,
         [AllowNull()]$Ports,
-        [scriptblock]$ProgressSink
+        [scriptblock]$ProgressSink,
+        # Feature 203 T008 (FR-009): what the engine needs to choose the reviewer: who wrote the code, the project's reviewer
+        # catalog, and (tests) how to build the ports for the reviewer it chose.
+        [AllowEmptyString()][string]$CodeWriterHost = '',
+        [AllowEmptyString()][string]$ReviewerConfigPath = '',
+        [scriptblock]$PortsFactory
     )
     $progressCollector = New-ReviewProgressCollector -ExternalSink $ProgressSink
     $authority = Get-ContinuousCoReviewAuthorityDecision -ConfigPath $AuthorityConfigPath
@@ -1467,33 +2904,17 @@ function Invoke-ReviewCampaignCommand {
         $hostCommandAvailable = $null -ne $hostDefinition -and
             -not [string]::IsNullOrWhiteSpace([string]$hostDefinition.command) -and
             $null -ne (Get-Command -Name ([string]$hostDefinition.command) -ErrorAction SilentlyContinue)
-        $hostAuthorized = -not [string]::IsNullOrWhiteSpace($GrantAuthorizationRef)
-        if ($null -eq $hostDefinition -or -not $hostCommandAvailable -or -not $hostAuthorized) {
-            # T014: SAY WHICH OF THE THREE FAILED.
-            #
-            # One sentence used to cover three unrelated conditions - not catalogued, not installed, not
-            # approved - so a MISSING APPROVAL read as "codex is not installed" and sent the consumer to
-            # reinstall a tool that works perfectly. It fires on exactly the path a human answering a
-            # pause takes, because that path supplies a host and may not supply an approval.
-            #
-            # Ordered from the condition the consumer can act on most directly. Approval is checked LAST
-            # of the three but reported FIRST when it is the only failure, because it is the one they
-            # can fix in the next keystroke.
-            $failedCondition = if ($null -eq $hostDefinition) { 'not-cataloged' }
-            elseif (-not $hostCommandAvailable) { 'not-installed' }
-            else { 'not-approved' }
+        if ($null -eq $hostDefinition -or -not $hostCommandAvailable) {
+            # T014: SAY WHICH CONDITION FAILED. A host that is not catalogued and a host that is not installed are fixed
+            # in different places. Feature 203 T008 (FR-010): there is no third, approval condition; the budget grant is
+            # the launch authority, checked below.
+            $failedCondition = if ($null -eq $hostDefinition) { 'not-cataloged' } else { 'not-installed' }
             $conditionSentence = switch ($failedCondition) {
                 'not-cataloged' { "Specrew does not recognise the reviewer '$ReviewerHost'. Check the name, or list the reviewers this project can use with: specrew review --list-hosts" }
-                'not-installed' { "The reviewer '$ReviewerHost' is set up for this project, but its command is not on this machine. Install it, or choose one that is available with: specrew review --list-hosts" }
-                default { "This review round needs the human''s approval before it can run. Their typed reply `approved for review round`, as a normal chat message, is the approval - a reply inside a question UI or picker is not captured; once they have typed it, run: specrew review --live --approve-round. From their own terminal, the human can also run that command directly - their invocation is itself the approval." }
+                default { "The reviewer '$ReviewerHost' is set up for this project, but its command is not on this machine. Install it, or choose one that is available with: specrew review --list-hosts" }
             }
-            # THE TOKEN ITSELF MUST STOP LYING, not just the sentence beside it. For the two genuine
-            # host conditions the host really is the problem, so the long-standing
-            # `requested-host-not-available:` prefix is KEPT - other tooling classifies on it, and
-            # renaming a true token to add detail would be churn. A MISSING APPROVAL is not a host
-            # problem at all, so it gets its own token; that conflation is the whole defect.
-            $reasonToken = if ($failedCondition -ceq 'not-approved') { 'review-round-not-approved' }
-            else { "requested-host-not-available:{0}:{1}" -f $failedCondition, $ReviewerHost }
+            # The long-standing `requested-host-not-available:` prefix is kept: other tooling classifies on it.
+            $reasonToken = "requested-host-not-available:{0}:{1}" -f $failedCondition, $ReviewerHost
             return [pscustomobject][ordered]@{
                 status = 'not-started'
                 reason = $reasonToken
@@ -1519,233 +2940,236 @@ function Invoke-ReviewCampaignCommand {
     if (Test-ReviewTargetPathUnderRoot -Path $StagingRoot -Root $root) {
         throw "review-campaign-staging-root-inside-origin:$StagingRoot"
     }
-    # FR-003, WIRED TO THE COMMAND. This check existed as Test-ReviewCampaignContinuationAuthorized and
-    # nothing in production called it, so a round that ended in a pause did not stop the next one from
-    # spending - the exact self-minted continuation ledger obs-6 recorded, where one grant was stretched
-    # across seven rounds. It sits BEFORE grant persistence, harness selection, reservation and snapshot,
-    # so a refusal costs nothing.
-    #
-    # The digest is deliberately NOT consulted here. A moved tree SUPERSEDES a pause for the purpose of
-    # quieting the stop surface (Test-ReviewCampaignPendingPauseQuiet), but it does not authorize a
-    # spend: fixing the code is not answering the question. Only the human's numbered reply is.
-    $latestPause = $null
-    try { $latestPause = Get-ReviewCampaignLatestPause -StoreRoot $StoreRoot -CampaignId $identity.campaign_id }
+    # Feature 203 T008 (FR-003, FR-008, FR-010; DRIFT-052): THE LAUNCH AUTHORITY. The campaign's budget grant, or the
+    # floor its recorded before-implement verdict earns; there is no per-round approval. Resolved read-only before any
+    # pause, grant, reservation or snapshot, so a refusal writes nothing and spends nothing.
+    $launchAuthority = $null
+    try {
+        $launchAuthority = Resolve-ReviewCampaignLaunchAuthority -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id `
+            -FeatureId ([string]$identity.feature_id) -IterationNumber ([string]$identity.iteration_number)
+    }
     catch {
         return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
             -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
     }
-
-    # A PAUSE THAT COULD NOT BE WRITTEN MUST NOT READ AS "NO PAUSE".
-    #
-    # Recording the pause is deliberately forgiving - Add-ReviewCampaignRoundPause swallows write
-    # errors and the round still returns its terminal result, because a pause that cannot be recorded
-    # must not destroy a review the human already paid for. That tolerance was HARMLESS while nothing
-    # read pause facts. This guard reads them, so the same tolerance became an open door: a failed
-    # write leaves no pause, the guard sees nothing to enforce, and the next command reserves and
-    # invokes another reviewer with no numbered answer given - the unbounded loop the feature exists to
-    # stop.
-    #
-    # ADDING A CONSUMER CHANGES THE RISK OF AN EXISTING TOLERANCE. The fail-soft was not wrong before
-    # and is not wrong now; what changed is that something now depends on its output.
-    #
-    # So absence is checked against the store's own evidence rather than trusted: if the newest INVOKED
-    # round has no pause fact, the pause is MISSING rather than absent, and this fails closed. The
-    # invoked filter is FR-014's, so a pre-invocation failure - which correctly publishes a run record
-    # without ever pausing - cannot trip it.
-    if ($null -eq $latestPause) {
-        $newestInvoked = $null
-        try {
-            $newestInvoked = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $identity.campaign_id |
-                    Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'runtime_outcome') -notin @('preflight-failed', 'claim-contended', 'launch-failed') } |
-                    Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' }) | Select-Object -Last 1
+    if (-not [bool]$launchAuthority.ok) {
+        return [pscustomobject][ordered]@{
+            status = 'not-started'; reason = [string]$launchAuthority.reason; reason_detail = [string]$launchAuthority.detail
+            invoked = $false; result = $null; campaign_id = $identity.campaign_id; run_id = $identity.run_id
+            target_lineage = $identity.target_lineage; authority_mode = 'campaign'
+            design_context = [string]$designContext.classification
+            resolved_design_context = @($designContext.resolved_refs); unresolved_design_context = @()
+            resolved_timeout_seconds = $TimeoutSeconds
+            diagnostics = Get-ReviewProgressDiagnostics -Events @($progressCollector.events)
         }
-        catch {
-            return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
-                -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
-        }
-        if ($null -ne $newestInvoked) {
+    }
+    # Feature 203 T008 step (iii) (FR-005, FR-006; DRIFT-052 item 5): THE LOOP'S OWN GATE, before any grant, reservation or
+    # snapshot, so a refusal writes and spends nothing. It refuses for two reasons only. A stop that waits for the human's
+    # typed line. And files unchanged since the last round that collected a review: after a fix-needed round that waits for
+    # the crew's fix, and after a clean round it means the review has ended. Neither asks the human for a round (FR-006).
+    $openStop = $null; $loopState = $null
+    try {
+        $openStop = Get-ReviewCampaignOpenStop -StoreRoot $StoreRoot -CampaignId $identity.campaign_id
+        if ($null -eq $openStop) { $loopState = Get-ReviewCampaignLoopState -StoreRoot $StoreRoot -CampaignId $identity.campaign_id }
+    }
+    catch {
+        return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
+            -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
+    }
+    if ($null -ne $openStop) {
+        return New-ReviewCampaignOpenStopRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext -Stop $openStop `
+            -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events))
+    }
+    # Fix 7 (maintainer classification 2026-11-09): a round that stops at (c) must be recorded as a stop. Recording it is
+    # forgiving so a failed write cannot destroy the review the human paid for, which leaves a containment-violated round
+    # with no stop on record - and that must not read as "no stop". The launch records the missing (c) stop now and shows
+    # it; when that write fails too, it refuses and says what could not be saved. Nothing is launched or spent either way.
+    if ([bool]$loopState.containment_violated -and -not [string]::IsNullOrWhiteSpace([string]$loopState.last_spent_run_id)) {
+        $violatedRunId = [string]$loopState.last_spent_run_id
+        $hasRecord = $false
+        try { $hasRecord = @(Get-ReviewCampaignPauseRecords -StoreRoot $StoreRoot -CampaignId $identity.campaign_id | Where-Object { [string]$_.run_id -ceq $violatedRunId }).Count -gt 0 }
+        catch { $hasRecord = $false }
+        if (-not $hasRecord) {
+            $recordedStop = $null; $writeFailure = ''
+            try {
+                $budgetNow = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $identity.campaign_id
+                $missingDecision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed ([int]$budgetNow.rounds_used) -BudgetTotal ([Math]::Max(1, [int]$budgetNow.budget_total))
+                $missingStop = New-ReviewCampaignPendingPauseFact -CampaignId $identity.campaign_id -RunId $violatedRunId -TargetDigest ([string]$loopState.last_spent_digest) `
+                    -Decision $missingDecision -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -StopKind 'c-judgment' -StopReason 'containment-violated'
+                $missingStop | Add-Member -NotePropertyName recommendation -NotePropertyValue 'The reviewer changed the frozen copy of your files it was reviewing, so its review cannot count as clean, whatever it found.' -Force
+                $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $missingStop
+                $recordedStop = Get-ReviewCampaignOpenStop -StoreRoot $StoreRoot -CampaignId $identity.campaign_id
+            }
+            catch { $writeFailure = $_.Exception.Message }
+            if ($null -ne $recordedStop) {
+                return New-ReviewCampaignOpenStopRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext -Stop $recordedStop `
+                    -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events))
+            }
             return [pscustomobject][ordered]@{
-                status = 'paused'; reason = 'review-round-paused:pause-record-missing-for-completed-round'
-                invoked = $false; result = $null
-                campaign_id = $identity.campaign_id; run_id = $identity.run_id; target_lineage = $identity.target_lineage
-                store_root = [IO.Path]::GetFullPath($StoreRoot); authority_mode = 'campaign'
+                status = 'paused'; reason = 'pause-record-missing-for-completed-round'; reason_detail = $writeFailure
+                invoked = $false; result = $null; campaign_id = $identity.campaign_id; run_id = $identity.run_id
+                target_lineage = $identity.target_lineage; store_root = [IO.Path]::GetFullPath($StoreRoot); authority_mode = 'campaign'
                 design_context = [string]$designContext.classification
                 resolved_design_context = @($designContext.resolved_refs); unresolved_design_context = @()
                 pause = $null; pause_decision = $null
-                pause_run_id = [string](Get-ReviewAuthorityProperty -Object $newestInvoked -Name 'run_id')
                 pause_surface = @(
-                    'A review round finished, but Specrew could not save the record of what it found.',
+                    'Specrew did not start another review round. The last round''s reviewer changed the frozen copy of your files it was reviewing, so that round is a review stop that needs your decision, and Specrew could not save the record of that stop.',
                     '',
-                    'Because that record is missing, Specrew cannot tell whether you have answered it, so it will not start another review.',
-                    'This protects you from paying for rounds nobody asked for.',
+                    ('What could not be saved: ' + $(if ([string]::IsNullOrWhiteSpace($writeFailure)) { 'the stop could not be read back after writing it' } else { $writeFailure })),
                     '',
-                    'What to do: check that Specrew can write to its own folder under .specrew/review/authority, then run the review again.'
+                    'Nothing was launched, recorded or spent. Check that the folder .specrew/review/authority in this project can be written, then run the review again; the stop is shown to you then.'
                 )
-                continuation_authorized = $false
-                continuation_reason = 'pause-record-missing-for-completed-round'
+                continuation_authorized = $false; continuation_reason = 'pause-record-missing-for-completed-round'
                 diagnostics = Get-ReviewProgressDiagnostics -Events @($progressCollector.events)
             }
         }
     }
-    if ($null -ne $latestPause) {
-        try {
-            $budgetState = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $identity.campaign_id `
-                -ExcludeRunId $identity.run_id -RepoRoot $RepoRoot
+    if ([bool]$loopState.stopped_here) {
+        $uncovered = @($loopState.open_findings | ForEach-Object {
+                $where = if ($null -eq $_.location) { '' } elseif ($_.location -is [string]) { (' at ' + $_.location) } else { '' }
+                ('{0} ({1}) {2}{3}' -f [string]$_.finding_id, [string]$_.severity, [string]$_.title, $where)
+            })
+        $stoppedDetail = ('Specrew did not start another review round, because the human stopped the review here. {0} Nothing was launched, recorded or spent. To reopen the review, the human can type, as a normal chat message (a reply inside a question UI or picker is not captured): approved for allowance reset.' -f `
+                $(if ($uncovered.Count -gt 0) { 'Still uncovered: ' + ($uncovered -join '; ') + '.' } else { 'Nothing is left open.' }))
+        return [pscustomobject][ordered]@{
+            status = 'not-started'; reason = 'review-stopped-here'; reason_detail = $stoppedDetail; open_findings = @($loopState.open_findings)
+            invoked = $false; result = $null; campaign_id = $identity.campaign_id; run_id = $identity.run_id
+            target_lineage = $identity.target_lineage; store_root = [IO.Path]::GetFullPath($StoreRoot); authority_mode = 'campaign'
+            design_context = [string]$designContext.classification
+            resolved_design_context = @($designContext.resolved_refs); unresolved_design_context = @()
+            continuation_authorized = $false; continuation_reason = 'review-stopped-here'
+            diagnostics = Get-ReviewProgressDiagnostics -Events @($progressCollector.events)
         }
-        catch {
-            return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
-                -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
-        }
-        $pauseDecisions = @()
-        if ($null -ne $latestPause.decision) { $pauseDecisions = @($latestPause.decision) }
-        $roundsSinceDecision = 0
-        if ($null -ne $latestPause.decision) {
-            # WHAT THIS COUNTER MEASURES, stated because the last counter that left it implicit took a
-            # day to pin (T008's naming convention): it is INVOKED ROUNDS SINCE THE HUMAN'S ANSWER. It
-            # is NOT runs, and it is NOT allowance slots.
-            #
-            # The distinction is FR-014's own, and this counter broke it hours after the requirement was
-            # honoured elsewhere. A pre-invocation failure PUBLISHES a run record - correctly, that is
-            # FR-014 working - so counting run records made a round that never launched a reviewer
-            # consume the answer, while the F4 disclosure on the very same failure told the human their
-            # authorization was still available. Same requirement, two counters, opposite behaviour.
-            #
-            # The filter is FR-014's existing discriminator, reused verbatim rather than re-derived, so
-            # the two cannot drift apart: a run whose runtime_outcome is preflight-failed,
-            # claim-contended, or launch-failed never reached a reviewer and therefore never spent the
-            # round the human authorized.
-            $decidedAtValue = Get-ReviewAuthorityProperty -Object $latestPause.decision -Name 'observed_at'
-            if ($null -ne $decidedAtValue) {
-                try {
-                    $decidedAt = ConvertTo-ReviewAuthorityTimestamp -Value $decidedAtValue -FieldName 'pause-decision.observed_at'
-                    $roundsSinceDecision = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $identity.campaign_id |
-                            Where-Object {
-                                $startedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at'
-                                $startedAt -gt $decidedAt -and
-                                [string](Get-ReviewAuthorityProperty -Object $_ -Name 'runtime_outcome') -notin @('preflight-failed', 'claim-contended', 'launch-failed')
-                            }).Count
-                }
-                catch {
-                    return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
-                        -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
-                }
-            }
-        }
-        # W28: A PAUSE ANSWER GOVERNS THE SNAPSHOT IT WAS ABOUT, NOT THE CAMPAIGN FOREVER.
-        #
-        # Test-ReviewCampaignPendingPauseQuiet already states the rule this gate was missing: "a pause
-        # whose target no longer matches the current tree is SUPERSEDED - it describes work that has
-        # moved on". The quiet rule honoured that; this gate did not, and read the old answer as binding
-        # whatever the tree now contains.
-        #
-        # Measured 2026-08-19 (KeyContextAI): a review of the PLANNING artifacts was answered "stop
-        # here" - correctly, nothing was found and nothing needed fixing - and the whole iteration's
-        # code was then written. Every attempt to review that code was refused with
-        # choice-does-not-continue:stop-here, so the signoff gate said "your last review no longer
-        # covers these files, run a fresh review" while the campaign said "you already said stop". The
-        # only documented escape was an allowance reset, which asks the human to REPAIR the machinery
-        # rather than to decide anything - and the code went unreviewed.
-        #
-        # Superseding does not weaken FR-003. Continuation still needs an explicit human act; that act
-        # is the fresh round approval rather than an answer about a snapshot that no longer exists.
-        # FAIL-CLOSED: if the current digest cannot be resolved the gate applies exactly as before,
-        # because "I could not tell whether the tree moved" must never open a round.
-        $pauseSuperseded = $false
-        try {
-            $pauseDigest = [string](Get-ReviewAuthorityProperty -Object $latestPause.pause -Name 'target_digest')
-            if (-not [string]::IsNullOrWhiteSpace($pauseDigest)) {
-                $currentState = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $root
-                if ($null -ne $currentState -and [bool]$currentState.ok -and
-                    -not [string]::IsNullOrWhiteSpace([string]$currentState.tree_id) -and
-                    [string]$currentState.tree_id -cne $pauseDigest) {
-                    $pauseSuperseded = $true
-                }
-            }
-        }
-        catch { $pauseSuperseded = $false }
-
-        # The budget is a SEPARATE cap and supersession must not lift it. Caught by the existing
-        # public-command fixture, which refuses a fifth round even on an authorized continuation: the
-        # first version of this branch returned authorized without consulting the budget at all.
-        $continuation = if ($pauseSuperseded) {
-            if ([int]$budgetState.budget_total -le 0 -or [int]$budgetState.rounds_used -ge [int]$budgetState.budget_total) {
-                [pscustomobject]@{ authorized = $false; reason = 'review-round-budget-exhausted'; choice = $null }
+    }
+    # Round B finding 2: the same files are refused only when the last round established something to wait on - clean
+    # coverage, or findings that need a change to the code. A degraded round with nothing open covered nothing, so the
+    # same files can be reviewed again while the budget lasts.
+    if (-not [string]::IsNullOrWhiteSpace([string]$loopState.last_spent_digest) -and -not [bool]$loopState.rerun_judged -and
+        ([bool]$loopState.ended_clean -or @($loopState.open_findings).Count -gt 0)) {
+        # Fail-open on an unreadable digest: the snapshot that follows refuses on its own, and the budget still bounds it.
+        $currentState = $null
+        try { $currentState = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $root } catch { $currentState = $null }
+        if ($null -ne $currentState -and [bool]$currentState.ok -and [string]$currentState.tree_id -ceq [string]$loopState.last_spent_digest) {
+            $unchangedDetail = if ([bool]$loopState.ended_clean) {
+                'Specrew did not start another review round, because the review of these files has ended clean: the last round reviewed them as they are now and nothing is open. Nothing was launched, recorded or spent.'
             }
             else {
-                [pscustomobject]@{ authorized = $true; reason = 'pause-superseded-by-moved-tree'; choice = $null }
+                ('Specrew did not start another review round, because the last round already reviewed these files as they are now and {0} still open. Fix {1} within the approved tasks; the next round runs once the files have changed. Nothing was launched, recorded or spent.' -f `
+                        $(if (@($loopState.open_findings).Count -eq 1) { '1 finding is' } else { ('{0} findings are' -f @($loopState.open_findings).Count) }), $(if (@($loopState.open_findings).Count -eq 1) { 'it' } else { 'them' }))
             }
-        }
-        else {
-            Test-ReviewCampaignContinuationAuthorized -PendingPause $latestPause.pause `
-                -PauseDecisions $pauseDecisions -RoundsSinceDecision $roundsSinceDecision `
-                -RoundsUsed ([int]$budgetState.rounds_used) -BudgetTotal ([int]$budgetState.budget_total)
-        }
-        if (-not $continuation.authorized) {
-            # The findings come from the RESULT, not from the pause fact - the fact stores counts only,
-            # which is exactly why the resumed surface had nothing to show. Read defensively and
-            # unwrapped with a direct assignment: the accessor returns collections with -NoEnumerate.
-            # The navigator is NOT in _load.ps1's set, so it must be pulled in the same lazy way
-            # Add-ReviewCampaignRoundPause already does for its sibling renderer. Missed here because
-            # every fixture dot-sources the navigator in BeforeAll - so the suite was green while the
-            # shipped path threw "Format-ReviewCampaignOutstandingPause is not recognized" on the first
-            # real paused invocation. A fixture can only prove the shape it invents, and it invented a
-            # load order production does not have.
-            if (-not (Get-Command -Name 'Format-ReviewCampaignOutstandingPause' -ErrorAction SilentlyContinue)) {
-                $navigatorModule = Join-Path $PSScriptRoot 'continuous-co-review-navigator.ps1'
-                if (Test-Path -LiteralPath $navigatorModule -PathType Leaf) { try { . $navigatorModule } catch { $null = $_ } }
-            }
-            $pausedRoundFindings = $null
-            try {
-                $pausedResult = Get-ReviewRunAuthorityFact -StoreRoot $StoreRoot -CampaignId $identity.campaign_id `
-                    -RunId ([string]$latestPause.run_id) -Stage result
-                if ($null -ne $pausedResult) { $pausedRoundFindings = Get-ReviewAuthorityProperty -Object $pausedResult -Name 'findings' }
-            }
-            catch { $pausedRoundFindings = $null }
             return [pscustomobject][ordered]@{
-                status = 'paused'; reason = ('review-round-paused:' + [string]$continuation.reason)
-                invoked = $false; result = $null
-                campaign_id = $identity.campaign_id; run_id = $identity.run_id; target_lineage = $identity.target_lineage
-                store_root = [IO.Path]::GetFullPath($StoreRoot); authority_mode = 'campaign'
+                status = 'not-started'; reason = 'review-tree-unchanged'; reason_detail = $unchangedDetail
+                ended_clean = [bool]$loopState.ended_clean; open_findings = @($loopState.open_findings)
+                invoked = $false; result = $null; campaign_id = $identity.campaign_id; run_id = $identity.run_id
+                target_lineage = $identity.target_lineage; store_root = [IO.Path]::GetFullPath($StoreRoot); authority_mode = 'campaign'
                 design_context = [string]$designContext.classification
                 resolved_design_context = @($designContext.resolved_refs); unresolved_design_context = @()
-                # The surface the human must answer, carried OUT so the CLI can re-render it verbatim
-                # rather than reconstructing a decision from a status string.
-                pause = $latestPause.pause
-                pause_decision = $latestPause.decision
-                pause_run_id = [string]$latestPause.run_id
-                pause_surface = @(Format-ReviewCampaignOutstandingPause `
-                        -ProjectName $(if (-not [string]::IsNullOrWhiteSpace($FeatureId)) { $FeatureId } else { Split-Path -Leaf $root }) `
-                        -Fact $latestPause.pause -Findings $pausedRoundFindings)
-                continuation_authorized = $false
-                continuation_reason = [string]$continuation.reason
+                continuation_authorized = $false; continuation_reason = 'review-tree-unchanged'
                 diagnostics = Get-ReviewProgressDiagnostics -Events @($progressCollector.events)
             }
         }
     }
-    if (-not [string]::IsNullOrWhiteSpace($GrantAuthorizationRef)) {
-        # One human authorization reference creates at most one campaign slot. A new run that reuses
-        # the same reference sees the already-spent grant; it does not mint another allowance slot.
-        $grantId = 'grant-' + (Get-ReviewCampaignStableToken -Value "$($identity.campaign_id)/$GrantAuthorizationRef" -Length 20)
-        $grant = [pscustomobject][ordered]@{
-            schema_version = '1.0'; fact_type = 'grant'; campaign_id = $identity.campaign_id; grant_id = $grantId
-            slots = 1; authority_kind = 'human'; authorization_ref = $GrantAuthorizationRef
-            observed_at = [DateTimeOffset]::UtcNow.ToString('o')
-        }
-        $existingGrant = @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $identity.campaign_id -Kind grants | Where-Object { [string]$_.grant_id -ceq $grantId })
-        if ($existingGrant.Count -eq 0) {
-            try { Add-ReviewCampaignGrantFact -StoreRoot $StoreRoot -Fact $grant | Out-Null }
+    # Feature 203 T008 (FR-004, FR-008, FR-010): THE BUDGET GATE, for every launch. A floor grant is recorded first when
+    # the campaign has none (it cites the verdict resolved above); then the one counter decides, and the launch gets
+    # a one-slot grant minted from the budget. No reviewer is invoked past budget_total.
+    $launchBudget = $null
+    try {
+        if ($null -ne $launchAuthority.floor_verdict) {
+            $floorGrant = New-ReviewCampaignFloorGrantFact -CampaignId $identity.campaign_id -Verdict $launchAuthority.floor_verdict `
+                -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -RepoRoot $root
+            try { $null = Add-ReviewCampaignBudgetGrantFact -StoreRoot $StoreRoot -Fact $floorGrant }
             catch {
+                # A concurrent launch recorded the same floor first; its grant is the campaign's.
                 if ($_.Exception.Message -notlike 'review-store-corruption:conflicting-immutable-fact:*') { throw }
-                $existingGrant = @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $identity.campaign_id -Kind grants | Where-Object { [string]$_.grant_id -ceq $grantId })
-                if ($existingGrant.Count -ne 1) { throw }
             }
         }
-        if ($existingGrant.Count -gt 0 -and ([string]$existingGrant[0].authorization_ref -cne $GrantAuthorizationRef -or [int]$existingGrant[0].slots -ne 1)) {
-            throw "review-store-corruption:grant-identity-mismatch:$grantId"
+        $launchBudget = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $identity.campaign_id -ExcludeRunId $identity.run_id -RepoRoot $root
+    }
+    catch {
+        return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
+            -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
+    }
+    # SPECREW-AUTHORITY-CONSUMER: review-round-budget
+    if (-not [bool]$launchBudget.continuation_available) {
+        return [pscustomobject][ordered]@{
+            status = 'not-started'; reason = 'review-round-budget-exhausted'; reason_detail = (Format-ReviewCampaignBudgetSpentDetail -BudgetState $launchBudget)
+            invoked = $false; result = $null; campaign_id = $identity.campaign_id; run_id = $identity.run_id
+            target_lineage = $identity.target_lineage; store_root = [IO.Path]::GetFullPath($StoreRoot); authority_mode = 'campaign'
+            design_context = [string]$designContext.classification
+            resolved_design_context = @($designContext.resolved_refs); unresolved_design_context = @()
+            rounds_used = [int]$launchBudget.rounds_used; budget_total = [int]$launchBudget.budget_total
+            continuation_authorized = $false; continuation_reason = 'review-round-budget-exhausted'
+            diagnostics = Get-ReviewProgressDiagnostics -Events @($progressCollector.events)
         }
     }
+    # Feature 203 T008 (FR-009, FR-006(d)): THE ENGINE CHOOSES THE REVIEWER from the approved order. A --host is accepted
+    # only when it names the engine's current choice; an exhausted order stops at (d), naming the next reviewer.
+    $hostDecision = $null
+    try {
+        $hostDecision = Resolve-ReviewCampaignReviewerHost -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id `
+            -ReviewerConfigPath $ReviewerConfigPath -CodeWriterHost $CodeWriterHost -LaunchHost $ReviewerHost
+    }
+    catch {
+        return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
+            -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
+    }
+    $launchHost = $ReviewerHost
+    if ([bool]$hostDecision.Enforced) {
+        if ([bool]$hostDecision.Exhausted) {
+            # Feature 203 T008 step (iii) (FR-006(d)): the exhausted order is stop (d), written once as a pause fact, so the
+            # navigator stops on it and `allow reviewer <host>` closes it. The launch that found it reserves nothing.
+            try {
+                $exhaustedDigest = ''
+                try { $exhaustedState = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $root; if ($null -ne $exhaustedState -and [bool]$exhaustedState.ok) { $exhaustedDigest = [string]$exhaustedState.tree_id } } catch { $exhaustedDigest = '' }
+                if ([string]::IsNullOrWhiteSpace($exhaustedDigest)) { $exhaustedDigest = 'unresolved' }
+                $exhaustedDecision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed ([int]$launchBudget.rounds_used) -BudgetTotal ([Math]::Max(1, [int]$launchBudget.budget_total))
+                $stopFact = New-ReviewCampaignPendingPauseFact -CampaignId $identity.campaign_id -RunId $identity.run_id -TargetDigest $exhaustedDigest `
+                    -Decision $exhaustedDecision -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -StopKind 'd-host-outside-order' `
+                    -StopReason 'host-order-exhausted' -NextHost ([string]$hostDecision.NextHost)
+                $stopFact | Add-Member -NotePropertyName recommendation -NotePropertyValue (Format-ReviewCampaignHostOrderExhaustedDetail -Decision $hostDecision) -Force
+                $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $stopFact
+            }
+            catch {
+                return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
+                    -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
+            }
+            $refusal = New-ReviewCampaignOpenStopRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext -Stop $stopFact `
+                -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events))
+            $refusal | Add-Member -NotePropertyName host_order -NotePropertyValue @($hostDecision.Order)
+            return $refusal
+        }
+        if ($ReviewerHostExplicit -and -not [string]::IsNullOrWhiteSpace($ReviewerHost) -and $ReviewerHost.Trim().ToLowerInvariant() -cne [string]$hostDecision.Host) {
+            return [pscustomobject][ordered]@{
+                status = 'not-started'; reason = 'review-host-not-current'
+                reason_detail = ('Specrew did not start the review on {0}, because the reviewer for this round is {1}, the current one in the approved order ({2}). Nothing was launched, recorded or spent. Run the review without --host, or with --host {1}.' -f $ReviewerHost.Trim().ToLowerInvariant(), [string]$hostDecision.Host, (@($hostDecision.Order) -join ', '))
+                current_host = [string]$hostDecision.Host
+                invoked = $false; result = $null; campaign_id = $identity.campaign_id; run_id = $identity.run_id
+                target_lineage = $identity.target_lineage; authority_mode = 'campaign'
+                design_context = [string]$designContext.classification
+                resolved_design_context = @($designContext.resolved_refs); unresolved_design_context = @()
+                diagnostics = Get-ReviewProgressDiagnostics -Events @($progressCollector.events)
+            }
+        }
+        $launchHost = [string]$hostDecision.Host
+    }
+    try {
+        $null = Add-ReviewCampaignLaunchGrant -StoreRoot $StoreRoot -CampaignId $identity.campaign_id -AuthorityRef ([string]$launchBudget.authority_ref) `
+            -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -ReviewerHost $(if ([bool]$hostDecision.Enforced) { $launchHost } else { '' }) `
+            -TurnIdentity ([string]$launchBudget.turn_identity)
+    }
+    catch {
+        return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
+            -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
+    }
+    # Maintainer ruling 2026-11-09: the reviewer is given the open findings by id, and only its explicit answer closes one.
+    try { $ReviewScope = Add-ReviewCampaignOpenFindingsToScope -ReviewScope $ReviewScope -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $identity.campaign_id) }
+    catch {
+        return New-ReviewCampaignAuthorityStoreRefusal -Identity $identity -StoreRoot $StoreRoot -DesignContext $designContext `
+            -Diagnostics (Get-ReviewProgressDiagnostics -Events @($progressCollector.events)) -FailureReason $_.Exception.Message
+    }
+    if ($null -eq $Ports -and $null -ne $PortsFactory) { $Ports = & $PortsFactory $launchHost }
     if ($null -eq $Ports) {
-        $Ports = New-ReviewCampaignProductionPorts -RepoRoot $root -ReviewerHost $ReviewerHost -Model $Model -TargetRoot $TargetRoot `
+        $Ports = New-ReviewCampaignProductionPorts -RepoRoot $root -ReviewerHost $launchHost -Model $Model -TargetRoot $TargetRoot `
             -ExcludedPathPatterns $ExcludedPathPatterns -TimeoutSeconds $TimeoutSeconds
     }
     $run = Invoke-ReviewCampaignRun -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $identity.campaign_id -RunId $identity.run_id `
@@ -1753,7 +3177,8 @@ function Invoke-ReviewCampaignCommand {
         -RuntimePort $Ports.runtime -VerificationPort $Ports.verification -ClockPort $Ports.clock -PromptPath ([string]$Ports.prompt_path) -TimeoutSeconds $TimeoutSeconds `
         -ReviewScope $ReviewScope -DesignContextEmpty:([bool]$designContext.design_context_empty) `
         -FeatureId $(if (-not [string]::IsNullOrWhiteSpace($FeatureId)) { $FeatureId } else { Split-Path -Leaf $root }) -RepoRoot $root `
-        -ProgressSink $progressCollector.sink -AuthorityConfigPath $AuthorityConfigPath
+        -ProgressSink $progressCollector.sink -AuthorityConfigPath $AuthorityConfigPath `
+        -BudgetGrantId ([string]$launchBudget.budget_grant_id) -WindowResetId ([string]$launchBudget.reset_id) -TurnIdentity ([string]$launchBudget.turn_identity)
     # THIS PROJECTION IS WHERE TWO CAPABILITIES DIED, and both were fully built on either side of it.
     # Invoke-ReviewCampaignRun returns `pause` on a terminal round and slot_restored/_note on a
     # pre-invocation failure; specrew-review.ps1 already contains the code to render the restored-slot
@@ -1786,7 +3211,9 @@ function Add-ReviewCampaignHumanDisposition {
         [Parameter(Mandatory)][ValidateSet('accept-current', 'require-correction')][string]$Decision,
         [Parameter(Mandatory)][string]$AuthorizedBy,
         [Parameter(Mandatory)][string]$AuthorizationRef,
-        [Parameter(Mandatory)][string]$Rationale
+        [Parameter(Mandatory)][string]$Rationale,
+        # Feature 203 T012 (FR-041): the typed turn of the decision this disposition records.
+        [AllowEmptyString()][string]$TurnIdentity = ''
     )
     $result = Get-ReviewRunAuthorityFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Stage result
     if ($null -eq $result) { throw 'review-human-disposition-result-missing' }
@@ -1855,6 +3282,7 @@ function Add-ReviewCampaignHumanDisposition {
         authority_kind = 'human'; authorized_by = $AuthorizedBy; authorization_ref = $AuthorizationRef; rationale = $Rationale
         observed_at = [DateTimeOffset]::UtcNow.ToString('o')
     }
+    if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $fact | Add-Member -NotePropertyName turn_identity -NotePropertyValue $TurnIdentity.Trim() }
     $existing = @(Get-ReviewCampaignHumanDispositionFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId | Where-Object { [string]$_.disposition_id -ceq $fact.disposition_id })
     if ($existing.Count -gt 0) {
         return [pscustomobject]@{ fact = $existing[0]; created = $false; idempotent = $true; path = $null }
@@ -1872,6 +3300,11 @@ function Add-ReviewCampaignHumanDisposition {
 function Invoke-ReviewCampaignRun {
     [CmdletBinding()]
     param(
+        # Feature 203 T012 (FR-024): the window the reservation is spent in (the budget grant, and the reset that opened the
+        # window when one did) and the typed turn that opened it, named on the reservation itself.
+        [AllowEmptyString()][string]$BudgetGrantId = '',
+        [AllowEmptyString()][string]$WindowResetId = '',
+        [AllowEmptyString()][string]$TurnIdentity = '',
         [Parameter(Mandatory)][string]$StoreRoot,
         [Parameter(Mandatory)][string]$StagingRoot,
         [Parameter(Mandatory)][string]$CampaignId,
@@ -1915,7 +3348,8 @@ function Invoke-ReviewCampaignRun {
 
     $placeholderDigest = 'pending-target'
     Write-ReviewRunAuthorityFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Stage requested -Fact (New-ReviewRunStateFact -CampaignId $CampaignId -RunId $RunId -TargetDigest $placeholderDigest -HarnessId ([string]$HarnessPort.id) -State requested) | Out-Null
-    $reservationResult = Request-ReviewCampaignReservationFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -ReservationId $ReservationId -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort)
+    $reservationResult = Request-ReviewCampaignReservationFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -ReservationId $ReservationId -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort) `
+        -BudgetGrantId $BudgetGrantId -ResetId $WindowResetId -TurnIdentity $TurnIdentity
     if (-not $reservationResult.acquired) {
         Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage failed -Message ([string]$reservationResult.reason) -ProcessTreeLive $false -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
         return [pscustomobject]@{ status = 'not-started'; reason = $reservationResult.reason; invoked = $false; result = $null }
@@ -2007,6 +3441,26 @@ function Invoke-ReviewCampaignRun {
             # the status literal - could not see this line.
             return [pscustomobject]@{ status = 'not-started'; reason = ('claim-not-acquired:' + $claim.reason); invoked = $false; result = $failed.result; result_path = $failed.result_path; report_path = $failed.report_path; slot_restored = [bool](Get-ReviewAuthorityProperty -Object $failed -Name 'slot_restored'); slot_restored_note = [string](Get-ReviewAuthorityProperty -Object $failed -Name 'slot_restored_note') }
         }
+        # Iteration review round B finding 1 (FR-004, FR-010): THE BUDGET IS DECIDED UNDER THE CLAIM. The command's budget check
+        # runs before this launch holds anything, so two launches can both pass it; a launch delayed while the other spends
+        # the last round then mints a launch grant of its own and reaches this point. The invocation claim is the one thing
+        # launches of a campaign cannot hold together, and a round's result is published before its claim is released, so
+        # the rounds counted here, holding the claim, are every round that will be spent before this one. A launch whose
+        # round is no longer in the budget is released here, before any reviewer runs: nothing is spent.
+        if (-not [string]::IsNullOrWhiteSpace($BudgetGrantId)) {
+            $budgetAtClaim = $null; $budgetReadFailure = ''
+            try { $budgetAtClaim = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $CampaignId -ExcludeRunId $RunId } catch { $budgetReadFailure = $_.Exception.Message }
+            if ($null -eq $budgetAtClaim -or [int]$budgetAtClaim.rounds_used -ge [int]$budgetAtClaim.budget_total) {
+                $reason = if ($null -eq $budgetAtClaim) { 'review-round-budget-unreadable-at-claim:' + $budgetReadFailure } else { 'review-round-budget-exhausted-at-claim' }
+                $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+                $failed = Complete-ReviewPreInvocationFailure -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -Reservation $reservation -Spends @() -Reason $reason -ObservedAt $endedAt -StartedAt $attemptStartedAt -DurationMs $duration -RuntimeOutcome preflight-failed -Containment unknown
+                Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition released -ObservedAt $endedAt | Out-Null
+                Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage failed -Message $reason -ProcessTreeLive $false -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
+                $detail = if ($null -eq $budgetAtClaim) { 'Specrew did not start the review, because it could not read how much of the review budget is left. Nothing was launched or spent.' }
+                else { ('Specrew did not start the review, because another review used the last round of the budget ({0} of {1}) while this one was starting. Nothing was launched or spent.' -f [int]$budgetAtClaim.rounds_used, [int]$budgetAtClaim.budget_total) }
+                return [pscustomobject]@{ status = 'not-started'; reason = $reason; reason_detail = $detail; invoked = $false; result = $failed.result; result_path = $failed.result_path; report_path = $failed.report_path; slot_restored = [bool](Get-ReviewAuthorityProperty -Object $failed -Name 'slot_restored'); slot_restored_note = [string](Get-ReviewAuthorityProperty -Object $failed -Name 'slot_restored_note') }
+            }
+        }
         Write-ReviewRunAuthorityFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Stage claimed -Fact (New-ReviewRunStateFact -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -State claimed) | Out-Null
         Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage 'preflighted' -Message 'target, verification, store, contract, containment, harness, and runtime preflight passed' -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
 
@@ -2094,7 +3548,8 @@ function Invoke-ReviewCampaignRun {
             }
         }
         catch { $targetHasSource = $false }
-        $ingress = Invoke-ReviewResultIngress -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path)
+        $reviewerHostRan = if ($HarnessPort.PSObject.Properties['host'] -and -not [string]::IsNullOrWhiteSpace([string]$HarnessPort.host)) { [string]$HarnessPort.host } else { [string]$HarnessPort.id }
+        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path)
         if ($ingress.published) {
             Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition released -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort) | Out-Null
             $findingCount = if ($ingress.candidate_category -ceq 'valid' -and [string]$ingress.result.completion -ceq 'complete' -and [string]$ingress.result.validation -ceq 'valid') { @($ingress.result.findings).Count } else { $null }
@@ -2103,7 +3558,10 @@ function Invoke-ReviewCampaignRun {
             # hand the decision to the human. Fail-soft: a pause that cannot be recorded must not
             # destroy a published review result, so the round still returns its terminal outcome.
             $roundPause = $null
-            try {
+            # Feature 203 T008 (FR-009; DRIFT-052 item 3): a run that brought back no complete review is not a round. It spent
+            # nothing and writes no pause; the next launch runs on the current reviewer, which the engine advances after
+            # infra_failure_cap such runs in a row.
+            if (Test-ReviewResultSpendsRound -Result $ingress.result) { try {
                 # ProjectName addresses the human in the pause surface and must never be the reason a
                 # pause is lost. An empty FeatureId falls back to the campaign identity, which encodes it.
                 $pauseProjectName = if (-not [string]::IsNullOrWhiteSpace($FeatureId)) { $FeatureId }
@@ -2128,7 +3586,7 @@ function Invoke-ReviewCampaignRun {
                     (([pscustomobject][ordered]@{ event = 'review-pause-write-failed'; campaign_id = $CampaignId; run_id = $RunId; target_digest = $targetDigest; exception_type = $_.Exception.GetType().FullName; message = $_.Exception.Message }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $pauseTrace -Encoding UTF8
                 }
                 catch { $null = $_ }
-            }
+            } }
             return [pscustomobject]@{ status = 'terminal'; reason = $ingress.reason; invoked = $true; result = $ingress.result; result_path = $ingress.result_path; report_path = $ingress.report_path; pause = $roundPause }
         }
         # A reviewer tree may still be using the frozen target. Recovery owns disposal after it proves

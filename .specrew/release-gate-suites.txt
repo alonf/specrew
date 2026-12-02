@@ -75,8 +75,10 @@ tests/continuous-co-review/integration/signoff-gate-digest-promotion.Tests.ps1
 tests/continuous-co-review/integration/signoff-gate-digest-threading.Tests.ps1
 tests/continuous-co-review/integration/timeout-partial-stdout.Tests.ps1
 tests/continuous-co-review/integration/verification-plan-end-to-end.Tests.ps1
+tests/continuous-co-review/unit/agent-invoker-output-drain.Tests.ps1
 tests/continuous-co-review/unit/authority-control-consumer-guard.Tests.ps1
 tests/continuous-co-review/unit/boundary-reader-conformance.Tests.ps1
+tests/continuous-co-review/unit/bounded-suite-runner.Tests.ps1
 tests/continuous-co-review/unit/bounded-verification.Tests.ps1
 tests/continuous-co-review/unit/campaign-pause-core.Tests.ps1
 tests/continuous-co-review/unit/campaign-pause-wiring.Tests.ps1
@@ -166,7 +168,6 @@ tests/continuous-co-review/unit/worktree-containment.Tests.ps1
 tests/continuous-co-review/unit/worktree-materialize-tar-resolution.Tests.ps1
 tests/continuous-co-review/unit/worktree-reviewer-heartbeat.Tests.ps1
 tests/continuous-co-review/unit/worktree-source-tree-identity.Tests.ps1
-tests/integration/approve-round-decision.Tests.ps1
 tests/integration/baseline-hygiene.tests.ps1
 tests/integration/beta-before-stable-sdlc.tests.ps1
 tests/integration/bootstrap-resolver-guard.tests.ps1
@@ -289,6 +290,7 @@ tests/integration/workshop-controller-initialization.tests.ps1
 tests/integration/workshop-state-transition-table.tests.ps1
 tests/unit/authorization-ref-not-the-advice.tests.ps1
 tests/unit/bootstrap-commit.tests.ps1
+tests/unit/bootstrap-journal-claim-age.Tests.ps1
 tests/unit/boundary-authorization-prompt-truth.tests.ps1
 tests/unit/boundary-correction-ledger.tests.ps1
 tests/unit/boundary-ratchet.tests.ps1

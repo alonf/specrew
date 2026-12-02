@@ -350,6 +350,118 @@ function Step-SpecrewTurnCounter {
 }
 
 
+# THE ORDERING RULE (feature 203 T011, DRIFT-054; maintainer ruling 2026-11-10): A TURN'S TOKEN IS USED UP, AND ITS COUNTER
+# STEPPED, ONLY AFTER EVERY CHECK IN THAT STOP HAS PASSED. The conformance provider used to do both as soon as it did not block
+# itself, so a check that ran in the same Stop and blocked - the co-review navigator after it, or any other - force-continued
+# a turn that had no token left: the reply to the block could not be declared, and its own Stop counted it as another,
+# undeclared turn (DRIFT-054: the counter went 1 to 3, then 3 to 5). Now the provider only records its judgment here as
+# pending, and the dispatcher - the one party that sees every check's result - commits it at the end of the Stop, or keeps
+# the turn when any check blocked. Every Stop the provider judged leaves one history line, the record DRIFT-054 found missing.
+
+function Get-SpecrewTurnCommitPendingPath {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string] $StateRoot)
+    return (Join-Path $StateRoot 'turn-commit-pending.json')
+}
+
+function Write-SpecrewTurnCommitPending {
+    # The conformance provider's half: this Stop's judgment, waiting for the other checks. -Passed is whether the provider
+    # itself let the turn end; a turn it blocked is still recorded, so the history line names the check that blocked.
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string] $StateRoot,
+        [Parameter(Mandatory)][string] $TurnId,
+        [Parameter()][AllowNull()][AllowEmptyString()][string] $DeclarationKind,
+        [Parameter()][bool] $Passed = $false
+    )
+    $temp = $null
+    try {
+        if (-not (Test-Path -LiteralPath $StateRoot -PathType Container)) { New-Item -ItemType Directory -Path $StateRoot -Force | Out-Null }
+        $path = Get-SpecrewTurnCommitPendingPath -StateRoot $StateRoot
+        $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
+        $record = [ordered]@{
+            schema_version = '1.0'; turn_id = [string]$TurnId
+            declaration_kind = $(if ([string]::IsNullOrWhiteSpace($DeclarationKind)) { 'absent' } else { [string]$DeclarationKind })
+            passed = [bool]$Passed; judged_at = [DateTimeOffset]::UtcNow.ToString('o')
+        }
+        [System.IO.File]::WriteAllText($temp, ($record | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
+        [System.IO.File]::Move($temp, $path, $true)
+        return $true
+    }
+    catch { return $false }
+    finally {
+        if (-not [string]::IsNullOrWhiteSpace($temp) -and (Test-Path -LiteralPath $temp -PathType Leaf)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Read-SpecrewTurnCommitPending {
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string] $StateRoot)
+    try {
+        $path = Get-SpecrewTurnCommitPendingPath -StateRoot $StateRoot
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+        $record = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $record -or [string]$record.schema_version -cne '1.0') { return $null }
+        return $record
+    }
+    catch { return $null }
+}
+
+function Complete-SpecrewTurnEnd {
+    # The dispatcher's half, run once at the end of a Stop, after every check. With no block emitted and the conformance
+    # provider's judgment passed, the turn ends: the counter steps and the token is used up. With any block emitted, the
+    # turn goes on under the same token and the same id; the pending judgment stays until a Stop commits it or the provider
+    # judges again. One history line is appended per Stop. Returns the line, or $null when no judgment was pending (the provider
+    # did not run this Stop). Failing to step or to remove the token is said on stderr, as the provider used to say it.
+    param(
+        [Parameter(Mandatory)][string] $StateRoot,
+        [Parameter()][bool] $Blocked = $false,
+        [Parameter()][string[]] $BlockedBy = @(),
+        [Parameter()][string[]] $BlockNotEmitted = @()
+    )
+    $pending = Read-SpecrewTurnCommitPending -StateRoot $StateRoot
+    if ($null -eq $pending) { return $null }
+    # A BLOCKED STOP KEEPS THE JUDGMENT. The continuation's Stop may be skipped by the provider as a duplicate delivery (an
+    # identical reply is the same observable state), and it must still be able to end the turn; only a commit clears it.
+    if (-not $Blocked -and [bool]$pending.passed) {
+        try { Remove-Item -LiteralPath (Get-SpecrewTurnCommitPendingPath -StateRoot $StateRoot) -Force -ErrorAction Stop } catch { $null = $_ }
+    }
+    $stepped = $false; $counterAfter = $null; $token = 'kept'
+    $tokenWasLive = $false
+    try { $tokenWasLive = -not [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $StateRoot)) } catch { $tokenWasLive = $false }
+    if (-not $tokenWasLive) { $token = 'none' }
+    if (-not $Blocked -and [bool]$pending.passed) {
+        $next = -1
+        try { $next = Step-SpecrewTurnCounter -StateRoot $StateRoot } catch { $next = -1 }
+        if ($next -ge 1) { $stepped = $true; $counterAfter = ('turn-{0}' -f $next) }
+        else {
+            [Console]::Error.WriteLine(("[specrew-turn-end] WARN TURN_COUNTER_UNWRITABLE cannot advance the turn counter at '{0}'; this turn's declaration will keep satisfying later stops until it can be written." -f $StateRoot))
+        }
+        if ($tokenWasLive) {
+            $consumed = $false
+            try { $consumed = [bool](Remove-SpecrewTurnToken -StateRoot $StateRoot) } catch { $consumed = $false }
+            if ($consumed) { $token = 'consumed' }
+            else {
+                [Console]::Error.WriteLine(("[specrew-turn-end] WARN TURN_TOKEN_UNCONSUMED cannot remove this turn's token at '{0}'; it will look live to the next declaration in this project and cost a token-less one a refusal." -f (Get-SpecrewTurnTokenPath -StateRoot $StateRoot)))
+            }
+        }
+    }
+    $line = [pscustomobject][ordered]@{
+        schema_version = '1.0'; recorded_at = [DateTimeOffset]::UtcNow.ToString('o')
+        turn_id = [string]$pending.turn_id; declaration_kind = [string]$pending.declaration_kind
+        conformance_passed = [bool]$pending.passed; token = $token
+        counter_stepped = $stepped; counter_after = $counterAfter
+        blocked_by = @($BlockedBy | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        block_not_emitted = @($BlockNotEmitted | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    }
+    try {
+        $historyPath = Join-Path $StateRoot 'turn-history.jsonl'
+        [System.IO.File]::AppendAllText($historyPath, (($line | ConvertTo-Json -Compress -Depth 4) + "`n"), [System.Text.UTF8Encoding]::new($false))
+    }
+    catch { [Console]::Error.WriteLine(("[specrew-turn-end] WARN TURN_HISTORY_UNWRITABLE {0}" -f $_.Exception.Message)) }
+    return $line
+}
+
 # THE JUDGMENT, LEFT BESIDE THE COUNTER (fix 2 item (c), PRED-BETA4-024). The conformance provider judges
 # this session's declaration at Stop and steps the counter afterwards. Everything that runs AFTER it in the
 # same Stop - the co-review navigator, by the dispatcher's order - used to know nothing about the session
@@ -509,51 +621,6 @@ function Get-SpecrewTurnEndPathsForStateRoot {
     }
 }
 
-# Feature 202 T014 (FR-021, DA-4): THE TURN DRAFT ARRIVES ON STDIN, never in a file the agent chose.
-#
-# B4F-101: agents wrote their drafts to paths of their own choosing, inside the repository too, so drafts rode into
-# commits, and two sessions in one project wrote the same file. The agent now pipes the draft into the turn-end script.
-# The bytes are read raw and decoded as strict UTF-8: the child's console input encoding is ibm437 under some agent
-# shells (research.md, DA-4), so any console decoder is the B4F-065 class.
-# Iteration 002, T023 (FR-034): the message is kept in the turn record only; the separate draft copy, read by nothing,
-# is no longer written.
-$script:SpecrewTurnDraftMaxBytes = 131072
-$script:SpecrewTurnDraftFirstByteWaitMs = 1500
-$script:SpecrewTurnDraftCompleteWaitMs = 10000
-
-function Read-SpecrewTurnDraftFromStdin {
-    # The draft's raw bytes, or $null when none was sent. A shell that leaves stdin open and sends nothing must not hang
-    # the turn end, so the first bytes are awaited for a short while only; a draft that has started must finish.
-    [OutputType([byte[]])]
-    param()
-    if (-not [Console]::IsInputRedirected) { return $null }
-    $stdin = [Console]::OpenStandardInput()
-    $buffer = [byte[]]::new(65536)
-    $collected = [IO.MemoryStream]::new()
-    $read = $stdin.ReadAsync($buffer, 0, $buffer.Length)
-    if (-not $read.Wait($script:SpecrewTurnDraftFirstByteWaitMs)) { return $null }
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    while ($read.Result -gt 0) {
-        $collected.Write($buffer, 0, $read.Result)
-        if ($collected.Length -gt $script:SpecrewTurnDraftMaxBytes) { throw 'The draft on stdin exceeds 128 KiB.' }
-        $read = $stdin.ReadAsync($buffer, 0, $buffer.Length)
-        $left = [Math]::Max(0, $script:SpecrewTurnDraftCompleteWaitMs - [int]$sw.ElapsedMilliseconds)
-        if (-not $read.Wait($left)) { throw ("The draft on stdin did not finish within {0} s; close stdin after the draft." -f ($script:SpecrewTurnDraftCompleteWaitMs / 1000)) }
-    }
-    if ($collected.Length -eq 0) { return $null }
-    return , $collected.ToArray()
-}
-
-function ConvertFrom-SpecrewTurnDraftBytes {
-    # Strict UTF-8: invalid bytes are refused, never replaced, because a replaced character is the human's text lost.
-    # A leading byte-order mark is not part of the text.
-    [OutputType([string])]
-    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]] $Bytes)
-    $offset = if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) { 3 } else { 0 }
-    try { return [Text.UTF8Encoding]::new($false, $true).GetString($Bytes, $offset, $Bytes.Length - $offset) }
-    catch [Text.DecoderFallbackException] { throw 'The draft is not valid UTF-8. Send it as UTF-8 text (PowerShell 7 pipes UTF-8; Windows PowerShell 5.1 does not).' }
-}
-
 function Read-SpecrewTurnEndRecord {
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)][string] $Path)
@@ -606,6 +673,33 @@ function Test-SpecrewTurnMessageVisible {
     return $actualText.Contains($expectedText, [StringComparison]::Ordinal)
 }
 
+function ConvertTo-SpecrewFileUrlLocalPath {
+    # A file URL's local path, or $null when it has none (203 iteration 002 DRIFT-048). On Linux and macOS the engine
+    # writes 'file:///' plus an absolute path, which has four slashes, and System.Uri reads 'file:////tmp/x' as a UNC
+    # host "tmp" - so the packet reader reported a file that exists as missing (Specrew CI's Linux gate, run
+    # 44443396665). Windows keeps System.Uri's reading unchanged (file:///C:/..., UNC forms). Elsewhere the path is "/"
+    # plus the URL's path with its leading slashes collapsed, then percent-decoded; an empty authority and "localhost"
+    # (RFC 8089) are local, any other host and an empty path have no local path. -Platform exists so every case can be
+    # tested on every OS; callers leave it to the platform they run on.
+    [OutputType([string])]
+    param(
+        [AllowNull()][string] $Url,
+        [ValidateSet('Windows', 'Posix')][string] $Platform = $(if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'Windows' } else { 'Posix' })
+    )
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $null }
+    if ($Platform -ceq 'Windows') { return [System.Uri]::new($Url).LocalPath }
+    $match = [regex]::Match($Url, '^(?i:file)://(?<authority>(?i:localhost)(?=/|$))?(?<path>/.*)?$')
+    if (-not $match.Success) { return $null }
+    $rest = ([string]$match.Groups['path'].Value).TrimStart('/')
+    # Round 3 of 203 iteration 002's review (finding-266f3aac0b802944): the query and the fragment are not part of the
+    # path. As System.Uri.LocalPath does on Windows, they are cut at the first raw '?' or '#' before percent-decoding, so an
+    # encoded %3F or %23 in a name survives as a literal '?' or '#'.
+    $cut = $rest.IndexOfAny([char[]]@('?', '#'))
+    if ($cut -ge 0) { $rest = $rest.Substring(0, $cut) }
+    if ($rest.Length -eq 0) { return $null }
+    return ('/' + [System.Uri]::UnescapeDataString($rest))
+}
+
 function Get-SpecrewReviewTargetLinks {
     # Every review link a message carries, as written (text) and as a local path (path; $null when it cannot be
     # resolved). ONE reader for the three places that need it - the packet validator, the meaning lines and the
@@ -625,7 +719,11 @@ function Get-SpecrewReviewTargetLinks {
     foreach ($match in [regex]::Matches($Message, 'file:///(?:[^\s<>"''`\[\](){}|]|\([^\s<>"''`\[\](){}|]*\))+')) {
         $url = ([string]$match.Value).TrimEnd('.', ',', ';', ':', '!', '?', '*')
         $path = $null
-        try { $path = [System.IO.Path]::GetFullPath([System.Uri]::new($url).LocalPath) } catch { $path = $null }
+        try {
+            $local = ConvertTo-SpecrewFileUrlLocalPath -Url $url
+            if (-not [string]::IsNullOrEmpty($local)) { $path = [System.IO.Path]::GetFullPath($local) }
+        }
+        catch { $path = $null }
         $links.Add([pscustomobject]@{ text = $url; path = $path })
     }
     # An angle-wrapped destination runs to its '>' whatever it holds; a bare one keeps balanced parentheses.
@@ -639,27 +737,220 @@ function Get-SpecrewReviewTargetLinks {
     return $links.ToArray()
 }
 
-function Test-SpecrewAuthoredPacket {
-    param([AllowNull()][string]$Message)
-    $missing = [Collections.Generic.List[string]]::new()
-    $sections = @{}
-    $headings = @('What I Just Did', 'Why I Stopped', 'What Needs Your Review', 'What Happens Next', 'Discussion Prompts', 'What I Need From You')
-    foreach ($heading in $headings) {
-        $match = [regex]::Match([string]$Message, '(?ims)^##\s+' + [regex]::Escape($heading) + '\s*\r?\n(?<body>.*?)(?=^##\s|\z)')
-        $sections[$heading] = $match.Groups['body'].Value.Trim()
-        if ([string]::IsNullOrWhiteSpace($sections[$heading])) { $missing.Add($heading) }
+# FEATURE 203 T011 FOLLOW-UP (FR-046; maintainer ruling 2026-11-11, item 1): THE PACKET IS READ FROM THE REPLY. There is
+# no draft: declare-turn-end reads none, and nothing is checked against one. A boundary reply's packet is present when
+#   - each of the six section headings starts a line (a Markdown heading of any level; words may follow the name);
+#   - each section has text before the next of the six, and a section whose only content is stock placeholder text
+#     (the lines below) counts as empty;
+#   - What Needs Your Review carries at least one file link (Get-SpecrewReviewTargetLinks), and every one resolves to
+#     an existing file.
+# "recommend" does not block; whether the reply carries it is returned for the Stop's history line.
+$script:SpecrewPacketHeadings = @('What I Just Did', 'Why I Stopped', 'What Needs Your Review', 'What Happens Next', 'Discussion Prompts', 'What I Need From You')
+# Stock placeholder text: generic lines a packet template or fallback has used, which say nothing about this boundary.
+# A line is matched whole, after its list or quote marker is removed. One source; the old separate checks are gone.
+$script:SpecrewStockPlaceholderPatterns = @(
+    '^The work named above\.?$'
+    '^On .+ the next stage starts\.?$'
+    '^Your reply decides\.?$'
+    '^Anything above you want changed, questioned, or done differently\.?$'
+    '^<[^<>!]+>$'
+    '^(?:TBD|TODO|\.\.\.|…)$'
+)
+
+function Test-SpecrewStockPlaceholderLine {
+    [OutputType([bool])]
+    param([AllowNull()][string] $Line)
+    $core = ([string]$Line).Trim()
+    do { $before = $core; $core = $core -replace '^(?:>\s*|[-*+]\s+|\d+[.)]\s+)', '' } while ($core -ne $before)
+    $core = $core.Trim()
+    foreach ($pattern in $script:SpecrewStockPlaceholderPatterns) { if ($core -match "(?i)$pattern") { return $true } }
+    return $false
+}
+
+function Test-SpecrewReplyPacket {
+    # The six-section packet as the reply carries it. $Reply must keep its lines (the transcript read with -Raw).
+    # Returns present, the problems (each a line the Stop shows) and recommendation_present.
+    [OutputType([pscustomobject])]
+    param([AllowNull()][string] $Reply)
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $lines = @(([string]$Reply) -split '\r?\n')
+    $starts = [ordered]@{}
+    foreach ($heading in $script:SpecrewPacketHeadings) {
+        $pattern = '(?i)^\s{0,3}#{1,6}\s+(?:\*\*|__)?' + [regex]::Escape($heading) + '\b'
+        for ($n = 0; $n -lt $lines.Count; $n++) { if ($lines[$n] -match $pattern) { $starts[$heading] = $n; break } }
     }
-    if (@(Get-SpecrewReviewTargetLinks -Message $sections['What Needs Your Review']).Count -eq 0) {
-        $missing.Add('specific review targets with file links')
+    $bodies = @{}
+    foreach ($heading in $script:SpecrewPacketHeadings) {
+        if (-not $starts.Contains($heading)) { $problems.Add(('missing section: {0}' -f $heading)); continue }
+        $from = [int]$starts[$heading] + 1
+        $to = $lines.Count
+        foreach ($other in $starts.Values) { if ([int]$other -ge $from -and [int]$other -lt $to) { $to = [int]$other } }
+        $body = @(if ($to -gt $from) { $lines[$from..($to - 1)] })
+        $bodies[$heading] = ($body -join "`n")
+        $content = @($body | Where-Object {
+                -not [string]::IsNullOrWhiteSpace($_) -and
+                ([string]$_).Trim() -notmatch '^<!--.*-->$' -and
+                -not (Test-SpecrewStockPlaceholderLine -Line $_)
+            })
+        if ($content.Count -eq 0) { $problems.Add(('empty section: {0}' -f $heading)) }
     }
-    if ([string]$Message -notmatch '(?i)\brecommend(?:ation|ed)?\b') { $missing.Add('recommendation') }
-    if ($sections['What Happens Next'] -match '(?i)^On .+ the next stage starts\.|^Your reply decides\.?$') {
-        $missing.Add('specific next step')
+    if ($bodies.ContainsKey('What Needs Your Review')) {
+        # Every link must resolve (a folder that exists is not missing), and at least one must be an existing file.
+        $links = @(Get-SpecrewReviewTargetLinks -Message ([string]$bodies['What Needs Your Review']))
+        $fileLinks = 0
+        foreach ($link in $links) {
+            $isFile = $false; $isFolder = $false
+            if (-not [string]::IsNullOrWhiteSpace([string]$link.path)) {
+                try { $isFile = [System.IO.File]::Exists([string]$link.path); $isFolder = [System.IO.Directory]::Exists([string]$link.path) } catch { $isFile = $false; $isFolder = $false }
+            }
+            if ($isFile) { $fileLinks++ }
+            elseif (-not $isFolder) { $problems.Add(('review link to a missing file: {0}' -f [string]$link.text)) }
+        }
+        if ($fileLinks -eq 0 -and @($problems | Where-Object { $_ -like 'review link to a missing file:*' }).Count -eq 0) {
+            $problems.Add('What Needs Your Review has no file link (a file:/// URL or a Markdown link to an existing file)')
+        }
     }
-    if ($sections['Discussion Prompts'] -match '(?i)^1\. Anything above you want changed, questioned, or done differently\.?$') {
-        $missing.Add('specific discussion prompt')
+    return [pscustomobject]@{
+        present                = ($problems.Count -eq 0)
+        problems               = @($problems)
+        recommendation_present = ([string]$Reply -match '(?i)\brecommend(?:ation|ed|s)?\b')
     }
-    return [pscustomobject]@{ valid = ($missing.Count -eq 0); missing = @($missing) }
+}
+
+function Get-SpecrewVerdictResponseLines {
+    # The four response lines with the record's approval phrase filled in, as a boundary reply must carry them.
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)][string] $ApprovalPhrase)
+    $to = ($ApprovalPhrase.Trim() -replace '^(?i:approved for)\s+', '')
+    return @($script:SpecrewVerdictOptions | ForEach-Object { ([string]$_.Shown).Replace('<to>', $to) })
+}
+
+# FEATURE 203 T011 (FR-046; maintainer ruling 2026-11-10): A BOUNDARY REPLY'S DECISION PARTS, FROM THE RECORD.
+# The Stop used to learn the approval line, the options and the marker from the agent's declared draft, so the options
+# a reply had to carry were whatever the draft happened to say, and a reworded option blocked. They now come from
+# .specrew/runtime/pending-verdict-stop.md and from the four response lines below, each held to its fixed start.
+#
+# THE FOUR RESPONSE LINES, ONE SOURCE. `Shown` is the line exactly as the gate-stop skill shows it to the agent
+# (squad-templates/skills/gate-stop.md, the block under "Type one of these:"); tests/unit/presented-check.tests.ps1 holds
+# the two equal. `Pattern` is the start a reply's line must have, with {0} the record's approval phrase: the instructions
+# after " - ", what to change and the prompt number are the author's words.
+#
+# B5F-044 item 2 (maintainer ruling 2026-11-11): the second line says the instructions go on the approval's own line,
+# because an approval that continues past its first line is refused (PRED-BETA4-022). Its matching rule is unchanged.
+$script:SpecrewVerdictOptions = @(
+    [pscustomobject]@{ Shown = 'approved for <to>'; Pattern = '^{0}$' }
+    [pscustomobject]@{ Shown = 'approved for <to> - <your instructions, on this same line>'; Pattern = '^{0}\s+-\s+\S' }
+    [pscustomobject]@{ Shown = 'changes needed: <what to change>'; Pattern = '^(?i:changes needed)\s*:' }
+    [pscustomobject]@{ Shown = 'discuss prompt 1'; Pattern = '^(?i:discuss prompt)\s+\S' }
+)
+
+function Get-SpecrewDecisionLineCore {
+    # A line without its Markdown wrapper: quote, bullet and number markers, then a leading and trailing code or bold
+    # marker. Co-review round 6 (202, FR-015): the wrapper is formatting; the option inside it is the line.
+    [OutputType([string])]
+    param([AllowNull()][string] $Line)
+    $core = ([string]$Line).Trim()
+    do { $before = $core; $core = $core -replace '^(?:>\s*|[-*+]\s+|\d+[.)]\s+)', '' } while ($core -ne $before)
+    $core = $core -replace '^(?:`+|\*\*|__|\*|_)', ''
+    return ($core -replace '(?:`+|\*\*|__)\s*$', '').Trim()
+}
+
+function Get-SpecrewVerdictOptionIndex {
+    # The indexes (0..3) of the response lines whose start this line has; empty for none. $Line is a core (above).
+    [OutputType([int[]])]
+    param([AllowNull()][string] $Line, [Parameter(Mandatory)][string] $ApprovalPhrase)
+    $phrase = [regex]::Escape($ApprovalPhrase.Trim())
+    $hits = [System.Collections.Generic.List[int]]::new()
+    for ($i = 0; $i -lt $script:SpecrewVerdictOptions.Count; $i++) {
+        if ([regex]::IsMatch([string]$Line, ([string]$script:SpecrewVerdictOptions[$i].Pattern -f $phrase))) { $hits.Add($i) }
+    }
+    return $hits.ToArray()
+}
+
+function Get-SpecrewApprovalTarget {
+    # The boundary an "approved for <target>" line names, or '' when the line does not start that way.
+    [OutputType([string])]
+    param([AllowNull()][string] $Core)
+    $m = [regex]::Match([string]$Core, '^(?i:approved for)\s+(?<t>[^\s,.;:!?`*_]+)')
+    return $(if ($m.Success) { $m.Groups['t'].Value } else { '' })
+}
+
+function Get-SpecrewReplyDecisionParts {
+    # What a boundary reply misses of its decision parts, and the approval lines it offers for another boundary.
+    # $Reply must keep its lines (the transcript read with -Raw): each part is anchored at the start of a line once the
+    # Markdown wrapper is stripped, so the phrase inside a sentence counts in neither direction.
+    #   Missing: the response lines (as Shown, <to> filled in) no reply line starts as, then the marker if absent.
+    #   Foreign: reply lines that start "approved for " and name a boundary other than the record's.
+    [OutputType([pscustomobject])]
+    param([AllowNull()][string] $Reply, [Parameter(Mandatory)][string] $ApprovalPhrase, [Parameter(Mandatory)][string] $Marker)
+    $target = Get-SpecrewApprovalTarget -Core $ApprovalPhrase.Trim()
+    $found = [System.Collections.Generic.HashSet[int]]::new()
+    $foreign = [System.Collections.Generic.List[string]]::new()
+    foreach ($raw in ([string]$Reply -split "`r?`n")) {
+        $core = Get-SpecrewDecisionLineCore -Line $raw
+        if ($core.Length -eq 0) { continue }
+        foreach ($i in @(Get-SpecrewVerdictOptionIndex -Line $core -ApprovalPhrase $ApprovalPhrase)) { [void]$found.Add($i) }
+        $named = Get-SpecrewApprovalTarget -Core $core
+        if ($named.Length -gt 0 -and -not [string]::Equals($named, $target, [StringComparison]::OrdinalIgnoreCase)) { $foreign.Add($core) }
+    }
+    $missing = [System.Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt $script:SpecrewVerdictOptions.Count; $i++) {
+        if (-not $found.Contains($i)) { $missing.Add(([string]$script:SpecrewVerdictOptions[$i].Shown).Replace('approved for <to>', $ApprovalPhrase.Trim())) }
+    }
+    if (-not (Test-SpecrewTurnMessageVisible -Message $Reply -Expected $Marker)) { $missing.Add($Marker.Trim()) }
+    return [pscustomobject]@{ Missing = @($missing); Foreign = @($foreign) }
+}
+
+function Read-SpecrewPendingVerdictStopRecord {
+    # Parses the record sync-boundary-state.ps1 writes. THE VALUES COME FROM THE FILE, never from a guess about which
+    # phase comes next. One reader for declare-turn-end.ps1 and the Stop (203 T011). `problem` says why the record
+    # cannot be used, so the Stop can fail closed and name it: missing | unreadable (not UTF-8 text) |
+    # no-boundary-line | no-approval-line | no-marker; '' when usable. `present` keeps its old meaning (a boundary line).
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string] $Path)
+    $result = [pscustomobject]@{
+        present = $false; problem = ''; boundary = ''; approval_phrase = ''; marker = ''
+        working_boundary = ''; last_authorized = ''; feature = ''; coverage = ''
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { $result.problem = 'missing'; return $result }
+    $text = $null
+    try { $text = [System.Text.UTF8Encoding]::new($false, $true).GetString([System.IO.File]::ReadAllBytes($Path)) }
+    catch { $result.problem = 'unreadable'; return $result }
+    $lines = @($text.TrimStart([char]0xFEFF) -split "`r?`n")
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = [string]$lines[$i]
+        if ($line -cmatch '^Boundary to ask for:\s*(.+)$') { $result.boundary = $Matches[1].Trim() }
+        elseif ($line -cmatch '^Human approval phrase:\s*(.+)$') { $result.approval_phrase = $Matches[1].Trim() }
+        elseif ($line -cmatch '^Working boundary:\s*(.+)$') { $result.working_boundary = $Matches[1].Trim() }
+        elseif ($line -cmatch '^Last authorized boundary:\s*(.+)$') { $result.last_authorized = $Matches[1].Trim() }
+        elseif ($line -cmatch '^Feature:\s*(.+)$') { $result.feature = $Matches[1].Trim() }
+        elseif ($line -cmatch '^Coverage line[^:]*:\s*(.+)$') { $result.coverage = $Matches[1].Trim() }
+        elseif ($line -cmatch '^Marker last line exactly:') {
+            if (($i + 1) -lt $lines.Count) { $result.marker = ([string]$lines[$i + 1]).Trim() }
+        }
+    }
+    $result.present = -not [string]::IsNullOrWhiteSpace($result.boundary)
+    $result.problem = if (-not $result.present) { 'no-boundary-line' }
+    elseif ([string]::IsNullOrWhiteSpace($result.approval_phrase)) { 'no-approval-line' }
+    elseif ($result.marker -notmatch '^<!--\s*SPECREW-VERDICT-BOUNDARY:.*-->$') { 'no-marker' }
+    else { '' }
+    return $result
+}
+
+function Get-SpecrewPendingVerdictRecordProblemText {
+    # The block line for a record the Stop cannot use. $Detail carries the two crossings for 'other-crossing'.
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string] $Problem, [AllowNull()][string] $Detail)
+    $what = switch ($Problem) {
+        'missing' { 'is missing' }
+        'unreadable' { 'cannot be read (it is not UTF-8 text)' }
+        'no-boundary-line' { "has no 'Boundary to ask for:' line" }
+        'no-approval-line' { "has no 'Human approval phrase:' line" }
+        'no-marker' { "has no marker line after 'Marker last line exactly:'" }
+        'other-crossing' { [string]$Detail }
+        default { ('cannot be used ({0})' -f $Problem) }
+    }
+    return ('Specrew: a boundary verdict is owed, but its record .specrew/runtime/pending-verdict-stop.md {0}, so the approval line and marker the reply must carry are unknown. Re-run the boundary sync for this crossing (sync-boundary-state.ps1); it writes the record again. Then present the packet from that record.' -f $what)
 }
 
 # FEATURE 202 T009 (FR-016, SC-005, B4F-107): ONE ADAPTATION SENTENCE ON EVERY HOST. What stood here rendered the
@@ -671,6 +962,18 @@ function Resolve-SpecrewModuleFile {
     # (three levels above extensions/specrew-speckit/scripts), SPECREW_MODULE_PATH, a self-hosting project root,
     # or the newest installed module. $null when none has it.
     param([Parameter(Mandatory)][string] $RelativePath, [AllowNull()][string] $ProjectRoot)
+    # Feature 203 T002 (DA-8): with a live-engine pin configured, the pin is the only source; an unusable one
+    # resolves nothing. Without this, the self-hosting project root below loads the worktree's unreviewed copy.
+    $liveEnginePath = Join-Path $PSScriptRoot 'live-engine-resolution.ps1'
+    if (-not [string]::IsNullOrWhiteSpace($ProjectRoot) -and (Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath $liveEnginePath -PathType Leaf)) { return $null }
+        if (-not (Get-Command Get-SpecrewLiveEnginePin -ErrorAction SilentlyContinue)) { . $liveEnginePath }
+        $pin = Get-SpecrewLiveEnginePin -ProjectRoot $ProjectRoot
+        if (-not [bool]$pin.Valid) { return $null }
+        $pinned = Join-Path ([string]$pin.Root) $RelativePath
+        if (Test-Path -LiteralPath $pinned -PathType Leaf) { return $pinned }
+        return $null
+    }
     $roots = [System.Collections.Generic.List[string]]::new()
     try { $roots.Add([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))) } catch { $null = $_ }
     if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_MODULE_PATH)) { $roots.Add($env:SPECREW_MODULE_PATH) }
@@ -893,10 +1196,32 @@ $script:SpecrewSessionStartFileName = 'session-start.json'
 $script:SpecrewPresentedArtifactLimit = 32
 $script:SpecrewPresentedArtifactMaxBytes = 8MB
 
+# THE SHOWN RECORD (Feature 203 T005, FR-019; maintainer's design decision verdict-pairing-out-of-tail, option 4). A
+# capture-only fact: this session's Stop verified that this crossing's packet reached the reply. A verdict whose packet
+# has left the transcript tail pairs with the crossing at its own prompt event only if this says the packet was seen.
+# The presented record cannot say so: every SessionStart clears it, on purpose, so that a compaction owes a repaint, and a
+# packet, a compaction and a verdict would then refuse (US2 scenario 3). So a compaction leaves this record in place;
+# startup, resume, clear and an unknown source clear it. Nothing that decides a repaint reads it.
+$script:SpecrewShownCrossingFileName = 'shown-crossing.json'
+
 function Get-SpecrewPresentedCrossingPath {
     [OutputType([string])]
     param([Parameter(Mandatory)][string] $TurnEndRoot)
     return (Join-Path $TurnEndRoot $script:SpecrewPresentedCrossingFileName)
+}
+
+function Get-SpecrewShownCrossingPath {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string] $TurnEndRoot)
+    return (Join-Path $TurnEndRoot $script:SpecrewShownCrossingFileName)
+}
+
+function Get-SpecrewPresentedCrossingKey {
+    # The crossing's identity in the session's records; a legacy unscoped crossing has no id, so its label stands in.
+    [OutputType([string])]
+    param([Parameter(Mandatory)]$Pending)
+    if (-not [string]::IsNullOrWhiteSpace([string]$Pending.CrossingId)) { return [string]$Pending.CrossingId }
+    return ('{0}->{1}|{2}|{3}' -f [string]$Pending.PendingFromMarkerBoundary, [string]$Pending.PendingToMarkerBoundary, [string]$Pending.WorkingBoundary, [string]$Pending.LastAuthorizedBoundary)
 }
 
 function Write-SpecrewTurnEndJsonFile {
@@ -958,6 +1283,11 @@ function Write-SpecrewSessionStart {
 
     $kind = if ([string]::IsNullOrWhiteSpace($Source)) { 'unknown' } else { $Source.Trim().ToLowerInvariant() }
     $null = Clear-SpecrewPresentedCrossing -TurnEndRoot $TurnEndRoot
+    # Feature 203 T005: a compaction owes the repaint, but what the human saw stays seen. Any other start ends that.
+    if ($kind -cne 'compact') {
+        $shownPath = Get-SpecrewShownCrossingPath -TurnEndRoot $TurnEndRoot
+        try { if (Test-Path -LiteralPath $shownPath -PathType Leaf) { Remove-Item -LiteralPath $shownPath -Force -ErrorAction Stop } } catch { $null = $_ }
+    }
     return (Write-SpecrewTurnEndJsonFile -Path (Join-Path $TurnEndRoot $script:SpecrewSessionStartFileName) -Value ([pscustomobject][ordered]@{
                 kind  = $kind
                 at    = [DateTimeOffset]::UtcNow.ToString('o')
@@ -1027,13 +1357,22 @@ function Write-SpecrewPresentedCrossing {
 
     $sessionStart = Read-SpecrewTurnEndJsonFile -Path (Join-Path $TurnEndRoot $script:SpecrewSessionStartFileName)
     $sessionStartKind = if ($null -ne $sessionStart -and $sessionStart.PSObject.Properties['kind']) { [string]$sessionStart.kind } else { 'none-observed' }
+    $artifactState = @(Get-SpecrewReviewedArtifactState -Message $Message)
+    $presentedAt = [DateTimeOffset]::UtcNow.ToString('o')
+    # Feature 203 T005: the same verified presentation, kept for capture (the shown record above).
+    $null = Write-SpecrewTurnEndJsonFile -Path (Get-SpecrewShownCrossingPath -TurnEndRoot $TurnEndRoot) -Value ([pscustomobject][ordered]@{
+            schema_version          = '1.0'
+            crossing_id             = $CrossingId
+            reviewed_artifact_state = $artifactState
+            shown_at                = $presentedAt
+        })
     return (Write-SpecrewTurnEndJsonFile -Path (Get-SpecrewPresentedCrossingPath -TurnEndRoot $TurnEndRoot) -Value ([pscustomobject][ordered]@{
                 schema_version          = '1.0'
                 crossing_id             = $CrossingId
                 approval_phrase         = [string]$ApprovalPhrase
                 marker                  = [string]$Marker
-                reviewed_artifact_state = @(Get-SpecrewReviewedArtifactState -Message $Message)
-                presented_at            = [DateTimeOffset]::UtcNow.ToString('o')
+                reviewed_artifact_state = $artifactState
+                presented_at            = $presentedAt
                 presented_ms            = Get-SpecrewUtcNowMilliseconds
                 session_start_kind      = $sessionStartKind
                 verdict_reply_at        = $null
@@ -1128,249 +1467,36 @@ function Get-SpecrewPresentedCrossingDecision {
     if (($nowValue - [DateTimeOffset]$presentedAt).TotalHours -ge $script:SpecrewPresentedCrossingLongGapHours) {
         return [pscustomobject]@{ suppress = $false; reason = 'long-gap' }
     }
-    foreach ($entry in @($record.reviewed_artifact_state)) {
-        if ($null -eq $entry -or -not $entry.PSObject.Properties['path']) { continue }
-        if ([string]$entry.kind -eq 'directory') { continue }
-        $current = Get-SpecrewArtifactFingerprint -Path ([string]$entry.path)
-        if ([string]$current.kind -cne [string]$entry.kind -or [string]$current.sha256 -cne [string]$entry.sha256) {
-            return [pscustomobject]@{ suppress = $false; reason = 'reviewed-artifacts-changed' }
-        }
+    if (Test-SpecrewReviewedArtifactsChanged -State $record.reviewed_artifact_state) {
+        return [pscustomobject]@{ suppress = $false; reason = 'reviewed-artifacts-changed' }
     }
     return [pscustomobject]@{ suppress = $true; reason = 'presented-unchanged' }
 }
 
-# THE MEANING-LINE SET (Feature 202 T007, FR-012, FR-015, B4F-100). "The draft reached the reply" is checked over the
-# lines that carry meaning, declared once here and used by both declare-turn-end.ps1 and the conformance Stop:
-#   - headings;
-#   - review-target links (each file:/// URL);
-#   - the question line (a line that asks the human something);
-#   - the approval line and the verdict options (the typed responses offered);
-#   - the marker.
-# What stood before required the WHOLE draft, whitespace-normalized, inside the reply. Tightening one sentence after
-# the draft was saved then blocked the Stop and repainted the whole message (B4F-100, twice in 202's own intake).
-# Wording between the meaning lines is the author's to change; the lines themselves are what the human must see.
-function Get-SpecrewTurnMeaningLines {
-    [OutputType([string[]])]
-    param([AllowNull()][string] $Message)
-
-    $lines = [System.Collections.Generic.List[string]]::new()
-    if ([string]::IsNullOrWhiteSpace($Message)) { return @() }
-    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $add = {
-        param([string]$Text)
-        $normalized = ($Text -replace '\s+', ' ').Trim()
-        if ($normalized.Length -gt 0 -and $seen.Add($normalized)) { $lines.Add($normalized) }
-    }
-    foreach ($raw in ($Message -split "`r?`n")) {
-        $line = $raw.Trim()
-        if ($line.Length -eq 0) { continue }
-        if ($line -match '^#{1,6}\s+\S') { & $add $line; continue }                                             # heading
-        if ($line -match '^<!--\s*SPECREW-VERDICT-BOUNDARY:.*-->$') { & $add $line; continue }                  # marker
-        # Approval line and verdict options. Co-review round 6 (202, FR-015): an option written as a bullet, a quote, a
-        # numbered item, inline code or a bold label was not a meaning line, so a reply could drop it. The wrapper is
-        # formatting: the option inside it is the meaning line, which a reply that keeps the option carries either way.
-        $core = $line
-        do { $before = $core; $core = $core -replace '^(?:>\s*|[-*+]\s+|\d+[.)]\s+)', '' } while ($core -ne $before)
-        $core = $core -replace '^(?:`+|\*\*|__|\*|_)', ''
-        if ($core -match '(?i)^(?:approved for\b|changes needed\s*:|discuss prompt\b)') { & $add ($core -replace '(?:`+|\*\*|__)\s*$', ''); continue }
-        # The question line: any line that asks something - a '?' ending a sentence, even when an instruction follows
-        # it on the same line ("Does this match? Type move on."). A '?' inside a URL query does not count.
-        if ($line -match '\?(?:["''\)\]\*_]*)(?:\s|$)') { & $add $line }
-        foreach ($link in @(Get-SpecrewReviewTargetLinks -Message $line)) { & $add ([string]$link.text) }      # review-target links
-    }
-    return $lines.ToArray()
-}
-
-# A HEADING IS PRESENT WHEN ITS MEANING IS (202 DRIFT-030). The first live run of this check with stdin drafts blocked a
-# reply whose two headings differed from the draft by a function word ("now as one budget" / "now one budget"), and the
-# whole message was rendered again - the B4F-104 repaint class, which FR-012 removed. A heading's meaning is its numbers
-# and identifiers, its negations, and its content words: all three must hold, so "Round 3" never answers for "Round 4",
-# and "does not hold" never answers for "holds". Content words may differ by small wording (Jaccard 0.75 or more).
-# Links, questions, options and the marker stay exact: they are what the human acts on.
-$script:SpecrewHeadingFunctionWords = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
-        'a', 'an', 'the', 'and', 'or', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'now', 'of', 'to', 'in',
-        'on', 'at', 'for', 'by', 'with', 'from', 'into', 'it', 'its', 'this', 'that', 'these', 'those', 'so', 'then',
-        'than', 'also', 'just', 'both', 'all', 'here', 'there'), [System.StringComparer]::OrdinalIgnoreCase)
-$script:SpecrewHeadingNegations = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
-        'not', 'no', 'never', 'without', 'nothing', 'none', 'cannot', 'neither', 'nor', 'unless', 'dont', 'doesnt', 'isnt',
-        'arent', 'wont', 'cant', 'didnt', 'wasnt', 'werent', 'hasnt', 'havent'), [System.StringComparer]::OrdinalIgnoreCase)
-
-function Get-SpecrewHeadingMeaning {
-    [OutputType([pscustomobject])]
-    param([Parameter(Mandatory)][string] $Heading)
-    $text = ($Heading -replace '^\s*#{1,6}\s+', '').ToLowerInvariant() -replace "['’]", ''
-    $anchors = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $negations = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $words = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($m in [regex]::Matches($text, '[\p{L}\p{N}]+(?:[-./][\p{L}\p{N}]+)*')) {
-        $token = $m.Value
-        if ($token -match '\d') { [void]$anchors.Add($token) }
-        elseif ($script:SpecrewHeadingNegations.Contains($token)) { [void]$negations.Add($token) }
-        elseif (-not $script:SpecrewHeadingFunctionWords.Contains($token)) { [void]$words.Add($token) }
-    }
-    return [pscustomobject]@{ Anchors = $anchors; Negations = $negations; Words = $words }
-}
-
-function Test-SpecrewHeadingMeaningMatch {
+function Test-SpecrewReviewedArtifactsChanged {
+    # Has any file the presented packet linked changed since? A linked directory is a pointer, not an artifact.
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string] $Declared, [Parameter(Mandatory)][string] $Replied)
-    $d = Get-SpecrewHeadingMeaning -Heading $Declared
-    $r = Get-SpecrewHeadingMeaning -Heading $Replied
-    if (-not $d.Anchors.SetEquals($r.Anchors)) { return $false }
-    if (-not $d.Negations.SetEquals($r.Negations)) { return $false }
-    if ($d.Words.Count -eq 0 -and $r.Words.Count -eq 0) { return $true }
-    $union = [System.Collections.Generic.HashSet[string]]::new($d.Words, [System.StringComparer]::Ordinal)
-    $union.UnionWith($r.Words)
-    $common = [System.Collections.Generic.HashSet[string]]::new($d.Words, [System.StringComparer]::Ordinal)
-    $common.IntersectWith($r.Words)
-    return (($common.Count / [double]$union.Count) -ge 0.75)
+    param([AllowNull()]$State)
+    foreach ($entry in @($State)) {
+        if ($null -eq $entry -or -not $entry.PSObject.Properties['path']) { continue }
+        if ([string]$entry.kind -eq 'directory') { continue }
+        $current = Get-SpecrewArtifactFingerprint -Path ([string]$entry.path)
+        if ([string]$current.kind -cne [string]$entry.kind -or [string]$current.sha256 -cne [string]$entry.sha256) { return $true }
+    }
+    return $false
 }
 
-# A DISCUSSION QUESTION IS PRESENT WHEN ITS MEANING IS (202 iteration 002, T019, FR-030; B4F-128). The review sign-off
-# packet of 2026-10-16: the reply reworded discussion prompt 1 ("Does closing with B4F-127 open fit the consequence
-# grading, ..." became "Is closing with B4F-127 open consistent with how you grade defects by consequence, ..."), the
-# Stop counted it missing, and the whole packet was rendered again - the FR-012 repaint class on a line kind the heading
-# match did not reach. The same three tests as a heading, tuned for a sentence: its numbers and identifiers, and its
-# negations, must be identical; its content words, lightly stemmed ("grading" and "grade" are one word) and without the
-# words any question carries, must largely overlap - nearly all of the shorter question's words in the longer one
-# (0.8), and half of all the words in common (0.5). Options, links and the marker stay exact.
-$script:SpecrewQuestionFunctionWords = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
-        'do', 'does', 'did', 'how', 'what', 'which', 'who', 'whom', 'whose', 'when', 'where', 'why', 'whether', 'you', 'your',
-        'we', 'our', 'i', 'my', 'me', 'us', 'should', 'would', 'could', 'can', 'will', 'shall', 'may', 'might', 'must',
-        'given', 'since', 'because', 'before', 'after', 'while', 'if', 'about', 'any', 'some', 'there'), [System.StringComparer]::OrdinalIgnoreCase)
-# Co-review round 6 (iteration 002): the order words are carried by any question, but not interchangeably. 'before' and
-# 'after' were both dropped, so 'Should the migration run before deployment?' and '... after deployment?' read as one
-# question. A rewording may add or drop one ("the interim launch check" became "the interim check before launches" in
-# B4F-128's reply); a question that has one where the other has its opposite is a changed question.
-$script:SpecrewQuestionOrderOpposites = @(@('before', 'after'), @('earlier', 'later'), @('first', 'last'))
-
-function Get-SpecrewQuestionMeaning {
+function Get-SpecrewShownCrossingDecision {
+    # Feature 203 T005 (FR-019): did this session see this crossing's packet, and is what it linked unchanged? For
+    # capture only: the 8-hour gap decides a repaint, and is no reason to refuse a verdict typed after a long break.
     [OutputType([pscustomobject])]
-    param([Parameter(Mandatory)][string] $Question)
-    $text = ($Question -replace '^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+', '').ToLowerInvariant() -replace "['’]", ''
-    $last = $text.LastIndexOf('?')
-    if ($last -ge 0) { $text = $text.Substring(0, $last) }
-    $anchors = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $negations = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $words = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $order = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($m in [regex]::Matches($text, '[\p{L}\p{N}]+(?:[-./][\p{L}\p{N}]+)*')) {
-        $token = $m.Value
-        foreach ($pair in $script:SpecrewQuestionOrderOpposites) { if ($pair -contains $token) { [void]$order.Add($token) } }
-        if ($token -match '\d') { [void]$anchors.Add($token); continue }
-        if ($script:SpecrewHeadingNegations.Contains($token)) { [void]$negations.Add($token); continue }
-        if ($script:SpecrewHeadingFunctionWords.Contains($token) -or $script:SpecrewQuestionFunctionWords.Contains($token)) { continue }
-        $stem = $token
-        foreach ($suffix in @('ing', 'es', 'ed', 's')) {
-            if ($stem.Length -gt ($suffix.Length + 3) -and $stem.EndsWith($suffix)) { $stem = $stem.Substring(0, $stem.Length - $suffix.Length); break }
-        }
-        if ($stem.Length -gt 4 -and $stem.EndsWith('e')) { $stem = $stem.Substring(0, $stem.Length - 1) }
-        [void]$words.Add($stem)
-    }
-    return [pscustomobject]@{ Anchors = $anchors; Negations = $negations; Words = $words; Order = $order }
+    param([Parameter(Mandatory)][string] $TurnEndRoot, [Parameter(Mandatory)][string] $CrossingId)
+
+    $record = Read-SpecrewTurnEndJsonFile -Path (Get-SpecrewShownCrossingPath -TurnEndRoot $TurnEndRoot)
+    if ($null -eq $record -or -not $record.PSObject.Properties['crossing_id']) { return [pscustomobject]@{ shown = $false; reason = 'packet-not-shown' } }
+    if ([string]$record.crossing_id -cne $CrossingId) { return [pscustomobject]@{ shown = $false; reason = 'packet-not-shown' } }
+    $state = if ($record.PSObject.Properties['reviewed_artifact_state']) { $record.reviewed_artifact_state } else { $null }
+    if (Test-SpecrewReviewedArtifactsChanged -State $state) { return [pscustomobject]@{ shown = $false; reason = 'reviewed-artifacts-changed' } }
+    return [pscustomobject]@{ shown = $true; reason = 'shown' }
 }
 
-function Test-SpecrewQuestionMeaningMatch {
-    [OutputType([bool])]
-    param([Parameter(Mandatory)][string] $Declared, [Parameter(Mandatory)][string] $Replied)
-    $d = Get-SpecrewQuestionMeaning -Question $Declared
-    $r = Get-SpecrewQuestionMeaning -Question $Replied
-    if (-not $d.Anchors.SetEquals($r.Anchors)) { return $false }
-    if (-not $d.Negations.SetEquals($r.Negations)) { return $false }
-    foreach ($pair in $script:SpecrewQuestionOrderOpposites) {
-        $dOrder = @($pair | Where-Object { $d.Order.Contains($_) })
-        $rOrder = @($pair | Where-Object { $r.Order.Contains($_) })
-        if ($dOrder.Count -gt 0 -and $rOrder.Count -gt 0 -and (($dOrder -join ' ') -cne ($rOrder -join ' '))) { return $false }
-    }
-    if ($d.Words.Count -eq 0 -or $r.Words.Count -eq 0) { return $false }
-    $common = [System.Collections.Generic.HashSet[string]]::new($d.Words, [System.StringComparer]::Ordinal)
-    $common.IntersectWith($r.Words)
-    $union = [System.Collections.Generic.HashSet[string]]::new($d.Words, [System.StringComparer]::Ordinal)
-    $union.UnionWith($r.Words)
-    $smaller = [Math]::Min($d.Words.Count, $r.Words.Count)
-    return ((($common.Count / [double]$smaller) -ge 0.8) -and (($common.Count / [double]$union.Count) -ge 0.5))
-}
-
-function Get-SpecrewTurnMeaningLinesMissing {
-    # The declared meaning lines the reply does not carry, in draft order. Empty when every one is present - the
-    # wording around them may differ freely. Whitespace is normalized on both sides, as the host accessors do. A heading
-    # absent verbatim is still present when a reply heading carries its meaning (above); each reply heading answers for
-    # one declared heading at most.
-    [OutputType([string[]])]
-    param([AllowNull()][string] $Reply, [AllowNull()][string[]] $MeaningLines)
-
-    $replyText = ([string]$Reply -replace '\s+', ' ').Trim()
-    # The host accessors hand the Stop a FLATTENED reply (whitespace normalized to single spaces), so reply headings
-    # are found by their '#' markers, not by line: each marker starts a slot holding the words up to the next marker.
-    $slots = [System.Collections.Generic.List[object]]::new()
-    $markers = @([regex]::Matches($replyText, '(?:^|(?<=\s))(#{1,6})\s+(?=\S)'))
-    for ($i = 0; $i -lt $markers.Count; $i++) {
-        $start = $markers[$i].Index + $markers[$i].Length
-        $end = if ($i + 1 -lt $markers.Count) { $markers[$i + 1].Index } else { $replyText.Length }
-        $slots.Add([pscustomobject]@{ Hashes = $markers[$i].Groups[1].Value; Words = @($replyText.Substring($start, $end - $start).Trim() -split ' ' | Where-Object { $_ }) ; Used = $false })
-    }
-    $missing = [System.Collections.Generic.List[string]]::new()
-    $pendingHeadings = [System.Collections.Generic.List[string]]::new()
-    $pendingQuestions = [System.Collections.Generic.List[string]]::new()
-    # T019: the reply's questions, from the flattened text - each sentence that ends in '?', without its list marker.
-    $replyQuestions = [System.Collections.Generic.List[object]]::new()
-    # Co-review round 5 (iteration 002): a period inside a version or a file name ('1.2', 'plan.md') is not the end of a
-    # sentence, so the question keeps its identifier and its anchor can match.
-    foreach ($q in [regex]::Matches($replyText, '(?:[^?!.#]|\.(?=\S))+\?')) {
-        $qText = ($q.Value -replace '^\s*(?:>\s*|[-*+]\s+|\d+[.)]\s+)+', '').Trim()
-        if ($qText.Length -gt 0) { $replyQuestions.Add([pscustomobject]@{ Text = $qText; Used = $false }) }
-    }
-    foreach ($line in @($MeaningLines)) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        if ($line -match '^#{1,6}\s+\S') {
-            if ($replyText.Contains($line, [StringComparison]::Ordinal)) {
-                # Claim the slot this heading occupies verbatim, so no reworded match can take it.
-                $words = @(($line -replace '^#{1,6}\s+', '') -split ' ')
-                foreach ($slot in $slots) {
-                    if (-not $slot.Used -and $slot.Words.Count -ge $words.Count -and (($slot.Words[0..($words.Count - 1)]) -join ' ') -ceq ($words -join ' ')) { $slot.Used = $true; break }
-                }
-                continue
-            }
-            $pendingHeadings.Add($line)
-            continue
-        }
-        if ($replyText.Contains($line, [StringComparison]::Ordinal)) {
-            # A question present verbatim claims its reply question, so no reworded match can take it.
-            foreach ($rq in $replyQuestions) { if (-not $rq.Used -and $line.Contains($rq.Text, [StringComparison]::Ordinal)) { $rq.Used = $true; break } }
-            continue
-        }
-        $optionCore = $line -replace '^(?:>\s*|[-*+]\s+|\d+[.)]\s+)+', '' -replace '^(?:`+|\*\*|__|\*|_)', ''
-        $isQuestion = ($line -match '\?(?:["''\)\]\*_]*)(?:\s|$)') -and ($line -notmatch '^<!--') -and ($optionCore -notmatch '(?i)^(?:approved for\b|changes needed\s*:|discuss prompt\b)')
-        if ($isQuestion) { $pendingQuestions.Add($line) } else { $missing.Add($line) }
-    }
-    foreach ($line in $pendingQuestions) {
-        $hitQ = $null
-        foreach ($rq in $replyQuestions) {
-            if ($rq.Used) { continue }
-            if (Test-SpecrewQuestionMeaningMatch -Declared $line -Replied $rq.Text) { $hitQ = $rq; break }
-        }
-        if ($null -ne $hitQ) { $hitQ.Used = $true } else { $missing.Add($line) }
-    }
-    # A reworded heading matches a slot when the slot's first k words carry its meaning, for k within a few words of the
-    # declared heading's length (the slot also holds the prose that follows the heading).
-    $reworded = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($line in $pendingHeadings) {
-        $n = @(($line -replace '^#{1,6}\s+', '') -split ' ' | Where-Object { $_ }).Count
-        $hit = $null
-        foreach ($slot in $slots) {
-            if ($slot.Used) { continue }
-            for ($k = [Math]::Max(1, $n - 3); $k -le [Math]::Min($slot.Words.Count, $n + 3); $k++) {
-                if (Test-SpecrewHeadingMeaningMatch -Declared $line -Replied (($slot.Words[0..($k - 1)]) -join ' ')) { $hit = $slot; break }
-            }
-            if ($null -ne $hit) { break }
-        }
-        if ($null -ne $hit) { $hit.Used = $true } else { [void]$reworded.Add($line) }
-    }
-    # Draft order: rebuild the list with the unmatched headings in their places.
-    $ordered = [System.Collections.Generic.List[string]]::new()
-    foreach ($line in @($MeaningLines)) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        if ($reworded.Contains($line) -or $missing.Contains($line)) { $ordered.Add($line) }
-    }
-    return $ordered.ToArray()
-}

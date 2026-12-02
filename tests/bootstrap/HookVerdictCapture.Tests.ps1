@@ -38,13 +38,18 @@ function New-CaptureProject {
     }
     [System.IO.File]::WriteAllText((Join-Path $proj '.specrew/start-context.json'), ($ctx | ConvertTo-Json -Depth 12), [System.Text.UTF8Encoding]::new($false))
     $tx = Join-Path $tmp 'transcript.jsonl'
-    $lines = foreach ($t in $Turns) { (@{ type = $t.role; message = @{ role = $t.role; content = @(@{ type = 'text'; text = $t.text }) } } | ConvertTo-Json -Depth 8 -Compress) }
+    # Feature 203 T004 (FR-022): a human entry carries the host's message id and origin as Claude records them, so the writer can cite and re-read it.
+    $lines = foreach ($t in $Turns) {
+        $entry = @{ type = $t.role; message = @{ role = $t.role; content = @(@{ type = 'text'; text = $t.text }) } }
+        if ($t.role -eq 'user') { $entry['promptId'] = 'prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12); $entry['origin'] = @{ kind = 'human' }; $entry['turnOrigin'] = 'human'; $entry['promptSource'] = 'typed' }
+        ($entry | ConvertTo-Json -Depth 8 -Compress)
+    }
     [System.IO.File]::WriteAllText($tx, ($lines -join "`n"), [System.Text.UTF8Encoding]::new($false))
     return [pscustomobject]@{ Tmp = $tmp; Proj = $proj; Transcript = $tx }
 }
 function Invoke-StopHook { param([string]$Proj, [string]$Tx) & pwsh -NoProfile -File $provider --event-json '{"hook_event_name":"Stop"}' --project-root $Proj --host-kind claude --transcript-path $Tx 2>$null | Out-Null }
-function Invoke-PromptHook { param([string]$Proj, [string]$Tx, [string]$Prompt) & pwsh -NoProfile -File $provider --project-root $Proj --host-kind claude --source-event UserPromptSubmit --transcript-path $Tx --last-user-message $Prompt 2>$null | Out-Null }
-function Invoke-PreInvocationHook { param([string]$Proj, [string]$Tx, [string]$Prompt) & pwsh -NoProfile -File $provider --project-root $Proj --host-kind antigravity --source-event PreInvocation --transcript-path $Tx --last-user-message $Prompt 2>$null | Out-Null }
+function Invoke-PromptHook { param([string]$Proj, [string]$Tx, [string]$Prompt) & pwsh -NoProfile -File $provider --project-root $Proj --host-kind claude --source-event UserPromptSubmit --transcript-path $Tx --last-user-message $Prompt --turn-origin typed-user --message-identity declared --message-id ('prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12)) 2>$null | Out-Null }
+function Invoke-PreInvocationHook { param([string]$Proj, [string]$Tx, [string]$Prompt) & pwsh -NoProfile -File $provider --project-root $Proj --host-kind antigravity --source-event PreInvocation --transcript-path $Tx --last-user-message $Prompt --turn-origin typed-user --message-identity position-key 2>$null | Out-Null }
 function Read-Enforcement { param([string]$Proj) return (Get-Content -LiteralPath (Join-Path $Proj '.specrew/start-context.json') -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 12).boundary_enforcement }
 function Packet { param([string]$From, [string]$To, [string]$Resp) return @(
         @{ role = 'assistant'; text = "boundary packet. <!-- SPECREW-VERDICT-BOUNDARY: $From -> $To --> What's your verdict?" },
@@ -179,6 +184,64 @@ try {
     Assert-True ($artifact13Content -match [regex]::Escape('Boundary to ask for: tasks -> before-implement')) "13 PROMPT-SUBMIT: artifact refreshed to tasks -> before-implement"
     Assert-True ($artifact13Content -match [regex]::Escape('Human approval phrase: approved for before-implement')) "13 PROMPT-SUBMIT: refreshed artifact uses approval phrase for the next boundary"
     Assert-True ($artifact13Content -notmatch [regex]::Escape('Boundary to ask for: plan -> tasks')) "13 PROMPT-SUBMIT: artifact no longer shows the already-authorized crossing"
+
+    # === Case 14 — PROMPT-SUBMIT (203 T004, DA-3): the phrase starts the message, or it is no verdict at all. ===
+    # The classifier and the boundary writer already refuse 'I approved for tasks yesterday'; the prompt-entry reader
+    # still lifted 'approved for tasks yesterday' out of it as a verdict, so the capture was attempted and failed with a
+    # warning about a verdict the human never gave.
+    $c14 = New-CaptureProject -LastAuth 'plan' -WorkingBoundary 'tasks' -Turns @(
+        @{ role = 'assistant'; text = "boundary packet. <!-- SPECREW-VERDICT-BOUNDARY: plan -> tasks --> What's your verdict?" }
+    ); $cases += $c14.Tmp
+    $out14 = (& pwsh -NoProfile -File $provider --project-root $c14.Proj --host-kind claude --source-event UserPromptSubmit --transcript-path $c14.Transcript `
+            --last-user-message 'I approved for tasks yesterday' --turn-origin typed-user --message-identity declared --message-id 'prompt-c14' 2>&1) -join "`n"
+    $e14 = Read-Enforcement -Proj $c14.Proj
+    Assert-True ([string]$e14.last_authorized_boundary -eq 'plan') "14 PROMPT-SUBMIT: 'I approved for tasks yesterday' authorizes nothing (got '$($e14.last_authorized_boundary)')"
+    Assert-True ($out14 -notmatch 'VERDICT_CAPTURE_FAILED') "14 PROMPT-SUBMIT: and it is not read as a verdict that failed to record"
+
+    # === Case 15 — STOP (203 T004 round 12): a mention that is not a verdict does not take the packet's window. ===
+    # The transcript reader chose the first turn its token reader called an approval and applied the standalone rule only
+    # after, so 'I approved for tasks yesterday' took the window and the human's real approval two turns later was never read.
+    $c15 = New-CaptureProject -LastAuth 'tasks' -Turns @(
+        @{ role = 'assistant'; text = "boundary packet. <!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement --> What's your verdict?" },
+        @{ role = 'user'; text = 'I approved for tasks yesterday' },
+        @{ role = 'assistant'; text = 'Yes, tasks was approved yesterday; this packet asks about before-implement.' },
+        @{ role = 'user'; text = 'approved for before-implement' }
+    ); $cases += $c15.Tmp
+    Invoke-StopHook -Proj $c15.Proj -Tx $c15.Transcript
+    $e15 = Read-Enforcement -Proj $c15.Proj
+    Assert-True ([string]$e15.last_authorized_boundary -eq 'before-implement') "15 STOP: a mention before the real approval is scanned past (got '$($e15.last_authorized_boundary)')"
+    # A send-back that is not standalone is still a verdict, and still blocks the approval behind it.
+    $c15b = New-CaptureProject -LastAuth 'tasks' -Turns @(
+        @{ role = 'assistant'; text = "boundary packet. <!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement --> What's your verdict?" },
+        @{ role = 'user'; text = 'Send back: needs a rollback path' },
+        @{ role = 'assistant'; text = 'Understood.' },
+        @{ role = 'user'; text = 'approved for before-implement' }
+    ); $cases += $c15b.Tmp
+    Invoke-StopHook -Proj $c15b.Proj -Tx $c15b.Transcript
+    Assert-True ([string](Read-Enforcement -Proj $c15b.Proj).last_authorized_boundary -eq 'tasks') "15 STOP: a send-back still wins the window over a later approval"
+
+    # === Case 16 — STOP (203 T004, B5F-029 finding 1): another authority family's phrase does not take the window. ===
+    # Round 12's fix passed over an approval that does not start the message, but `approved for allowance reset` and
+    # `approved for review round` do start it: the reset took the packet's window, the boundary writer rejected it, and the
+    # human's real `approved for before-implement` after it was never read.
+    foreach ($other in @('approved for allowance reset', 'approved for review round')) {
+        $c16 = New-CaptureProject -LastAuth 'tasks' -Turns @(
+            @{ role = 'assistant'; text = "boundary packet. <!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement --> What's your verdict?" },
+            @{ role = 'user'; text = $other },
+            @{ role = 'assistant'; text = 'That is a review act; this packet asks about before-implement.' },
+            @{ role = 'user'; text = 'approved for before-implement' }
+        ); $cases += $c16.Tmp
+        Invoke-StopHook -Proj $c16.Proj -Tx $c16.Transcript
+        $e16 = Read-Enforcement -Proj $c16.Proj
+        Assert-True ([string]$e16.last_authorized_boundary -eq 'before-implement') "16 STOP: '$other' before the real approval is scanned past (got '$($e16.last_authorized_boundary)')"
+    }
+    # The other family alone answers nothing: the crossing stays unauthorized.
+    $c16b = New-CaptureProject -LastAuth 'tasks' -Turns @(
+        @{ role = 'assistant'; text = "boundary packet. <!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement --> What's your verdict?" },
+        @{ role = 'user'; text = 'approved for allowance reset' }
+    ); $cases += $c16b.Tmp
+    Invoke-StopHook -Proj $c16b.Proj -Tx $c16b.Transcript
+    Assert-True ([string](Read-Enforcement -Proj $c16b.Proj).last_authorized_boundary -eq 'tasks') "16 STOP: another family's phrase alone authorizes no boundary"
 
     Write-Host "`n=== HookVerdictCapture.Tests.ps1: all assertions passed (the hook is the verdict authority AND advances one boundary at a time) ===" -ForegroundColor Green
 }

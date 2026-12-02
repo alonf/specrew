@@ -208,7 +208,7 @@
     },
     {
       "path": "refocus/implement.md",
-      "sha256": "d436c3d1a2323581c84ef669e0e00fe6e33cb08c6509bbde723a2c8cd4053719"
+      "sha256": "a41082b1881e125f8fa934e600ddcbaf506c7240f3bbbcc822662c3f64b6f2fe"
     },
     {
       "path": "refocus/iteration-closeout.md",
@@ -224,7 +224,7 @@
     },
     {
       "path": "refocus/review-signoff.md",
-      "sha256": "1b41d657426434e4ba96889ab0883e4020e773897aa14c23efdb24f419bcdfe5"
+      "sha256": "477afb076b1968ad6b463d4b06fb723c4255a7a39f52a5588c0c03d4d02ca3f6"
     },
     {
       "path": "refocus/specify.md",
@@ -256,7 +256,7 @@
     },
     {
       "path": "scripts/conformance-turn-delta.ps1",
-      "sha256": "fbc786561ece0518e8c12b446453af42a42eb19df1b3e9efb5f06d8b5dd36e79"
+      "sha256": "4d94ecfd55fd2ca471e5efb8f504520f70b388718ffa93c5cdedbe52099c01de"
     },
     {
       "path": "scripts/create-governed-feature.ps1",
@@ -264,11 +264,11 @@
     },
     {
       "path": "scripts/declare-turn-end.ps1",
-      "sha256": "6653ff1e6fc066a7ed42cd9d12669583cd01f432cb45a391eb7945990707a2a2"
+      "sha256": "fdc37369766ed1e76521bb75646775fc95580882fa82f761bf547c223678ab5d"
     },
     {
       "path": "scripts/deploy-refocus-hooks.ps1",
-      "sha256": "565f9d36a2c6a8159b1add881b36b9ec66da3e2785d3ab1975d3f33313abf2f6"
+      "sha256": "8a6e6ae65fd2532555f09a82e189dc28e7e46ab75bfc088e69f2914920602c38"
     },
     {
       "path": "scripts/deploy-speckit-extension.ps1",
@@ -280,7 +280,7 @@
     },
     {
       "path": "scripts/design-decision-store.ps1",
-      "sha256": "c4477b6e5336558e07ed734edc694be911307adc5d02389e55b6793e05e8f379"
+      "sha256": "8bb7d66c341f54a35dd8bc5758a8e5f8b2f97951599d7eea9a87ebfea4d5b5c5"
     },
     {
       "path": "scripts/drift-diff.ps1",
@@ -327,6 +327,10 @@
       "sha256": "23e1a84adf04e5bce4cf172fc6174a5b4e65fae30c63db29c845ef924fd117f8"
     },
     {
+      "path": "scripts/live-engine-resolution.ps1",
+      "sha256": "b73a8b242ed902d935a86619cda47e67d7323f9c2d77c1eada65deb1c53c1996"
+    },
+    {
       "path": "scripts/manage-escalation-state.ps1",
       "sha256": "eff62b8df745aa35880aa74c7d4aea1c2a81371f1257d7ca0ce4a18e5890bc80"
     },
@@ -352,7 +356,7 @@
     },
     {
       "path": "scripts/record-design-decision.ps1",
-      "sha256": "73a8815f9f221a1ca60731a876f3c291310cae02d51f1362c26704c37740ca07"
+      "sha256": "150a933c7bf4521b3351ddc5d61a97c1380e77906a3d392426f51f1a4d8230a3"
     },
     {
       "path": "scripts/refocus.ps1",
@@ -396,7 +400,7 @@
     },
     {
       "path": "scripts/scaffold-retro-artifact.ps1",
-      "sha256": "f93a96706e4c4cd5fd0c353c7a501def782e63f97a3ab5d9927186ec0beef8da"
+      "sha256": "65a23f2ac672b80a467669e29b02157568fe9fc97406f5acdacef6c29cf9b621"
     },
     {
       "path": "scripts/scaffold-review-artifact.ps1",
@@ -408,27 +412,27 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "0f3292adca8f2b0b34b556c55a1e728c49696eb2870d08cefe108ce1ada3a664"
+      "sha256": "06d2f84cd67d280a54c23dd32de06049b7908d7ef15ab028c2f907db8c6a5778"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
-      "sha256": "7b748664be9769509b663125c406d211428f52aa4b981ae6eb1a872ceb67fa8c"
+      "sha256": "8e128ae9f21c97536ffb27880f7b51c9d8f6cc296f0fdbb1b63d7944e6096050"
     },
     {
       "path": "scripts/specrew-co-review-navigator-provider.ps1",
-      "sha256": "20356e053ebbb4c702fdac5cde1be8375d7997d8eb036d40fe85681451ecc49a"
+      "sha256": "d7e8a29b8d190506e999697a60e53e6dc1c6855015113e56312d4f6584b9d83f"
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "91dbae553a15c61bdb8fe54d5b5a9de42c15c58f730d7251929ea9e7e7ecb8bd"
+      "sha256": "54ae745afbcc9d2bc62696c510d675db96a948f6e8f70a2012803390cf7883ec"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
-      "sha256": "a647fe84cb955ebe847433a2b538284fff88d428701cd504267cf55fed9fb89f"
+      "sha256": "9a6325cecf391926ec2a3052c76b8b1f18acd5993e91758fa9416dd617c046e1"
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "5874771b9d40ce34e558f91a8db163f074c64f3af425581c26c47fbddf221f9c"
+      "sha256": "3a8f5769524b7339dd3480c1a7532fa3127f5b0150f5c0765b399372cb040545"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
@@ -452,11 +456,11 @@
     },
     {
       "path": "scripts/turn-end-store.ps1",
-      "sha256": "1cb6f8293fbe85c736d6b7c416c4a23d3be619ada6f94800015e669913cb8e8e"
+      "sha256": "1cf4db711f154b0721e3a1e377a790f1e3d70c368afa24a728c3c3883efb05fa"
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "26d149c443d73207aada157b336203e96fdf483d66eaf3185a99bc11b9374d55"
+      "sha256": "84ef7d1fffeee37126d5da6b8316c5b42d19980fe58b43fa86149a4ac7cf7831"
     },
     {
       "path": "scripts/validate-versions.ps1",
@@ -476,7 +480,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "9508b74abc8e477c12d33a101e2257f5e7b3414e63b0be9157a5f97bb84819c7"
+      "sha256": "d36afd649a7e329b824a70cf727d8bf9a63837f25f2cd16f64f2fc937f7f7a7f"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",
@@ -484,7 +488,7 @@
     },
     {
       "path": "squad-templates/agents/planner/charter.md",
-      "sha256": "53fb0c52efd09103865e282fb7db3ae4962dc4b2f773ad13bf0d25f3bc134459"
+      "sha256": "82facbe88b5f748203847b89daf7954be670a86bcab265f591aaf121c14dedfb"
     },
     {
       "path": "squad-templates/agents/retro-facilitator/charter.md",
@@ -500,7 +504,7 @@
     },
     {
       "path": "squad-templates/ceremonies/planning.md",
-      "sha256": "df5e2cb5abd7e3b1dced34efde4321dad23c2a755d6262259e969502a6515a17"
+      "sha256": "40b854a055ca1a6921b7582999b03d2d87377aecdab9a07adae492a8f380fd6d"
     },
     {
       "path": "squad-templates/ceremonies/README.md",
@@ -552,7 +556,7 @@
     },
     {
       "path": "squad-templates/skills/design-workshop.md",
-      "sha256": "83c25edf915ec5c15a9f9572ea2301079a286bf2d83492487a44956f6f7f8d85"
+      "sha256": "ff4b2e3638c098058664d70730f406d42a52d8dd3630d12305dcf644a4576d8c"
     },
     {
       "path": "squad-templates/skills/drift-check.md",
@@ -560,7 +564,7 @@
     },
     {
       "path": "squad-templates/skills/gate-stop.md",
-      "sha256": "0b365567c63b4b106f63e81c5db901a292cb6ac3bef230197cc24f19d31a790b"
+      "sha256": "f257fa2848af411ff88f18a15948ad4b1208a646fdd4695af7e0a5075d61a28f"
     },
     {
       "path": "squad-templates/skills/iteration-resume.md",
@@ -608,7 +612,7 @@
     },
     {
       "path": "squad-templates/skills/turn-end.md",
-      "sha256": "4ffedb8e5cb8a72d784e8ad48e641248663419d8d1ce4e14847a043471a32a44"
+      "sha256": "3b4e7a72d5858e66334b54562c87feebae8602a57f3888966751d3660e8fce2a"
     },
     {
       "path": "squad-templates/skills/user-profile.md",
