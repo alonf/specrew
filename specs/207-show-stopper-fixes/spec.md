@@ -1,0 +1,545 @@
+# Feature Specification: show-stopper fixes
+
+**Feature Branch**: `207-show-stopper-fixes` (branched from main at `52d8c3ef1`)
+**Created**: 2026-12-02
+**Status**: Draft
+**Input**: The maintainer's scope decision of 2026-12-02 on the open problems found on projects running the released
+version and during features 203, 205 and 206. In their words the feature "fixes the bugs we found, makes the user
+experience better and the SDLC smooth". Scope, constraints and design drivers come from the completed design
+workshop: the product grounding and the agenda were confirmed by the maintainer's typed replies, and the nine lenses
+were delegated by their typed reply and decided by the crew with the reviewer session. The records are under
+`specs/207-show-stopper-fixes/workshop/`; the entries E01 to E38 cited below are in `workshop/scope-evidence.md`.
+
+## Governing Direction
+
+Five qualities drive every fix, in this order (requirements-nfr). When two conflict the higher one wins: a smoother
+message never weakens a truthful record.
+
+1. Records stay true about who decided what.
+2. Every refusal can be acted on: it says what it found, names the files and gives one next step.
+3. Projects on the released version keep working through an update, with no hand migration.
+4. Platform limits are respected.
+5. Reading state never writes it.
+
+## Scope
+
+- **A. A project on the release works again.** The hook commands Windows refuses, the lint step that cannot start
+  or refuses on files the project may not edit (E01, E05, E06, E20, E36).
+- **B. Task and iteration state.** A way to record task progress after the first iteration, and a session start that
+  leaves the iteration as it was (E07, E13).
+- **C. An iteration can be signed off, reviewed in retrospect and closed without a hand edit.** A review record
+  written before rework, a carried task, the independent-review block, a deferred gap, the iteration seal (E08 to
+  E11, E16), proven by an end-to-end replay (E34).
+- **D. Refusals that can be acted on.** Paths named, issues shown together, a failed check that says which command
+  failed (E03, E12, E14, E22, E23).
+- **E. What the human types reaches the right record.** The partial sign-off line, the reset line, a defer, the
+  sign-off listing, a stop answer that cannot be written (E15, E17, E18, E19, E33).
+- **F. The human is told only about what they typed, and what they are shown is true.** Notices, the capture line,
+  the Stop block, the packet's iteration, the start prompt, the closeout dashboard, the identity file, merged
+  features' claims (E21, E24 to E31).
+- **G. Specrew's own checks.** The sealed-iteration test, the inherited verification plan, and two defects of the
+  workshop skill met while running this workshop, and an exemption feature 205 left for after 203's merge (E02, E04,
+  E37, E38, E39).
+
+**Deferred, with the reason**: the Codex claim step with the early-phrase entry (row 18 of the list put to the
+maintainer). It fails safe, affects mixed-host projects only, and must land with the early-phrase entry in the
+approval-capture code. The maintainer asked for an explanation and has not decided otherwise.
+
+**Out of scope**, by the maintainer's words of 2026-12-02: machine names and local paths in tracked files ("I do not
+care so much, we can postponde"); the journal fault-injection concurrency sighting ("we can leave with it"); an
+interim beta ("beta: wait for the fix"). Also out: a full backward returned-to-execution route; a withdrawal or an
+expiry for a reset approval; a change to the claim's identity text; the follow-up feature's and bug bash 2's items.
+
+## Decisions Taken Under Delegation
+
+The maintainer asked the reviewer session to run the workshop and to ask them only when in doubt (typed in the
+reviewer session at 20:14 local on 2026-12-02, relayed), and delegated the nine lenses in the crew's session at
+21:21:42. These decisions were therefore not made by the maintainer and are theirs to change at this boundary. The one
+the reviewer session is least sure of comes first.
+
+1. **The task-status command is an extension command**, not a new top-level `specrew` command (crew; accepted by the
+   reviewer session with the condition in FR-012). A top-level command is the friendlier form.
+2. **The hook command bound is measured**, not taken from the existing test's 4,095 characters (reviewer session,
+   about 21:45).
+3. **The review-record deadlock is fixed with corrected advice and a validator exception**, with no backward route
+   (reviewer session, 20:14).
+4. **The stale partial sign-off request is fixed in two parts**: bound to the active campaign, cleared when spent;
+   a superseded authorization is not kept as a copy (reviewer session, 20:14).
+5. **Refusals are collected in the light form**: state-truth issues join the preflight's list (reviewer session,
+   21:06).
+6. **The reset reason is read from the typed line's own tail** (crew default, accepted).
+7. **The read of task progress becomes read-only** (crew default, accepted).
+8. **A failed preflight's diagnosis goes to the console only**; saved run records and the result contract are
+   unchanged (crew default, accepted).
+9. **Stored records are read tolerantly; nothing is migrated** (crew default, accepted).
+10. **The four display-only entries (E25, E29, E30, E31) and the leftover exemption (E39) are in scope**, placed
+    last and the first to cut; E36, E37 and E38 are in (reviewer session, 21:06, about 21:50 and about 22:00).
+
+Decided by the maintainer and only recorded here: the reviewer host is codex ("confirm, codex", 21:08:58); a defer at
+a budget stop takes the light form ("defer and sign-off: light", typed at 20:55:47 in the 203 crew's session by
+mistake, recorded by that crew and relayed).
+
+## Problem Context
+
+- **Regulation and compliance**: none applies (the maintainer's words). No compliance obligation becomes a
+  requirement.
+- **Data residency**: not stated.
+- **Systems and data carried over**: projects deployed by 0.40.0-beta41 and by 0.40.0 keep working through
+  `specrew update`, with their existing hook settings, workshop state and sign-off stores.
+- **Where it runs**: Windows, Linux and macOS on PowerShell 7; the hosts Claude Code, Codex, Copilot, Cursor and
+  Antigravity.
+- **Who operates it, and when**: not stated.
+- **Budget**: not stated.
+- **Users of the interface**: people running a project on the released version, the agent that must act on a refusal,
+  the maintainer as release owner, and crews working on Specrew itself; all in a terminal.
+- **Threat actors**: not a hostile person. The risk is text the human did not type being taken for their line, and a
+  typed line being bound to a request it was not typed for.
+- **Operating needs**: no service level or alerting stated. Expected failures are a launch that fails, a store that
+  cannot be read and an answer that cannot be written; each is reported, never silent. Never logged: secrets, the
+  text of a typed reply, and the output of a verification command without an authorised disclosure. An operator must
+  be able to tell which check failed, whether it exited or timed out, and which files a refusal is about.
+- **Data inventory**: the records named under Key Entities. No sensitive data stated; volume and growth not stated.
+- **Outside systems and their limits**: the host that runs the hook commands (Claude Code refuses a command it judges
+  too long for Windows; it refuses 8,052 characters and accepts 1,620, and its limit is not otherwise known); the
+  operating system's process launch (32,767 characters on Windows); the lint tool started through Node; git and the
+  remote. Their quotas and service levels are not stated.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - My project on the released version works after I update (Priority: P1)
+
+A developer on Windows with Claude Code updates Specrew and their session takes input again. A boundary sync runs
+whatever the number of changed Markdown files, and does not stop on files Specrew itself deployed.
+
+**Why this priority**: a project deployed by the release takes no input at all on Windows under the current Claude
+Code, and from a certain size no boundary sync runs. Nothing else in the lifecycle can be reached past either.
+
+**Independent Test**: take a project in the released form (long hook commands, more than 32,767 characters of changed
+Markdown paths, a deployed file that breaks lint), run the update and a boundary sync from this feature's build, and
+observe that the hooks run and the sync completes.
+
+**Acceptance Scenarios**:
+
+1. **Given** a settings file whose Specrew hook commands are in the released long form, **When** the update runs,
+   **Then** every Specrew hook command is the short form, the project launcher exists and runs, and the user's own
+   hooks in the same file are unchanged.
+2. **Given** the measured bound for hook commands, **When** the hook health check runs on a project with a command
+   over it, **Then** it names that command and gives the update as the fix.
+3. **Given** a branch whose changed Markdown paths exceed 32,767 characters as one command line, **When** a boundary
+   sync runs, **Then** the lint step runs to its end in batches and reports the same findings as one run would.
+4. **Given** the lint tool cannot be started, **When** a boundary sync runs, **Then** the human is told that lint
+   could not start, why, and the one step to take; the message is not a lint finding and not an unrelated error.
+5. **Given** a deployed file that breaks a lint rule, **When** a boundary sync runs, **Then** the file is neither
+   linted nor changed, and the sync does not refuse on it.
+6. **Given** the lint step repaired three of the project's own files that were clean in git, **When** the same sync
+   reaches the working-tree check, **Then** it does not refuse on those three files, and it names them.
+
+---
+
+### User Story 2 - I can record task progress, and starting a session changes nothing (Priority: P1)
+
+An agent in the second or a later iteration records a task as started, done, needing rework or deferred with one
+command that the refusal itself names. Opening a session on an active iteration leaves every tracked file as it was.
+
+**Why this priority**: after the first iteration nothing an agent may run records task progress, so a sign-off is
+refused with no way forward; and a session start alone rewrites a finished iteration to "not started" and leaves the
+tree dirty, which blocks review rounds.
+
+**Independent Test**: in a fixture project's second iteration, run the line the refusal gives for each status, then
+start a session; compare the records and `git status` before and after.
+
+**Acceptance Scenarios**:
+
+1. **Given** an iteration after the first with a planned task, **When** the task-status command sets it to done,
+   **Then** the task ledger and the plan's Status column both say done, in one step.
+2. **Given** a task already done, **When** the same command sets it to done again, **Then** nothing changes, the
+   earlier completion time is kept, and the output says so.
+3. **Given** the state-truth refusal, **When** the human reads it, **Then** it contains the full command as one line
+   that runs as written from the project root on Windows, Linux and macOS.
+4. **Given** an active iteration with a clean tree, **When** a session starts, **Then** no tracked file is changed.
+5. **Given** a finished iteration whose plan task ids differ from the feature's task list ids, **When** a session
+   starts, **Then** the iteration still reads as finished.
+6. **Given** a plan sync in a later iteration, **Then** the phase label it writes is one its own state check accepts.
+7. **Given** a planning file saved under a name the state check reserves for evidence, **When** the sync refuses,
+   **Then** the refusal says that the name alone is the cause and that the name is reserved.
+
+---
+
+### User Story 3 - I can sign off, look back on and close an iteration without editing a governed record by hand (Priority: P1)
+
+A team finishes an iteration in which a review found things to rework, one task was carried to the next iteration and
+one gap was deferred. Each step passes with the governed commands alone.
+
+**Why this priority**: each of these three ordinary situations ends today in a refusal whose only way out is a hand
+edit of a governed record or a reading of the engine's source.
+
+**Independent Test**: the end-to-end replay (FR-048): a sign-off, a retro and a closeout on a project built from this
+feature's build, with a rework after the review record, a carried task and a deferred finding.
+
+**Acceptance Scenarios**:
+
+1. **Given** a review record written before rework and tasks reopened for that rework, **When** the review round that
+   covers the rework starts, **Then** its governance check passes and the round runs.
+2. **Given** the plan's status one step ahead with no crossing open, **When** the check refuses, **Then** its advice
+   names the file the line is in and the step that fixes it.
+3. **Given** a review whose task row is deferred with a decision id, **When** the retro is scaffolded, **Then** it is
+   accepted, as the validator already accepts it.
+4. **Given** an accepted review record, **When** the independent-review block is derived, **Then** it names a run of
+   that record's own feature and iteration, or says that none exists.
+5. **Given** the plan and the review row were edited only to record a carried task, **Then** the cited review run is
+   not made stale by those edits.
+6. **Given** a deferred gap line written with forward slashes, **Then** it is accepted; and **given** a defer entry in
+   the wrong shape, **Then** the refusal shows the heading and the fields it needs.
+7. **Given** the iteration closeout is approved, **Then** the seal it writes does not count as changed source.
+
+---
+
+### User Story 4 - A refusal tells me what it found and what to do next (Priority: P1)
+
+A human or an agent who meets a refusal can act on it from its own text.
+
+**Why this priority**: the maintainer measured stop after stop that was not about the code; an agent that is given a
+count or a bare code stops and asks the human, who then reads the engine's source.
+
+**Independent Test**: provoke each changed refusal through its real entry point and read only its text.
+
+**Acceptance Scenarios**:
+
+1. **Given** uncommitted paths at a boundary, **When** the sync refuses, **Then** it lists the paths with their kind,
+   cut after a stated number with "and N more".
+2. **Given** a dirty tree and a state-truth issue at the same boundary, **When** the sync or its preflight-only mode
+   runs, **Then** both are reported in one refusal.
+3. **Given** a review preflight in which one command fails, **Then** the console shows that command's id, its exit
+   code, its duration and whether it timed out; and the sentence "fix what this message names" appears only when the
+   message names something.
+4. **Given** a lane command whose suite fails, **Then** the lane result keeps the last lines of that suite's output.
+5. **Given** the plan-status check refuses, **Then** its text says what it found and who changes that status.
+
+---
+
+### User Story 5 - What I type reaches the right record, and I am told when it could not be written (Priority: P1)
+
+The maintainer's typed lines at a review stop or a sign-off are bound to the request they were typed for, and a line
+that could not be stored is reported in that turn.
+
+**Why this priority**: a partial sign-off line overwrote another iteration's authorization with no notice; a typed
+stop answer can be lost with nothing said. Truthful records are the first design driver.
+
+**Independent Test**: fixtures that type each line with a stale request present, with no request, and with a writer
+that fails.
+
+**Acceptance Scenarios**:
+
+1. **Given** a sign-off request left by another iteration's campaign, **When** the partial sign-off line is typed,
+   **Then** nothing is bound to that request and the human is told that nothing is outstanding for the active
+   campaign.
+2. **Given** a sign-off that used its request, **Then** the request no longer exists.
+3. **Given** the reset line typed with a reason after a dash, **Then** that reason is used, and the turn says what is
+   still owed before the reset takes effect.
+4. **Given** a major finding deferred at a budget stop, **Then** the defer line and the sign-off refusal both say that
+   the partial sign-off line is still needed, and "run a fresh review" is shown only when a round can be reached.
+5. **Given** a sign-off after a defer or a drop, **Then** the sign-off listing names each deferred and dropped
+   finding with where it went.
+6. **Given** a typed stop answer whose writer fails or returns nothing, **Then** the human is told in that turn, and
+   a later turn does not treat the answer as recorded.
+
+---
+
+### User Story 6 - I am told only about what I typed (Priority: P2)
+
+Messages from another session or from the host itself never produce a notice to the human about "their reply", and
+what the hooks tell the agent does not contradict the human's own instruction.
+
+**Why this priority**: seen again while running this feature's workshop: the reviewer session's messages produced
+"your last reply was not used" notices addressed to the maintainer, who had typed nothing.
+
+**Independent Test**: fixtures that deliver a peer message and a host-injected turn while a verdict and while a
+workshop question are open.
+
+**Acceptance Scenarios**:
+
+1. **Given** an open crossing or an open workshop question, **When** a peer session's message or a host-injected
+   turn arrives, **Then** nothing is recorded and no notice about a reply is produced.
+2. **Given** a "not recorded" notice saved for a later turn, **When** its crossing is approved first, **Then** the
+   notice is dropped.
+3. **Given** a peer message is refused where a line was expected, **Then** the refusal names the peer session, also
+   for a message delivered while the agent was working.
+4. **Given** an approval typed with instructions on its line, **Then** the capture line tells the agent to follow
+   them and does not order the next stage.
+5. **Given** a Stop block with two things to say, **Then** they can both be followed in the order given.
+6. **Given** a project updated from the released version, **Then** its host setting classes a peer session's message
+   as not typed by the human.
+
+---
+
+### User Story 7 - What I am shown is true (Priority: P2)
+
+The packet, the start prompt, the closeout dashboard, the identity file and the claims file say what is the case.
+
+**Why this priority**: each is a small falsehood that sends a reader the wrong way; none stops the work.
+
+**Independent Test**: a fixture walk through a second iteration, a feature closeout and a merged feature.
+
+**Acceptance Scenarios**:
+
+1. **Given** the second iteration is active, **Then** the start prompt's browse line and the pending-verdict record
+   name the second iteration.
+2. **Given** a session started by the host's hook in a project with feature folders and a roster, **Then** the start
+   prompt does not say that there are none.
+3. **Given** the feature-closeout verdict is recorded, **Then** the feature closeout dashboard no longer says it is
+   awaiting a verdict.
+4. **Given** a boundary sync, **Then** the identity file's focus line agrees with its session-state lines.
+5. **Given** a feature whose branch is merged to the remote main, by a merge commit or a squash, **Then** its claim
+   is released, and a start by someone else is not declined on it.
+
+---
+
+### User Story 8 - Specrew's own checks do not break on a closeout (Priority: P1)
+
+A crew working on Specrew can close an iteration without turning a test red, runs a review preflight that fits the
+feature it is working on, and can follow the workshop skill as written.
+
+**Why this priority**: the sealed-iteration test is red on every head after a closeout and would stop every review
+round's preflight; the maintainer ruled its rewrite the first task. The two skill defects stop a crew that follows the
+skill literally.
+
+**Independent Test**: seal a fixture iteration and run the suite; run the skill's checkpoint example as written.
+
+**Acceptance Scenarios**:
+
+1. **Given** the newest iteration of a feature is sealed, **When** the sealed-iteration test runs, **Then** it passes
+   or fails on what it tests, never on the seal.
+2. **Given** the verification plan, **Then** its governance command validates the iteration that is active, and every
+   test file of this feature is named in a lane.
+3. **Given** the workshop skill's checkpoint example, **When** it is run as written from PowerShell, **Then** the lens
+   closes.
+4. **Given** the workshop skill's steps after the last lens, **Then** following them in order does not meet a refusal
+   that only a later step can clear.
+
+### Edge Cases
+
+- The settings file holds the user's own hooks beside Specrew's in one group: the update keeps the user's.
+- A single Markdown path is longer than the batch limit: the lint step reports that path and does not loop.
+- A later version of the host lowers its command limit under the recorded bound: the health check names it; it does
+  not pass silently.
+- The task-status command is given an id that is not in the plan, or a status word that is not the plan's: it
+  refuses, names the valid ids or words, and writes nothing.
+- A leftover sign-off request in the old shape from the released version: it is read without an error and never
+  bound to a newly typed line.
+- A project with no remote: merge detection falls back to what the local repository shows and says so.
+- The hook disable switch is set: nothing is recorded while it is set; the release notes say so.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**A. A project on the release works again**
+
+- **FR-001** (E01): After the update, every Specrew hook command in a project deployed by the released version MUST
+  be in the short form with a working project launcher, and hooks that are not Specrew's MUST be unchanged.
+- **FR-002** (E01): The hook command length bound MUST be established by measurement against the current Claude Code
+  on Windows, with a stated margin. Until it is measured the bound is the largest length proven to run. The length
+  test and the hook health check MUST use that one recorded bound.
+- **FR-003** (E01, E32): The hook health check MUST name every hook command over the bound and give the update as the fix,
+  and MUST name, not pass, a host version known to refuse a length under the bound.
+- **FR-004** (E01): The release notes MUST say that every Windows project hosted on Claude Code has to update; that
+  returning to the previous release is not a recovery for such a project, because that release is the one whose
+  commands are refused; and what to do instead: stay on the beta and report, and, if the hooks themselves stop the
+  session, set the hook disable switch, with the statement that nothing is recorded while it is set.
+- **FR-005** (E36): After the update a project's host setting MUST carry the current rules for where a turn came
+  from, including the peer-session rule; the health check MUST name a setting that lacks it.
+- **FR-006** (E05): The lint step MUST pass changed Markdown files in batches whose command line stays under a stated
+  limit below 32,767 characters, as paths relative to the project root, with the same result as a single run.
+- **FR-007** (E05): A lint launch that cannot start MUST be reported as such, with its reason and one recovery step.
+- **FR-008** (E06): The lint step MUST neither lint nor change files that Specrew deployed or manages.
+- **FR-009** (E20): Files the lint step repaired in the same run, and that were clean before it, MUST NOT make the
+  working-tree check of that run refuse; the output MUST name them.
+
+**B. Task and iteration state**
+
+- **FR-010** (E07): A task-status command, deployed with the lifecycle commands, MUST set the status of a plan task
+  in any iteration, writing the task ledger and the plan's Status column together, in the plan's status words.
+- **FR-011** (E07): Repeating the same status MUST change nothing, keep the earlier completion time, and say so. An
+  unknown id or status word MUST be refused with the valid ones named, and nothing written.
+- **FR-012** (E07): The state-truth refusal and the before-implement packet MUST give the full command as one line
+  that runs as written from the project root on Windows, Linux and macOS; a test MUST run that line.
+- **FR-013** (E13): Reading task progress MUST write no file. Only a change to a task entry writes the ledger and the
+  iteration's state record.
+- **FR-014** (E13): A session start MUST NOT change a finished iteration's state, whatever the task ids, and MUST NOT
+  invent a phase.
+- **FR-015** (E13): A plan sync MUST write a phase label that its own state check accepts; a refusal caused by a file
+  under a reserved evidence name MUST say that the name is the cause.
+
+**C. Sign-off, retro and closeout without a hand edit**
+
+- **FR-016** (E08): A rework after a review record, before the sign-off verdict, MUST pass the governance check that
+  the review preflight runs, so that the round covering the rework can start.
+- **FR-017** (E08): The advice of the plan-status mirror check MUST name the file the line is in and the step that
+  fixes it.
+- **FR-018** (E09): The retro scaffold MUST accept a task row deferred with a decision id, as the validator does, and
+  the review scaffold's notes MUST state the same accepted values.
+- **FR-019** (E10): The derived independent-review block MUST name only a run of the record's own feature and
+  iteration; when none exists it MUST say so and name no other run.
+- **FR-020** (E10): Edits that only record a carried task MUST NOT make the cited review run stale.
+- **FR-021** (E11): A deferred gap line MUST be accepted with either slash; the refusal for a defer entry in the
+  wrong shape MUST show the heading and the fields required, and the review scaffold MUST document them.
+- **FR-022** (E16): The iteration seal MUST be treated as an execution record, not as changed source.
+
+**D. Refusals that can be acted on**
+
+- **FR-023** (E12): The working-tree refusal MUST list the paths with their kind, cut after a stated number with the
+  count of the rest.
+- **FR-024** (E22): State-truth issues MUST be reported in the same refusal as the preflight's issues, in the sync
+  and in its preflight-only mode.
+- **FR-025** (E23): The plan-status refusal MUST say what it found and who changes that status.
+- **FR-026** (E14): A failed review preflight MUST show on the console, for each failed command, its id, exit code,
+  duration and whether it timed out. Saved run records and the result contract MUST stay unchanged, and "fix what
+  this message names" MUST appear only when the message names something.
+- **FR-027** (E03): A failed lane or plan command MUST keep the last lines of the failed suite's output in its
+  result, and each plan command's label MUST describe the suites it runs.
+
+**E. Typed lines and their records**
+
+- **FR-028** (E15): A partial sign-off line MUST bind only to a request of the active campaign. With no such request
+  the human MUST be told that nothing is outstanding, and no other request may be bound or overwritten.
+- **FR-029** (E15): A sign-off request MUST be removed when its sign-off uses it.
+- **FR-030** (E17): The turn that captures a reset line MUST say what is still owed; a reason typed after the phrase
+  on the same line MUST be used as the reason; the menu MUST offer the line with its reason.
+- **FR-031** (E18): The defer line, the stop text and the sign-off refusal MUST say that a deferred gating finding
+  leaves the sign-off needing the partial sign-off line; "run a fresh review" MUST be shown only when a round can be
+  reached.
+- **FR-032** (E33): The sign-off listing MUST name every deferred and dropped finding with its destination, and the
+  retro MUST read them.
+- **FR-033** (E19): A typed stop answer that cannot be stored MUST be reported to the human in that turn on every
+  path that reaches the writer, and MUST NOT be treated as recorded afterwards.
+
+**F. Notices and displays**
+
+- **FR-034** (E24): A turn the human did not type MUST produce neither a record nor a notice about a reply, for
+  boundary verdicts and for workshop questions.
+- **FR-035** (E24): A saved "not recorded" notice MUST be dropped once its crossing is approved.
+- **FR-036** (E25): A refusal of a peer session's message MUST name that session, also when the message was delivered
+  mid-turn.
+- **FR-037** (E26): When a captured approval carries instructions, the capture line MUST tell the agent to follow
+  them and MUST NOT order the next stage.
+- **FR-038** (E28): A Stop block MUST NOT carry two instructions that cannot both be followed.
+- **FR-039** (E27): The start prompt's browse line and the pending-verdict record MUST name the active iteration.
+- **FR-040** (E29): A hook-started session's start prompt MUST state the feature folders and the roster that are on
+  disk, or leave those lines out; it MUST NOT say there are none when there are.
+- **FR-041** (E30): The feature closeout dashboard MUST be redrawn when its verdict is recorded.
+- **FR-042** (E31): Each boundary sync MUST leave the identity file's focus line and body in agreement with its
+  session-state lines.
+- **FR-043** (E21): A merged feature's claim MUST be released: merge detection reads the remote main and branch
+  ancestry, so a squash merge is seen, and a start MUST prune a merged feature's claim before it declines on it.
+
+**G. Specrew's own checks**
+
+- **FR-044** (E02): The sealed-iteration test MUST build its own fixture iteration, MUST be named in a lane, and its
+  census exclusion MUST be removed.
+- **FR-045** (E04): The verification plan's governance command MUST validate the active iteration found from the
+  project's state; one lane MUST name this feature's test files; the preflight MUST be measured in the review layout
+  before the first round and its timeout sized from that measurement.
+- **FR-046** (E37): The workshop skill's checkpoint example MUST run as written from PowerShell; a test MUST run it.
+- **FR-047** (E38): The workshop skill's steps after the last lens MUST be in an order the specify gate allows.
+- **FR-049** (E39, optional): The sign-off gate's comment that names lenses MUST follow the catalog's order, and its
+  temporary exemption MUST be removed from the lens-order test.
+- **FR-048** (E34): The feature MUST be accepted by a replay of a sign-off, a retro and a closeout on a project built
+  from this feature's build, with a rework after the review record, a carried task and a deferred finding, using no
+  hand edit of a governed record, no internal script run by hand, and no refusal cleared by reading engine source.
+
+### Traceability & Governance Requirements *(mandatory)*
+
+- **TG-001**: Each user story MUST map to one or more functional requirements (table below).
+- **TG-002**: Each requirement MUST identify expected owner role(s) (table below).
+- **TG-003**: Each requirement MUST identify intended iteration or delivery window (table below; the plan confirms
+  the split).
+- **TG-004**: Any known spec/implementation conflict MUST include an explicit reconciliation path. Known:
+  - the workshop skill's step 8 says only a successful specify preflight permits the spec writer, and the gate
+    refuses until the spec is written. This spec was written in the order the gate's refusal gives ("Author the
+    specification from the completed workshop (the specify step), then run the specify boundary again"). FR-047
+    reconciles the two;
+  - the plan counts `plan.md` as source by a rule a test pins, while FR-020 lets a carry be recorded without making a
+    review run stale. The design analysis of the iteration that holds FR-020 decides how both hold;
+  - main's existing test bounds hook commands at 4,095 characters; FR-002 replaces that figure with a measured one.
+
+| Story | Entries | Requirements | Owner roles | Iteration (proposed) |
+|---|---|---|---|---|
+| US1 | E01, E36, E05, E06, E20 | FR-001 to FR-009 | Implementer; Reviewer (codex) | 1 |
+| US2 | E07, E13 | FR-010 to FR-015 | Implementer; Reviewer | FR-013 to FR-015 in 1; FR-010 to FR-012 in 2 |
+| US3 | E08, E09, E10, E11, E16, E34 | FR-016 to FR-022, FR-048 | Implementer; Reviewer; Spec Steward | 2; FR-048 in 3 |
+| US4 | E12, E23, E22, E14, E03 | FR-023 to FR-027 | Implementer; Reviewer | FR-023, FR-025, FR-027 in 1; FR-024, FR-026 in 2 |
+| US5 | E15, E17, E18, E33, E19 | FR-028 to FR-033 | Implementer; Reviewer | 3 |
+| US6 | E24, E25, E26, E28, E36 | FR-034 to FR-038, FR-005 | Implementer; Reviewer | 3; FR-005 in 1; FR-036 last, first to cut |
+| US7 | E27, E29, E30, E31, E21 | FR-039 to FR-043 | Implementer; Reviewer | FR-043 in 2; FR-039 in 3; FR-040 to FR-042 last, first to cut |
+| US8 | E02, E04, E37, E38, E39 | FR-044 to FR-047, FR-049 | Implementer; maintainer for the first-task ruling | 1; FR-049 last, first to cut |
+
+### Key Entities
+
+- **Hook command and project launcher**: the command a host runs for a hook event, and the project file it starts.
+- **Host setting**: the per-host rules a hook runs with, including how the origin of a turn is decided.
+- **Hook command bound**: the measured length a hook command must stay under, with its margin and its source.
+- **Task ledger and plan Status column**: the two records of a task's status, written together.
+- **Iteration state record and iteration seal**: the iteration's phase and progress, and the mark of its closeout.
+- **Review record and its independent-review block**: the iteration's review, and the derived statement of which run
+  reviewed it.
+- **Defer entry and gap line**: a recorded decision to defer, and the review line that cites it.
+- **Sign-off request, partial sign-off authorization and sign-off listing**: what a refused sign-off asks for, the
+  human's typed answer to it, and the list of findings the human signs.
+- **Reset approval**: the human's typed line that tops up review rounds, with its reason.
+- **Stop answer**: a typed line that answers a review stop (defer, drop, stop here).
+- **Feature claim**: the entry that says who is working on a feature.
+- **Verification plan and lane**: the commands a review preflight runs, and a named group of test files.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: On Windows under the current Claude Code, a project in the released form takes input after the update:
+  0 hook commands refused, measured in a private configuration folder.
+- **SC-002**: A boundary sync completes with more than 32,767 characters of changed Markdown paths and with a deployed
+  file that breaks lint.
+- **SC-003**: The replay of a sign-off, a retro and a closeout with a rework, a carried task and a deferred finding
+  needs 0 hand edits of governed records, 0 internal scripts run by hand and 0 readings of engine source.
+- **SC-004**: A session start on an active iteration changes 0 tracked files, on Windows, Linux and macOS.
+- **SC-005**: Every refusal this feature changes names what it found, its files and one next step, shown by a
+  message test for each.
+- **SC-006**: 0 records and 0 notices from turns the human did not type, in the peer-message and host-injected
+  fixtures, for verdicts and for workshop questions.
+- **SC-007**: 0 typed lines bound to a request of another campaign, and 0 typed stop answers lost without a report,
+  in the fixtures.
+- **SC-008**: A failed preflight shows which command failed and whether it timed out in every failing fixture.
+- **SC-009**: The maintainer's home hook files are unchanged across every test run, sweep, round and sync of this
+  feature.
+- **SC-010**: The full sweep and the three CI workflows are green on each iteration's closing head.
+
+## Assumptions
+
+- The stack is unchanged: PowerShell 7, Markdown, YAML and JSON, with GitHub Actions YAML for CI. No new dependency
+  (code-implementation).
+- The existing structure is kept: host hooks, dispatcher, providers and stores, governed commands; every fix is made
+  in the module that owns the behaviour (architecture-core).
+- The fixes reach projects through the next beta, cut only after this feature merges, and then through the update.
+- The entries were re-read against main at `52d8c3ef1` by reading, not by running; each is read again, and proven by
+  a failing test, when it becomes a task.
+- The scope is about 67 points before review rework, in three iterations of about 22 points; review rework is
+  priced at about two points a round for authority code, as feature 203's retro measured. *(assumed)*
+- How the next iteration picks up a carried task, and which run the independent-review block names when several
+  qualify, are settled at the design analysis of the iteration that holds E09 and E10.
+- This worktree's hooks run a pinned copy of the engine at `52d8c3ef1`, created on the maintainer's typed word on
+  2026-12-02; an engine fix reaches the live hooks only when the maintainer advances the pin.
+- Reviews run on codex in disposable external worktrees; its delivery of findings in a file is not a review failure.
+
+## Governance Alignment *(mandatory)*
+
+- **Spec Steward**: the spec-steward role. The maintainer owns scope.
+- **Iteration Facilitator**: the crew session for 207, driven by the reviewer session, under the maintainer's
+  boundary verdicts.
+- **Capacity Model**: three iterations in points: (1) what unblocks this feature's own work and the Windows limits;
+  (2) task state and the validator deadlocks; (3) review authority and the walk findings, ending with the acceptance
+  replay. The plan sets each iteration's capacity and review rounds.
+- **Drift Signals**: the feature drift log from plan onward; workshop bindings reconciled across lenses; the
+  validator on the changed scope; continuous co-review within the approved budget; CI followed to its end after
+  every push.
+- **Human Oversight Points**: every lifecycle boundary needs the maintainer's explicit typed approval in the crew's
+  session. Each push, the pull request, the merge and each pin advance need their own word. Decisions taken under
+  delegation are listed above for the maintainer to change at this boundary.

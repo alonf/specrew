@@ -1,0 +1,310 @@
+# Scope Evidence: 207-show-stopper-fixes
+
+Written 2026-12-02 by the feature 207 crew, before the lens agenda. It holds what the scope rests on: the maintainer's
+decisions as they were relayed, the entries as re-read on main, and the open points handed over by the feature 203
+crew. Times are local (UTC+2). This is a workshop record, not the specification.
+
+## How the Scope Was Decided
+
+- **The feature and its crew.** The maintainer's decision of 2026-11-24 named the 206 crew for the fix feature after
+  203 (the hand-back note, "Seen on a released install"). That changed on 2026-12-02: the reviewer session recommended a
+  fresh worktree from main with a new session, and the maintainer typed to it at 19:44:29: "OK, create the worktree and
+  give me the initial prompt that also allows you to control the session". The maintainer then started this crew's
+  session from that prompt.
+- **The scope.** The 203 crew drafted a proposal of 26 points; the reviewer session put nineteen open problems to the
+  maintainer in priority order. The maintainer's words, typed in the reviewer session at 20:06 and relayed in full:
+
+  > 14 - I do not care so much, we can postponde
+  > 15 - we can leave with it
+  > 16 - I would fix it
+  > 17 - fix it
+  > 18 - explain
+  > 19 - do it
+  >
+  > so I would do all but 14 and 15, and maybe 18
+
+  The mapping of rows to entries is the reviewer session's, not the maintainer's.
+- **No interim beta, and the word to begin.** Typed in the reviewer session at 20:10 and relayed: "beta: wait for the
+  fix" and "lets start".
+- **Who answers the workshop.** Typed in the reviewer session at 20:14 and relayed: "Can you run the design workshop? I
+  mean we choose a regular development and not a bug bash process, so I guess there are some decision to make, but most
+  of them you know. You can ask me when you have a dougt". The reviewer session reads this as a delegation to it. The
+  engine records only what is typed in the crew's session, so the maintainer's own typed replies carry the product
+  grounding, the agenda and the delegation of the lenses; the reviewer session's answers are recorded as the crew's
+  decisions under that delegation, never as the maintainer's replies.
+- **Two forms chosen by the reviewer session under that delegation**, to be shown to the maintainer at the specify
+  boundary: the review-record deadlock is fixed with corrected advice and a validator exception, with no backward
+  route (E08); the stale partial sign-off request is fixed in its first two parts (E15).
+- **Row 18** (the Codex claim step, decided together with the early-phrase entry) stays out on the reviewer session's
+  recommendation unless the maintainer says otherwise: it fails safe, affects mixed-host projects only, and must land
+  with the early-phrase entry in the approval-capture code.
+- **Decisions on the entries' open forms**, 2026-12-02:
+  - E18 in its light form, by the maintainer: "defer and sign-off: light", typed at 20:55:47 in the 203 crew's session
+    by mistake. That crew recorded the words and the time and passed them to the reviewer session, which relayed
+    them. It answers improvement action 6 of feature 203's iteration 002 retro.
+  - By the reviewer session under the delegation of 20:14: E22 in its light form; E25, E29, E30 and E31 in scope,
+    placed last in iteration 3 and the first to cut if a review round costs more than planned; E36 in, inside E01's
+    replay; E37 in, with the smallest fix that makes the documented example run as written and a test that runs it.
+
+## How the Entries Were Read
+
+Each entry was re-read against main at `52d8c3ef1` on 2026-12-02 by read-only research agents of the crew's session
+(nothing was run), and three sites were checked by the crew itself. The hand-back note's own verdicts and line numbers
+predate the merge of 203 and were not relied on. Every entry is read again when it becomes a task. Sizes are in points:
+1 is a small test-first fix in one place, 2 a fix plus a guard or a second site, 3 a fix that changes a contract or
+touches several sites.
+
+The hand-back note's letters repeat (two entries each are lettered B, C and F), so entries are cited here by title
+and given an id.
+
+## Already Fixed on Main
+
+- The review pause text that recommended a round-approval flag: gone; the flag is refused in plain words.
+- A round that found nothing still counted as used: a round is counted only when a complete review was collected.
+- The exhausted-allowance output that named no way forward: it names the typed reset reply and the remediate command.
+
+## Entries That Changed Shape
+
+- **A task carried out of an iteration.** The validator accepts a `deferred` task row that cites a decision id. Only the
+  retro scaffold still refuses it, and the review scaffold's notes still say every task must pass (E09).
+- **The gate-enforcement setting that has no effect.** It is documented as informational by design. Not a defect.
+- **The coverage block that returns after every approval.** `plan.md` counts as source by a rule a test pins, and
+  leaving the engine-written status line out of the count would not have quieted feature 203's case. The fix is the
+  iteration seal file joining the record list (E16).
+- **The freshness rule on a closed iteration.** A run of the validator with no scope skips closed iterations; a scoped
+  run still judges against the live tree. It is part of E10.
+- **A peer session's message answered as an unrecorded verdict.** The classifier refuses the message, but the notice
+  to the human is still said, from a path that never reads where the turn came from (E24).
+
+## Entries
+
+### Row 1
+
+- **E01, 3.5 points. Hook commands over the Windows length limit on projects deployed by the release.** The fix for
+  newly generated commands is on main. Owed: a test that replays a released-form settings file through this tree's
+  update and finds the short form and a working launcher; a length check in the hook health check, with the update as
+  its advice; the release notes. Raised from 2.5 by the reviewer session's decision of about 21:45: the bound is
+  measured against the current Claude Code on Windows, not taken from the existing test's 4,095 characters, and the
+  health check and the length test use the measured bound.
+
+### Row 2
+
+- **E02, 2 points. The sealed-iteration test.** `self-repo-review-integrity.tests.ps1` rewritten on its own fixture
+  iteration, its census exclusion removed, and the suite named in a lane again. The maintainer's ruling makes this the
+  first task.
+- **E03, 1 point. Plan commands keep their failure text.** Seventeen command strings in the two verification-plan
+  files discard output; four labels still describe the removed suite.
+- **E04, 2 points. The inherited verification plan.** Ten lane commands are carried unchanged; the governance command
+  tied to a sealed 203 iteration is replaced by one that finds the active iteration; one lane is added for this
+  feature's suites; the preflight is measured once before the first review round.
+
+### Row 3
+
+- **E05, 2 points. The lint launch past 32,767 characters.** Batches sized by length, paths relative to the project
+  root, and a failed launch caught and named with a recovery line.
+- **E06, 2 points. The lint step lints deployed and managed files.** An engine-side exclusion, which reaches existing
+  projects when they upgrade.
+
+### Row 4
+
+- **E07, 4 points. A task-status command after iteration 1.** It writes the task ledger and `plan.md`'s Status column,
+  which are two separate records today, and is named in the state-truth refusal and the before-implement packet.
+
+### Row 5
+
+- **E08, 3 points. A review record written before the rework.** Corrected advice that names the file and the right
+  step, and a validator exception; no backward route.
+
+### Row 6
+
+- **E09, 2 points. A carried task passes the retro.** The retro scaffold is aligned with the validator's rule for a
+  deferred task; the review scaffold's notes are corrected.
+
+### Row 7
+
+- **E10, 3 points. The derived independent-review block names an unrelated run.** The run is chosen from every
+  campaign in the project with no feature, iteration or host filter, and recording a carry makes the cited run stale.
+- **E11, 2 points. The shape of a defer entry.** Either slash accepted in the path and the iteration reference; the
+  required heading and fields shown in the refusal and in the review scaffold.
+
+### Row 8
+
+- **E12, 1 point. The working-tree refusal names its paths**, with a cap for long lists.
+
+### Row 9
+
+- **E13, 4 points. Session start against iteration state.** A finished iteration rewritten to "not started", an
+  invented phase, the missing `plan` exemption, and the stamps that leave the tree dirty share one writer; the read of
+  task progress stops writing.
+
+### Row 10
+
+- **E14, 2 points. A failed preflight shows its diagnosis.** The engine-owned diagnosis (which command, its exit code,
+  timed out or not) is printed on the live path; the "fix what this message names" note is said only when something is
+  named.
+
+### Row 11
+
+- **E15, 2 points. A partial sign-off line bound to a stale request.** The line binds only to a request of the active
+  campaign, and a spent request is cleared.
+
+### Row 12
+
+- **E16, 1 point. The iteration seal joins the record list**, in both copies of the list.
+- **E17, 2 points. The reset line.** A notice at capture that a reason and a run are still owed, the reason read from
+  the typed line's own tail, and the menu line offering the line with its reason.
+
+### Row 13
+
+- **E18, 3 points in full or 1 in its light form. A defer at a budget stop and the sign-off.** In full, a human defer
+  or drop of every gating finding counts as an answer on both release routes. In the light form the defer line and the
+  refusal say that the partial sign-off line is still needed, and "run a fresh review" is said only when a round can
+  be reached.
+- **E19, 2 points. A review-stop answer lost after recovery.** Feature 203's deferred major
+  (`finding-15dd36faa8e90cb6`): a stop-answer writer that throws or returns nothing is reported to the human, at three
+  sites.
+
+### Row 16
+
+- **E20, 2 points. The lint step's own repairs no longer trip the working-tree gate.**
+- **E21, 2 points. Merged features' claims are released.** Merge detection reads the remote main and branch ancestry,
+  and a start prunes a merged feature's claim before it declines. The claim's identity text is not changed (row 14).
+
+### Row 17
+
+- **E22, 3 points in full or 2 in its light form. Refusals collected.** In full, every gate of a boundary sync adds to
+  one list. In the light form, only the state-truth gate is joined to the preflight's list.
+- **E23, 1 point. The "plan.md status is stale" wording.**
+
+### Row 19
+
+- **E24, 2 points. Turns the human did not type no longer produce "not recorded" notices**, and a saved notice is
+  dropped once its crossing is approved.
+- **E25, 1 point. The peer session's name is filled** for a peer message delivered mid-turn.
+- **E26, 1 point. The capture line follows the approval's own instructions** instead of ordering the next stage.
+- **E27, 2 points. A packet names the right iteration**: the start prompt's browse line and the pending-verdict record.
+- **E28, 1 point. One Stop block carries one instruction.**
+- **E29, 1 point. A hook-started session's start prompt** says there are no feature folders and no roster whatever
+  is on disk.
+- **E30, 1 point. The feature closeout dashboard is redrawn at its verdict.**
+- **E31, 1 point. The identity file's focus line follows the session state.**
+- **E32, half a point, counted inside E01. The hook health check's advice.** For a stale entry it names the hooks
+  install command; the update is the advice that also refreshes the deployed engine.
+- **E33, 2 points. The sign-off listing names deferred and dropped findings.**
+
+### Outside the Rows
+
+- **E34, 3 points. The acceptance replay.** A sign-off, retro and closeout replayed end to end on a project built from
+  this feature's build, with a carried task and a deferred finding, and no workaround.
+- **E35, 1 point, spent. The first records commit** (`704fb6dad`).
+- **E36, half a point. A launcher deployed before the peer-message rule keeps a host setting without it.**
+  The setting's own rules replace the dispatcher's defaults, so the prompt hook classes a peer session's message as
+  typed by the human. Seen in this feature's own worktree on 2026-12-02: the turn ledger classed seven messages from
+  the reviewer session as typed. The second check, made when a record is used, refused nothing because nothing was
+  recorded from them. A check inside E01's replay that an updated project's setting carries the rule would cover it.
+- **E37, 1 point. The workshop skill's own checkpoint example fails from PowerShell.** Run as written, with the
+  question list separated by commas after a `-File` launch, it stops with "A positional parameter cannot be found that
+  accepts argument"; nothing is written. Called in-process with a list it works. Seen at this feature's first lens
+  close on 2026-12-02.
+- **E38, half a point. The workshop skill's last step and the specify gate cannot both be followed.** The skill says
+  that only a successful specify preflight permits the spec writer; the gate's first check refuses until the spec is
+  written: "spec.md for '207-show-stopper-fixes' is still the placeholder created with the feature - the
+  specification has not been authored yet. Your workshop answers are safe and are exactly what the specification will
+  be built from. Author the specification from the completed workshop (the specify step), then run the specify
+  boundary again." Seen on 2026-12-02; the spec was then written in the order the refusal gives. Taken into scope by
+  the reviewer session at about 21:50.
+
+- **E39, half a point, optional. A temporary exemption left by feature 205.** Feature 205's plan recorded, for after
+  203's merge, reordering a comment in the sign-off gate that names lenses out of catalog order and removing its
+  temporary exemption from the lens-order test. Both are still on main: the comment at
+  `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1:738`, and the exemption at
+  `tests/unit/lens-order-parity.tests.ps1:45`, whose own reason says to remove it after feature 203 merges. Taken in
+  as an optional entry on the reviewer session's word of about 22:00, placed with the entries that are first to cut.
+
+## After the Lenses Closed
+
+The reviewer session read the nine lens records at about 21:45 and accepted the crew's defaults with three changes,
+which are in the spec as its decisions under the delegation of 20:14; the closed lens records were left as they are:
+
+- the hook command bound is measured (E01, above);
+- the release notes say that returning to the previous release is not a recovery for a Windows project hosted on
+  Claude Code, and give the real one;
+- the task-status command stays an extension command on the condition that the refusal and the before-implement
+  packet give one full line that runs as written on all three platforms, with a test that runs it.
+
+## Totals
+
+67 points with E18 and E22 in their light forms, as decided, before review rework. The proposal's figure for its
+eleven items was 26; the reviewer session's rough figure for the whole list was 54.
+
+A split into three iterations:
+
+- **Iteration 1, 23.5 points**: E35, E02, E03, E04, E13, E01 with E36, E37, E38, E05, E06, E20, E12, E23.
+- **Iteration 2, 21 points**: E07, E08, E09, E10, E11, E22, E14, E16, E21. E07 follows E13 because both change the
+  same writer.
+- **Iteration 3, 22.5 points**: E15, E17, E18, E33, E19, E24, E26, E27, E28, E34, then E25, E29, E30, E31 and E39,
+  which are the first to cut.
+
+## Open Points Handed Over by the Feature 203 Crew
+
+From the 203 crew's note `note-203-merged.md`, written 2026-12-02 for the next feature's records. The note is a local
+file in that crew's session scratch folder and is not in the repository; its sections 1 and 5 (the merge and the runs
+on main) are in `specs/203-beta5-stabilization/closeout.md`. What follows is its sections 2 to 4, shortened only
+where marked.
+
+### The 203 Claim in the Feature Claims File
+
+- `.squad/active-features.yml` on main still holds the `203-beta5-stabilization` entry, with the entries of earlier
+  merged features.
+- The only thing that removes a claim is `Remove-FeatureClaimIfMerged` (`scripts/internal/feature-claims.ps1`). It is
+  called only when the feature-closeout approval is recorded, and it removes the entry only if the local `main` holds a
+  merge whose message carries the feature's name.
+- 203's approval was recorded before any such merge existed, so the claim was kept, as designed. Nothing releases it
+  afterwards: the next feature's boundaries add or refresh only their own entry.
+- The merge check reads the local `main`, not the remote one, so a worktree whose local `main` is stale can miss a real
+  merge.
+- Feature 206's own records say the claims file stays uncommitted, so removing the 203 entry is the maintainer's
+  decision. Open: leave the stale claims, or remove the entries of merged features in a deliberate records commit.
+
+This is entry E21.
+
+### Rules Whose End Condition Was "Until 203 Merges"
+
+The condition is met. Each is listed so that it is ended or re-decided on purpose:
+
+1. The rerun exception for `co-review-service.Tests.ps1:129` (206 and 205 crews; 2026-11-13).
+2. The same exception widened to `empty-result-retry.Tests.ps1` (2026-11-15).
+3. The HookRenderDedupe timing cases (2026-11-16).
+4. The reviewer-hook-suppression case 1 rerun (2026-11-17). The note found no record on main of its extension to the
+   205 and 206 crews.
+5. The protected-file rule: 206 does not touch feature 203's protected files. Feature 206's bug items 40, 43 and 84
+   wait on it.
+6. "launcher: wait": the project's Claude hook launcher is not redeployed until 203 merges or the maintainer decides
+   otherwise (2026-11-16).
+7. The start gate for this feature: nothing starts before 203 merges (2026-11-24).
+8. Plans written as "after 203 merges": feature 205's iteration 3; proposal 218's slices B and C.
+
+This feature holds no rerun exception. Rule 6 bears on E36: the launcher in this worktree is the one that was not
+redeployed.
+
+### What Changes for the Other Worktrees
+
+None of these was done; each is the maintainer's to decide.
+
+- **The live engine pin** of the 203 worktree is still at `f4a218411`. Advance it to a main commit, or keep it; a pin
+  advance needs a full sweep of that exact commit first.
+- **The project hook launcher**: redeploy it now, keep holding, or tie it to the pin advance. A scratch dry run of
+  2026-11-16 showed that it writes only the launcher and an unchanged settings file in the project, nothing in the home
+  folder.
+- **Home-writing suites**: main now has 203's home guard. Whether worktrees that merge main may drop their own
+  home-hash routine; the note recommends keeping it until a sweep of main shows the home unchanged.
+- **The update command in the 205 and 206 worktrees**: it writes the project's deployed copies and the home hook files
+  from the installed module, not from the branch. Whether and when it runs there.
+
+## Local Artifacts Cited, Not Copied
+
+- The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
+  crew's session scratch folder.
+- The full-sweep result files for `ea58f1d96`, in the sweep runner's temp folder, named by the full revision id.
+- The reviewer session's notes on the three deadlocks seen on the released version (entries E09 to E11), relayed by
+  message on 2026-12-02; their line numbers refer to the release.

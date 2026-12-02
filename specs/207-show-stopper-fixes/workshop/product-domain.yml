@@ -1,0 +1,58 @@
+schema_version: "1"
+depth: light
+depth_reason: "A fix feature in a known product: every item was found and diagnosed before the feature existed, and nothing changes who Specrew is for, so alternatives, competition and business-model discovery have nothing to decide."
+context_scope: feature_standalone
+product_id: null
+product_context_ref: null
+areas:
+  users_and_stakeholders: "The product is Specrew itself, the same product as the earlier features. Affected: people running a project on the released version (0.40.0-beta41 and 0.40.0), above all on Windows with Claude Code and with Codex as the writer; the agent that has to act on a refusal; the maintainer as release owner; crews working on Specrew itself."
+  pain_and_workaround: "A project on the release stops, or goes on only at a cost: a hand edit of a governed record, an internal script run by hand, a workaround supplied by the Specrew crews, or a misleading record. The maintainer's purpose for the feature: fix the bugs that were found, make the user experience better, and make the development lifecycle smooth."
+  mvp_and_scope: "Every row of the reviewer session's list of nineteen open problems except rows 14 and 15, by the maintainer's relayed words of 2026-12-02 20:06 local; row 18 stays out on the reviewer session's recommendation unless the maintainer says otherwise. The entries, re-read against main at 52d8c3ef1, are E01 to E34 in workshop/scope-evidence.md. The exact set is approved at the specify boundary."
+  non_goals: "Machine names and local paths in tracked files (row 14); the journal fault-injection concurrency sighting (row 15); the Codex claim step with the early-phrase entry (row 18, pending); an interim beta before this feature; a full backward returned-to-execution route; the follow-up feature's and bug bash 2's items."
+  constraints: "The maintainer's home hook files never change (hashed before and after anything that could write them). The installed module's start, update and init are never run in this worktree. Local only until the maintainer says push; never main, no pull request without their word. Public repository: no profile paths, machine names, addresses or downstream project names in anything committed. Failing test first, one bug per fix commit. No rerun exceptions. The pin decision comes before the first engine edit."
+  rollout: "The fixes reach projects through the next beta, cut only after this feature merges (the maintainer's relayed words of 2026-12-02 20:10 local: no interim beta), and then through specrew update. The release notes say that every Windows project hosted on Claude Code must update."
+  compliance_regime: "none"
+  data_residency: "not stated"
+  carry_over: "Projects deployed by 0.40.0-beta41 and by 0.40.0 keep working through specrew update, with their existing hook settings, workshop state and sign-off stores."
+  platform_constraints: "Windows, Linux and macOS on PowerShell 7; the hosts Claude Code, Codex, Copilot, Cursor and Antigravity."
+  operators: "not stated"
+  budget: "not stated"
+statements:
+  - text: "The product is Specrew itself, the same product as the earlier features."
+    area: users_and_stakeholders
+    evidence: known
+  - text: "The feature fixes the bugs that were found, makes the user experience better and makes the development lifecycle smooth."
+    area: pain_and_workaround
+    evidence: known
+  - text: "No compliance or regulatory regime applies."
+    area: compliance_regime
+    evidence: known
+  - text: "The defects were met on projects running the released version and on Specrew's own features 203, 205 and 206, as recorded in the feature 203 hand-back note."
+    area: pain_and_workaround
+    evidence: known
+  - text: "The scope is every row of the reviewer session's list except rows 14 and 15; row 18 is pending."
+    area: mvp_and_scope
+    evidence: known
+  - text: "A full backward returned-to-execution route is out of scope; the review-record deadlock is fixed with corrected advice and a validator exception."
+    area: non_goals
+    evidence: assumed
+  - text: "The next beta is cut only after this feature merges."
+    area: rollout
+    evidence: known
+  - text: "A project deployed by the released version reaches the fixes by running specrew update on the next beta."
+    area: carry_over
+    evidence: assumed
+  - text: "The feature must run on Windows, Linux and macOS under PowerShell 7 and on the five hosts the repository's host manifests and CI name."
+    area: platform_constraints
+    evidence: known
+  - text: "The scope fits three iterations of about twenty points each."
+    area: mvp_and_scope
+    evidence: assumed
+skipped:
+  - area: alternatives_and_competitors
+    reason: "Light depth: a fix feature has no alternative product to beat; today's workarounds are recorded under pain_and_workaround."
+  - area: outcomes_and_success_metrics
+    reason: "Light depth: success is defined by the spec's success criteria and by the end-to-end replay of a sign-off, retro and closeout with no workaround."
+follow_up_research: []
+confirmation: human-confirmed
+confirmation_scope: lens-question
