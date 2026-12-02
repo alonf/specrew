@@ -325,6 +325,20 @@ None of these was done; each is the maintainer's to decide.
   clarify stage begins in the same turn. The crew did not start it: by the working arrangement for this feature the
   next stage starts when the reviewer session relays the maintainer's go.
 
+## After the Specify Verdict
+
+- **The claims file.** At about 00:45 local on 2026-12-03 the reviewer session ruled that the feature's entry in the
+  tracked claims file be committed with the sync's bookkeeping, as feature 203 did. The crew did not carry it out: the
+  maintainer's start rule for this feature says no machine names in anything committed, the entry holds one, and the
+  specify packet the maintainer approved named leaving it uncommitted as the default. The reviewer session withdrew
+  the ruling at about 00:55 ("I was reading their words wider than they are") and put the question to the maintainer.
+  The file stays uncommitted until their answer.
+- **Pushed under the standing word**: `f05dabf85` (the verdict records) and `81b007381` (feature 205's one unmerged
+  record entry, taken from the `205-workshop-lens-order` branch at `a62fe1ab4`), at 00:46:35 local.
+- **Clarify.** Three questions, none put to the maintainer: one answered by the crew from the hand-back note and
+  agreed by the reviewer session, two answered by the reviewer session under the delegation of 20:14. They are in the
+  spec's Clarifications section with who answered each.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that

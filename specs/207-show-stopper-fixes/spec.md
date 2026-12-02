@@ -10,6 +10,34 @@ workshop: the product grounding and the agenda were confirmed by the maintainer'
 were delegated by their typed reply and decided by the crew with the reviewer session. The records are under
 `specs/207-show-stopper-fixes/workshop/`; the entries E01 to E38 cited below are in `workshop/scope-evidence.md`.
 
+## Clarifications
+
+### Session 2026-12-03
+
+Asked after the specify verdict. All three were answered inside the crew and the reviewer session, under the
+maintainer's delegation of 2026-12-02 (20:14 local, relayed); the maintainer was asked none of them, and none spends
+their review quota or changes the scope they approved.
+
+- Q: FR-006 gave the lint batch limit as "below 32,767 characters"; is that the figure for every launch? → A: No.
+  32,767 is the limit of a direct process launch on Windows; through the command shell it is 8,191. The batch limit
+  sits under the smallest limit of the launch path actually used. Answered by the crew from the hand-back note's
+  corrected entry on the lint launch; agreed by the reviewer session. FR-006 reworded.
+- Q: Which files does the lint step leave alone under FR-008? → A: The host tool folders Specrew deploys into, the
+  `.specify`, `.specrew` and `.squad` folders, and any folder carrying the managed marker. A user's own file inside
+  one of those folders is not linted either, and the documentation says so. The set is defined in one place, and the
+  step's output says once how many files it left alone and why. Answered by the reviewer session. FR-008 reworded.
+- Q: Where does the acceptance replay of FR-048 run, and with which reviewer? → A: On Windows with Claude Code, with
+  the deterministic fake reviewer for its review round, plus the three-platform runs CI already gives. No real review
+  round: the replay proves the gates and the records, not a reviewer's judgement, and it must be repeatable. The
+  reviewer fixture produces one finding, which is then deferred, and the replay includes a rework after the review
+  record. Answered by the reviewer session. FR-048 reworded; one assumption added.
+
+Left to the plan, not asked here: the margin on the measured hook bound (FR-002), the number at which a listed
+refusal is cut (FR-023), the task-status command's name and its one-line form (FR-010, FR-012), and where the release
+notes live (FR-004). Left to the design analysis of the iteration that holds them: which run the independent-review
+block names (FR-019), how a carried task is picked up (FR-018, FR-020), and the exact shape of the validator exception
+for a rework after a review record (FR-016).
+
 ## Governing Direction
 
 Five qualities drive every fix, in this order (requirements-nfr). When two conflict the higher one wins: a smoother
@@ -348,10 +376,15 @@ skill literally.
   session, set the hook disable switch, with the statement that nothing is recorded while it is set.
 - **FR-005** (E36): After the update a project's host setting MUST carry the current rules for where a turn came
   from, including the peer-session rule; the health check MUST name a setting that lacks it.
-- **FR-006** (E05): The lint step MUST pass changed Markdown files in batches whose command line stays under a stated
-  limit below 32,767 characters, as paths relative to the project root, with the same result as a single run.
+- **FR-006** (E05): The lint step MUST pass changed Markdown files in batches, as paths relative to the project root,
+  with the same result as a single run. Each batch's command line MUST stay under the smallest limit of the launch
+  path actually used: 32,767 characters for a direct process launch on Windows, 8,191 when the launch goes through the
+  command shell.
 - **FR-007** (E05): A lint launch that cannot start MUST be reported as such, with its reason and one recovery step.
-- **FR-008** (E06): The lint step MUST neither lint nor change files that Specrew deployed or manages.
+- **FR-008** (E06): The lint step MUST neither lint nor change files in the host tool folders Specrew deploys into,
+  in the `.specify`, `.specrew` and `.squad` folders, or in any folder carrying the managed marker. A user's own file
+  inside one of those folders is not linted either, and the user documentation MUST say so. The set MUST be defined in
+  one place, and the step's output MUST say once how many files it left alone and why.
 - **FR-009** (E20): Files the lint step repaired in the same run, and that were clean before it, MUST NOT make the
   working-tree check of that run refuse; the output MUST name them.
 
@@ -446,6 +479,8 @@ skill literally.
 - **FR-048** (E34): The feature MUST be accepted by a replay of a sign-off, a retro and a closeout on a project built
   from this feature's build, with a rework after the review record, a carried task and a deferred finding, using no
   hand edit of a governed record, no internal script run by hand, and no refusal cleared by reading engine source.
+  The replay runs on Windows with Claude Code and uses the deterministic fake reviewer for its review round; the
+  reviewer fixture produces one finding, which is then deferred. The three-platform CI runs complete the proof.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -528,6 +563,8 @@ skill literally.
 - This worktree's hooks run a pinned copy of the engine at `52d8c3ef1`, created on the maintainer's typed word on
   2026-12-02; an engine fix reaches the live hooks only when the maintainer advances the pin.
 - Reviews run on codex in disposable external worktrees; its delivery of findings in a file is not a review failure.
+- The first field proof on a host other than Claude Code is a project's next iteration on the beta. It is evidence
+  for the release, not part of this feature's acceptance.
 
 ## Governance Alignment *(mandatory)*
 
