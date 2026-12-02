@@ -4,8 +4,10 @@
 **Feature**: 203-beta5-stabilization
 **Branch**: 203-beta5-stabilization
 **Closed**: 2026-12-02
-**Status**: COMPLETE — branch-ready evidence only; merge of main, merge into main, pull request, release and tag each
-need their own human authorization
+**Status**: COMPLETE — merged into main as `52d8c3ef1` (pull request #4100, 2026-12-02); a release and a tag each
+still need their own human authorization. Corrected in place by feature 207's first records commit: this line first
+said "branch-ready evidence only" and listed the merge of main, the merge into main and the pull request as still
+needing authorization; each was authorized and done on 2026-12-02 (After the Verdict)
 **Closer**: Claude (code writer), authorized by the maintainer: iteration 002's review-signoff, retro and
 iteration-closeout verdicts typed 2026-12-01 and 2026-12-02; the feature-closeout gate presented at this closeout
 
@@ -73,8 +75,10 @@ hashed around every suite, lane, round, sync and dry run, and none changed.
 - The branch `203-beta5-stabilization` is pushed and in sync with `origin/203-beta5-stabilization`; the working tree is
   clean.
 - The 13 sealed files of iteration 002 and iteration 001's sealed set were not edited after their seals.
-- The branch is 561 commits ahead of `origin/main` (`490760725`) and 9 behind; `git merge-tree` shows main merges in
-  without conflicts.
+- At the closeout the branch was 561 commits ahead of `origin/main` (`490760725`) and 9 behind, and `git merge-tree`
+  showed main merging in without conflicts. Corrected in place by feature 207's first records commit (the line was
+  written in the present tense): main was merged in as `a5aff5a69`, and the branch was merged into main as `52d8c3ef1`
+  (After the Verdict).
 
 ## What This Closeout Does Not Authorize
 
@@ -155,6 +159,39 @@ the allowance reset. Each needs its own typed authorization.
     exclusions (`tests/support/test-census.ps1`, `9e2527ddc`), a red suite excluded by the maintainer's ruling (FR-012)
     with its reason. Not changed: product code, the suite itself, and every other suite, lane and support file. The
     push waits for a green full sweep of the head carrying this record.
-- **Not authorized by this closeout**: merging main into 203 (a read-only `git merge-tree` against `490760725` showed no
-  conflicts; two of main's nine commits change `scripts/specrew-update.ps1`, a home writer), the pull request, the
-  merge into main, a pin move, a hook redeploy and the allowance reset.
+- **Not authorized by this closeout**: merging main into 203, the pull request, the merge into main, a pin move, a hook
+  redeploy and the allowance reset. Corrected in place by feature 207's first records commit: this line was written
+  before the merge of main and still read as if none of these had happened (it cited a read-only `git merge-tree`
+  against `490760725`, and that two of main's nine commits change `scripts/specrew-update.ps1`, a home writer). Since
+  then the merge of main (above), and the pull request and the merge into main (below), were each done on the
+  maintainer's own relayed word. The pin move, the hook redeploy and the allowance reset are still not authorized.
+- **The third sweep was green, and the branch was pushed**: the full sweep of `ea58f1d96`, the head carrying the record
+  above, ran 340 of 340 suites and 11 of 11 lanes green (the reviewer session's statement to the feature 207 crew on
+  2026-12-02; the sweep's own output is not in the repository, and whether the home hook files were hashed around it
+  is not in what that crew was given). The push followed, and its three workflows concluded success on `ea58f1d96`,
+  each on its first attempt: Specrew CI run 46874952145, Test run 46874952130 and Cross-Platform Validation run
+  46874952078, all started at 13:49:12 local (read from GitHub by run id by the feature 207 crew).
+- **The pull request and the merge into main** (from the 203 crew's note of 2026-12-02, written for this commit and not
+  itself in the repository; the state, the times, the head and the merge commit were checked on GitHub by the feature
+  207 crew; times are local):
+  - Pull request #4100, `203-beta5-stabilization` into `main`, opened at 17:22.
+  - The maintainer's word, typed in the reviewer session at 17:21 and relayed, as the note records it: "203: open the
+    pull request, and merge it with the admin bypass once its required checks are green". It covered this one pull
+    request only.
+  - All 30 check entries passed for head `ea58f1d96`, each check once on the push event and once on the pull_request
+    event; none was red, cancelled or skipped. The four required checks (Lint, Deterministic gate, Contract lane, test)
+    passed. The pull-request runs: Specrew CI 46913763395, Test 46913763084 and Cross-Platform Validation 46913763049.
+  - Merged at 17:53:52 by the repository owner with `gh pr merge 4100 --merge --admin`, matched to head `ea58f1d96`: a
+    normal merge commit, no squash and no rebase. The admin bypass passed over one thing: main's protection asks for
+    one approving review, and GitHub does not let an author approve their own pull request. The earlier merges of the
+    same kind are #4099, #4098 and #3918.
+  - Merge commit on main: `52d8c3ef1f739f62ed48522c1b898bb30555e175`, parents `490760725` (main) and `ea58f1d96` (203).
+    Its tree is the tree of `ea58f1d96` (`596d6e089df3`), so the tree that was swept is the tree on main.
+  - The branch `203-beta5-stabilization` is kept, at `ea58f1d96` on origin.
+- **CI on main for `52d8c3ef1`** (push event; from the same note, each run checked by id by the reviewer session and by
+  the feature 207 crew): every run passed on its first attempt, with no job red, cancelled or skipped. Specrew CI
+  46920207701 (six jobs, finished 18:26:20), Specrew Project Sync 46920207734 (one job, 18:10:01), Cross-Platform
+  Validation 46920207912 (eight jobs, 18:00:52) and Test 46920207885 (one job, 17:58:52).
+- **Not recorded here**: the note's open points, which are the 203 claim still in `.squad/active-features.yml`, the
+  rules whose end condition was "until 203 merges", and the decisions on the pin and the hook launcher. They go to
+  feature 207's own records (`specs/207-show-stopper-fixes/`).
