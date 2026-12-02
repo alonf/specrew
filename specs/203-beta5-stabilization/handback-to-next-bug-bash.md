@@ -1114,6 +1114,11 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
   - On the maintainer's word, relayed: "fix both now on the 203 branch, then a full sweep, then push" (11:26 local,
     2026-12-02). The suite was taken out of the `f203-i001-verdict-review` command in `.specrew/verification-plan.json`
     (`d863aad55`). The test file stays in the tree, unrun, for its rewrite; nothing else in the plan changed.
+  - Unnamed, it turned `tests/unit/every-suite-is-named-by-a-lane.tests.ps1` red in the next full sweep (`50e923173`),
+    so on the maintainer's second word, relayed ("203: add the census exclusion for the sealed-iteration test, full
+    sweep, push on green", 12:44 local), it is excluded from the test census with its reason (`9e2527ddc`,
+    `tests/support/test-census.ps1`, the T014/T015 rulings block). The rewrite removes that exclusion entry and names
+    the suite in a lane again, or the census guard will not see it.
   - Why it could not wait: the review preflight runs every command of the plan the reviewed tree carries.
     `Invoke-ReviewCampaignFrozenVerification` (`review-campaign-orchestrator.ps1:338`) reads the plan with
     `Get-ContinuousCoReviewSelectedVerificationPlan` (`verification-plan-runner.ps1:321-325`, from the snapshot, at

@@ -139,6 +139,22 @@ the allowance reset. Each needs its own typed authorization.
     of the show-stopper fix feature; hand-back), and every other suite and lane. The maintainer's coverage answer was
     recorded at 11:26:57 local, before the first edit. The push waits for a green full sweep of the head carrying this
     record.
+- **The second sweep was red too, on a guard nobody checked**: the full sweep of `50e923173` (11:30 to 12:29 local)
+  cleared both earlier reds and was red on one suite, `tests/unit/every-suite-is-named-by-a-lane.tests.ps1` (also lane
+  `f199-class-guards-a`); the home hook files were unchanged. Taken out of the plan's command, the sealed-iteration
+  suite was named by no lane, CI step or release manifest, and that guard requires each test to be named or excluded
+  with its reason. Nothing was pushed and nothing was rerun.
+  - Both misses are recorded: the crew checked only that nothing read the command's id, and the reviewer session
+    recommended the plan change without checking the guard either (its own account).
+  - The exclusion was proven first in a throwaway worktree at `50e923173` on the reviewer session's ruling (evidence
+    only): the guard passed all 96 assertions, the sweep driver's own tests, `full-sweep-direct-exit.tests.ps1` and
+    `test-home-isolation.Tests.ps1` passed, and lanes `f199-class-guards-a`, `f199-class-guards-b`,
+    `f203-i001-verdict-review` and `f203-i001-t008-suites` passed; the home hook files were unchanged.
+  - The maintainer's word, typed in the reviewer session at 12:44 local on 2026-12-02 and relayed: "203: add the census
+    exclusion for the sealed-iteration test, full sweep, push on green". Changed: one entry in the test census's
+    exclusions (`tests/support/test-census.ps1`, `9e2527ddc`), a red suite excluded by the maintainer's ruling (FR-012)
+    with its reason. Not changed: product code, the suite itself, and every other suite, lane and support file. The
+    push waits for a green full sweep of the head carrying this record.
 - **Not authorized by this closeout**: merging main into 203 (a read-only `git merge-tree` against `490760725` showed no
   conflicts; two of main's nine commits change `scripts/specrew-update.ps1`, a home writer), the pull request, the
   merge into main, a pin move, a hook redeploy and the allowance reset.
