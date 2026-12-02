@@ -301,6 +301,30 @@ None of these was done; each is the maintainer's to decide.
 - **The update command in the 205 and 206 worktrees**: it writes the project's deployed copies and the home hook files
   from the installed module, not from the branch. Whether and when it runs there.
 
+## The Specify Verdict
+
+- **Before the packet.** The boundary sync refused to open the crossing while the spec's commit `9dd67b61c` existed
+  only locally. The maintainer approved the first push of the branch by a typed reply in the crew's session (23:19:55
+  local on 2026-12-02), and the branch was pushed at 23:20:25. Specrew CI (run 46973261678, six jobs), Test (run
+  46973261686) and Cross-Platform Validation (run 46973262076, eight jobs) concluded success on `9dd67b61c`, every job
+  on its first attempt, by 00:07 local on 2026-12-03. The sync then opened the crossing (00:07:39 local).
+- **Records-only pushes.** The maintainer's words, typed in the reviewer session at 23:24 local on 2026-12-02 and
+  relayed: "207: push records-only commits on the 207 branch until the first code change".
+- **The engine pin.** Created at `52d8c3ef1` on the maintainer's typed line in the crew's session (21:36:53 local on
+  2026-12-02). From then on the hooks class a peer session's message as not typed by the human (ledger row 21:40:31).
+- **The verdict.** The maintainer typed the specify approval, the bare phrase, in the crew's session. The stored
+  record: verdict 1 of the feature, to boundary specify, recorded at 00:43:34 local on 2026-12-03, bound to commit
+  `9dd67b61cf6ce1d1b1d0e3bd11078fb8e73e9025`, evidence source `hook-captured-from-transcript`, with a turn identity;
+  the turn ledger classes that turn as typed by the user. No crossing is pending.
+- **What it approved.** The packet showed the ten decisions taken under delegation, the scope A to G at 67 points in
+  three iterations, what is deferred and out, and three discussion prompts. The maintainer opened none of the prompts
+  and gave no instruction on the approval's line, so the packet's stated defaults stand: the task-status command
+  stays an extension command with the one-line condition; the Codex claim step stays out; the feature's entry in the
+  tracked claims file stays uncommitted.
+- **A finding at the verdict** (the capture line, E26): the turn that captured the approval told the crew that the
+  clarify stage begins in the same turn. The crew did not start it: by the working arrangement for this feature the
+  next stage starts when the reviewer session relays the maintainer's go.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
