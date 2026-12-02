@@ -58,9 +58,11 @@ hashed around every suite, lane, round, sync and dry run, and none changed.
   question it was never run (DRIFT-066). It has no expiry and no withdrawal path (hand-back).
 - **The hook launcher is not redeployed**: T025's launcher half (DRIFT-041, the hardening gate's operational row).
   The live hooks run the pinned engine at `f4a218411`.
-- **The sealed iteration 002 dashboard is a pre-verdict snapshot**: it was auto-rendered at the closeout arrival and
-  carries the "AWAITING YOUR VERDICT" banner and phase RETRO; it goes into the hand-back after the feature closeout's
-  verdict.
+- **The feature closeout dashboard is a pre-verdict snapshot**: `closeout-dashboard.md` carries the "AWAITING YOUR
+  VERDICT" banner for this closeout's crossing and was not redrawn at the verdict (hand-back). Corrected after the
+  verdict: this line first said the sealed iteration 002 dashboard carried the banner and phase RETRO; that was the
+  arrival render, which the iteration-closeout approval replaced (the sealed file was captured at
+  2026-12-01T22:43:33Z, phase ITERATION-CLOSEOUT, no banner).
 - **The coverage block is open at this closeout**: three files counted as changed source since round 6, none of them
   code: the hand-back note, iteration 002's `plan.md`, and the iteration seal the closeout approval wrote
   (`.specrew-iteration-seal.json`, not on the classifier's record list). This record is classified as a record
@@ -101,3 +103,19 @@ the allowance reset. Each needs its own typed authorization.
 - **Bug bash 2**: round 3's `finding-9cc1155f2c83f5f7`, the host-tool-folder remainder (the maintainer's typed defer,
   2026-11-23 20:04:56 local; f203-i002-gap-ledger-deferrals), and every item in `handback-to-next-bug-bash.md`.
 - **Iteration retro actions**: listed in each iteration's `retro.md`, owners named.
+
+## After the Verdict
+
+- **Verdict**: `approved for feature-closeout`, typed by the maintainer, recorded at 09:36:55 local on 2026-12-02
+  (verdict 15, iteration-closeout -> feature-closeout, at `90efa85db`, `hook-captured-from-transcript`). The
+  approval cleared `.specify/feature.json`'s feature directory; nothing is pending.
+- **Coverage**: the maintainer's `continue without coverage until the review phase` was recorded at 01:36:27 local
+  on 2026-12-02, with three files counted (none of them code). The hand-back edits in the post-verdict commit move
+  counted source again.
+- **The reviewer session's ruling, labelled theirs**: this record could be written and committed while the coverage
+  block was open, because the engine classifies `closeout*` at the feature root as a record
+  (`shared-governance.ps1:9271`) and it moved no count; every hand-back edit was held until after this verdict, so the
+  maintainer's coverage answer would not be re-armed by the crew's own edit.
+- **Not authorized by this closeout**: merging main into 203 (a read-only `git merge-tree` against `490760725` showed no
+  conflicts; two of main's nine commits change `scripts/specrew-update.ps1`, a home writer), the pull request, the
+  merge into main, a pin move, a hook redeploy and the allowance reset.

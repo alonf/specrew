@@ -952,6 +952,15 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
     copy: after an allowance reset the coverage state reads `exhausted=False`, 2 of 2 rounds, drift still 2, so the
     block's condition (which needs exhausted) no longer holds. Candidates: class the mirror-owned lines as records or diff them out; do not count the mirror
   writer's own change; word the block by what moved.
+  - The iteration seal counts as source (203, 2026-12-02, read from the classifier, not run). The iteration-closeout
+    approval writes `iterations/<NNN>/.specrew-iteration-seal.json`; its name is not on the record list
+    (`shared-governance.ps1:9254-9259`) and does not start with `closeout` (:9271), so the approval's own write raised
+    the count from 2 to 3 and the block returned at that turn's Stop. By the same rule `closeout.md` and
+    `closeout-dashboard.md` at the feature root are records (:9271) and move no count: the feature closeout record was
+    committed with the block open (count still 3, recomputed on the staged tree), and the feature closeout sync's
+    writes left it at 3. The maintainer's answer, `continue without coverage until the review phase`, was recorded at
+    01:36:27 local on 2026-12-02 with `source_drift_at_deferral` 3. Candidate: add the seal to the record list, next
+    to B5F-075.
 
 - **G1. A host-injected turn is classified as a human reply, and its stale refusal arrives after the approval** (the
   T028 Copilot walk, copy `cop`, 2026-12-01). Copilot cannot show a Stop-hook message, so the host sends it back as a
@@ -1059,6 +1068,16 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
 - **A stale line in the implementer agent's file.** `.claude/agents/implementer.md:62` says the feature-closeout sync
   clears `.specify/feature.json` and sets the session inactive; since 202 T032 that happens only at the feature-closeout
   approval (`shared-governance.ps1:4908-4925`, then :9079-9153).
+
+- **The feature closeout dashboard keeps the pre-verdict banner** (203, 2026-12-02; passed under the maintainer's
+  03:39 decision of 2026-11-23). The feature's `closeout-dashboard.md`, auto-rendered by the feature closeout sync
+  (captured 2026-12-02T00:08:02Z), carries "AWAITING YOUR VERDICT ... is NOT human-authorized" for the
+  iteration-closeout -> feature-closeout crossing and "Last authorized boundary: iteration-closeout". The verdict was
+  recorded at 09:36:55 local and the file was not redrawn (last written 02:08 local). The iteration-level dashboard is
+  redrawn after its verdict: the sealed `iterations/002/dashboard.md` was captured at 2026-12-01T22:43:33Z, three
+  seconds after the iteration-closeout verdict, with phase ITERATION-CLOSEOUT and no banner; the banner and phase RETRO
+  the reviewer session read were in the arrival render that the approval replaced. Candidate: redraw the feature
+  closeout dashboard at its verdict, as the iteration one is.
 
 ## Fixed in 203, for Completeness
 
