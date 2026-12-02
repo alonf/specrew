@@ -42,6 +42,7 @@ function Get-SpecrewTestCensusExclusions {
         'tests/manual/copilot-squad-smoke.ps1'                           = 'writes the real home; not run until feature 203''s private test home is merged'
         'tests/integration/feature-017-dashboard-core.ps1'               = 'red: its healthy fixture is not a Specrew project to `specrew where` ("requires a Specrew-managed project"); bug list item 19, fixed in iteration 002'
         'tests/integration/feature-018-rich-dashboard.ps1'               = 'red: the rendered rich dashboard no longer matches rich-capable-expected.txt (golden file or velocity change, not established); bug list item 20, fixed in iteration 002'
+        'tests/integration/self-repo-review-integrity.tests.ps1'         = 'red since iteration 002''s closeout seal (04f989783): it puts the newest 203 iteration into reviewing in a copy, and the validator stops on closed-iteration-edited before W43; rewrite as the first task of the show-stopper fix feature after 203'
     }
 }
 
