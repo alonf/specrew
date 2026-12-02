@@ -116,6 +116,12 @@ the allowance reset. Each needs its own typed authorization.
   block was open, because the engine classifies `closeout*` at the feature root as a record
   (`shared-governance.ps1:9271`) and it moved no count; every hand-back edit was held until after this verdict, so the
   maintainer's coverage answer would not be re-armed by the crew's own edit.
+- **Main merged in after the closeout**: on the maintainer's word, typed in the reviewer session at 09:49 local on
+  2026-12-02 and relayed, "203: merge main into 203, run the sweep, and push on green". Merge commit `a5aff5a69`
+  (`9863870e5` with `origin/main` `490760725`, nine commits: the Squad CLI and SDK installed as a pair by init and
+  update, its unit suite, the Ubuntu job that lets init install Squad itself, proposal 142's amendment), no conflicts;
+  all 174 extension runtime hash entries match. By that word the push waits for a green full sweep of the head
+  carrying this record, with the home hook files unchanged.
 - **Not authorized by this closeout**: merging main into 203 (a read-only `git merge-tree` against `490760725` showed no
   conflicts; two of main's nine commits change `scripts/specrew-update.ps1`, a home writer), the pull request, the
   merge into main, a pin move, a hook redeploy and the allowance reset.

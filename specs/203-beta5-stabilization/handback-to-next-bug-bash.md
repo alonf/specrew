@@ -756,6 +756,24 @@ fixed in 203.
   - Candidates: a named "returned to execution" state (the sync's truth-gate text mentions a send-back that has no
     command); the validator naming the way back; the owed-artifact refusal saying review.md belongs after the last
     round.
+  - **A second face, downstream on the 0.40.0 release (2026-12-02, relayed by the reviewer session; its line refs are
+    its reading of the installed module).** With review.md restored and plan.md's Status set to `reviewing` to satisfy
+    the validator (`validate-governance.ps1:5075-5077` in 0.40.0), the review-signoff sync's truth gate refused:
+    `Get-SpecrewCrossingMirrorIssues` (`shared-governance.ps1:4130-4137` in 0.40.0) allows the pending boundary's plan
+    status only once a pending crossing exists, and the first sign-off sync is what creates it. The refusal's first
+    advice, to rerun the sync for the last authorized boundary (before-implement), is wrong for this case; the route
+    taken was its second clause: the Status set back to `executing` by hand, with a drift entry.
+    - On 203's tree (read, not run, at `9863870e5`): the validator half is closed, as the first rule above says; before
+      the first sign-off sync the Status can stay `executing` and nothing asks for `reviewing`. The mirror check keeps
+      the same shape: `Get-SpecrewCrossingMirrorIssues` (`shared-governance.ps1:4473-4480`) still allows the pending
+      boundary's plan status only when a pending crossing exists (:4443-4454), and its advice (:4456) still leads with
+      "Re-run the boundary sync for '<last authorized>'" and speaks of state.md being ahead when the line it names is
+      plan.md. The plan-status check is unchanged since `7ba073df2` (2026-08-29, beta3 T021; `git log -S allowedPlan`
+      and `git log -L 4473,4480` both return only that commit), so 203's T022 and T023 did not touch it. A hand-set
+      `reviewing` before the first sign-off sync would still be refused with the same first advice; on 203 nothing
+      prompts that edit any more.
+    - Candidates: when plan.md is one step ahead with no crossing open, advise setting it back (or running the
+      sign-off sync) rather than the earlier boundary's sync; name the file the line is in.
 
 - **The review stop answers folder is ignored in git since 2026-11-24** (`650740a04`, the reviewer session's ruling; the entry
   above that asked is answered). Captures are per-machine and stay out of git, as `7ebd9dbab` decided for the sibling
