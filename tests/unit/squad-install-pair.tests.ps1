@@ -9,6 +9,7 @@
 # or dot-sourced; its functions are lifted out of the file by the parser. npm is a fake function that records its
 # arguments. validate-versions.ps1 is given every version it would otherwise probe. The only files written are inside
 # a temp folder this suite creates and removes by its exact path.
+# specrew-test-home: not-a-writer - runs no npm, no specrew command, no init and no update: specrew-update.ps1's functions are lifted out by the parser, dependency-install.ps1 runs against a fake npm function, and its only writes are in a temp folder it creates and removes by exact path
 
 $ErrorActionPreference = 'Stop'
 $script:Failures = 0
