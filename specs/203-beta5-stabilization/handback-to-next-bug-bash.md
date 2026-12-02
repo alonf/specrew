@@ -979,6 +979,11 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
     writes left it at 3. The maintainer's answer, `continue without coverage until the review phase`, was recorded at
     01:36:27 local on 2026-12-02 with `source_drift_at_deferral` 3. Candidate: add the seal to the record list, next
     to B5F-075.
+  - After the feature closeout (2026-12-02): the hand-back edits in the post-verdict commit re-armed the block, and the
+    maintainer's answer was recorded again at 09:49:40 local (drift 3). The local merge of main (`a5aff5a69`) then
+    brought main's source in, and the block returned with "13 source file(s) changed since"; the maintainer's answer
+    was recorded a third time at 11:26:57 local (`source_drift_at_deferral` 13). Each later records commit re-arms it
+    by the same rule.
 
 - **G1. A host-injected turn is classified as a human reply, and its stale refusal arrives after the approval** (the
   T028 Copilot walk, copy `cop`, 2026-12-01). Copilot cannot show a Stop-hook message, so the host sends it back as a
@@ -1096,6 +1101,38 @@ line says otherwise. Recording only; none is fixed in 203 unless it says so.
   seconds after the iteration-closeout verdict, with phase ITERATION-CLOSEOUT and no banner; the banner and phase RETRO
   the reviewer session read were in the arrival render that the approval replaced. Candidate: redraw the feature
   closeout dashboard at its verdict, as the iteration one is.
+
+- **The first task of the show-stopper fix feature: rewrite `self-repo-review-integrity.tests.ps1`** (203, 2026-12-02,
+  after the merge of main). The full sweep of `074b5be02` was red on lane `f203-i001-verdict-review`. The suite takes
+  the newest numbered iteration under `specs/203-beta5-stabilization/iterations` (lines 18-25), sets it to reviewing in
+  a copy of the tree, and expects the validator to reach W43. Since iteration 002's closeout seal (`04f989783`) the
+  newest iteration is sealed, and the validator stops first on `closed-iteration-edited` ("Closed iteration
+  specs/203-beta5-stabilization/iterations/002 was edited after its closeout seal: plan.md, state.md"). Run alone in
+  throwaway worktrees, it failed with that text at `9863870e5` (before the merge) and at `074b5be02`: the seal is the
+  cause, not the merge. Its own header records the same failure for iteration 001. CI does not run it, so every push
+  after the seal was green.
+  - On the maintainer's word, relayed: "fix both now on the 203 branch, then a full sweep, then push" (11:26 local,
+    2026-12-02). The suite was taken out of the `f203-i001-verdict-review` command in `.specrew/verification-plan.json`
+    (`d863aad55`). The test file stays in the tree, unrun, for its rewrite; nothing else in the plan changed.
+  - Why it could not wait: the review preflight runs every command of the plan the reviewed tree carries.
+    `Invoke-ReviewCampaignFrozenVerification` (`review-campaign-orchestrator.ps1:338`) reads the plan with
+    `Get-ContinuousCoReviewSelectedVerificationPlan` (`verification-plan-runner.ps1:321-325`, from the snapshot, at
+    :354), runs it (:398), and on a failed command returns `verification-command-failed` before evidence injection,
+    claim or spend (:482-502). So every review round on this plan would have stopped there, the next feature's first
+    one included.
+  - The failure text was hidden: the plan's command runs each suite with `*> $null` and prints only "f203 i001 verdict
+    review suite FAILED: <file>", so the sweep had no reason to show, and the lane's worktree is removed after the run.
+    Candidate: keep each failed suite's output tail in the lane result.
+  - A stale label in the same plan: `iteration-001-governance-203` reads "Explicit governance validation of the ACTIVE
+    iteration - feature 203 iteration 001", and iteration 001 has been sealed since 2026-11-16. It is green (the check
+    passes while the sealed files are untouched); its label carries three earlier re-points of the same class.
+    Candidates: the rewrite takes the active iteration from the session state, or builds its own fixture iteration, so
+    no closeout can turn it red; plan commands name the active iteration instead of a number.
+  - The same sweep's other red was a merge interaction, not this class: main's new
+    `tests/unit/squad-install-pair.tests.ps1` names `specrew-update.ps1` and `specrew-init.ps1` with no private home,
+    so `test-home-isolation.Tests.ps1` named it an offender. Fixed with the guard's own not-a-writer note (`b6c09edd4`).
+    Tied to 203 by path and green: `iteration-001-governance-203`, and `hook-run-git-snapshot.tests.ps1:27` (a start
+    context naming 203 iteration 002 as active, in a clone).
 
 ## Fixed in 203, for Completeness
 

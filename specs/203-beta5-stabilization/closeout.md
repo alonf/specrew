@@ -122,6 +122,23 @@ the allowance reset. Each needs its own typed authorization.
   update, its unit suite, the Ubuntu job that lets init install Squad itself, proposal 142's amendment), no conflicts;
   all 174 extension runtime hash entries match. By that word the push waits for a green full sweep of the head
   carrying this record, with the home hook files unchanged.
+- **The sweep of the merged head was red, and two fixes followed**: the full sweep of `074b5be02` (10:15 to 11:11
+  local, 1,500 s limit) ran 340 suites with one red and 9 of 11 lanes green; the home hook files were unchanged before,
+  during and after. Nothing was pushed and nothing was rerun.
+  - `tests/unit/test-home-isolation.Tests.ps1` (also lane `f203-i001-t008-suites`), a merge interaction: main's new
+    `tests/unit/squad-install-pair.tests.ps1` names the updater and init with no private home. That suite runs no npm,
+    no specrew command, no init and no update (its own header).
+  - Lane `f203-i001-verdict-review`, on `tests/integration/self-repo-review-integrity.tests.ps1`: run alone in
+    throwaway worktrees (the reviewer session's ruling, evidence only, home unchanged), it failed with the same
+    `closed-iteration-edited` text at `9863870e5` and at `074b5be02`. The cause is iteration 002's closeout seal, not
+    the merge; CI does not run it.
+  - The maintainer's word, typed in the reviewer session at 11:26 local on 2026-12-02 and relayed: "fix both now on the
+    203 branch, then a full sweep, then push". Changed: the guard's not-a-writer note in `squad-install-pair.tests.ps1`
+    (`b6c09edd4`), and the suite taken out of that one command in `.specrew/verification-plan.json` (`d863aad55`). Not
+    changed: product code, `self-repo-review-integrity.tests.ps1` itself (kept, unrun, for its rewrite as the first task
+    of the show-stopper fix feature; hand-back), and every other suite and lane. The maintainer's coverage answer was
+    recorded at 11:26:57 local, before the first edit. The push waits for a green full sweep of the head carrying this
+    record.
 - **Not authorized by this closeout**: merging main into 203 (a read-only `git merge-tree` against `490760725` showed no
   conflicts; two of main's nine commits change `scripts/specrew-update.ps1`, a home writer), the pull request, the
   merge into main, a pin move, a hook redeploy and the allowance reset.
