@@ -412,6 +412,51 @@ scope; adding any is the maintainer's decision.
   `:884`), and the lifecycle text in the start prompt names that shape as the verdict. A human is offered one form and
   a recorder accepts the other.
 
+- **E46, size 1, found by the crew on 2026-12-04. A freshly scaffolded iteration fails the project's own lint.** The
+  iteration scaffold writes `drift-log.md` without a final newline (MD047) and a `quality/hardening-gate.md` whose
+  placeholder code spans begin or end with a space (MD038, four places). Fix: the two templates, and a test that a
+  freshly scaffolded iteration passes markdownlint. Would fit iteration 1, beside the other template fixes.
+- **E37 covers a second script.** The governed design-decision recorder (`record-design-decision.ps1`) fails the same
+  way as the workshop checkpoint example when its option lists are passed comma-separated after a `-File` launch ("A
+  positional parameter cannot be found that accepts argument …"), which is the form its own help example shows. Met on
+  2026-12-04 while recording the maintainer's design decision; called in-process it worked. E37's fix and its test
+  cover both scripts.
+
+## The Design-Analysis Stop of Iteration 001
+
+- **Before-plan.** The quality-profile resolver gave a bounded custom composition (no preset matched the repository's
+  stack). The reviewer session accepted it, with PSScriptAnalyzer on changed scripts, markdownlint, Pester and the
+  governance check as the stack's tools, CI's lint job as the reference for the PSScriptAnalyzer settings, and retry
+  and idempotency not applicable to iteration 001.
+- **The decision.** The maintainer typed `design decision: option B` in the crew's session at 16:58:27 local on
+  2026-12-04; the turn ledger classes it as typed by the user. It was recorded in the same turn as decision
+  `i001-design-option` (chosen B, `typed-turn-verified`). Draft commit `e3395693c`, decision commit `1f9136202`. The
+  pre-plan gate passes with Option B.
+
+## A Red CI Run on a Records-Only Commit
+
+- **What failed.** Specrew CI run 47356947923 on `ff289e93e` (the candidates commit, records only), attempt 1: the job
+  "Deterministic gate" (145126770959) failed in the step "F-198 honesty regression suite (NFR-007)", "1 of 135 FAILED
+  in 671.525s", and the job "Contract lane" (145134214530) was skipped. The failing suite was
+  `tests/continuous-co-review/unit/review-authority-store.Tests.ps1` (T045, the immutable JSON review store), one case
+  of fifteen: "has one claim winner across barrier-synchronized processes", line 291, "Expected 0, but got 134". The
+  child processes exited 134 before running, each with "Unhandled exception. System.IO.FileLoadException: The given
+  assembly name was invalid. File name: 'System.Collections.Specialized, Version=10.0.0.0, Culture=neutral,
+  PublicKeyToken=b0ﾰ'" from `System.Reflection.AssemblyNameParser.Parse`.
+- **Beside it.** Test (run 47356947974) and Cross-Platform Validation (run 47356947860) were green on the same commit,
+  and the same suite passed in Specrew CI run 46988910987 on `2f0d941cd`.
+- **The crew's reading, not proven**: a runtime fault on the Linux runner, not the change; the commit touched one
+  Markdown record under `specs/207-show-stopper-fixes/` and three bookkeeping files under `.squad/`, none of which
+  the suite reads.
+- **No rerun.** The suite is on no rerun list. The reviewer session's ruling: no rerun and no request for one while
+  Specrew CI on the two later heads (`e3395693c` and `0a7a294a1`), which run the same suite on a superset of the
+  content, has not ended; if both end green the red stays a one-off sighting; if the same case fails, it goes to the
+  maintainer.
+- **The crew's miss.** At 17:00:24 local the crew pushed `e3395693c..0a7a294a1` seconds after this run had concluded
+  red. The push script printed the red and pushed anyway, because its gates checked the new commits, not the previous
+  push's CI. The rule adopted from then on: before any push, the previous push's three workflows must have concluded
+  green; a red run or one still in progress stops the push.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
