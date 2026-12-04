@@ -339,6 +339,28 @@ None of these was done; each is the maintainer's to decide.
   agreed by the reviewer session, two answered by the reviewer session under the delegation of 20:14. They are in the
   spec's Clarifications section with who answered each.
 
+## The Clarify Verdict
+
+- **The claims file.** The maintainer's answer to the reviewer session's question, typed in the reviewer session at
+  00:49 local on 2026-12-03 and relayed: "OK". It answers a message that offered two choices (keep the file
+  uncommitted, or commit it like the earlier features) and recommended keeping it uncommitted until a sync refuses on
+  it; the recommendation and the reading that "OK" accepts it are the reviewer session's. The clarify sync did not
+  refuse on it. It stays uncommitted.
+- **A pause.** The crew's session stopped on the model's usage limit after 00:51 local on 2026-12-03 and resumed at
+  16:35 local on 2026-12-04 on another model, chosen by the maintainer. Nothing moved in between: the branch, its
+  remote and the lifecycle position were re-checked before the sync.
+- **Before the packet.** `2f0d941cd` (the clarifications) was pushed under the standing word; Specrew CI (run
+  46988910987), Test (run 46988910801) and Cross-Platform Validation (run 46988910818) concluded success, every job on
+  its first attempt, as did the three runs on `81b007381`. The sync opened the crossing at 16:36:11 local on
+  2026-12-04.
+- **The verdict.** The maintainer typed the clarify approval, the bare phrase, in the crew's session. The stored
+  record: verdict 2 of the feature, specify to clarify, recorded at 16:37:25 local on 2026-12-04, bound to commit
+  `2f0d941cdb0a42ad8d195e96ce358c63759ac168`, evidence source `hook-captured-from-transcript`, with a turn identity;
+  the turn ledger classes that turn as typed by the user. No crossing is pending. No prompt was opened and no
+  instruction was given, so the packet's defaults stand: the acceptance replay uses the deterministic fake reviewer,
+  and a user's own Markdown inside a deployed folder is not linted.
+- **The capture line again ordered the next stage in the same turn** (entry E26). The crew did not start it.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
