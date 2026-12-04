@@ -361,6 +361,57 @@ None of these was done; each is the maintainer's to decide.
   and a user's own Markdown inside a deployed folder is not linted.
 - **The capture line again ordered the next stage in the same turn** (entry E26). The crew did not start it.
 
+## Candidates Found After the Clarify Verdict (Not in Scope)
+
+Passed by the reviewer session on 2026-12-04 under the maintainer's standing word of 2026-11-23 03:39 local ("You
+should auto pass any finding: again: pass it"). Found on a downstream project running the released 0.40.0 on
+2026-12-03 and 2026-12-04; the reviewer session's line numbers were read on the release, and the sites below were
+re-read on this tree (`52d8c3ef1`) by a read-only research agent of the crew's session. None is in this feature's
+scope; adding any is the maintainer's decision.
+
+- **E40, size 2 (or 5). A later iteration of an existing feature has no governed specify or clarify.** After an
+  iteration closeout the cycle resets only when the working boundary is at or after plan
+  (`Get-SpecrewBoundaryCycleReset`, `shared-governance.ps1:1366-1408`), and the crossing that opens is always
+  closeout to plan (`New-SpecrewPendingCrossingScope`, `:3329-3330`). So a specify sync in a later iteration moves the
+  session record and opens nothing to approve, and the authorization writer would likely refuse a typed specify
+  approval there as a backward move (`:4686`). The user guide's second-iteration example (`docs/user-guide.md:322-336`)
+  tells the human to type the specify and clarify approvals. Two ways: the engine opens those crossings when the spec
+  changed since the closeout (a change to the crossing contract, 5); or the guide and the start prompt say that a spec
+  amendment in a later iteration is approved at the plan verdict, and the plan packet shows "spec amended since
+  iteration N" (2). Would fit iteration 2 (the plan-packet line beside E07's packet text) or iteration 3.
+- **E41, size 2 (or 5). The workshop checkpoints in a later iteration.** The agenda preview reads `agenda_contract`
+  under strict mode (`confirm-workshop-agenda.ps1:130`) and crashes on a controller in the older shape, before its own
+  refusal can run; neither checkpoint script takes an iteration (`:3-15`, `confirm-workshop-lens.ps1:34-40`), while
+  the skill says design analysis uses the iteration's own file (`design-workshop.md:303-306`, then `:501`). About two
+  thirds overlaps feature 203's hand-back entry N. Safe reads and a named refusal in both scripts: 2. An iteration
+  parameter for both writers and the skill: 3 more. All of entry N with it: about 5. Would fit iteration 3, beside the
+  skill fixes E37 and E38 if moved there.
+- **E42, size 2 (or 3). The reviewer catalog's reference rewritten by a review launch.** The only writer of a host
+  row's authorization reference is `specrew-review.ps1:672-767`, and it runs whenever `--host` and
+  `--authorization-ref` are both given, including with `--live`, so a review round launched with a round's reference
+  rewrites the host's standing reference. Three suggested-fix texts use a fixed reference
+  (`review-campaign-orchestrator.ps1:1464`, `refocus/implement.md:18`, `refocus/review-signoff.md:13`). The specify
+  gate then requires an exact match with the feature's implementation rules (`design-analysis-gate.ps1:1244-1259`).
+  Fix: the gate requires the host to be allowed and installed and treats a different reference as a note (2); a live
+  launch does not rewrite an allowed row's reference, and the suggested commands agree (3). Would fit iteration 3,
+  with the review-authority entries.
+- **E43, size 3 (or 5 to 8). One line that says where the human is and what to type next.** The maintainer's words,
+  typed in that downstream session at about 22:48 local on 2026-12-03 and relayed: "Something is wrong with the
+  process, SPecrew should lead me and tell me what to do in each stage". A shared next-step line (stage, what happens
+  next, the exact line to type, if any) on the orientation banner, the start prompt, the pending-verdict stop artifact
+  (including its silent paths) and the gate-stop skill: 3. On every refusal builder too, about 17 sites: 5 to 8. The
+  packet checks must accept the extra line. Would fit iteration 3, with the display entries.
+- **E44, size 1 (or 2). The specify sync's preflight-only mode writes files.** The lint gate, with its auto-fix, runs
+  before the preflight-only return (`sync-boundary-state.ps1:1895`, return at `:1953-1961`), so a preflight-only run
+  repairs Markdown files. Fix: in preflight mode the lint step reports and fixes nothing; 2 with its guard test. It is
+  a separate fix in the same function as E20 and lands with it: would fit iteration 1, beside E20.
+- **E45, found by the crew on 2026-12-04, not sized. Two phrase families for the design-analysis decision.** The
+  governed recorder takes the human's line in the form "design decision: option <n>" and says the
+  "approved for plan with Option" form "is defined nowhere" (`record-design-decision.ps1`), while the design-analysis
+  gate and its durable packet require the "approved for plan with Option <X>" shape (`design-analysis-gate.ps1:741`,
+  `:884`), and the lifecycle text in the start prompt names that shape as the verdict. A human is offered one form and
+  a recorder accepts the other.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
