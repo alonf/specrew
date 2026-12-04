@@ -391,8 +391,24 @@ The UI layout is terminal text. Every refusal this iteration changes takes this 
  Next step:     <one command to run, or one line to type>
 ```
 
-- **Human-agreed**: pending — the maintainer's design decision at this stop.
+- **Human-agreed**: yes — the maintainer's design decision for Option B (16:58:27 local on 2026-12-04, below) agreed
+  to the option this record belongs to; the map, the flow and the layout were agreed by the reviewer session under
+  their delegation and were shown to them in the design-analysis packet before they decided.
 
 ## Human Decision
 
-<Populated after the maintainer's design decision at this stop; left empty until then so the gate blocks the plan.>
+- **Chosen Option**: Option B (Reasonable — fix inside the owning module, with three small shared seams).
+- **The maintainer's line**, typed in the crew's session at 16:58:27 local on 2026-12-04, verbatim: `design decision:
+  option B`. The turn ledger classes it as typed by the user. It was recorded in the same turn by the governed
+  recorder as decision `i001-design-option` in `specs/207-show-stopper-fixes/design-decisions.json`, with the three
+  options as presented, `confirmation: typed-turn-verified` and the turn's identity.
+- **Verdict shape**: this decision stands in for the shape "approved for plan with Option B" that this section's
+  template names; the recorder accepts only the "design decision" form (candidate E45). The plan itself is approved
+  later, at the plan boundary, with the plan approval phrase.
+- **Reason**: the maintainer gave none of their own. The crew's recommendation they chose is in Crew Recommendation:
+  each fix in its owning module, with the managed-path set, the measured hook-command bound and the read-only progress
+  read held once.
+- **Modifications**: none.
+- **Instructions**: none on the decision's line.
+- **Design-analysis draft commit**: `e3395693c06934665780c8a1ee8dd6e1e0c2d96b`
+- **Decision recorded in commit**: the commit that adds this section; its id is written here by the next commit.

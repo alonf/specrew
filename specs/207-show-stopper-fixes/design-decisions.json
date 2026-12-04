@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "feature_ref": "207-show-stopper-fixes",
+  "decisions": {
+    "i001-design-option": {
+      "question": "Which design option does iteration 001 take?",
+      "options": [
+        {
+          "id": "A",
+          "summary": "Simplest: fix each defect where it shows, no shared helpers (about 20 points)"
+        },
+        {
+          "id": "B",
+          "summary": "Reasonable: fix inside the owning module, with three small shared seams (23.5 points)"
+        },
+        {
+          "id": "C",
+          "summary": "By-the-book: a common refusal object and central registries (about 32 points)"
+        }
+      ],
+      "chosen": "B",
+      "rationale": "The crew recommendation as presented in the design analysis: each fix in its owning module, with the managed-path set, the measured hook-command bound and a read-only progress read held once. The maintainer chose it without adding a reason of their own.",
+      "confirmation": "typed-turn-verified",
+      "confirmation_scope": "design-decision",
+      "human_turn": "design decision: option B",
+      "turn_identity": "1c6290370245516efe3a01cf472f5ae45f4cfea390c2959694bae0b7291c88cf",
+      "turn_host": "claude",
+      "turn_observed_at": "2026-12-04T14:58:27.5101970+00:00",
+      "recorded_at": "2026-12-04T14:58:57.4215776+00:00"
+    }
+  }
+}
