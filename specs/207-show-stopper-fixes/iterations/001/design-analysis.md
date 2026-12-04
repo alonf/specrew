@@ -411,4 +411,4 @@ The UI layout is terminal text. Every refusal this iteration changes takes this 
 - **Modifications**: none.
 - **Instructions**: none on the decision's line.
 - **Design-analysis draft commit**: `e3395693c06934665780c8a1ee8dd6e1e0c2d96b`
-- **Decision recorded in commit**: the commit that adds this section; its id is written here by the next commit.
+- **Decision recorded in commit**: `1f91362027155790c91f7420dca818ca407f4e5b` (written here by the commit after it).
