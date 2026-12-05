@@ -28,6 +28,14 @@ This amendment changes the approved specification after its specify and clarify 
 lifecycle has no specify or clarify crossing of its own (that is entry E40); the amendment is therefore shown to the
 maintainer at the plan boundary of iteration 1, and approved with the plan.
 
+## Amendment 2 — 2026-12-06: E47 Taken In
+
+The maintainer's words, typed in the reviewer session at 00:57 local on 2026-12-06 and relayed: "add E47 to iteration
+2". E47 (1 point): the iteration scaffold and one deployed agent charter write the maintainer's first name into every
+user's project. FR-058; iteration 2 grows from 18.5 to 19.5 points, still under the cap; iteration 1 is unchanged. The
+feature is 82 points. Approved with the tasks of iteration 1 at the next boundary, since no crossing of its own
+exists for it (entry E40).
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -525,6 +533,12 @@ skill literally.
   crossing included) and the boundary stop MUST end with one line: the stage, what happens next, and the exact line to
   type, if any.
 
+**Amendment 2 (2026-12-06)**
+
+- **FR-058** (E47): No template, scaffold or deployed agent file MUST write a person's name into a user's project; the
+  iteration scaffold's escalation line and the deployed charters name the maintainer's role; a test MUST check a fresh
+  scaffold and the deployed charters against the self-leak deny list.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -542,17 +556,18 @@ skill literally.
 
 | Story | Entries | Requirements | Owner roles | Iteration (proposed) |
 |---|---|---|---|---|
-| US1 | E01, E36, E05, E06, E20 | FR-001 to FR-009 | Implementer; Reviewer (codex) | 1 |
+| US1 | E01, E36, E05, E06, E20 | FR-001 to FR-009 | Implementer; Reviewer (codex) | 1; FR-008 in 2 |
 | US2 | E07, E13 | FR-010 to FR-015 | Implementer; Reviewer | FR-013 to FR-015 in 1; FR-010 to FR-012 in 2 |
-| US3 | E08, E09, E10, E11, E16, E34 | FR-016 to FR-022, FR-048 | Implementer; Reviewer; Spec Steward | 2; FR-048 in 3 |
-| US4 | E12, E23, E22, E14, E03 | FR-023 to FR-027 | Implementer; Reviewer | FR-023, FR-025, FR-027 in 1; FR-024, FR-026 in 2 |
-| US5 | E15, E17, E18, E33, E19 | FR-028 to FR-033 | Implementer; Reviewer | 3 |
-| US6 | E24, E25, E26, E28, E36 | FR-034 to FR-038, FR-005 | Implementer; Reviewer | 3; FR-005 in 1; FR-036 last, first to cut |
-| US7 | E27, E29, E30, E31, E21 | FR-039 to FR-043 | Implementer; Reviewer | FR-043 in 2; FR-039 in 3; FR-040 to FR-042 last, first to cut |
-| US8 | E02, E04, E37, E38, E39 | FR-044 to FR-047, FR-049 | Implementer; maintainer for the first-task ruling | 1; FR-049 last, first to cut |
-| US1, US8 (Amendment 1) | E44, E45, E46 | FR-050 to FR-052 | Implementer; Reviewer | 1 |
+| US3 | E08, E09, E10, E11, E16, E34 | FR-016 to FR-022, FR-048 | Implementer; Reviewer; Spec Steward | FR-018 and FR-022 in 2; FR-016, FR-017, FR-019 to FR-021 in 3; FR-048 in 5 |
+| US4 | E12, E23, E22, E14, E03 | FR-023 to FR-027 | Implementer; Reviewer | FR-027 in 1; FR-023 to FR-026 in 2 |
+| US5 | E15, E17, E18, E33, E19 | FR-028 to FR-033 | Implementer; Reviewer | FR-028 to FR-032 in 3; FR-033 in 4 |
+| US6 | E24, E25, E26, E28, E36 | FR-034 to FR-038, FR-005 | Implementer; Reviewer | FR-005 in 1; FR-034, FR-035, FR-037, FR-038 in 4; FR-036 in 5, first to cut |
+| US7 | E27, E29, E30, E31, E21 | FR-039 to FR-043 | Implementer; Reviewer | FR-043 in 3; FR-039 in 4; FR-040 to FR-042 in 5, first to cut |
+| US8 | E02, E04, E37, E38, E39 | FR-044 to FR-047, FR-049 | Implementer; maintainer for the first-task ruling | FR-044, FR-045 in 1; FR-046, FR-047 in 2; FR-049 in 5, first to cut |
+| US1, US8 (Amendment 1) | E44, E45, E46 | FR-050 to FR-052 | Implementer; Reviewer | FR-050 in 1; FR-051, FR-052 in 2 |
 | US7 (Amendment 1) | E40, E41, E43 | FR-053, FR-054, FR-057 | Implementer; Reviewer | 4 |
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
+| US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
 
 ### Key Entities
 
@@ -602,8 +617,8 @@ skill literally.
 - The fixes reach projects through the next beta, cut only after this feature merges, and then through the update.
 - The entries were re-read against main at `52d8c3ef1` by reading, not by running; each is read again, and proven by
   a failing test, when it becomes a task.
-- The scope is about 81 points before review rework (Amendment 1), in four iterations (27.5, 21, 22.5 and about
-  10 points); review rework is
+- The scope is about 82 points before review rework (Amendments 1 and 2), in five iterations (20, 19.5, 17, 18 and
+  7.5 points, approved at the plan verdict); review rework is
   priced at about two points a round for authority code, as feature 203's retro measured. *(assumed)*
 - How the next iteration picks up a carried task, and which run the independent-review block names when several
   qualify, are settled at the design analysis of the iteration that holds E09 and E10.
@@ -618,10 +633,11 @@ skill literally.
 - **Spec Steward**: the spec-steward role. The maintainer owns scope.
 - **Iteration Facilitator**: the crew session for 207, driven by the reviewer session, under the maintainer's
   boundary verdicts.
-- **Capacity Model**: four iterations in points (Amendment 1): (1) what unblocks this feature's own work and the
-  Windows limits; (2) task state and the validator deadlocks; (3) review authority and the walk findings, ending with
-  the acceptance replay; (4) Specrew leads the human at every stage, and the reviewer authorization. The plan sets each
-  iteration's capacity and review rounds.
+- **Capacity Model**: five iterations in points, none over the cap of 20, as approved at the plan verdict of
+  2026-12-06 (the plan's Capacity and Iterations section): (1) the Windows limits, the lint step's launch, session start
+  and Specrew's own checks; (2) task state, refusal texts, the workshop and templates; (3) the validator deadlocks and
+  typed lines; (4) notices, the reviewer authorization and leading the human in a later iteration; (5) the display
+  items and the acceptance replay. The plan sets each iteration's capacity and review rounds.
 - **Drift Signals**: the feature drift log from plan onward; workshop bindings reconciled across lenses; the
   validator on the changed scope; continuous co-review within the approved budget; CI followed to its end after
   every push.

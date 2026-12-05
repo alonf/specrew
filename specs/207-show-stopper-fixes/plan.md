@@ -90,14 +90,15 @@ tasks; at 2 to 3 rounds an iteration that is planned at 20.0 overruns to about 2
 
 - **Iteration 1, 20.0 — Windows limits, the lint step's launch, our own checks, session start.** E35 1 (spent), E02 2,
   E03 1, E04 2, E13 4, E01 3.5, E36 0.5, E05 2, E20 2, E44 2.
-- **Iteration 2, 18.5 — task state, refusal texts, the workshop and templates.** E06 2, E12 1, E23 1, E37 1, E38 0.5,
-  E45 1, E46 1, E07 4, E16 1, E14 2, E22 2, E09 2.
+- **Iteration 2, 19.5 — task state, refusal texts, the workshop and templates.** E06 2, E12 1, E23 1, E37 1, E38 0.5,
+  E45 1, E46 1, E47 1, E07 4, E16 1, E14 2, E22 2, E09 2. E47 joined by Amendment 2 (the maintainer's "add E47 to
+  iteration 2", 00:57 local on 2026-12-06, relayed).
 - **Iteration 3, 17.0 — the validator deadlocks and typed lines.** E08 3, E10 3, E11 2, E21 2, E15 2, E17 2, E18 1,
   E33 2.
 - **Iteration 4, 18.0 — notices, the reviewer authorization, leading the human in a later iteration.** E19 2, E24 2,
   E26 1, E27 2, E28 1, E42 3, E40 2, E41 2, E43 3.
 - **Iteration 5, 7.5 — the display items and the acceptance replay.** E34 3, E25 1, E29 1, E30 1, E31 1, E39 0.5.
-- **Total**: 81.0.
+- **Total**: 82.0 (Amendment 2).
 
 E43 (the one line that says where the human is, what happens next and what to type) sits in iteration 4, beside E40
 and E41, which are about the same moment: a later iteration starting. It answers the maintainer's own words on the
