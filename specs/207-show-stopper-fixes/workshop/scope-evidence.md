@@ -470,6 +470,20 @@ on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to F
   E42 (with the writer guard, 3), E43 (orientation, start prompt, stop artifact and gate-stop skill, 3).
 - **Total**: about 81 points before review rework.
 
+## Candidate Found at the Plan Sync (Not in Scope)
+
+- **E47, size 1, found by the crew on 2026-12-06. The maintainer's first name shipped into users' projects.** The
+  writers, re-read on this tree:
+  - `extensions/specrew-speckit/scripts/scaffold-iteration-artifacts.ps1:734` and its `.specify` mirror: every
+    project's iteration drift log gets "Escalate to Alon for resolution";
+  - `templates/squad/agents/worf/charter.md:30`: a deployed agent charter says it escalates "to Alon for final
+    reviewer judgment".
+
+  The other occurrences in this repository are records (`.squad/` files and earlier features' iteration logs), not
+  writers. Fix: the two texts say "the maintainer" (or the project's own owner), with a test that a fresh scaffold and
+  the deployed charters carry no personal name, using the self-leak deny list that already names it. Would fit
+  iteration 2, beside E46 (the same scaffold).
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
