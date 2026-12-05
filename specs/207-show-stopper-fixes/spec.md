@@ -8,7 +8,25 @@ version and during features 203, 205 and 206. In their words the feature "fixes 
 experience better and the SDLC smooth". Scope, constraints and design drivers come from the completed design
 workshop: the product grounding and the agenda were confirmed by the maintainer's typed replies, and the nine lenses
 were delegated by their typed reply and decided by the crew with the reviewer session. The records are under
-`specs/207-show-stopper-fixes/workshop/`; the entries E01 to E38 cited below are in `workshop/scope-evidence.md`.
+`specs/207-show-stopper-fixes/workshop/`; the entries E01 to E46 cited below are in `workshop/scope-evidence.md`.
+
+## Amendment 1 — 2026-12-05: Seven Candidates Taken In
+
+After the clarify verdict, seven candidates were found and sized: five met on a downstream project running the
+released 0.40.0, passed by the reviewer session under the maintainer's standing word of 2026-11-23, and two found by
+the crew (E45, E46). The maintainer's words, typed in the crew's session at 23:22:38 local on 2026-12-05, in answer to
+the question whether to take all seven with a fourth iteration or only E44 to E46: "take all seven".
+
+- E44, E45 and E46 join iteration 1 (it grows from 23.5 to 27.5 points): FR-050 to FR-052.
+- E40 to E43 form a fourth iteration of about 10 points: FR-053 to FR-057. Each in the form the crew recommended when
+  the question was asked: E40 as text and a plan-packet line, not a new crossing; E41 as safe reads and a named
+  refusal; E42 with the writer guard; E43 on the orientation, the start prompt, the pending-verdict stop artifact and
+  the gate-stop skill.
+- The feature grows from 67 to about 81 points before review rework, in four iterations.
+
+This amendment changes the approved specification after its specify and clarify verdicts. A later iteration of this
+lifecycle has no specify or clarify crossing of its own (that is entry E40); the amendment is therefore shown to the
+maintainer at the plan boundary of iteration 1, and approved with the plan.
 
 ## Clarifications
 
@@ -52,7 +70,7 @@ message never weakens a truthful record.
 ## Scope
 
 - **A. A project on the release works again.** The hook commands Windows refuses, the lint step that cannot start
-  or refuses on files the project may not edit (E01, E05, E06, E20, E36).
+  or refuses on files the project may not edit, and a preview run that edits files (E01, E05, E06, E20, E36, E44).
 - **B. Task and iteration state.** A way to record task progress after the first iteration, and a session start that
   leaves the iteration as it was (E07, E13).
 - **C. An iteration can be signed off, reviewed in retrospect and closed without a hand edit.** A review record
@@ -61,13 +79,17 @@ message never weakens a truthful record.
 - **D. Refusals that can be acted on.** Paths named, issues shown together, a failed check that says which command
   failed (E03, E12, E14, E22, E23).
 - **E. What the human types reaches the right record.** The partial sign-off line, the reset line, a defer, the
-  sign-off listing, a stop answer that cannot be written (E15, E17, E18, E19, E33).
+  sign-off listing, a stop answer that cannot be written, and a reviewer authorization a review launch rewrites (E15,
+  E17, E18, E19, E33, E42).
 - **F. The human is told only about what they typed, and what they are shown is true.** Notices, the capture line,
   the Stop block, the packet's iteration, the start prompt, the closeout dashboard, the identity file, merged
   features' claims (E21, E24 to E31).
 - **G. Specrew's own checks.** The sealed-iteration test, the inherited verification plan, and two defects of the
   workshop skill met while running this workshop, and an exemption feature 205 left for after 203's merge (E02, E04,
-  E37, E38, E39).
+  E37, E38, E39); the design-decision phrase and a scaffold that fails the project's lint (E45, E46).
+- **H. Specrew leads the human at every stage.** Amendment 1. One line at each stop and start says where the human is
+  and exactly what to type next; a later iteration says how a spec change is approved; the workshop works in a later
+  iteration and on an older feature (E40, E41, E43).
 
 **Deferred, with the reason**: the Codex claim step with the early-phrase entry (row 18 of the list put to the
 maintainer). It fails safe, affects mixed-host projects only, and must land with the early-phrase entry in the
@@ -472,7 +494,8 @@ skill literally.
 - **FR-045** (E04): The verification plan's governance command MUST validate the active iteration found from the
   project's state; one lane MUST name this feature's test files; the preflight MUST be measured in the review layout
   before the first round and its timeout sized from that measurement.
-- **FR-046** (E37): The workshop skill's checkpoint example MUST run as written from PowerShell; a test MUST run it.
+- **FR-046** (E37): The workshop skill's checkpoint example, and the design-decision recorder's help example, MUST run
+  as written from PowerShell; a test MUST run each.
 - **FR-047** (E38): The workshop skill's steps after the last lens MUST be in an order the specify gate allows.
 - **FR-049** (E39, optional): The sign-off gate's comment that names lenses MUST follow the catalog's order, and its
   temporary exemption MUST be removed from the lens-order test.
@@ -481,6 +504,26 @@ skill literally.
   hand edit of a governed record, no internal script run by hand, and no refusal cleared by reading engine source.
   The replay runs on Windows with Claude Code and uses the deterministic fake reviewer for its review round; the
   reviewer fixture produces one finding, which is then deferred. The three-platform CI runs complete the proof.
+
+**Amendment 1 (2026-12-05)**
+
+- **FR-050** (E44): A boundary sync run in its preflight-only mode MUST change no file; its lint step MUST report and
+  repair nothing in that mode. It lands with FR-009.
+- **FR-051** (E45): The design-analysis template, the start prompt's lifecycle text and the plan stage's guidance MUST
+  name the design decision in the form the governed recorder accepts; a test MUST pass the documented form through
+  the recorder.
+- **FR-052** (E46): A freshly scaffolded iteration MUST pass the project's own Markdown lint; a test MUST lint one.
+- **FR-053** (E40): In a later iteration, the user guide and the start prompt MUST say that a change to the spec is
+  approved at the plan verdict, and the plan packet MUST say when the spec changed since the previous iteration.
+- **FR-054** (E41): The workshop agenda and lens checkpoints MUST read an older workshop record without crashing and
+  refuse it by name, saying what they found and what to do.
+- **FR-055** (E42): The specify gate MUST accept a reviewer host that is allowed and installed, and report a different
+  authorization reference as a note, not a refusal.
+- **FR-056** (E42): A review launch MUST NOT rewrite an allowed host's standing authorization reference; only an
+  explicit authorization does; the suggested commands in refusals and guidance MUST agree.
+- **FR-057** (E43): The orientation, the start prompt, the pending-verdict stop artifact (its paths that open no
+  crossing included) and the boundary stop MUST end with one line: the stage, what happens next, and the exact line to
+  type, if any.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -507,6 +550,9 @@ skill literally.
 | US6 | E24, E25, E26, E28, E36 | FR-034 to FR-038, FR-005 | Implementer; Reviewer | 3; FR-005 in 1; FR-036 last, first to cut |
 | US7 | E27, E29, E30, E31, E21 | FR-039 to FR-043 | Implementer; Reviewer | FR-043 in 2; FR-039 in 3; FR-040 to FR-042 last, first to cut |
 | US8 | E02, E04, E37, E38, E39 | FR-044 to FR-047, FR-049 | Implementer; maintainer for the first-task ruling | 1; FR-049 last, first to cut |
+| US1, US8 (Amendment 1) | E44, E45, E46 | FR-050 to FR-052 | Implementer; Reviewer | 1 |
+| US7 (Amendment 1) | E40, E41, E43 | FR-053, FR-054, FR-057 | Implementer; Reviewer | 4 |
+| US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 
 ### Key Entities
 
@@ -556,7 +602,8 @@ skill literally.
 - The fixes reach projects through the next beta, cut only after this feature merges, and then through the update.
 - The entries were re-read against main at `52d8c3ef1` by reading, not by running; each is read again, and proven by
   a failing test, when it becomes a task.
-- The scope is about 67 points before review rework, in three iterations of about 22 points; review rework is
+- The scope is about 81 points before review rework (Amendment 1), in four iterations (27.5, 21, 22.5 and about
+  10 points); review rework is
   priced at about two points a round for authority code, as feature 203's retro measured. *(assumed)*
 - How the next iteration picks up a carried task, and which run the independent-review block names when several
   qualify, are settled at the design analysis of the iteration that holds E09 and E10.
@@ -571,9 +618,10 @@ skill literally.
 - **Spec Steward**: the spec-steward role. The maintainer owns scope.
 - **Iteration Facilitator**: the crew session for 207, driven by the reviewer session, under the maintainer's
   boundary verdicts.
-- **Capacity Model**: three iterations in points: (1) what unblocks this feature's own work and the Windows limits;
-  (2) task state and the validator deadlocks; (3) review authority and the walk findings, ending with the acceptance
-  replay. The plan sets each iteration's capacity and review rounds.
+- **Capacity Model**: four iterations in points (Amendment 1): (1) what unblocks this feature's own work and the
+  Windows limits; (2) task state and the validator deadlocks; (3) review authority and the walk findings, ending with
+  the acceptance replay; (4) Specrew leads the human at every stage, and the reviewer authorization. The plan sets each
+  iteration's capacity and review rounds.
 - **Drift Signals**: the feature drift log from plan onward; workshop bindings reconciled across lenses; the
   validator on the changed scope; continuous co-review within the approved budget; CI followed to its end after
   every push.

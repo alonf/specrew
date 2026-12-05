@@ -395,6 +395,21 @@ The UI layout is terminal text. Every refusal this iteration changes takes this 
   to the option this record belongs to; the map, the flow and the layout were agreed by the reviewer session under
   their delegation and were shown to them in the design-analysis packet before they decided.
 
+## After the Decision: Amendment 1
+
+On 2026-12-05 (23:22:38 local) the maintainer took seven candidates into the feature ("take all seven"); three join
+this iteration, which grows from 23.5 to 27.5 points. Each falls inside Option B as decided, so the decision is not
+reopened:
+
+- **E44 (FR-050)**: the lint step reports and repairs nothing when the sync runs in preflight-only mode. It is a flag
+  on the same lint step as the agreed flow above, landing with E20.
+- **E45 (FR-051)**: the design-analysis template, the start prompt's lifecycle text and the plan guidance name the
+  design decision in the recorder's form. Text in the same skill and template family as E37 and E38.
+- **E46 (FR-052)**: the iteration scaffold's two templates pass the project's lint. Text, with a test that lints a
+  fresh scaffold.
+
+The plan for this iteration carries them; the spec amendment is shown at the plan boundary.
+
 ## Human Decision
 
 - **Chosen Option**: Option B (Reasonable — fix inside the owning module, with three small shared seams).

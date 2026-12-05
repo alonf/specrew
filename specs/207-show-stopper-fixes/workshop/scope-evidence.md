@@ -457,6 +457,19 @@ scope; adding any is the maintainer's decision.
   push's CI. The rule adopted from then on: before any push, the previous push's three workflows must have concluded
   green; a red run or one still in progress stops the push.
 
+## The Candidates Taken In (Amendment 1)
+
+The maintainer was asked in the crew's session whether to take all seven candidates (E40 to E46) with a fourth
+iteration, or only E44 to E46, with the crew's recommendation to take all seven. Their words, typed at 23:22:38 local
+on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to FR-057):
+
+- **Iteration 1, 27.5 points**: as before, plus E44, E45 and E46.
+- **Iteration 2, 21 points**: unchanged.
+- **Iteration 3, 22.5 points**: unchanged.
+- **Iteration 4, about 10 points**: E40 (text and a plan-packet line, 2), E41 (safe reads and a named refusal, 2),
+  E42 (with the writer guard, 3), E43 (orientation, start prompt, stop artifact and gate-stop skill, 3).
+- **Total**: about 81 points before review rework.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
