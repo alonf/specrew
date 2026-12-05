@@ -2,15 +2,15 @@
 focus_area: "No active feature"
 active_issues: "[]"
 schema: v1
-updated_at: 2026-12-05T22:11:36Z
+updated_at: 2026-12-05T22:48:24Z
 session_state_active: true
 session_state_boundary: plan
 session_state_feature: 207-show-stopper-fixes
 session_state_feature_path: specs/207-show-stopper-fixes
 session_state_iteration: 001
 session_state_task: "(none)"
-session_state_auth_commit: ccfb223975d795c11597409f316620b164c94db1
-session_state_recorded_at: 2026-12-05T22:11:36Z
+session_state_auth_commit: 63296811de098f1705b97430f53bd539c7ca3a6c
+session_state_recorded_at: 2026-12-05T22:48:24Z
 ---
 
 # What We're Focused On

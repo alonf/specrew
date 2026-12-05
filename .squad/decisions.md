@@ -30489,3 +30489,19 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: ccfb223975d795c11597409f316620b164c94db1
 - **Recorded At**: 2026-12-05T22:11:36Z
+
+## 2026-12-05T22:48:24Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: plan
+- **Recorded At**: 2026-12-05T22:48:24Z
+- **Warning**: Expected next boundary 'tasks' but received 'plan'.
+
+## 2026-12-05T22:48:25Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 63296811de098f1705b97430f53bd539c7ca3a6c
+- **Recorded At**: 2026-12-05T22:48:24Z

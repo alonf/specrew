@@ -484,6 +484,24 @@ on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to F
   the deployed charters carry no personal name, using the self-leak deny list that already names it. Would fit
   iteration 2, beside E46 (the same scaffold).
 
+## The Plan Verdict
+
+- **Before the packet.** The plan sync refused twice and both causes were cleared (iteration 001's DRIFT-001 and
+  DRIFT-002): one uncommitted scaffold file, named by no path; then the iteration plan the plan stage owes. The
+  maintainer typed the plan approval twice before the crossing existed (about 23:59 and 00:06 local on 2026-12-06);
+  both were refused with nothing recorded, as they should be. CI was green on `ccfb22397` before `63296811d` was
+  pushed; the sync opened the crossing on `63296811d`.
+- **The verdict.** The maintainer typed the plan approval, the bare phrase, in the crew's session. The stored record:
+  verdict 3 of the feature, clarify to plan, recorded at 00:56:02 local on 2026-12-06, bound to commit
+  `63296811de098f1705b97430f53bd539c7ca3a6c`, evidence source `hook-captured-from-transcript`, with a turn identity; the
+  turn ledger classes that turn as typed by the user. No crossing is pending.
+- **What it approved**, as the packet listed it: the five-iteration split (20, 18.5, 17, 18 and 7.5 points, none over
+  the cap); Amendment 1 ("take all seven", FR-050 to FR-057); the three clarify answers; the review budget; the E43 move
+  to iteration 4; and the parked scaffold files as a recorded workaround. The packet said that approving as written
+  approves five iterations; the maintainer opened no prompt and gave no instruction.
+- **E47** stays a candidate: the packet offered it, and the bare approval did not take it in.
+- **The capture line again ordered the next stage in the same turn** (entry E26); the crew did not start it.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
