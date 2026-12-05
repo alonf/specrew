@@ -1,0 +1,296 @@
+# Implementation Plan: show-stopper fixes
+
+**Feature**: 207-show-stopper-fixes
+**Branch**: `207-show-stopper-fixes` (from main at `52d8c3ef1`) | **Date**: 2026-12-05
+**Spec**: `specs/207-show-stopper-fixes/spec.md`
+**Inputs**:
+
+- spec.md, approved for specify (2026-12-03) and for clarify (2026-12-04) by the maintainer's typed verdicts, with
+  Amendment 1 (2026-12-05, "take all seven"), which this plan's verdict approves;
+- `iterations/001/design-analysis.md`: Option B, the maintainer's design decision of 2026-12-04 (decision
+  `i001-design-option`, commit `1f9136202`), with the reviewer session's twelve answers;
+- `workshop/` (the product grounding, nine lens records, the scope evidence with entries E01 to E46);
+- `implementation-rules.yml` (feature 203's rules carried, ten custom rules, reviewer codex);
+- the quality profile resolved at before-plan, with the reviewer session's additions (below).
+
+## Summary
+
+Feature 207 fixes the problems that stop or mislead a project on the released version and Specrew's own crews: hook
+commands Windows refuses, a lint step that cannot start or refuses on files the project may not edit, session start
+rewriting iteration state, validator deadlocks at sign-off, retro and closeout, refusals that cannot be acted on,
+typed lines bound to the wrong record, notices about text the human never typed, and the absence of one line that
+tells the human where they are and what to type next.
+
+Every fix is made in the module that owns the behaviour (Option B), test first, one bug per fix commit. Three facts
+several consumers read are held once: the paths the lint step leaves alone, the measured hook-command bound, and the
+rule that reading task progress writes nothing. Nothing is migrated; stored records are read tolerantly.
+
+**Capacity is the decision this plan asks for alongside the approval** (see Capacity and Iterations): the scope is
+81 points against a cap of 20 per iteration, so it needs five iterations, not four, and iteration 1 must shrink from
+27.5 to 20.0 points.
+
+## Technical Context
+
+- **Language/Version**: PowerShell 7.x on Windows, Linux and macOS; Markdown, YAML and JSON records; GitHub Actions
+  YAML for CI.
+- **Primary Dependencies**: none new (`use-existing-no-new-dependency`): git, Pester, the lint tool already used
+  (markdownlint through Node), PSScriptAnalyzer in CI.
+- **Storage**: the existing files: the task ledger and `plan.md`, `state.md`, the review campaign and sign-off
+  stores, the decisions log, the feature-claims file. No database; no migration.
+- **Testing**: Pester, red first through the shipped entry points; tests that reach the updater, init, start, the
+  hooks command or the deployer run with a private home; npm is never called against the real cache.
+- **Target Platform**: the Specrew module and its hooks on Claude Code, Codex, Copilot, Cursor and Antigravity.
+- **Performance Goals**: none new; the lint step's batching keeps its run time within seconds of today's.
+- **Constraints**: the maintainer's home hook files never change; the installed module's start, update and init are
+  never run in this worktree; hooks here run the pinned engine at `52d8c3ef1`.
+- **Scale/Scope**: 49 requirements before the amendment and 8 after it (FR-001 to FR-057), entries E01 to E46.
+
+## Architecture
+
+The existing structure is kept (architecture-core): host hooks, a dispatcher, providers and stores, governed
+commands. Component-to-file anchors for iteration 1 (scripts under `extensions/specrew-speckit` change with their
+`.specify` mirror and its hash record in the same commit):
+
+| Component | Files | Entries |
+| --- | --- | --- |
+| Update path (hook deployer) | `scripts/internal/deploy-refocus-hooks.ps1` and its `extensions` and `.specify` copies (`Install-ProjectHookLauncher`, the entry replacement) | E01, E36 |
+| Hook-command bound | `hosts/claude/host.psd1` (one recorded value: bound, measured version, date, margin) | E01 |
+| Hook health check | `scripts/internal/specrew-hook-health.ps1` | E01, E32, E36 |
+| Lint step | `extensions/specrew-speckit/scripts/shared-governance.ps1` (`Invoke-MarkdownLintAutoFix`, `Get-ChangedMarkdownFiles`), `scripts/internal/sync-boundary-state.ps1` (`Invoke-PreBoundaryMarkdownLintGate`) | E05, E20, E44 |
+| Working-tree check | `scripts/internal/gate-preflight.ps1` | E20 |
+| Task progress | `scripts/internal/task-progress.ps1`, `scripts/internal/coordinator-resume.ps1`, `scripts/internal/sync-boundary-state.ps1` (the progress check's exemptions, the reserved-name message) | E13 |
+| Verification plan | `.specrew/verification-plan.json`, `.specrew/verification-plan.signoff-lanes.json` | E03, E04 |
+| Sealed-iteration test | `tests/integration/self-repo-review-integrity.tests.ps1`, `tests/support/test-census.ps1` | E02 |
+
+Iteration 2 adds the managed-path set (`shared-governance.ps1`, with a parity test against
+`Get-ContinuousCoReviewMachineryPaths`), the workshop skill and templates, and the validator and refusal texts; their
+anchors are written at iteration 2's design analysis.
+
+## Capacity and Iterations
+
+`.specrew/iteration-config.yml` sets `capacity_per_iteration: 20` story points with `overcommit_threshold: 1.0`, and
+its header records the project's position: when a slice exceeds 20, split the iteration, do not raise the cap.
+
+**The arithmetic.** The scope after Amendment 1 is 81.0 points (E35, 1 point, is already spent: the first records
+commit). Against a cap of 20, that is at least 81 / 20 = 4.05, so **five iterations**. The split approved at specify
+and amended on 2026-12-05 does not fit:
+
+| Iteration | As amended | Cap | Over by |
+| --- | --- | --- | --- |
+| 1 | 27.5 | 20 | 7.5 |
+| 2 | 21.0 | 20 | 1.0 |
+| 3 | 22.5 | 20 | 2.5 |
+| 4 | 10.0 | 20 | — |
+| Total | 81.0 | 80 | 1.0 over four caps |
+
+Feature 203's retro also prices review rework at about 2 points per round for authority code, outside the planned
+tasks; at 2 to 3 rounds an iteration that is planned at 20.0 overruns to about 24 to 26 in practice.
+
+**Proposed: five iterations, none over 20.** Each line lists its entries with their points.
+
+- **Iteration 1, 20.0 — Windows limits, the lint step's launch, our own checks, session start.** E35 1 (spent), E02 2,
+  E03 1, E04 2, E13 4, E01 3.5, E36 0.5, E05 2, E20 2, E44 2.
+- **Iteration 2, 18.5 — task state, refusal texts, the workshop and templates.** E06 2, E12 1, E23 1, E37 1, E38 0.5,
+  E45 1, E46 1, E07 4, E16 1, E14 2, E22 2, E09 2.
+- **Iteration 3, 17.0 — the validator deadlocks and typed lines.** E08 3, E10 3, E11 2, E21 2, E15 2, E17 2, E18 1,
+  E33 2.
+- **Iteration 4, 15.0 — notices, the reviewer authorization, later iterations.** E19 2, E24 2, E26 1, E27 2, E28 1,
+  E42 3, E40 2, E41 2.
+- **Iteration 5, 10.5 — leading the human, the display items, the acceptance replay.** E43 3, E34 3, E25 1, E29 1,
+  E30 1, E31 1, E39 0.5.
+- **Total**: 81.0.
+
+What moves out of iteration 1 compared with the amended split: E06, E12, E23, E37, E38, E45 and E46 (7.5 points).
+They are text and template fixes and one exclusion that do not block this feature's own work, and they stay under the
+same design option (Option B), so the design decision is not reopened; iteration 1's design analysis keeps its
+answers for them and iteration 2's design analysis takes them up. E44 stays with E20 because they change the same
+function. The first task stays first (E02).
+
+**The alternative** is the split as amended (27.5, 21.0, 22.5, 10.0), which exceeds the cap in three iterations and
+needs a cap override recorded in `.specrew/iteration-config.yml`, as the project's history records four times before
+(each reverted at closeout). The crew recommends the five-iteration split. The choice is the maintainer's, in their
+verdict on this plan.
+
+## Review budget
+
+```yaml
+iteration-001:
+  rounds: 3
+  host_order: [codex, copilot]
+  infra_failure_cap: 2
+iteration-002:
+  rounds: 3
+  host_order: [codex, copilot]
+  infra_failure_cap: 2
+iteration-003:
+  rounds: 4
+  host_order: [codex, copilot]
+  infra_failure_cap: 2
+iteration-004:
+  rounds: 4
+  host_order: [codex, copilot]
+  infra_failure_cap: 2
+iteration-005:
+  rounds: 3
+  host_order: [codex, copilot]
+  infra_failure_cap: 2
+```
+
+**Reasoning**:
+
+- **Rounds.** Iterations 1, 2 and 5 change hook commands, the lint step, task state and texts: one review round, one
+  verification round and one spare. Iterations 3 and 4 change authority code (the sign-off gate, typed lines,
+  notices), where feature 203 needed six rounds; four is the configured ceiling, with a typed reset if it is spent.
+- **Hosts.** The writer is Claude, so the reviewer is a different host. Codex is first, as the maintainer chose at the
+  agenda ("confirm, codex"); Copilot is the fallback. Codex's delivery of its findings in a file with an empty console
+  is not an infrastructure failure.
+- **infra_failure_cap: 2.** Two consecutive failures to run on one host move to the next host.
+
+## When 207's Changes Reach the Live Hooks
+
+This worktree's hooks run a pinned copy of the engine at `52d8c3ef1`, created on the maintainer's typed line of
+2026-12-02. Feature 203 lived with the same arrangement; this plan follows its record (`specs/203-beta5-stabilization/plan.md`,
+"When 203's changes reach the live hooks"):
+
+1. **During an iteration**, fixes are committed in the worktree, with every `extensions/specrew-speckit` change synced
+   to its `.specify` mirror and hash record in the same commit. The hooks keep running the pin, so an unreviewed fix
+   never judges the maintainer's approvals.
+2. **The governed scripts the crew runs itself** (the boundary sync, the governance check, the turn-end script) run
+   from this worktree, so they run the branch's code as soon as it is committed. If one breaks mid-iteration, the crew
+   runs it from the pin instead and records it.
+3. **Advancing the pin** happens after an iteration's review sign-off, only on the maintainer's typed line, and only
+   after a full sweep of the exact target commit.
+4. **This repository's tracked hook launcher and settings** are not regenerated in this feature (the reviewer
+   session's decision 11); a fresh worktree of main classes a peer session's message as typed by the human until it is
+   pinned or regenerated, which the maintainer decides separately.
+
+## Work Breakdown, Effort and Requirement-to-Test Mapping (Iteration 1, as Proposed)
+
+| Entry | Points | Requirements | Proven by (failing test first) |
+| --- | --- | --- | --- |
+| E02 the sealed-iteration test | 2 | FR-044 | the rewritten suite passes on a fixture feature whose newest iteration is sealed; the census guard passes with the exclusion removed |
+| E03 plan commands keep failure text | 1 | FR-027 | a lane command with a failing suite keeps its last lines in the result; the four labels describe their suites |
+| E04 the inherited verification plan | 2 | FR-045 | the governance command validates the active iteration found from the session state; the preflight measured in the review layout, timeout sized from it |
+| E13 session start against iteration state | 4 | FR-013, FR-014, FR-015 | a session start on an active iteration changes no tracked file; a finished iteration with differing task ids stays finished; a plan sync's phase passes its own check; an iteration with no ledger reads as "no ledger yet" |
+| E01 hook commands over the Windows limit | 3.5 | FR-001 to FR-004 | the bound measured and recorded; a released-form settings file replayed through this tree's update comes out short with a working launcher and the user's hooks kept; the health check names an over-long command and an unmeasured host version; release notes drafted |
+| E36 the host setting's peer rule | 0.5 | FR-005 | in the same replay, the updated setting classes a peer session's message as not typed by the human; the health check names a setting without the rule |
+| E05 the lint launch | 2 | FR-006, FR-007 | more than 8,000 characters of changed paths run in batches with the same findings as one run; a launch that cannot start is named with one step; an over-long single path is named and does not loop |
+| E20 the lint step's own repairs | 2 | FR-009 | repaired files that were clean before the run do not make the working-tree check refuse, and are named |
+| E44 preflight-only writes nothing | 2 | FR-050 | a preflight-only sync changes no file |
+| E35 the first records commit | 1 | — | spent (`704fb6dad`) |
+| **Total** | **20.0** | | |
+
+## Test Strategy
+
+- **Red first.** Each fix is two commits: the failing test, with its red count stated, then the fix; one bug per fix
+  commit; a fix that adds a report on one branch lists every branch that reaches the same writer (feature 203's
+  retro).
+- **Through the real entry points.** The update replay runs the real update path against a temporary project with a
+  private home; the lint step runs through the boundary sync; session start runs through the bootstrap provider.
+- **Home safety.** Any test that reaches the updater, init, start, the hooks command or the deployer runs with a
+  private home or carries the not-a-writer line the home-isolation guard reads; the maintainer's home hook files are
+  hashed before and after every sweep, lane run, round and sync.
+- **Census.** Every new test file is named in a lane in the commit that creates it; this feature's suites get one
+  lane in the verification plan (E04).
+- **Platforms.** Path, launch and line-ending changes (E05, E01) run the Linux subset in WSL before the push; CI runs
+  Windows, Linux and macOS.
+- **Before a review round**: every verification-plan lane green in the review layout, the preflight time measured and
+  the round's timeout sized from it.
+
+## Phase 1 Quality Planning
+
+The resolver returned `quality-profile.custom-composition.v1` (a bounded custom composition: no preset matched this
+repository's stack).
+
+- **Required risk dimensions**: code quality, design quality and separation of concerns, verification confidence,
+  maintainability, security, robustness.
+- **Not applicable to iteration 1**: concurrency correctness, resiliency, retry, idempotency and recovery. The lint
+  launch's failure path adds no retry.
+- **Tools** (the resolver's open unknown, answered by the crew and accepted by the reviewer session):
+  PSScriptAnalyzer on changed scripts, with CI's lint job as the reference for which settings apply; markdownlint;
+  Pester; the governance check on the changed scope.
+- **Gates**: dead-field, anti-pattern and test-integrity (mechanical findings), stack-tooling evidence and the quality
+  lens review, recorded in `iterations/001/quality/`.
+- **Deferred**: hardening-gate execution beyond planning, bug-hunter lenses, quality-drift logic.
+
+## Phase 2 Hardening and Specialist Review Planning
+
+The hardening gate for iteration 1 (`iterations/001/quality/hardening-gate.md`) is filled before the before-implement
+boundary, with these focus areas:
+
+- **Security surface**: the host setting's origin rules (E36); the measurement launches a host only in a throwaway
+  folder with no login and no credential read; the lint batches pass paths as arguments, never through a shell
+  string.
+- **Error handling and failure semantics**: a lint launch that cannot start, an over-long path, a project whose
+  iteration has no ledger, a health check on an unmeasured host version — each reported, never silent.
+- **Retry and idempotency**: not applicable; recorded with its reason.
+- **Test-integrity targets**: the table above; no test passes on a fixture that cannot fail.
+
+Lenses pre-activated: security-baseline, robustness-baseline, test-integrity, requested at the strongest available
+review class.
+
+## Constitution Check
+
+- **Spec Authority Gate**: every entry in this plan maps to the approved spec and Amendment 1 (the requirement column
+  above and the spec's traceability table).
+- **Layering Gate**: changes are in the Specrew engine and its tests (the Spec Kit extension layer and
+  `scripts/internal`), the verification plan (team configuration), and the workshop skill and templates (deployed
+  content). No Squad change.
+- **Traceability Gate**: entries to requirements above; requirements to user stories in the spec; tasks to
+  requirements at the tasks stage.
+- **Ownership Gate**: the crew implements; codex reviews; the reviewer session drives under the maintainer's
+  delegation; the maintainer approves each boundary, push word, pin advance, pull request and merge; the spec-steward
+  role owns spec integrity.
+- **Capacity Gate**: story points, 20 per iteration; see Capacity and Iterations.
+- **Drift/Reconciliation Gate**: the iteration drift log from plan onward, the governance check on the changed scope,
+  continuous co-review within the approved budget, and CI followed by run id after every push.
+- **Verification Gate**: failing tests first, the lane run in the review layout before each round, a full sweep
+  before any pin advance, and the acceptance replay (FR-048) in the last iteration.
+
+## Risks and Watch Items
+
+- **The hook-command bound** is measured on one Claude Code version; a later version can lower it. The health check
+  names a host version it was not measured on.
+- **The read-only progress read** changes what one function promises; every caller is listed and covered in the same
+  commit.
+- **CI runner faults**: one Specrew CI run went red on a runtime crash in a multi-process test on 2026-12-04 and
+  passed on the next two heads. A recurrence of the same case goes to the maintainer.
+- **Rework**: authority iterations (3 and 4) carry the largest rework risk; their budget is four rounds.
+- **The claims file**: this feature's entry in `.squad/active-features.yml` stays uncommitted on the maintainer's
+  answer; a sync that refuses on it goes to the maintainer.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/207-show-stopper-fixes/
+├── spec.md                  approved, with Amendment 1
+├── plan.md                  this file
+├── data-model.md            the records the fixes touch
+├── quickstart.md            how to try the iteration 1 fixes
+├── contracts/
+│   └── 207-show-stopper-fixes.md   the public surface the fixes change
+├── review-diagrams.md       component and flow diagrams
+├── implementation-rules.yml
+├── design-decisions.json
+├── gates/design-analysis-001.md
+├── workshop/                the design workshop records and the scope evidence
+└── iterations/001/          design analysis, lens questionnaire, state, drift log, quality
+```
+
+### Source Code (repository root)
+
+```text
+scripts/internal/                     task-progress, gate-preflight, sync-boundary-state, specrew-hook-health,
+                                      deploy-refocus-hooks
+extensions/specrew-speckit/scripts/   shared-governance (and the deployer copy), with .specify mirrors
+hosts/claude/host.psd1                the measured hook-command bound
+.specrew/verification-plan*.json      lanes and the governance command
+tests/                                unit and integration suites, each named in a lane
+```
+
+## Complexity Tracking
+
+No new component, store, dependency or framework. The one contract change in iteration 1 is the task-progress read
+becoming read-only (E13), covered by listing and testing every caller.
