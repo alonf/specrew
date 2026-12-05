@@ -94,11 +94,16 @@ tasks; at 2 to 3 rounds an iteration that is planned at 20.0 overruns to about 2
   E45 1, E46 1, E07 4, E16 1, E14 2, E22 2, E09 2.
 - **Iteration 3, 17.0 — the validator deadlocks and typed lines.** E08 3, E10 3, E11 2, E21 2, E15 2, E17 2, E18 1,
   E33 2.
-- **Iteration 4, 15.0 — notices, the reviewer authorization, later iterations.** E19 2, E24 2, E26 1, E27 2, E28 1,
-  E42 3, E40 2, E41 2.
-- **Iteration 5, 10.5 — leading the human, the display items, the acceptance replay.** E43 3, E34 3, E25 1, E29 1,
-  E30 1, E31 1, E39 0.5.
+- **Iteration 4, 18.0 — notices, the reviewer authorization, leading the human in a later iteration.** E19 2, E24 2,
+  E26 1, E27 2, E28 1, E42 3, E40 2, E41 2, E43 3.
+- **Iteration 5, 7.5 — the display items and the acceptance replay.** E34 3, E25 1, E29 1, E30 1, E31 1, E39 0.5.
 - **Total**: 81.0.
+
+E43 (the one line that says where the human is, what happens next and what to type) sits in iteration 4, beside E40
+and E41, which are about the same moment: a later iteration starting. It answers the maintainer's own words on the
+downstream project, "Something is wrong with the process, SPecrew should lead me and tell me what to do in each
+stage". This ordering is the reviewer session's, under the maintainer's delegation, in its message of 23:29:50 local
+on 2026-12-05; it moves no point.
 
 What moves out of iteration 1 compared with the amended split: E06, E12, E23, E37, E38, E45 and E46 (7.5 points).
 They are text and template fixes and one exclusion that do not block this feature's own work, and they stay under the
