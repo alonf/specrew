@@ -540,6 +540,29 @@ on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to F
   that a failing-test commit is always pushed together with its fix, so a red CI is never expected. The maintainer
   opened no prompt and gave no instruction.
 
+## Candidates Reported After the Before-Implement Verdict (Not in Scope)
+
+Reported by the reviewer session on 2026-12-06 from downstream trials and its own reading, recorded under the standing
+word of 23 Nov (recording only). None is sized; none joins a scope without the maintainer's word.
+
+- **E48, not sized. The hardening gate's verdict mismatch does not say what `ready` means.** In a downstream trial
+  (another project, its iteration 004 plan) the governance check said "hardening-gate.md overall verdict should be
+  'ready' based on the concern rows but found 'blocked'". The message does not say that `ready` means every concern row
+  is addressed at planning time, not that a review ran, nor that the gate-level Approval Ref must stay empty; the
+  agent there refused to set `ready`, taking it as a claim of an unrun review. On this tree: `Get-HardeningExpectedVerdict`
+  (`extensions/specrew-speckit/scripts/validate-governance.ps1:2978`) and the message at line 3159. Fix: the message
+  says what `ready` claims and what it does not. Near E46 (the same file's scaffold) and the refusal texts of
+  iteration 2.
+- **E49, not sized. The scripts disagree on which words count as an empty cell.** On this tree, `Test-IsNullish` in
+  `shared-governance.ps1:6510` and `scaffold-reviewer-artifacts.ps1:830` accepts `tbd` and `unknown` as empty;
+  `validate-governance.ps1:488`, `resume-iteration.ps1:38`, `manage-escalation-state.ps1:48` and
+  `scaffold-retro-artifact.ps1:191` do not; none accepts `pending`. The same cell can be empty to one gate and filled
+  to another. Fix: one definition, used by all six, with a test over the word list.
+- **E50, not sized. A boundary sync run from a second worktree reports success it did not have.** In a downstream trial
+  the sync, run from a second worktree of the same project, exited 0 with `success: false` and "unrecordable". The
+  authorization record (`.specrew/start-context.json`) is local to the original checkout. Fix: the sync refuses with a
+  non-zero exit and names where the authorization record lives.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that
