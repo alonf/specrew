@@ -525,8 +525,28 @@ function Get-SpecrewTaskListProgress {
     # Co-review round 4 (202, FR-019): the root task list is ITERATION 1's (task-progress.ps1 says the same, and that
     # later iterations must not derive status from it - it is often left unchecked). For iteration 2 or later the
     # progress comes from that iteration's own ledger, or is left out.
+    #
+    # Feature 207 T004 rework (round 1 finding-b94d248194b78dff): when the task-progress helpers are loaded - they are
+    # in both callers of Get-SpecrewResumeFromDisk, the resume block (coordinator-resume.ps1) and the session-start hook
+    # (specrew-bootstrap-provider.ps1), which load coordinator-resume.ps1 - the progress comes from the SAME in-memory
+    # derivation as the resume's task summary (Get-TaskProgressResumeView), for every iteration. Since the summary stopped
+    # writing the ledger (T004), reading the file here named a task the plan had dropped ("Starting now: T001") while the
+    # summary named the right one. Nothing is loaded for it here; without the helpers, or with no iteration plan, the
+    # reading below stands.
     param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][string]$FeatureRef, [AllowNull()][string]$IterationNumber)
     if ([string]::IsNullOrWhiteSpace($FeatureRef)) { return $null }
+    if (-not [string]::IsNullOrWhiteSpace($IterationNumber) -and (Get-Command -Name 'Get-TaskProgressResumeView' -ErrorAction SilentlyContinue)) {
+        $view = $null
+        try { $view = Get-TaskProgressResumeView -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber.Trim() } catch { $view = $null }
+        if ($null -ne $view) {
+            if ($null -ne $view.next) {
+                $title = ([string]$view.next.title).Trim().TrimEnd('.')
+                if ($title.Length -gt 70) { $title = $title.Substring(0, 70).TrimEnd() + '...' }
+                $view = [pscustomobject]@{ done = $view.done; total = $view.total; next = [pscustomobject]@{ id = [string]$view.next.id; title = $title } }
+            }
+            return $view
+        }
+    }
     $iteration = 0
     if (-not [string]::IsNullOrWhiteSpace($IterationNumber) -and [int]::TryParse($IterationNumber.Trim(), [ref]$iteration) -and $iteration -ge 2) {
         return (Get-SpecrewIterationLedgerProgress -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -Iteration $iteration)

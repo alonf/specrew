@@ -758,6 +758,36 @@ function Get-IterationTaskProgressDerivation {
     }
 }
 
+function Get-TaskProgressResumeView {
+    # Task progress for a resume's "Starting now" and "Tasks: n of m done" lines, from the same in-memory derivation
+    # the summary reads, in the iteration plan's order: done, total, and the first task not done. Writes nothing.
+    # $null when the iteration has no plan, so the caller keeps its own reading (feature 207 T004 rework, round 1
+    # finding-b94d248194b78dff: the resume read the ledger file, or tasks.md's checkboxes, directly; with a stale
+    # ledger it named a removed task while the summary named the right one).
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)][string]$FeatureRef,
+        [Parameter(Mandatory = $true)][string]$IterationNumber
+    )
+
+    $planPath = Get-IterationPlanPath -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
+    if (-not (Test-Path -LiteralPath $planPath -PathType Leaf)) { return $null }
+    $derived = Get-IterationTaskProgressDerivation -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
+    $done = 0
+    $next = $null
+    foreach ($taskId in @($derived.Tasks.Keys)) {
+        $entry = $derived.Tasks[$taskId]
+        $status = if ($null -ne $entry -and $entry.Contains('status')) { [string]$entry['status'] } else { '' }
+        if ($status -in @('done', 'complete')) { $done++; continue }
+        if ($null -eq $next) {
+            $title = if ($null -ne $entry -and $entry.Contains('title')) { [string]$entry['title'] } else { '' }
+            $next = [pscustomobject]@{ id = [string]$taskId; title = $title }
+        }
+    }
+    if ($derived.Tasks.Count -eq 0) { return $null }
+    return [pscustomobject]@{ done = $done; total = $derived.Tasks.Count; next = $next }
+}
+
 function Sync-IterationTaskProgress {
     # Writes the derived ledger, and state.md from it, only when a task entry changed or there is no ledger yet
     # (feature 207 T004, E13, FR-013). Before, every sync rewrote both files - the ledger's updated_at and state.md's
