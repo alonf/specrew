@@ -28,14 +28,14 @@ and T012 (the same lint function, serially, landing in that order).
 **Goal**: the sealed-iteration test, the lane commands and the governance command work on any head, so the review
 preflight and the sweep are trustworthy before the first engine edit.
 
-- [ ] T001 [US8] [Owner: Implementer] [Capacity: 2.0] **The sealed-iteration test on its own fixture (E02).**
+- [x] T001 [US8] [Owner: Implementer] [Capacity: 2.0] **The sealed-iteration test on its own fixture (E02).**
   Failing test first: `tests/integration/self-repo-review-integrity.tests.ps1` run on a copy whose newest iteration is
   sealed stops on `closed-iteration-edited` today. Fix: the suite builds its own fixture feature with one reviewing
   iteration in a temp copy, asserts that the validator reaches the deployed-extension check, and keeps its control
   case; remove its entry from `Get-SpecrewTestCensusExclusions` (`tests/support/test-census.ps1`); name it in a lane of
   `.specrew/verification-plan.json`. Verify: the suite alone, the census guard
   (`tests/unit/every-suite-is-named-by-a-lane.tests.ps1`), the lane. (Trace: FR-044; E02)
-- [ ] T002 [US4] [Owner: Implementer] [Capacity: 1.0] **Plan commands keep failure text (E03).** Failing test first:
+- [x] T002 [US4] [Owner: Implementer] [Capacity: 1.0] **Plan commands keep failure text (E03).** Failing test first:
   `tests/unit/verification-plan-failure-text.tests.ps1` (new) runs a lane command whose suite fails and finds no
   output in its result today. Fix: the commands in `.specrew/verification-plan.json` and
   `.specrew/verification-plan.signoff-lanes.json` keep the failed suite's last lines; the four labels that still

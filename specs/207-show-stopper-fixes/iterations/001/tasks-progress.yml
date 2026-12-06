@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-06T17:30:21.5447411Z"
+updated_at: "2026-12-06T18:18:25.6853470Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -11,9 +11,9 @@ tasks:
     blocked_reason: ""
   T002:
     title: "Plan commands keep the failed suite's last lines; the four stale labels describe their suites (E03)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-06T18:18:25.6816872Z"
+    completed_at: "2026-12-06T18:18:25.6816872Z"
     blocked_reason: ""
   T003:
     title: "The governance command finds the active iteration from the session state; one lane for this feature's suites; the preflight measured in the review layout and its timeout sized (E04)"

@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 4
-**Resolution rate**: 75% (3/4 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004, an
-implementation record; DRIFT-003 is closed by T005)
+**Total drift events**: 5
+**Resolution rate**: 80% (4/5 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 and
+DRIFT-005, implementation records; DRIFT-003 is closed by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -114,6 +114,29 @@ implementation record; DRIFT-003 is closed by T005)
   3 of 3 pass, exit 0, 23 s.
 - **Class closure**: the suite no longer depends on any real feature's state, so a later closeout seal cannot turn it
   red; the census guard keeps it named by a lane.
+
+### DRIFT-005 — T002 done: lane commands keep their failure text; the copied labels corrected (implementation record)
+
+- **Red**: `2415e68a5` adds `tests/unit/verification-plan-failure-text.tests.ps1`, named in lane `f207-i001-suites`.
+  It runs the 21 suite-running commands of both plan files with a failing stand-in; 37 of 78 assertions failed: 18
+  commands dropped the failed suite's output (`*> $null`), 7 Pester calls dropped the failed test's reason
+  (`-Output None`), two pairs of commands shared a label, and the four f203 labels described suites their commands do
+  not run.
+- **Fix**: `01ddab994` changes only the output handling of those commands (the last 12 lines under the FAILED line;
+  each failed Pester test and container with its first error) and the six labels; 72 of 72 pass. Real runs:
+  `f207-i001-suites` 63 s and `f203-i001-verdict-review` 173 s, both exit 0.
+- **Differs from the task text**: E03 counted seventeen commands; there are eighteen with T001's new lane. Besides
+  the four f203 labels, the two f199 slice lanes shared one label; each now says which half it is. The Pester
+  reports were not named by E03 but are the same defect (a failed command without its reason), so they are fixed
+  under FR-027.
+- **Limit**: this is the lane's own output, which the lane runner shows (its last 15 lines). The review preflight's
+  recorder keeps no output tail unless one is authorized (`max_tail_bytes`), so a red preflight still records the
+  exit code only; that is the recorder's rule, not changed here.
+- **Ledger**: `T002` was marked done through the task writer without an in-progress mark first, so its started and
+  completed times are the same instant; the work began after `10be10d6d`. `tasks.md` now marks T001 and T002 done
+  (the writer warned that it did not).
+- **Class closure**: `verification-plan-failure-text` runs every suite-running command of both files with a failing
+  stand-in, so a new lane that drops its output fails it.
 
 <!--
   Every new ### DRIFT-... event includes:
