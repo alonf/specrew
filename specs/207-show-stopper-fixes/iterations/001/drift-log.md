@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 10
-**Resolution rate**: 90% (9/10 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
-DRIFT-006, DRIFT-008 and DRIFT-010, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003 is closed by
-T005)
+**Total drift events**: 11
+**Resolution rate**: 91% (10/11 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
+DRIFT-006, DRIFT-008, DRIFT-010 and DRIFT-011, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003 is
+closed by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -266,8 +266,40 @@ T005)
   would not reach the hook's call. The reader calls the derivation by name instead; both callers already load it, so
   nothing new is loaded. No extension or `.specify` copy of either file exists.
 - **Effort**: 0.5 points of rework on T004.
-- **Class closure**: the two stale-ledger cases cover both branches of the reader; a reader that goes back to the
-  file fails them.
+- **The reviewer session's condition on the deviation** (accepted, 7 Dec): prove that the real session-start path
+  never takes the fallback. `aa15cf0c0` adds case 11, which runs the session-start provider as the hook runs it, in a
+  child process with `HOME`, `USERPROFILE`, `APPDATA` and `LOCALAPPDATA` in a temp folder, on a git fixture whose
+  iteration 002 has a stale ledger. It runs two copies: `scripts/internal/specrew-bootstrap-provider.ps1`, and the
+  extension copy with `SPECREW_MODULE_PATH`. The three copies are byte-identical. Each loads `coordinator-resume.ps1`,
+  and through it `task-progress.ps1`, from the internal folder it resolves (lines 627-630). Both copies say
+  "Starting now: T002 Wire the adapter"; 36 of 36 pass. On a temp clone of `dc455475a`, before the fix, the provider
+  assertions fail with "Starting now: T001". The fallback branch now carries a comment: no caller lacks
+  `task-progress.ps1` today; the fallback is reached only with no iteration plan, or with the file loaded on its own.
+  Another 0.25 points of rework on T004.
+- **`deployed-bootstrap-floor`**: CI does not run it; it is listed only in `.specrew/release-gate-suites.txt`. Run
+  locally with `HOME`, `USERPROFILE`, `APPDATA` and `LOCALAPPDATA` in a temp folder, it exited 0 in 11 s, with all three
+  parts passing. The private home got only pwsh's startup cache; the real home's hook set was unchanged.
+- **Class closure**: the two stale-ledger cases cover both branches of the reader, and case 11 covers the
+  session-start provider's path; a reader that goes back to the file fails them.
+
+### DRIFT-011 — Round 1 finding 2 fixed: a lane passed when its Pester run failed outside a test (rework on T002)
+
+- **Red**: `0350b8aa3`. `verification-plan-failure-text` runs each of the seven commands that run Pester with its
+  script suites passing. Each suite list keeps its number of entries, because two lanes pin how many suites report.
+  The Pester run then fails three ways that `FailedCount` does not count: a discovery (parse) error, an `AfterAll`
+  failure with every test passing, and an `Invoke-Pester` that returns nothing. 24 of 115 assertions failed. The two
+  active lanes, `f203-i001-carried` and `f199-class-guards-b`, exited 0 on all three.
+- **A mistake in the first red, corrected before the commit**: one passing stand-in in place of each suite list made
+  the two count-pinning lanes fail on the count. That hid the very path the finding names. The count is now kept.
+- **Fix**: `69f8a48e0`. In all seven commands, a missing result, or a `Result` other than `Passed`, fails the
+  command, with a line saying which. Failed tests, containers and blocks are printed with their first error. 115 of
+  115 pass. Real runs: `f203-i001-carried` 333 s of 510, `f199-class-guards-b` 116 s of 270; the home hook set
+  unchanged.
+- **Sizing**: `165d71120`. `f207-i001-suites` ran 205 s against its 300 s limit with round 1's new cases; under the
+  rule every lane follows, its limit is now 420 s. It is re-measured in the review layout before round 2.
+- **Effort**: 0.5 points of rework on T002.
+- **Class closure**: `verification-plan-failure-text` runs every Pester command of both plan files with passing
+  script suites and the three Pester failures, so a lane that reads only `FailedCount` fails it.
 
 <!--
   Every new ### DRIFT-... event includes:
