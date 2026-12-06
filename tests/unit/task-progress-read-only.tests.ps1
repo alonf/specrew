@@ -136,6 +136,25 @@ try {
     Assert-True ([IO.File]::ReadAllText($p.Ledger) -match '(?ms)T003:.*?status: "in-progress"') 'status-change: the ledger has T003 in progress'
     Assert-True ([IO.File]::ReadAllText($p.State) -match '\*\*In Progress\*\*:\s*T002, T003') 'status-change: state.md has T002 and T003 in progress'
 
+    # Round 1's finding-bdcbccda04bb057d (minor, rework on T004): Set-TaskStatus wrote the ledger and state.md even when
+    # the requested status changed no task entry, refreshing updated_at and the Updated stamp and dirtying the tree.
+    Write-Host 'Case 6b: a status request that changes no task entry writes nothing'
+    $p = Initialize-FixtureProject -Name 'status-noop' -WithLedger
+    $before = Get-TreeHashMap -Root $p.Root
+    $null = Set-TaskStatus -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001' -TaskId 'T003' -Status 'pending'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes.Count -eq 0) ("status-noop: pending to pending changes no file (changed: {0})" -f ($changes -join ', '))
+    $null = Set-TaskStatus -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001' -TaskId 'T002' -Status 'in-progress'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes.Count -eq 0) ("status-noop: in-progress to in-progress changes no file (changed: {0})" -f ($changes -join ', '))
+    $result = Set-TaskStatus -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001' -TaskId 'T001' -Status 'done'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes.Count -eq 0) ("status-noop: done to done changes no file and keeps its completion time (changed: {0})" -f ($changes -join ', '))
+    Assert-True ([string]$result.CompletedAt -eq '2026-12-01T01:00:00Z' -or [string]$result.CompletedAt -match '^2026-12-01T01:00:00') ("status-noop: the returned completion time is the recorded one ({0})" -f $result.CompletedAt)
+    $null = Set-TaskStatus -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001' -TaskId 'T003' -Status 'in-progress'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes -contains "changed specs/$feature/iterations/001/tasks-progress.yml" -and $changes -contains "changed specs/$feature/iterations/001/state.md") ("status-noop: a real change after them still writes both files (changed: {0})" -f ($changes -join ', '))
+
     Write-Host 'Case 7: the summary of a sealed iteration writes nothing, not even a journal row'
     $p = Initialize-FixtureProject -Name 'sealed' -WithLedger
     $null = Write-SpecrewIterationSeal -IterationDirectory $p.Iteration -Feature $feature -Iteration '001' -Source 'iteration-closeout'
