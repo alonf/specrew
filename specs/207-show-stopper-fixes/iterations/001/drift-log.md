@@ -58,7 +58,8 @@
   - `contracts/mechanical-findings.schema.json`: **kept as written** and committed. It is the iteration's contract
     for the mechanical-findings file the checks write, and it is byte-identical to the copy feature 203 committed
     (`specs/203-beta5-stabilization/contracts/mechanical-findings.schema.json`, the same SHA-256); 205 and 206 commit
-    the same file.
+    the same file. Contract file pushed under the records-only word as a spec document, byte-identical to 203's
+    merged copy (reviewer ruling, 6 Dec).
   - `quality/mechanical-findings.json`: **kept as written**. An empty findings list from the scaffold is the true
     state before implementation; the mechanical checks fill it after the code lands.
   - `quality/hardening-gate.md`: **updated for iteration 001**. Every concern filled from the plan's Phase 2 and
