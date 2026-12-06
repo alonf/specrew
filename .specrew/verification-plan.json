@@ -375,7 +375,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$fail = 0; foreach ($s in @('tests/integration/self-repo-review-integrity.tests.ps1','tests/unit/verification-plan-failure-text.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i001 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+        "$fail = 0; foreach ($s in @('tests/integration/self-repo-review-integrity.tests.ps1','tests/unit/verification-plan-failure-text.tests.ps1','tests/unit/verification-plan-active-iteration.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i001 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
       "timeout_seconds": 300,
       "env_refs": [
@@ -399,7 +399,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 207 iteration 001 suites, added 2026-12-06 with T001 (E02, FR-044). self-repo-review-integrity: validates a copy of this tree with a fixture feature whose one iteration is in reviewing status, where the validator applies W43, the deployed-machinery integrity check, and finds no integrity error; a control with one deployed file hand-edited must report it, so the check is reached. verification-plan-failure-text (T002, E03, FR-027): every lane command of both plan files, run with its suites replaced by a failing stand-in, fails and keeps the stand-in's last lines (and a failed Pester test's reason) in its result; no two commands share a label; no label describes a suite its command does not run among the ones E03 found. self-repo-review-integrity was named in no lane while the census excluded it (red since 203 iteration 002 was sealed). The timeout is provisional until T003 measures this lane in the review layout and sizes it."
+      "label": "Feature 207 iteration 001 suites, added 2026-12-06 with T001 (E02, FR-044). self-repo-review-integrity: validates a copy of this tree with a fixture feature whose one iteration is in reviewing status, where the validator applies W43, the deployed-machinery integrity check, and finds no integrity error; a control with one deployed file hand-edited must report it, so the check is reached. verification-plan-failure-text (T002, E03, FR-027): every lane command of both plan files, run with its suites replaced by a failing stand-in, fails and keeps the stand-in's last lines (and a failed Pester test's reason) in its result; no two commands share a label; no label describes a suite its command does not run among the ones E03 found. verification-plan-active-iteration (T003, E04, FR-045): the plan has one governance command, naming no iteration by path; run against a stand-in validator it validates the active iteration from .specrew/start-context.json, and the changed scope when that file is absent, unreadable, names no active iteration or one not in the tree; the validator's exit code is the command's. self-repo-review-integrity was named in no lane while the census excluded it (red since 203 iteration 002 was sealed). The timeout is provisional until T003 measures this lane in the review layout and sizes it."
     }
   ]
 }
