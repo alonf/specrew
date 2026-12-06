@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-06T21:43:56.4558977Z"
+updated_at: "2026-12-06T21:56:43.6837384Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -23,9 +23,9 @@ tasks:
     blocked_reason: ""
   T004:
     title: "The task-progress read writes nothing; an iteration with no ledger reads as \"no ledger yet\"; every caller listed and covered (E13)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-06T21:50:33.2732574Z"
+    completed_at: "2026-12-06T21:56:43.6749630Z"
     blocked_reason: ""
   T005:
     title: "The writer invents no phase; the progress check accepts `plan`; a reserved evidence file name is named as the cause (E13)"

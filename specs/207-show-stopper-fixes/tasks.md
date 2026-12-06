@@ -52,7 +52,7 @@ preflight and the sweep are trustworthy before the first engine edit.
 
 **Goal**: reading task progress writes nothing, and a session start leaves the iteration as it was.
 
-- [ ] T004 [US2] [Owner: Implementer] [Capacity: 2.0] **The task-progress read writes nothing (E13).** Failing test
+- [x] T004 [US2] [Owner: Implementer] [Capacity: 2.0] **The task-progress read writes nothing (E13).** Failing test
   first: `tests/unit/task-progress-read-only.tests.ps1` (new) shows that `Get-TaskProgressSummary` rewrites the ledger
   and stamps `state.md` on every call. Fix: the summary computes in memory and writes nothing; the sync path writes only
   when a task entry changed; an iteration with no ledger reads as "no ledger yet" and the next status change or sync

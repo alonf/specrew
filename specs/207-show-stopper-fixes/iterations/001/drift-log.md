@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 6
-**Resolution rate**: 83% (5/6 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
-DRIFT-006, implementation records; DRIFT-003 is closed by T005)
+**Total drift events**: 8
+**Resolution rate**: 88% (7/8 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
+DRIFT-006 and DRIFT-008, implementation records; DRIFT-007, a sequencing record; DRIFT-003 is closed by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -168,6 +168,42 @@ DRIFT-006, implementation records; DRIFT-003 is closed by T005)
 - **Class closure**: `verification-plan-active-iteration` fails on any governance command that names an iteration by
   path, or that does not follow the session state, so the next closeout cannot leave the plan pointing at a sealed
   iteration.
+
+### DRIFT-007 — The co-review checkpoint moved from after T003 to after T004 (reviewer ruling, 6 Dec)
+
+- **What the plan said**: a co-review checkpoint at about 5 points, after T003.
+- **What changed**: at the T003 checkpoint packet the reviewer session ruled, as a routine ruling under the
+  maintainer's delegation: "checkpoint moved from after T003 to after T004, reviewer ruling, 6 Dec, so round 1 covers
+  the first engine contract change". T001 to T003 changed tests and the verification-plan files only, with no engine
+  script; T004 (E13) is the first engine change and changes what a function promises.
+- **How the round runs**: on the committed local head, without waiting for the code push word or CI; the lanes rerun
+  on the launch head, the scope file committed first, the tree clean except the claims file, the home hook set hashed
+  before and after; host codex, round 1 of 3. The launch waits for the reviewer session's word after T004's packet.
+- **Class closure**: NONE — a sequencing decision, not a defect.
+
+### DRIFT-008 — T004 done: reading task progress writes nothing (implementation record)
+
+- **Test adjustment first**: `b4f5ae688`. `sealed-iteration-writers` case 2 asserted that the sync journals its
+  skip on a sealed iteration by reaching it through `Get-TaskProgressSummary`; it now calls the sync itself. It passes
+  before and after the fix; it is a separate commit before the red, as the reviewer session asked at T003.
+- **Red**: `99dcda06a` adds `tests/unit/task-progress-read-only.tests.ps1`, named in lane `f207-i001-suites`; 9 of 20
+  assertions failed. Two summaries rewrote `tasks-progress.yml` and `state.md`. A summary created a ledger where none
+  was. On a sealed iteration it added a journal row. The resume block of an iteration with no ledger wrote both files.
+  A sync with no entry changed rewrote both.
+- **Fix**: `984704606`. A new in-memory derivation (`Get-IterationTaskProgressDerivation`) is what the summary reads.
+  The sync writes the ledger and `state.md` only when a task entry differs or there is no ledger yet. The summary
+  carries `LedgerPresent`, and the resume block says "Task progress: no ledger yet" with the plan's counts. 20 of 20
+  pass.
+- **Every caller**, listed in the fix commit: the summary's one caller is `Get-CoordinatorResumeSnapshot`, which
+  every session start reaches through the launch contract (`specrew start`, the session-start hook, the bootstrap
+  provider). The sync's callers are `Set-TaskStatus` and five suites. Each is covered by a suite run green on the fix
+  (sixteen suites, the lane and the census guard); the home hook set was unchanged.
+- **Differs from the task text**: none in scope. `tests/unit/task-progress-no-demotion.tests.ps1` is named only by
+  the parked sign-off lanes, so the preflight does not run it; it was run here (3 of 3).
+- **Left for T005**: the state writer still writes `Current Phase: before-implement` when the field is absent
+  (DRIFT-003); T004 changed when it runs, not what it writes.
+- **Class closure**: `task-progress-read-only` hashes the fixture tree around every read path (the summary with and
+  without a ledger, on a sealed iteration, and the resume block), so a read that writes fails it.
 
 <!--
   Every new ### DRIFT-... event includes:
