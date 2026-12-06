@@ -59,7 +59,9 @@ exit ([int]$env:F207_T003_STANDIN_EXIT)
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('f207-t003-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 function Invoke-GovernanceCase {
-    param([string]$Name, [AllowNull()][string]$StartContext, [string[]]$IterationFolders = @(), [int]$ExitCode = 0)
+    # $StartContext is an object so that $null means "no file": a [string] parameter turns $null into '', and the case
+    # then wrote an empty file instead (found while making T003 green).
+    param([string]$Name, [AllowNull()][object]$StartContext, [string[]]$IterationFolders = @(), [int]$ExitCode = 0)
     $root = Join-Path $work $Name
     foreach ($relative in 'extensions/specrew-speckit/scripts', '.specify/extensions/specrew-speckit/scripts') {
         $dir = Join-Path $root $relative
@@ -67,7 +69,9 @@ function Invoke-GovernanceCase {
         [IO.File]::WriteAllText((Join-Path $dir 'validate-governance.ps1'), $standIn)
     }
     [IO.Directory]::CreateDirectory((Join-Path $root '.specrew')) | Out-Null
-    if ($null -ne $StartContext) { [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), $StartContext) }
+    $contextPath = Join-Path $root '.specrew/start-context.json'
+    if ($null -ne $StartContext) { [IO.File]::WriteAllText($contextPath, [string]$StartContext) }
+    if (($null -eq $StartContext) -ne (-not (Test-Path -LiteralPath $contextPath))) { throw "case ${Name}: the fixture's session state file is not as the case asks" }
     foreach ($folder in $IterationFolders) {
         $dir = Join-Path $root $folder
         [IO.Directory]::CreateDirectory($dir) | Out-Null
@@ -113,7 +117,11 @@ try {
         Assert-True (@($r.Record.IterationPath | Where-Object { $_ }).Count -eq 0) ("absent: no iteration path (got '{0}')" -f (@($r.Record.IterationPath) -join ','))
         Assert-True ([bool]$r.Record.NoCacheRead) 'absent: -NoCacheRead is kept'
     }
-    Assert-True ((@($r.Output) -join "`n") -match 'changed scope') 'absent: its output says it validates the changed scope, and why'
+    Assert-True ((@($r.Output) -join "`n") -match 'changed scope' -and (@($r.Output) -join "`n") -match 'no \.specrew/start-context\.json') 'absent: its output says it validates the changed scope because there is no session state file'
+
+    Write-Host 'Case 3b: an empty session state file validates the changed scope'
+    $r = Invoke-GovernanceCase -Name 'empty' -StartContext '' -IterationFolders @()
+    Assert-True ($null -ne $r.Record -and [bool]$r.Record.ChangedOnly -and (@($r.Output) -join "`n") -match 'changed scope') 'empty: -ChangedOnly, and its output says so'
 
     Write-Host 'Case 4: a session with no active iteration validates the changed scope'
     $r = Invoke-GovernanceCase -Name 'inactive' -StartContext (Get-StartContextJson -Active $false -Feature '990-active-fixture' -Iteration '001') -IterationFolders @('specs/990-active-fixture/iterations/001')

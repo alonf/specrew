@@ -3,18 +3,13 @@
   "plan_id": "f199.i003.slice.v1",
   "commands": [
     {
-      "command_id": "iteration-001-governance-203",
+      "command_id": "governance-active-iteration",
       "executable": "pwsh",
       "arguments": [
         "-NoProfile",
-        "-File",
-        "extensions/specrew-speckit/scripts/validate-governance.ps1",
-        "-ProjectPath",
-        ".",
-        "-IterationPath",
-        "specs/203-beta5-stabilization/iterations/001",
-        "-NoCacheRead",
-        "-NoParallel"
+        "-NonInteractive",
+        "-Command",
+        "$ctx = '.specrew/start-context.json'; $target = $null; $why = 'there is no .specrew/start-context.json (it is not committed, so a review copy or a sweep worktree has none)'; if (Test-Path -LiteralPath $ctx -PathType Leaf) { try { $s = (Get-Content -LiteralPath $ctx -Raw | ConvertFrom-Json).session_state; if ($null -eq $s -or $s.active -ne $true) { $why = '.specrew/start-context.json names no active iteration' } elseif ([string]$s.feature_ref -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or [string]$s.feature_ref -match '\\.\\.' -or [string]$s.iteration_number -notmatch '^\\d+$') { $why = '.specrew/start-context.json names an active feature or iteration that is not a folder name' } else { $p = 'specs/' + [string]$s.feature_ref + '/iterations/' + [string]$s.iteration_number; if (Test-Path -LiteralPath (Join-Path $p 'plan.md') -PathType Leaf) { $target = $p } else { $why = ('.specrew/start-context.json names the active iteration ' + $p + ', which is not in this tree') } } } catch { $why = ('.specrew/start-context.json could not be read: ' + $_.Exception.Message) } }; if ($null -ne $target) { Write-Host ('governance: validating the active iteration ' + $target + ', from .specrew/start-context.json'); & ./extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -IterationPath $target -NoCacheRead -NoParallel } else { Write-Host ('governance: validating the changed scope, because ' + $why); & ./extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -ChangedOnly -NoCacheRead -NoParallel }; exit $LASTEXITCODE"
       ],
       "timeout_seconds": 180,
       "env_refs": [
@@ -38,7 +33,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Explicit governance validation of the ACTIVE iteration - feature 203 iteration 001 (re-pointed 2026-11-01 after T002's first review round failed before the reviewer ran, 203 DRIFT-008: the lane still named 202's closed iteration 003, which now fails on closed-iteration records). Before that: Explicit governance validation of the ACTIVE iteration - feature 202 iteration 003 (re-pointed 2026-10-21 before iteration 003's review round: iteration 002 is sealed, iteration 003 DRIFT-001). Before that: iteration 002 (re-pointed 2026-10-17 at iteration 002's before-implement, iteration 002 DRIFT-002: iteration 001 is sealed). Earlier history: RE-POINTED 2026-10-13 for the THIRD time (202 DRIFT-011): the plan still named 199's closed stub iteration 003, which fails on records a sealed stub never had (no task rows, no Completed date, no retro sections), and on a review check that now reads 202's campaign as the active one. The recurrence the 199 entries predicted. Making the command name the active iteration rather than a number remains open (beta4 owned it; now beta5)."
+      "label": "Governance validation of the active iteration, found from the session state (feature 207 T003, E04, FR-045): the iteration .specrew/start-context.json names as active is validated; when that file is absent (it is not committed, so a review copy and a sweep worktree have none), unreadable, names no active iteration, or names one that is not in this tree, the changed scope is validated instead (-ChangedOnly: the iterations this branch changed against its base). The command prints which, and why. Until T003 the command named one iteration by path and was re-pointed by hand each time that iteration was sealed: last feature 203 iteration 001 (203 DRIFT-008), before it 202 iterations 003 and 002 and 199 iteration 003 (202 DRIFT-011)."
     },
     {
       "command_id": "f203-i001-suites",
