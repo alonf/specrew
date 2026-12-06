@@ -162,6 +162,55 @@ try {
     Assert-True ($changes.Count -eq 0) ("resume: no file under specs/ changes (changed: {0})" -f ($changes -join ', '))
     Assert-True ($text -match 'Task progress: no ledger yet') ("resume: the block says 'Task progress: no ledger yet' (its task line: {0})" -f (@($out | Where-Object { $_ -match 'Task progress' }) -join ' | '))
     Assert-True ($text -match 'Start T001') 'resume: it still suggests the first task from the iteration plan'
+
+    # Round 1's finding-b94d248194b78dff (major, a regression from T004): the resume block reads progress twice - the
+    # summary, then Get-SpecrewResumeFromDisk's own reader, which read the ledger file directly; before T004 the
+    # summary's sync rewrote the ledger first. With a stale ledger the two disagreed. Both branches of that reader are
+    # covered: a later iteration (it read the ledger) and iteration 001 (it read tasks.md's checkboxes).
+    function Invoke-StaleLedgerResume {
+        param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Iteration, [Parameter(Mandatory)][string[]]$PlanRows, [Parameter(Mandatory)][string[]]$LedgerTasks)
+        $root = Join-Path $work $Name
+        $featureDir = Join-Path $root "specs/$feature"
+        $iter = Join-Path $featureDir "iterations/$Iteration"
+        [IO.Directory]::CreateDirectory($iter) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $root '.specrew')) | Out-Null
+        $utf8 = [Text.UTF8Encoding]::new($false)
+        [IO.File]::WriteAllText((Join-Path $featureDir 'spec.md'), "# Fixture`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $featureDir 'tasks.md'), "# Tasks`n`n- [ ] T001 Build the engine`n- [ ] T002 Wire the adapter`n- [ ] T003 Write the docs`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'plan.md'), ((@("# Iteration Plan: $Iteration", '', '**Status**: executing', '', '## Tasks', '',
+                        '| Task | Title | Requirement | Story | Effort | Owner | Status |', '| --- | --- | --- | --- | --- | --- | --- |') + $PlanRows) -join "`n") + "`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'state.md'), "# Iteration State: $Iteration`n`n**Schema**: v2`n**Current Phase**: before-implement`n**Iteration Status**: executing`n**Updated**: 2026-12-01T00:00:00Z`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'tasks-progress.yml'), ((@('schema: "v1"', "feature: `"$feature`"", "iteration: `"$Iteration`"", 'updated_at: "2026-12-01T00:00:00Z"', 'tasks:') + $LedgerTasks) -join "`n") + "`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ([ordered]@{ schema = 'v1'; session_state = [ordered]@{ active = $true; boundary_type = 'before-implement'; feature_ref = $feature; iteration_number = $Iteration } } | ConvertTo-Json -Depth 4), $utf8)
+        $beforeSpecs = Get-TreeHashMap -Root (Join-Path $root 'specs')
+        $script = @"
+`$env:HOME = '$privateHome'; `$env:USERPROFILE = '$privateHome'
+. '$(Join-Path $repoRoot 'scripts/internal/coordinator-resume.ps1')'
+`$block = Get-CoordinatorResumePromptBlock -ProjectRoot '$root' -ResolvedFeaturePath '$featureDir' -SessionState ([pscustomobject]@{ feature_ref = '$feature'; iteration_number = '$Iteration'; boundary_type = 'before-implement' })
+[string]`$block
+"@
+        $lines = @(& pwsh -NoProfile -NonInteractive -Command $script 2>&1 | ForEach-Object { [string]$_ })
+        return [pscustomobject]@{ Text = ($lines -join "`n"); Lines = $lines; Changes = @(Get-TreeChangeList -Before $beforeSpecs -After (Get-TreeHashMap -Root (Join-Path $root 'specs'))) }
+    }
+    function Get-ResumeLine([string[]]$Lines, [string]$Pattern) { return (@($Lines | Where-Object { $_ -match $Pattern }) -join ' | ') }
+
+    Write-Host 'Case 9: iteration 002 with a stale ledger (T001 removed from the plan): the resume block names T002 everywhere and writes nothing'
+    $r = Invoke-StaleLedgerResume -Name 'stale-002' -Iteration '002' -PlanRows @('| T002 | Wire the adapter | FR-002 | US1 | 1 | Implementer | planned |', '| T003 | Write the docs | FR-003 | US1 | 1 | Implementer | planned |') -LedgerTasks @(
+        '  T001:', '    title: "Build the engine"', '    status: "pending"', '    started_at: ""', '    completed_at: ""', '    blocked_reason: ""',
+        '  T002:', '    title: "Wire the adapter"', '    status: "pending"', '    started_at: ""', '    completed_at: ""', '    blocked_reason: ""')
+    Assert-True ($r.Changes.Count -eq 0) ("stale-002: no file under specs/ changes (changed: {0})" -f ($r.Changes -join ', '))
+    Assert-True ($r.Text -match 'Start T002') ("stale-002: the suggested action starts T002 ({0})" -f (Get-ResumeLine $r.Lines 'Start T0'))
+    Assert-True ($r.Text -match 'Starting now: T002' -and $r.Text -notmatch 'Starting now: T001') ("stale-002: 'Starting now' names T002, not the removed T001 ({0})" -f (Get-ResumeLine $r.Lines 'Starting now'))
+    Assert-True ($r.Text -notmatch 'T001') 'stale-002: the removed T001 appears nowhere in the block'
+
+    Write-Host 'Case 10: iteration 001 with a stale ledger (T001 done, T002 in progress, tasks.md unchecked, T003 new in the plan): both places name T002'
+    $r = Invoke-StaleLedgerResume -Name 'stale-001' -Iteration '001' -PlanRows @('| T001 | Build the engine | FR-001 | US1 | 1 | Implementer | done |', '| T002 | Wire the adapter | FR-002 | US1 | 1 | Implementer | in-progress |', '| T003 | Write the docs | FR-003 | US1 | 1 | Implementer | planned |') -LedgerTasks @(
+        '  T001:', '    title: "Build the engine"', '    status: "done"', '    started_at: "2026-12-01T00:00:00Z"', '    completed_at: "2026-12-01T01:00:00Z"', '    blocked_reason: ""',
+        '  T002:', '    title: "Wire the adapter"', '    status: "in-progress"', '    started_at: "2026-12-01T01:00:00Z"', '    completed_at: ""', '    blocked_reason: ""')
+    Assert-True ($r.Changes.Count -eq 0) ("stale-001: no file under specs/ changes (changed: {0})" -f ($r.Changes -join ', '))
+    Assert-True ($r.Text -match 'Resume T002') ("stale-001: the suggested action resumes T002 ({0})" -f (Get-ResumeLine $r.Lines '(Resume|Start) T0'))
+    Assert-True ($r.Text -match 'Starting now: T002' -and $r.Text -notmatch 'Starting now: T001') ("stale-001: 'Starting now' names T002, the open task, not the done T001 ({0})" -f (Get-ResumeLine $r.Lines 'Starting now'))
+    Assert-True ($r.Text -match 'Tasks: 1 of 3 done') ("stale-001: the progress line counts the plan's three tasks, one done ({0})" -f (Get-ResumeLine $r.Lines 'Tasks: '))
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
