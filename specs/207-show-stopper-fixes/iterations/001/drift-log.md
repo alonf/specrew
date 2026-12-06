@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 3
-**Resolution rate**: 67% (2/3 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003 is closed
-by T005)
+**Total drift events**: 4
+**Resolution rate**: 75% (3/4 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004, an
+implementation record; DRIFT-003 is closed by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -96,6 +96,24 @@ by T005)
   session state; that is the behaviour T005 (FR-014) removes ("an absent phase written as `before-implement`"). It is
   left as the writer wrote it, as a live sighting for T005's failing test.
 - **Class closure**: NONE — T004 and T005 (E13) in this iteration.
+
+### DRIFT-004 — T001 done: the sealed-iteration test on its own fixture; lane f207-i001-suites created by T001 (implementation record)
+
+- **Red**: `273da0a45` names `self-repo-review-integrity.tests.ps1` in a new lane `f207-i001-suites` and removes its
+  census exclusion; the lane fails (exit 1), the validator stopping on `closed-iteration-edited` for 203's sealed
+  iteration 002 before W43, 0 of 2 cases reached. The census guard passes, 96 of 96.
+- **Fix**: `8f2d0666b` writes a fixture feature (`specs/990-review-integrity-fixture`, one iteration in reviewing) in
+  the suite's copy of the tree and validates it; 3 of 3 cases pass (no seal stop; no integrity error; the hand-edit
+  control reported). The lane passes in 39 s against a provisional 300 s.
+- **Differs from the task text**: the suite was named in no lane command before, only in a 203 lane's label, so T001
+  creates the lane `f207-i001-suites` that T003 was to create; T003 extends it with its own suites and sizes its
+  timeout from the measured run. The validator's verdict on the fixture review is `needs-rework`, so the campaign
+  check for an accepted review does not apply to a fixture no review ran on.
+- **Linux**: the suite now reads the validator's report path through `GetFullPath` instead of a Windows separator
+  swap, so it ran in WSL (Ubuntu, Linux-only PATH, a clean clone of `8f2d0666b` under `/var/tmp`, removed after):
+  3 of 3 pass, exit 0, 23 s.
+- **Class closure**: the suite no longer depends on any real feature's state, so a later closeout seal cannot turn it
+  red; the census guard keeps it named by a lane.
 
 <!--
   Every new ### DRIFT-... event includes:
