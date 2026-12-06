@@ -567,6 +567,14 @@ word of 23 Nov (recording only). None is sized; none joins a scope without the m
   governance commands that name iterations by path (202's 003, 206's 002, 205's 003), the shape T003 removed from the
   plan. The preflight does not run that file's commands and the sweep reads only its suite paths, so they are harmless
   while nothing runs them. Fix: remove those commands or regenerate the parked file.
+- **E52, not sized. A review's progress lines hide its preflight.** Recorded on the reviewer session's word of 7 Dec,
+  from 207's round 1. The first line says "review requested elapsed=0.0s remaining<=900.0s - run requested"; the
+  preflight then runs about 35 minutes of lanes with no progress line, before the 900 s reviewer limit starts. The
+  maintainer and the reviewer session read it as a 15-minute round and thought it overdue at 25 minutes. Fix: a
+  preflight progress line that says what it runs (the number of lanes, and the expected time from the plan's limits or
+  the last measurement), and the 900 s shown when the reviewer stage starts. Source: `New-ReviewProgressEvent` in
+  `scripts/internal/continuous-co-review/review-progress-projection.ps1` (its default `TimeoutSeconds` of 900, and
+  the remaining time computed from it from the first event).
 
 ## Local Artifacts Cited, Not Copied
 

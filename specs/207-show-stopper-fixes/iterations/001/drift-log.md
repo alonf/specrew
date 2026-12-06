@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 8
-**Resolution rate**: 88% (7/8 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
-DRIFT-006 and DRIFT-008, implementation records; DRIFT-007, a sequencing record; DRIFT-003 is closed by T005)
+**Total drift events**: 9
+**Resolution rate**: 89% (8/9 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
+DRIFT-006 and DRIFT-008, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003 is closed by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -204,6 +204,30 @@ DRIFT-006 and DRIFT-008, implementation records; DRIFT-007, a sequencing record;
   (DRIFT-003); T004 changed when it runs, not what it writes.
 - **Class closure**: `task-progress-read-only` hashes the fixture tree around every read path (the summary with and
   without a ledger, on a sealed iteration, and the resume block), so a read that writes fails it.
+
+### DRIFT-009 — The first code push and review round 1: three findings, all ruled to be fixed here (record)
+
+- **The push** (2026-12-07, about 00:30 local): `0a91d4774..9486ff6d9`, sixteen commits, under the maintainer's code
+  push word relayed by the reviewer session: "207: push code commits on the 207 branch; each failing test goes out
+  with its fix; previous push green first" (typed at 00:13 local on 7 Dec). Before it: the previous push green on all
+  three workflows; markdownlint, the scan of added lines, `validate-governance -ChangedOnly`, the census guard (96 of
+  96) and PSScriptAnalyzer (0 errors) passed; the Linux subset in WSL passed (seven suites on a clean clone of
+  `9486ff6d9`). CI on `9486ff6d9`: Specrew CI `47709170898`, Test `47709170907`, Cross-Platform Validation
+  `47709170948`, all success on the first attempt.
+- **A correction to DRIFT-004**: T001's WSL script took its exit code from `tail`, not from the suite. Its output did
+  show 3 of 3 cases passing; the push subset of 7 Dec takes each suite's own exit code, and the suite passed there.
+- **The launch** (00:35:03 local, 7 Dec): from the pin `52d8c3ef1`, `--live --host codex --design-context-ref
+  docs/review-scope/207-i001-round-1.md`, on `9486ff6d9`. The focus file was amended first on the reviewer session's
+  ruling (`9486ff6d9`: the verification-plan diff as a readable copy, three attack lines). The twelve lanes ran on
+  `2540cf923` in the review layout, all exit 0, 2,118 s; the launch head adds docs only, so that run counted. The home
+  hook set was the same before and after; the tree was clean except the claims file.
+- **The round**: `run-20261206-223507301-4a950128`; preflight 2,250.7 s, terminal at 2,653.0 s; 2 major, 1 minor;
+  1 of 3 rounds used. The findings and the rulings are in `review.md`.
+- **The rulings** (the reviewer session's, 7 Dec, routine under the maintainer's delegation): all three fixed in this
+  iteration, in the order 1, 2, 3, then T005; findings 1 and 3 are rework on T004 and finding 2 rework on T002, with
+  their effort recorded here, not as new tasks (the cap is full at 20 of 20); the reviewer session is told if the
+  rework passes about 2 points. Round 2's timing is its decision once T005 to T009 are done.
+- **Class closure**: NONE — a record; each finding's fix carries its own.
 
 <!--
   Every new ### DRIFT-... event includes:
