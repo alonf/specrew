@@ -547,6 +547,10 @@ function Get-SpecrewTaskListProgress {
             return $view
         }
     }
+    # The fallback reading. No caller of Get-SpecrewResumeFromDisk lacks task-progress.ps1 today: both load it through
+    # coordinator-resume.ps1 (task-progress-read-only case 11 runs the session-start provider, both copies, and proves
+    # the derivation is reached). It is reached when the iteration has no plan.md (the view is $null: iteration 001
+    # before its plan exists, where tasks.md is the list), or when this file is loaded on its own without the helpers.
     $iteration = 0
     if (-not [string]::IsNullOrWhiteSpace($IterationNumber) -and [int]::TryParse($IterationNumber.Trim(), [ref]$iteration) -and $iteration -ge 2) {
         return (Get-SpecrewIterationLedgerProgress -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -Iteration $iteration)

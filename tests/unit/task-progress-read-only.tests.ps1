@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# specrew-test-home: not-a-writer - calls the task-progress functions on fixture projects in temp folders; the resume case runs in a child process whose HOME and USERPROFILE point at a temp folder
+# specrew-test-home: not-a-writer - calls the task-progress functions on fixture projects in temp folders; the resume cases and the session-start provider run in child processes whose HOME, USERPROFILE (and, for the provider, APPDATA and LOCALAPPDATA) point at a temp folder
 #
 # Feature 207 T004 (E13, FR-013). Reading task progress writes no file. Get-TaskProgressSummary - a GET verb, and what
 # every session start reaches through the resume block (specrew start, the session-start hook and the bootstrap
@@ -211,6 +211,60 @@ try {
     Assert-True ($r.Text -match 'Resume T002') ("stale-001: the suggested action resumes T002 ({0})" -f (Get-ResumeLine $r.Lines '(Resume|Start) T0'))
     Assert-True ($r.Text -match 'Starting now: T002' -and $r.Text -notmatch 'Starting now: T001') ("stale-001: 'Starting now' names T002, the open task, not the done T001 ({0})" -f (Get-ResumeLine $r.Lines 'Starting now'))
     Assert-True ($r.Text -match 'Tasks: 1 of 3 done') ("stale-001: the progress line counts the plan's three tasks, one done ({0})" -f (Get-ResumeLine $r.Lines 'Tasks: '))
+
+    # The reviewer session's condition on the fix (7 Dec): the reader reaches the derivation by name, behind a
+    # Get-Command check, so prove that the real session-start path never takes the fallback. The provider runs as the
+    # hook runs it (--event-json, --project-root), in a child process whose HOME, USERPROFILE, APPDATA and LOCALAPPDATA
+    # point at a temp folder, on a git fixture whose iteration 002 has a stale ledger. The fallback would read the ledger
+    # in its order and say "next T001"; only the derivation says T002.
+    function Invoke-ProviderResume {
+        param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][ValidateSet('internal', 'extension')][string]$Copy)
+        $root = Join-Path $work $Name
+        $homeDir = Join-Path $work "$Name-home"
+        $featureDir = Join-Path $root "specs/$feature"
+        $iter = Join-Path $featureDir 'iterations/002'
+        [IO.Directory]::CreateDirectory($iter) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $root '.specrew')) | Out-Null
+        foreach ($d in 'AppData/Roaming', 'AppData/Local') { [IO.Directory]::CreateDirectory((Join-Path $homeDir $d)) | Out-Null }
+        $utf8 = [Text.UTF8Encoding]::new($false)
+        [IO.File]::WriteAllText((Join-Path $featureDir 'spec.md'), "# Fixture`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.specrew/config.yml'), "specrew_version: 0.40.0`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'plan.md'), ((@('# Iteration Plan: 002', '', '**Status**: executing', '', '## Tasks', '', '| Task | Title | Requirement | Story | Effort | Owner | Status |', '| --- | --- | --- | --- | --- | --- | --- |',
+                        '| T002 | Wire the adapter | FR-002 | US1 | 1 | Implementer | planned |', '| T003 | Write the docs | FR-003 | US1 | 1 | Implementer | planned |') -join "`n") + "`n"), $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'state.md'), "# Iteration State: 002`n`n**Schema**: v2`n**Current Phase**: before-implement`n**Iteration Status**: executing`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'tasks-progress.yml'), ((@('schema: "v1"', "feature: `"$feature`"", 'iteration: "002"', 'updated_at: "2026-12-01T00:00:00Z"', 'tasks:',
+                        '  T001:', '    title: "Build the engine"', '    status: "pending"', '    started_at: ""', '    completed_at: ""', '    blocked_reason: ""',
+                        '  T002:', '    title: "Wire the adapter"', '    status: "pending"', '    started_at: ""', '    completed_at: ""', '    blocked_reason: ""') -join "`n") + "`n"), $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ([ordered]@{ schema = 'v1'; session_state = [ordered]@{ active = $true; boundary_type = 'before-implement'; feature_ref = $feature; iteration_number = '002' } } | ConvertTo-Json -Depth 4), $utf8)
+        $null = & git -C $root init -q -b main 2>&1
+        $null = & git -C $root config user.email 'fixture@test' 2>&1
+        $null = & git -C $root config user.name 'fixture' 2>&1
+        $null = & git -C $root config core.autocrlf false 2>&1
+        $null = & git -C $root add -A 2>&1
+        $null = & git -C $root commit -q -m fixture 2>&1
+        $beforeSpecs = Get-TreeHashMap -Root (Join-Path $root 'specs')
+        # The extension copy has no bootstrap folder beside it; with SPECREW_MODULE_PATH it resolves this tree's, as a
+        # downstream install resolves the module's.
+        $provider = if ($Copy -eq 'internal') { Join-Path $repoRoot 'scripts/internal/specrew-bootstrap-provider.ps1' } else { Join-Path $repoRoot 'extensions/specrew-speckit/scripts/specrew-bootstrap-provider.ps1' }
+        $moduleLine = if ($Copy -eq 'extension') { "`$env:SPECREW_MODULE_PATH = '$repoRoot'" } else { 'Remove-Item Env:SPECREW_MODULE_PATH -ErrorAction SilentlyContinue' }
+        $event = '{"session_id":"f207-t004-' + $Name + '","source":"startup","hook_event_name":"SessionStart"}'
+        $script = @"
+`$env:HOME = '$homeDir'; `$env:USERPROFILE = '$homeDir'; `$env:APPDATA = '$(Join-Path $homeDir 'AppData/Roaming')'; `$env:LOCALAPPDATA = '$(Join-Path $homeDir 'AppData/Local')'
+$moduleLine
+& '$provider' --event-json '$event' --project-root '$root' 2>&1 | ForEach-Object { [string]`$_ }
+"@
+        $lines = @(& pwsh -NoProfile -NonInteractive -Command $script 2>&1 | ForEach-Object { [string]$_ })
+        return [pscustomobject]@{ Text = ($lines -join "`n"); Lines = $lines; Changes = @(Get-TreeChangeList -Before $beforeSpecs -After (Get-TreeHashMap -Root (Join-Path $root 'specs'))) }
+    }
+
+    foreach ($copy in 'internal', 'extension') {
+        Write-Host "Case 11 ($copy): the session-start provider, run as the hook runs it, reaches the derivation, not the fallback"
+        $r = Invoke-ProviderResume -Name "provider-$copy" -Copy $copy
+        Assert-True ($r.Text -notmatch 'PROVIDER_FAILED|LIVE_ENGINE_REFUSED') ("provider-{0}: the provider ran (no PROVIDER_FAILED; {1} output lines)" -f $copy, $r.Lines.Count)
+        Assert-True ($r.Text -match 'Starting now: T002' -and $r.Text -notmatch 'Starting now: T001') ("provider-{0}: 'Starting now' names T002 ({1})" -f $copy, (Get-ResumeLine $r.Lines 'Starting now'))
+        Assert-True ($r.Text -match 'Tasks: 0 of 2 done; next T002') ("provider-{0}: the progress line is the plan's two tasks, next T002 ({1})" -f $copy, (Get-ResumeLine $r.Lines 'Tasks: '))
+        Assert-True ($r.Changes.Count -eq 0) ("provider-{0}: no file under specs/ changes (changed: {1})" -f $copy, ($r.Changes -join ', '))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
