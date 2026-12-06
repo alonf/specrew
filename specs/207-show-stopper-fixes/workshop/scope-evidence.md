@@ -502,6 +502,24 @@ on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to F
 - **E47** stays a candidate: the packet offered it, and the bare approval did not take it in.
 - **The capture line again ordered the next stage in the same turn** (entry E26); the crew did not start it.
 
+## The Tasks Verdict
+
+- **Before the packet.** The tasks sync opened the crossing on `4ff50d7be`. The maintainer typed the tasks approval
+  three times before that crossing existed; all three were refused with nothing recorded.
+- **CI on the bound commit.** Specrew CI and Test were green on `4ff50d7be`. Cross-Platform Validation run
+  47583113729 failed in one job, "Deterministic fake-provider review runtime (windows-latest)": 5 of 13 cases in
+  `review-cross-platform-fault-matrix.Tests.ps1`, four with `reviewer-process-exit-code:-1073741502` (0xC0000142, a
+  process that failed to initialise) and the timed-out case. The commit changed records only. The maintainer's word,
+  relayed by the reviewer session with their words and time (10:01 local on 2026-12-06): "rerun the failed Windows job
+  once". The crew started the one rerun (attempt 2); its result is recorded when it ends.
+- **The verdict.** The maintainer typed the tasks approval, the bare phrase, in the crew's session. The stored record:
+  verdict 4 of the feature, plan to tasks, recorded at 10:01:18 local on 2026-12-06, bound to commit
+  `4ff50d7beb48c5616d2eea7c15980a53b1a8ef91`, evidence source `hook-captured-from-transcript`, with a turn identity; the
+  turn ledger classes that turn as typed by the user. No crossing is pending.
+- **What it approved**: `tasks.md` for iteration 001, T001 to T012 (19 points; 20 of 20 with E35's spent point), each
+  red first, traced both ways to fifteen requirements; and Amendment 2 (E47 to iteration 2).
+- **The capture line again ordered the next stage in the same turn** (entry E26); the crew did not start it.
+
 ## Local Artifacts Cited, Not Copied
 
 - The 203 crew's scope proposal (`scope-proposal-show-stopper-fix.md`) and its note (`note-203-merged.md`), in that

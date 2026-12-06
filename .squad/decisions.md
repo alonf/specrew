@@ -30505,3 +30505,12 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: 63296811de098f1705b97430f53bd539c7ca3a6c
 - **Recorded At**: 2026-12-05T22:48:24Z
+
+## 2026-12-05T23:34:31Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 4ff50d7beb48c5616d2eea7c15980a53b1a8ef91
+- **Recorded At**: 2026-12-05T23:34:30Z
