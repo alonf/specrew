@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "v1",
+  "featureRef": "specs/207-show-stopper-fixes/spec.md",
+  "iterationRef": "specs/207-show-stopper-fixes/iterations/001",
+  "generatedAt": "2026-12-04T14:40:33Z",
+  "generator": {
+    "name": "specrew-iteration-scaffold",
+    "version": "1.0.0"
+  },
+  "findings": []
+}

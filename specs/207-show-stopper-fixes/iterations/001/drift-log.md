@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 2
-**Resolution rate**: 0% (0/2 resolved; both are resolved before the before-implement sync)
+**Resolution rate**: 50% (1/2 resolved: DRIFT-001 on 2026-12-06; DRIFT-002 is resolved before the before-implement sync)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -51,6 +51,24 @@
   contract; the hardening gate is filled, not left blocked. Nothing else is parked without the reviewer session being
   told first (its condition of 2026-12-06).
 - **Class closure**: NONE — the defects are E12 (FR-023) and E46 (FR-052), whose fixes close the class.
+- **Restored** (2026-12-06, about 10:05 local, after the tasks verdict, on the reviewer session's routine ruling of
+  the same morning): each file copied back to its exact path; all four SHA-256 values equal the ones above, before and
+  after the copy. Nothing else was parked in the meantime.
+- **Decisions, one per file**:
+  - `contracts/mechanical-findings.schema.json`: **kept as written** and committed. It is the iteration's contract
+    for the mechanical-findings file the checks write, and it is byte-identical to the copy feature 203 committed
+    (`specs/203-beta5-stabilization/contracts/mechanical-findings.schema.json`, the same SHA-256); 205 and 206 commit
+    the same file.
+  - `quality/mechanical-findings.json`: **kept as written**. An empty findings list from the scaffold is the true
+    state before implementation; the mechanical checks fill it after the code lands.
+  - `quality/hardening-gate.md`: **updated for iteration 001**. Every concern filled from the plan's Phase 2 and
+    `tasks.md` (T001 to T012), each control traced to the 203 plan where 203 decided it and marked new where it did
+    not; the overall verdict is `ready` because every row is addressed or not applicable with its reason. The scaffold's
+    placeholder code spans that failed markdownlint (MD038) are gone with the placeholders.
+  - `quality/quality-evidence.md`: **updated for iteration 001**. The profile reference is the one the plan names
+    (`quality-profile.custom-composition.v1`, no preset); the gate matrix stays `planned`; the two measurements this
+    iteration owes (T003, T006) are listed, none recorded yet.
+- **Status**: RESOLVED. The workaround is undone; E12 and E46 stay in scope for iteration 002.
 
 ### DRIFT-002 — The plan stage owes the iteration plan, not only the feature plan (finding)
 
