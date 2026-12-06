@@ -1,13 +1,18 @@
 #requires -Version 7.0
-# Feature 203 T002 follow-up (B5F-033; DRIFT-047; maintainer, 2026-11-07). The validator applies W43, the deployed
-# machinery's integrity check, only while it checks a review record: inside its review-artifact check, which runs for
-# an iteration in reviewing, retro or complete status and returns early when there is no review.md. Iteration 001 is
-# executing with no review.md, so validating this repository as it stands never reaches W43, and the eleven files the
-# mirror's stale record named would first have failed 203's own review sign-off.
+# specrew-test-home: not-a-writer - copies this tree into a temp folder and runs the copy's validator there; runs no updater, init, start, hooks command or deployer
 #
-# This case validates a copy of this tree with iteration 001 put in reviewing status and a review.md present, so the
-# record is proven fresh on every run up to the sign-off. A control run with one deployed file hand-edited must show
-# the integrity error, so the first run's silence cannot come from the check not being reached.
+# Feature 203 T002 follow-up (B5F-033; DRIFT-047; maintainer, 2026-11-07), rewritten by feature 207 T001 (E02, FR-044).
+# The validator applies W43, the deployed machinery's integrity check, only while it checks a review record: inside its
+# review-artifact check, which runs for an iteration in reviewing, retro or complete status and returns early when there
+# is no review.md or no Task Verdicts table. Validating this repository as it stands never reaches W43 while no
+# iteration is in review.
+#
+# This case validates a copy of this tree that holds one more feature, a fixture written by this suite with a single
+# iteration in reviewing status and a review record, so W43 runs against the copy's deployed mirror on every run. The
+# fixture is the suite's own: earlier versions borrowed the newest iteration of feature 203, and once that iteration
+# was sealed at its closeout, putting it into reviewing in the copy stopped the validator on closed-iteration-edited
+# before W43, so the suite went red for a reason that was not its own. A control run with one deployed file hand-edited
+# must show the integrity error, so the first run's silence cannot come from the check not being reached.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
@@ -15,14 +20,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-# The feature's newest iteration, never a closed one: iteration 001 was sealed at its closeout (2caa32a17,
-# 2026-11-16), and putting a sealed iteration into reviewing status in the copy stops the validator on
-# closed-iteration-edited before it reaches W43, so this case went red for a reason that is not its own.
-$iterationsRoot = Join-Path $repoRoot 'specs/203-beta5-stabilization/iterations'
-$newest = @(Get-ChildItem -LiteralPath $iterationsRoot -Directory | Where-Object { $_.Name -match '^\d{3}$' } | Sort-Object Name | Select-Object -Last 1)
-if ($newest.Count -eq 0) { Write-Host "FAIL: no numbered iteration folder under $iterationsRoot" -ForegroundColor Red; exit 1 }
-$iterationNumber = $newest[0].Name
-$iteration = "specs/203-beta5-stabilization/iterations/$iterationNumber"
+$fixtureFeature = '990-review-integrity-fixture'
+$iteration = "specs/$fixtureFeature/iterations/001"
 $integrityLine = 'does not match what was installed'
 $failures = 0
 function Write-Result {
@@ -31,6 +30,17 @@ function Write-Result {
     Write-Host "FAIL: $Message" -ForegroundColor Red
     if ($Detail) { Write-Host $Detail }
     $script:failures++
+}
+function Write-FixtureFile {
+    param([string]$Path, [string[]]$Lines)
+    $parent = Split-Path -Parent $Path
+    if (-not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent -Force }
+    [IO.File]::WriteAllText($Path, (($Lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+}
+
+if (Test-Path -LiteralPath (Join-Path $repoRoot "specs/$fixtureFeature")) {
+    Write-Host "FAIL: specs/$fixtureFeature exists in this tree; the fixture feature needs a name no real feature uses" -ForegroundColor Red
+    exit 1
 }
 
 # The tree as the validator would see it at sign-off: tracked and unignored files, uncommitted changes included.
@@ -49,37 +59,33 @@ try {
         [IO.File]::Copy($from, $to, $true)
     }
 
-    $statePath = Join-Path $copy "$iteration/state.md"
-    $state = [IO.File]::ReadAllText($statePath)
-    if ($state -notmatch '(?m)^\*\*Iteration Status\*\*: \S+') { throw "no Iteration Status line in $iteration/state.md" }
-    $state = [regex]::Replace($state, '(?m)^(\*\*Iteration Status\*\*: )\S+', '${1}reviewing')
-    [IO.File]::WriteAllText($statePath, $state, [Text.UTF8Encoding]::new($false))
-    # The validator takes the iteration's status from plan.md's own Status line, and requires it to agree with review.md.
-    $planPath = Join-Path $copy "$iteration/plan.md"
-    $plan = [IO.File]::ReadAllText($planPath)
-    if ($plan -notmatch '(?m)^\*\*Status\*\*: \S+') { throw "no Status line in $iteration/plan.md" }
-    $plan = ([regex]'(?m)^(\*\*Status\*\*: )\S+').Replace($plan, '${1}reviewing', 1)
-    # A reviewing iteration needs every task terminal and a review record with a verdict per task, so the copy's
-    # task table is marked done and review.md is written in the shape of a real one. Only the copy is changed.
-    $verdictRows = [System.Collections.Generic.List[string]]::new()
-    $planLines = $plan -split "`n"
-    for ($n = 0; $n -lt $planLines.Count; $n++) {
-        if ($planLines[$n] -notmatch '^\| T\d{3} \|') { continue }
-        $cells = $planLines[$n].TrimEnd("`r") -split '\|'
-        $cells[8] = ' done '
-        $planLines[$n] = ($cells -join '|') + $(if ($planLines[$n].EndsWith("`r")) { "`r" } else { '' })
-        [void]$verdictRows.Add(('| {0} | {1} | pass | Placeholder verdict in the copy; this case checks the deployed mirror only. |' -f $cells[1].Trim(), $cells[3].Trim()))
-    }
-    if ($verdictRows.Count -eq 0) { throw "no task rows in $iteration/plan.md" }
-    $plan = $planLines -join "`n"
-    [IO.File]::WriteAllText($planPath, $plan, [Text.UTF8Encoding]::new($false))
-    $reviewPath = Join-Path $copy "$iteration/review.md"
-    if (-not (Test-Path -LiteralPath $reviewPath)) {
-        $review = @("# Review: Iteration $iterationNumber",'', '**Schema**: v1', ('**Reviewed**: {0}' -f (Get-Date -Format 'yyyy-MM-dd')),
-            '**Overall Verdict**: accepted', '', 'Written by self-repo-review-integrity in a copy of the tree, so the review-artifact check runs.', '',
-            '## Task Verdicts', '', '| Task | Requirement | Verdict | Notes |', '| ---- | ----------- | ------- | ----- |') + @($verdictRows) + @('')
-        [IO.File]::WriteAllText($reviewPath, ($review -join "`n"), [Text.UTF8Encoding]::new($false))
-    }
+    # The fixture feature: one iteration in reviewing status, every task done, a review record with a verdict per task.
+    # It is written only in the copy and is never sealed, so no closeout seal can stop the validator before W43.
+    $today = Get-Date -Format 'yyyy-MM-dd'
+    $featureRoot = Join-Path $copy "specs/$fixtureFeature"
+    Write-FixtureFile -Path (Join-Path $featureRoot 'spec.md') -Lines @(
+        '# Feature Specification: Review-Integrity Fixture', '',
+        "**Feature Branch**: ``$fixtureFeature``", "**Created**: $today", '**Status**: Approved', '',
+        'Written by self-repo-review-integrity in a copy of the tree, so the validator reaches its review-artifact check.', '',
+        '## Requirements', '',
+        '- **FR-001**: The fixture has one task, so its review record has one verdict.')
+    Write-FixtureFile -Path (Join-Path $copy "$iteration/plan.md") -Lines @(
+        '# Iteration Plan: 001', '', '**Schema**: v1', '**Spec**: [../../spec.md](../../spec.md)', '**Status**: reviewing',
+        '**Capacity**: 1/20 story_points', "**Started**: $today", '**Completed**:', '',
+        '## Tasks', '',
+        '| Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |',
+        '| ---- | ----- | ----------- | ----- | ------ | ----- | ---------------- | ------ | ----- | ------ | ------- |',
+        "| T001 | The fixture's one task | FR-001 | US1 | 1.0 | Implementer | specs/$fixtureFeature/** | done | Claude | 1.0 | |")
+    Write-FixtureFile -Path (Join-Path $copy "$iteration/state.md") -Lines @(
+        '# Iteration State: 001', '', '**Schema**: v2', '**Current Phase**: review', '**Iteration Status**: reviewing',
+        '**Last Completed Task**: T001', '**Tasks Remaining**: (none)', '**In Progress**: (none)', "**Updated**: $today")
+    Write-FixtureFile -Path (Join-Path $copy "$iteration/review.md") -Lines @(
+        '# Review: Iteration 001', '', '**Schema**: v1', "**Reviewed**: $today", '**Overall Verdict**: needs-rework', '',
+        'Written by self-repo-review-integrity in a copy of the tree, so the review-artifact check runs. No review ran.', '',
+        '## Task Verdicts', '',
+        '| Task | Requirement | Verdict | Notes |', '| ---- | ----------- | ------- | ----- |',
+        "| T001 | FR-001 | needs-work | The fixture's verdict row; this case checks the deployed mirror only. |", '',
+        '## Gap Ledger', '', '- None recorded in the fixture.')
 
     $validator = Join-Path $copy 'extensions/specrew-speckit/scripts/validate-governance.ps1'
     # The iteration path is given absolute and the validator runs from inside the copy: a relative -IterationPath
@@ -90,13 +96,14 @@ try {
         try { $out = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $validator -ProjectPath $copy -IterationPath $copyIteration -NoCacheRead -NoParallel 2>&1 | ForEach-Object { [string]$_ }) }
         finally { Pop-Location }
         $text = ($out -join "`n")
-        if ($text -notmatch [regex]::Escape($copyIteration.Replace('/', '\'))) { throw "the validator did not report on the copy's iteration ($copyIteration):`n$text" }
+        if ($text -notmatch [regex]::Escape([IO.Path]::GetFullPath($copyIteration))) { throw "the validator did not report on the copy's fixture iteration ($copyIteration):`n$text" }
         return $text
     }
 
     $clean = Invoke-CopyValidator
+    Write-Result -Ok ($clean -notmatch 'closed-iteration-edited') -Message 'The fixture iteration is not stopped by a closeout seal, so the validator goes on to its review-artifact check.' -Detail (@($clean -split "`n" | Select-Object -Last 15) -join "`n")
     $hit = @($clean -split "`n" | Where-Object { $_ -match [regex]::Escape($integrityLine) })
-    Write-Result -Ok ($hit.Count -eq 0) -Message "With iteration $iterationNumber in reviewing status, the deployed mirror matches its install record (no integrity error)." -Detail ($hit -join "`n")
+    Write-Result -Ok ($hit.Count -eq 0) -Message 'With the fixture iteration in reviewing status, the deployed mirror matches its install record (no integrity error).' -Detail ($hit -join "`n")
 
     Add-Content -LiteralPath (Join-Path $copy '.specify/extensions/specrew-speckit/scripts/validate-governance.ps1') -Value '# hand-patched in the copy; extensions/ unchanged' -Encoding UTF8
     $edited = Invoke-CopyValidator
