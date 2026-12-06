@@ -645,7 +645,37 @@ function Update-IterationStateFromTaskProgress {
     }
 }
 
-function Sync-IterationTaskProgress {
+function Test-TaskProgressTasksEqual {
+    # Whether two task maps hold the same entries in the same order. A missing value, null and an empty string are
+    # the same value: the ledger reader returns "" where the derivation carries $null. The ledger's own updated_at
+    # is not an entry, so a sync that changes no entry is told apart from one that does.
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$Left,
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$Right
+    )
+
+    $leftKeys = @($Left.Keys | ForEach-Object { [string]$_ })
+    $rightKeys = @($Right.Keys | ForEach-Object { [string]$_ })
+    if (($leftKeys -join "`n") -cne ($rightKeys -join "`n")) { return $false }
+    foreach ($taskId in $leftKeys) {
+        foreach ($field in @('title', 'status', 'started_at', 'completed_at', 'blocked_reason')) {
+            $leftEntry = $Left[$taskId]
+            $rightEntry = $Right[$taskId]
+            $leftValue = if ($null -ne $leftEntry -and $leftEntry.Contains($field)) { [string]$leftEntry[$field] } else { '' }
+            $rightValue = if ($null -ne $rightEntry -and $rightEntry.Contains($field)) { [string]$rightEntry[$field] } else { '' }
+            if ($leftValue -cne $rightValue) { return $false }
+        }
+    }
+    return $true
+}
+
+function Get-IterationTaskProgressDerivation {
+    # The task ledger as a sync would write it, computed in memory: this function writes no file and no journal row
+    # (feature 207 T004, E13, FR-013). Get-TaskProgressSummary reads through it; Sync-IterationTaskProgress writes
+    # what it returns, and only when Changed is true.
+    #   LedgerPresent - whether tasks-progress.yml exists; an absent ledger reads as "no ledger yet".
+    #   Sealed        - the iteration is sealed: Tasks are the ledger's as they stand, nothing derived.
+    #   Changed       - a task entry differs from the ledger, or there is no ledger yet.
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
         [AllowNull()][string]$FeatureRef,
@@ -655,23 +685,19 @@ function Sync-IterationTaskProgress {
 
     $effectiveFeatureRef = Resolve-TaskProgressFeatureRef -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -ResolvedFeaturePath $ResolvedFeaturePath
     $path = Get-IterationTaskProgressPath -ProjectRoot $ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
+    $ledgerPresent = Test-Path -LiteralPath $path -PathType Leaf
     $existing = Get-TaskProgressState -Path $path
-    # AN UNAUTHORIZED WRITER SKIPS A SEALED ITERATION AND JOURNALS THE SKIP (fix 5, B4F-063). The sync is
-    # what a session resume reaches through Get-TaskProgressSummary - a GET verb - and it rewrote a sealed
-    # iteration's tasks-progress.yml and, through the state writer below, its state.md. On a sealed
-    # iteration the existing records ARE the summary: they are returned as they stand, nothing is derived
-    # and nothing is written. The skip is journaled so the next reader can tell "declined to write" from
-    # "never ran".
+    # On a sealed iteration the existing records ARE the summary: they are returned as they stand, nothing is
+    # derived (fix 5, B4F-063). Whether the skip is journaled is the writer's business, not this read's.
     if ((Get-Command -Name 'Test-SpecrewIterationSealed' -ErrorAction SilentlyContinue) -and (Test-SpecrewIterationSealed -IterationDirectory (Split-Path -Parent $path))) {
-        if (Get-Command -Name 'Add-SpecrewSealJournalEvent' -ErrorAction SilentlyContinue) {
-            Add-SpecrewSealJournalEvent -ProjectRoot $ProjectRoot -Event 'sealed-iteration-write-skipped' -Writer 'task-progress:Sync-IterationTaskProgress' -IterationDirectory (Split-Path -Parent $path) -Detail 'tasks-progress.yml and state.md are sealed; the existing records were returned unchanged'
-        }
         return [pscustomobject]@{
-            Path       = $path
-            FeatureRef = $effectiveFeatureRef
-            Iteration  = $IterationNumber
-            Tasks      = $existing.Tasks
-            Sealed     = $true
+            Path          = $path
+            FeatureRef    = $effectiveFeatureRef
+            Iteration     = $IterationNumber
+            Tasks         = $existing.Tasks
+            Sealed        = $true
+            LedgerPresent = $ledgerPresent
+            Changed       = $false
         }
     }
     $catalog = @(Get-IterationTaskCatalog -ProjectRoot $ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath)
@@ -721,30 +747,60 @@ function Sync-IterationTaskProgress {
         $tasks[$taskRow.Task] = $entry
     }
 
-    $content = ConvertTo-TaskProgressContent -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber -Tasks $tasks
-    $existingContent = if (Test-Path -LiteralPath $path -PathType Leaf) {
-        Get-Content -LiteralPath $path -Raw -Encoding UTF8
+    return [pscustomobject]@{
+        Path          = $path
+        FeatureRef    = $effectiveFeatureRef
+        Iteration     = $IterationNumber
+        Tasks         = $tasks
+        Sealed        = $false
+        LedgerPresent = $ledgerPresent
+        Changed       = (-not $ledgerPresent) -or -not (Test-TaskProgressTasksEqual -Left $existing.Tasks -Right $tasks)
     }
-    else {
-        $null
+}
+
+function Sync-IterationTaskProgress {
+    # Writes the derived ledger, and state.md from it, only when a task entry changed or there is no ledger yet
+    # (feature 207 T004, E13, FR-013). Before, every sync rewrote both files - the ledger's updated_at and state.md's
+    # Updated stamp - and a session resume reached it through Get-TaskProgressSummary on every start.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][string]$FeatureRef,
+        [Parameter(Mandatory = $true)][string]$IterationNumber,
+        [AllowNull()][string]$ResolvedFeaturePath
+    )
+
+    $derived = Get-IterationTaskProgressDerivation -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
+    # AN UNAUTHORIZED WRITER SKIPS A SEALED ITERATION AND JOURNALS THE SKIP (fix 5, B4F-063). The skip is journaled
+    # so the next reader can tell "declined to write" from "never ran".
+    if ($derived.Sealed) {
+        if (Get-Command -Name 'Add-SpecrewSealJournalEvent' -ErrorAction SilentlyContinue) {
+            Add-SpecrewSealJournalEvent -ProjectRoot $ProjectRoot -Event 'sealed-iteration-write-skipped' -Writer 'task-progress:Sync-IterationTaskProgress' -IterationDirectory (Split-Path -Parent $derived.Path) -Detail 'tasks-progress.yml and state.md are sealed; the existing records were returned unchanged'
+        }
+        return [pscustomobject]@{
+            Path       = $derived.Path
+            FeatureRef = $derived.FeatureRef
+            Iteration  = $IterationNumber
+            Tasks      = $derived.Tasks
+            Sealed     = $true
+        }
     }
 
-    if ($content -ne $existingContent) {
-        Write-Utf8FileAtomic -Path $path -Content $content
+    if ($derived.Changed) {
+        $content = ConvertTo-TaskProgressContent -FeatureRef $derived.FeatureRef -IterationNumber $IterationNumber -Tasks $derived.Tasks
+        Write-Utf8FileAtomic -Path $derived.Path -Content $content
+        Update-IterationStateFromTaskProgress `
+            -ProjectRoot $ProjectRoot `
+            -FeatureRef $derived.FeatureRef `
+            -IterationNumber $IterationNumber `
+            -Tasks $derived.Tasks `
+            -ResolvedFeaturePath $ResolvedFeaturePath | Out-Null
     }
-
-    Update-IterationStateFromTaskProgress `
-        -ProjectRoot $ProjectRoot `
-        -FeatureRef $effectiveFeatureRef `
-        -IterationNumber $IterationNumber `
-        -Tasks $tasks `
-        -ResolvedFeaturePath $ResolvedFeaturePath | Out-Null
 
     return [pscustomobject]@{
-        Path      = $path
-        FeatureRef = $effectiveFeatureRef
-        Iteration = $IterationNumber
-        Tasks     = $tasks
+        Path       = $derived.Path
+        FeatureRef = $derived.FeatureRef
+        Iteration  = $IterationNumber
+        Tasks      = $derived.Tasks
     }
 }
 
@@ -851,18 +907,24 @@ function Get-TaskProgressSummary {
         [AllowNull()][string]$ResolvedFeaturePath
     )
 
+    # A READ: this writes no file and no journal row (feature 207 T004, E13, FR-013). Every session start reaches it
+    # through the resume block (Get-StartPrompt -> Get-CoordinatorResumePromptBlock -> Get-CoordinatorResumeSnapshot);
+    # it used to run the sync, which rewrote tasks-progress.yml and state.md on every call and created a ledger where
+    # none was. The summary is the sync's derivation, computed in memory; LedgerPresent false reads as "no ledger
+    # yet", and the next status change or sync creates the ledger.
     $effectiveFeatureRef = Resolve-TaskProgressFeatureRef -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -ResolvedFeaturePath $ResolvedFeaturePath
     $planPath = Get-IterationPlanPath -ProjectRoot $ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
     $progressPath = Get-IterationTaskProgressPath -ProjectRoot $ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
     $state = if (Test-Path -LiteralPath $planPath -PathType Leaf) {
-        Sync-IterationTaskProgress -ProjectRoot $ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
+        Get-IterationTaskProgressDerivation -ProjectRoot $ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
     }
     else {
         [pscustomobject]@{
-            Path       = $progressPath
-            FeatureRef = $effectiveFeatureRef
-            Iteration  = $IterationNumber
-            Tasks      = (Get-TaskProgressState -Path $progressPath).Tasks
+            Path          = $progressPath
+            FeatureRef    = $effectiveFeatureRef
+            Iteration     = $IterationNumber
+            Tasks         = (Get-TaskProgressState -Path $progressPath).Tasks
+            LedgerPresent = (Test-Path -LiteralPath $progressPath -PathType Leaf)
         }
     }
     $complete = New-Object System.Collections.Generic.List[object]
@@ -917,6 +979,7 @@ function Get-TaskProgressSummary {
 
     return [pscustomobject]@{
         Path             = $state.Path
+        LedgerPresent    = [bool]$state.LedgerPresent
         Complete         = $complete.ToArray()
         InProgress       = $inProgress.ToArray()
         Pending          = $pending.ToArray()

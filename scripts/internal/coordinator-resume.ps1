@@ -258,6 +258,11 @@ function Get-CoordinatorResumePromptBlock {
     $taskStatusLine = if ($null -eq $taskSummary) {
         'Task progress: (not available)'
     }
+    elseif ($taskSummary.PSObject.Properties['LedgerPresent'] -and -not [bool]$taskSummary.LedgerPresent) {
+        # Feature 207 T004 (E13, FR-013): the summary is a read and no longer creates the ledger, so an iteration
+        # without one says so; the counts below come from the iteration plan.
+        'Task progress: no ledger yet (tasks-progress.yml is written by the first task status change); the iteration plan lists {0} tasks: {1} complete, {2} in-progress, {3} pending, {4} blocked' -f ($taskSummary.Complete.Count + $taskSummary.InProgress.Count + $taskSummary.Pending.Count + $taskSummary.Blocked.Count), $taskSummary.Complete.Count, $taskSummary.InProgress.Count, $taskSummary.Pending.Count, $taskSummary.Blocked.Count
+    }
     else {
         'Task progress: {0} complete, {1} in-progress, {2} pending, {3} blocked' -f $taskSummary.Complete.Count, $taskSummary.InProgress.Count, $taskSummary.Pending.Count, $taskSummary.Blocked.Count
     }
