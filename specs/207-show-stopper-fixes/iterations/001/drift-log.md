@@ -22,8 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 2
-**Resolution rate**: 50% (1/2 resolved: DRIFT-001 on 2026-12-06; DRIFT-002 is resolved before the before-implement sync)
+**Total drift events**: 3
+**Resolution rate**: 67% (2/3 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003 is closed
+by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -82,6 +83,19 @@
 - **Also found while writing it** (candidate E47): the iteration scaffold writes "Escalate to Alon for resolution"
   into every project's drift log; this log says "the maintainer".
 - **Class closure**: NONE — candidates for the scope evidence; no code changed in this iteration yet.
+
+### DRIFT-003 — The task ledger created by the task writer; the writer set the phase it found absent (a sighting of E13)
+
+- **What happened**: after the before-implement verdict (verdict 5, 19:18:43 local on 2026-12-06), the iteration had
+  no `tasks-progress.yml`; neither the tasks sync nor the before-implement sync created it. T001 was marked in
+  progress through the task writer (`Set-TaskStatus` in `scripts/internal/task-progress.ps1`), the governed path
+  feature 203 used; it created the ledger with T001 to T012 from the iteration plan, and rewrote `state.md`: In
+  Progress T001, Tasks Remaining T002 to T012, the managed summary block, and two fields `state.md` did not have,
+  `Current Phase: before-implement` and `Iteration Status: executing`. Neither file was edited by hand.
+- **Why it is recorded**: `Current Phase: before-implement` is written because the field was absent, not read from the
+  session state; that is the behaviour T005 (FR-014) removes ("an absent phase written as `before-implement`"). It is
+  left as the writer wrote it, as a live sighting for T005's failing test.
+- **Class closure**: NONE — T004 and T005 (E13) in this iteration.
 
 <!--
   Every new ### DRIFT-... event includes:
