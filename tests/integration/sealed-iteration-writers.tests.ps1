@@ -203,7 +203,14 @@ try {
     Assert-True ($state2 -match '\*\*Iteration Status\*\*:\s*complete') 'state.md still says complete - the verdict''s value, not the derived ready-for-review the consumer saw'
     $after2 = Test-SpecrewIterationSealIntegrity -IterationDirectory $iter2
     Assert-True (@(@($after2.drifted) + @($after2.missing) + @($after2.added)).Count -eq 0) 'the seal is intact'
-    $journal2 = if (Test-Path -LiteralPath (Join-Path $root2 '.specrew/runtime/handover-journal.jsonl')) { Get-Content -LiteralPath (Join-Path $root2 '.specrew/runtime/handover-journal.jsonl') -Raw } else { '' }
+    # Feature 207 T004 (E13, FR-013): the summary is a read, and a read writes no journal row either; the skip and
+    # its journal row belong to the sync, a writer. So the sync is called here itself: it writes no sealed record
+    # and journals the skip, whether or not the summary above reached it.
+    $null = Sync-IterationTaskProgress -ProjectRoot $root2 -FeatureRef '001-fixture' -IterationNumber '001'
+    $hashesAfterSync = Get-FileHashes -Directory $iter2
+    $changedBySync = @($hashesBefore.Keys | Where-Object { $hashesBefore[$_] -cne $hashesAfterSync[$_] })
+    Assert-True ($changedBySync.Count -eq 0) ('the sync itself changes no sealed record either (changed: {0})' -f ($changedBySync -join ','))
+    $journal2 =if (Test-Path -LiteralPath (Join-Path $root2 '.specrew/runtime/handover-journal.jsonl')) { Get-Content -LiteralPath (Join-Path $root2 '.specrew/runtime/handover-journal.jsonl') -Raw } else { '' }
     Assert-True ($journal2 -match 'sealed-iteration-write-skipped' -and $journal2 -match 'task-progress:Sync-IterationTaskProgress') 'the skip is journaled, naming the writer'
 
     # ============ Case 3: the KeyContextAI shape, cleared by specrew reseal ==========================
