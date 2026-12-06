@@ -1,0 +1,175 @@
+#requires -Version 7.0
+# specrew-test-home: not-a-writer - calls the task-progress functions on fixture projects in temp folders; the resume case runs in a child process whose HOME and USERPROFILE point at a temp folder
+#
+# Feature 207 T004 (E13, FR-013). Reading task progress writes no file. Get-TaskProgressSummary - a GET verb, and what
+# every session start reaches through the resume block (specrew start, the session-start hook and the bootstrap
+# provider all build the launch contract: Get-StartPrompt -> Get-CoordinatorResumePromptBlock ->
+# Get-CoordinatorResumeSnapshot -> Get-TaskProgressSummary) - computes the summary in memory. The sync writes only
+# when a task entry changed. An iteration with no ledger reads as "no ledger yet", and the next status change or sync
+# creates the ledger.
+#
+# Measured before the fix: the summary ran the sync, which rewrote tasks-progress.yml (its updated_at) and state.md
+# (its Updated stamp and managed block) on every call, created a ledger where none was, and on a sealed iteration
+# wrote a journal row.
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$script:AssertionCount = 0
+$script:Failures = [Collections.Generic.List[string]]::new()
+function Assert-True {
+    param([bool] $Condition, [string] $Message)
+    $script:AssertionCount++
+    if (-not $Condition) { $script:Failures.Add($Message); Write-Host "FAIL: $Message" -ForegroundColor Red; return }
+    Write-Host "PASS: $Message" -ForegroundColor Green
+}
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+. (Join-Path $repoRoot 'scripts/internal/task-progress.ps1')
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ('f207-t004-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$feature = '001-fixture'
+
+function Initialize-FixtureProject {
+    param([Parameter(Mandatory)][string]$Name, [switch]$WithLedger)
+    $root = Join-Path $work $Name
+    $featureDir = Join-Path $root "specs/$feature"
+    $iter = Join-Path $featureDir 'iterations/001'
+    [IO.Directory]::CreateDirectory($iter) | Out-Null
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    [IO.File]::WriteAllText((Join-Path $featureDir 'spec.md'), "# Fixture`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $featureDir 'tasks.md'), "# Tasks`n`n- [ ] T001 Build the engine`n- [ ] T002 Wire the adapter`n- [ ] T003 Write the docs`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'plan.md'), (@(
+                '# Iteration Plan: 001', '', '**Status**: executing', '', '## Tasks', '',
+                '| Task | Title | Requirement | Story | Effort | Owner | Status |',
+                '| --- | --- | --- | --- | --- | --- | --- |',
+                '| T001 | Build the engine | FR-001 | US1 | 1 | Implementer | done |',
+                '| T002 | Wire the adapter | FR-002 | US1 | 1 | Implementer | in-progress |',
+                '| T003 | Write the docs | FR-003 | US1 | 1 | Implementer | planned |') -join "`n") + "`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'state.md'), (@(
+                '# Iteration State: 001', '', '**Schema**: v2', '**Current Phase**: before-implement', '**Iteration Status**: executing',
+                '**Last Completed Task**: T001', '**Tasks Remaining**: T002, T003', '**In Progress**: T002', '**Baseline Ref**: HEAD',
+                '**Updated**: 2026-12-01T00:00:00Z', '', '## Execution Summary', '', '- Hand-written line.') -join "`n") + "`n", $utf8)
+    if ($WithLedger) {
+        [IO.File]::WriteAllText((Join-Path $iter 'tasks-progress.yml'), (@(
+                    'schema: "v1"', "feature: `"$feature`"", 'iteration: "001"', 'updated_at: "2026-12-01T00:00:00Z"', 'tasks:',
+                    '  T001:', '    title: "Build the engine"', '    status: "done"', '    started_at: "2026-12-01T00:00:00Z"', '    completed_at: "2026-12-01T01:00:00Z"', '    blocked_reason: ""',
+                    '  T002:', '    title: "Wire the adapter"', '    status: "in-progress"', '    started_at: "2026-12-01T01:00:00Z"', '    completed_at: ""', '    blocked_reason: ""',
+                    '  T003:', '    title: "Write the docs"', '    status: "pending"', '    started_at: ""', '    completed_at: ""', '    blocked_reason: ""') -join "`n") + "`n", $utf8)
+    }
+    return [pscustomobject]@{ Root = $root; Iteration = $iter; Ledger = (Join-Path $iter 'tasks-progress.yml'); State = (Join-Path $iter 'state.md') }
+}
+
+function Get-TreeHashMap {
+    param([Parameter(Mandatory)][string]$Root)
+    $map = [ordered]@{}
+    foreach ($file in @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force | Sort-Object FullName)) {
+        $map[[IO.Path]::GetRelativePath($Root, $file.FullName).Replace('\', '/')] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+    return $map
+}
+
+function Get-TreeChangeList {
+    param([Parameter(Mandatory)]$Before, [Parameter(Mandatory)]$After)
+    $changes = [Collections.Generic.List[string]]::new()
+    foreach ($key in $After.Keys) {
+        if (-not $Before.Contains($key)) { $changes.Add("added $key") }
+        elseif ($Before[$key] -cne $After[$key]) { $changes.Add("changed $key") }
+    }
+    foreach ($key in $Before.Keys) { if (-not $After.Contains($key)) { $changes.Add("removed $key") } }
+    return @($changes)
+}
+
+function Get-OptionalProperty($Object, [string]$Name) {
+    if ($null -ne $Object -and $Object.PSObject.Properties[$Name]) { return $Object.$Name }
+    return $null
+}
+
+try {
+    Write-Host 'Case 1: the summary of an iteration with a ledger writes nothing, on every call'
+    $p = Initialize-FixtureProject -Name 'ledger' -WithLedger
+    $before = Get-TreeHashMap -Root $p.Root
+    $summary = Get-TaskProgressSummary -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001'
+    $summary2 = Get-TaskProgressSummary -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes.Count -eq 0) ("ledger: two summaries change no file (changed: {0})" -f ($changes -join ', '))
+    Assert-True ((@($summary.Complete | ForEach-Object id) -join ',') -eq 'T001' -and (@($summary.InProgress | ForEach-Object id) -join ',') -eq 'T002' -and (@($summary.Pending | ForEach-Object id) -join ',') -eq 'T003') 'ledger: the summary reads the ledger (T001 done, T002 in progress, T003 pending)'
+    Assert-True ($null -ne $summary.LatestCompleted -and [string]$summary.LatestCompleted.id -eq 'T001') 'ledger: the latest completed task is T001'
+    Assert-True ((Get-OptionalProperty $summary 'LedgerPresent') -eq $true) 'ledger: the summary says a ledger is present'
+    Assert-True (@($summary2.Complete).Count -eq 1) 'ledger: the second summary reads the same'
+
+    Write-Host 'Case 2: the summary of an iteration with no ledger creates none and writes nothing'
+    $p = Initialize-FixtureProject -Name 'no-ledger'
+    $before = Get-TreeHashMap -Root $p.Root
+    $summary = Get-TaskProgressSummary -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True (-not (Test-Path -LiteralPath $p.Ledger)) 'no-ledger: no tasks-progress.yml is created'
+    Assert-True ($changes.Count -eq 0) ("no-ledger: no file changes (changed: {0})" -f ($changes -join ', '))
+    Assert-True ((Get-OptionalProperty $summary 'LedgerPresent') -eq $false) 'no-ledger: the summary says there is no ledger yet'
+    Assert-True ((@($summary.Pending | ForEach-Object id) -join ',') -eq 'T001,T002,T003') 'no-ledger: the iteration plan''s tasks are read in memory, all pending'
+
+    Write-Host 'Case 3: a sync with no task entry changed writes nothing'
+    $p = Initialize-FixtureProject -Name 'sync-unchanged' -WithLedger
+    $before = Get-TreeHashMap -Root $p.Root
+    $null = Sync-IterationTaskProgress -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes.Count -eq 0) ("sync-unchanged: no file changes (changed: {0})" -f ($changes -join ', '))
+
+    Write-Host 'Case 4: a sync where a task entry changed writes the ledger and state.md'
+    $tasksPath = Join-Path $p.Root "specs/$feature/tasks.md"
+    [IO.File]::WriteAllText($tasksPath, "# Tasks`n`n- [x] T001 Build the engine`n- [ ] T002 Wire the adapter`n- [x] T003 Write the docs`n", [Text.UTF8Encoding]::new($false))
+    $before = Get-TreeHashMap -Root $p.Root
+    $null = Sync-IterationTaskProgress -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes -contains "changed specs/$feature/iterations/001/tasks-progress.yml" -and $changes -contains "changed specs/$feature/iterations/001/state.md") ("sync-changed: the ledger and state.md are written (changed: {0})" -f ($changes -join ', '))
+    Assert-True ([IO.File]::ReadAllText($p.Ledger) -match '(?ms)T003:.*?status: "done"') 'sync-changed: T003 is done in the ledger'
+
+    Write-Host 'Case 5: a sync on an iteration with no ledger creates it'
+    $p = Initialize-FixtureProject -Name 'sync-creates'
+    $null = Sync-IterationTaskProgress -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001'
+    Assert-True (Test-Path -LiteralPath $p.Ledger) 'sync-creates: tasks-progress.yml exists after the sync'
+
+    Write-Host 'Case 6: a status change still writes the ledger and state.md'
+    $p = Initialize-FixtureProject -Name 'status-change' -WithLedger
+    $null = Set-TaskStatus -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001' -TaskId 'T003' -Status 'in-progress'
+    Assert-True ([IO.File]::ReadAllText($p.Ledger) -match '(?ms)T003:.*?status: "in-progress"') 'status-change: the ledger has T003 in progress'
+    Assert-True ([IO.File]::ReadAllText($p.State) -match '\*\*In Progress\*\*:\s*T002, T003') 'status-change: state.md has T002 and T003 in progress'
+
+    Write-Host 'Case 7: the summary of a sealed iteration writes nothing, not even a journal row'
+    $p = Initialize-FixtureProject -Name 'sealed' -WithLedger
+    $null = Write-SpecrewIterationSeal -IterationDirectory $p.Iteration -Feature $feature -Iteration '001' -Source 'iteration-closeout'
+    $before = Get-TreeHashMap -Root $p.Root
+    $summary = Get-TaskProgressSummary -ProjectRoot $p.Root -FeatureRef $feature -IterationNumber '001'
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root $p.Root))
+    Assert-True ($changes.Count -eq 0) ("sealed: no file changes or is added (changed: {0})" -f ($changes -join ', '))
+    Assert-True (@($summary.Complete).Count -eq 1 -and @($summary.InProgress).Count -eq 1) 'sealed: the summary reads the sealed ledger'
+
+    Write-Host 'Case 8: a session-start resume block on an iteration with no ledger changes no iteration file and says "no ledger yet"'
+    $p = Initialize-FixtureProject -Name 'resume'
+    $before = Get-TreeHashMap -Root (Join-Path $p.Root 'specs')
+    $privateHome = Join-Path $work 'home'
+    [IO.Directory]::CreateDirectory($privateHome) | Out-Null
+    $child = @"
+`$env:HOME = '$privateHome'; `$env:USERPROFILE = '$privateHome'
+. '$(Join-Path $repoRoot 'scripts/internal/coordinator-resume.ps1')'
+`$block = Get-CoordinatorResumePromptBlock -ProjectRoot '$($p.Root)' -ResolvedFeaturePath '$(Join-Path $p.Root "specs/$feature")' -SessionState ([pscustomobject]@{ feature_ref = '$feature'; iteration_number = '001'; boundary_type = 'before-implement' })
+[string]`$block
+"@
+    $out = @(& pwsh -NoProfile -NonInteractive -Command $child 2>&1 | ForEach-Object { [string]$_ })
+    $text = $out -join "`n"
+    $changes = @(Get-TreeChangeList -Before $before -After (Get-TreeHashMap -Root (Join-Path $p.Root 'specs')))
+    Assert-True ($changes.Count -eq 0) ("resume: no file under specs/ changes (changed: {0})" -f ($changes -join ', '))
+    Assert-True ($text -match 'Task progress: no ledger yet') ("resume: the block says 'Task progress: no ledger yet' (its task line: {0})" -f (@($out | Where-Object { $_ -match 'Task progress' }) -join ' | '))
+    Assert-True ($text -match 'Start T001') 'resume: it still suggests the first task from the iteration plan'
+}
+finally {
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+if ($script:Failures.Count -gt 0) {
+    Write-Host ("task-progress read-only: {0} of {1} assertions failed" -f $script:Failures.Count, $script:AssertionCount) -ForegroundColor Red
+    exit 1
+}
+Write-Host ("task-progress read-only: all {0} assertions pass" -f $script:AssertionCount) -ForegroundColor Green
+exit 0
