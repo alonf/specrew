@@ -77,6 +77,61 @@ try {
     }
     Assert-True ($checked -ge 18) "the commands that run suites were found and run with a failing stand-in ($checked)"
 
+    # Round 1's finding-22994225b0ccf301 (major, rework on T002 inside FR-027): a lane read only Pester's FailedCount,
+    # so a failure Pester does not count as a failed test passed the lane. Each command that runs Pester is run with its
+    # script suites PASSING and its Pester run failing three ways the count misses: a discovery (parse) error, which is
+    # a failed container; an AfterAll failure, which is a failed block with every test passing; and an Invoke-Pester
+    # that returns nothing (it threw, or was shadowed). The lane must exit non-zero, and name the reason it can name.
+    $passing = Join-Path $work 'stand-in-passing.ps1'
+    [IO.File]::WriteAllText($passing, "Write-Output 'stand-in passes'`nexit 0", [Text.UTF8Encoding]::new($false))
+    $passingLiteral = "@('" + $passing.Replace("'", "''") + "')"
+    $parseError = Join-Path $work 'stand-in-parse-error.Tests.ps1'
+    [IO.File]::WriteAllText($parseError, "Describe 'stand-in parse' { It 'never discovered' { `$x = ( } }", [Text.UTF8Encoding]::new($false))
+    $afterAllMarker = 'STAND-IN-AFTERALL-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    $afterAllFails = Join-Path $work 'stand-in-afterall.Tests.ps1'
+    [IO.File]::WriteAllText($afterAllFails, "Describe 'stand-in afterall' { AfterAll { throw '$afterAllMarker' }; It 'passes' { 1 | Should -Be 1 } }", [Text.UTF8Encoding]::new($false))
+    $pesterVariants = @(
+        @{ Name = 'a discovery (parse) error'; Path = $parseError; Prefix = ''; Reason = 'stand-in-parse-error' }
+        @{ Name = 'an AfterAll failure with every test passing'; Path = $afterAllFails; Prefix = ''; Reason = $afterAllMarker }
+        @{ Name = 'an Invoke-Pester that returns nothing'; Path = $afterAllFails; Prefix = 'function Invoke-Pester { }; '; Reason = $null }
+    )
+    $mixedChecked = 0
+    foreach ($plan in $plans) {
+        foreach ($command in $plan.Commands) {
+            $script = [string]@($command.arguments)[-1]
+            if ($script -notmatch 'Invoke-Pester -Path \S+') { continue }
+            $mixedChecked++
+            foreach ($v in $pesterVariants) {
+                # Each suite list keeps its number of entries, every one the passing stand-in: some lanes pin how many
+                # suites report (f203-i001-carried 10, f199-class-guards-b 15), and one entry would fail them for that.
+                $variant = [regex]::Replace($script, "@\('[^)]*\)", {
+                        param($m)
+                        $count = @([regex]::Matches($m.Value, "'[^']*'")).Count
+                        '@(' + ((@(1..([Math]::Max(1, $count))) | ForEach-Object { "'" + $passing.Replace("'", "''") + "'" }) -join ',') + ')'
+                    })
+                $variant = $v.Prefix + [regex]::Replace($variant, 'Invoke-Pester -Path \S+', { param($m) "Invoke-Pester -Path '$($v.Path.Replace("'", "''"))'" })
+                $psi = [Diagnostics.ProcessStartInfo]::new('pwsh')
+                foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', $variant)) { $psi.ArgumentList.Add($a) }
+                $psi.WorkingDirectory = $repoRoot
+                $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+                $p = [Diagnostics.Process]::Start($psi)
+                $outTask = $p.StandardOutput.ReadToEndAsync(); $errTask = $p.StandardError.ReadToEndAsync()
+                if (-not $p.WaitForExit(180000)) { try { $p.Kill($true) } catch { $null = $_ }; throw "FAIL: $($command.command_id) did not finish in 180 s" }
+                $p.WaitForExit()
+                $text = $outTask.Result + "`n" + $errTask.Result
+                $id = "$($plan.Name) $($command.command_id)"
+                Assert-True ($p.ExitCode -ne 0) "$id fails on $($v.Name) while its script suites pass (exit $($p.ExitCode))"
+                if ($null -ne $v.Reason) {
+                    Assert-True ($text -match [regex]::Escape($v.Reason)) "$id names the reason for $($v.Name)"
+                }
+                else {
+                    Assert-True ($text -match '(?i)pester') "$id says the Pester run returned no result"
+                }
+            }
+        }
+    }
+    Assert-True ($mixedChecked -ge 7) "the commands that run Pester were found and run with each failing Pester stand-in ($mixedChecked)"
+
     # Labels: a label copied from another lane describes that lane's suites, and a label that names a suite as part
     # of its lane must belong to a command that runs it.
     foreach ($plan in $plans) {
