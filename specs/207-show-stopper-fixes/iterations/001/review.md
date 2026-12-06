@@ -34,3 +34,16 @@ Run `run-20261206-223507301-4a950128`, launched at 00:35:03 local on 2026-12-07 
 
 Each was read against the code and is real. Round 2's timing is the reviewer session's decision once T005 to T009
 are done; these fixes are in its focus file.
+
+**The maintainer's standing word for every round of 207**, typed to the reviewer session at 01:24 local on
+2026-12-07: "Yes, we will fix all finding always in 207 since this is the goal of 207 - to remove bugs". Every
+validated finding is fixed in 207, none deferred or dropped; a finding that belongs to a task planned in a later
+iteration of 207 moves there with its id. A finding the crew judges not to be a defect goes to the reviewer session
+with the evidence, and the decision and its reason are recorded. Rework is recorded against its task with its actual
+effort, and a rework that would pass the iteration's cap goes to the maintainer.
+
+| Finding | Status | Red | Fix | Rework |
+| --- | --- | --- | --- | --- |
+| `finding-b94d248194b78dff` | fixed | `dc455475a` | `e768483c4` | 0.5 on T004 (DRIFT-010) |
+| `finding-22994225b0ccf301` | open | | | |
+| `finding-bdcbccda04bb057d` | open | | | |

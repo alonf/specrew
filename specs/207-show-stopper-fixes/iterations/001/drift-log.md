@@ -22,9 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 9
-**Resolution rate**: 89% (8/9 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
-DRIFT-006 and DRIFT-008, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003 is closed by T005)
+**Total drift events**: 10
+**Resolution rate**: 90% (9/10 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
+DRIFT-006, DRIFT-008 and DRIFT-010, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003 is closed by
+T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -228,6 +229,45 @@ DRIFT-006 and DRIFT-008, implementation records; DRIFT-007 and DRIFT-009, record
   their effort recorded here, not as new tasks (the cap is full at 20 of 20); the reviewer session is told if the
   rework passes about 2 points. Round 2's timing is its decision once T005 to T009 are done.
 - **Class closure**: NONE — a record; each finding's fix carries its own.
+
+### DRIFT-010 — Round 1 finding 1 fixed: the resume's second progress reader (rework on T004)
+
+- **What was missed**: T004's commit listed the callers of `Get-TaskProgressSummary` and of the sync, and covered
+  each. It did not list the other readers of the file the sync used to write. The architecture-core lens made the
+  callers list an obligation; this second reader of `tasks-progress.yml` was missed, and the review found it.
+- **Every direct reader of `tasks-progress.yml`** (searched in `scripts/`, `extensions/`, `.specify/`, `hosts/` and
+  `tools/`), and what each needs:
+  - `scripts/internal/bootstrap/HandoverStore.ps1`, `Get-SpecrewIterationLedgerProgress` through
+    `Get-SpecrewTaskListProgress`, called by `Get-SpecrewResumeFromDisk` from the resume block
+    (`coordinator-resume.ps1`) and from the session-start hook (`specrew-bootstrap-provider.ps1:727`, in
+    `scripts/internal` and both extension copies): **needed the derived view; now takes it** (and so does the same
+    function's iteration-001 branch, which read `tasks.md`'s checkboxes).
+  - `scripts/internal/gate-preflight.ps1:219`, the `task-state` check: compares the written ledger with `state.md`'s
+    summaries, which is a check that the two records agree as written. A derived view would compare the derivation
+    with itself. Not needed.
+  - `scripts/internal/continuous-co-review/tracker-honesty-check.ps1:160`: reads the ledger in two committed review
+    trees to judge whether a newly claimed `done` has an accepted pass verdict. It judges committed records. Not
+    needed.
+  - `scripts/internal/continuous-co-review/worktree-reviewer.ps1:286`: names the file among the reviewer's progress
+    files; reads no content. Not needed.
+  - `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1:719` and `shared-governance.ps1:9255`
+    (both copies): the file name in record-classification lists; no content. Not needed.
+  - `scripts/internal/task-progress.ps1`, `Get-TaskProgressState`: the derivation's own reader.
+- **Red**: `dc455475a`, two cases in `task-progress-read-only`, one per branch of `Get-SpecrewTaskListProgress`, each
+  with a stale ledger; 4 of 28 failed. Iteration 002 (the plan dropped T001) said "Starting now: T001"; iteration 001
+  (T001 done, T002 in progress, `tasks.md` unchecked) said "Starting now: T001" and "Tasks: 0 of 3 done", while the
+  suggested action named T002 in both.
+- **Fix**: `e768483c4`. `Get-TaskProgressResumeView` (new, in `task-progress.ps1`) gives done, total and the next
+  task from the summary's derivation, in plan order, writing nothing; `Get-SpecrewTaskListProgress` uses it when the
+  helpers are loaded, else its own reading. 28 of 28 pass; seventeen suites on the resume path, the lane and the
+  census guard green; the home hook set unchanged.
+- **Differs from the ruling**: the ruling said to pass the reconciled view in. `Get-SpecrewResumeFromDisk` has two
+  callers and resolves the iteration itself from `.specrew/start-context.json`; a view passed in from the resume block
+  would not reach the hook's call. The reader calls the derivation by name instead; both callers already load it, so
+  nothing new is loaded. No extension or `.specify` copy of either file exists.
+- **Effort**: 0.5 points of rework on T004.
+- **Class closure**: the two stale-ledger cases cover both branches of the reader; a reader that goes back to the
+  file fails them.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -540,6 +540,16 @@ on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to F
   that a failing-test commit is always pushed together with its fix, so a red CI is never expected. The maintainer
   opened no prompt and gave no instruction.
 
+## The Review Findings Rule (Standing, 7 Dec)
+
+The maintainer, typed to the reviewer session at 01:24 local on 2026-12-07: "Yes, we will fix all finding always in
+207 since this is the goal of 207 - to remove bugs". For every review round of 207: every validated finding is fixed
+in 207, none deferred or dropped. A finding that belongs to a task planned in a later iteration moves there with its
+id and is fixed there. A finding the crew judges not to be a defect goes to the reviewer session with the evidence,
+which decides and records why. The crew still sends each round's findings with severities and proposed fixes before
+fixing; the reviewer session rules on the order and the approach, not on whether. Rework is recorded against its task
+with its actual effort; a rework that would pass the iteration's 20-point cap goes to the maintainer.
+
 ## Candidates Reported After the Before-Implement Verdict (Not in Scope)
 
 Reported by the reviewer session on 2026-12-06 from downstream trials and its own reading, recorded under the standing
