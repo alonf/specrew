@@ -562,6 +562,11 @@ word of 23 Nov (recording only). None is sized; none joins a scope without the m
   the sync, run from a second worktree of the same project, exited 0 with `success: false` and "unrecordable". The
   authorization record (`.specrew/start-context.json`) is local to the original checkout. Fix: the sync refuses with a
   non-zero exit and names where the authorization record lives.
+- **E51, not sized. A parked verification-plan file keeps stale fixed paths.** Found by the crew at T003 (E04);
+  recorded on the reviewer session's ruling of 6 Dec. `.specrew/verification-plan.signoff-lanes.json` holds three
+  governance commands that name iterations by path (202's 003, 206's 002, 205's 003), the shape T003 removed from the
+  plan. The preflight does not run that file's commands and the sweep reads only its suite paths, so they are harmless
+  while nothing runs them. Fix: remove those commands or regenerate the parked file.
 
 ## Local Artifacts Cited, Not Copied
 

@@ -41,7 +41,7 @@ preflight and the sweep are trustworthy before the first engine edit.
   `.specrew/verification-plan.signoff-lanes.json` keep the failed suite's last lines; the four labels that still
   describe the removed suite describe the suites their commands run. Verify: the new suite, the lane guard. (Trace:
   FR-027; E03)
-- [ ] T003 [US8] [Owner: Implementer] [Capacity: 2.0] **The inherited verification plan (E04).** Failing test first:
+- [x] T003 [US8] [Owner: Implementer] [Capacity: 2.0] **The inherited verification plan (E04).** Failing test first:
   `tests/unit/verification-plan-active-iteration.tests.ps1` (new) finds that the governance command names a sealed
   feature-203 iteration. Fix: the governance command finds the active iteration from the session state, and validates
   the changed scope when none is active; one lane `f207-i001-suites` names this feature's suites; the preflight is

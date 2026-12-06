@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-06T18:18:25.6853470Z"
+updated_at: "2026-12-06T21:43:56.4558977Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -17,9 +17,9 @@ tasks:
     blocked_reason: ""
   T003:
     title: "The governance command finds the active iteration from the session state; one lane for this feature's suites; the preflight measured in the review layout and its timeout sized (E04)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-06T20:49:42.4776976Z"
+    completed_at: "2026-12-06T21:43:56.4526399Z"
     blocked_reason: ""
   T004:
     title: "The task-progress read writes nothing; an iteration with no ledger reads as \"no ledger yet\"; every caller listed and covered (E13)"

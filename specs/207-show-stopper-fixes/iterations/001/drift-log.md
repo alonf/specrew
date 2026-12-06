@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 5
-**Resolution rate**: 80% (4/5 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 and
-DRIFT-005, implementation records; DRIFT-003 is closed by T005)
+**Total drift events**: 6
+**Resolution rate**: 83% (5/6 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
+DRIFT-006, implementation records; DRIFT-003 is closed by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -137,6 +137,37 @@ DRIFT-005, implementation records; DRIFT-003 is closed by T005)
   (the writer warned that it did not).
 - **Class closure**: `verification-plan-failure-text` runs every suite-running command of both files with a failing
   stand-in, so a new lane that drops its output fails it.
+
+### DRIFT-006 — T003 done: the governance command finds the active iteration; the preflight measured and one timeout sized (implementation record)
+
+- **Red**: `65ced9111` adds `tests/unit/verification-plan-active-iteration.tests.ps1`, named in lane
+  `f207-i001-suites`. It runs the plan's governance command in a temp folder against a stand-in validator; 14 of 25
+  assertions failed: the command validated `specs/203-beta5-stabilization/iterations/001`, sealed by 203's closeout,
+  whatever the session state said.
+- **Fix**: `2462bf22e` replaces `iteration-001-governance-203` with `governance-active-iteration`. It validates the
+  iteration `.specrew/start-context.json` names as active, and the changed scope (`-ChangedOnly`) when that file is
+  absent, empty, unreadable, names no active iteration, names something that is not a folder name, or names an
+  iteration not in the tree; it prints which, and why; 26 of 26 pass. In this worktree it validates
+  `specs/207-show-stopper-fixes/iterations/001`, exit 0 in 13 s.
+- **A test correction in the fix commit**: the red suite's "no file" case passed `$null` through a `[string]`
+  parameter, which made it an empty string and wrote an empty file. The case now writes no file, an empty-file case is
+  added, and the fixture checks itself; against the red commit's plan the corrected suite fails 15 of 26. The reviewer
+  session accepted it, since the commit message says so and states the red count; a separate test-fix commit before
+  the fix is the cleaner form next time.
+- **Measured and sized**: `717dd0c92`. The twelve lanes in the review layout, all exit 0, 2,556 s; the table and the
+  rule (every limit at least twice the measured time) are in `quality/quality-evidence.md`. `f203-i001-carried` was the
+  one lane under it, at 252 s of 360 s; its limit is 510 s. In that layout the governance command validates the changed
+  scope, which is this iteration alone, in 18 s.
+- **Differs from the task text**: `f207-i001-suites` was created by T001, not by T003 (DRIFT-004); T003 adds its suite
+  and sizes it. The measurement ran in a temp clone with the main repository's `origin/main`, not in a linked worktree,
+  so no worktree was created or removed; the review preflight's copy is a linked worktree of the same commit.
+- **Not covered**: the parked `.specrew/verification-plan.signoff-lanes.json` keeps three fixed-path governance
+  commands (202's 003, 206's 002, 205's 003). FR-045 names the plan's governance command, and nothing runs the parked
+  ones, so they are harmless while nothing runs them (the reviewer session's ruling of 6 Dec). Recorded as candidate
+  E51 in the scope evidence.
+- **Class closure**: `verification-plan-active-iteration` fails on any governance command that names an iteration by
+  path, or that does not follow the session state, so the next closeout cannot leave the plan pointing at a sealed
+  iteration.
 
 <!--
   Every new ### DRIFT-... event includes:
