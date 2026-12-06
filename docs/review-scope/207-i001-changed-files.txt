@@ -1,0 +1,23 @@
+# Files changed in feature 207 iteration 001: c06728c14 (before-implement) .. 6587c3833
+# path  +added -removed
+
+.specrew/verification-plan.json  +52 -24
+.specrew/verification-plan.signoff-lanes.json  +14 -14
+.squad/decisions.md  +9 -0
+.squad/events/lifecycle-events.jsonl  +1 -0
+.squad/identity/now.md  +4 -4
+scripts/internal/coordinator-resume.ps1  +5 -0
+scripts/internal/task-progress.ps1  +101 -38
+specs/207-show-stopper-fixes/iterations/001/drift-log.md  +124 -2
+specs/207-show-stopper-fixes/iterations/001/plan.md  +5 -5
+specs/207-show-stopper-fixes/iterations/001/quality/quality-evidence.md  +35 -3
+specs/207-show-stopper-fixes/iterations/001/state.md  +11 -7
+specs/207-show-stopper-fixes/iterations/001/tasks-progress.yml  +77 -0
+specs/207-show-stopper-fixes/tasks.md  +4 -4
+specs/207-show-stopper-fixes/workshop/scope-evidence.md  +49 -1
+tests/integration/sealed-iteration-writers.tests.ps1  +8 -1
+tests/integration/self-repo-review-integrity.tests.ps1  +56 -49
+tests/support/test-census.ps1  +1 -1
+tests/unit/task-progress-read-only.tests.ps1  +175 -0
+tests/unit/verification-plan-active-iteration.tests.ps1  +159 -0
+tests/unit/verification-plan-failure-text.tests.ps1  +110 -0
