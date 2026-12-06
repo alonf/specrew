@@ -511,7 +511,9 @@ on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to F
   `review-cross-platform-fault-matrix.Tests.ps1`, four with `reviewer-process-exit-code:-1073741502` (0xC0000142, a
   process that failed to initialise) and the timed-out case. The commit changed records only. The maintainer's word,
   relayed by the reviewer session with their words and time (10:01 local on 2026-12-06): "rerun the failed Windows job
-  once". The crew started the one rerun (attempt 2); its result is recorded when it ends.
+  once". The crew started the one rerun (attempt 2); its result is recorded when it ends. **Result**: attempt 2
+  succeeded, the Windows job green (job 146006683811, 10:09:09 local), all eight jobs green, so every workflow on
+  `4ff50d7be` is green. One sighting of this fault; a second goes to the maintainer.
 - **The verdict.** The maintainer typed the tasks approval, the bare phrase, in the crew's session. The stored record:
   verdict 4 of the feature, plan to tasks, recorded at 10:01:18 local on 2026-12-06, bound to commit
   `4ff50d7beb48c5616d2eea7c15980a53b1a8ef91`, evidence source `hook-captured-from-transcript`, with a turn identity; the
@@ -519,6 +521,24 @@ on 2026-12-05: "take all seven". The spec carries it as Amendment 1 (FR-050 to F
 - **What it approved**: `tasks.md` for iteration 001, T001 to T012 (19 points; 20 of 20 with E35's spent point), each
   red first, traced both ways to fifteen requirements; and Amendment 2 (E47 to iteration 2).
 - **The capture line again ordered the next stage in the same turn** (entry E26); the crew did not start it.
+
+## The Before-Implement Verdict
+
+- **Before the packet.** The four parked scaffold files were restored with their hashes unchanged and decided one by
+  one (iteration 001's DRIFT-001, resolved); the hardening gate was filled, verdict ready. The records were pushed
+  under the records-only word after the rerun went green, the contract file on the reviewer session's ruling; CI was
+  green on `c06728c14` (Specrew CI 47626428505, Test 47626428470, Cross-Platform 47626428504). The sync opened the
+  crossing on `c06728c14` with no refusal; the home hook files were unchanged before and after.
+- **The verdict.** The maintainer typed the before-implement approval, the bare phrase, in the crew's session. The
+  stored record: verdict 5 of the feature, tasks to before-implement, recorded at 19:18:43 local on 2026-12-06, bound
+  to commit `c06728c14c0841274e359784d1ee5536153e3eae`, evidence source `hook-captured-from-transcript`, with a turn
+  identity; the turn ledger classes that turn as typed by the user. The capture set iteration 001's plan to
+  `executing`.
+- **What it approved**, as the packet listed it: iteration 001's tasks T001 to T012, the hardening gate, and the review
+  budget (3 rounds, codex then copilot, an infrastructure-failure cap of 2). The packet also said that code is not
+  pushed under the records-only word (a separate push word from the maintainer, given to the reviewer session), and
+  that a failing-test commit is always pushed together with its fix, so a red CI is never expected. The maintainer
+  opened no prompt and gave no instruction.
 
 ## Local Artifacts Cited, Not Copied
 
