@@ -4084,30 +4084,23 @@ function Get-IterationDirtyCanonicalArtifacts {
             ForEach-Object { $_.ToLowerInvariant() }
     )
 
-    $statusOutput = @(& git -C $ProjectRoot status --porcelain --untracked-files=all -- $iterationRelativePath 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # Feature 207 round 2 sweep (reader 5): the shared NUL-separated reader. Plain porcelain quoted a path with a space
+    # or a non-ASCII character, so a record under such a feature folder matched no canonical path and went unseen.
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @($iterationRelativePath)
+    if (-not $status.Ok) {
         throw 'Unable to inspect git working tree state for the iteration directory.'
     }
 
     $dirtyArtifacts = New-Object System.Collections.Generic.List[object]
-    foreach ($statusLine in $statusOutput) {
-        if ([string]::IsNullOrWhiteSpace($statusLine) -or $statusLine.Length -lt 4) {
-            continue
-        }
-
-        $normalizedPath = $statusLine.Substring(3).Trim()
-        if ($normalizedPath -match '->\s*(.+)$') {
-            $normalizedPath = $Matches[1].Trim()
-        }
-
+    foreach ($entry in @($status.Entries)) {
         # git reports forward slashes on every platform, and the canonical list uses them too: keep one separator.
-        $normalizedPath = $normalizedPath -replace '\\', '/'
+        $normalizedPath = ([string]$entry.Path) -replace '\\', '/'
         if ($normalizedPath.ToLowerInvariant() -notin $canonicalPaths) {
             continue
         }
 
         $dirtyArtifacts.Add([pscustomobject]@{
-                Status = $statusLine.Substring(0, 2).Trim()
+                Status = ([string]$entry.Status).Trim()
                 Path   = $normalizedPath
             }) | Out-Null
     }
