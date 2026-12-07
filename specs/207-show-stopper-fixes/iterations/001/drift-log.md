@@ -516,6 +516,7 @@ outside the cap. The cap of 20 counts actual task points.
   check round 2's fixes and give sign-off a current result. T010 to T012 change `shared-governance.ps1` and the sync,
   the riskiest engine code in this iteration, so they belong inside the round that counts.
 - **On T008**: if the maintainer's answer on the cap moves T008, it moves with its commit as it is.
+- **Class closure**: NONE — a scheduling ruling, not a defect; nothing recurs.
 
 ### DRIFT-020 — T010 done: the lint step in batches, relative paths, a named launch failure (implementation record)
 
