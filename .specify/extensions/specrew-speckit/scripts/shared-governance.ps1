@@ -5293,36 +5293,46 @@ function Invoke-MarkdownLintAutoFix {
         return $result
     }
 
-    # Capture SHA256 hashes BEFORE invoking --fix so we can detect content
-    # changes from --fix (regardless of git tracking state).
-    $hashesBefore = @{}
-    foreach ($file in $MarkdownFiles) {
-        if (Test-Path -LiteralPath $file -PathType Leaf) {
-            $hashesBefore[$file] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
-        }
-    }
-
     # Feature 207 T010 (E05, FR-006, FR-007): every changed file used to go, as an ABSOLUTE path, onto ONE npx command
     # line per pass; with enough files that line passed Windows' limit and the launch failed with an exception that
     # escaped the sync raw. Now: paths relative to the project root, launched from it, in batches whose command line stays
     # within 8,000 characters; a path that alone would exceed it is named, not launched; a launch that cannot start is
     # returned as LaunchFailure with its reason. The findings are the same: every batch's are collected.
+    # An oversized path is set aside BEFORE any file-system call: on Linux, Test-Path throws PathTooLongException on a
+    # name component over 255 bytes (measured in WSL on the first form of this fix), so it never reaches the disk.
     $lineLimit = 8000
     $linePrefix = 'npx --yes markdownlint-cli --fix'
-    $relativePaths = foreach ($file in $MarkdownFiles) {
+    $rootPrefix = $resolvedProjectRoot.TrimEnd('\', '/')
+    $launchable = New-Object System.Collections.Generic.List[string]
+    $relativePaths = New-Object System.Collections.Generic.List[string]
+    $oversized = New-Object System.Collections.Generic.List[string]
+    foreach ($file in $MarkdownFiles) {
         $full = [IO.Path]::GetFullPath([string]$file)
-        if ($full.StartsWith($resolvedProjectRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($resolvedProjectRoot.TrimEnd('\', '/') + '/', [StringComparison]::OrdinalIgnoreCase)) {
+        $path = if ($full.StartsWith($rootPrefix + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($rootPrefix + '/', [StringComparison]::OrdinalIgnoreCase)) {
             [IO.Path]::GetRelativePath($resolvedProjectRoot, $full).Replace('\', '/')
         }
         else { $full }
-    }
-    $batches = New-Object System.Collections.Generic.List[object]
-    $oversized = New-Object System.Collections.Generic.List[string]
-    $current = New-Object System.Collections.Generic.List[string]
-    $currentLength = $linePrefix.Length
-    foreach ($path in @($relativePaths)) {
         $argLength = 1 + $path.Length + $(if ($path -match '\s') { 2 } else { 0 })
         if ($linePrefix.Length + $argLength -gt $lineLimit) { $oversized.Add($path) | Out-Null; continue }
+        $launchable.Add([string]$file) | Out-Null
+        $relativePaths.Add($path) | Out-Null
+    }
+    $result.OversizedPaths = @($oversized.ToArray())
+
+    # Capture SHA256 hashes BEFORE invoking --fix so we can detect content
+    # changes from --fix (regardless of git tracking state).
+    $hashesBefore = @{}
+    foreach ($file in $launchable) {
+        if (Test-Path -LiteralPath $file -PathType Leaf) {
+            $hashesBefore[$file] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+        }
+    }
+
+    $batches = New-Object System.Collections.Generic.List[object]
+    $current = New-Object System.Collections.Generic.List[string]
+    $currentLength = $linePrefix.Length
+    foreach ($path in $relativePaths) {
+        $argLength = 1 + $path.Length + $(if ($path -match '\s') { 2 } else { 0 })
         if ($currentLength + $argLength -gt $lineLimit -and $current.Count -gt 0) {
             $batches.Add($current.ToArray()) | Out-Null
             $current = New-Object System.Collections.Generic.List[string]
@@ -5332,7 +5342,6 @@ function Invoke-MarkdownLintAutoFix {
         $currentLength += $argLength
     }
     if ($current.Count -gt 0) { $batches.Add($current.ToArray()) | Out-Null }
-    $result.OversizedPaths = @($oversized.ToArray())
     if ($batches.Count -eq 0) { return $result }
 
     Push-Location -LiteralPath $resolvedProjectRoot
@@ -5352,7 +5361,7 @@ function Invoke-MarkdownLintAutoFix {
 
         # Detect auto-fixed files by comparing content hash before/after --fix.
         $autoFixed = New-Object System.Collections.Generic.List[string]
-        foreach ($file in $MarkdownFiles) {
+        foreach ($file in $launchable) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
             $hashAfter = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
             if ($hashesBefore.ContainsKey($file) -and $hashesBefore[$file] -ne $hashAfter) {
