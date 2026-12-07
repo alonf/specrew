@@ -5272,10 +5272,14 @@ function Invoke-MarkdownLintAutoFix {
         [string]$ProjectRoot
     )
 
+    #   LaunchFailure        the reason a launch could not start (feature 207 T010, FR-007), or $null
+    #   OversizedPaths       paths that alone make one launch longer than the limit; named, not launched
     $result = [pscustomobject]@{
         AutoFixedFiles          = @()
         UnfixableViolations     = @()
         MarkdownLintUnavailable = $false
+        LaunchFailure           = $null
+        OversizedPaths          = @()
     }
 
     if (-not $MarkdownFiles -or $MarkdownFiles.Count -eq 0) {
@@ -5298,46 +5302,88 @@ function Invoke-MarkdownLintAutoFix {
         }
     }
 
-    # Pass 1: invoke markdownlint-cli --fix
-    $fixArgs = @('--yes', 'markdownlint-cli', '--fix') + $MarkdownFiles
-    $fixOutput = & npx @fixArgs 2>&1
-    $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
-
-    # Detect "command not found" / launch failure (graceful degradation)
-    if ($fixOutputText -match 'ENOENT|command not found|is not recognized|cannot find') {
-        $result.MarkdownLintUnavailable = $true
-        return $result
-    }
-
-    # Detect auto-fixed files by comparing content hash before/after --fix.
-    $autoFixed = New-Object System.Collections.Generic.List[string]
-    foreach ($file in $MarkdownFiles) {
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
-        $hashAfter = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
-        if ($hashesBefore.ContainsKey($file) -and $hashesBefore[$file] -ne $hashAfter) {
-            $null = $autoFixed.Add($file)
+    # Feature 207 T010 (E05, FR-006, FR-007): every changed file used to go, as an ABSOLUTE path, onto ONE npx command
+    # line per pass; with enough files that line passed Windows' limit and the launch failed with an exception that
+    # escaped the sync raw. Now: paths relative to the project root, launched from it, in batches whose command line stays
+    # within 8,000 characters; a path that alone would exceed it is named, not launched; a launch that cannot start is
+    # returned as LaunchFailure with its reason. The findings are the same: every batch's are collected.
+    $lineLimit = 8000
+    $linePrefix = 'npx --yes markdownlint-cli --fix'
+    $relativePaths = foreach ($file in $MarkdownFiles) {
+        $full = [IO.Path]::GetFullPath([string]$file)
+        if ($full.StartsWith($resolvedProjectRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($resolvedProjectRoot.TrimEnd('\', '/') + '/', [StringComparison]::OrdinalIgnoreCase)) {
+            [IO.Path]::GetRelativePath($resolvedProjectRoot, $full).Replace('\', '/')
         }
+        else { $full }
     }
-    $result.AutoFixedFiles = @($autoFixed.ToArray())
+    $batches = New-Object System.Collections.Generic.List[object]
+    $oversized = New-Object System.Collections.Generic.List[string]
+    $current = New-Object System.Collections.Generic.List[string]
+    $currentLength = $linePrefix.Length
+    foreach ($path in @($relativePaths)) {
+        $argLength = 1 + $path.Length + $(if ($path -match '\s') { 2 } else { 0 })
+        if ($linePrefix.Length + $argLength -gt $lineLimit) { $oversized.Add($path) | Out-Null; continue }
+        if ($currentLength + $argLength -gt $lineLimit -and $current.Count -gt 0) {
+            $batches.Add($current.ToArray()) | Out-Null
+            $current = New-Object System.Collections.Generic.List[string]
+            $currentLength = $linePrefix.Length
+        }
+        $current.Add($path) | Out-Null
+        $currentLength += $argLength
+    }
+    if ($current.Count -gt 0) { $batches.Add($current.ToArray()) | Out-Null }
+    $result.OversizedPaths = @($oversized.ToArray())
+    if ($batches.Count -eq 0) { return $result }
 
-    # Pass 2: run markdownlint-cli without --fix to detect unfixable violations
-    $checkArgs = @('--yes', 'markdownlint-cli') + $MarkdownFiles
-    $checkOutput = & npx @checkArgs 2>&1
-    $checkExit = $LASTEXITCODE
+    Push-Location -LiteralPath $resolvedProjectRoot
+    try {
+        # Pass 1: invoke markdownlint-cli --fix, batch by batch
+        foreach ($batch in $batches) {
+            $fixArgs = @('--yes', 'markdownlint-cli', '--fix') + @($batch)
+            try { $fixOutput = & npx @fixArgs 2>&1 }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; return $result }
+            $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
+            # Detect "command not found" / launch failure (graceful degradation)
+            if ($fixOutputText -match 'ENOENT|command not found|is not recognized|cannot find') {
+                $result.MarkdownLintUnavailable = $true
+                return $result
+            }
+        }
 
-    if ($checkExit -ne 0) {
-        $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
+        # Detect auto-fixed files by comparing content hash before/after --fix.
+        $autoFixed = New-Object System.Collections.Generic.List[string]
+        foreach ($file in $MarkdownFiles) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+            $hashAfter = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+            if ($hashesBefore.ContainsKey($file) -and $hashesBefore[$file] -ne $hashAfter) {
+                $null = $autoFixed.Add($file)
+            }
+        }
+        $result.AutoFixedFiles = @($autoFixed.ToArray())
+
+        # Pass 2: run markdownlint-cli without --fix to detect unfixable violations, batch by batch
         $violations = New-Object System.Collections.Generic.List[string]
-        foreach ($line in ($checkText -split "`r?`n")) {
-            # markdownlint-cli prints `file:line error MD001/heading-increment ...` (the `error` column since
-            # 0.3x); the pattern without it matched nothing, so unfixable violations were never detected and
-            # this branch was dead (B4F-087, found building PRED-BETA4-043's unfixable case). Optional column.
-            if ($line -match '^(.+\.md):(\d+)(?::\d+)?\s+(?:error\s+|warning\s+)?(MD\d+/\S+)') {
-                $null = $violations.Add(("{0}:{1}: {2}" -f $matches[1], $matches[2], $matches[3]))
+        foreach ($batch in $batches) {
+            $checkArgs = @('--yes', 'markdownlint-cli') + @($batch)
+            $global:LASTEXITCODE = 0
+            try { $checkOutput = & npx @checkArgs 2>&1 }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; return $result }
+            $checkExit = $LASTEXITCODE
+            if ($checkExit -ne 0) {
+                $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
+                foreach ($line in ($checkText -split "`r?`n")) {
+                    # markdownlint-cli prints `file:line error MD001/heading-increment ...` (the `error` column since
+                    # 0.3x); the pattern without it matched nothing, so unfixable violations were never detected and
+                    # this branch was dead (B4F-087, found building PRED-BETA4-043's unfixable case). Optional column.
+                    if ($line -match '^(.+\.md):(\d+)(?::\d+)?\s+(?:error\s+|warning\s+)?(MD\d+/\S+)') {
+                        $null = $violations.Add(("{0}:{1}: {2}" -f $matches[1], $matches[2], $matches[3]))
+                    }
+                }
             }
         }
         $result.UnfixableViolations = @($violations.ToArray())
     }
+    finally { Pop-Location }
 
     return $result
 }

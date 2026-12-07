@@ -1538,6 +1538,19 @@ function Invoke-PreBoundaryMarkdownLintGate {
         return
     }
 
+    # Feature 207 T010 (E05, FR-007): a launch that cannot start is named with its reason and one step, as the
+    # unavailable case is, instead of escaping as a raw error. CI's own markdownlint still checks the files.
+    if ($result.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$result.LaunchFailure)) {
+        Write-Warning ("[markdownlint-gate] the lint step could not start: {0}. The sync goes on without it. To check that it starts, run: npx --yes markdownlint-cli --version" -f ([string]$result.LaunchFailure).Trim().TrimEnd('.'))
+        return
+    }
+
+    # A path that alone makes a launch longer than the limit is not launched; it is named so it can be linted by hand.
+    if ($result.PSObject.Properties['OversizedPaths'] -and @($result.OversizedPaths).Count -gt 0) {
+        $oversizedList = (@($result.OversizedPaths) | ForEach-Object { "  - {0}..." -f ([string]$_).Substring(0, [Math]::Min(120, ([string]$_).Length)) }) -join "`n"
+        Write-Warning ("[markdownlint-gate] {0} file path(s) are too long to pass to the lint step and were not linted; lint them by hand:`n{1}" -f @($result.OversizedPaths).Count, $oversizedList)
+    }
+
     # Auto-fixed files: said, on stderr (where the sync's other gate notices go), and the sync proceeds; the
     # boundary commit that follows carries the repaired files (B4F-083).
     if ($result.AutoFixedFiles.Count -gt 0) {
