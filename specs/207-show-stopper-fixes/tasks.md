@@ -104,7 +104,7 @@ preflight and the sweep are trustworthy before the first engine edit.
 **Goal**: the lint step runs within the launch limits, its own repairs do not trip the next check, and a preflight run
 changes nothing.
 
-- [ ] T010 [US1] [Owner: Implementer] [Capacity: 2.0] **Batches, relative paths, a named launch failure (E05).**
+- [x] T010 [US1] [Owner: Implementer] [Capacity: 2.0] **Batches, relative paths, a named launch failure (E05).**
   Failing test first: `tests/unit/lint-gate-batching.tests.ps1` (new), with a recording stand-in for the lint launcher,
   shows one launch carrying every path as an absolute path, and a launch failure that escapes as a raw error. Fix:
   batches under 8,000 characters, relative paths from the project root, a launch that cannot start named with one

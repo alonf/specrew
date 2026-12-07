@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-07T02:07:44.4033528Z"
+updated_at: "2026-12-07T02:18:15.3560676Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -59,9 +59,9 @@ tasks:
     blocked_reason: ""
   T010:
     title: "The lint step batches under 8,000 characters on relative paths; a launch that cannot start and an over-long path are named (E05)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-07T02:10:31.9683302Z"
+    completed_at: "2026-12-07T02:18:15.3371679Z"
     blocked_reason: ""
   T011:
     title: "The lint step returns the files it repaired; the working-tree check exempts those clean before the run and names them (E20)"

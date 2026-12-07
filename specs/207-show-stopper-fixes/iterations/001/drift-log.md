@@ -22,12 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 18
-**Resolution rate**: 100% (18/18 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016 and DRIFT-018, implementation records;
-DRIFT-007, DRIFT-009 and DRIFT-017, records)
-**Effort so far**: T001 to T009 took 14.5 points against 13.0 planned (T008, the release notes, 0.5 as planned, in `871211352`). Task overrun 1.5 (T005 0.5, T006 0.5,
-T007 0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
+**Total drift events**: 20
+**Resolution rate**: 100% (20/20 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020, implementation
+records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
+**Effort so far**: T001 to T010 took 16.5 points against 15.0 planned (T008, the release notes, 0.5 as planned, in
+`871211352`; T010 2.0 as planned). Task overrun 1.5 (T005 0.5, T006 0.5, T007 0.5); review rework 1.5 (round 1),
+outside the cap. The cap of 20 counts actual task points.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -504,6 +505,38 @@ T007 0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts ac
 - **Effort**: 0.5 points, as planned.
 - **Class closure**: case 12 fails a health check that is silent on a setting without the peer-session rule; case 11
   pins that the update's binding carries it.
+
+### DRIFT-019 — The reviewer session's ruling: round 2 runs after T012, on the whole iteration (record)
+
+- **The ruling**: a routine ruling from the reviewer session under the maintainer's delegation, inside the approved
+  review budget, after T009. It approves nothing. Round 2 does not run now. It runs after T012, on the whole
+  iteration: T005 to T012 plus all rework.
+- **Why, as the reviewer session gave it**: two rounds remain, and sign-off needs a review result current on the final
+  head. Feature 203 showed that fixes after the last round leave the result not current. Round 3 stays in reserve to
+  check round 2's fixes and give sign-off a current result. T010 to T012 change `shared-governance.ps1` and the sync,
+  the riskiest engine code in this iteration, so they belong inside the round that counts.
+- **On T008**: if the maintainer's answer on the cap moves T008, it moves with its commit as it is.
+
+### DRIFT-020 — T010 done: the lint step in batches, relative paths, a named launch failure (implementation record)
+
+- **Red**: `f0cafa713`, 10 of 15. With a recording stand-in for npx on 400 files, the step put all 400, as absolute
+  paths, on one launch per pass (55,237 characters) from the caller's folder. A launch that could not start escaped
+  the step and the sync's gate as a raw error. A path over 8,000 characters was not named.
+- **Fix**: `d1d755802`, 16 of 16 on Windows. `Invoke-MarkdownLintAutoFix`, in both copies with the hash record,
+  uses paths relative to the project root and launches from it. Batches stay within 8,000 characters (the longest
+  was 7,990), and every batch's findings are collected. A path over the limit goes in `OversizedPaths` and is not
+  launched. A launch that throws comes back as `LaunchFailure` with its reason. The sync's gate names that reason
+  and one step, `npx --yes markdownlint-cli --version`, and goes on, the same as when markdownlint is unavailable.
+  It names any path too long to pass.
+- **Linux**: T010's own check, the WSL subset on `d1d755802`, was red. On Linux, `Test-Path` throws
+  `PathTooLongException` on a name component over 255 bytes, and the function hashed every file before setting the
+  oversized ones aside. `b6908c32f` sets them aside before any file-system call. WSL on `b6908c32f` passes:
+  lint-gate-batching 16 of 16, boundary-sync-markdownlint-gate, lint-gate-autofix-proceeds,
+  task-progress-no-demotion. Windows is green on the same commit.
+- **Effort**: 2.0 points, as planned; the Linux fix is inside the task.
+- **Class closure**: Cases 1 to 4 fail on one launch, absolute paths, a launch outside the project root, lost
+  findings, an escaping launch failure, and an oversized path that is launched or touched. They fail on both
+  operating systems.
 
 <!--
   Every new ### DRIFT-... event includes:
