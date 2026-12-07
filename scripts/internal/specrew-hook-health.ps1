@@ -460,9 +460,23 @@ function Get-SpecrewHooksStatus {
                 $refusalText = ([int](Get-ManifestValue -Map $bound -Key 'FormulaLimit' -Default 0)).ToString('N0', $invariant)
                 $findings = @(Get-SpecrewClaudeHookLengthFindings -ParsedConfig $parsedConfig -Bound $bound)
                 if ($findings.Count -gt 0) {
+                    # Two tiers on the same measure (feature 207 round 3, finding-779269bbfea70a87): above the refusal
+                    # limit Claude Code will not run the command; from the warning bound to the limit it runs, but is
+                    # close to the limit. The bound alone never says "will not run".
                     $state = 'stale'
-                    $named = @($findings | ForEach-Object { '{0} {1}' -f $_.Event, ([int]$_.Measure).ToString('N0', $invariant) }) -join ', '
-                    $detail = ("Claude Code will not run these Specrew hook commands, each over the bound of {0} (UTF-8 bytes plus each quote and backslash; Claude Code {1} refuses a hook command above {2}): {3}. Fix: run specrew update." -f $limitText, $measuredOn, $refusalText, $named)
+                    $refusal = [int](Get-ManifestValue -Map $bound -Key 'FormulaLimit' -Default 0)
+                    $refused = @($findings | Where-Object { $refusal -gt 0 -and [int]$_.Measure -gt $refusal })
+                    $near = @($findings | Where-Object { -not ($refusal -gt 0 -and [int]$_.Measure -gt $refusal) })
+                    $parts = New-Object System.Collections.Generic.List[string]
+                    if ($refused.Count -gt 0) {
+                        $named = @($refused | ForEach-Object { '{0} {1}' -f $_.Event, ([int]$_.Measure).ToString('N0', $invariant) }) -join ', '
+                        $parts.Add(("Claude Code will not run these Specrew hook commands, each above the {0} that Claude Code {1} refuses (UTF-8 bytes plus each quote and backslash): {2}." -f $refusalText, $measuredOn, $named)) | Out-Null
+                    }
+                    if ($near.Count -gt 0) {
+                        $named = @($near | ForEach-Object { '{0} close to the limit ({1} of {2})' -f $_.Event, ([int]$_.Measure).ToString('N0', $invariant), $refusalText }) -join ', '
+                        $parts.Add(("These Specrew hook commands still run, but are over the warning bound of {0} (UTF-8 bytes plus each quote and backslash; Claude Code {1} refuses a hook command above {2}): {3}." -f $limitText, $measuredOn, $refusalText, $named)) | Out-Null
+                    }
+                    $detail = ("{0} Fix: run specrew update." -f ($parts -join ' '))
                 }
                 # Feature 207 T009 (E36, FR-005): the baked binding must carry the peer-session rule.
                 $bindingText = ''
