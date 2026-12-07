@@ -867,6 +867,12 @@ function Set-TaskStatus {
     if ($Status -eq 'complete') { $Status = 'done' }
 
     $state = Sync-IterationTaskProgress -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
+    # Feature 207 round 2 (finding-2a908cb3530911fa, rework on T005, FR-014): the sync's sealed return carries Sealed and
+    # no Closed, and the closed check alone let a sealed iteration through to the ledger write, which broke the seal.
+    # A sealed iteration is refused here, before any entry is read or changed.
+    if ($state.PSObject.Properties['Sealed'] -and [bool]$state.Sealed) {
+        throw "Iteration $IterationNumber of $($state.FeatureRef) is sealed, so its task records are not changed: task '$TaskId' keeps its recorded status. Work that remains goes to an open iteration."
+    }
     if ($state.PSObject.Properties['Closed'] -and [bool]$state.Closed) {
         # Feature 207 T005 (FR-014): a closed iteration's task records belong to its closeout.
         throw "Iteration $IterationNumber of $($state.FeatureRef) is closed, so its task records are not changed: task '$TaskId' keeps its recorded status. Work that remains goes to an open iteration."
