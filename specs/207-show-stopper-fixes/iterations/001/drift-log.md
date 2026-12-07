@@ -22,13 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 24
-**Resolution rate**: 100% (24/24 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-024,
+**Total drift events**: 25
+**Resolution rate**: 100% (25/25 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-025,
 implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
-T007 0.5, E54 0.5); review rework 1.5 (round 1) and 0.5 so far (round 2: T005 0.5), outside the cap. The cap of 20 counts actual task points; the cap
+T007 0.5, E54 0.5); review rework 1.5 (round 1) and 1.0 so far (round 2: T005 0.5, T011 0.25, T010 0.25), outside the cap. The cap of 20 counts actual task points; the cap
 question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -634,6 +634,35 @@ question is with the maintainer.
   pending-verdict-surface, non-specrew-session-bypass, plan-sync-target-iteration and closeout-records-on-approval.
 - **Effort**: 0.5 points of rework on T005, outside the cap.
 - **Class closure**: Case 2b fails if any task status change writes to a sealed iteration, through either flag.
+
+### DRIFT-025 — Round 2 finding 2 fixed: the lint step's repairs kept when a later launch fails (rework on T011 and T010)
+
+- **Finding**: `finding-a7f9180d3f20d020` (major), round 2. Two paths lost the lint step's own repairs, and the sync's
+  working-tree checks then counted them as crew work. The gate's launch-failure branch returned before it derived
+  the repaired list, so a check-pass launch failure after a successful fix pass lost them (T011's path). A later
+  fix batch that threw, or printed ENOENT and returned unavailable, returned before the earlier batches' repairs were
+  detected at all (T010's batches).
+- **Red**: `68329bda6`, three cases in `lint-gate-repaired-files.tests.ps1` with the stand-in `npx`, each proving its
+  fixture first. 5a: the check launch throws after both clean files were repaired, and the gate returns none. 5b: 90
+  files in two fix batches, batch 1 repairs 70, batch 2 throws, and the lint step's result and the gate return 0 of
+  70. 5c: the same with batch 2 printing ENOENT. 5 of 24 failed.
+- **Fix**: `e3991e36b`, 24 of 24. In `Invoke-MarkdownLintAutoFix` the auto-fixed detection is one block that runs on
+  every exit once the fix pass has started. The gate derives `RepairedCleanPaths`, and prints the auto-fixed notice,
+  before its unavailable and launch-failure returns, which then warn and return as before. The `.specify` copy is
+  byte-identical, with its hash record refreshed in the same commit.
+- **Runs**: also passing on Windows: lint-gate-batching 16 of 16, lint-gate-preflight-only 12 of 12,
+  lint-gate-autofix-proceeds, boundary-sync-markdownlint-gate, gate-preflight 7 of 7, feature-closeout-working-tree-gate
+  and closeout-gate-git-warnings.
+- **Process slips, no effect**: the crew's local markdownlint gate ran the package's library module instead of its
+  executable, which prints nothing and passes everything; the gate now has to fail a known-bad control file first, a
+  recheck of all 34 Markdown files this branch changes found 0 issues, and CI's own markdownlint was checking all
+  along. A records-commit script received its file list as one string, so its markdownlint and added-lines scan had
+  nothing to check; its staging step then failed and nothing was committed, and the script now refuses any entry that
+  is not a file.
+- **Effort**: 0.5 points of rework, outside the cap: 0.25 on T011 (the check-pass path) and 0.25 on T010 (the batch
+  paths), on the reviewer session's ruling to split it by origin.
+- **Class closure**: cases 5a to 5c fail if any exit of the lint step after its fix pass starts loses a repair it
+  made.
 
 <!--
   Every new ### DRIFT-... event includes:

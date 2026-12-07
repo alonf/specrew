@@ -73,7 +73,7 @@ the first three characters off a rename's source path. Both are fixed with the t
 | Finding | Status | Red | Fix | Rework |
 | --- | --- | --- | --- | --- |
 | `finding-2a908cb3530911fa` | fixed | `1ca01c5ef` | `235de798f` | 0.5 on T005 (DRIFT-024) |
-| `finding-a7f9180d3f20d020` | open | | | |
+| `finding-a7f9180d3f20d020` | fixed | `68329bda6` | `e3991e36b` | 0.25 on T011, 0.25 on T010 (DRIFT-025) |
 | `finding-711a4cc7460f83fa` | open | | | |
 
 Review rework is outside the iteration's cap (`plan.md`, Phase Baseline: "Rework: outside the cap"). Round 3 is the
