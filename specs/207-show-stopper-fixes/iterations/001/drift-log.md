@@ -22,14 +22,15 @@
 
 ## Summary
 
-**Total drift events**: 29
-**Resolution rate**: 100% (29/29 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-028,
-implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019 and DRIFT-029, records)
+**Total drift events**: 32
+**Resolution rate**: 100% (32/32 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
+DRIFT-031 and DRIFT-032, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029 and DRIFT-030,
+records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
-T007 0.5, E54 0.5); review rework 1.5 (round 1) and 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25),
-outside the cap. The cap of 20 counts actual task points; the cap
+T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
+and 1.0 (round 3: T010 0.75, T007 0.25), outside the cap. The cap of 20 counts actual task points; the cap
 question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -814,6 +815,57 @@ question is with the maintainer.
 - **Effort**: none against a task; the gates are the crew's own tooling, outside the repository.
 - **Class closure**: NONE — the scan is the crew's pre-push tooling, not product code. Its exemptions are two exact
   strings, and a control set of lines is run against it before each change to it.
+
+### DRIFT-030 — Round 3 spent the review budget with a finding open; the maintainer granted an allowance reset (records)
+
+- **What happened**: round 3 (`run-20261207-074346993-f431e83a`, on `790eb1fab`) was terminal with verdict findings:
+  1 major (`finding-f2ddb1d3c354dc5f`) and 1 minor (`finding-779269bbfea70a87`), 3 of 3 rounds used. The engine
+  stopped with the major open and offered four lines. Nothing was committed; the crew reported to the reviewer session.
+- **Decision**: the maintainer typed `approved for allowance reset` in the crew's session. The stored record is
+  `.specrew/review/allowance-reset/pending-allowance-reset.json`: evidence source `hook-captured-user-prompt`, observed
+  12:00:57Z (14:00:57 local), not yet spent; the typed turn's record in `.specrew/authority/exhausted-turns.jsonl`
+  names the same prompt event. It grants one fix round and one verification round. The crew started the fixes only
+  after reading that record, as the reviewer session ruled.
+- **Effort**: none against a task.
+- **Class closure**: NONE — a budget decision, recorded; the fixes carry their own (DRIFT-031, DRIFT-032).
+
+### DRIFT-031 — Round 3 finding 1 fixed: a file named like an option, and an unexplained nonzero exit read as clean (rework on T010)
+
+- **What happened**: T010's batching passed relative paths straight after markdownlint's options. Measured on
+  markdownlint-cli 0.50.1 in a scratch project (npm's cache and prefix in a temporary folder; the home hook set and the
+  home npm cache unchanged): `npx --yes markdownlint-cli --draft.md README.md` exits 1 with "error: unknown option
+  '--draft.md'" and checks no file. The check pass collected only file:line diagnostics, so that exit added nothing
+  and the boundary gate passed the batch unchecked. Absolute paths had never started with `-`.
+- **Red**: `d0153eede`, `tests/unit/lint-gate-batching.tests.ps1`, 6 of 24. Its stand-in now reads its arguments as
+  0.50.1 does in every mode. Case 5: a root `--draft.md` with another file's violation in one batch. Case 6: a check
+  that exits 1 with an option error and no diagnostic. Case 7, the control: the tool unavailable stays a warning (it
+  passed).
+- **Fix**: `f6bfb246d`, 24 of 24. Both passes launch `npx --yes markdownlint-cli [--fix] -- <paths>`, with `--` counted
+  in the 8,000-character line. A check launch that exits nonzero naming no file and line returns as `UncheckedBatches`
+  (file count, exit, the tool's last lines). The sync's lint gate stops on it with that text and one step; the
+  preflight-only mode warns with the same text. The tool being unavailable, or a launch that cannot start, stays the
+  separate warning. The `.specify` mirror and its hash record are in the same commit. On the real tool, through the
+  fixed function, `--draft.md` is repaired and README's MD024 is reported; `boundary-sync-markdownlint-gate` passes
+  on the real tool with npm redirected. lint-gate-repaired-files 34 of 34, lint-gate-preflight-only 12 of 12.
+- **Effort**: 0.75 points of rework on T010, outside the cap.
+- **Class closure**: the batching suite's stand-in rejects an option-like argument before `--` in every mode, so a
+  launch that drops the marker fails Case 5; Case 6 fails if a nonzero check exit with no diagnostic is read as clean.
+
+### DRIFT-032 — Round 3 finding 2 fixed: the hook-length message tiered by Claude Code's refusal limit (rework on T007)
+
+- **What happened**: the hook health check reported every Specrew Claude hook command over the 6,400 warning bound as
+  one Claude Code "will not run", though `hosts/claude/host.psd1` records the refusal limit as 8,000 and 6,400 as the
+  bound with a margin.
+- **Red**: `88ab5377e`, `tests/integration/update-replaces-released-hooks.tests.ps1` (private home), 2 of 61: commands
+  measuring 7,000 and exactly 8,000 must read "close to the limit (N of 8,000)"; 8,100 must read "will not run" (the
+  guard, passing). Case 3's measure assertion asks for the 8,000 limit in place of the bound; it passes before and
+  after.
+- **Fix**: `2f9172c8e`, 61 of 61. The same measure and the same flagged commands; above `FormulaLimit` the message
+  says Claude Code will not run them, and from the bound to the limit inclusive it says they still run but are close
+  to the limit. A mix says both. State and fix are unchanged. Home hook set identical.
+- **Effort**: 0.25 points of rework on T007, outside the cap.
+- **Class closure**: Cases 5a to 5c fail if a command at or under the limit is reported as refused, or one above it is
+  not.
 
 <!--
   Every new ### DRIFT-... event includes:

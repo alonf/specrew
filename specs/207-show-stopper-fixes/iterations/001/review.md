@@ -2,7 +2,7 @@
 
 **Schema**: v1
 **Reviewed**: 2026-12-07
-**Overall Verdict**: needs-rework: round 1's three findings are ruled to be fixed in this iteration; the review campaign continues
+**Overall Verdict**: needs-rework: round 3's two findings are fixed under the maintainer's allowance reset; its verification round follows
 
 This record covers the review campaign of iteration 001 while it runs. It is written after each round, as a
 records-only change; the sign-off section is added after the last round.
@@ -18,6 +18,7 @@ and after every round.
 | --- | --- | --- | --- | --- |
 | 1, checkpoint after T004 | `run-20261206-223507301-4a950128` | `9486ff6d9` | 2 major, 1 minor | All three to be fixed in this iteration, red first, in the order below (the reviewer session's rulings, 7 Dec) |
 | 2, the whole iteration (T001 to T012, E54) | `run-20261207-035119890-b1b9a201` | `905bcaaad` | 3 major | All three to be fixed in this iteration, red first, in the order below (the reviewer session's rulings, 7 Dec) |
+| 3, round 2's fixes, the sweep and the whole iteration | `run-20261207-074346993-f431e83a` | `790eb1fab` | 1 major, 1 minor | Budget spent with a finding open; the maintainer typed `approved for allowance reset`; both fixed, red first |
 
 ## Round 1
 
@@ -101,3 +102,33 @@ the sweep are fixed and await round 3, the last of the budget's three.
 Review rework is outside the iteration's cap (`plan.md`, Phase Baseline: "Rework: outside the cap"). Round 3 is the
 last of the budget's three. If it returns any finding, the crew stops and reports to the reviewer session before any
 edit, and the next step goes to the maintainer.
+
+## Round 3
+
+Run `run-20261207-074346993-f431e83a`, launched at 09:43:41 local on 2026-12-07 from the pin `52d8c3ef1` with
+`--live --host codex --design-context-ref docs/review-scope/207-i001-round-3.md`, on `790eb1fab`. Before the launch,
+all 12 plan lanes exited 0 at that head. The preflight passed at 3,248.7 s, the reviewer ran from 3,249.0 s, and the
+run was terminal at 3,615.0 s: completion complete, currentness current, verdict findings, 3 of 3 rounds used, target
+digest `cfe54f28f`. The reviewer found all three round 2 findings resolved. Home hook files: 10 hashed before the
+launch and after the round, 0 changed.
+
+| ID | Location | Finding | Outcome |
+| --- | --- | --- | --- |
+| `finding-f2ddb1d3c354dc5f` (major) | `extensions/specrew-speckit/scripts/shared-governance.ps1:5379` | T010's batching passes relative paths straight after markdownlint's options: a root file named `--draft.md` stops the run with "unknown option" before any file of its batch is checked, and the check pass, which only collects file:line diagnostics, reads that exit as clean | Fixed, as rework on T010 (DRIFT-031) |
+| `finding-779269bbfea70a87` (minor) | `scripts/internal/specrew-hook-health.ps1:465` | Every Specrew Claude hook command over the 6,400 warning bound is reported as one Claude Code "will not run", though the recorded refusal limit is 8,000 | Fixed, as rework on T007 (DRIFT-032) |
+
+Both were read against the code and are real. The first was proven on the real tool, markdownlint-cli 0.50.1, in a
+scratch project with npm's cache and prefix in a temporary folder: `npx --yes markdownlint-cli --draft.md README.md`
+exits 1 with "error: unknown option '--draft.md'" and checks nothing; after `--`, both files are linted.
+
+The budget was spent with the major finding open. The engine offered the maintainer four lines; the maintainer typed
+`approved for allowance reset` in the crew's session at 14:00 local, and the stored record holds it
+(`.specrew/review/allowance-reset/pending-allowance-reset.json`, captured from the typed prompt, not yet spent). It
+grants one fix round and one verification round (DRIFT-030).
+
+| Finding | Status | Red | Fix | Rework |
+| --- | --- | --- | --- | --- |
+| `finding-f2ddb1d3c354dc5f` | fixed | `d0153eede` | `f6bfb246d` | 0.75 on T010 (DRIFT-031) |
+| `finding-779269bbfea70a87` | fixed | `88ab5377e` | `2f9172c8e` | 0.25 on T007 (DRIFT-032) |
+
+Round 3's rework in all: 1.0 point, outside the cap. Both findings are fixed and await the verification round.
