@@ -137,5 +137,8 @@ red first (red `b302b2a1a`, fix `7a08765c0`, 0.75 on T010, DRIFT-033). Cross-Pla
 on the maintainer's one rerun. The plan gained the lane `f207-honesty-suite` (`498ccc83a`), and the verification round
 launches only on a pushed head with all three push workflows green.
 
+The iteration's cap: the maintainer raised it from 20 to 22 for this iteration at 14:00 local on 2026-12-07 ("207:
+raise iteration 1's cap to 22", relayed by the reviewer session); actual task effort is 21.0 (DRIFT-034).
+
 Round 3's rework in all: 1.75 points, outside the cap. Both findings and the regression are fixed and await the
 verification round.

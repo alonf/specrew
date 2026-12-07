@@ -22,16 +22,16 @@
 
 ## Summary
 
-**Total drift events**: 33
-**Resolution rate**: 100% (33/33 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 34
+**Resolution rate**: 100% (34/34 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028 and
-DRIFT-031 to DRIFT-033, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029 and DRIFT-030,
-records)
+DRIFT-031 to DRIFT-033, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029, DRIFT-030 and
+DRIFT-034, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
-and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), outside the cap. The cap of 20 counts actual task points; the cap
-question is with the maintainer.
+and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
+maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -909,6 +909,20 @@ question is with the maintainer.
 - **Effort**: 0.75 points of rework on T010, outside the cap.
 - **Class closure**: Case 8 fails if any machinery path reaches the lint step or is rewritten. The honesty lane runs the
   suite that caught this in every round's preflight, and the green push CI the launch waits for covers the rest.
+
+### DRIFT-034 — The maintainer raised this iteration's cap to 22 (records)
+
+- **What happened**: T001 to T012 and E54 took 21.0 points against the cap of 20 (the task overrun 2.0: T005, T006,
+  T007 and E54, 0.5 each); the cap question went to the maintainer.
+- **Decision**: the maintainer's words, relayed by the reviewer session with their time: "207: raise iteration 1's cap
+  to 22" (14:00 local, 2026-12-07). The decision is written in `plan.md`'s Notes, here and in `review.md`. The Effort
+  Model's Capacity per Iteration keeps 20 with a sentence pointing to the Notes: the validator refused 22 there
+  ("plan.md Effort Model 'Capacity per Iteration' value '22' does not match iteration-config '20'"), and the project
+  default in `.specrew/iteration-config.yml` stays 20 because the word covers iteration 1 only (the reviewer
+  session's rulings). Committed after the push of `7a08765c0` went green on Specrew CI, Test and Cross-Platform
+  Validation, as ruled. E entry pending, added after sign-off.
+- **Effort**: none against a task.
+- **Class closure**: NONE — a capacity decision, recorded.
 
 <!--
   Every new ### DRIFT-... event includes:

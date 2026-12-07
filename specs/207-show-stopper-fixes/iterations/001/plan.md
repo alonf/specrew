@@ -54,7 +54,7 @@ E37, E38, E45, E46) are not in this iteration; their requirements are listed und
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 20 | The cap in .specrew/iteration-config.yml. |
+| Capacity per Iteration | 20 | The cap in .specrew/iteration-config.yml. Iteration 001 runs under a cap of 22 by the maintainer's decision; see Notes. |
 | Iteration Bounding | scope | Scope fixed by the plan verdict. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
 | Overcommit Threshold | 1.0 | 19 planned plus E35's spent point is 20, at the cap. |
@@ -90,7 +90,10 @@ E37, E38, E45, E46) are not in this iteration; their requirements are listed und
 ## Notes
 
 - **Capacity**: 19 planned. E35 (the first records commit, 1 point) was spent before this plan (`704fb6dad`), so the
-  iteration totals 20 against the cap of 20.
+  iteration totals 20 against the cap of 20. Actual: 21.0 (the task overrun 2.0, `drift-log.md`). The maintainer
+  raised this iteration's cap to 22: "207: raise iteration 1's cap to 22" (14:00 local, 2026-12-07, relayed by the
+  reviewer session; DRIFT-034). The Effort Model keeps 20, the project default in `.specrew/iteration-config.yml`,
+  which the validator requires that field to match. Review rework stays outside the cap.
 - **The split is the maintainer's choice at the plan verdict** (feature plan, Capacity and Iterations). If they keep
   the amended four-iteration split instead, this plan is redrawn at 26.5 planned with a recorded cap override.
 - **Design**: Option B, `design-analysis.md` in this folder; the reviewer session's twelve answers are its decisions.
