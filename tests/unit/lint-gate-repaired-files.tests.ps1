@@ -55,14 +55,14 @@ try {
     Invoke-FixtureGit config core.autocrlf false
     Write-FixtureFile 'README.md' "#Fixable readme`n"
     Write-FixtureFile 'docs/guide.md' "#Fixable guide`n"
-    Write-FixtureFile 'notes/crew-note.md' "# Note`n"
+    Write-FixtureFile 'docs/crew-note.md' "# Note`n"
     Write-FixtureFile 'scripts/tool.ps1' "'tool'`n"
     Invoke-FixtureGit add -A
     Invoke-FixtureGit commit --quiet -m fixture
     # The crew's own uncommitted work, dirty BEFORE the lint step: a Markdown file the lint step also repairs.
-    Write-FixtureFile 'notes/crew-note.md' "# Note`n`n#Fixable crew edit`n"
+    Write-FixtureFile 'docs/crew-note.md' "# Note`n`n#Fixable crew edit`n"
 
-    $changed = @('README.md', 'docs/guide.md', 'notes/crew-note.md') | ForEach-Object { Join-Path $project $_ }
+    $changed = @('README.md', 'docs/guide.md', 'docs/crew-note.md') | ForEach-Object { Join-Path $project $_ }
     function Get-ChangedMarkdownFiles { param([string]$ProjectRoot) return $changed }
 
     Write-Host 'Case 1: the lint gate returns the files it repaired that were clean before it'
@@ -72,11 +72,11 @@ try {
     Assert-True ($null -eq $gateError) ("the gate runs ({0})" -f $gateError)
     $repaired = @(if ($null -ne $gate -and $gate.PSObject.Properties['RepairedCleanPaths']) { @($gate.RepairedCleanPaths) })
     Assert-True ((@($repaired | Sort-Object) -join ',') -eq 'docs/guide.md,README.md') ("it returns README.md and docs/guide.md, relative to the project root (got: '{0}')" -f ($repaired -join ','))
-    Assert-True ($repaired -notcontains 'notes/crew-note.md') 'it does not return a file that was uncommitted before the lint step'
+    Assert-True ($repaired -notcontains 'docs/crew-note.md') 'it does not return a file that was uncommitted before the lint step'
     Assert-True ([IO.File]::ReadAllText((Join-Path $project 'README.md')) -match '^# Fixable') 'the stand-in did repair the files (fixture sanity)'
 
     Write-Host 'Case 2: the gate preflight''s working-tree check exempts those files and names them'
-    Invoke-FixtureGit checkout --quiet -- notes/crew-note.md
+    Invoke-FixtureGit checkout --quiet -- docs/crew-note.md
     $control = Get-WorkingTreeCheck (Invoke-SpecrewGatePreflight -ProjectRoot $project -BoundaryType plan)
     Assert-True ($control.status -eq 'fail') ("without the repaired list the check refuses on the lint step's repairs (control; got {0})" -f $control.status)
     $withList = $null
@@ -101,10 +101,10 @@ try {
     $closeoutOut = @(try { Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $project -BoundaryType 'feature-closeout' -LintRepairedPaths @('README.md', 'docs/guide.md') 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $closeoutError = $_.Exception.Message })
     Assert-True ($null -eq $closeoutError) ("with the repaired list the closeout gate does not refuse (got: {0})" -f $closeoutError)
     Assert-True ((($closeoutOut -join "`n") -match 'README\.md') -and (($closeoutOut -join "`n") -match 'docs/guide\.md')) ("and it names the files it exempted (got: {0})" -f ($closeoutOut -join ' | '))
-    Write-FixtureFile 'notes/crew-note.md' "# Note`n`nA crew edit`n"
+    Write-FixtureFile 'docs/crew-note.md' "# Note`n`nA crew edit`n"
     $crewError = $null
     try { Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $project -BoundaryType 'feature-closeout' -LintRepairedPaths @('README.md', 'docs/guide.md') 3>$null 2>$null } catch { $crewError = $_.Exception.Message }
-    Assert-True ($null -ne $crewError -and $crewError -match 'notes/crew-note\.md' -and $crewError -notmatch 'README\.md') ("the crew's own uncommitted file still refuses, and is the only one named (got: {0})" -f $crewError)
+    Assert-True ($null -ne $crewError -and $crewError -match 'docs/crew-note\.md' -and $crewError -notmatch 'README\.md') ("the crew's own uncommitted file still refuses, and is the only one named (got: {0})" -f $crewError)
 
     Write-Host 'Case 4: the sync hands the lint gate''s list to both working-tree checks'
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1'), [ref]$null, [ref]$null)
