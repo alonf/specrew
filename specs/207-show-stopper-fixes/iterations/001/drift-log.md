@@ -22,11 +22,11 @@
 
 ## Summary
 
-**Total drift events**: 34
-**Resolution rate**: 100% (34/34 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 35
+**Resolution rate**: 100% (35/35 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028 and
-DRIFT-031 to DRIFT-033, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029, DRIFT-030 and
-DRIFT-034, records)
+DRIFT-031 to DRIFT-033, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029, DRIFT-030,
+DRIFT-034 and DRIFT-035, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
@@ -923,6 +923,45 @@ maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
   Validation, as ruled. E entry pending, added after sign-off.
 - **Effort**: none against a task.
 - **Class closure**: NONE — a capacity decision, recorded.
+
+### DRIFT-035 — Round 4's preflight failed on the honesty lane: the pre-launch lane run did not use the engine's layout (records)
+
+- **What happened**: round 4 launched at 16:53 local on 2026-12-07 on `ba25ff35d`, pushed and green on Specrew CI,
+  Test and Cross-Platform Validation. Its preflight failed after 4,235.5 s: run `run-20261207-145329244-20c08ed9`,
+  reason "verification-command-failed:f207-honesty-suite:diagnostics-require-command-scoped-disclosure", runtime
+  outcome `preflight-failed`, no findings. The reviewer was not invoked and no round was spent; the allowance reset's
+  rounds are intact. The home hook set and the home npm cache were unchanged.
+- **The 14 suites**: the lane, run alone through `run-lane.ps1` in a copy laid out as the engine lays out its
+  verification copy, failed in 1,308 s of its 2,490 s limit, on exits, not a timeout:
+  `pending-verdict-stop-artifact`, `distribution-module-update`, `consumer-applicability-firewall`, `release-model`,
+  `verification-plan-supplier`, `code-rules-skill-multihost`, `design-workshop-claude-tool-safety`,
+  `product-domain-multihost`, `lens-conduct-delivery`, `workshop-controller-initialization`,
+  `governed-feature-workshop-controller`, `workshop-state-transition-table`, `consumer-language` and
+  `specify-workshop-routing`. Specrew CI ran the same honesty suite green on `ba25ff35d`, so the failures follow from
+  the layout, not the code.
+- **Cause, the slip**: the engine runs the lanes on the reviewed-state digest tree, which in this repository strips
+  905 files against HEAD: `.specify` (226), `.specrew` (198, the plan file written back), `.squad` (258), `.agents`
+  (38), `.claude` (41), `.copilot` (32), `.codex` (5), `.cursor` (33), `.github` (72), `AGENTS.md` and `CLAUDE.md`.
+  The pre-launch lane runs for rounds 2, 3 and 4 used one scratch script that cloned HEAD with no session state file
+  and stripped none of them; this log and the scope files called that "the review layout", and it was not one. Rounds
+  2 and 3 passed because no lane then needed a stripped file; the honesty lane does.
+- **Decision** (the reviewer session's ruling): the honesty lane cannot pass in the review layout, and the launch
+  condition already covers its suites on the full tree, since CI runs them on the pushed head the round waits for. So
+  `b61e7100f` removes the lane, and raises `f207-i001-suites`'s limit by the twice rule from its largest measured
+  time, 268 s before round 3: 268 x 2 = 536, rounded up to 540 s. DRIFT-033's class closure ("the honesty lane runs
+  the suite that caught this in every round's preflight") no longer holds; the green push CI the launch waits for
+  carries it.
+- **New rule**: every pre-launch lane run uses the engine's real layout: HEAD at the launch head, the working tree and
+  index replaced by the digest tree, and the plan file written back.
+- **Recorded for the maintainer**, E entries pending, added after sign-off:
+  - E62: suites in the honesty runner leave folders in `%TEMP%`; nothing there is deleted without the maintainer's word.
+  - E63: in Specrew's own source repository, the engine's review layout strips files that its own suites need, such as
+    `.github` and the host folders.
+  - `run-lane.ps1` keeps the lane's last lines, which for the honesty runner are its summary list, so each failed
+    suite's own last lines are lost.
+- **Effort**: none against a task; the plan file and the crew's own tooling.
+- **Class closure**: NONE — the pre-launch run is the crew's tooling outside the repository, now built on the digest
+  tree; the engine's layout in its own source repository is E63's question for the maintainer.
 
 <!--
   Every new ### DRIFT-... event includes:
