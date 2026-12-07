@@ -8,6 +8,10 @@
 # Measured before the fix: Invoke-MarkdownLintAutoFix (extensions/specrew-speckit/scripts/shared-governance.ps1) put
 # every changed Markdown file, as an absolute path, on ONE npx command line per pass; with enough files that line passed
 # Windows' limit and the launch failed with an exception that escaped the gate raw.
+#
+# Round 3 finding-f2ddb1d3c354dc5f (Cases 5 to 7): the paths follow a '--', so a file named like an option is linted as
+# a file; a check that exits nonzero and names no file and line leaves its batch unchecked, and the gate fails on it;
+# the tool being unavailable stays a warning.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
@@ -30,7 +34,11 @@ $project = Join-Path $work 'project'
 [IO.Directory]::CreateDirectory($project) | Out-Null
 
 # The recording stand-in. Mode: 'record' (the fix pass changes nothing; the check pass reports each file whose name
-# contains "bad" and exits 1), or 'throw' (the launch cannot start).
+# contains "bad" and exits 1), 'throw' (the launch cannot start), 'option-error' (the check pass exits 1 with an
+# option error and names no file and line), or 'unavailable' (npm reports ENOENT).
+# In every mode it reads its arguments as markdownlint-cli 0.50.1 does (measured, round 3 finding-f2ddb1d3c354dc5f):
+# before a '--', an argument that starts with '-' is an option, and an unknown one stops the run with
+# "error: unknown option '<name>'", exit 1, before any file is checked.
 $script:Calls = [Collections.Generic.List[object]]::new()
 $script:Mode = 'record'
 function npx {
@@ -38,8 +46,20 @@ function npx {
     $script:Calls.Add([pscustomobject]@{ Args = $argList; Location = (Get-Location).Path; Line = ('npx ' + (($argList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')) })
     if ($script:Mode -eq 'throw') { throw [System.ComponentModel.Win32Exception]::new(206, 'The filename or extension is too long.') }
     $global:LASTEXITCODE = 0
+    if ($script:Mode -eq 'unavailable') { return 'npm ERR! code ENOENT' }
+    $endOfOptions = $false
+    $paths = [Collections.Generic.List[string]]::new()
+    foreach ($a in $argList) {
+        if (-not $endOfOptions -and $a -eq '--') { $endOfOptions = $true; continue }
+        if (-not $endOfOptions -and $a.StartsWith('-')) {
+            if ($a -notin @('--yes', '--fix')) { $global:LASTEXITCODE = 1; return ("error: unknown option '{0}'" -f $a) }
+            continue
+        }
+        if ($a -ne 'markdownlint-cli') { $paths.Add($a) }
+    }
     if ($argList -notcontains '--fix') {
-        $bad = @($argList | Where-Object { $_ -match 'bad' -and $_ -match '\.md$' })
+        if ($script:Mode -eq 'option-error') { $global:LASTEXITCODE = 1; return "error: unknown option '--no-such-option'" }
+        $bad = @($paths | Where-Object { $_ -match 'bad' -and $_ -match '\.md$' })
         foreach ($b in $bad) { Write-Output ('{0}:3 error MD013/line-length Line length [Expected: 120; Actual: 200]' -f $b) }
         if ($bad.Count -gt 0) { $global:LASTEXITCODE = 1 }
     }
@@ -99,6 +119,46 @@ try {
     Assert-True (@($script:Calls | Where-Object { ($_.Args -join ' ').Length -gt 8000 }).Count -eq 0) 'no launch carried it'
     Assert-True ($script:Calls.Count -le 4) ("it did not loop on it ({0} launches)" -f $script:Calls.Count)
     Assert-True (@($script:Calls | Where-Object { $_.Args -contains '--fix' } | ForEach-Object { @($_.Args | Where-Object { $_ -match '\.md$' }) }).Count -eq 2) 'the other two files were still linted'
+
+    # Round 3 finding-f2ddb1d3c354dc5f (rework on T010). The relative paths went straight after markdownlint's options,
+    # so a root file named '--draft.md' was read as an option: the tool stopped with "unknown option" before checking any
+    # file of the batch, and the check pass, which only collected file:line diagnostics, read that exit as clean.
+    Write-Host 'Case 5: a root file whose name starts with "--" is linted as a file, and so is the rest of its batch'
+    $script:Calls.Clear(); $script:Mode = 'record'
+    $dash = Join-Path $project '--draft.md'
+    $badRoot = Join-Path $project 'bad-readme.md'
+    foreach ($f in $dash, $badRoot) { [IO.File]::WriteAllText($f, "# Root`n", [Text.UTF8Encoding]::new($false)) }
+    $dashResult = Invoke-MarkdownLintAutoFix -MarkdownFiles @($dash, $badRoot) -ProjectRoot $project
+    $rejected = @($script:Calls | Where-Object { $_.Args -contains '--draft.md' -and ($_.Args.IndexOf('--') -lt 0 -or $_.Args.IndexOf('--') -gt $_.Args.IndexOf('--draft.md')) })
+    Assert-True ($rejected.Count -eq 0) ("no launch passes '--draft.md' where the tool reads options ({0} of {1} launches do)" -f $rejected.Count, $script:Calls.Count)
+    Assert-True (@($dashResult.UnfixableViolations | Where-Object { $_ -match '^bad-readme\.md:3: MD013' }).Count -eq 1) ("the batch is checked: the other file's violation is reported (got: '{0}')" -f (@($dashResult.UnfixableViolations) -join ' | '))
+    function Get-ChangedMarkdownFiles { param([string]$ProjectRoot) return @($dash, $badRoot) }
+    $dashError = $null
+    try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>$null 2>$null | Out-Null } catch { $dashError = $_.Exception.Message }
+    Assert-True ($null -ne $dashError -and $dashError -match 'bad-readme\.md:3') ("the sync's lint gate does not pass: it stops on the violation (got: {0})" -f $dashError)
+
+    Write-Host 'Case 6: a check that exits nonzero and names no file and line leaves its batch unchecked, and the gate fails'
+    $script:Calls.Clear(); $script:Mode = 'option-error'
+    $okPair = @($files[0], $files[1])
+    $unexplained = Invoke-MarkdownLintAutoFix -MarkdownFiles $okPair -ProjectRoot $project
+    $unchecked = @(if ($unexplained.PSObject.Properties['UncheckedBatches']) { @($unexplained.UncheckedBatches) })
+    Assert-True ($unchecked.Count -eq 1 -and [int]$unchecked[0].FileCount -eq 2 -and [string]$unchecked[0].Tail -match 'unknown option') ("the result names the unchecked batch, its file count and the tool's last lines (got: {0})" -f $(if ($unchecked.Count -gt 0) { "$($unchecked[0].FileCount) files: $($unchecked[0].Tail)" } else { 'no UncheckedBatches' }))
+    function Get-ChangedMarkdownFiles { param([string]$ProjectRoot) return $okPair }
+    $script:Calls.Clear()
+    $uncheckedError = $null
+    $uncheckedOut = @(try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $uncheckedError = $_.Exception.Message })
+    Assert-True ($null -ne $uncheckedError -and $uncheckedError -match '\b2 file' -and $uncheckedError -match 'unknown option') ("the gate fails, naming the batch's file count and the tool's last lines (got: {0})" -f $(if ($uncheckedError) { $uncheckedError } else { $uncheckedOut -join ' | ' }))
+    Assert-True ($null -eq $uncheckedError -or $uncheckedError -notmatch '(?i)could not start|unavailable') 'it is not reported as the tool being unavailable'
+    $script:Calls.Clear()
+    $reportError = $null
+    $reportOut = @(try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project -ReportOnly 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $reportError = $_.Exception.Message })
+    Assert-True ($null -eq $reportError -and ($reportOut -join "`n") -match '(?i)not checked' -and ($reportOut -join "`n") -notmatch '(?i)reports nothing') ("the preflight-only mode warns that the files were not checked, and refuses nothing (got: {0})" -f $(if ($reportError) { $reportError } else { $reportOut -join ' | ' }))
+
+    Write-Host 'Case 7: control - the tool unavailable stays a warning'
+    $script:Calls.Clear(); $script:Mode = 'unavailable'
+    $unavailError = $null
+    $unavailOut = @(try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $unavailError = $_.Exception.Message })
+    Assert-True ($null -eq $unavailError -and ($unavailOut -join "`n") -match '(?i)unavailable') ("the gate warns and goes on (got: {0})" -f $(if ($unavailError) { $unavailError } else { $unavailOut -join ' | ' }))
 }
 finally {
     Remove-Item Function:\npx -ErrorAction SilentlyContinue
