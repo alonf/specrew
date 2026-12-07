@@ -25,13 +25,15 @@ BeforeAll {
         return $root
     }
 
-    function script:Set-Snapshot([string]$Root, [string]$Schema = '1', [string[]]$StatusLines = @('?? from-snapshot.txt')) {
+    # Feature 207 round 2 sweep (readers 3 and 4): schema 2 carries the shared reader's entries, not porcelain lines.
+    function script:Set-Snapshot([string]$Root, [string]$Schema = '2', [string]$EntryPath = 'from-snapshot.txt') {
         $script:SpecrewHookGitSnapshotCache = $null
         $path = Join-Path $script:Work ('git-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
         [ordered]@{
             schema = $Schema; project_root = [IO.Path]::GetFullPath($Root).TrimEnd([char]'\', [char]'/'); taken_at = '2026-11-18T00:00:00Z'
             rev_parse_ok = $true; inside = 'true'; prefix = ''; branch = 'main'
-            head_ok = $false; head = ''; head_short = ''; subject = ''; status_ok = $true; status_lines = @($StatusLines)
+            head_ok = $false; head = ''; head_short = ''; subject = ''
+            status_ok = $true; status_entries = @([ordered]@{ status = '??'; path = $EntryPath; source = $null }); status_warning = ''
         } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $path -Encoding utf8NoBOM
         $env:SPECREW_HOOK_GIT_SNAPSHOT = $path
     }
@@ -87,7 +89,9 @@ Describe 'T025: a snapshot answers only for the project it was taken in' {
 
     It 'a snapshot of an unknown schema, or an unreadable one, is never used' {
         $root = script:New-SnapshotProject -Name 'schema'
-        script:Set-Snapshot -Root $root -Schema '2'
+        script:Set-Snapshot -Root $root -Schema '1'
+        Get-SpecrewHookGitSnapshot -ProjectRoot $root | Should -BeNullOrEmpty -Because 'schema 1 carried porcelain lines; a reader that expects entries must not use it'
+        script:Set-Snapshot -Root $root -Schema '3'
         Get-SpecrewHookGitSnapshot -ProjectRoot $root | Should -BeNullOrEmpty
         $script:SpecrewHookGitSnapshotCache = $null
         Set-Content -LiteralPath $env:SPECREW_HOOK_GIT_SNAPSHOT -Value '{ not json' -Encoding utf8NoBOM
