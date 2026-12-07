@@ -216,15 +216,95 @@ function Get-SpecrewHookMissingEventRegistrations {
     return $missing.ToArray()
 }
 
+function Get-SpecrewHookCommandMeasure {
+    # Feature 207 T006/T007 (E01): Claude Code's own measure of a hook command - its UTF-8 bytes plus the count of '"'
+    # plus the count of '\'. Claude Code 2.1.334 refuses a hook command above 8,000 on this measure (T006 measured it).
+    [OutputType([int])]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Command)
+    return [Text.Encoding]::UTF8.GetByteCount($Command) + ($Command.Length - $Command.Replace('"', '').Length) + ($Command.Length - $Command.Replace('\', '').Length)
+}
+
+function Get-SpecrewClaudeCodeVersion {
+    # Feature 207 T007 (E01, FR-003): the Claude Code version on this machine. It runs `claude --version` only, which
+    # prints the version and exits without starting a session; it starts claude directly, with no shell and so no
+    # profile; and it kills it past a time limit, so a health check never hangs. Never throws: { Version; Reason }, with
+    # Version $null and the reason when it could not be read.
+    [OutputType([pscustomobject])]
+    param([string]$Executable, [int]$TimeoutMilliseconds = 5000)
+    try {
+        $exe = $Executable
+        if ([string]::IsNullOrWhiteSpace($exe)) {
+            $found = Get-Command -Name 'claude' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -ne $found) { $exe = [string]$found.Source }
+        }
+        if ([string]::IsNullOrWhiteSpace($exe)) { return [pscustomobject]@{ Version = $null; Reason = 'claude was not found on PATH' } }
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return [pscustomobject]@{ Version = $null; Reason = ("'{0}' was not found" -f $exe) } }
+        $startInfo = [Diagnostics.ProcessStartInfo]::new($exe)
+        $startInfo.ArgumentList.Add('--version')
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.RedirectStandardInput = $true
+        $process = [Diagnostics.Process]::Start($startInfo)
+        $process.StandardInput.Close()
+        $outputTask = $process.StandardOutput.ReadToEndAsync()
+        $null = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeoutMilliseconds)) {
+            try { $process.Kill($true) } catch { $null = $_ }
+            return [pscustomobject]@{ Version = $null; Reason = ("claude --version did not answer within {0} ms" -f $TimeoutMilliseconds) }
+        }
+        $match = [regex]::Match([string]$outputTask.Result, '(\d+\.\d+\.\d+)')
+        if ($process.ExitCode -ne 0 -or -not $match.Success) { return [pscustomobject]@{ Version = $null; Reason = ("claude --version gave no version (exit {0})" -f $process.ExitCode) } }
+        return [pscustomobject]@{ Version = $match.Groups[1].Value; Reason = $null }
+    }
+    catch { return [pscustomobject]@{ Version = $null; Reason = $_.Exception.Message } }
+}
+
+function Get-SpecrewClaudeHookLengthFindings {
+    # Feature 207 T007 (E01, FR-003): the Specrew Claude hook commands over the bound recorded in
+    # hosts/claude/host.psd1 (HookCommandBound), by event with their measure. A user's own hook is never counted.
+    # Never throws.
+    [OutputType([object[]])]
+    param([AllowNull()]$ParsedConfig, [AllowNull()]$Bound)
+    $findings = New-Object System.Collections.Generic.List[object]
+    try {
+        if ($null -eq $ParsedConfig -or $null -eq $Bound) { return $findings.ToArray() }
+        $limit = [int](Get-ManifestValue -Map $Bound -Key 'Characters' -Default 0)
+        if ($limit -le 0 -or -not $ParsedConfig.PSObject.Properties['hooks'] -or $null -eq $ParsedConfig.hooks -or $ParsedConfig.hooks -is [System.Array]) { return $findings.ToArray() }
+        foreach ($eventProperty in $ParsedConfig.hooks.PSObject.Properties) {
+            foreach ($group in @($eventProperty.Value)) {
+                if ($null -eq $group -or -not $group.PSObject.Properties['hooks']) { continue }
+                foreach ($hook in @($group.hooks)) {
+                    if ($null -eq $hook -or -not $hook.PSObject.Properties['command']) { continue }
+                    $command = [string]$hook.command
+                    $text = Get-SpecrewHookInspectionText -Value $command
+                    if (-not ($text.Contains('specrew-hook-dispatcher.ps1') -or $text.Contains('specrew-hook-launch.ps1'))) { continue }
+                    $measure = Get-SpecrewHookCommandMeasure -Command $command
+                    if ($measure -gt $limit) { $findings.Add([pscustomobject]@{ Event = [string]$eventProperty.Name; Measure = $measure }) | Out-Null }
+                }
+            }
+        }
+    }
+    catch { $null = $_ }
+    return $findings.ToArray()
+}
+
 function Get-SpecrewHooksStatus {
     # Per hook-capable host: installed | missing | stale | opted-out | failed. Fail-open (never throws).
     # State precedence: opted-out (marker present) > missing (no config file) > failed (config unparsable) >
     # installed/stale/missing (by ownership token). "stale" = a Specrew entry exists but not in the
     # current manifest-declared command binding, i.e. `specrew hooks install` would change it.
+    # Feature 207 T007 (E01, FR-003): for Claude, each Specrew hook command over the recorded bound is named, with the
+    # update as its fix, and a Claude Code version the bound was not measured on - or one that could not be read - is
+    # said. -ClaudeCodeVersion and -ClaudeExecutable are seams; by default the version is read with
+    # Get-SpecrewClaudeCodeVersion, only when a Claude hook config is there to check.
     [OutputType([object[]])]
     param(
         [Parameter(Mandatory)][string]$ProjectPath,
-        [string]$UserHomeOverride
+        [string]$UserHomeOverride,
+        [string]$ClaudeCodeVersion,
+        [string]$ClaudeExecutable
     )
     $userHome = if (-not [string]::IsNullOrWhiteSpace($UserHomeOverride)) { $UserHomeOverride } else { [Environment]::GetFolderPath('UserProfile') }
     $rows = New-Object System.Collections.Generic.List[object]
@@ -232,6 +312,7 @@ function Get-SpecrewHooksStatus {
         $configPath = Get-SpecrewHostHookConfigPath -HostKind $hostKind -ProjectPath $ProjectPath -UserHome $userHome
         $optOut = Get-SpecrewHostOptOutMarkerPath -HostKind $hostKind -ProjectPath $ProjectPath -UserHome $userHome
         $state = 'missing'; $detail = 'no Specrew hook entry'
+        $parsedConfig = $null
 
         # Defensive: a malformed future manifest could omit path fields. Keep the "never throws" contract
         # real by reporting unknown rather than passing $null to Test-Path.
@@ -341,6 +422,28 @@ function Get-SpecrewHooksStatus {
                             $detail = 'no Specrew hook entry'
                         }
                     }
+                }
+            }
+        }
+        if ($hostKind -eq 'claude' -and $null -ne $parsedConfig -and $state -notin @('opted-out', 'failed')) {
+            $bound = Get-ManifestValue -Map (Get-SpecrewHookHealthManifest -HostKind 'claude') -Key 'HookCommandBound' -Default $null
+            if ($null -ne $bound) {
+                $invariant = [Globalization.CultureInfo]::InvariantCulture
+                $measuredOn = [string](Get-ManifestValue -Map $bound -Key 'ClaudeCodeVersion' -Default '')
+                $limitText = ([int](Get-ManifestValue -Map $bound -Key 'Characters' -Default 0)).ToString('N0', $invariant)
+                $refusalText = ([int](Get-ManifestValue -Map $bound -Key 'FormulaLimit' -Default 0)).ToString('N0', $invariant)
+                $findings = @(Get-SpecrewClaudeHookLengthFindings -ParsedConfig $parsedConfig -Bound $bound)
+                if ($findings.Count -gt 0) {
+                    $state = 'stale'
+                    $named = @($findings | ForEach-Object { '{0} {1}' -f $_.Event, ([int]$_.Measure).ToString('N0', $invariant) }) -join ', '
+                    $detail = ("Claude Code will not run these Specrew hook commands, each over the bound of {0} (UTF-8 bytes plus each quote and backslash; Claude Code {1} refuses a hook command above {2}): {3}. Fix: run specrew update." -f $limitText, $measuredOn, $refusalText, $named)
+                }
+                $version = if (-not [string]::IsNullOrWhiteSpace($ClaudeCodeVersion)) { [pscustomobject]@{ Version = $ClaudeCodeVersion; Reason = $null } } else { Get-SpecrewClaudeCodeVersion -Executable $ClaudeExecutable }
+                if ($null -eq $version.Version) {
+                    $detail = ("{0} The Claude Code version could not be read ({1}); the length check used the bound measured on Claude Code {2}." -f $detail, $version.Reason, $measuredOn).Trim()
+                }
+                elseif ([string]$version.Version -ne $measuredOn) {
+                    $detail = ("{0} This machine runs Claude Code {1}; the bound was not measured on that version (it was measured on {2}), so a command under it is not proven to run." -f $detail, $version.Version, $measuredOn).Trim()
                 }
             }
         }
