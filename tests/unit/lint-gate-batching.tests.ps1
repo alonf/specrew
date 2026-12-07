@@ -1,0 +1,113 @@
+#requires -Version 7.0
+# specrew-test-home: not-a-writer - calls the lint step with a recording stand-in for npx (a PowerShell function, which runs before any executable of that name) on files in a temp folder; runs no npm and no Specrew entry point
+#
+# Feature 207 T010 (E05, FR-006, FR-007). The lint step of a boundary sync launches markdownlint in batches under 8,000
+# characters, on paths relative to the project root (launched from it), with the same findings; a launch that cannot
+# start is named with its reason and one step; a single path over the limit is named and not looped.
+#
+# Measured before the fix: Invoke-MarkdownLintAutoFix (extensions/specrew-speckit/scripts/shared-governance.ps1) put
+# every changed Markdown file, as an absolute path, on ONE npx command line per pass; with enough files that line passed
+# Windows' limit and the launch failed with an exception that escaped the gate raw.
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$script:AssertionCount = 0
+$script:Failures = [Collections.Generic.List[string]]::new()
+function Assert-True {
+    param([bool] $Condition, [string] $Message)
+    $script:AssertionCount++
+    if (-not $Condition) { $script:Failures.Add($Message); Write-Host "FAIL: $Message" -ForegroundColor Red; return }
+    Write-Host "PASS: $Message" -ForegroundColor Green
+}
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+. (Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1')
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ('f207-t010-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$project = Join-Path $work 'project'
+[IO.Directory]::CreateDirectory($project) | Out-Null
+
+# The recording stand-in. Mode: 'record' (the fix pass changes nothing; the check pass reports each file whose name
+# contains "bad" and exits 1), or 'throw' (the launch cannot start).
+$script:Calls = [Collections.Generic.List[object]]::new()
+$script:Mode = 'record'
+function npx {
+    $argList = @($args | ForEach-Object { [string]$_ })
+    $script:Calls.Add([pscustomobject]@{ Args = $argList; Location = (Get-Location).Path; Line = ('npx ' + (($argList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')) })
+    if ($script:Mode -eq 'throw') { throw [System.ComponentModel.Win32Exception]::new(206, 'The filename or extension is too long.') }
+    $global:LASTEXITCODE = 0
+    if ($argList -notcontains '--fix') {
+        $bad = @($argList | Where-Object { $_ -match 'bad' -and $_ -match '\.md$' })
+        foreach ($b in $bad) { Write-Output ('{0}:3 error MD013/line-length Line length [Expected: 120; Actual: 200]' -f $b) }
+        if ($bad.Count -gt 0) { $global:LASTEXITCODE = 1 }
+    }
+}
+
+try {
+    # 400 files whose relative paths are about 70 characters: as absolute paths on one line, far over 8,000.
+    $files = [Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt 400; $i++) {
+        $name = if ($i % 97 -eq 5) { 'bad' } else { 'ok' }
+        $rel = 'specs/207-batching-fixture/iterations/001/notes/{0}-{1:D4}-lint-batching-file.md' -f $name, $i
+        $abs = Join-Path $project $rel
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $abs)) | Out-Null
+        [IO.File]::WriteAllText($abs, "# Note $i`n", [Text.UTF8Encoding]::new($false))
+        $files.Add($abs)
+    }
+    $expectedBad = @($files | Where-Object { [IO.Path]::GetFileName($_) -match '^bad' }).Count
+
+    Write-Host 'Case 1: many files are linted in batches under 8,000 characters, on relative paths, from the project root'
+    $result = Invoke-MarkdownLintAutoFix -MarkdownFiles $files.ToArray() -ProjectRoot $project
+    $fixCalls = @($script:Calls | Where-Object { $_.Args -contains '--fix' })
+    $checkCalls = @($script:Calls | Where-Object { $_.Args -notcontains '--fix' })
+    Assert-True ($fixCalls.Count -ge 2 -and $checkCalls.Count -ge 2) ("each pass runs in more than one batch (fix {0}, check {1})" -f $fixCalls.Count, $checkCalls.Count)
+    $longest = (@($script:Calls | ForEach-Object { $_.Line.Length }) | Measure-Object -Maximum).Maximum
+    Assert-True ($longest -le 8000) ("every launch's command line is within 8,000 characters (longest {0})" -f $longest)
+    $paths = @($fixCalls | ForEach-Object { @($_.Args | Where-Object { $_ -match '\.md$' }) })
+    Assert-True (@($paths | Where-Object { [IO.Path]::IsPathRooted($_) }).Count -eq 0) ("the paths are relative to the project root ({0} rooted)" -f @($paths | Where-Object { [IO.Path]::IsPathRooted($_) }).Count)
+    Assert-True ($paths.Count -eq 400 -and @($paths | Sort-Object -Unique).Count -eq 400) ("every file is linted exactly once in the fix pass ({0} paths, {1} distinct)" -f $paths.Count, @($paths | Sort-Object -Unique).Count)
+    Assert-True (@($script:Calls | Where-Object { [IO.Path]::GetFullPath($_.Location).TrimEnd('\', '/') -ne [IO.Path]::GetFullPath($project).TrimEnd('\', '/') }).Count -eq 0) 'every launch runs from the project root'
+    Assert-True (@($result.UnfixableViolations).Count -eq $expectedBad) ("the same findings: every violation from every batch is reported ({0} of {1})" -f @($result.UnfixableViolations).Count, $expectedBad)
+    Assert-True ([string](Get-Location).Path -ne $project) 'the caller''s location is given back'
+
+    Write-Host 'Case 2: a launch that cannot start is named with its reason, and does not escape'
+    $script:Calls.Clear(); $script:Mode = 'throw'
+    $escaped = $null
+    try { $failed = Invoke-MarkdownLintAutoFix -MarkdownFiles @($files[0], $files[1]) -ProjectRoot $project } catch { $escaped = $_.Exception.Message }
+    Assert-True ($null -eq $escaped) ("the launch failure does not escape the lint step (escaped: {0})" -f $escaped)
+    if ($null -eq $escaped) {
+        Assert-True ($failed.PSObject.Properties['LaunchFailure'] -and [string]$failed.LaunchFailure -match 'too long') ("the result names the launch failure and its reason (got: {0})" -f $(if ($failed.PSObject.Properties['LaunchFailure']) { $failed.LaunchFailure } else { '(no LaunchFailure)' }))
+    }
+
+    Write-Host 'Case 3: the sync''s lint gate reports a launch failure with one step, not a raw error'
+    $script:Calls.Clear(); $script:Mode = 'throw'
+    function Get-ChangedMarkdownFiles { param([string]$ProjectRoot) return @($files[0], $files[1]) }
+    $gateError = $null
+    $gateOut = @(try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $gateError = $_.Exception.Message })
+    $gateText = (($gateOut -join "`n") + "`n" + [string]$gateError)
+    Assert-True ($gateText -match '(?i)could not start' -and $gateText -match 'too long') ("the gate says the lint step could not start, and why (got: {0})" -f $gateText.Trim())
+    Assert-True ($gateText -match '(?i)npx --yes markdownlint-cli --version') ("it gives the one step to check (got: {0})" -f $gateText.Trim())
+    Assert-True ($gateText -notmatch 'Win32Exception|at line:|ScriptStackTrace') 'no raw error text reaches the person'
+
+    Write-Host 'Case 4: a single path over the limit is named and not launched, and the rest still run'
+    $script:Calls.Clear(); $script:Mode = 'record'
+    $huge = Join-Path $project (('x' * 8100) + '.md')
+    $mixed = Invoke-MarkdownLintAutoFix -MarkdownFiles @($files[0], $huge, $files[1]) -ProjectRoot $project
+    Assert-True ($mixed.PSObject.Properties['OversizedPaths'] -and @($mixed.OversizedPaths).Count -eq 1) ("the result names the one path over the limit ({0})" -f $(if ($mixed.PSObject.Properties['OversizedPaths']) { @($mixed.OversizedPaths).Count } else { 'no OversizedPaths' }))
+    Assert-True (@($script:Calls | Where-Object { ($_.Args -join ' ').Length -gt 8000 }).Count -eq 0) 'no launch carried it'
+    Assert-True ($script:Calls.Count -le 4) ("it did not loop on it ({0} launches)" -f $script:Calls.Count)
+    Assert-True (@($script:Calls | Where-Object { $_.Args -contains '--fix' } | ForEach-Object { @($_.Args | Where-Object { $_ -match '\.md$' }) }).Count -eq 2) 'the other two files were still linted'
+}
+finally {
+    Remove-Item Function:\npx -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+if ($script:Failures.Count -gt 0) {
+    Write-Host ("lint gate batching: {0} of {1} assertions failed" -f $script:Failures.Count, $script:AssertionCount) -ForegroundColor Red
+    exit 1
+}
+Write-Host ("lint gate batching: all {0} assertions pass" -f $script:AssertionCount) -ForegroundColor Green
+exit 0
