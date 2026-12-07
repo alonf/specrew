@@ -14,9 +14,9 @@ BeforeAll {
     $script:Project = Join-Path $script:Work 'proj'
     $null = & git clone -q --shared --no-checkout $script:RepoRoot $script:Project 2>&1
     $null = & git -C $script:Project -c advice.detachedHead=false checkout -q --detach ([string](& git -C $script:RepoRoot rev-parse HEAD)) 2>&1
-    $pending = Join-Path $script:Work 'pending.patch'
-    & git -C $script:RepoRoot diff HEAD --binary | Set-Content -LiteralPath $pending -Encoding utf8NoBOM
-    if ((Get-Item -LiteralPath $pending).Length -gt 0) { $null = & git -C $script:Project apply --whitespace=nowarn $pending 2>&1 }
+    # Feature 207 round 2: through the one helper, which stops the suite when the changes cannot apply.
+    . (Join-Path $script:RepoRoot 'tests/support/scratch-clone-pending.ps1')
+    $null = Copy-SpecrewPendingChangesToClone -SourceRoot $script:RepoRoot -CloneRoot $script:Project -PatchPath (Join-Path $script:Work 'pending.patch')
     # The deployed-before-the-file shape: no reader beside the dispatcher, and none in the project's .specify copy.
     foreach ($relative in 'extensions/specrew-speckit/scripts/git-status-entries.ps1', '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1') {
         $file = Join-Path $script:Project $relative
