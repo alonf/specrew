@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# specrew-test-home: not-a-writer - calls the task-progress writers and the iteration state-truth check on fixture projects in temp folders; runs no Specrew entry point and no process
+# specrew-test-home: not-a-writer - calls the task-progress writers and the iteration state-truth check on fixture projects in temp folders; the one boundary sync runs in a child process whose HOME, USERPROFILE, APPDATA and LOCALAPPDATA point at a temp folder
 #
 # Feature 207 T005 (E13, FR-014, FR-015).
 #   FR-014: a write of task progress MUST NOT change a finished iteration's state, whatever the task ids, and MUST NOT
@@ -113,6 +113,52 @@ try {
     Assert-True ($issues.Count -ge 1) 'reserved-name: the check still refuses (the file is there)'
     Assert-True ($text -match 'dashboard\.md' -and $text -match '(?i)reserved') ("reserved-name: the refusal names dashboard.md and says the name is reserved (got: {0})" -f $text)
     Assert-True ($text -match '(?i)\bname\b.*\bcause\b|\bcause\b.*\bname\b|only because of (its|the) name') ("reserved-name: the refusal says the name alone is the cause (got: {0})" -f $text)
+
+    # The reviewer session's condition on T005 (7 Dec): the state writer no longer maps a legacy non-canonical phase
+    # ("implement") to before-implement; the boundary sync's crossing mirror replaces it, forward-only, with the phase
+    # its boundary reached. Prove an old project does not deadlock: the REAL boundary sync entry point (the extension
+    # wrapper), in a child process with a private home, on a git fixture whose state.md says "Current Phase: implement".
+    # Every check that runs before the mirror (the lint step, the gate preflight, the state-truth gate) must let it through.
+    Write-Host 'Case 7: the real boundary sync replaces a legacy "implement" phase with its boundary phase, and succeeds'
+    $root = Join-Path $work 'legacy-sync'
+    $homeDir = Join-Path $work 'legacy-sync-home'
+    $featureDir = Join-Path $root "specs/$feature"
+    $iter = Join-Path $featureDir 'iterations/001'
+    [IO.Directory]::CreateDirectory((Join-Path $iter 'quality')) | Out-Null
+    [IO.Directory]::CreateDirectory((Join-Path $root '.specrew')) | Out-Null
+    foreach ($d in 'AppData/Roaming', 'AppData/Local') { [IO.Directory]::CreateDirectory((Join-Path $homeDir $d)) | Out-Null }
+    [IO.File]::WriteAllText((Join-Path $root '.gitignore'), ".specrew/`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $featureDir 'spec.md'), "# Feature`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $featureDir 'plan.md'), "# Plan`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $featureDir 'tasks.md'), "# Tasks`n`n- [x] T001 Build the engine`n- [ ] T002 Wire the adapter`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'plan.md'), ((@('# Iteration Plan: 001', '', '**Schema**: v1', '**Status**: executing', '**Capacity**: 2/20 story_points', '', '## Tasks', '', '| Task | Title | Requirement | Story | Effort | Owner | Status |', '| --- | --- | --- | --- | --- | --- | --- |',
+                    '| T001 | Build the engine | FR-001 | US1 | 1 | Implementer | done |', '| T002 | Wire the adapter | FR-002 | US1 | 1 | Implementer | in-progress |') -join "`n") + "`n"), $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'state.md'), ((@('# Iteration State: 001', '', '**Schema**: v2', '**Current Phase**: implement', '**Iteration Status**: executing', '**Last Completed Task**: T001', '**Tasks Remaining**: T002', '**In Progress**: T002', '**Updated**: 2026-12-01T00:00:00Z', '', '## Execution Summary', '', '- Execution is in progress.') -join "`n") + "`n"), $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'tasks-progress.yml'), ((@('schema: "v1"', "feature: `"$feature`"", 'iteration: "001"', 'updated_at: "2026-12-01T00:00:00Z"', 'tasks:',
+                    '  T001:', '    title: "Build the engine"', '    status: "done"', '    started_at: "2026-12-01T00:00:00Z"', '    completed_at: "2026-12-01T01:00:00Z"', '    blocked_reason: ""',
+                    '  T002:', '    title: "Wire the adapter"', '    status: "in-progress"', '    started_at: "2026-12-01T01:00:00Z"', '    completed_at: ""', '    blocked_reason: ""') -join "`n") + "`n"), $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'quality/hardening-gate.md'), "# Hardening Gate`n`n**Overall Verdict**: ready`n", $utf8)
+    $policy = [ordered]@{}
+    foreach ($b in 'specify', 'clarify', 'plan', 'tasks', 'before-implement', 'review-signoff', 'retro', 'iteration-closeout', 'feature-closeout') { $policy[$b] = 'human-judgment-required' }
+    $context = [ordered]@{
+        schema = 'v2'
+        boundary_enforcement = [ordered]@{ enabled = $true; last_authorized_boundary = 'before-implement'; pending_next_boundary = $null; policy_classes = $policy; verdict_history = @(); bypass_history = @() }
+        generated_at_utc = '2026-12-01T00:00:00Z'
+        session_state = [ordered]@{ active = $true; boundary_type = 'before-implement'; feature_ref = $feature; iteration_number = '001'; recorded_at = '2026-12-01T00:00:00Z' }
+    }
+    [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ($context | ConvertTo-Json -Depth 8), $utf8)
+    foreach ($gitArgs in @(@('init', '-q', '-b', $feature), @('config', 'user.email', 'fixture@test'), @('config', 'user.name', 'fixture'), @('config', 'core.autocrlf', 'false'), @('add', '-A'), @('commit', '-q', '-m', 'fixture'))) { $null = & git -C $root @gitArgs 2>&1 }
+    $wrapper = Join-Path $repoRoot '.specify/extensions/specrew-speckit/scripts/sync-boundary-state.ps1'
+    $child = @"
+`$env:HOME = '$homeDir'; `$env:USERPROFILE = '$homeDir'; `$env:APPDATA = '$(Join-Path $homeDir 'AppData/Roaming')'; `$env:LOCALAPPDATA = '$(Join-Path $homeDir 'AppData/Local')'
+Set-Location -LiteralPath '$root'
+& '$wrapper' -ProjectPath '$root' -BoundaryType 'before-implement' -FeatureRef '$feature' -IterationNumber '001' 2>&1 | ForEach-Object { [string]`$_ }
+"legacy-sync-exit=`$LASTEXITCODE"
+"@
+    $out = @(& pwsh -NoProfile -NonInteractive -Command $child 2>&1 | ForEach-Object { [string]$_ })
+    $state = [IO.File]::ReadAllText((Join-Path $iter 'state.md'))
+    Assert-True ((@($out | Where-Object { $_ -match '^legacy-sync-exit=' }) -join '') -eq 'legacy-sync-exit=0') ("legacy-sync: the boundary sync succeeds (last lines: {0})" -f (@($out | Select-Object -Last 4) -join ' | '))
+    Assert-True ($state -match '\*\*Current Phase\*\*:\s*before-implement' -and $state -notmatch '\*\*Current Phase\*\*:\s*implement\s') ("legacy-sync: the phase line ends as the boundary's phase (state.md says: {0})" -f (@($state -split "`n" | Where-Object { $_ -match 'Current Phase' }) -join ' | '))
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
