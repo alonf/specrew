@@ -213,6 +213,21 @@ try {
     $journal2 =if (Test-Path -LiteralPath (Join-Path $root2 '.specrew/runtime/handover-journal.jsonl')) { Get-Content -LiteralPath (Join-Path $root2 '.specrew/runtime/handover-journal.jsonl') -Raw } else { '' }
     Assert-True ($journal2 -match 'sealed-iteration-write-skipped' -and $journal2 -match 'task-progress:Sync-IterationTaskProgress') 'the skip is journaled, naming the writer'
 
+    # ============ Case 2b: a task status change on a sealed iteration is refused, nothing written =====
+    # Feature 207 round 2 (finding-2a908cb3530911fa, rework on T005, FR-014): Set-TaskStatus refused a CLOSED iteration
+    # but read only the sync's Closed flag; the sync's sealed return carries Sealed and no Closed, so on a sealed and
+    # complete iteration the setter went on, rewrote tasks-progress.yml and broke the seal (state.md skipped, so the two
+    # records disagreed).
+    Write-Host '  --- Case 2b: a task status change on a sealed iteration is refused and writes nothing ---'
+    $refusedSealed = $null
+    try { $null = Set-TaskStatus -ProjectRoot $root2 -FeatureRef '001-fixture' -IterationNumber '001' -TaskId 'T-001' -Status 'in-progress' } catch { $refusedSealed = $_.Exception.Message }
+    Assert-True ($null -ne $refusedSealed -and $refusedSealed -match 'sealed' -and $refusedSealed -match 'T-001') ('Set-TaskStatus refuses the sealed iteration, naming the seal and the task (got: {0})' -f $refusedSealed)
+    $hashesAfterSet = Get-FileHashes -Directory $iter2
+    $changedBySet = @($hashesBefore.Keys | Where-Object { $hashesBefore[$_] -cne $hashesAfterSet[$_] })
+    Assert-True ($changedBySet.Count -eq 0) ('and no sealed record changed (changed: {0})' -f ($changedBySet -join ','))
+    $after2b = Test-SpecrewIterationSealIntegrity -IterationDirectory $iter2
+    Assert-True (@(@($after2b.drifted) + @($after2b.missing) + @($after2b.added)).Count -eq 0) 'the seal is intact after the refused change'
+
     # ============ Case 3: the KeyContextAI shape, cleared by specrew reseal ==========================
     Write-Host '  --- Case 3: a consumer-shaped drift (sealed on beta3, then moved) is refused naming reseal, and reseal clears it ---'
     $root3 = New-ClosedIterationProject -SealedAtArrival; $roots.Add($root3) | Out-Null
