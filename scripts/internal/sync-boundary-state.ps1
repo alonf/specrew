@@ -1580,7 +1580,24 @@ function Invoke-PreBoundaryMarkdownLintGate {
     # Step 2: invoke markdownlint --fix on the scoped files
     $result = Invoke-MarkdownLintAutoFix -MarkdownFiles $changedFiles -ProjectRoot $resolvedProjectRoot
 
-    # Step 3: handle each outcome
+    # Step 3: handle each outcome. The repaired list is derived, and the repairs said, FIRST: a launch that fails or
+    # reports the tool unavailable after earlier batches repaired files leaves those repairs on disk, and the sync's
+    # working-tree checks must still know them (feature 207 round 2, finding-a7f9180d3f20d020).
+    if ($null -ne $dirtyBefore) {
+        $gateResult.RepairedCleanPaths = @(foreach ($fixedFile in @($result.AutoFixedFiles)) {
+                $relativeFixed = [IO.Path]::GetRelativePath($resolvedProjectRoot, [IO.Path]::GetFullPath([string]$fixedFile)).Replace('\', '/')
+                if ($relativeFixed.StartsWith('../') -or [IO.Path]::IsPathRooted($relativeFixed)) { continue }
+                if (-not $dirtyBefore.Contains($relativeFixed)) { $relativeFixed }
+            })
+    }
+
+    # Auto-fixed files: said, on stderr (where the sync's other gate notices go), and the sync proceeds; the
+    # boundary commit that follows carries the repaired files (B4F-083).
+    if (@($result.AutoFixedFiles).Count -gt 0) {
+        $fixedList = (@($result.AutoFixedFiles) | ForEach-Object { "  - $_" }) -join "`n"
+        [Console]::Error.WriteLine(("[markdownlint-gate] auto-fixed markdownlint violations in {0} file(s); the boundary commit carries the repaired files:`n{1}" -f @($result.AutoFixedFiles).Count, $fixedList))
+    }
+
     if ($result.MarkdownLintUnavailable) {
         Write-Warning '[markdownlint-gate] markdownlint-cli unavailable; skipping gate'
         return $gateResult
@@ -1593,25 +1610,10 @@ function Invoke-PreBoundaryMarkdownLintGate {
         return $gateResult
     }
 
-    if ($null -ne $dirtyBefore) {
-        $gateResult.RepairedCleanPaths = @(foreach ($fixedFile in @($result.AutoFixedFiles)) {
-                $relativeFixed = [IO.Path]::GetRelativePath($resolvedProjectRoot, [IO.Path]::GetFullPath([string]$fixedFile)).Replace('\', '/')
-                if ($relativeFixed.StartsWith('../') -or [IO.Path]::IsPathRooted($relativeFixed)) { continue }
-                if (-not $dirtyBefore.Contains($relativeFixed)) { $relativeFixed }
-            })
-    }
-
     # A path that alone makes a launch longer than the limit is not launched; it is named so it can be linted by hand.
     if ($result.PSObject.Properties['OversizedPaths'] -and @($result.OversizedPaths).Count -gt 0) {
         $oversizedList = (@($result.OversizedPaths) | ForEach-Object { "  - {0}..." -f ([string]$_).Substring(0, [Math]::Min(120, ([string]$_).Length)) }) -join "`n"
         Write-Warning ("[markdownlint-gate] {0} file path(s) are too long to pass to the lint step and were not linted; lint them by hand:`n{1}" -f @($result.OversizedPaths).Count, $oversizedList)
-    }
-
-    # Auto-fixed files: said, on stderr (where the sync's other gate notices go), and the sync proceeds; the
-    # boundary commit that follows carries the repaired files (B4F-083).
-    if ($result.AutoFixedFiles.Count -gt 0) {
-        $fixedList = ($result.AutoFixedFiles | ForEach-Object { "  - $_" }) -join "`n"
-        [Console]::Error.WriteLine(("[markdownlint-gate] auto-fixed markdownlint violations in {0} file(s); the boundary commit carries the repaired files:`n{1}" -f $result.AutoFixedFiles.Count, $fixedList))
     }
 
     # Unfixable violations are semantic and still halt: the human, or the agent, edits the named lines.

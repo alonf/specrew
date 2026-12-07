@@ -5348,23 +5348,10 @@ function Invoke-MarkdownLintAutoFix {
     if ($current.Count -gt 0) { $batches.Add($current.ToArray()) | Out-Null }
     if ($batches.Count -eq 0) { return $result }
 
-    Push-Location -LiteralPath $resolvedProjectRoot
-    try {
-        # Pass 1: invoke markdownlint-cli --fix, batch by batch (never in check-only mode)
-        foreach ($batch in $batches) {
-            if ($CheckOnly.IsPresent) { break }
-            $fixArgs = @('--yes', 'markdownlint-cli', '--fix') + @($batch)
-            try { $fixOutput = & npx @fixArgs 2>&1 }
-            catch { $result.LaunchFailure = [string]$_.Exception.Message; return $result }
-            $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
-            # Detect "command not found" / launch failure (graceful degradation)
-            if ($fixOutputText -match 'ENOENT|command not found|is not recognized|cannot find') {
-                $result.MarkdownLintUnavailable = $true
-                return $result
-            }
-        }
-
-        # Detect auto-fixed files by comparing content hash before/after --fix.
+    # Detect auto-fixed files by comparing content hash before/after --fix. Run on EVERY exit once the fix pass has
+    # started: a later batch that cannot start, or reports the tool unavailable, leaves the earlier batches' repairs on
+    # disk, and the caller must know them (feature 207 round 2, finding-a7f9180d3f20d020).
+    $collectAutoFixed = {
         $autoFixed = New-Object System.Collections.Generic.List[string]
         foreach ($file in $launchable) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
@@ -5374,6 +5361,26 @@ function Invoke-MarkdownLintAutoFix {
             }
         }
         $result.AutoFixedFiles = @($autoFixed.ToArray())
+    }
+
+    Push-Location -LiteralPath $resolvedProjectRoot
+    try {
+        # Pass 1: invoke markdownlint-cli --fix, batch by batch (never in check-only mode)
+        foreach ($batch in $batches) {
+            if ($CheckOnly.IsPresent) { break }
+            $fixArgs = @('--yes', 'markdownlint-cli', '--fix') + @($batch)
+            try { $fixOutput = & npx @fixArgs 2>&1 }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; & $collectAutoFixed; return $result }
+            $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
+            # Detect "command not found" / launch failure (graceful degradation)
+            if ($fixOutputText -match 'ENOENT|command not found|is not recognized|cannot find') {
+                $result.MarkdownLintUnavailable = $true
+                & $collectAutoFixed
+                return $result
+            }
+        }
+
+        & $collectAutoFixed
 
         # Pass 2: run markdownlint-cli without --fix to detect unfixable violations, batch by batch
         $violations = New-Object System.Collections.Generic.List[string]
