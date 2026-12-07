@@ -136,7 +136,7 @@ try {
     $row = Get-ClaudeStatusRow -Project $p1 -Extra @{ ClaudeCodeVersion = [string]$bound.ClaudeCodeVersion }
     $d = [string]$row.Detail
     Assert-True ($d -match 'SessionStart' -and $d -match 'UserPromptSubmit' -and $d -match 'Stop' -and $d -match 'PostToolUse') ("it names each over-long command's event (got: {0})" -f $d)
-    Assert-True ($d -match '8,?0(52|72|84)' -and $d -match '6,?400') ("it gives the commands' measures and the bound (got: {0})" -f $d)
+    Assert-True ($d -match '8,?0(52|72|84)' -and $d -match '8,?000') ("it gives the commands' measures and the limit (got: {0})" -f $d)
     Assert-True ($d -match 'specrew update' -and $d -notmatch 'specrew hooks install') ("its fix is the update, not hooks install (got: {0})" -f $d)
     Assert-True ($d -match [regex]::Escape([string]$bound.ClaudeCodeVersion)) ("it names the Claude Code version the bound was measured on (got: {0})" -f $d)
 
@@ -148,6 +148,35 @@ try {
     $row = Get-ClaudeStatusRow -Project $p1 -Extra @{ ClaudeExecutable = (Join-Path $work 'no-such-claude.exe') }
     Assert-True ([string]$row.Detail -match '(?i)could not be read') ("it says the version could not be read (got: {0})" -f $row.Detail)
     Assert-True ([string]$row.Detail -match 'Stop' -and [string]$row.Detail -match 'specrew update') ("it still names the over-long commands (got: {0})" -f $row.Detail)
+
+    # Round 3 finding-779269bbfea70a87 (rework on T007): every command over the 6,400 warning bound was reported as one
+    # Claude Code "will not run", though the recorded refusal limit is 8,000. Two tiers on the same measure (UTF-8 bytes
+    # plus each " and \): above 8,000 "will not run"; from the bound to 8,000 inclusive, "close to the limit (N of 8,000)".
+    function New-MeasuredProject([string]$Name, [int]$Measure) {
+        $root = New-ReleasedProject $Name
+        $prefix = 'pwsh -NoProfile -File .claude/specrew-hook-dispatcher.ps1 -Pad '
+        $command = $prefix + ('x' * ($Measure - [Text.Encoding]::UTF8.GetByteCount($prefix)))
+        if ((Get-HookMeasure $command) -ne $Measure) { throw "fixture: the command measures $(Get-HookMeasure $command), not $Measure" }
+        $settings = [ordered]@{ hooks = [ordered]@{ Stop = @([ordered]@{ hooks = @([ordered]@{ type = 'command'; command = $command }) }) } }
+        [IO.File]::WriteAllText((Join-Path $root '.claude/settings.local.json'), ($settings | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+        return $root
+    }
+    foreach ($tier in @(
+            @{ Measure = 7000; Near = $true; Says = 'a command of 7,000 is close to the limit, not refused' }
+            @{ Measure = 8000; Near = $true; Says = 'a command of exactly 8,000 is close to the limit, not refused' }
+            @{ Measure = 8100; Near = $false; Says = 'a command of 8,100 will not run' })) {
+        Write-Host ("Case 5{0}: {1}" -f $(if ($tier.Measure -eq 7000) { 'a' } elseif ($tier.Measure -eq 8000) { 'b' } else { 'c' }), $tier.Says)
+        $pt = New-MeasuredProject ('measured-{0}' -f $tier.Measure) $tier.Measure
+        $dt = [string](Get-ClaudeStatusRow -Project $pt -Extra @{ ClaudeCodeVersion = [string]$bound.ClaudeCodeVersion }).Detail
+        $shown = ([int]$tier.Measure).ToString('N0', [Globalization.CultureInfo]::InvariantCulture)
+        if ($tier.Near) {
+            Assert-True ($dt -match ('(?i)close to the limit \({0} of 8,000\)' -f [regex]::Escape($shown)) -and $dt -notmatch '(?i)will not run') ("it says close to the limit ({0} of 8,000), not that it will not run (got: {1})" -f $shown, $dt)
+        }
+        else {
+            Assert-True ($dt -match '(?i)will not run' -and $dt -match [regex]::Escape($shown) -and $dt -notmatch '(?i)close to the limit') ("it says the command will not run, with its measure {0} (got: {1})" -f $shown, $dt)
+        }
+        Assert-True ($dt -match 'specrew update') ("its fix is the update (got: {0})" -f $dt)
+    }
 
     Write-Host 'Case 6: in real use the version is read with a time limit, no shell and no session'
     $healthAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'scripts/internal/specrew-hook-health.ps1'), [ref]$null, [ref]$null)
