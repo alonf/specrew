@@ -22,13 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 25
-**Resolution rate**: 100% (25/25 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-025,
+**Total drift events**: 26
+**Resolution rate**: 100% (26/26 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-026,
 implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
-T007 0.5, E54 0.5); review rework 1.5 (round 1) and 1.0 so far (round 2: T005 0.5, T011 0.25, T010 0.25), outside the cap. The cap of 20 counts actual task points; the cap
+T007 0.5, E54 0.5); review rework 1.5 (round 1) and 2.0 (round 2: T005 0.5, T011 1.25, T010 0.25), outside the cap. The cap of 20 counts actual task points; the cap
 question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -663,6 +663,38 @@ question is with the maintainer.
   paths), on the reviewer session's ruling to split it by origin.
 - **Class closure**: cases 5a to 5c fail if any exit of the lint step after its fix pass starts loses a repair it
   made.
+
+### DRIFT-026 — Round 2 finding 3 fixed: one NUL-separated status reader for the working-tree checks (rework on T011)
+
+- **Finding**: `finding-711a4cc7460f83fa` (major), round 2. The gate preflight read `git status --porcelain`
+  without `-z`. git quotes a path with a space and escapes a non-ASCII one, so the lint step's literal repaired paths
+  never matched, and a governance record with such a name was classed as product work. Measured in a temporary
+  repository: `"docs/my guide.md"` and `"docs/na\303\257ve.md"`; `core.quotepath=false` stops only the escaping, not
+  the quotes. Crew-found in the same code: the closeout gate read status the same way, and the lint gate's own `-z`
+  read cut the first three characters off a rename's source path, as if it were another entry.
+- **Red**: `e53614c7b`, Case 6 and Case 7 of `lint-gate-repaired-files.tests.ps1`, 9 of 34. The fixture is proven
+  first: the lint gate returns the three repaired paths literally. Red: the preflight and the closeout gate do not
+  exempt the space and non-ASCII repairs; `.specrew/my notes.md` and an iteration `state.md` under a non-ASCII feature
+  folder are classed as product work; a staged rename reads with its quotes; the shared reader is absent; none of the
+  three checks reads through it. The crew's first run of the red had a fixture error of its own: an array literal
+  split the non-ASCII name into three entries. It was corrected before the commit.
+- **Fix**: `36526136c`, 34 of 34. `Get-SpecrewGitStatusEntries` in `shared-governance.ps1` reads `git status
+  --porcelain=v1 -z --untracked-files=all` in a dedicated process decoded as UTF-8, whatever the console encoding.
+  A rename's or copy's second record is its source path, and git's warnings are not entries. The gate preflight, the
+  closeout gate (same warn-and-skip on a git failure; a rename's refusal line keeps `old -> new`) and the lint gate's
+  before-run set read through it. The `.specify` copy is byte-identical, with its hash record refreshed.
+- **Runs**: on Windows, also passing: closeout-gate-git-warnings, lint-gate-preflight-only 12 of 12,
+  lint-gate-batching 16 of 16, lint-gate-autofix-proceeds, gate-preflight 7 of 7, delivery-durability-seal,
+  crossing-mirrors, feature-closeout-working-tree-gate, boundary-sync-markdownlint-gate, sealed-iteration-writers and
+  specify-workshop-routing. In WSL on `36526136c`: lint-gate-repaired-files 34 of 34, closeout-gate-git-warnings,
+  feature-closeout-working-tree-gate, lint-gate-batching, lint-gate-preflight-only, sealed-iteration-writers and
+  task-progress-no-demotion.
+- **Sweep**: the other `git status --porcelain` readers in `scripts/` and `extensions/` were listed for the reviewer
+  session's ruling before any is changed; the ruling is recorded with them.
+- **Effort**: 1.0 point of rework on T011, outside the cap.
+- **Class closure**: Case 6 fails if any of the three checks reads a path with a space, a non-ASCII character or a
+  rename differently from the lint step; Case 7 fails if any of them reads status other than through the shared
+  reader.
 
 <!--
   Every new ### DRIFT-... event includes:

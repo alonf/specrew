@@ -74,7 +74,10 @@ the first three characters off a rename's source path. Both are fixed with the t
 | --- | --- | --- | --- | --- |
 | `finding-2a908cb3530911fa` | fixed | `1ca01c5ef` | `235de798f` | 0.5 on T005 (DRIFT-024) |
 | `finding-a7f9180d3f20d020` | fixed | `68329bda6` | `e3991e36b` | 0.25 on T011, 0.25 on T010 (DRIFT-025) |
-| `finding-711a4cc7460f83fa` | open | | | |
+| `finding-711a4cc7460f83fa` | fixed | `e53614c7b` | `36526136c` | 1.0 on T011 (DRIFT-026) |
+
+Round 2's rework in all: 2.0 points, outside the cap. All three findings are fixed and await round 3, the last of the
+budget's three.
 
 Review rework is outside the iteration's cap (`plan.md`, Phase Baseline: "Rework: outside the cap"). Round 3 is the
 last of the budget's three. If it returns any finding, the crew stops and reports to the reviewer session before any
