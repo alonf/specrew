@@ -860,6 +860,10 @@ function Set-TaskStatus {
     }
 
     $entry = $state.Tasks[$TaskId]
+    # Feature 207 T004 rework (round 1 finding-bdcbccda04bb057d): the entry as it stands, so a request that changes
+    # nothing writes nothing (FR-013). A done task asked to be done again keeps its completion time.
+    $before = [ordered]@{ $TaskId = [ordered]@{ title = $entry.title; status = $entry.status; started_at = $entry.started_at; completed_at = $entry.completed_at; blocked_reason = $entry.blocked_reason } }
+    $wasDone = ([string]$entry.status -in @('done', 'complete'))
     $timestamp = (Get-Date).ToUniversalTime().ToString('o')
     $entry.status = $Status
 
@@ -878,7 +882,9 @@ function Set-TaskStatus {
             if ([string]::IsNullOrWhiteSpace([string]$entry.started_at)) {
                 $entry.started_at = $timestamp
             }
-            $entry.completed_at = $timestamp
+            if (-not $wasDone -or [string]::IsNullOrWhiteSpace([string]$entry.completed_at)) {
+                $entry.completed_at = $timestamp
+            }
             $entry.blocked_reason = $null
         }
         'blocked' {
@@ -890,9 +896,12 @@ function Set-TaskStatus {
         }
     }
 
-    $content = ConvertTo-TaskProgressContent -FeatureRef $state.FeatureRef -IterationNumber $IterationNumber -Tasks $state.Tasks
-    Write-Utf8FileAtomic -Path $state.Path -Content $content
-    Update-IterationStateFromTaskProgress -ProjectRoot $ProjectRoot -FeatureRef $state.FeatureRef -IterationNumber $IterationNumber -Tasks $state.Tasks -ResolvedFeaturePath $ResolvedFeaturePath | Out-Null
+    $after = [ordered]@{ $TaskId = [ordered]@{ title = $entry.title; status = $entry.status; started_at = $entry.started_at; completed_at = $entry.completed_at; blocked_reason = $entry.blocked_reason } }
+    if (-not (Test-TaskProgressTasksEqual -Left $before -Right $after)) {
+        $content = ConvertTo-TaskProgressContent -FeatureRef $state.FeatureRef -IterationNumber $IterationNumber -Tasks $state.Tasks
+        Write-Utf8FileAtomic -Path $state.Path -Content $content
+        Update-IterationStateFromTaskProgress -ProjectRoot $ProjectRoot -FeatureRef $state.FeatureRef -IterationNumber $IterationNumber -Tasks $state.Tasks -ResolvedFeaturePath $ResolvedFeaturePath | Out-Null
+    }
 
     return [pscustomobject]@{
         Path      = $state.Path
