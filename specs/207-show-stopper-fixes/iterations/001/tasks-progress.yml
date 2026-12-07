@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-07T02:05:52.6063024Z"
+updated_at: "2026-12-07T02:07:44.4033528Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -47,9 +47,9 @@ tasks:
     blocked_reason: ""
   T008:
     title: "Release notes for Windows projects on Claude Code: update; the previous release is not a recovery; stay on the beta and report, or the hook disable switch with its cost (E01)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-07T02:07:44.3942546Z"
+    completed_at: "2026-12-07T02:07:44.3942546Z"
     blocked_reason: ""
   T009:
     title: "After the update the host setting carries the peer-session rule; the health check names a setting without it (E36)"

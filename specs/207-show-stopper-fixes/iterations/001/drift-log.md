@@ -26,7 +26,7 @@
 **Resolution rate**: 100% (18/18 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016 and DRIFT-018, implementation records;
 DRIFT-007, DRIFT-009 and DRIFT-017, records)
-**Effort so far**: T001 to T007 and T009 took 14.0 points against 12.5 planned. Task overrun 1.5 (T005 0.5, T006 0.5,
+**Effort so far**: T001 to T009 took 14.5 points against 13.0 planned (T008, the release notes, 0.5 as planned, in `871211352`). Task overrun 1.5 (T005 0.5, T006 0.5,
 T007 0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 

@@ -89,7 +89,7 @@ preflight and the sweep are trustworthy before the first engine edit.
   the deployer's entry replacement is changed only if the replay shows a released entry it does not recognise (all
   three copies of `deploy-refocus-hooks.ps1`). Verify: the new suite, `tests/integration/refocus-deploy.tests.ps1`, the
   home-isolation guard. (Trace: FR-001, FR-003; E01, E32)
-- [ ] T008 [US1] [Owner: Implementer] [Capacity: 0.5] **Release notes for Windows projects on Claude Code (E01).** No
+- [x] T008 [US1] [Owner: Implementer] [Capacity: 0.5] **Release notes for Windows projects on Claude Code (E01).** No
   failing test (documentation): the next beta's notes in `CHANGELOG.md` say that every Windows project hosted on Claude
   Code must update; that returning to the previous release is not a recovery; and what to do instead (stay on the beta
   and report; if the hooks stop the session, set the hook disable switch, with nothing recorded while it is set).
