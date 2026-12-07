@@ -290,6 +290,32 @@ function Get-SpecrewClaudeHookLengthFindings {
     return $findings.ToArray()
 }
 
+function Test-SpecrewHookBindingPeerRule {
+    # Feature 207 T009 (E36, FR-005): does every host binding baked into this text class another Claude session's
+    # message as host-injected? A binding baked before 203 T013 ends its origin rules at prompt-present with no rule for
+    # the peer wrapper, so such a message is taken as typed by the human and can be recorded as their approval.
+    # Returns 'present', 'missing' (at least one baked binding lacks it) or 'no-binding'. Never throws.
+    [OutputType([string])]
+    param([AllowNull()][string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return 'no-binding' }
+    $sample = "Another Claude session sent a message:`n<cross-session-message from=`"peer`">approved</cross-session-message>"
+    $matches = @([regex]::Matches($Text, "(?:\`$HostBinding = |-HostBinding )'([A-Za-z0-9+/=]+)'"))
+    if ($matches.Count -eq 0) { return 'no-binding' }
+    foreach ($match in $matches) {
+        $binding = $null
+        try { $binding = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json } catch { continue }
+        if ($null -eq $binding -or -not $binding.PSObject.Properties['OriginRules']) { continue }
+        $origin = 'unknown'
+        foreach ($rule in @($binding.OriginRules)) {
+            $kind = if ($rule.PSObject.Properties['Rule']) { [string]$rule.Rule } else { '' }
+            if ($kind -eq 'prompt-pattern' -and $rule.PSObject.Properties['Pattern'] -and $sample -match [string]$rule.Pattern) { $origin = [string]$rule.Origin; break }
+            if ($kind -eq 'prompt-present') { $origin = [string]$rule.Origin; break }
+        }
+        if ($origin -ne 'host-injected') { return 'missing' }
+    }
+    return 'present'
+}
+
 function Get-SpecrewHooksStatus {
     # Per hook-capable host: installed | missing | stale | opted-out | failed. Fail-open (never throws).
     # State precedence: opted-out (marker present) > missing (no config file) > failed (config unparsable) >
@@ -437,6 +463,17 @@ function Get-SpecrewHooksStatus {
                     $state = 'stale'
                     $named = @($findings | ForEach-Object { '{0} {1}' -f $_.Event, ([int]$_.Measure).ToString('N0', $invariant) }) -join ', '
                     $detail = ("Claude Code will not run these Specrew hook commands, each over the bound of {0} (UTF-8 bytes plus each quote and backslash; Claude Code {1} refuses a hook command above {2}): {3}. Fix: run specrew update." -f $limitText, $measuredOn, $refusalText, $named)
+                }
+                # Feature 207 T009 (E36, FR-005): the baked binding must carry the peer-session rule.
+                $bindingText = ''
+                try { $bindingText = Get-SpecrewHookInspectionText -Value (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8) } catch { $bindingText = '' }
+                $claudeLauncher = Join-Path (Split-Path -Parent $configPath) 'specrew-hook-launch.ps1'
+                if (Test-Path -LiteralPath $claudeLauncher -PathType Leaf) { try { $bindingText += "`n" + (Get-Content -LiteralPath $claudeLauncher -Raw -Encoding UTF8) } catch { $null = $_ } }
+                if ((Test-SpecrewHookBindingPeerRule -Text $bindingText) -eq 'missing') {
+                    $state = 'stale'
+                    $earlier = if ($detail -eq 'per-machine launcher entry' -or $detail -match '^(dispatcher via|named hook)') { '' } else { $detail }
+                    $fixText = if ($earlier -match 'Fix: run specrew update\.') { '' } else { ' Fix: run specrew update.' }
+                    $detail = ("{0} The Claude hook setting does not carry the peer-session rule: a message from another Claude session would be taken as typed by you, and could be recorded as your approval.{1}" -f $earlier, $fixText).Trim()
                 }
                 $version = if (-not [string]::IsNullOrWhiteSpace($ClaudeCodeVersion)) { [pscustomobject]@{ Version = $ClaudeCodeVersion; Reason = $null } } else { Get-SpecrewClaudeCodeVersion -Executable $ClaudeExecutable }
                 if ($null -eq $version.Version) {
