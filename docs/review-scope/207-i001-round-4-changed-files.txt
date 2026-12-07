@@ -1,16 +1,16 @@
-# Feature 207 iteration 001, round 4 (the verification round): files changed since round 3's head 790eb1fab, to dc3340dff
-# git diff --numstat 790eb1fab..dc3340dff (added, deleted, path)
+# Feature 207 iteration 001, round 4 (the verification round): files changed since round 3's head 790eb1fab, to fd48d2e17
+# git diff --numstat 790eb1fab..fd48d2e17 (added, deleted, path)
 1 1 .specify/extensions/specrew-speckit/.specrew-extension-runtime.json
 28 5 .specify/extensions/specrew-speckit/scripts/shared-governance.ps1
-34 0 .specrew/verification-plan.json
-15 0 docs/review-scope/207-i001-round-4-changed-files.txt
-86 0 docs/review-scope/207-i001-round-4-iteration-files.txt
+2 2 .specrew/verification-plan.json
+17 0 docs/review-scope/207-i001-round-4-changed-files.txt
+87 0 docs/review-scope/207-i001-round-4-iteration-files.txt
 45 0 docs/review-scope/207-i001-round-4-verification-plan.diff
-91 0 docs/review-scope/207-i001-round-4.md
+95 0 docs/review-scope/207-i001-round-4.md
 28 5 extensions/specrew-speckit/scripts/shared-governance.ps1
 16 2 scripts/internal/specrew-hook-health.ps1
 21 1 scripts/internal/sync-boundary-state.ps1
-136 7 specs/207-show-stopper-fixes/iterations/001/drift-log.md
+175 7 specs/207-show-stopper-fixes/iterations/001/drift-log.md
 5 2 specs/207-show-stopper-fixes/iterations/001/plan.md
 42 1 specs/207-show-stopper-fixes/iterations/001/review.md
 30 1 tests/integration/update-replaces-released-hooks.tests.ps1
