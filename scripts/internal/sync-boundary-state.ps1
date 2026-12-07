@@ -1503,6 +1503,15 @@ function Get-LatestSpecrewBoundarySyncState {
     }
 }
 
+function Get-SpecrewLintUncheckedText {
+    # The text for check launches that ran and exited nonzero naming no file and line (feature 207 round 3,
+    # finding-f2ddb1d3c354dc5f): how many files went unchecked, the exit code, the tool's own last lines, and one step.
+    param([Parameter(Mandatory = $true)][object[]]$Batches)
+    $fileCount = (@($Batches | ForEach-Object { [int]$_.FileCount }) | Measure-Object -Sum).Sum
+    $details = (@($Batches) | ForEach-Object { "  - {0} file(s), exit {1}: {2}" -f $_.FileCount, $_.ExitCode, $_.Tail }) -join "`n"
+    return ("markdownlint exited with an error without naming a file and line, so {0} file(s) were not checked. The tool's last lines:`n{1}`nTo see the tool's full output, run it on those files: npx --yes markdownlint-cli -- <file>" -f $fileCount, $details)
+}
+
 function Invoke-PreBoundaryMarkdownLintGate {
     # Proposal 088: runs `markdownlint-cli --fix` on changed .md files BEFORE
     # boundary-sync writes any state. If unfixable violations remain, throws with
@@ -1553,11 +1562,15 @@ function Invoke-PreBoundaryMarkdownLintGate {
         elseif (@($report.UnfixableViolations).Count -gt 0) {
             Write-Warning ("[markdownlint-gate] preflight only: markdownlint reports {0} location(s); nothing was repaired. The boundary sync repairs what it can and stops on the rest:`n{1}" -f @($report.UnfixableViolations).Count, ((@($report.UnfixableViolations) | ForEach-Object { "  - $_" }) -join "`n"))
         }
-        else {
+        elseif (-not ($report.PSObject.Properties['UncheckedBatches'] -and @($report.UncheckedBatches).Count -gt 0)) {
             Write-Warning '[markdownlint-gate] preflight only: markdownlint reports nothing; nothing was repaired'
         }
         if (@($report.OversizedPaths).Count -gt 0) {
             Write-Warning ("[markdownlint-gate] preflight only: {0} file path(s) are too long to pass to the lint step and were not checked" -f @($report.OversizedPaths).Count)
+        }
+        $reportUnchecked = @(if ($report.PSObject.Properties['UncheckedBatches']) { @($report.UncheckedBatches) })
+        if ($reportUnchecked.Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: {0}" -f (Get-SpecrewLintUncheckedText -Batches $reportUnchecked))
         }
         return $gateResult
     }
@@ -1615,6 +1628,13 @@ function Invoke-PreBoundaryMarkdownLintGate {
     if ($result.PSObject.Properties['OversizedPaths'] -and @($result.OversizedPaths).Count -gt 0) {
         $oversizedList = (@($result.OversizedPaths) | ForEach-Object { "  - {0}..." -f ([string]$_).Substring(0, [Math]::Min(120, ([string]$_).Length)) }) -join "`n"
         Write-Warning ("[markdownlint-gate] {0} file path(s) are too long to pass to the lint step and were not linted; lint them by hand:`n{1}" -f @($result.OversizedPaths).Count, $oversizedList)
+    }
+
+    # A check that ran and exited nonzero naming no file and line left its files unchecked; the sync does not read that
+    # as clean (feature 207 round 3, finding-f2ddb1d3c354dc5f). This is not the tool being unavailable (handled above).
+    $uncheckedBatches = @(if ($result.PSObject.Properties['UncheckedBatches']) { @($result.UncheckedBatches) })
+    if ($uncheckedBatches.Count -gt 0) {
+        throw ("[markdownlint-gate] {0}`n`nBoundary-sync HALTED until the lint step checks these files." -f (Get-SpecrewLintUncheckedText -Batches $uncheckedBatches))
     }
 
     # Unfixable violations are semantic and still halt: the human, or the agent, edits the named lines.

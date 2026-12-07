@@ -5286,12 +5286,15 @@ function Invoke-MarkdownLintAutoFix {
 
     #   LaunchFailure        the reason a launch could not start (feature 207 T010, FR-007), or $null
     #   OversizedPaths       paths that alone make one launch longer than the limit; named, not launched
+    #   UncheckedBatches     check launches that ran and exited nonzero naming no file and line: {FileCount, ExitCode,
+    #                        Tail}. Their files were not checked (feature 207 round 3, finding-f2ddb1d3c354dc5f).
     $result = [pscustomobject]@{
         AutoFixedFiles          = @()
         UnfixableViolations     = @()
         MarkdownLintUnavailable = $false
         LaunchFailure           = $null
         OversizedPaths          = @()
+        UncheckedBatches        = @()
     }
 
     if (-not $MarkdownFiles -or $MarkdownFiles.Count -eq 0) {
@@ -5312,8 +5315,12 @@ function Invoke-MarkdownLintAutoFix {
     # returned as LaunchFailure with its reason. The findings are the same: every batch's are collected.
     # An oversized path is set aside BEFORE any file-system call: on Linux, Test-Path throws PathTooLongException on a
     # name component over 255 bytes (measured in WSL on the first form of this fix), so it never reaches the disk.
+    # The paths follow '--': markdownlint-cli reads an argument that starts with '-' as an option until it sees one, so a
+    # relative path such as '--draft.md' stopped the run with "unknown option" before any file of its batch was checked
+    # (measured on markdownlint-cli 0.50.1; feature 207 round 3, finding-f2ddb1d3c354dc5f). The marker is counted in the
+    # line length.
     $lineLimit = 8000
-    $linePrefix = 'npx --yes markdownlint-cli --fix'
+    $linePrefix = 'npx --yes markdownlint-cli --fix --'
     $rootPrefix = $resolvedProjectRoot.TrimEnd('\', '/')
     $launchable = New-Object System.Collections.Generic.List[string]
     $relativePaths = New-Object System.Collections.Generic.List[string]
@@ -5376,7 +5383,7 @@ function Invoke-MarkdownLintAutoFix {
         # Pass 1: invoke markdownlint-cli --fix, batch by batch (never in check-only mode)
         foreach ($batch in $batches) {
             if ($CheckOnly.IsPresent) { break }
-            $fixArgs = @('--yes', 'markdownlint-cli', '--fix') + @($batch)
+            $fixArgs = @('--yes', 'markdownlint-cli', '--fix', '--') + @($batch)
             try { $fixOutput = & npx @fixArgs 2>&1 }
             catch { $result.LaunchFailure = [string]$_.Exception.Message; & $collectAutoFixed; return $result }
             $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
@@ -5392,25 +5399,36 @@ function Invoke-MarkdownLintAutoFix {
 
         # Pass 2: run markdownlint-cli without --fix to detect unfixable violations, batch by batch
         $violations = New-Object System.Collections.Generic.List[string]
+        $unchecked = New-Object System.Collections.Generic.List[object]
         foreach ($batch in $batches) {
-            $checkArgs = @('--yes', 'markdownlint-cli') + @($batch)
+            $checkArgs = @('--yes', 'markdownlint-cli', '--') + @($batch)
             $global:LASTEXITCODE = 0
             try { $checkOutput = & npx @checkArgs 2>&1 }
-            catch { $result.LaunchFailure = [string]$_.Exception.Message; return $result }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; $result.UncheckedBatches = @($unchecked.ToArray()); return $result }
             $checkExit = $LASTEXITCODE
             if ($checkExit -ne 0) {
                 $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
+                $batchFindings = 0
                 foreach ($line in ($checkText -split "`r?`n")) {
                     # markdownlint-cli prints `file:line error MD001/heading-increment ...` (the `error` column since
                     # 0.3x); the pattern without it matched nothing, so unfixable violations were never detected and
                     # this branch was dead (B4F-087, found building PRED-BETA4-043's unfixable case). Optional column.
                     if ($line -match '^(.+\.md):(\d+)(?::\d+)?\s+(?:error\s+|warning\s+)?(MD\d+/\S+)') {
                         $null = $violations.Add(("{0}:{1}: {2}" -f $matches[1], $matches[2], $matches[3]))
+                        $batchFindings++
                     }
+                }
+                # The tool ran and failed without naming a file and line (an option error, a crash, a bad config): this
+                # batch was not checked, and is never read as clean (feature 207 round 3, finding-f2ddb1d3c354dc5f).
+                # The tool being unavailable is the separate MarkdownLintUnavailable / LaunchFailure case.
+                if ($batchFindings -eq 0) {
+                    $tail = @($checkText -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 3) -join ' / '
+                    $null = $unchecked.Add([pscustomobject]@{ FileCount = @($batch).Count; ExitCode = $checkExit; Tail = $tail })
                 }
             }
         }
         $result.UnfixableViolations = @($violations.ToArray())
+        $result.UncheckedBatches = @($unchecked.ToArray())
     }
     finally { Pop-Location }
 
