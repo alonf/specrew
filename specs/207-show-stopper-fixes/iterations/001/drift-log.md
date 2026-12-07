@@ -22,12 +22,12 @@
 
 ## Summary
 
-**Total drift events**: 15
-**Resolution rate**: 100% (15/15 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-015, implementation records; DRIFT-007 and
+**Total drift events**: 16
+**Resolution rate**: 100% (16/16 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-016, implementation records; DRIFT-007 and
 DRIFT-009, records)
-**Effort so far**: T001 to T007 took 13.0 points against 12.0 planned. Task overrun 1.0 (T005 0.5, T006 0.5); review
-rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
+**Effort so far**: T001 to T007 took 13.5 points against 12.0 planned. Task overrun 1.5 (T005 0.5, T006 0.5, T007
+0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -434,6 +434,42 @@ rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
 - **Effort**: 2.0 points, as planned.
 - **Class closure**: the suite replays the released form through the update's hook step, holds the update to reaching
   that step, and holds the health check to naming every over-long command and the version.
+
+### DRIFT-016 — The update's hook step failed open; fixed in T007 as an overrun (the reviewer session's finding)
+
+- **The finding** (raised by the crew as a caveat at T007's report; ruled a finding under the maintainer's standing
+  word of 7 Dec): on a released project, a deployer failure (a locked file, a permission error, a bad manifest)
+  became one "refocus-hooks-failed" line in the update's summary. The update completed, and the four 8,000+ Claude
+  commands stayed in place, so no Claude hook ran. That is E01's own failure, reported where nobody looks.
+- **Red**: `8e847e106`, 8 of 50. A throwing stand-in deployer gave `refocus-hooks-failed` but no report. A stand-in
+  that wrote a line and exited 3 without throwing was reported as `refocus-hooks`, a success: a second silent path.
+  The update neither collected the failures nor ended nonzero.
+- **Fix**: `3fc71619e`, 50 of 50.
+  - A nonzero exit from the deployer is now a failure. Every top-level exit in the real deployer is `exit 0`.
+  - `Get-RefocusHookDeploymentFailureLines` names the hosts whose hooks were NOT replaced and will not run, with
+    each reason and the one step (`specrew update`).
+  - The update prints those lines after its summary and ends with `exit 1`, as it already did for a failed
+    platform install. A nonzero exit was chosen over a final line alone because its callers, `specrew update`
+    (which passes the exit code on) and the suites that run the update, break on none but a real failure.
+- **A slip in the fix, caught before the commit**: the first form assigned an empty if-expression, which is `$null`.
+  `.Count` under strict mode then broke every update. The red did not run the whole update, so it did not see it; the
+  suites that do (`receipt-outcomes-retired`, `deployed-extension-marker-on-update`, `psgallery-check`) did.
+- **Siblings, recorded only** (the ruling's rule 3: every other update step that turns a failure into a summary line
+  or a printed warning; none is a hook step for another host, so none is fixed here):
+  - the coordinator instruction refresh: `coordinator-instructions-skipped` and `coordinator-instructions-failed`
+    (`scripts/internal/instruction-deploy.ps1:86` and `:100`);
+  - `template-retired-warning` (`scripts/specrew-update.ps1`, the template refresh);
+  - `runtime-retired-warning` (the retired receipt journal not removed);
+  - the consumer-assumption advisory when its rule surface or checker is unavailable;
+  - the verification-plan setup's warning, put into the summary;
+  - the extension stamp, "WARN: could not stamp the deployed extension"
+    (`extensions/specrew-speckit/scripts/deploy-speckit-extension.ps1:443`), printed only;
+  - `specrew init` calls the same hook step and keeps its actions as summary lines too.
+
+  They go to the list as candidate E53.
+- **Effort**: 0.5 points more on T007 (2.5 against 2.0).
+- **Class closure**: cases 8 to 10 fail a deployer failure that is swallowed, whether thrown or exited, and an update
+  that does not end with it.
 
 <!--
   Every new ### DRIFT-... event includes:

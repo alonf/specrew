@@ -585,6 +585,12 @@ word of 23 Nov (recording only). None is sized; none joins a scope without the m
   the last measurement), and the 900 s shown when the reviewer stage starts. Source: `New-ReviewProgressEvent` in
   `scripts/internal/continuous-co-review/review-progress-projection.ps1` (its default `TimeoutSeconds` of 900, and
   the remaining time computed from it from the first event).
+- **E53, not sized. Update and init steps that turn a failure into a summary line.** Recorded on the reviewer
+  session's ruling of 7 Dec, as the siblings of the fail-open hook step fixed in T007 (iteration 001 DRIFT-016). The
+  coordinator instruction refresh (`coordinator-instructions-skipped` and `-failed`); `template-retired-warning`;
+  `runtime-retired-warning`; the consumer-assumption advisory when its checker is unavailable; the verification-plan
+  setup's warning; the extension stamp's printed warning; and `specrew init`'s use of the same hook step, which keeps
+  a failed host as a summary line. Each failure should be reported where the person looks, or shown not to matter.
 
 ## Local Artifacts Cited, Not Copied
 
