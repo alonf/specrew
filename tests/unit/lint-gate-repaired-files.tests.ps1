@@ -175,6 +175,66 @@ try {
         Assert-True ($null -eq $err5 -and $onDisk5.Count -gt 0 -and (@($repaired5 | Sort-Object) -join ',') -eq (@($onDisk5 | Sort-Object) -join ',')) ("the gate returns every file the first batch repaired ({0} returned, {1} repaired; {2})" -f $repaired5.Count, $onDisk5.Count, $err5)
     }
     $script:NpxMode = 'normal'
+
+    # Round 2 finding-711a4cc7460f83fa (F3): plain `git status --porcelain` quotes a path with a space and escapes a
+    # non-ASCII one ("docs/my guide.md", "docs/na\303\257ve.md"), so the gate preflight and the closeout gate, which read
+    # it, never matched the lint step's literal repaired paths, and classified such a governance record as product work.
+    # Rename records: the lint gate's -z read took a rename's source record for another "XY path" entry.
+    Write-Host 'Case 6: paths with a space or a non-ASCII character, and renames, read the same in every check'
+    $spaced = @('docs/my guide.md', ('docs/na' + [char]0x00EF + 've.md'))
+    New-LintFixtureProject -Relatives (@('README.md') + $spaced)
+    $recordSpaced = '.specrew/my notes.md'
+    $recordAccented = 'specs/001-na' + [char]0x00EF + 've/iterations/001/state.md'
+    Write-FixtureFile $recordSpaced "notes`n"
+    Write-FixtureFile $recordAccented "# State`n"
+    Write-FixtureFile 'docs/old name.md' "# Old`n"
+    Invoke-FixtureGit add -A
+    Invoke-FixtureGit commit --quiet -m records
+    $script:NpxMode = 'normal'; $script:NpxFixCalls = 0
+    $gate6 = $null; $err6 = $null
+    try { $gate6 = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>$null 2>$null } catch { $err6 = $_.Exception.Message }
+    $repaired6 = @(if ($null -ne $gate6) { @($gate6.RepairedCleanPaths) })
+    Assert-True ($null -eq $err6 -and (@($repaired6 | Sort-Object) -join '|') -eq (@(@('README.md') + $spaced | Sort-Object) -join '|')) ("fixture: the lint gate returns the three repaired paths literally (got: '{0}'; {1})" -f ($repaired6 -join '|'), $err6)
+
+    $pre6 = $null; $preErr6 = $null
+    try { $pre6 = Get-WorkingTreeCheck (Invoke-SpecrewGatePreflight -ProjectRoot $project -BoundaryType plan -LintRepairedPaths $repaired6) } catch { $preErr6 = $_.Exception.Message }
+    Assert-True ($null -ne $pre6 -and $pre6.status -eq 'pass') ("the gate preflight exempts the repaired paths with a space and a non-ASCII character (got: {0})" -f $(if ($pre6) { "$($pre6.status): $($pre6.message)" } else { $preErr6 }))
+    $closeErr6 = $null
+    $closeOut6 = @(try { Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $project -BoundaryType 'feature-closeout' -LintRepairedPaths $repaired6 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $closeErr6 = $_.Exception.Message })
+    Assert-True ($null -eq $closeErr6 -and ($closeOut6 -join "`n").Contains($spaced[0]) -and ($closeOut6 -join "`n").Contains($spaced[1])) ("the closeout gate exempts them too and names them literally (got: {0})" -f $(if ($closeErr6) { $closeErr6 } else { $closeOut6 -join ' | ' }))
+
+    Write-FixtureFile $recordSpaced "notes changed`n"
+    Write-FixtureFile $recordAccented "# State changed`n"
+    $pre6r = $null
+    try { $pre6r = Get-WorkingTreeCheck (Invoke-SpecrewGatePreflight -ProjectRoot $project -BoundaryType plan -LintRepairedPaths $repaired6) } catch { $preErr6 = $_.Exception.Message }
+    $recordRows = @(if ($null -ne $pre6r) { @($pre6r.evidence) | Where-Object { [string]$_.path -ceq $recordSpaced -or [string]$_.path -ceq $recordAccented } })
+    Assert-True ($recordRows.Count -eq 2 -and @($recordRows | Where-Object { $_.writer -ne 'governance-record' }).Count -eq 0) ("governance records with a space and a non-ASCII character are read literally and classed as records ({0} of 2: {1})" -f $recordRows.Count, (@($(if ($pre6r) { @($pre6r.evidence) }) | ForEach-Object { "$($_.path)=$($_.writer)" }) -join '; '))
+    Assert-True ($null -ne $pre6r -and $pre6r.status -eq 'pass') ("and the check still passes with only lint repairs and records uncommitted (got: {0})" -f $(if ($pre6r) { "$($pre6r.status): $($pre6r.message)" } else { $preErr6 }))
+    Invoke-FixtureGit checkout --quiet -- $recordSpaced $recordAccented
+
+    Invoke-FixtureGit mv 'docs/old name.md' 'docs/new name.md'
+    $pre6m = $null
+    try { $pre6m = Get-WorkingTreeCheck (Invoke-SpecrewGatePreflight -ProjectRoot $project -BoundaryType plan -LintRepairedPaths $repaired6) } catch { $preErr6 = $_.Exception.Message }
+    $renameRows = @(if ($null -ne $pre6m) { @($pre6m.evidence) | Where-Object { ([string]$_.status).StartsWith('R') } })
+    Assert-True ($null -ne $pre6m -and $pre6m.status -eq 'fail' -and $renameRows.Count -eq 1 -and [string]$renameRows[0].path -ceq 'docs/new name.md') ("a staged rename of crew work is counted once, under its new path (got: {0})" -f $(if ($pre6m) { "$($pre6m.status); " + ((@($pre6m.evidence) | ForEach-Object { "[$($_.status)]$($_.path)" }) -join ' ') } else { $preErr6 }))
+    $readerCmd = Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue
+    $read6 = if ($null -ne $readerCmd) { Get-SpecrewGitStatusEntries -ProjectRoot $project } else { $null }
+    $renamed = @(if ($null -ne $read6) { @($read6.Entries) | Where-Object { ([string]$_.Status).StartsWith('R') } })
+    Assert-True ($null -ne $read6 -and $read6.Ok -and @($read6.Entries).Count -eq 4 -and $renamed.Count -eq 1 -and [string]$renamed[0].Path -ceq 'docs/new name.md' -and [string]$renamed[0].SourcePath -ceq 'docs/old name.md') ("the shared status reader returns a rename as one entry with its source ({0})" -f $(if ($read6) { (@($read6.Entries) | ForEach-Object { "[$($_.Status)]$($_.Path)<$($_.SourcePath)" }) -join ' ' } else { 'reader absent' }))
+    Invoke-FixtureGit reset --quiet --hard
+
+    Write-Host 'Case 7: the three checks read status through the shared reader, never plain porcelain'
+    $gpAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'scripts/internal/gate-preflight.ps1'), [ref]$null, [ref]$null)
+    $readers = @(
+        @{ Name = 'Get-SpecrewGatePreflightStatus'; Ast = $gpAst }
+        @{ Name = 'Invoke-PreFeatureCloseoutWorkingTreeGate'; Ast = $ast }
+        @{ Name = 'Invoke-PreBoundaryMarkdownLintGate'; Ast = $ast }
+    )
+    foreach ($reader in $readers) {
+        $fn = $reader.Ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $reader.Name }, $true)
+        $body = if ($null -ne $fn) { $fn.Body.Extent.Text } else { '' }
+        Assert-True ($body -match 'Get-SpecrewGitStatusEntries' -and $body -notmatch 'status\s+--porcelain') ("{0} reads status through Get-SpecrewGitStatusEntries" -f $reader.Name)
+    }
 }
 finally {
     Remove-Item Function:\npx -ErrorAction SilentlyContinue
