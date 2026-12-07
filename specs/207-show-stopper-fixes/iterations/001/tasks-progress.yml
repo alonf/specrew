@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-07T02:18:15.3560676Z"
+updated_at: "2026-12-07T02:33:42.6092895Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -65,9 +65,9 @@ tasks:
     blocked_reason: ""
   T011:
     title: "The lint step returns the files it repaired; the working-tree check exempts those clean before the run and names them (E20)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-07T02:24:55.8059166Z"
+    completed_at: "2026-12-07T02:33:42.5939018Z"
     blocked_reason: ""
   T012:
     title: "In preflight-only mode the lint step reports and repairs nothing (E44)"

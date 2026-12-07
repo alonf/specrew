@@ -22,13 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 20
-**Resolution rate**: 100% (20/20 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020, implementation
-records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
-**Effort so far**: T001 to T010 took 16.5 points against 15.0 planned (T008, the release notes, 0.5 as planned, in
-`871211352`; T010 2.0 as planned). Task overrun 1.5 (T005 0.5, T006 0.5, T007 0.5); review rework 1.5 (round 1),
-outside the cap. The cap of 20 counts actual task points.
+**Total drift events**: 21
+**Resolution rate**: 100% (21/21 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 and DRIFT-021,
+implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
+**Effort so far**: T001 to T011 took 18.5 points against 17.0 planned (T008, the release notes, 0.5 as planned, in
+`871211352`; T010 and T011 2.0 each, as planned). Task overrun 1.5 (T005 0.5, T006 0.5, T007 0.5); review rework 1.5
+(round 1), outside the cap. The cap of 20 counts actual task points.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -538,6 +538,35 @@ outside the cap. The cap of 20 counts actual task points.
 - **Class closure**: Cases 1 to 4 fail on one launch, absolute paths, a launch outside the project root, lost
   findings, an escaping launch failure, and an oversized path that is launched or touched. They fail on both
   operating systems.
+
+### DRIFT-021 — T011 done: the lint step's own repairs do not trip the same sync's working-tree checks (implementation record)
+
+- **Red**: `378861785`, 9 of 14, in a temp git repository with a stand-in for npx that repairs a heading. The lint
+  gate returned nothing, so the sync could not tell its own repairs from uncommitted work. The gate preflight's
+  working-tree check refused on the two files it had just repaired; that is E20. At feature-closeout,
+  `Invoke-PreFeatureCloseoutWorkingTreeGate` refused on them the same way. This second branch reaches the same
+  writer, and the fix covers both.
+- **Test-only fix**: `5313c97e5`. The fixture's uncommitted crew file was under `notes/`, which the closeout gate
+  never counts, so one assertion could not pass against any fix. It moved to `docs/`. Measured on the committed code,
+  exported with `git archive`: still 9 of 14.
+- **Fix**: `35cddcf2e`, 16 of 16.
+  - The lint gate reads the tree's uncommitted paths before it runs (`git status --porcelain=v1 -z`). It returns
+    `RepairedCleanPaths`: the files it repaired that were clean before it.
+  - The sync passes them as `-LintRepairedPaths` to both checks. Both leave them out of the count and name them.
+    Other uncommitted product work, and a file that was dirty before the lint step, still refuse.
+  - Paths compare case-sensitively. A path that does not match is counted.
+- **Runs**: gate-preflight 7 of 7, lint-gate-autofix-proceeds, boundary-sync-markdownlint-gate,
+  feature-closeout-working-tree-gate, closeout-gate-git-warnings, crossing-mirrors and delivery-durability-seal all
+  pass on Windows. In WSL on `35cddcf2e`, lint-gate-repaired-files, lint-gate-batching,
+  feature-closeout-working-tree-gate and delivery-durability-seal pass.
+- **Found in WSL, not caused by T011**: `closeout-gate-git-warnings.tests.ps1` fails on Linux with "the fixture is
+  real: git status carries 0 stderr record(s)". It fails the same way on origin's `70202decb`. Its fixture uses the
+  Windows `\\?\` long-path prefix and `core.longpaths` to make git warn, and Linux has neither. Raised with the
+  reviewer session as a candidate entry.
+- **Effort**: 2.0 points, as planned.
+- **Class closure**: Cases 1 to 4 of `lint-gate-repaired-files` fail if the gate stops returning its repairs, if
+  either working-tree check counts them or does not name them, if a file dirty before the step is exempted, or if
+  the sync stops passing the list to either check.
 
 <!--
   Every new ### DRIFT-... event includes:

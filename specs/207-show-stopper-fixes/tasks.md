@@ -111,7 +111,7 @@ changes nothing.
   step, a single path over the limit named and not looped; in both copies of `shared-governance.ps1` and in
   `scripts/internal/sync-boundary-state.ps1`. Verify: the new suite, `tests/integration/boundary-sync-markdownlint-gate.tests.ps1`,
   the Linux subset in WSL. (Trace: FR-006, FR-007; E05)
-- [ ] T011 [US1] [Owner: Implementer] [Capacity: 2.0] **The lint step's own repairs do not trip the working-tree check
+- [x] T011 [US1] [Owner: Implementer] [Capacity: 2.0] **The lint step's own repairs do not trip the working-tree check
   (E20).** Failing test first: `tests/unit/lint-gate-repaired-files.tests.ps1` (new) repairs one clean file in a fixture
   and shows the same sync's working-tree check refusing on it. Fix: the lint step returns the files it repaired; the
   check in `scripts/internal/gate-preflight.ps1` exempts those that were clean before the run and names them. Verify:
