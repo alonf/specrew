@@ -21,7 +21,15 @@ function Assert-True { param([bool]$Condition, [string]$Message) if ($Condition)
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $deploy = Join-Path $repoRoot 'extensions/specrew-speckit/scripts/deploy-refocus-hooks.ps1'
 $cmdExeLimit = 8191
+# The hosts other than Claude: half of cmd.exe's limit, which nobody has measured against those hosts.
 $limit = [int][math]::Floor($cmdExeLimit / 2)
+# Claude: the bound MEASURED on Claude Code on Windows (feature 207 T006, E01, FR-002), recorded in its host manifest,
+# on the hook path's own measure - UTF-8 bytes plus the count of '"' plus the count of '\'.
+$claudeBound = (Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'hosts/claude/host.psd1')).HookCommandBound
+function Get-HookCommandMeasure {
+    param([Parameter(Mandatory)][string]$Command)
+    return [Text.Encoding]::UTF8.GetByteCount($Command) + ($Command.Length - $Command.Replace('"', '').Length) + ($Command.Length - $Command.Replace('\', '').Length)
+}
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('hook-length-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
@@ -205,8 +213,14 @@ try {
             })
         $own = $commands
         Assert-True ($own.Count -gt 0) ("{0}: its hook commands were found ({1})" -f $hostKind, $own.Count)
-        $longest = ($own | ForEach-Object { $_.Command.Length } | Measure-Object -Maximum).Maximum
-        Assert-True ($longest -le $limit) ("{0}: longest hook command is {1} characters, within {2} (half of cmd.exe's {3})" -f $hostKind, $longest, $limit, $cmdExeLimit)
+        if ($hostKind -eq 'claude') {
+            $largest = ($own | ForEach-Object { Get-HookCommandMeasure -Command $_.Command } | Measure-Object -Maximum).Maximum
+            Assert-True ($largest -le [int]$claudeBound.Characters) ("claude: the largest hook command measures {0} (UTF-8 bytes + quotes + backslashes), within the bound of {1} measured on Claude Code {2} on {3}" -f $largest, $claudeBound.Characters, $claudeBound.ClaudeCodeVersion, $claudeBound.MeasuredOn)
+        }
+        else {
+            $longest = ($own | ForEach-Object { $_.Command.Length } | Measure-Object -Maximum).Maximum
+            Assert-True ($longest -le $limit) ("{0}: longest hook command is {1} characters, within {2} (half of cmd.exe's {3})" -f $hostKind, $longest, $limit, $cmdExeLimit)
+        }
         if ($hostKind -eq 'claude') { $claudeProject = $project; $claudeStop = (Get-Content -LiteralPath (Join-Path $project '.claude/settings.local.json') -Raw | ConvertFrom-Json).hooks.Stop[0].hooks[0].command }
         if ($hostKind -eq 'antigravity') { $antigravityProject = $project; $antigravityHome = $fakeHome; $encodedLauncher = @($own | Where-Object { $_.Command -match 'EncodedCommand' } | Select-Object -First 1)[0].Command }
     }

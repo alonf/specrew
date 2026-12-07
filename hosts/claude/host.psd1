@@ -117,4 +117,29 @@
             @{ Event = 'PostToolUse'; DispatcherEvent = 'PostToolUse'; HandlerShape = 'hooks-array' }
         )
     }
+
+    # Feature 207 T006 (E01, FR-002): the hook-command bound, MEASURED on Claude Code on Windows, read by the length test
+    # (tests/unit/hook-command-length.tests.ps1) and the hook health check. Claude Code refuses to run a hook command
+    # whose UTF-8 bytes plus its count of '"' plus its count of '\' exceed 8,000 (the check is in its own code, beside
+    # the refusal text below); the measurement found the boundary exactly there, with the same result in a real
+    # environment and in one padded by 8,000 characters. The bound is 20% under that, on the same measure. It is a
+    # warning line, not a promise: a command under it is not proven to run everywhere, and a Claude Code version other
+    # than the one below was not measured.
+    HookCommandBound = @{
+        Characters                     = 6400
+        Measure                        = 'UTF-8 bytes + count of " + count of \ (the hook path''s own check in Claude Code)'
+        FormulaLimit                   = 8000
+        Margin                         = 0.2
+        ClaudeCodeVersion              = '2.1.334'
+        MeasuredOn                     = '2026-12-07'
+        Platform                       = 'windows'
+        HookShape                      = 'pwsh -NoProfile -ExecutionPolicy Bypass -EncodedCommand <base64 of UTF-16LE> (the deployed form)'
+        LargestAccepted                = 8000
+        SmallestRefused                = 8004
+        EnvironmentCharacters          = 13924
+        RealEnvironmentLargestAccepted = 8000
+        RealEnvironmentCharacters      = 5909
+        QuoteBackslashProbe            = 'a non-encoded -Command form padded with backslashes, 4,084 raw characters: measure 8,000 ran, 8,001 refused (each backslash counts twice)'
+        RefusalText                    = 'Claude Code did not run this command: it, or one of its arguments, is too long to pass on Windows, which may cut it so that only its start runs.'
+    }
 }
