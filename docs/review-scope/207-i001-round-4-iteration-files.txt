@@ -1,5 +1,5 @@
-# Feature 207 iteration 001: files changed in the whole iteration, from the before-implement baseline c06728c14, to 1ffd475f3
-# git diff --numstat c06728c14..1ffd475f3 (added, deleted, path)
+# Feature 207 iteration 001: files changed in the whole iteration, from the before-implement baseline c06728c14, to dc3340dff
+# git diff --numstat c06728c14..dc3340dff (added, deleted, path)
 9 0 .github/workflows/cross-platform-validation.yml
 8 4 .specify/extensions/specrew-speckit/.specrew-extension-runtime.json
 24 13 .specify/extensions/specrew-speckit/scripts/conformance-turn-delta.ps1
@@ -24,9 +24,10 @@
 79 0 docs/review-scope/207-i001-round-3-iteration-files.txt
 22 0 docs/review-scope/207-i001-round-3-verification-plan.diff
 100 0 docs/review-scope/207-i001-round-3.md
-11 0 docs/review-scope/207-i001-round-4-changed-files.txt
-83 0 docs/review-scope/207-i001-round-4-iteration-files.txt
-69 0 docs/review-scope/207-i001-round-4.md
+15 0 docs/review-scope/207-i001-round-4-changed-files.txt
+86 0 docs/review-scope/207-i001-round-4-iteration-files.txt
+45 0 docs/review-scope/207-i001-round-4-verification-plan.diff
+91 0 docs/review-scope/207-i001-round-4.md
 326 0 docs/review-scope/207-i001-verification-plan.diff
 24 13 extensions/specrew-speckit/scripts/conformance-turn-delta.ps1
 99 0 extensions/specrew-speckit/scripts/git-status-entries.ps1
@@ -46,10 +47,10 @@
 152 38 scripts/internal/sync-boundary-state.ps1
 196 68 scripts/internal/task-progress.ps1
 20 1 scripts/specrew-update.ps1
-829 2 specs/207-show-stopper-fixes/iterations/001/drift-log.md
-13 13 specs/207-show-stopper-fixes/iterations/001/plan.md
+843 2 specs/207-show-stopper-fixes/iterations/001/drift-log.md
+18 15 specs/207-show-stopper-fixes/iterations/001/plan.md
 63 3 specs/207-show-stopper-fixes/iterations/001/quality/quality-evidence.md
-141 0 specs/207-show-stopper-fixes/iterations/001/review.md
+144 0 specs/207-show-stopper-fixes/iterations/001/review.md
 11 7 specs/207-show-stopper-fixes/iterations/001/state.md
 77 0 specs/207-show-stopper-fixes/iterations/001/tasks-progress.yml
 12 12 specs/207-show-stopper-fixes/tasks.md
