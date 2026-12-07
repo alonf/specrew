@@ -117,7 +117,7 @@ changes nothing.
   check in `scripts/internal/gate-preflight.ps1` exempts those that were clean before the run and names them. Verify:
   the new suite, `tests/unit/gate-preflight.Tests.ps1`, `tests/unit/lint-gate-autofix-proceeds.tests.ps1`. (Trace:
   FR-009; E20)
-- [ ] T012 [US1] [Owner: Implementer] [Capacity: 2.0] **A preflight-only sync changes no file (E44).** Failing test
+- [x] T012 [US1] [Owner: Implementer] [Capacity: 2.0] **A preflight-only sync changes no file (E44).** Failing test
   first: `tests/unit/lint-gate-preflight-only.tests.ps1` (new) shows a preflight-only sync repairing a Markdown file.
   Fix: in preflight-only mode the lint step reports and repairs nothing. Verify: the new suite, T011's suite. (Trace:
   FR-050; E44)

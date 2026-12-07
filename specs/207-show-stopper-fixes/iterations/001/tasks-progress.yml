@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-07T02:33:42.6092895Z"
+updated_at: "2026-12-07T02:42:21.4371448Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -71,7 +71,7 @@ tasks:
     blocked_reason: ""
   T012:
     title: "In preflight-only mode the lint step reports and repairs nothing (E44)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-07T02:36:48.6087806Z"
+    completed_at: "2026-12-07T02:42:21.4281876Z"
     blocked_reason: ""

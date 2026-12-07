@@ -22,13 +22,14 @@
 
 ## Summary
 
-**Total drift events**: 21
-**Resolution rate**: 100% (21/21 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 and DRIFT-021,
+**Total drift events**: 22
+**Resolution rate**: 100% (22/22 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-022,
 implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
-**Effort so far**: T001 to T011 took 18.5 points against 17.0 planned (T008, the release notes, 0.5 as planned, in
-`871211352`; T010 and T011 2.0 each, as planned). Task overrun 1.5 (T005 0.5, T006 0.5, T007 0.5); review rework 1.5
-(round 1), outside the cap. The cap of 20 counts actual task points.
+**Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
+`871211352`; T010, T011 and T012 2.0 each, as planned). Task overrun 1.5 (T005 0.5, T006 0.5, T007 0.5); review
+rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points; the cap question is with the
+maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -567,6 +568,26 @@ implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
 - **Class closure**: Cases 1 to 4 of `lint-gate-repaired-files` fail if the gate stops returning its repairs, if
   either working-tree check counts them or does not name them, if a file dirty before the step is exempted, or if
   the sync stops passing the list to either check.
+
+### DRIFT-022 — T012 done: a preflight-only sync changes no file (implementation record)
+
+- **Red**: `9e137801b`, 9 of 12. The test runs a real preflight-only sync (clarify) in a temp git repository and
+  snapshots the project's whole tree before and after. The sync rewrote `README.md` and `docs/guide.md` through one
+  lint launch with `--fix`, made before the preflight-only return; that is E44. Nothing else in the project changed,
+  so the lint step was the only writer in that mode.
+- **Fix**: `c30317011`, 12 of 12.
+  - `Invoke-MarkdownLintAutoFix` takes `-CheckOnly`, in both copies with the hash record.
+  - The gate takes `-ReportOnly`. It runs the check pass only and names its findings in a warning that says nothing
+    was repaired. It refuses on none of them, because the full sync repairs what it can and refuses on the rest. It
+    returns no repaired files.
+  - The sync passes `-ReportOnly:$PreflightOnly` to its one lint call.
+- **Runs**: on Windows, all exit 0: lint-gate-preflight-only 12 of 12, lint-gate-repaired-files 16 of 16,
+  lint-gate-batching 16 of 16, lint-gate-autofix-proceeds, boundary-sync-markdownlint-gate, gate-preflight 7 of 7,
+  feature-closeout-working-tree-gate, specify-workshop-routing, crossing-mint-gate and review-authority-core 35 of 35.
+  In WSL on `c30317011`: the first four of those and specify-workshop-routing pass.
+- **Effort**: 2.0 points, as planned.
+- **Class closure**: Case 1 fails if a preflight-only sync changes any file or folder in the project, or launches a
+  `--fix`. Case 3 fails if the sync stops passing the mode to its lint step.
 
 <!--
   Every new ### DRIFT-... event includes:
