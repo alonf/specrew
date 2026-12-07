@@ -179,6 +179,42 @@ try {
     Assert-True ($privateLaunchers.Count -ge 1) ("the per-machine launcher was written into the private home ({0})" -f (($privateLaunchers | ForEach-Object { $_.FullName.Substring($privateTestHome.Path.Length) }) -join ', '))
     $row = Get-ClaudeStatusRow -Project $p1 -Extra @{ ClaudeCodeVersion = [string]$bound.ClaudeCodeVersion }
     Assert-True ([string]$row.State -eq 'installed') ("after the update the health check reads installed (got {0}: {1})" -f $row.State, $row.Detail)
+
+    # ---- Cases 8 to 10: a hook step that fails is not swallowed (the reviewer session's ruling of 7 Dec) -------------
+    # The hook step fails open: a deployer failure became one summary line and the update completed, leaving a released
+    # project's four 8,000+ commands in place - E01's own failure, reported nowhere the person looks.
+    Write-Host 'Case 8: a deployer that throws is reported per host as NOT replaced, with the one step to take'
+    $throwing = Join-Path $work 'stand-in-deployer-throws.ps1'
+    [IO.File]::WriteAllText($throwing, "param([string]`$ProjectPath, [string]`$HostKind, [string]`$UserHomeOverride)`nthrow ('stand-in: the hook settings for ' + `$HostKind + ' are locked')`n", [Text.UTF8Encoding]::new($false))
+    $p2 = New-ReleasedProject 'released-throws'
+    $settingsBefore = [IO.File]::ReadAllText((Join-Path $p2 '.claude/settings.local.json'))
+    $failed = @(Invoke-RefocusHookDeployment -ProjectPath $p2 -DeployScriptPath $throwing -UserHomeOverride $privateTestHome.Path | Where-Object { $_.HostKind -eq 'claude' })
+    Assert-True ($failed.Count -eq 1 -and $failed[0].Action -eq 'refocus-hooks-failed') ("a throwing deployer gives refocus-hooks-failed for claude ({0})" -f (($failed | ForEach-Object { $_.Action }) -join ', '))
+    Assert-True ([IO.File]::ReadAllText((Join-Path $p2 '.claude/settings.local.json')) -ceq $settingsBefore) 'the released commands are still in place (the stand-in replaced nothing)'
+    $report = @()
+    try { $report = @(Get-RefocusHookDeploymentFailureLines -Actions $failed) } catch { $report = @("no report: $($_.Exception.Message)") }
+    $reportText = $report -join "`n"
+    Assert-True ($reportText -match '(?i)\bclaude\b' -and $reportText -match '(?i)not replaced') ("the report says the claude hooks were NOT replaced (got: {0})" -f $reportText)
+    Assert-True ($reportText -match '(?i)will not run') ("the report says those hooks will not run (got: {0})" -f $reportText)
+    Assert-True ($reportText -match 'stand-in: the hook settings for claude are locked') ("the report carries the deployer's reason (got: {0})" -f $reportText)
+    Assert-True ($reportText -match 'specrew update') ("the report gives the one step: run specrew update again once the reason is fixed (got: {0})" -f $reportText)
+
+    Write-Host 'Case 9: a deployer that exits nonzero without throwing is a failure too'
+    $exiting = Join-Path $work 'stand-in-deployer-exits.ps1'
+    [IO.File]::WriteAllText($exiting, "param([string]`$ProjectPath, [string]`$HostKind, [string]`$UserHomeOverride)`nWrite-Output ('stand-in: could not write the ' + `$HostKind + ' hook settings')`nexit 3`n", [Text.UTF8Encoding]::new($false))
+    $p3 = New-ReleasedProject 'released-exits'
+    $exited = @(Invoke-RefocusHookDeployment -ProjectPath $p3 -DeployScriptPath $exiting -UserHomeOverride $privateTestHome.Path | Where-Object { $_.HostKind -eq 'claude' })
+    Assert-True ($exited.Count -eq 1 -and $exited[0].Action -eq 'refocus-hooks-failed') ("a deployer exiting 3 gives refocus-hooks-failed for claude, not refocus-hooks ({0}: {1})" -f (($exited | ForEach-Object { $_.Action }) -join ', '), (($exited | ForEach-Object { $_.Detail }) -join ' | '))
+
+    Write-Host 'Case 10: the update ends nonzero, its last lines naming the hosts not replaced'
+    $updateText = [IO.File]::ReadAllText($updatePath)
+    $summaryAt = $updateText.IndexOf('Write-Host ("Update summary for {0}"')
+    $reportAt = $updateText.IndexOf('Get-RefocusHookDeploymentFailureLines', [Math]::Max(0, $summaryAt))
+    Assert-True ($summaryAt -ge 0 -and $reportAt -gt $summaryAt) 'the update prints the hook-failure report after its summary table, as its last lines'
+    $tail = if ($reportAt -gt 0) { $updateText.Substring($reportAt) } else { '' }
+    Assert-True ($tail -match 'exit 1') 'and then ends with exit 1, as a failed platform install does'
+    $collectAt = $updateText.IndexOf('refocus-hooks-failed')
+    Assert-True ($collectAt -gt 0 -and $collectAt -lt $summaryAt) 'the update collects the failed hook actions where it runs the hook step'
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
