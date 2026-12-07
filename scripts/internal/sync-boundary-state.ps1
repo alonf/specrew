@@ -1515,19 +1515,41 @@ function Invoke-PreBoundaryMarkdownLintGate {
     # specify preflight over MD022/MD032 blank lines in three agent-written lens records. The files are
     # already repaired on disk when the gate runs; the boundary commit that follows the sync carries them.
     # The gate now says what it fixed and proceeds.
+    #
+    # Feature 207 T011 (E20, FR-009): the gate RETURNS the files it repaired that were clean before it ran
+    # (RepairedCleanPaths, relative to the project root, '/'-separated). The sync hands them to the working-tree checks
+    # that follow in the same sync - the gate preflight's and, at feature-closeout, the closeout gate - which used to
+    # refuse on the lint step's own repairs. A file already uncommitted before the gate is the crew's work and is never
+    # in the list; when the tree's state before the run cannot be read, the list is empty (nothing is exempted).
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectPath
     )
 
+    $gateResult = [pscustomobject]@{ RepairedCleanPaths = @() }
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectPath
 
     # Step 1: identify changed .md files via Proposal 083's base-ref helper
     $changedFiles = @(Get-ChangedMarkdownFiles -ProjectRoot $resolvedProjectRoot)
     if ($changedFiles.Count -eq 0) {
         # No .md files in diff — gate is a no-op
-        return
+        return $gateResult
     }
+
+    # The tree's uncommitted paths BEFORE the lint step (NUL-separated, so no path is quoted or split).
+    $dirtyBefore = $null
+    try {
+        $statusRaw = [string](& git -C $resolvedProjectRoot status --porcelain=v1 -z --untracked-files=all 2>$null | Out-String)
+        if ($LASTEXITCODE -eq 0) {
+            $dirtyBefore = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($entry in ($statusRaw -split "`0")) {
+                $entryText = $entry.TrimEnd("`r", "`n")
+                if ($entryText.Length -ge 4) { $null = $dirtyBefore.Add($entryText.Substring(3)) }
+                elseif ($entryText.Length -gt 0) { $null = $dirtyBefore.Add($entryText) }
+            }
+        }
+    }
+    catch { $dirtyBefore = $null }
 
     # Step 2: invoke markdownlint --fix on the scoped files
     $result = Invoke-MarkdownLintAutoFix -MarkdownFiles $changedFiles -ProjectRoot $resolvedProjectRoot
@@ -1535,14 +1557,22 @@ function Invoke-PreBoundaryMarkdownLintGate {
     # Step 3: handle each outcome
     if ($result.MarkdownLintUnavailable) {
         Write-Warning '[markdownlint-gate] markdownlint-cli unavailable; skipping gate'
-        return
+        return $gateResult
     }
 
     # Feature 207 T010 (E05, FR-007): a launch that cannot start is named with its reason and one step, as the
     # unavailable case is, instead of escaping as a raw error. CI's own markdownlint still checks the files.
     if ($result.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$result.LaunchFailure)) {
         Write-Warning ("[markdownlint-gate] the lint step could not start: {0}. The sync goes on without it. To check that it starts, run: npx --yes markdownlint-cli --version" -f ([string]$result.LaunchFailure).Trim().TrimEnd('.'))
-        return
+        return $gateResult
+    }
+
+    if ($null -ne $dirtyBefore) {
+        $gateResult.RepairedCleanPaths = @(foreach ($fixedFile in @($result.AutoFixedFiles)) {
+                $relativeFixed = [IO.Path]::GetRelativePath($resolvedProjectRoot, [IO.Path]::GetFullPath([string]$fixedFile)).Replace('\', '/')
+                if ($relativeFixed.StartsWith('../') -or [IO.Path]::IsPathRooted($relativeFixed)) { continue }
+                if (-not $dirtyBefore.Contains($relativeFixed)) { $relativeFixed }
+            })
     }
 
     # A path that alone makes a launch longer than the limit is not launched; it is named so it can be linted by hand.
@@ -1571,6 +1601,8 @@ function Invoke-PreBoundaryMarkdownLintGate {
         $null = $messageLines.Add('Boundary-sync HALTED until the unfixable lint findings are resolved.')
         throw ($messageLines -join "`n")
     }
+
+    return $gateResult
 }
 
 function Invoke-PreFeatureCloseoutWorkingTreeGate {
@@ -1585,12 +1617,19 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
     # Triggered only at feature-closeout boundary (not earlier boundaries — those
     # are governed by Rule 14B at every-boundary cadence; feature-closeout is
     # the last enforcement point before the audit trail goes immutable).
+    #
+    # Feature 207 T011 (E20, FR-009): -LintRepairedPaths are the files this sync's lint gate repaired that were clean
+    # before it (relative, '/'-separated). They are the boundary's own repair, not uncommitted implementation work: they
+    # are not counted, and they are named. A file uncommitted before the lint gate is never in the list.
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectPath,
 
         [Parameter(Mandatory = $true)]
-        [string]$BoundaryType
+        [string]$BoundaryType,
+
+        [AllowEmptyCollection()]
+        [string[]]$LintRepairedPaths = @()
     )
 
     if ($BoundaryType -ne 'feature-closeout') { return }
@@ -1660,6 +1699,7 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
     )
 
     $relevantUncommitted = New-Object System.Collections.Generic.List[string]
+    $lintRepairedExempt = New-Object System.Collections.Generic.List[string]
     foreach ($rawLine in $statusOutput) {
         # `2>&1` puts git's STDERR into this array as ErrorRecords - "warning: could not open directory ...",
         # "warning: in the working copy of ... LF will be replaced by CRLF". Under StrictMode `.Length` on
@@ -1680,6 +1720,7 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
             if ($normalizedPath -match $p) { $isExcluded = $true; break }
         }
         if ($isExcluded) { continue }
+        if (@($LintRepairedPaths) -ccontains $normalizedPath) { $null = $lintRepairedExempt.Add($normalizedPath); continue }
 
         $isRelevant = $false
         foreach ($p in $featureRelevantPathPatterns) {
@@ -1688,6 +1729,10 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
         if ($isRelevant) {
             $null = $relevantUncommitted.Add($line.Trim())
         }
+    }
+
+    if ($lintRepairedExempt.Count -gt 0) {
+        Write-Warning ("[feature-closeout-working-tree-gate] {0} file(s) the lint step repaired in this sync, clean before it, are not counted; the boundary commit carries them:`n{1}" -f $lintRepairedExempt.Count, (($lintRepairedExempt | ForEach-Object { "  - $_" }) -join "`n"))
     }
 
     if ($relevantUncommitted.Count -eq 0) { return }
@@ -1914,8 +1959,11 @@ function Invoke-SpecrewBoundaryStateSync {
     # boundary-time so they never reach PR-CI Lint and cause the catch-fix-retry
     # cycle. Runs BEFORE any state-file writes; if violations are found, throws
     # with a clear directive instead of half-syncing.
-    Invoke-PreBoundaryMarkdownLintGate -ProjectPath $ProjectPath
-    Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $ProjectPath -BoundaryType $BoundaryType
+    # Feature 207 T011 (E20, FR-009): the files the lint gate repaired, clean before it, go to both working-tree checks
+    # of this sync, which neither count them nor stay silent about them.
+    $lintGateResult = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $ProjectPath
+    $lintRepairedPaths = [string[]]@(if ($null -ne $lintGateResult -and $lintGateResult.PSObject.Properties['RepairedCleanPaths']) { @($lintGateResult.RepairedCleanPaths) })
+    Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $ProjectPath -BoundaryType $BoundaryType -LintRepairedPaths $lintRepairedPaths
 
     $effectiveFeatureRef = $FeatureRef
     if ([string]::IsNullOrWhiteSpace($effectiveFeatureRef) -and (Test-Path -LiteralPath $paths.FeatureJsonPath -PathType Leaf)) {
@@ -1964,6 +2012,7 @@ function Invoke-SpecrewBoundaryStateSync {
             -BoundaryType $BoundaryType `
             -FeatureRef $effectiveFeatureRef `
             -IterationNumber $effectiveIterationNumber `
+            -LintRepairedPaths $lintRepairedPaths `
             -FailOnError | Out-Null
     }
 

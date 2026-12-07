@@ -94,6 +94,9 @@ function Invoke-SpecrewGatePreflight {
         [Parameter(Mandatory)][ValidateSet('specify', 'clarify', 'plan', 'tasks', 'before-implement', 'review-signoff', 'retro', 'iteration-closeout', 'feature-closeout')][string]$BoundaryType,
         [AllowNull()][string]$FeatureRef,
         [AllowNull()][string]$IterationNumber,
+        # Feature 207 T011 (E20, FR-009): files this sync's lint gate repaired that were clean before it (relative,
+        # '/'-separated). The working-tree check does not count them and names them.
+        [AllowEmptyCollection()][string[]]$LintRepairedPaths = @(),
         [switch]$FailOnError
     )
 
@@ -203,9 +206,17 @@ function Invoke-SpecrewGatePreflight {
     }
 
     $statusRecords = @(Get-SpecrewGatePreflightStatus -ProjectRoot $root)
-    $nonRecordStatus = @($statusRecords | Where-Object { $_.writer -ne 'governance-record' })
+    $lintRepairedStatus = @($statusRecords | Where-Object { $_.writer -ne 'governance-record' -and @($LintRepairedPaths) -ccontains [string]$_.path })
+    $nonRecordStatus = @($statusRecords | Where-Object { $_.writer -ne 'governance-record' -and @($LintRepairedPaths) -cnotcontains [string]$_.path })
+    $lintRepairedNote = if ($lintRepairedStatus.Count -gt 0) {
+        (" The lint step repaired {0} file(s) in this sync that were clean before it; they are not counted, and the boundary commit carries them: {1}." -f $lintRepairedStatus.Count, (@($lintRepairedStatus | ForEach-Object { $_.path }) -join ', '))
+    }
+    else { '' }
     if ($nonRecordStatus.Count -gt 0) {
-        $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status fail -Message ("The boundary tree has {0} uncommitted product/methodology path(s); commit or dispose them before rendering a packet." -f $nonRecordStatus.Count) -Evidence $statusRecords)) | Out-Null
+        $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status fail -Message (("The boundary tree has {0} uncommitted product/methodology path(s); commit or dispose them before rendering a packet." -f $nonRecordStatus.Count) + $lintRepairedNote) -Evidence $statusRecords)) | Out-Null
+    }
+    elseif ($lintRepairedStatus.Count -gt 0) {
+        $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status pass -Message (("Only the lint step's own repairs and {0} writer-owned governance record path(s) are uncommitted." -f ($statusRecords.Count - $lintRepairedStatus.Count)) + $lintRepairedNote) -Evidence $statusRecords)) | Out-Null
     }
     elseif ($statusRecords.Count -gt 0) {
         $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status pass -Message ("Only {0} writer-owned governance record path(s) are uncommitted; they are classified explicitly and do not disguise product work." -f $statusRecords.Count) -Evidence $statusRecords)) | Out-Null
