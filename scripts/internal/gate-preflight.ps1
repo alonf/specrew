@@ -31,20 +31,19 @@ function Get-SpecrewGatePreflightStatus {
     param([Parameter(Mandatory)][string]$ProjectRoot)
 
     $records = New-Object System.Collections.Generic.List[object]
-    $lines = @(& git -C $ProjectRoot status --porcelain=v1 --untracked-files=all 2>$null)
-    if ($LASTEXITCODE -ne 0) { throw "git status failed for '$ProjectRoot'." }
-    foreach ($line in $lines) {
-        $text = [string]$line
-        if ($text.Length -lt 4) { continue }
-        $path = $text.Substring(3).Trim()
-        if ($path -match ' -> (?<destination>.+)$') { $path = $Matches['destination'].Trim() }
-        $normalized = $path.Replace('\', '/')
+    # Feature 207 round 2 (finding-711a4cc7460f83fa): the shared NUL-separated reader, so a path with a space or a
+    # non-ASCII character is read literally - plain porcelain quoted it, and it then matched no lint repair and no
+    # governance-record pattern. A rename is one entry, under its new path.
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot
+    if (-not $status.Ok) { throw "git status failed for '$ProjectRoot'." }
+    foreach ($entry in @($status.Entries)) {
+        $normalized = [string]$entry.Path
         $writer = if ($normalized -match '^(?:\.specrew|\.specify|\.squad)(?:/|$)' -or
             $normalized -match '^specs/[^/]+/iterations/[0-9]+/(?:state\.md|tasks-progress\.yml|drift-log\.md|review\.md|retro\.md|dashboard\.md|quality(?:/|$))') {
             'governance-record'
         }
         else { 'product-or-methodology' }
-        $records.Add([pscustomobject][ordered]@{ status = $text.Substring(0, 2); path = $normalized; writer = $writer }) | Out-Null
+        $records.Add([pscustomobject][ordered]@{ status = [string]$entry.Status; path = $normalized; writer = $writer }) | Out-Null
     }
     return $records.ToArray()
 }

@@ -5254,6 +5254,71 @@ function Get-ChangedMarkdownFiles {
     return @($filtered)
 }
 
+function Get-SpecrewGitStatusEntries {
+    # ONE reader of `git status` for the checks that match or classify paths (feature 207 round 2,
+    # finding-711a4cc7460f83fa, rework on T011). Plain `--porcelain` quotes a path with a space and escapes a non-ASCII
+    # one - "docs/my guide.md", "docs/na\303\257ve.md"; core.quotepath=false stops only the escaping - so a check that
+    # compared or classified those paths read the quoted form. This reads NUL-separated records (-z), which git never
+    # quotes, decodes them as UTF-8 whatever the console encoding (a dedicated process, as checkpoint-diff-provider does),
+    # and consumes a rename's or copy's second record - its source path - instead of reading it as another entry.
+    # Paths are as git reports them: relative to the repository root, '/'-separated. git's warnings on stderr are not
+    # entries. Writes nothing.
+    #   Ok        - git ran and exited 0
+    #   ExitCode  - git's exit code (-1 when it could not start)
+    #   Entries   - Status (the two status letters), Path, SourcePath (a rename's or copy's source, else $null)
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowEmptyCollection()][string[]]$Pathspec = @()
+    )
+
+    $result = [pscustomobject]@{ Ok = $false; ExitCode = -1; Entries = @() }
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = 'git'
+    foreach ($argument in @('-C', $ProjectRoot, 'status', '--porcelain=v1', '-z', '--untracked-files=all')) { [void]$psi.ArgumentList.Add($argument) }
+    if (@($Pathspec).Count -gt 0) {
+        [void]$psi.ArgumentList.Add('--')
+        foreach ($spec in @($Pathspec)) { [void]$psi.ArgumentList.Add([string]$spec) }
+    }
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $psi.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
+
+    $stdout = ''
+    $process = $null
+    try {
+        $process = [System.Diagnostics.Process]::Start($psi)
+        # stderr is drained alongside stdout, so a warning-heavy run cannot fill its pipe and stall the read
+        $stderrRead = $process.StandardError.ReadToEndAsync()
+        $stdout = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        $null = $stderrRead.Result
+        $result.ExitCode = $process.ExitCode
+    }
+    catch { return $result }
+    finally { if ($null -ne $process) { $process.Dispose() } }
+    if ($result.ExitCode -ne 0) { return $result }
+
+    $entries = New-Object System.Collections.Generic.List[object]
+    $records = $stdout -split "`0"
+    for ($index = 0; $index -lt $records.Count; $index++) {
+        $record = $records[$index]
+        if ($record.Length -lt 4) { continue }
+        $status = $record.Substring(0, 2)
+        $sourcePath = $null
+        if ($status -cmatch '[RC]') {
+            # a rename or copy: the NEXT record is its source path, not an entry of its own
+            if ($index + 1 -lt $records.Count) { $index++; $sourcePath = $records[$index] }
+        }
+        $entries.Add([pscustomobject][ordered]@{ Status = $status; Path = $record.Substring(3); SourcePath = $sourcePath }) | Out-Null
+    }
+    $result.Entries = @($entries.ToArray())
+    $result.Ok = $true
+    return $result
+}
+
 function Invoke-MarkdownLintAutoFix {
     # Proposal 088: runs `markdownlint-cli --fix` against the supplied .md files,
     # detects which were auto-fixed (via `git diff --quiet`), and collects any

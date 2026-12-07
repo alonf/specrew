@@ -1562,16 +1562,17 @@ function Invoke-PreBoundaryMarkdownLintGate {
         return $gateResult
     }
 
-    # The tree's uncommitted paths BEFORE the lint step (NUL-separated, so no path is quoted or split).
+    # The tree's uncommitted paths BEFORE the lint step, through the shared NUL-separated reader: no path is quoted, and a
+    # rename's source is its own path - the earlier inline read cut its first three characters as if it were an entry
+    # (feature 207 round 2, with finding-711a4cc7460f83fa).
     $dirtyBefore = $null
     try {
-        $statusRaw = [string](& git -C $resolvedProjectRoot status --porcelain=v1 -z --untracked-files=all 2>$null | Out-String)
-        if ($LASTEXITCODE -eq 0) {
+        $statusBefore = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot
+        if ($statusBefore.Ok) {
             $dirtyBefore = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-            foreach ($entry in ($statusRaw -split "`0")) {
-                $entryText = $entry.TrimEnd("`r", "`n")
-                if ($entryText.Length -ge 4) { $null = $dirtyBefore.Add($entryText.Substring(3)) }
-                elseif ($entryText.Length -gt 0) { $null = $dirtyBefore.Add($entryText) }
+            foreach ($entry in @($statusBefore.Entries)) {
+                $null = $dirtyBefore.Add([string]$entry.Path)
+                if ($null -ne $entry.SourcePath) { $null = $dirtyBefore.Add([string]$entry.SourcePath) }
             }
         }
     }
@@ -1664,25 +1665,24 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
 
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectPath
 
-    Push-Location -LiteralPath $resolvedProjectRoot
+    # Feature 207 round 2 (finding-711a4cc7460f83fa): the shared NUL-separated reader. Plain porcelain quoted a path
+    # with a space or a non-ASCII character, so the lint step's literal repaired paths never matched it. git's warnings
+    # on stderr ("could not open directory ...") are not entries: the reader keeps them out, as the ErrorRecord skip did.
     try {
-        $statusOutput = @(& git status --porcelain 2>&1)
-        $statusExitCode = $LASTEXITCODE
+        $status = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot
     }
     catch {
         Write-Warning ("[feature-closeout-working-tree-gate] git status raised: {0}; skipping gate." -f $_.Exception.Message)
         return
     }
-    finally {
-        Pop-Location -ErrorAction SilentlyContinue
-    }
 
-    if ($statusExitCode -ne 0) {
-        Write-Warning ("[feature-closeout-working-tree-gate] git status non-zero exit ({0}); skipping gate." -f $statusExitCode)
+    if (-not $status.Ok) {
+        Write-Warning ("[feature-closeout-working-tree-gate] git status non-zero exit ({0}); skipping gate." -f $status.ExitCode)
         return
     }
 
-    if ($null -eq $statusOutput -or $statusOutput.Count -eq 0) { return }
+    $statusEntries = @($status.Entries)
+    if ($statusEntries.Count -eq 0) { return }
 
     # Session-state paths that legitimately churn during boundary work.
     # These are written by canonical sync helpers and expected to be
@@ -1728,20 +1728,14 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
 
     $relevantUncommitted = New-Object System.Collections.Generic.List[string]
     $lintRepairedExempt = New-Object System.Collections.Generic.List[string]
-    foreach ($rawLine in $statusOutput) {
-        # `2>&1` puts git's STDERR into this array as ErrorRecords - "warning: could not open directory ...",
-        # "warning: in the working copy of ... LF will be replaced by CRLF". Under StrictMode `.Length` on
-        # one of those threw and the feature-closeout sync died (found running the nine-boundary harness
-        # against a package from a deep path). A warning is not a status line: skipped, never parsed.
-        if ($rawLine -is [System.Management.Automation.ErrorRecord]) { continue }
-        $line = [string]$rawLine
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        # Status line format: 'XY path' where XY is the 2-char status code.
-        # Strip the leading 3 chars (status + space) to get the path.
-        $path = if ($line.Length -gt 3) { $line.Substring(3) } else { '' }
-        if ([string]::IsNullOrWhiteSpace($path)) { continue }
-        # Normalize path separators for pattern matching
-        $normalizedPath = $path -replace '\\', '/'
+    foreach ($entry in $statusEntries) {
+        # git's warnings on stderr never reach here: under the old `2>&1` read they arrived as ErrorRecords, and
+        # `.Length` on one of them under StrictMode killed the feature-closeout sync (found running the nine-boundary
+        # harness against a package from a deep path). A rename is one entry under its new path; its refusal line
+        # keeps git's "old -> new" form.
+        $normalizedPath = [string]$entry.Path
+        if ([string]::IsNullOrWhiteSpace($normalizedPath)) { continue }
+        $line = if ($null -ne $entry.SourcePath) { '{0} {1} -> {2}' -f $entry.Status, $entry.SourcePath, $normalizedPath } else { '{0} {1}' -f $entry.Status, $normalizedPath }
 
         $isExcluded = $false
         foreach ($p in $excludePathPatterns) {
