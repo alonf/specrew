@@ -17,6 +17,7 @@ and after every round.
 | Round | Run | Head | Findings | Outcome |
 | --- | --- | --- | --- | --- |
 | 1, checkpoint after T004 | `run-20261206-223507301-4a950128` | `9486ff6d9` | 2 major, 1 minor | All three to be fixed in this iteration, red first, in the order below (the reviewer session's rulings, 7 Dec) |
+| 2, the whole iteration (T001 to T012, E54) | `run-20261207-035119890-b1b9a201` | `905bcaaad` | 3 major | All three to be fixed in this iteration, red first, in the order below (the reviewer session's rulings, 7 Dec) |
 
 ## Round 1
 
@@ -49,3 +50,32 @@ effort, and a rework that would pass the iteration's cap goes to the maintainer.
 | `finding-bdcbccda04bb057d` | fixed | `7ff43a475` | `4b31868a9` | 0.25 on T004 (DRIFT-012) |
 
 Round 1's rework in all: 1.5 points. All three findings are fixed and await round 2, which reviews them.
+
+## Round 2
+
+Run `run-20261207-035119890-b1b9a201`, launched at 05:51:13 local on 2026-12-07 from the pin `52d8c3ef1` with
+`--live --host codex --design-context-ref docs/review-scope/207-i001-round-2.md`, on `905bcaaad`. Before the launch,
+all 12 plan lanes exited 0 at that head in the review layout (3,278 s). The preflight passed at 2,843.3 s, the reviewer
+ran from 2,843.7 s, and the run was terminal at 3,192.9 s: completion complete, currentness current, verdict findings,
+2 of 3 rounds used. Home hook files: 10 hashed before the lanes, before the launch and after the round, 0 changed.
+
+| ID | Location | Finding | Ruling (the reviewer session's, 7 Dec) |
+| --- | --- | --- | --- |
+| `finding-2a908cb3530911fa` (major) | `scripts/internal/task-progress.ps1:869` | `Set-TaskStatus` refuses a closed iteration but reads only the sync's `Closed` flag; the sync's sealed return has `Sealed` and no `Closed`, so on a sealed and complete iteration the setter rewrites `tasks-progress.yml` and breaks the seal | Fix first, as rework on T005: refuse before any read-modify-write; list every caller of the sync and the ledger write that checks `Closed` but not `Sealed`, and fix any hit with its own red |
+| `finding-a7f9180d3f20d020` (major) | `scripts/internal/sync-boundary-state.ps1:1591` | The lint step's repairs are lost when a later launch fails: a check-pass launch failure returns before the repaired list is derived, and a failing later fix batch returns before the earlier batches' repairs are known; the working-tree checks then count them as crew work | Fix second: three red cases (check-pass throw, later fix batch throw, the unavailable return); rework on T011 for the check-pass path, on T010 for the batch paths |
+| `finding-711a4cc7460f83fa` (major) | `scripts/internal/gate-preflight.ps1:208` | The working-tree checks read `git status --porcelain` without `-z`, so a path with a space or a non-ASCII character is quoted and escaped and never matches the lint step's repaired list | Fix third, as rework on T011: one NUL-delimited status reader in `shared-governance.ps1` that consumes a rename's source record, used by the gate preflight, the closeout gate and the lint gate; red cases include a non-ASCII governance record; every other `git status --porcelain` reader in `scripts/` without `-z` listed for the reviewer session's ruling before any is changed |
+
+Each was read against the code and is real. The quoting was measured in a temporary repository: `git status
+--porcelain=v1` prints `"docs/my guide.md"` and `"docs/na\303\257ve.md"`, and with `-z` the literal paths. The crew
+found two more in the same code: the closeout gate reads status the same way, and the lint gate's own `-z` read cut
+the first three characters off a rename's source path. Both are fixed with the third finding.
+
+| Finding | Status | Red | Fix | Rework |
+| --- | --- | --- | --- | --- |
+| `finding-2a908cb3530911fa` | fixed | `1ca01c5ef` | `235de798f` | 0.5 on T005 (DRIFT-024) |
+| `finding-a7f9180d3f20d020` | open | | | |
+| `finding-711a4cc7460f83fa` | open | | | |
+
+Review rework is outside the iteration's cap (`plan.md`, Phase Baseline: "Rework: outside the cap"). Round 3 is the
+last of the budget's three. If it returns any finding, the crew stops and reports to the reviewer session before any
+edit, and the next step goes to the maintainer.

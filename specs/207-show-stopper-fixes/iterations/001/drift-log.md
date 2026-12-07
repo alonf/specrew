@@ -22,13 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 23
-**Resolution rate**: 100% (23/23 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-023,
+**Total drift events**: 24
+**Resolution rate**: 100% (24/24 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-024,
 implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
-T007 0.5, E54 0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points; the cap
+T007 0.5, E54 0.5); review rework 1.5 (round 1) and 0.5 so far (round 2: T005 0.5), outside the cap. The cap of 20 counts actual task points; the cap
 question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -614,6 +614,26 @@ question is with the maintainer.
 - **Effort**: 0.5 points, task overrun.
 - **Class closure**: the suite's "fixture is real" check now fails on any platform where its warning does not reach
   `git status`, and CI runs it on all three platforms.
+
+### DRIFT-024 — Round 2 finding 1 fixed: a task status change on a sealed iteration (rework on T005)
+
+- **Finding**: `finding-2a908cb3530911fa` (major), round 2. T005's guard in `Set-TaskStatus` read only the sync's
+  `Closed` flag. The sync's sealed return carries `Sealed` and no `Closed`, so on a sealed and complete iteration the
+  setter rewrote `tasks-progress.yml`. `state.md` was skipped by its own seal check, so the two records disagreed and
+  the seal integrity check would report tampering. Before 207 the setter had no guard at all.
+- **Red**: `1ca01c5ef`, Case 2b of `sealed-iteration-writers.tests.ps1` on the verdict-sealed fixture: no refusal,
+  `tasks-progress.yml` changed, seal broken (3 failed).
+- **Fix**: `235de798f`. `Set-TaskStatus` throws on `Sealed`, with the closed refusal's wording, before the entry is
+  read or changed. The suite passes.
+- **Sweep** (the reviewer session's ruling): every caller of `Sync-IterationTaskProgress` and every writer of the task
+  ledger was searched in `scripts/` and `extensions/`. The only caller and the only writer outside the sync is
+  `Set-TaskStatus`; `Set-TaskComplete` and `Set-TaskBlocked` go through it. The other `Write-Utf8FileAtomic` on a
+  "ledger" (`shared-governance.ps1:5708`) writes the decisions ledger. No other hit.
+- **Runs**: also passing on Windows: task-progress-managed-summary, task-progress-phase, task-progress-tracking,
+  task-progress-read-only, task-progress-no-demotion (Pester 3 of 3), resume-from-disk, crossing-mirrors,
+  pending-verdict-surface, non-specrew-session-bypass, plan-sync-target-iteration and closeout-records-on-approval.
+- **Effort**: 0.5 points of rework on T005, outside the cap.
+- **Class closure**: Case 2b fails if any task status change writes to a sealed iteration, through either flag.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -584,7 +584,9 @@ word of 23 Nov (recording only). None is sized; none joins a scope without the m
   preflight progress line that says what it runs (the number of lanes, and the expected time from the plan's limits or
   the last measurement), and the 900 s shown when the reviewer stage starts. Source: `New-ReviewProgressEvent` in
   `scripts/internal/continuous-co-review/review-progress-projection.ps1` (its default `TimeoutSeconds` of 900, and
-  the remaining time computed from it from the first event).
+  the remaining time computed from it from the first event). Round 2 (`run-20261207-035119890-b1b9a201`) measured
+  the same: the preflight passed at 2,843.3 s, every line from then on said "remaining<=0.0s", and the reviewer ran
+  about 350 s (from 2,843.7 s to terminal at 3,192.9 s).
 - **E53, not sized. Update and init steps that turn a failure into a summary line.** Recorded on the reviewer
   session's ruling of 7 Dec, as the siblings of the fail-open hook step fixed in T007 (iteration 001 DRIFT-016). The
   coordinator instruction refresh (`coordinator-instructions-skipped` and `-failed`); `template-retired-warning`;
