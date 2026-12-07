@@ -39,13 +39,25 @@ $project = Join-Path $work 'project'
 # In every mode it reads its arguments as markdownlint-cli 0.50.1 does (measured, round 3 finding-f2ddb1d3c354dc5f):
 # before a '--', an argument that starts with '-' is an option, and an unknown one stops the run with
 # "error: unknown option '<name>'", exit 1, before any file is checked.
+# Round 4 finding-47ea153bdf4733aa (Cases 9 to 13): mode 'staged' runs the fix pass as 'record' does and gives each CHECK
+# launch the behaviour at its index in $script:Stages (the last one repeats): 'record', 'throw', 'unavailable' (ENOENT,
+# exit 1) or 'option-error'.
 $script:Calls = [Collections.Generic.List[object]]::new()
 $script:Mode = 'record'
+$script:Stages = @('record')
+$script:CheckCalls = 0
 function npx {
     $argList = @($args | ForEach-Object { [string]$_ })
     $script:Calls.Add([pscustomobject]@{ Args = $argList; Location = (Get-Location).Path; Line = ('npx ' + (($argList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')) })
     if ($script:Mode -eq 'throw') { throw [System.ComponentModel.Win32Exception]::new(206, 'The filename or extension is too long.') }
     $global:LASTEXITCODE = 0
+    if ($script:Mode -eq 'staged' -and $argList -notcontains '--fix') {
+        $stage = $script:Stages[[Math]::Min($script:CheckCalls, $script:Stages.Count - 1)]
+        $script:CheckCalls++
+        if ($stage -eq 'throw') { throw [System.ComponentModel.Win32Exception]::new(2, 'The system cannot find the file specified.') }
+        if ($stage -eq 'unavailable') { $global:LASTEXITCODE = 1; return 'npm ERR! code ENOENT' }
+        if ($stage -eq 'option-error') { $global:LASTEXITCODE = 1; return "error: unknown option '--no-such-option'" }
+    }
     if ($script:Mode -eq 'unavailable') { return 'npm ERR! code ENOENT' }
     if ($script:Mode -eq 'fixing' -and $argList -contains '--fix') {
         # Repairs "#Fixable" to "# Fixable" in every file it is given, from the launch folder, as the real --fix would.
@@ -205,6 +217,84 @@ try {
     Assert-True (@($launched | Where-Object { $_ -in $machinery }).Count -eq 0 -and @($product | Where-Object { $_ -notin $launched }).Count -eq 0) ("no launch, fix or check, receives a machinery path, and the product files are launched (launched: {0}; gate: {1})" -f ($launched -join ', '), $gate8Error)
     Assert-True ((Get-FileHash -LiteralPath (Join-Path $git8 $machinery[0]) -Algorithm SHA256).Hash -eq $runtimeHashBefore) 'the untracked runtime file is not rewritten by --fix'
     Assert-True ([IO.File]::ReadAllText((Join-Path $git8 'docs/new.md')) -match '^# Fixable') 'the stand-in did repair a product file (fixture sanity)'
+
+    # Round 4 finding-47ea153bdf4733aa (rework on T010, which introduced the batches). The third finding of one shape in
+    # this function: an early return dropped what earlier batches had already found (round 2: repairs; round 3:
+    # unexplained exits; round 4: violations). A check launch that could not start after an earlier batch reported a
+    # violation returned without the violations, and the gate returned on the launch failure with a warning before looking
+    # at anything already established, so the sync went on past a known violation. Every return of the lint step now
+    # carries every field gathered so far, and the gate refuses on established failures (violations, unchecked batches)
+    # before any warning-only path (a launch that could not start, the tool unavailable), naming both.
+    $badFirst = 'bad-0005-lint-batching-file\.md:3: MD013'
+    function Get-ChangedMarkdownFiles { param([string]$ProjectRoot) return $files.ToArray() }
+    function Invoke-StagedGate {
+        param([string[]]$Stages, [switch]$ReportOnly)
+        $script:Calls.Clear(); $script:Mode = 'staged'; $script:Stages = $Stages; $script:CheckCalls = 0
+        $outcome = [pscustomobject]@{ Error = $null; Text = '' }
+        $out = @(try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project -ReportOnly:$ReportOnly 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $outcome.Error = $_.Exception.Message })
+        $outcome.Text = (($out -join "`n") + "`n" + [string]$outcome.Error)
+        return $outcome
+    }
+    function Invoke-StagedStep {
+        param([string[]]$Stages, [switch]$CheckOnly)
+        $script:Calls.Clear(); $script:Mode = 'staged'; $script:Stages = $Stages; $script:CheckCalls = 0
+        return Invoke-MarkdownLintAutoFix -MarkdownFiles $files.ToArray() -ProjectRoot $project -CheckOnly:$CheckOnly
+    }
+
+    Write-Host 'Case 9: check batch 1 reports a violation and batch 2 cannot start (the reviewer''s scenario)'
+    $step9 = Invoke-StagedStep @('record', 'throw')
+    $firstCheck = @($script:Calls | Where-Object { $_.Args -notcontains '--fix' } | Select-Object -First 1)
+    Assert-True ($script:CheckCalls -eq 2 -and @($firstCheck[0].Args | Where-Object { $_ -match '^specs/.+/bad-0005-' }).Count -eq 1) ("fixture: two check launches, and the first carried bad-0005 ({0} check launches)" -f $script:CheckCalls)
+    Assert-True (@($step9.UnfixableViolations | Where-Object { $_ -match $badFirst }).Count -eq 1) ("the lint step's result keeps batch 1's violation (got: '{0}')" -f (@($step9.UnfixableViolations) -join ' | '))
+    Assert-True ([string]$step9.LaunchFailure -match 'cannot find the file') ("and names the later launch failure (got: {0})" -f $step9.LaunchFailure)
+    $gate9 = Invoke-StagedGate @('record', 'throw')
+    Assert-True ($null -ne $gate9.Error -and $gate9.Error -match $badFirst) ("the gate halts and names the violation (got: {0})" -f $gate9.Text.Trim())
+    Assert-True ($null -ne $gate9.Error -and $gate9.Error -match '(?i)could not start' -and $gate9.Error -match '(?i)not checked') ("its message says a later batch could not start, so files were not checked (got: {0})" -f $gate9.Error)
+    $report9 = Invoke-StagedGate @('record', 'throw') -ReportOnly
+    Assert-True ($null -eq $report9.Error -and $report9.Text -match $badFirst -and $report9.Text -match '(?i)could not start') ("the preflight-only mode refuses nothing and warns of both, the violation and the launch failure (got: {0})" -f $report9.Text.Trim())
+
+    Write-Host 'Case 10: check batch 1 reports a violation and batch 2 reports the tool unavailable (ENOENT)'
+    $step10 = Invoke-StagedStep @('record', 'unavailable')
+    Assert-True ($script:CheckCalls -ge 2) ("fixture: the second check launch reported ENOENT ({0} check launches)" -f $script:CheckCalls)
+    Assert-True (@($step10.UnfixableViolations | Where-Object { $_ -match $badFirst }).Count -eq 1 -and [bool]$step10.MarkdownLintUnavailable) ("the lint step's result keeps batch 1's violation and says the tool became unavailable (violations: '{0}'; unavailable: {1})" -f (@($step10.UnfixableViolations) -join ' | '), $step10.MarkdownLintUnavailable)
+    $gate10 = Invoke-StagedGate @('record', 'unavailable')
+    Assert-True ($null -ne $gate10.Error -and $gate10.Error -match $badFirst -and $gate10.Error -match '(?i)unavailable' -and $gate10.Error -match '(?i)not checked') ("the gate halts, naming the violation and that later files were not checked (got: {0})" -f $gate10.Text.Trim())
+    $report10 = Invoke-StagedGate @('record', 'unavailable') -ReportOnly
+    Assert-True ($null -eq $report10.Error -and $report10.Text -match $badFirst -and $report10.Text -notmatch '(?i)nothing was checked') ("the preflight-only mode warns of the violation and does not say nothing was checked (got: {0})" -f $report10.Text.Trim())
+
+    Write-Host 'Case 11: check batch 1 is unchecked (an unexplained exit) and later batches report violations'
+    $step11 = Invoke-StagedStep @('option-error', 'record')
+    Assert-True (@($step11.UncheckedBatches).Count -eq 1 -and @($step11.UnfixableViolations).Count -gt 0) ("fixture: one unchecked batch and later violations ({0} unchecked, {1} violations)" -f @($step11.UncheckedBatches).Count, @($step11.UnfixableViolations).Count)
+    $gate11 = Invoke-StagedGate @('option-error', 'record')
+    Assert-True ($null -ne $gate11.Error -and $gate11.Error -match 'MD013' -and $gate11.Error -match '(?i)not checked' -and $gate11.Error -match 'unknown option') ("the gate halts and names both, the violations and the unchecked batch (got: {0})" -f $gate11.Text.Trim())
+
+    Write-Host 'Case 12: check batch 1 is unchecked and batch 2 cannot start'
+    $step12 = Invoke-StagedStep @('option-error', 'throw')
+    Assert-True (@($step12.UncheckedBatches).Count -eq 1 -and -not [string]::IsNullOrWhiteSpace([string]$step12.LaunchFailure)) ("fixture: one unchecked batch, then a launch failure ({0} unchecked; {1})" -f @($step12.UncheckedBatches).Count, $step12.LaunchFailure)
+    $gate12 = Invoke-StagedGate @('option-error', 'throw')
+    Assert-True ($null -ne $gate12.Error -and $gate12.Error -match 'unknown option' -and $gate12.Error -match '(?i)could not start') ("the gate halts on the unchecked batch and names the launch failure (got: {0})" -f $gate12.Text.Trim())
+    $report12 = Invoke-StagedGate @('option-error', 'throw') -ReportOnly
+    Assert-True ($null -eq $report12.Error -and $report12.Text -match '(?i)not checked' -and $report12.Text -match '(?i)could not start') ("the preflight-only mode refuses nothing and warns of both (got: {0})" -f $report12.Text.Trim())
+
+    Write-Host 'Case 13: control - a check pass that finds the tool unavailable with nothing established stays a warning'
+    $gate13 = Invoke-StagedGate @('unavailable')
+    Assert-True ($script:CheckCalls -ge 1 -and @($script:Calls | Where-Object { $_.Args -contains '--fix' }).Count -ge 2) ("fixture: the fix pass ran and the first check launch reported ENOENT ({0} check launches)" -f $script:CheckCalls)
+    Assert-True ($null -eq $gate13.Error -and $gate13.Text -match '(?i)unavailable') ("the gate warns and goes on (got: {0})" -f $gate13.Text.Trim())
+    Assert-True ($script:CheckCalls -eq 1) ("the lint step stops at the unavailable launch ({0} check launches)" -f $script:CheckCalls)
+    $report13 = Invoke-StagedGate @('unavailable') -ReportOnly
+    Assert-True ($null -eq $report13.Error -and $report13.Text -match '(?i)unavailable') ("the preflight-only mode warns and goes on (got: {0})" -f $report13.Text.Trim())
+
+    Write-Host 'Case 14: the last check batch cannot start after three batches reported violations'
+    $step14 = Invoke-StagedStep @('record', 'record', 'record', 'throw')
+    Assert-True ($script:CheckCalls -eq 4) ("fixture: four check launches, the fourth could not start ({0})" -f $script:CheckCalls)
+    Assert-True (@($step14.UnfixableViolations).Count -ge 3 -and -not [string]::IsNullOrWhiteSpace([string]$step14.LaunchFailure)) ("the result keeps the three batches' violations and the launch failure ({0} violations; {1})" -f @($step14.UnfixableViolations).Count, $step14.LaunchFailure)
+    $gate14 = Invoke-StagedGate @('record', 'record', 'record', 'throw')
+    Assert-True ($null -ne $gate14.Error -and $gate14.Error -match 'MD013' -and $gate14.Error -match '(?i)could not start') ("the gate halts on their violations and names the launch failure (got: {0})" -f $gate14.Text.Trim())
+
+    Write-Host 'Case 15: control - a check launch that cannot start with nothing established stays a warning'
+    $gate15 = Invoke-StagedGate @('throw')
+    Assert-True ($script:CheckCalls -eq 1) ("fixture: the first check launch could not start ({0})" -f $script:CheckCalls)
+    Assert-True ($null -eq $gate15.Error -and $gate15.Text -match '(?i)could not start') ("the gate warns and goes on (got: {0})" -f $gate15.Text.Trim())
     $script:Mode = 'record'
 }
 finally {
