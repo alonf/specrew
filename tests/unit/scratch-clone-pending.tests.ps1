@@ -56,7 +56,7 @@ try {
         $err = $null
         try { $null = Copy-SpecrewPendingChangesToClone -SourceRoot $pair.Source -CloneRoot $pair.Clone -PatchPath (Join-Path $work 'crlf.patch') } catch { $err = $_.Exception.Message }
         Assert-True ($null -eq $err) ("the patch applies ({0})" -f $err)
-        Assert-True (([IO.File]::ReadAllText((Join-Path $pair.Clone 'code.txt'))) -ceq "alpha`nbeta`ngamma`n") 'the clone carries the uncommitted code change'
+        Assert-True (([IO.File]::ReadAllText((Join-Path $pair.Clone 'code.txt')).Replace("`r`n", "`n")) -ceq "alpha`nbeta`ngamma`n") 'the clone carries the uncommitted code change (line endings as the checkout writes them)'
         Assert-True (([IO.File]::ReadAllText((Join-Path $pair.Clone 'claims.yml'))) -match 'four: 4') 'and the CRLF file''s change'
 
         Write-Host 'Case 2: an unrelated dirty file that cannot apply stops the suite with a clear error'
@@ -67,7 +67,7 @@ try {
         $err = $null
         try { $null = Copy-SpecrewPendingChangesToClone -SourceRoot $pair.Source -CloneRoot $pair.Clone -PatchPath (Join-Path $work 'conflict.patch') } catch { $err = $_.Exception.Message }
         Assert-True ($null -ne $err -and $err -match 'could not be applied' -and $err -match 'claims\.yml') ("the helper throws, naming the file git refused (got: {0})" -f $err)
-        Assert-True (([IO.File]::ReadAllText((Join-Path $pair.Clone 'code.txt'))) -ceq "alpha`nbeta`n") 'and nothing was half-applied'
+        Assert-True (([IO.File]::ReadAllText((Join-Path $pair.Clone 'code.txt')).Replace("`r`n", "`n")) -ceq "alpha`nbeta`n") 'and nothing was half-applied'
     }
 
     Write-Host 'Case 3: both real-dispatcher harnesses use the helper, and neither applies a patch itself'
