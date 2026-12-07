@@ -22,13 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 26
-**Resolution rate**: 100% (26/26 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-026,
+**Total drift events**: 27
+**Resolution rate**: 100% (27/27 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-027,
 implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
-T007 0.5, E54 0.5); review rework 1.5 (round 1) and 2.0 (round 2: T005 0.5, T011 1.25, T010 0.25), outside the cap. The cap of 20 counts actual task points; the cap
+T007 0.5, E54 0.5); review rework 1.5 (round 1) and 4.5 (round 2: T005 0.5, T011 3.75 with the sweep, T010 0.25), outside the cap. The cap of 20 counts actual task points; the cap
 question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -695,6 +695,78 @@ question is with the maintainer.
 - **Class closure**: Case 6 fails if any of the three checks reads a path with a space, a non-ASCII character or a
   rename differently from the lint step; Case 7 fails if any of them reads status other than through the shared
   reader.
+
+### DRIFT-027 — Round 2 sweep: every git status reader that parses paths reads through the one reader (rework on T011)
+
+- **Ruling**: the reviewer session's sweep ruling of 7 Dec, after F3. Every `git status --porcelain` reader in
+  `scripts/` and `extensions/` that parses paths is fixed in this iteration, before round 3, in the order 10, 2, 5,
+  6, 3 with 4, 1. Each has its own red, then its fix. Its load ruling chose option A: the reader moves into its own
+  small file, so scripts that do not load `shared-governance.ps1` can load it cheaply.
+- **Measured first**: `core.quotepath=false` stops only the octal escaping of non-ASCII. git still quotes a path with
+  a space, a tab or a double quote, and plain porcelain writes a rename as `old -> new`.
+- **The reader**: `extensions/specrew-speckit/scripts/git-status-entries.ps1` holds three functions:
+  `Get-SpecrewGitStatusEntries`; `ConvertFrom-SpecrewGitStatusZ`, the pure `-z` parser; and
+  `Invoke-SpecrewGitNulRecords`, which runs any git command given `-z` in a dedicated process decoded as UTF-8.
+  `shared-governance.ps1` dot-sources it when it is present beside it; several suites stage that file alone.
+- **Shipped lists**, proven by `git-status-entries.tests.ps1`:
+  - The module `FileList`. The release staging and the local-build install both package from it; the suite stages
+    the module and finds the file byte-identical. The extension deployer copies the whole `scripts` folder.
+  - The `.specify` mirror, byte-identical.
+  - A new managed-file record entry, its hash taken from the repository's generator (the read-only
+    `Get-SpecrewDeployedExtensionManifest`, not its writer). The whole record then equals the generator's
+    computation: 175 entries, 0 mismatched, 0 extra.
+- **Readers and their reds**:
+  - **10**, the review digest's key (`reviewed-state-digest.ps1`). It read `-z` but cut three characters off a
+    rename's source record. Red `c0c43d77d`: the `ls-files` list was `src/b.ps1,/a.ps1`. Fix `cadcc038d`.
+  - **2**, `Get-SpecrewUnauthorizedSourceDrift`. Both of its sides were wrong: the committed side read
+    `diff --name-only`, and the uncommitted side read plain status. Red `e3eff6c9d`: `"src/na/303/257ve.ts"`. Fix
+    `663dbcabc`, which also splits the reader into its run and its pure parse.
+  - **5**, the validator's iteration dirty-artifact check. Red `7edf4fd96`: a `state.md` under a feature folder with
+    a space and an ï went unseen. Fix `dfdc41a27`.
+  - **6**, the review navigator's coverage-delta predicate, with the move to the new file. Red `59b3f9cf4`: it named
+    `"src/na/303/257ve.ts"`, and `src` for an untracked file. Fix `9c73346cd`. The navigator resolves the reader from
+    `../../../extensions/specrew-speckit/scripts` (source tree and module) or `../../../.specify/...` (a deployed
+    project's bundle), and fails closed when it is absent.
+  - **3 with 4**, the hook dispatcher's one git snapshot and orientation.
+    - Consumers of `status_lines`, listed first as ruled: `conformance-turn-delta.ps1` (the turn snapshot),
+      `HandoverStore.ps1` (the material-change check) and `ProjectMetadataAccessor.ps1` (orientation's session
+      delta). The snapshot has one writer, in both byte-identical dispatcher copies.
+    - Red `07f50dca7`: orientation listed `"docs/my guide.md" | "docs/na\303\257ve.md" | "docs/old name.md" ->
+      "docs/new name.md"`.
+    - Fix `8ffbeec7b`. The snapshot is schema 2 and carries the reader's entries; the readers of schema 1 ignore it
+      and ask git themselves. The writer loads the reader from beside the dispatcher, or from
+      `../../extensions/specrew-speckit/scripts` for the `scripts/internal` copy: the dispatcher's own line-650
+      pattern.
+    - Condition 3: a dispatcher without the reader writes no listing and one warning. Orientation's delta carries
+      the warning and the handover's context line shows it. `hook-run-status-reader-missing` runs the real
+      dispatcher on a scratch clone without the file, with a private home: the run exits 0 and the handover shows
+      the warning once.
+  - **1**, the turn snapshot's own read (`conformance-turn-delta.ps1`). Red `b41bf2b64`: `docs/a -> b.md` was read
+    as `b.md`, and a name with a tab as `docs/tab/there.md`. Neither name can be a file on Windows, so the fixture
+    puts them in the index, where git lists them on every platform. Fix `5e095ec04`.
+- **Runs**: each fix commit's message names the suites it passed on Windows. In WSL on `5e095ec04` (fresh clone,
+  Linux-only PATH): git-status-entries 27 of 27, coverage-delta-paths, iteration-dirty-artifacts-paths,
+  hook-snapshot-status-entries, turn-delta-status-paths, lint-gate-repaired-files 34 of 34,
+  closeout-gate-git-warnings, hook-run-status-reader-missing, hook-git-snapshot-reader, no-code-without-approval,
+  reviewed-state-digest-cost and task-progress-no-demotion all pass.
+- **Not affected, recorded as ruled**: `HandoverStore.ps1:2174` and `install-local-build.ps1:74` check only whether
+  the output is empty (the second prints up to five raw lines as a sample). `validate-t060-local-macos-evidence.ps1`
+  compares the whole status text as evidence. None of the three parses a path.
+- **Hook cost** (condition 4): one Stop dispatcher run on a scratch clone with a private home, the median of 5 on
+  this machine. Before (`9c73346cd`): 8.35 s (12.2, 10.16, 8.35, 8.16, 8.01). After (`8ffbeec7b`): 8.93 s (11.09,
+  10.43, 8.9, 8.9, 8.93). The two sets ran minutes apart, so they were measured again alternated, one warm-up run each
+  not counted: before 9.56 s (9.04, 9.18, 9.56, 10.28, 10.33), after 9.73 s (9.73, 9.82, 9.31, 9.76, 9.09). The
+  difference, 0.17 s, is inside the spread of either set. Every run exited 0, and the home hook set was unchanged
+  around each measurement.
+- **Process slip, no effect on any pushed commit**: `59b3f9cf4` wrote a lane description with unescaped double
+  quotes, so `.specrew/verification-plan.json` did not parse. The step's `ConvertFrom-Json` printed its error, but
+  the step went on, printed "json ok" and committed. The next commit, `d5fefb210`, repaired it, and both plan
+  suites pass. Every JSON write since then stops the step unless the file parses.
+- **Effort**: rework on T011, outside the cap: 2.5 points for the sweep (six readers, the move and its shipped lists,
+  the snapshot's schema change and its consumers, the cost measurement).
+- **Class closure**: Case 7 of `lint-gate-repaired-files` and each reader's own suite fail if that reader reads
+  status other than through the shared reader. The sweep's grep leaves three `git status` reads without `-z`, all
+  listed above as parsing no path.
 
 <!--
   Every new ### DRIFT-... event includes:

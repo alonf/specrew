@@ -76,8 +76,24 @@ the first three characters off a rename's source path. Both are fixed with the t
 | `finding-a7f9180d3f20d020` | fixed | `68329bda6` | `e3991e36b` | 0.25 on T011, 0.25 on T010 (DRIFT-025) |
 | `finding-711a4cc7460f83fa` | fixed | `e53614c7b` | `36526136c` | 1.0 on T011 (DRIFT-026) |
 
-Round 2's rework in all: 2.0 points, outside the cap. All three findings are fixed and await round 3, the last of the
-budget's three.
+The sweep the reviewer session ruled after the third finding: every other `git status` reader in `scripts/` and
+`extensions/` that parses paths, fixed before round 3 through the one reader, which moved into its own shipped file
+(DRIFT-027).
+
+| Reader | Red | Fix |
+| --- | --- | --- |
+| 10, the review digest's key (a rename's source record) | `c0c43d77d` | `cadcc038d` |
+| 2, the source-drift evidence (both sides) | `e3eff6c9d` | `663dbcabc` |
+| 5, the validator's iteration dirty-artifact check | `7edf4fd96` | `dfdc41a27` |
+| 6, the review navigator's coverage delta, with the move to `git-status-entries.ps1` | `59b3f9cf4` | `9c73346cd` |
+| 3 with 4, the hook dispatcher's snapshot (schema 2) and every consumer, orientation's warning | `07f50dca7` | `8ffbeec7b` |
+| 1, the turn snapshot's own read | `b41bf2b64` | `5e095ec04` |
+
+`d5fefb210` repaired the plan file that `59b3f9cf4` left unparseable. Three readers parse no path and are recorded,
+not changed.
+
+Round 2's rework in all: 4.5 points, outside the cap: the three findings 2.0, the sweep 2.5. All three findings and
+the sweep are fixed and await round 3, the last of the budget's three.
 
 Review rework is outside the iteration's cap (`plan.md`, Phase Baseline: "Rework: outside the cap"). Round 3 is the
 last of the budget's three. If it returns any finding, the crew stops and reports to the reviewer session before any
