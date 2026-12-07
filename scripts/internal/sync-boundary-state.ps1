@@ -950,7 +950,9 @@ function Get-SpecrewIterationStateTruthIssues {
     $hasInProgress = $null -ne $inProgress
     $summarySaysNotStarted = ($stateContent -match '(?im)^\s*-\s*Execution has not started yet\.?\s*$')
     $hasEvidence = ($evidenceFiles.Count -gt 0)
-    $phaseImpliesProgress = (-not [string]::IsNullOrWhiteSpace($currentPhase) -and $currentPhase -notin @('tasks', 'before-implement', 'planning', 'not-started'))
+    # Feature 207 T005 (E13, FR-015): 'plan' is the phase a plan sync writes (its crossing mirror), into a state.md
+    # that is still scaffolded; it implies no progress. Without it here the sync's own check refused its own write.
+    $phaseImpliesProgress = (-not [string]::IsNullOrWhiteSpace($currentPhase) -and $currentPhase -notin @('plan', 'tasks', 'before-implement', 'planning', 'not-started'))
     $statusImpliesProgress = (-not [string]::IsNullOrWhiteSpace($iterationStatus) -and $iterationStatus -notin @('planning', 'planned', 'not-started', 'scaffolded'))
     $taskFieldsImplyProgress = ($hasLastCompletedTask -and -not (Test-SpecrewNullishMarkdownValue -Value $lastCompletedTask)) -or
         ($hasInProgress -and -not (Test-SpecrewNullishMarkdownValue -Value $inProgress))
@@ -959,9 +961,16 @@ function Get-SpecrewIterationStateTruthIssues {
         (Test-SpecrewNullishMarkdownValue -Value $inProgress) -and
         (Test-SpecrewNullishMarkdownValue -Value $tasksRemaining)
 
+    # Feature 207 T005 (E13, FR-015): these file names are reserved for implementation and review evidence; a file
+    # under one of them counts as evidence whatever it holds. When nothing but such a file says work has started, the
+    # refusal says so - the name alone is the cause - instead of only "evidence artifacts exist".
+    $reservedNote = if ($hasEvidence) {
+        (" These names are reserved for implementation and review evidence ({0}); a file under one of them counts as evidence whatever it holds. If {1} is a planning note, its name alone is the cause: rename it, or move it out of the iteration folder." -f ($evidenceRelativePaths -join ', '), ($evidenceFiles -join ', '))
+    }
+    else { '' }
     if ($summarySaysNotStarted -and ($hasEvidence -or $phaseImpliesProgress -or $statusImpliesProgress -or $taskFieldsImplyProgress)) {
         $reason = if ($hasEvidence) {
-            "evidence artifacts exist: $($evidenceFiles -join ', ')"
+            "evidence artifacts exist: $($evidenceFiles -join ', ').$reservedNote The rest of this message applies when it is real evidence"
         }
         else {
             "metadata says Current Phase='$currentPhase', Iteration Status='$iterationStatus', Last Completed Task='$lastCompletedTask', In Progress='$inProgress'"
@@ -970,7 +979,7 @@ function Get-SpecrewIterationStateTruthIssues {
     }
 
     if ($hasEvidence -and $scaffoldTaskFields) {
-        $issues.Add(("Iteration state truth mismatch: '$statePath' still has scaffold task fields while implementation/review evidence exists: {0}. State updates must happen during task execution/review, not only at closeout." -f ($evidenceFiles -join ', '))) | Out-Null
+        $issues.Add(("Iteration state truth mismatch: '$statePath' still has scaffold task fields while implementation/review evidence exists: {0}. State updates must happen during task execution/review, not only at closeout.{1}" -f ($evidenceFiles -join ', '), $reservedNote)) | Out-Null
     }
 
     return $issues.ToArray()

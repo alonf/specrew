@@ -524,6 +524,12 @@ function Update-IterationStateFromTaskProgress {
         }
         return $null
     }
+    # A FINISHED ITERATION IS NOT REWRITTEN EITHER (feature 207 T005, E13, FR-014). An unsealed iteration that is
+    # closed (Test-SpecrewIterationClosed: complete, abandoned with a ruling, or in the closed index) was rewritten to
+    # "not-started" by a sync whose plan task ids differed from tasks.md's. Its state.md is the closeout's record.
+    if (Test-TaskProgressIterationClosed -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber) {
+        return $null
+    }
 
     $completeTasks = [System.Collections.Generic.List[object]]::new()
     $inProgressTasks = [System.Collections.Generic.List[object]]::new()
@@ -584,34 +590,12 @@ function Update-IterationStateFromTaskProgress {
         'not-started'
     }
     $lines = @(Get-Content -LiteralPath $statePath -Encoding UTF8)
-    $existingPhase = ''
-    foreach ($line in $lines) {
-        if ($line -match '^\*\*Current Phase\*\*:\s*(.+?)\s*$') {
-            $existingPhase = ([string]$Matches[1]).Trim().ToLowerInvariant()
-            break
-        }
-    }
-    # Task progress is evidence, not lifecycle authority. Never regress an
-    # already-authorized canonical phase (the dogfood release iteration was
-    # incorrectly rewritten from review-signoff to the non-canonical
-    # "implement"). When old/missing state has no canonical phase, heal it to
-    # the nearest valid working position without inventing a boundary verdict.
-    $canonicalPhases = @(
-        'specify', 'clarify', 'plan', 'tasks', 'before-implement',
-        'review-signoff', 'retro', 'iteration-closeout', 'feature-closeout'
-    )
-    $currentPhaseValue = if ($existingPhase -in $canonicalPhases) {
-        $existingPhase
-    }
-    elseif ($iterationStatus -eq 'ready-for-review') {
-        'review-signoff'
-    }
-    else {
-        'before-implement'
-    }
-
-    $lines = Set-TaskProgressStateMetadataValue -Lines $lines -Label 'Current Phase' -Value $currentPhaseValue -AfterLabel 'Schema'
-    $lines = Set-TaskProgressStateMetadataValue -Lines $lines -Label 'Iteration Status' -Value $iterationStatus -AfterLabel 'Current Phase'
+    # Task progress is evidence, not lifecycle authority. The phase is the boundary sync's (its crossing mirror writes
+    # Current Phase, forward-only); this writer leaves the line as it finds it and never adds one. Until feature 207
+    # T005 (E13, FR-014) it wrote "before-implement" - or "review-signoff" once every task was done - where state.md
+    # had no canonical phase: a phase no boundary had reached (this iteration's DRIFT-003 is a live sighting).
+    $iterationStatusAnchor = if (@($lines | Where-Object { $_ -match '^\*\*Current Phase\*\*:' }).Count -gt 0) { 'Current Phase' } else { 'Schema' }
+    $lines = Set-TaskProgressStateMetadataValue -Lines $lines -Label 'Iteration Status' -Value $iterationStatus -AfterLabel $iterationStatusAnchor
     $lines = Set-TaskProgressStateMetadataValue -Lines $lines -Label 'Last Completed Task' -Value $lastCompletedValue -AfterLabel 'Iteration Status'
     $lines = Set-TaskProgressStateMetadataValue -Lines $lines -Label 'Tasks Remaining' -Value $remainingValue -AfterLabel 'Last Completed Task'
     $lines = Set-TaskProgressStateMetadataValue -Lines $lines -Label 'In Progress' -Value $inProgressValue -AfterLabel 'Tasks Remaining'
@@ -643,6 +627,21 @@ function Update-IterationStateFromTaskProgress {
         InProgress      = $inProgressValue
         IterationStatus = $iterationStatus
     }
+}
+
+function Test-TaskProgressIterationClosed {
+    # Whether the iteration is closed by THE definition (Test-SpecrewIterationClosed in shared-governance.ps1: in the
+    # closed index, complete, abandoned with the maintainer's ruling, or a status that claims closure). A closed
+    # iteration's task records belong to its closeout, so the task-progress writers do not change them
+    # (feature 207 T005, E13, FR-014).
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)][string]$FeatureRef,
+        [Parameter(Mandatory = $true)][string]$IterationNumber
+    )
+    if (-not (Get-Command -Name 'Test-SpecrewIterationClosed' -ErrorAction SilentlyContinue)) { return $false }
+    try { return [bool](Test-SpecrewIterationClosed -ProjectRoot $ProjectRoot -Feature (Split-Path -Leaf $FeatureRef) -Iteration $IterationNumber) }
+    catch { return $false }
 }
 
 function Test-TaskProgressTasksEqual {
@@ -696,6 +695,21 @@ function Get-IterationTaskProgressDerivation {
             Iteration     = $IterationNumber
             Tasks         = $existing.Tasks
             Sealed        = $true
+            Closed        = $false
+            LedgerPresent = $ledgerPresent
+            Changed       = $false
+        }
+    }
+    # A closed iteration (feature 207 T005, FR-014): its records are returned as they stand, nothing derived, so no
+    # writer changes them whatever its plan's task ids are.
+    if (Test-TaskProgressIterationClosed -ProjectRoot $ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $IterationNumber) {
+        return [pscustomobject]@{
+            Path          = $path
+            FeatureRef    = $effectiveFeatureRef
+            Iteration     = $IterationNumber
+            Tasks         = $existing.Tasks
+            Sealed        = $false
+            Closed        = $true
             LedgerPresent = $ledgerPresent
             Changed       = $false
         }
@@ -753,6 +767,7 @@ function Get-IterationTaskProgressDerivation {
         Iteration     = $IterationNumber
         Tasks         = $tasks
         Sealed        = $false
+        Closed        = $false
         LedgerPresent = $ledgerPresent
         Changed       = (-not $ledgerPresent) -or -not (Test-TaskProgressTasksEqual -Left $existing.Tasks -Right $tasks)
     }
@@ -831,6 +846,7 @@ function Sync-IterationTaskProgress {
         FeatureRef = $derived.FeatureRef
         Iteration  = $IterationNumber
         Tasks      = $derived.Tasks
+        Closed     = [bool]$derived.Closed
     }
 }
 
@@ -851,6 +867,10 @@ function Set-TaskStatus {
     if ($Status -eq 'complete') { $Status = 'done' }
 
     $state = Sync-IterationTaskProgress -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber -ResolvedFeaturePath $ResolvedFeaturePath
+    if ($state.PSObject.Properties['Closed'] -and [bool]$state.Closed) {
+        # Feature 207 T005 (FR-014): a closed iteration's task records belong to its closeout.
+        throw "Iteration $IterationNumber of $($state.FeatureRef) is closed, so its task records are not changed: task '$TaskId' keeps its recorded status. Work that remains goes to an open iteration."
+    }
     if (-not $state.Tasks.Contains($TaskId)) {
         throw "Task ID '$TaskId' is not present in Iteration $IterationNumber."
     }
