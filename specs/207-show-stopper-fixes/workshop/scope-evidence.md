@@ -591,6 +591,14 @@ word of 23 Nov (recording only). None is sized; none joins a scope without the m
   `runtime-retired-warning`; the consumer-assumption advisory when its checker is unavailable; the verification-plan
   setup's warning; the extension stamp's printed warning; and `specrew init`'s use of the same hook step, which keeps
   a failed host as a summary line. Each failure should be reported where the person looks, or shown not to matter.
+- **E54, 0.5 points (task overrun), fixed in iteration 001. The closeout-gate warning test is not real on Linux, and
+  no CI job ran it there.** The crew found it in WSL during T011. It is pre-existing: it fails the same way on
+  origin's `70202decb`. The reviewer session ruled it in on 7 Dec, under the standing findings word.
+  `tests/unit/closeout-gate-git-warnings.tests.ps1` made git warn only through a Windows long path, so on Linux its
+  "fixture is real" check failed (1 of 4). The suite ran only on Windows: in a verification-plan lane, and in the
+  release gate's full sweep. The fix uses an unreadable folder off Windows (`ef05a5891`); git's CRLF warning was
+  measured and does not reach `git status`. The suite is also a step in Cross-Platform Validation's three-OS matrix
+  (`c852905ed`).
 
 ## Local Artifacts Cited, Not Copied
 

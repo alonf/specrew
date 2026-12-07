@@ -22,14 +22,14 @@
 
 ## Summary
 
-**Total drift events**: 22
-**Resolution rate**: 100% (22/22 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-022,
+**Total drift events**: 23
+**Resolution rate**: 100% (23/23 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-023,
 implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
-`871211352`; T010, T011 and T012 2.0 each, as planned). Task overrun 1.5 (T005 0.5, T006 0.5, T007 0.5); review
-rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points; the cap question is with the
-maintainer.
+`871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
+T007 0.5, E54 0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points; the cap
+question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -588,6 +588,32 @@ maintainer.
 - **Effort**: 2.0 points, as planned.
 - **Class closure**: Case 1 fails if a preflight-only sync changes any file or folder in the project, or launches a
   `--fix`. Case 3 fails if the sync stops passing the mode to its lint step.
+
+### DRIFT-023 — E54: the closeout-gate warning test made real on Linux and run there in CI (implementation record)
+
+- **Origin**: found in WSL during T011. It is pre-existing: it fails the same way on origin's `70202decb`. The
+  reviewer session ruled it into this iteration on 7 Dec, under the standing findings word, after T012 and before
+  round 2. Its points count as task overrun.
+- **Red**: `closeout-gate-git-warnings.tests.ps1`, 1 of 4, in WSL on `70202decb` and on `c30317011`: "the fixture is
+  real: git status carries 0 stderr record(s) inside the 2>&1 capture (none)". The fixture made git warn only
+  through a Windows long path (`\\?\` and `core.longpaths`).
+- **Measured**: git's CRLF-conversion warning (`core.autocrlf=true`, `core.safecrlf=warn`) does not reach
+  `git status` on Linux or on Windows: 0 records each. An untracked folder with no permissions gives "warning: could
+  not open directory 'locked/': Permission denied" on Linux, the warning that first found the bug.
+- **Fix**: `ef05a5891`, 4 of 4 in WSL and on Windows. Off Windows, the suite uses the unreadable folder. Under root
+  it says why it cannot run and stops; CI runners are not root. The `\\?\` prefix is now used only on Windows; on
+  Linux it had created a folder with that name in the current directory.
+- **Coverage**: no CI job ran the suite off Windows. It was in one verification-plan lane, run in the review
+  preflight on Windows, and in the release gate's full sweep, on `windows-latest`. `c852905ed` adds it as a step in
+  Cross-Platform Validation's three-OS matrix. The suites that read the workflow pass. The macOS leg is first run in
+  CI.
+- **Process slip, no effect**: while checking the workflow's readers, the crew ran `forge-neutralization-sweep`
+  without first stopping on its three mentions of update and init entry points. The suite is a declared
+  `not-a-writer` that reads those names from text, and the home hook set was unchanged afterwards. From now on the
+  check gates the run.
+- **Effort**: 0.5 points, task overrun.
+- **Class closure**: the suite's "fixture is real" check now fails on any platform where its warning does not reach
+  `git status`, and CI runs it on all three platforms.
 
 <!--
   Every new ### DRIFT-... event includes:
