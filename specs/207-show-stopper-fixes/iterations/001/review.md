@@ -46,4 +46,6 @@ effort, and a rework that would pass the iteration's cap goes to the maintainer.
 | --- | --- | --- | --- | --- |
 | `finding-b94d248194b78dff` | fixed | `dc455475a`, `aa15cf0c0` | `e768483c4` | 0.75 on T004 (DRIFT-010) |
 | `finding-22994225b0ccf301` | fixed | `0350b8aa3` | `69f8a48e0`, `165d71120` | 0.5 on T002 (DRIFT-011) |
-| `finding-bdcbccda04bb057d` | open | | | |
+| `finding-bdcbccda04bb057d` | fixed | `7ff43a475` | `4b31868a9` | 0.25 on T004 (DRIFT-012) |
+
+Round 1's rework in all: 1.5 points. All three findings are fixed and await round 2, which reviews them.

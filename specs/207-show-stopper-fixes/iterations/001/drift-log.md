@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 11
-**Resolution rate**: 91% (10/11 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
-DRIFT-006, DRIFT-008, DRIFT-010 and DRIFT-011, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003 is
-closed by T005)
+**Total drift events**: 12
+**Resolution rate**: 92% (11/12 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
+DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-012, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003
+is closed by T005)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -300,6 +300,22 @@ closed by T005)
 - **Effort**: 0.5 points of rework on T002.
 - **Class closure**: `verification-plan-failure-text` runs every Pester command of both plan files with passing
   script suites and the three Pester failures, so a lane that reads only `FailedCount` fails it.
+
+### DRIFT-012 — Round 1 finding 3 fixed: a status request that changes nothing writes nothing (rework on T004)
+
+- **Red**: `7ff43a475`, case 6b in `task-progress-read-only`; 4 of 41 failed. `Set-TaskStatus` with pending to
+  pending, in-progress to in-progress and done to done each rewrote `tasks-progress.yml` and `state.md`.
+- **Also found by the red, the same defect**: done to done replaced the recorded completion time with the time of the
+  call. The finding named the writes only; the changed record is the same defect (a request that changes nothing
+  must not change the record), so it is fixed here.
+- **Fix**: `4b31868a9`. The setter compares the entry before and after the transition and writes neither file when
+  they are equal; a done task asked to be done again keeps its completion time. 41 of 41 pass; the suites that call
+  the setter are green; the home hook set unchanged.
+- **Effort**: 0.25 points of rework on T004.
+- **Round 1's rework in all**: 1.5 points (T004 1.0, T002 0.5), under the 2 points the reviewer session asked to be
+  told about. It is outside the iteration's 20-point cap, which counts planned tasks; review rework was planned
+  outside the cap (`plan.md`, Phase Baseline, "Rework: outside the cap").
+- **Class closure**: case 6b covers each no-op status and a real change after them.
 
 <!--
   Every new ### DRIFT-... event includes:
