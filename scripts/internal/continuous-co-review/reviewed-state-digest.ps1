@@ -245,13 +245,27 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
             $parts = [System.Collections.Generic.List[string]]::new()
             $parts.Add('head=' + $head)
             $parts.Add('exclusions=' + (@($ExcludedPathPatterns) -join '|'))
-            $entries = @(ConvertFrom-ContinuousCoReviewNulList -Raw $rawStatus | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_.Length -ge 4 })
+            # A rename or copy is written "XY <new>\0<old>\0": its second record is the SOURCE path, consumed with its
+            # entry and kept in the entry's line, never read as another "XY path" entry - which cut three characters off
+            # it (feature 207 round 2 sweep, reader 10).
+            $records = @(ConvertFrom-ContinuousCoReviewNulList -Raw $rawStatus)
+            $entries = [System.Collections.Generic.List[object]]::new()
+            for ($recordIndex = 0; $recordIndex -lt $records.Count; $recordIndex++) {
+                $record = [string]$records[$recordIndex]
+                if ([string]::IsNullOrWhiteSpace($record) -or $record.Length -lt 4) { continue }
+                $source = ''
+                if ($record.Substring(0, 2) -cmatch '[RC]' -and $recordIndex + 1 -lt $records.Count) {
+                    $recordIndex++
+                    $source = [string]$records[$recordIndex]
+                }
+                $entries.Add([pscustomobject]@{ Status = $record.Substring(0, 2); Path = $record.Substring(3); Source = $source })
+            }
             # THE INDEX MODE IS PART OF THE KEY (R1, the independent review of ebb7597f). `git update-index
             # --chmod=+x` on a staged file under core.filemode=false changes the tree identity and nothing this key
             # used to read: not the porcelain letters, not the bytes, not the size, not the mtime. One `ls-files
             # -s` over the listed paths carries the mode the tree will carry.
             $indexModes = @{}
-            $listedPaths = @($entries | ForEach-Object { $_.Substring(3) } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            $listedPaths = @($entries | ForEach-Object { [string]$_.Path } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             if ($listedPaths.Count -gt 0) {
                 $rawStage = & git ls-files -s -z -- @listedPaths 2>$null
                 if ($LASTEXITCODE -eq 0) {
@@ -265,8 +279,9 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
                 }
             }
             foreach ($entry in $entries) {
-                $status = $entry.Substring(0, 2)
-                $relative = $entry.Substring(3)
+                # the source path joins the status letters, so a rename from a different source keys differently
+                $status = if ([string]::IsNullOrEmpty([string]$entry.Source)) { [string]$entry.Status } else { '{0}<{1}' -f $entry.Status, $entry.Source }
+                $relative = [string]$entry.Path
                 $stat = ''
                 $full = Join-Path $RepoRoot $relative
                 if ([IO.File]::Exists($full)) {
