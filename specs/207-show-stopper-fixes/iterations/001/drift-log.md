@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 28
-**Resolution rate**: 100% (28/28 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 29
+**Resolution rate**: 100% (29/29 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-028,
-implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
+implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019 and DRIFT-029, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1) and 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25),
@@ -794,6 +794,26 @@ question is with the maintainer.
 - **Effort**: 0.5 points of rework on T011, outside the cap.
 - **Class closure**: `scratch-clone-pending` fails if either harness applies a patch other than through the helper,
   or if the helper lets a failed apply pass.
+
+### DRIFT-029 — The push gates' scan stopped on the reserved-domain test fixture address (process records)
+
+- **What happened**: the maintainer's push word, relayed by the reviewer session with their words and time ("207: push
+  the fix on top of the red, after the full gates", 14:00 local, 2026-12-07), sent `790eb1fab` through the full gates
+  from the branch's remote tip `70202decb` (53 commits, a fast-forward). markdownlint passed (9 files, 0 issues, the
+  control file failing first). The scan of added lines then stopped the push with 9 hits, every one the fixture line
+  `config user.email 'test@example.com'` in this iteration's new test suites, and no other hit. The scan matches any
+  address in `.com`, `.org` or `.net`; `example.com` is the domain reserved for documentation, and the same fixture
+  line was already on the branch in 6 test files at `70202decb`. Nothing was pushed.
+- **Ruling** (the reviewer session, 7 Dec): exempt exactly the string `test@example.com`, the way the commit trailer
+  address is exempt. Any other address still hits, other `example.com` addresses included. Then every gate runs again
+  from the first.
+- **Change**: the scan removes the two exact strings from a line and scans the line again, so a line holding an
+  exempt string and another address still hits. Proven on 9 lines before use: the fixture line, the trailer and the
+  fixture at a sentence's end pass; another user at the same domain, the fixture name with a letter in front, the
+  fixture address with a further domain after it, and either exempt string followed by another address all hit.
+- **Effort**: none against a task; the gates are the crew's own tooling, outside the repository.
+- **Class closure**: NONE — the scan is the crew's pre-push tooling, not product code. Its exemptions are two exact
+  strings, and a control set of lines is run against it before each change to it.
 
 <!--
   Every new ### DRIFT-... event includes:
