@@ -22,15 +22,15 @@
 
 ## Summary
 
-**Total drift events**: 35
-**Resolution rate**: 100% (35/35 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028 and
-DRIFT-031 to DRIFT-033, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029, DRIFT-030,
-DRIFT-034 and DRIFT-035, records)
+**Total drift events**: 37
+**Resolution rate**: 100% (37/37 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
+DRIFT-031 to DRIFT-033 and DRIFT-037, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
+DRIFT-030 and DRIFT-034 to DRIFT-036, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
-and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
+and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), and 1.0 (round 4: T010), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
 maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -962,6 +962,68 @@ maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 - **Effort**: none against a task; the plan file and the crew's own tooling.
 - **Class closure**: NONE — the pre-launch run is the crew's tooling outside the repository, now built on the digest
   tree; the engine's layout in its own source repository is E63's question for the maintainer.
+
+### DRIFT-036 — The pre-launch lane evidence since T003 was the lane runner's own exit code (records correction)
+
+- **What happened**: the second lane run before round 4, in the real digest layout at `5cc9f446f`, printed
+  "governance-active-iteration exit=1" (the Squad team check, on a missing `.squad/team.md`) beside a run-lane exit of
+  0. `tools/maintenance/sweep/run-lane.ps1` prints each lane's verdict ("<id> exit=N" or "TIMED OUT") and never sets
+  its own exit code, so it always ends 0. The crew's scratch runner took that exit code as the lane's and printed the
+  lane's own lines only for the governance lane or a nonzero exit, which never came.
+- **Correction**: the statements that all plan lanes "exited 0" before rounds 2, 3 and 4 (DRIFT-033's measurements,
+  `review.md`'s rounds 2 and 3, the T003 sizing in `quality/quality-evidence.md`) rest on that exit code; only the
+  governance lane's verdict was seen. The engine's preflights are the real confirmation: rounds 2 and 3 passed theirs,
+  round 4's first launch failed only on `f207-honesty-suite`, and round 4's second launch passed all 12 lanes in the
+  engine's layout. The governance lane failing in the crew's copy while it passed in the engine's is not explained.
+- **Decision** (the reviewer session's ruling): no linked worktree is built to reproduce the engine's copy; the
+  engine's preflight is the lane check, and a failed preflight spends no round. The scratch runner now takes each
+  lane's verdict from its printed line and keeps each lane's last lines. E65 (run-lane's exit code) and the unexplained
+  governance difference are recorded for the maintainer.
+- **Effort**: none against a task; the crew's own tooling.
+- **Class closure**: NONE — the runner is the crew's tooling outside the repository; `run-lane.ps1`'s exit code is
+  E65, to be scheduled by the maintainer after sign-off.
+
+### DRIFT-037 — Round 4 finding fixed as a class: every return of the lint step keeps what earlier batches established (rework on T010)
+
+- **What happened**: round 4 (`run-20261207-172707743-143a68a7`) found `finding-47ea153bdf4733aa` (major): check
+  batch 1 reports MD013 and exits 1, batch 2's launch throws; the lint step's catch returned without the violations,
+  and the gate returned on the launch failure with a warning before looking at anything, so the sync went on past a
+  known violation. The third finding of one shape in `Invoke-MarkdownLintAutoFix`: round 2 lost the repairs, round 3 the
+  unexplained exits, round 4 the violations.
+- **Red**: `0b9a186fa`, `tests/unit/lint-gate-batching.tests.ps1` Cases 9 to 15, 13 of 53, every failure a
+  behaviour assertion; each case proves its fixture first. A staged stand-in gives each check launch its own behaviour.
+- **Fix**: `6daf1ea3e`, 53 of 53. Every gathered field exists from the start and every return goes through one block
+  that writes them all. The check pass treats npm's or the shell's own "unavailable" as the unavailable case and
+  stops; the tool's own ENOENT on a file stays an unchecked batch. The gate halts on violations and unchecked batches
+  before any warning-only path, in one message naming the violations, the unchecked batches and the later launch that
+  could not start or found the tool unavailable; the preflight-only mode warns of each on its own. The `.specify` copy
+  and its managed-file hash are in the same commit.
+- **Effort**: 1.0 point of rework on T010, outside the cap.
+- **Class closure**: Cases 9 to 15 fail if any exit of the lint step drops a gathered field or the gate lets a warning
+  path pass an established failure; the table below is the map they cover.
+
+Each exit of the lint step against each field it can carry; "before" is the code round 4 reviewed.
+
+| Exit | AutoFixedFiles | UnfixableViolations | UncheckedBatches | OversizedPaths | LaunchFailure or unavailable | Test |
+| --- | --- | --- | --- | --- | --- | --- |
+| No files | nothing gathered | nothing gathered | nothing gathered | nothing gathered | none | none needed: nothing gathered |
+| npx not on PATH | nothing gathered | nothing gathered | nothing gathered | not yet computed | unavailable | none needed: nothing gathered |
+| Every path oversized | nothing launched | nothing launched | nothing launched | kept | none | Case 4 (one oversized path among three) |
+| Fix batch k throws | kept since round 2 | check not run | check not run | kept | LaunchFailure | repaired-files 5b |
+| Fix batch k unavailable | kept since round 2 | check not run | check not run | kept | unavailable | repaired-files 5c |
+| Check batch k throws | kept | DROPPED before, kept now | kept since round 3 | kept | LaunchFailure | Cases 9, 12, 14, 15 |
+| Check batch k unavailable | kept | kept | kept | kept | not recognized before (clean or unchecked, later batches launched); unavailable now, stops | Cases 10, 13 |
+| Normal end | kept | kept | kept | kept | none | Cases 1, 5, 6 |
+
+The gate, before and after:
+
+| Gate path | Before | Now | Test |
+| --- | --- | --- | --- |
+| Tool unavailable | warned and returned before violations and unchecked batches | refuses on them first; warns only with nothing established | Cases 10, 13 |
+| Launch failure | warned and returned before violations and unchecked batches (the finding) | refuses on them first, naming the launch failure | Cases 9, 12, 14, 15 |
+| Unchecked batches | halted without naming the violations | one message names both | Case 11 |
+| Violations | halted | halted, naming a later launch's failure | Cases 5, 9, 14 |
+| Preflight-only | an elseif chain let a launch failure or the tool unavailable hide the violations | each established item warned on its own | Cases 9, 10, 12 |
 
 <!--
   Every new ### DRIFT-... event includes:

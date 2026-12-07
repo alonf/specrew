@@ -142,3 +142,38 @@ raise iteration 1's cap to 22", relayed by the reviewer session); actual task ef
 
 Round 3's rework in all: 1.75 points, outside the cap. Both findings and the regression are fixed and await the
 verification round.
+
+## Round 4
+
+The first launch, at 16:53 local on 2026-12-07 on `ba25ff35d`, failed its preflight on the lane `f207-honesty-suite`
+(run `run-20261207-145329244-20c08ed9`, "verification-command-failed:f207-honesty-suite:diagnostics-require-command-scoped-disclosure")
+and spent no round. The lane was removed (`b61e7100f`, DRIFT-035).
+
+Run `run-20261207-172707743-143a68a7`, launched at 19:27:04 local on 2026-12-07 from the pin `52d8c3ef1` with
+`--live --host codex --design-context-ref docs/review-scope/207-i001-round-4.md`, on `5cc9f446f`, pushed and green on
+Specrew CI, Test and Cross-Platform Validation; by the reviewer session's ruling no pre-launch lane run, the engine's
+preflight being the lane check. The preflight passed at 2,689.3 s (all 12 lanes in the engine's layout), the reviewer
+ran from 2,689.5 s, and the run was terminal at 2,946.6 s: completion complete, currentness current, verdict findings,
+target digest `db55dba2b`. The reviewer found round 3's two findings and the CI regression resolved. Home hook files:
+10 hashed before the launch and after the round, 0 changed; the home npm cache unchanged.
+
+| ID | Location | Finding | Outcome |
+| --- | --- | --- | --- |
+| `finding-47ea153bdf4733aa` (major) | `extensions/specrew-speckit/scripts/shared-governance.ps1:5412` | When check batch 1 reports a violation and batch 2's launch throws, the lint step returns without the violations, and the gate returns on the launch failure with a warning before looking at them, so the sync goes on past a known violation | Fixed as a class, as rework on T010 (DRIFT-037) |
+
+It is the third finding of one shape in the same function: an early return dropped what earlier batches had
+established (round 2 the repairs, round 3 the unexplained exits, now the violations). By the reviewer session's ruling
+the fix covers the class: every return of the lint step carries every field gathered so far, built in one place, and
+the gate refuses on established failures before any warning-only path. DRIFT-037 holds the table of every exit against
+every field.
+
+| Finding | Status | Red | Fix | Rework |
+| --- | --- | --- | --- | --- |
+| `finding-47ea153bdf4733aa` | fixed | `0b9a186fa` (13 of 53) | `6daf1ea3e` (53 of 53) | 1.0 on T010 (DRIFT-037) |
+
+The reviewer session checked the run: no pending pause was recorded for it, so the reset's verification round is still
+available. Round 5 is that round and the last under the reset. If it returns any finding, the crew stops before any
+edit, and the next step goes to the maintainer.
+
+A correction to the records: the lane runs before rounds 2, 3 and 4 read `run-lane.ps1`'s own exit code, which is
+always 0; the engine's preflights are the real confirmation that the lanes passed (DRIFT-036).
