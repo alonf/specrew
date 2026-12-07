@@ -31,7 +31,7 @@ $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'hosts/c
 Assert-True ($manifest.ContainsKey('HookCommandBound') -and $manifest.HookCommandBound -is [hashtable]) 'hosts/claude/host.psd1 records HookCommandBound'
 if ($manifest.ContainsKey('HookCommandBound') -and $manifest.HookCommandBound -is [hashtable]) {
     $b = $manifest.HookCommandBound
-    foreach ($field in 'Characters', 'ClaudeCodeVersion', 'MeasuredOn', 'Platform', 'Margin', 'LargestAccepted', 'SmallestRefused', 'EnvironmentCharacters', 'RealEnvironmentLargestAccepted', 'RealEnvironmentCharacters', 'RefusalText', 'HookShape') {
+    foreach ($field in 'Characters', 'Measure', 'FormulaLimit', 'ClaudeCodeVersion', 'MeasuredOn', 'Platform', 'Margin', 'LargestAccepted', 'SmallestRefused', 'EnvironmentCharacters', 'RealEnvironmentLargestAccepted', 'RealEnvironmentCharacters', 'RefusalText', 'HookShape', 'QuoteBackslashProbe') {
         Assert-True ($b.ContainsKey($field) -and -not [string]::IsNullOrWhiteSpace([string]$b[$field])) "HookCommandBound.$field is recorded"
     }
     if ($b.ContainsKey('Characters') -and $b.ContainsKey('LargestAccepted') -and $b.ContainsKey('Margin')) {
@@ -44,6 +44,14 @@ if ($manifest.ContainsKey('HookCommandBound') -and $manifest.HookCommandBound -i
     if ($b.ContainsKey('EnvironmentCharacters') -and $b.ContainsKey('RealEnvironmentCharacters')) {
         Assert-True ([int]$b.EnvironmentCharacters -gt [int]$b.RealEnvironmentCharacters) 'the bound comes from the padded environment, the larger of the two'
     }
+    # The reviewer session's ruling after the binary read (7 Dec): the hook path checks "UTF-8 bytes + count of '"' +
+    # count of '\' <= 8000", so the bound is on that measure, and the measurement must have found the boundary there.
+    if ($b.ContainsKey('FormulaLimit') -and $b.ContainsKey('LargestAccepted') -and $b.ContainsKey('SmallestRefused')) {
+        Assert-True ([int]$b.LargestAccepted -le [int]$b.FormulaLimit -and [int]$b.SmallestRefused -gt [int]$b.FormulaLimit) ("the measured boundary sits at the formula's limit ({0} accepted, {1} refused, limit {2})" -f $b.LargestAccepted, $b.SmallestRefused, $b.FormulaLimit)
+    }
+    if ($b.ContainsKey('Measure')) {
+        Assert-True ([string]$b.Measure -match '(?i)utf-?8' -and [string]$b.Measure -match '"' -and [string]$b.Measure -match '\\') ("the bound's measure names UTF-8 bytes, quotes and backslashes (got '{0}')" -f $b.Measure)
+    }
     if ($b.ContainsKey('MeasuredOn')) {
         Assert-True ([string]$b.MeasuredOn -match '^\d{4}-\d{2}-\d{2}$') ("MeasuredOn is a date (got '{0}')" -f $b.MeasuredOn)
     }
@@ -54,7 +62,7 @@ if ($manifest.ContainsKey('HookCommandBound') -and $manifest.HookCommandBound -i
 
 $lengthTest = [IO.File]::ReadAllText((Join-Path $repoRoot 'tests/unit/hook-command-length.tests.ps1'))
 Assert-True ($lengthTest -match 'HookCommandBound') 'tests/unit/hook-command-length.tests.ps1 reads the recorded bound from the host manifest'
-Assert-True ($lengthTest -notmatch '\$limit = \[int\]\[math\]::Floor\(\$cmdExeLimit / 2\)') 'tests/unit/hook-command-length.tests.ps1 no longer asserts half of cmd.exe''s limit as its bound'
+Assert-True ($lengthTest -match 'Get-HookCommandMeasure' -and $lengthTest -match "hostKind -eq 'claude'") 'tests/unit/hook-command-length.tests.ps1 checks the Claude host''s commands on the bound''s measure (Get-HookCommandMeasure), not on raw characters'
 
 if ($script:Failures.Count -gt 0) {
     Write-Host ("hook-command bound: {0} of {1} assertions failed" -f $script:Failures.Count, $script:AssertionCount) -ForegroundColor Red
