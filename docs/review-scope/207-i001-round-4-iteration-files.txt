@@ -1,13 +1,13 @@
-# Feature 207 iteration 001: files changed in the whole iteration, from the before-implement baseline c06728c14, to 4ed690e2e
-# git diff --numstat c06728c14..4ed690e2e (added, deleted, path)
+# Feature 207 iteration 001: files changed in the whole iteration, from the before-implement baseline c06728c14, to 1ffd475f3
+# git diff --numstat c06728c14..1ffd475f3 (added, deleted, path)
 9 0 .github/workflows/cross-platform-validation.yml
 8 4 .specify/extensions/specrew-speckit/.specrew-extension-runtime.json
 24 13 .specify/extensions/specrew-speckit/scripts/conformance-turn-delta.ps1
 99 0 .specify/extensions/specrew-speckit/scripts/git-status-entries.ps1
-129 36 .specify/extensions/specrew-speckit/scripts/shared-governance.ps1
+135 37 .specify/extensions/specrew-speckit/scripts/shared-governance.ps1
 30 9 .specify/extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1
 7 14 .specify/extensions/specrew-speckit/scripts/validate-governance.ps1
-52 24 .specrew/verification-plan.json
+86 24 .specrew/verification-plan.json
 14 14 .specrew/verification-plan.signoff-lanes.json
 9 0 .squad/decisions.md
 1 0 .squad/events/lifecycle-events.jsonl
@@ -24,10 +24,13 @@
 79 0 docs/review-scope/207-i001-round-3-iteration-files.txt
 22 0 docs/review-scope/207-i001-round-3-verification-plan.diff
 100 0 docs/review-scope/207-i001-round-3.md
+11 0 docs/review-scope/207-i001-round-4-changed-files.txt
+83 0 docs/review-scope/207-i001-round-4-iteration-files.txt
+69 0 docs/review-scope/207-i001-round-4.md
 326 0 docs/review-scope/207-i001-verification-plan.diff
 24 13 extensions/specrew-speckit/scripts/conformance-turn-delta.ps1
 99 0 extensions/specrew-speckit/scripts/git-status-entries.ps1
-129 36 extensions/specrew-speckit/scripts/shared-governance.ps1
+135 37 extensions/specrew-speckit/scripts/shared-governance.ps1
 30 9 extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1
 7 14 extensions/specrew-speckit/scripts/validate-governance.ps1
 25 0 hosts/claude/host.psd1
@@ -43,10 +46,10 @@
 152 38 scripts/internal/sync-boundary-state.ps1
 196 68 scripts/internal/task-progress.ps1
 20 1 scripts/specrew-update.ps1
-786 2 specs/207-show-stopper-fixes/iterations/001/drift-log.md
+829 2 specs/207-show-stopper-fixes/iterations/001/drift-log.md
 13 13 specs/207-show-stopper-fixes/iterations/001/plan.md
 63 3 specs/207-show-stopper-fixes/iterations/001/quality/quality-evidence.md
-134 0 specs/207-show-stopper-fixes/iterations/001/review.md
+141 0 specs/207-show-stopper-fixes/iterations/001/review.md
 11 7 specs/207-show-stopper-fixes/iterations/001/state.md
 77 0 specs/207-show-stopper-fixes/iterations/001/tasks-progress.yml
 12 12 specs/207-show-stopper-fixes/tasks.md
@@ -71,7 +74,7 @@
 23 3 tests/unit/hook-git-snapshot-reader.tests.ps1
 101 0 tests/unit/hook-snapshot-status-entries.tests.ps1
 66 0 tests/unit/iteration-dirty-artifacts-paths.tests.ps1
-173 0 tests/unit/lint-gate-batching.tests.ps1
+220 0 tests/unit/lint-gate-batching.tests.ps1
 124 0 tests/unit/lint-gate-preflight-only.tests.ps1
 249 0 tests/unit/lint-gate-repaired-files.tests.ps1
 88 0 tests/unit/scratch-clone-pending.tests.ps1
