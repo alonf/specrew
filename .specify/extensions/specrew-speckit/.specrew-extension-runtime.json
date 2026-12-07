@@ -256,7 +256,7 @@
     },
     {
       "path": "scripts/conformance-turn-delta.ps1",
-      "sha256": "f45c1a5e47a589bc82ff1690d658e882ff247d6b9f9c87db264ee96bb20cbb45"
+      "sha256": "7643a3272027c3ebe525acf70e666861a5a0378b09f7120058fcf29d6953a8a3"
     },
     {
       "path": "scripts/create-governed-feature.ps1",

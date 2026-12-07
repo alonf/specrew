@@ -136,14 +136,18 @@ function Get-SpecrewTurnSnapshot {
             $head = ([string](& git -C $ProjectRoot rev-parse HEAD 2>$null)).Trim()
             if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { $head = '(unborn)' }
 
-            $statusLines = @(& git -c core.quotepath=false -C $ProjectRoot status --porcelain=v1 --untracked-files=all -- . 2>$null)
-            if ($LASTEXITCODE -ne 0) { return $empty }
-            foreach ($rawLine in $statusLines) {
-                $line = [string]$rawLine
-                if ($line.Length -lt 4) { continue }
-                $linePath = $line.Substring(3).Trim()
-                if ($linePath -match ' -> ') { $linePath = ($linePath -split ' -> ')[-1] }
-                $statusItems.Add([pscustomobject]@{ status = $line.Substring(0, 2); path = ($linePath.Trim('"') -replace '\\', '/') }) | Out-Null
+            # Feature 207 round 2 sweep (reader 1): the ONE git status reader, from beside this script. Plain porcelain quoted
+            # a name with a space, a tab or a double quote even under core.quotepath=false, and the line parse split any name
+            # containing " -> " as a rename. Without the reader the turn snapshot is unavailable, never guessed.
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue)) {
+                $statusReader = Join-Path $PSScriptRoot 'git-status-entries.ps1'
+                if (Test-Path -LiteralPath $statusReader -PathType Leaf) { try { . $statusReader } catch { $null = $_ } }
+            }
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue)) { $empty.reason = 'status-reader-unavailable'; return $empty }
+            $read = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @('.')
+            if (-not $read.Ok) { return $empty }
+            foreach ($readEntry in @($read.Entries)) {
+                $statusItems.Add([pscustomobject]@{ status = [string]$readEntry.Status; path = [string]$readEntry.Path }) | Out-Null
             }
         }
 
