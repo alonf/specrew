@@ -170,13 +170,39 @@ function Invoke-RefocusHookDeployment {
         try {
             $deployArgs = @{ ProjectPath = $ProjectPath; HostKind = $hostKind }
             if (-not [string]::IsNullOrWhiteSpace($UserHomeOverride)) { $deployArgs['UserHomeOverride'] = $UserHomeOverride }
+            $global:LASTEXITCODE = 0
             $output = @(& $DeployScriptPath @deployArgs 2>&1 | ForEach-Object { [string]$_ })
-            $actions.Add([pscustomobject]@{ HostKind = $hostKind; Action = 'refocus-hooks'; Detail = ($output -join ' ') }) | Out-Null
+            # Feature 207 T007 (E01): a deployer that exits nonzero without throwing failed too; it was reported as a
+            # success.
+            if ($LASTEXITCODE -ne 0) {
+                $actions.Add([pscustomobject]@{ HostKind = $hostKind; Action = 'refocus-hooks-failed'; Detail = ('the hook deployer exited {0}: {1}' -f $LASTEXITCODE, ($output -join ' ')) }) | Out-Null
+            }
+            else {
+                $actions.Add([pscustomobject]@{ HostKind = $hostKind; Action = 'refocus-hooks'; Detail = ($output -join ' ') }) | Out-Null
+            }
         }
         catch {
-            # Fail open: hook deployment problems never fail init/update.
+            # The other hosts are still deployed; the caller reports every failed host (Get-RefocusHookDeploymentFailureLines).
             $actions.Add([pscustomobject]@{ HostKind = $hostKind; Action = 'refocus-hooks-failed'; Detail = $_.Exception.Message }) | Out-Null
         }
     }
     return $actions.ToArray()
+}
+
+function Get-RefocusHookDeploymentFailureLines {
+    # Feature 207 T007 (E01; the reviewer session's finding of 7 Dec): the lines a caller prints LAST when the hook step
+    # failed for any host. A failed step used to be one summary line, and the update completed: a project deployed by
+    # the release kept its Claude commands of 8,000+ characters, which Claude Code refuses to run. Each line names the
+    # host, says its hooks were NOT replaced and will not run, carries the reason, and gives the one step.
+    [OutputType([string[]])]
+    param([AllowNull()][AllowEmptyCollection()][object[]]$Actions)
+    $failed = @(@($Actions) | Where-Object { $null -ne $_ -and [string]$_.Action -eq 'refocus-hooks-failed' })
+    if ($failed.Count -eq 0) { return @() }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add(('Specrew could NOT replace the hooks for {0}. Until it does, the Specrew hooks for {1} will not run in this project.' -f (@($failed | ForEach-Object { [string]$_.HostKind }) -join ', '), $(if ($failed.Count -eq 1) { 'that host' } else { 'those hosts' }))) | Out-Null
+    foreach ($action in $failed) {
+        $lines.Add(('  {0}: hooks NOT replaced - {1}' -f [string]$action.HostKind, [string]$action.Detail)) | Out-Null
+    }
+    $lines.Add('Fix what the message above names, then run: specrew update') | Out-Null
+    return $lines.ToArray()
 }

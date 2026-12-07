@@ -1361,6 +1361,9 @@ if ($InfoMode) {
 
 $summary = [System.Collections.ArrayList]::new()
 $installFailureMessage = $null
+# Feature 207 T007 (E01): the hook step's actions, kept so a failed host is reported as the update's last lines and
+# makes it end nonzero, as a failed platform install does.
+$hookDeploymentActions = @()
 $previousSpecrewRoot = Resolve-PreviousSpecrewRoot `
     -CurrentRoot $repoRoot `
     -CurrentVersion $sourceSpecrewVersion `
@@ -1452,9 +1455,11 @@ if ($scopes -contains 'Specrew') {
     # path already uses). Fail-open; respects recorded opt-outs.
     if (Test-Path -LiteralPath (Join-Path $resolvedProjectPath '.specify') -PathType Container) {
         . (Join-Path $repoRoot 'scripts\internal\refocus-deploy-integration.ps1')
-        foreach ($hookAction in @(Invoke-RefocusHookDeployment -ProjectPath $resolvedProjectPath -DeployScriptPath (Join-Path $repoRoot 'scripts\internal\deploy-refocus-hooks.ps1'))) {
+        $hookDeploymentActions = @(Invoke-RefocusHookDeployment -ProjectPath $resolvedProjectPath -DeployScriptPath (Join-Path $repoRoot 'scripts\internal\deploy-refocus-hooks.ps1'))
+        foreach ($hookAction in $hookDeploymentActions) {
             $null = $summary.Add([pscustomobject]@{ Platform = 'Specrew'; Action = [string]$hookAction.Action; Detail = ('{0}: {1}' -f $hookAction.HostKind, $hookAction.Detail) })
         }
+        # A host whose hooks were not replaced ('refocus-hooks-failed') is reported after the summary, as the last lines.
 
         # F-184 iter-002 (T003, FR-016): refresh the coordinator instruction section in each
         # supported host's InstructionsFile from the packaged single source. Host-neutral,
@@ -1671,8 +1676,22 @@ if (-not [string]::IsNullOrWhiteSpace($psGalleryUpdateWarning)) {
     Write-Output ("WARN: {0}" -f $psGalleryUpdateWarning)
 }
 
+# Feature 207 T007 (E01; the reviewer session's finding of 7 Dec): a hook step that failed for any host is the update's
+# last word, and the update ends nonzero - the released Claude commands it exists to replace would otherwise stay in
+# place behind one summary line. `specrew update` passes this exit code on (scripts/specrew.ps1).
+# @() around the whole expression: an if-expression that yields an empty array assigns $null.
+$hookFailureLines = @(if (@($hookDeploymentActions).Count -gt 0) { Get-RefocusHookDeploymentFailureLines -Actions $hookDeploymentActions })
+if ($hookFailureLines.Count -gt 0) {
+    Write-Host ''
+    foreach ($hookFailureLine in $hookFailureLines) { Write-Host $hookFailureLine -ForegroundColor Red }
+}
+
 if ($installFailureMessage) {
     Write-Error $installFailureMessage
+    exit 1
+}
+
+if ($hookFailureLines.Count -gt 0) {
     exit 1
 }
 
