@@ -1,6 +1,12 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# The ONE git status reader (Get-SpecrewGitStatusEntries, ConvertFrom-SpecrewGitStatusZ, Invoke-SpecrewGitNulRecords) lives
+# beside this file so scripts that do not load this one can load it alone (feature 207 round 2). Loaded when present: a
+# copy of this file placed alone - as several suites stage it - still loads, and only a caller that reads status needs it.
+$script:SpecrewGitStatusEntriesPath = Join-Path $PSScriptRoot 'git-status-entries.ps1'
+if (Test-Path -LiteralPath $script:SpecrewGitStatusEntriesPath -PathType Leaf) { . $script:SpecrewGitStatusEntriesPath }
+
 function Get-SpecrewEngineInternalRoot {
     # Feature 203 T002 (DA-8): the scripts/internal root that engine helpers load from. No live-engine pin
     # configured -> the project's own scripts/internal, as before. A valid pin -> the pin's. A configured but
@@ -5254,97 +5260,6 @@ function Get-ChangedMarkdownFiles {
         $keep
     })
     return @($filtered)
-}
-
-function Get-SpecrewGitStatusEntries {
-    # ONE reader of `git status` for the checks that match or classify paths (feature 207 round 2,
-    # finding-711a4cc7460f83fa, rework on T011). Plain `--porcelain` quotes a path with a space and escapes a non-ASCII
-    # one - "docs/my guide.md", "docs/na\303\257ve.md"; core.quotepath=false stops only the escaping - so a check that
-    # compared or classified those paths read the quoted form. This reads NUL-separated records (-z), which git never
-    # quotes, decodes them as UTF-8 whatever the console encoding (a dedicated process, as checkpoint-diff-provider does),
-    # and consumes a rename's or copy's second record - its source path - instead of reading it as another entry.
-    # Paths are as git reports them: relative to the repository root, '/'-separated. git's warnings on stderr are not
-    # entries. Writes nothing.
-    #   Ok        - git ran and exited 0
-    #   ExitCode  - git's exit code (-1 when it could not start)
-    #   Entries   - Status (the two status letters), Path, SourcePath (a rename's or copy's source, else $null)
-    param(
-        [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [AllowEmptyCollection()][string[]]$Pathspec = @()
-    )
-
-    $arguments = @('status', '--porcelain=v1', '-z', '--untracked-files=all')
-    if (@($Pathspec).Count -gt 0) { $arguments += @('--') + @($Pathspec | ForEach-Object { [string]$_ }) }
-    $run = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments $arguments
-    $result = [pscustomobject]@{ Ok = [bool]$run.Ok; ExitCode = $run.ExitCode; Entries = @() }
-    if ($run.Ok) { $result.Entries = @(ConvertFrom-SpecrewGitStatusZ -Records $run.Records) }
-    return $result
-}
-
-function ConvertFrom-SpecrewGitStatusZ {
-    # The PURE parse of `git status --porcelain=v1 -z` output into entries {Status, Path, SourcePath}, for a caller that
-    # already has the text (-Text) or its NUL-split records (-Records). A rename's or copy's second record is its
-    # SourcePath, consumed with it. No quoting to undo: -z output is never quoted. Writes and runs nothing.
-    param(
-        [AllowNull()][AllowEmptyString()][string]$Text,
-        [AllowNull()][AllowEmptyCollection()][AllowEmptyString()][string[]]$Records
-    )
-
-    # @() around the whole if: an if-expression unrolls a one-item array into a bare string
-    $items = @(if ($PSBoundParameters.ContainsKey('Records')) { $Records } elseif (-not [string]::IsNullOrEmpty($Text)) { $Text -split "`0" })
-    $entries = New-Object System.Collections.Generic.List[object]
-    for ($index = 0; $index -lt $items.Count; $index++) {
-        $record = [string]$items[$index]
-        if ($record.Length -lt 4) { continue }
-        $status = $record.Substring(0, 2)
-        $sourcePath = $null
-        if ($status -cmatch '[RC]') {
-            # a rename or copy: the NEXT record is its source path, not an entry of its own
-            if ($index + 1 -lt $items.Count) { $index++; $sourcePath = [string]$items[$index] }
-        }
-        $entries.Add([pscustomobject][ordered]@{ Status = $status; Path = $record.Substring(3); SourcePath = $sourcePath }) | Out-Null
-    }
-    return @($entries.ToArray())
-}
-
-function Invoke-SpecrewGitNulRecords {
-    # Runs `git -C <root> <Arguments>` - a command given -z - in a dedicated process decoded as UTF-8 whatever the
-    # console encoding (as checkpoint-diff-provider does), and returns its stdout split on NUL: Ok, ExitCode (-1 when git
-    # could not start), Records (no empty records). git's stderr is drained and dropped. Writes nothing.
-    param(
-        [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [Parameter(Mandatory = $true)][string[]]$Arguments
-    )
-
-    $result = [pscustomobject]@{ Ok = $false; ExitCode = -1; Records = @() }
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = 'git'
-    foreach ($argument in @('-C', $ProjectRoot) + @($Arguments)) { [void]$psi.ArgumentList.Add([string]$argument) }
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    $psi.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
-
-    $stdout = ''
-    $process = $null
-    try {
-        $process = [System.Diagnostics.Process]::Start($psi)
-        # stderr is drained alongside stdout, so a warning-heavy run cannot fill its pipe and stall the read
-        $stderrRead = $process.StandardError.ReadToEndAsync()
-        $stdout = $process.StandardOutput.ReadToEnd()
-        $process.WaitForExit()
-        $null = $stderrRead.Result
-        $result.ExitCode = $process.ExitCode
-    }
-    catch { return $result }
-    finally { if ($null -ne $process) { $process.Dispose() } }
-    if ($result.ExitCode -ne 0) { return $result }
-
-    $result.Records = @($stdout -split "`0" | Where-Object { $_.Length -gt 0 })
-    $result.Ok = $true
-    return $result
 }
 
 function Invoke-MarkdownLintAutoFix {

@@ -258,20 +258,27 @@ function Test-ReviewCampaignCoverageDeltaHasImplementation {
     try { $anchor = Get-ContinuousCoReviewMergeBaseAnchor -RepoRoot $RepoRoot -TrunkName '' } catch { $anchor = $null }
     if ([string]::IsNullOrWhiteSpace($anchor)) { return & $mk $true 'coverage-anchor-unresolved' }
 
-    $changed = New-Object System.Collections.Generic.List[string]
-    $committed = @(& git -C $RepoRoot diff --name-only ($anchor + '..HEAD') 2>$null)
-    if ($LASTEXITCODE -ne 0) { return & $mk $true 'coverage-delta-unreadable' }
-    foreach ($path in $committed) { if (-not [string]::IsNullOrWhiteSpace($path)) { $changed.Add([string]$path) } }
+    # Feature 207 round 2 sweep (reader 6): both reads go through the ONE git status reader, NUL-separated and UTF-8
+    # decoded. Plain output octal-escaped a non-ASCII path and collapsed an untracked folder to its name, so the path named
+    # as implementation was not the file's. The reader sits in the extension's scripts folder: the source tree's, or a
+    # deployed project's .specify copy. Absent, the surface stays LIVE (fail closed), as for every other unreadable input.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        $statusReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (-not [string]::IsNullOrWhiteSpace([string]$statusReader)) { try { . $statusReader } catch { $null = $_ } }
+    }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return & $mk $true 'status-reader-unavailable' }
 
-    # The working tree counts too: uncommitted implementation must keep the surface live.
-    $porcelain = @(& git -C $RepoRoot status --porcelain 2>$null)
-    if ($LASTEXITCODE -ne 0) { return & $mk $true 'working-tree-unreadable' }
-    foreach ($entry in $porcelain) {
-        if ([string]::IsNullOrWhiteSpace($entry) -or $entry.Length -le 3) { continue }
-        $path = $entry.Substring(3).Trim().Trim('"')
-        # Rename entries read `old -> new`; the destination is the reviewable path.
-        $arrow = $path.IndexOf(' -> ', [StringComparison]::Ordinal)
-        if ($arrow -ge 0) { $path = $path.Substring($arrow + 4).Trim().Trim('"') }
+    $changed = New-Object System.Collections.Generic.List[string]
+    $committed = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('diff', '--name-only', '-z', ($anchor + '..HEAD'))
+    if (-not $committed.Ok) { return & $mk $true 'coverage-delta-unreadable' }
+    foreach ($path in @($committed.Records)) { if (-not [string]::IsNullOrWhiteSpace($path)) { $changed.Add([string]$path) } }
+
+    # The working tree counts too: uncommitted implementation must keep the surface live. A rename is its new path.
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $RepoRoot
+    if (-not $status.Ok) { return & $mk $true 'working-tree-unreadable' }
+    foreach ($entry in @($status.Entries)) {
+        $path = [string]$entry.Path
         if (-not [string]::IsNullOrWhiteSpace($path)) { $changed.Add($path) }
     }
 
