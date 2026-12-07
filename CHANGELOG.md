@@ -4,6 +4,31 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
+## [Unreleased] - the next beta
+
+Feature 207, the show-stopper fixes. These notes are written as the work lands; the version number is set when the
+beta is cut.
+
+### Windows projects on Claude Code: update this project
+
+**Every Windows project that runs on Claude Code must run `specrew update` after installing this beta.** A project set
+up or updated with `0.40.0-beta41` carries Claude hook commands of 8,052 to 8,084 characters. Claude Code refuses to
+run a hook command that long on Windows ("Claude Code did not run this command: it, or one of its arguments, is too
+long to pass on Windows"; measured on Claude Code 2.1.334, whose limit is 8,000), so none of Specrew's Claude hooks
+runs there: your approvals are not recorded and the session gets no orientation.
+
+- **The update fixes it.** It replaces Specrew's own hook commands with short ones (about 1,600 characters) and leaves
+  your own hooks as they are. If it cannot replace them, it says so in its last lines, names the host, and ends with a
+  nonzero exit.
+- **Going back to `0.40.0-beta41` is not a recovery.** It writes the same long commands again.
+- **If the hooks stop your session before you can update**: stay on this beta, report it, and set
+  `SPECREW_REFOCUS_DISABLE=1` in the environment Claude Code starts from. That silences every Specrew hook, so
+  **nothing is recorded while it is set**: an approval you type is not captured, and no orientation or handover is
+  written. Run `specrew update`, then remove the variable.
+- **`specrew hooks status` now says what is wrong**: each Specrew Claude hook command over the length Claude Code runs,
+  a Claude Code version the limit was not measured on, and a hook setting that does not yet carry the rule that keeps
+  another Claude session's message from being taken as yours. The fix it gives is `specrew update`.
+
 ## [0.40.0-beta41] - 2026-10-25
 
 Feature 202, the Beta4.1 UX stabilization. **BETA** - this prerelease is not a stable promotion. Gallery prerelease
