@@ -5248,6 +5248,11 @@ function Get-ChangedMarkdownFiles {
     # `---` separators markdownlint mis-reads as setext heading underlines (MD003) — unfixable false
     # positives that otherwise HALT every boundary-sync / feature closeout. They are append-only
     # runtime logs, not prose docs the gate should enforce; iteration artifacts + repo docs still lint.
+    # Feature 207 (CI red on d49caac0b, rework on T010): every machinery root is excluded, not only .squad/. The step
+    # linted and repaired Specrew's own untracked .specrew/runtime/pending-verdict-stop.md and halted the tasks sync on
+    # its MD041; it passed before only because the tool ran from the caller's folder and read that folder's config. The
+    # match is on the WHOLE first path segment, so a product file such as docs/.specrew-notes.md is still linted.
+    $machineryRoots = @('.specrew', '.specify', '.squad')
     $filtered = @($markdownFiles.ToArray() | Where-Object {
         $keep = $true
         if ([string]::IsNullOrWhiteSpace($_)) {
@@ -5255,7 +5260,7 @@ function Get-ChangedMarkdownFiles {
         }
         elseif ($_.StartsWith($resolvedProjectRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
             $relative = $_.Substring($resolvedProjectRoot.Length).TrimStart('\', '/')
-            if ((($relative -split '[\\/]', 2)[0]) -eq '.squad') { $keep = $false }
+            if ((($relative -split '[\\/]', 2)[0]) -in $machineryRoots) { $keep = $false }
         }
         $keep
     })
