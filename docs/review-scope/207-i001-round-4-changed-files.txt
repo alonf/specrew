@@ -1,0 +1,11 @@
+# Feature 207 iteration 001, round 4 (the verification round): files changed since round 3's head 790eb1fab, to 4ed690e2e
+# git diff --numstat 790eb1fab..4ed690e2e (added, deleted, path)
+1 1 .specify/extensions/specrew-speckit/.specrew-extension-runtime.json
+22 4 .specify/extensions/specrew-speckit/scripts/shared-governance.ps1
+22 4 extensions/specrew-speckit/scripts/shared-governance.ps1
+16 2 scripts/internal/specrew-hook-health.ps1
+21 1 scripts/internal/sync-boundary-state.ps1
+78 6 specs/207-show-stopper-fixes/iterations/001/drift-log.md
+32 1 specs/207-show-stopper-fixes/iterations/001/review.md
+30 1 tests/integration/update-replaces-released-hooks.tests.ps1
+62 2 tests/unit/lint-gate-batching.tests.ps1
