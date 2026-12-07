@@ -31,10 +31,17 @@ $project = Join-Path $work 'project'
 [IO.Directory]::CreateDirectory($project) | Out-Null
 
 # The stand-in: the fix pass repairs "#Heading" to "# Heading" in every file it is given; the check pass finds nothing.
+# Round 2 F2 modes: 'check-throws' (the check launch cannot start), 'fix-throws-after-first' and 'fix-enoent-after-first'
+# (the first fix batch runs, a later one cannot start or prints ENOENT).
+$script:NpxMode = 'normal'
+$script:NpxFixCalls = 0
 function npx {
     $argList = @($args | ForEach-Object { [string]$_ })
     $global:LASTEXITCODE = 0
     if ($argList -contains '--fix') {
+        $script:NpxFixCalls++
+        if ($script:NpxMode -eq 'fix-throws-after-first' -and $script:NpxFixCalls -gt 1) { throw 'stand-in: a later fix launch could not start' }
+        if ($script:NpxMode -eq 'fix-enoent-after-first' -and $script:NpxFixCalls -gt 1) { return 'npm ERR! code ENOENT' }
         foreach ($rel in @($argList | Where-Object { $_ -match '\.md$' })) {
             $path = Join-Path (Get-Location).Path $rel
             $text = [IO.File]::ReadAllText($path)
@@ -42,6 +49,7 @@ function npx {
             if ($fixed -cne $text) { [IO.File]::WriteAllText($path, $fixed, [Text.UTF8Encoding]::new($false)) }
         }
     }
+    elseif ($script:NpxMode -eq 'check-throws') { throw 'stand-in: the check launch could not start' }
 }
 
 function Invoke-FixtureGit { param([Parameter(ValueFromRemainingArguments)][string[]]$GitArgs) $null = & git -C $project @GitArgs 2>&1; if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') failed" } }
@@ -118,6 +126,55 @@ try {
         $bound = @($call | Where-Object { $_.Extent.Text -match '-LintRepairedPaths\s' })
         Assert-True ($call.Count -ge 1 -and $bound.Count -eq $call.Count) ("every call of {0} in the sync passes -LintRepairedPaths ({1} of {2})" -f $consumer, $bound.Count, $call.Count)
     }
+
+    # Round 2 finding-a7f9180d3f20d020 (F2): the repairs are kept when a LATER launch fails. Before: a check-pass launch
+    # failure returned the gate's empty result before the repaired list was derived, and a later fix batch that threw or
+    # printed ENOENT returned before the earlier batches' repairs were known at all; the working-tree checks then counted
+    # the lint step's own repairs as crew work.
+    function New-LintFixtureProject {
+        param([string[]]$Relatives)
+        $script:project = Join-Path $work ('p-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [IO.Directory]::CreateDirectory($script:project) | Out-Null
+        Invoke-FixtureGit init --quiet -b main
+        Invoke-FixtureGit config user.email 'test@example.com'
+        Invoke-FixtureGit config user.name 'Test'
+        Invoke-FixtureGit config core.autocrlf false
+        foreach ($rel in $Relatives) { Write-FixtureFile $rel "#Fixable $rel`n" }
+        Invoke-FixtureGit add -A
+        Invoke-FixtureGit commit --quiet -m fixture
+        $script:changed = @($Relatives | ForEach-Object { Join-Path $script:project $_ })
+    }
+    function Get-RepairedOnDisk { param([string[]]$Relatives) return @($Relatives | Where-Object { [IO.File]::ReadAllText((Join-Path $project $_)) -match '^# Fixable' }) }
+
+    Write-Host 'Case 5a: the check launch cannot start after the fix pass repaired clean files'
+    New-LintFixtureProject -Relatives @('README.md', 'docs/guide.md')
+    $script:NpxMode = 'check-throws'; $script:NpxFixCalls = 0
+    $gate5a = $null; $err5a = $null
+    try { $gate5a = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>$null 2>$null } catch { $err5a = $_.Exception.Message }
+    $repaired5a = @(if ($null -ne $gate5a) { @($gate5a.RepairedCleanPaths) })
+    Assert-True ($null -eq $err5a -and (@(Get-RepairedOnDisk @('README.md', 'docs/guide.md')).Count -eq 2)) ("fixture: the gate goes on and the fix pass repaired both files ({0})" -f $err5a)
+    Assert-True ((@($repaired5a | Sort-Object) -join ',') -eq 'docs/guide.md,README.md') ("the gate still returns the files it repaired (got: '{0}')" -f ($repaired5a -join ','))
+
+    # 90 files of about 110 characters each: two fix batches within the 8,000-character limit.
+    $many = @(1..90 | ForEach-Object { 'docs/long/{0}-{1:D2}.md' -f ('n' * 96), $_ })
+    foreach ($case in @(@{ Name = '5b'; Mode = 'fix-throws-after-first'; Says = 'a later fix batch cannot start' }, @{ Name = '5c'; Mode = 'fix-enoent-after-first'; Says = 'a later fix batch reports ENOENT (the unavailable return)' })) {
+        Write-Host ("Case {0}: {1} after the first batch repaired clean files" -f $case.Name, $case.Says)
+        New-LintFixtureProject -Relatives $many
+        $script:NpxMode = $case.Mode; $script:NpxFixCalls = 0
+        $direct = Invoke-MarkdownLintAutoFix -MarkdownFiles $changed -ProjectRoot $project
+        $onDisk = @(Get-RepairedOnDisk $many)
+        Assert-True ($script:NpxFixCalls -ge 2 -and $onDisk.Count -gt 0 -and $onDisk.Count -lt $many.Count) ("fixture: {0} fix launches, the first batch repaired {1} of {2} files" -f $script:NpxFixCalls, $onDisk.Count, $many.Count)
+        $directFixed = @($direct.AutoFixedFiles | ForEach-Object { [IO.Path]::GetRelativePath($project, [string]$_).Replace('\', '/') })
+        Assert-True ((@($directFixed | Sort-Object) -join ',') -eq (@($onDisk | Sort-Object) -join ',')) ("the lint step's result names the first batch's repairs ({0} of {1})" -f $directFixed.Count, $onDisk.Count)
+        Invoke-FixtureGit checkout --quiet -- .
+        $script:NpxFixCalls = 0
+        $gate5 = $null; $err5 = $null
+        try { $gate5 = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>$null 2>$null } catch { $err5 = $_.Exception.Message }
+        $repaired5 = @(if ($null -ne $gate5) { @($gate5.RepairedCleanPaths) })
+        $onDisk5 = @(Get-RepairedOnDisk $many)
+        Assert-True ($null -eq $err5 -and $onDisk5.Count -gt 0 -and (@($repaired5 | Sort-Object) -join ',') -eq (@($onDisk5 | Sort-Object) -join ',')) ("the gate returns every file the first batch repaired ({0} returned, {1} repaired; {2})" -f $repaired5.Count, $onDisk5.Count, $err5)
+    }
+    $script:NpxMode = 'normal'
 }
 finally {
     Remove-Item Function:\npx -ErrorAction SilentlyContinue
