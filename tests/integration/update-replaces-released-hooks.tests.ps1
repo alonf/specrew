@@ -261,8 +261,8 @@ try {
     Assert-True ([string]$row.Detail -notmatch '(?i)peer-session rule') ("after the update it does not (got: {0})" -f $row.Detail)
 }
 finally {
-    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     Exit-SpecrewPrivateTestHome -State $privateTestHome
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 $realLauncherAfter = Get-RealLauncherState

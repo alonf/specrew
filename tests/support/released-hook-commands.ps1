@@ -1,3 +1,4 @@
+# specrew-test-home: not-a-writer - reads the released deployer and host manifests with git show and extracts functions from their text; never runs a deployer, and writes only the -OutJson file
 # Feature 207 T007 (E01): the support script behind tests/fixtures/released-0.40.0-beta41/claude-settings.local.json and
 # tests/integration/update-replaces-released-hooks.tests.ps1. It READS the released deployer and host manifests with git
 # show and extracts the deployer's own functions; it never runs the released deployer and writes only -OutJson.
