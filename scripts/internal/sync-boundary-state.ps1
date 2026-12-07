@@ -1552,25 +1552,32 @@ function Invoke-PreBoundaryMarkdownLintGate {
     }
 
     if ($ReportOnly.IsPresent) {
+        # Each thing the check established is said on its own: a launch that could not start, or the tool becoming
+        # unavailable, after earlier batches reported does not hide what they reported (feature 207 round 4,
+        # finding-47ea153bdf4733aa).
         $report = Invoke-MarkdownLintAutoFix -MarkdownFiles $changedFiles -ProjectRoot $resolvedProjectRoot -CheckOnly
+        $reportViolations = @($report.UnfixableViolations)
+        $reportUnchecked = @(if ($report.PSObject.Properties['UncheckedBatches']) { @($report.UncheckedBatches) })
+        $reportLaunchFailure = if ($report.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$report.LaunchFailure)) { ([string]$report.LaunchFailure).Trim().TrimEnd('.') } else { $null }
+        $reportEstablished = ($reportViolations.Count -gt 0 -or $reportUnchecked.Count -gt 0)
+        if ($reportViolations.Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: markdownlint reports {0} location(s); nothing was repaired. The boundary sync repairs what it can and stops on the rest:`n{1}" -f $reportViolations.Count, (($reportViolations | ForEach-Object { "  - $_" }) -join "`n"))
+        }
+        if ($reportUnchecked.Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: {0}" -f (Get-SpecrewLintUncheckedText -Batches $reportUnchecked))
+        }
+        if ($null -ne $reportLaunchFailure) {
+            Write-Warning ("[markdownlint-gate] preflight only: the lint step could not start: {0}. {1}Nothing was repaired. To check that it starts, run: npx --yes markdownlint-cli --version" -f $reportLaunchFailure, $(if ($reportEstablished) { 'The files after that launch were not checked. ' } else { '' }))
+        }
         if ($report.MarkdownLintUnavailable) {
-            Write-Warning '[markdownlint-gate] preflight only: markdownlint-cli unavailable; nothing was checked and nothing was repaired'
+            if ($reportEstablished) { Write-Warning '[markdownlint-gate] preflight only: markdownlint-cli became unavailable at a later launch; the files after it were not checked and nothing was repaired' }
+            else { Write-Warning '[markdownlint-gate] preflight only: markdownlint-cli unavailable; nothing was checked and nothing was repaired' }
         }
-        elseif ($report.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$report.LaunchFailure)) {
-            Write-Warning ("[markdownlint-gate] preflight only: the lint step could not start: {0}. Nothing was repaired. To check that it starts, run: npx --yes markdownlint-cli --version" -f ([string]$report.LaunchFailure).Trim().TrimEnd('.'))
-        }
-        elseif (@($report.UnfixableViolations).Count -gt 0) {
-            Write-Warning ("[markdownlint-gate] preflight only: markdownlint reports {0} location(s); nothing was repaired. The boundary sync repairs what it can and stops on the rest:`n{1}" -f @($report.UnfixableViolations).Count, ((@($report.UnfixableViolations) | ForEach-Object { "  - $_" }) -join "`n"))
-        }
-        elseif (-not ($report.PSObject.Properties['UncheckedBatches'] -and @($report.UncheckedBatches).Count -gt 0)) {
+        if (-not $reportEstablished -and $null -eq $reportLaunchFailure -and -not $report.MarkdownLintUnavailable) {
             Write-Warning '[markdownlint-gate] preflight only: markdownlint reports nothing; nothing was repaired'
         }
         if (@($report.OversizedPaths).Count -gt 0) {
             Write-Warning ("[markdownlint-gate] preflight only: {0} file path(s) are too long to pass to the lint step and were not checked" -f @($report.OversizedPaths).Count)
-        }
-        $reportUnchecked = @(if ($report.PSObject.Properties['UncheckedBatches']) { @($report.UncheckedBatches) })
-        if ($reportUnchecked.Count -gt 0) {
-            Write-Warning ("[markdownlint-gate] preflight only: {0}" -f (Get-SpecrewLintUncheckedText -Batches $reportUnchecked))
         }
         return $gateResult
     }
@@ -1612,6 +1619,54 @@ function Invoke-PreBoundaryMarkdownLintGate {
         [Console]::Error.WriteLine(("[markdownlint-gate] auto-fixed markdownlint violations in {0} file(s); the boundary commit carries the repaired files:`n{1}" -f @($result.AutoFixedFiles).Count, $fixedList))
     }
 
+    # A path that alone makes a launch longer than the limit is not launched; it is named so it can be linted by hand.
+    if ($result.PSObject.Properties['OversizedPaths'] -and @($result.OversizedPaths).Count -gt 0) {
+        $oversizedList = (@($result.OversizedPaths) | ForEach-Object { "  - {0}..." -f ([string]$_).Substring(0, [Math]::Min(120, ([string]$_).Length)) }) -join "`n"
+        Write-Warning ("[markdownlint-gate] {0} file path(s) are too long to pass to the lint step and were not linted; lint them by hand:`n{1}" -f @($result.OversizedPaths).Count, $oversizedList)
+    }
+
+    # Failures the lint step already established refuse FIRST, before any warning-only path (feature 207 round 4,
+    # finding-47ea153bdf4733aa): a later launch that could not start, or the tool becoming unavailable, used to return
+    # with a warning before the gate looked at the violations or the unchecked batches earlier launches had found, and
+    # the sync went on past a known violation. The message names everything established, and why the rest went
+    # unchecked.
+    $violationsFound = @($result.UnfixableViolations)
+    # A check that ran and exited nonzero naming no file and line left its files unchecked; the sync does not read that
+    # as clean (feature 207 round 3, finding-f2ddb1d3c354dc5f). This is not the tool being unavailable.
+    $uncheckedBatches = @(if ($result.PSObject.Properties['UncheckedBatches']) { @($result.UncheckedBatches) })
+    $launchFailure = if ($result.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$result.LaunchFailure)) { ([string]$result.LaunchFailure).Trim().TrimEnd('.') } else { $null }
+    if ($violationsFound.Count -gt 0 -or $uncheckedBatches.Count -gt 0) {
+        $messageLines = New-Object System.Collections.Generic.List[string]
+        $halts = New-Object System.Collections.Generic.List[string]
+        if ($violationsFound.Count -gt 0) {
+            # Unfixable violations are semantic and halt: the human, or the agent, edits the named lines.
+            $null = $messageLines.Add(("[markdownlint-gate] Unfixable markdownlint violations remain in {0} location(s):" -f $violationsFound.Count))
+            $null = $messageLines.Add((($violationsFound | ForEach-Object { "  - $_" }) -join "`n"))
+            $null = $messageLines.Add('')
+            $null = $messageLines.Add('These violations are semantic (e.g., MD013 line-length, MD024 duplicate-heading)')
+            $null = $messageLines.Add('and require manual editing. Edit those file:line locations, then re-run boundary-sync.')
+            $null = $messageLines.Add('')
+            $null = $halts.Add('the unfixable lint findings are resolved')
+        }
+        if ($uncheckedBatches.Count -gt 0) {
+            $null = $messageLines.Add(("[markdownlint-gate] {0}" -f (Get-SpecrewLintUncheckedText -Batches $uncheckedBatches)))
+            $null = $messageLines.Add('')
+        }
+        if ($null -ne $launchFailure) {
+            $null = $messageLines.Add(("[markdownlint-gate] A later lint launch could not start: {0}. The files after it were not checked. To check that it starts, run: npx --yes markdownlint-cli --version" -f $launchFailure))
+            $null = $messageLines.Add('')
+        }
+        elseif ($result.MarkdownLintUnavailable) {
+            $null = $messageLines.Add('[markdownlint-gate] markdownlint-cli became unavailable at a later launch, so the files after it were not checked.')
+            $null = $messageLines.Add('')
+        }
+        if ($uncheckedBatches.Count -gt 0 -or $null -ne $launchFailure -or $result.MarkdownLintUnavailable) {
+            $null = $halts.Add('the lint step checks the files it could not check')
+        }
+        $null = $messageLines.Add(('Boundary-sync HALTED until {0}.' -f ($halts -join ' and ')))
+        throw ($messageLines -join "`n")
+    }
+
     if ($result.MarkdownLintUnavailable) {
         Write-Warning '[markdownlint-gate] markdownlint-cli unavailable; skipping gate'
         return $gateResult
@@ -1619,36 +1674,9 @@ function Invoke-PreBoundaryMarkdownLintGate {
 
     # Feature 207 T010 (E05, FR-007): a launch that cannot start is named with its reason and one step, as the
     # unavailable case is, instead of escaping as a raw error. CI's own markdownlint still checks the files.
-    if ($result.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$result.LaunchFailure)) {
-        Write-Warning ("[markdownlint-gate] the lint step could not start: {0}. The sync goes on without it. To check that it starts, run: npx --yes markdownlint-cli --version" -f ([string]$result.LaunchFailure).Trim().TrimEnd('.'))
+    if ($null -ne $launchFailure) {
+        Write-Warning ("[markdownlint-gate] the lint step could not start: {0}. The sync goes on without it. To check that it starts, run: npx --yes markdownlint-cli --version" -f $launchFailure)
         return $gateResult
-    }
-
-    # A path that alone makes a launch longer than the limit is not launched; it is named so it can be linted by hand.
-    if ($result.PSObject.Properties['OversizedPaths'] -and @($result.OversizedPaths).Count -gt 0) {
-        $oversizedList = (@($result.OversizedPaths) | ForEach-Object { "  - {0}..." -f ([string]$_).Substring(0, [Math]::Min(120, ([string]$_).Length)) }) -join "`n"
-        Write-Warning ("[markdownlint-gate] {0} file path(s) are too long to pass to the lint step and were not linted; lint them by hand:`n{1}" -f @($result.OversizedPaths).Count, $oversizedList)
-    }
-
-    # A check that ran and exited nonzero naming no file and line left its files unchecked; the sync does not read that
-    # as clean (feature 207 round 3, finding-f2ddb1d3c354dc5f). This is not the tool being unavailable (handled above).
-    $uncheckedBatches = @(if ($result.PSObject.Properties['UncheckedBatches']) { @($result.UncheckedBatches) })
-    if ($uncheckedBatches.Count -gt 0) {
-        throw ("[markdownlint-gate] {0}`n`nBoundary-sync HALTED until the lint step checks these files." -f (Get-SpecrewLintUncheckedText -Batches $uncheckedBatches))
-    }
-
-    # Unfixable violations are semantic and still halt: the human, or the agent, edits the named lines.
-    if ($result.UnfixableViolations.Count -gt 0) {
-        $messageLines = New-Object System.Collections.Generic.List[string]
-        $violationList = ($result.UnfixableViolations | ForEach-Object { "  - $_" }) -join "`n"
-        $null = $messageLines.Add(("[markdownlint-gate] Unfixable markdownlint violations remain in {0} location(s):" -f $result.UnfixableViolations.Count))
-        $null = $messageLines.Add($violationList)
-        $null = $messageLines.Add('')
-        $null = $messageLines.Add('These violations are semantic (e.g., MD013 line-length, MD024 duplicate-heading)')
-        $null = $messageLines.Add('and require manual editing. Edit those file:line locations, then re-run boundary-sync.')
-        $null = $messageLines.Add('')
-        $null = $messageLines.Add('Boundary-sync HALTED until the unfixable lint findings are resolved.')
-        throw ($messageLines -join "`n")
     }
 
     return $gateResult

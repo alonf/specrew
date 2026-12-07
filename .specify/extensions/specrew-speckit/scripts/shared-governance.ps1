@@ -5302,15 +5302,39 @@ function Invoke-MarkdownLintAutoFix {
         UncheckedBatches        = @()
     }
 
-    if (-not $MarkdownFiles -or $MarkdownFiles.Count -eq 0) {
+    # Every field the step gathers lives here from the start, and every return goes through $complete, which writes them
+    # all into the result in one place. Three review rounds found one shape in this function: an early return dropped what
+    # earlier batches had established - the repairs (round 2, finding-a7f9180d3f20d020), the unexplained exits (round 3,
+    # finding-f2ddb1d3c354dc5f), the violations (round 4, finding-47ea153bdf4733aa). A return that builds its own subset
+    # is how each was lost, so no return does.
+    $launchable = New-Object System.Collections.Generic.List[string]
+    $hashesBefore = @{}
+    $violations = New-Object System.Collections.Generic.List[string]
+    $unchecked = New-Object System.Collections.Generic.List[object]
+    $complete = {
+        # The files whose content the fix pass changed, by hash: after a fix pass that stopped part-way, the earlier
+        # batches' repairs are on disk and the caller must know them. In check-only mode nothing was written, and the
+        # list is empty.
+        $autoFixed = New-Object System.Collections.Generic.List[string]
+        foreach ($file in $launchable) {
+            if (-not $hashesBefore.ContainsKey($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+            if ($hashesBefore[$file] -ne (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) { $null = $autoFixed.Add($file) }
+        }
+        $result.AutoFixedFiles = @($autoFixed.ToArray())
+        $result.UnfixableViolations = @($violations.ToArray())
+        $result.UncheckedBatches = @($unchecked.ToArray())
         return $result
+    }
+
+    if (-not $MarkdownFiles -or $MarkdownFiles.Count -eq 0) {
+        return (& $complete)
     }
 
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectRoot
 
     if ($null -eq (Get-Command npx -ErrorAction SilentlyContinue)) {
         $result.MarkdownLintUnavailable = $true
-        return $result
+        return (& $complete)
     }
 
     # Feature 207 T010 (E05, FR-006, FR-007): every changed file used to go, as an ABSOLUTE path, onto ONE npx command
@@ -5327,7 +5351,6 @@ function Invoke-MarkdownLintAutoFix {
     $lineLimit = 8000
     $linePrefix = 'npx --yes markdownlint-cli --fix --'
     $rootPrefix = $resolvedProjectRoot.TrimEnd('\', '/')
-    $launchable = New-Object System.Collections.Generic.List[string]
     $relativePaths = New-Object System.Collections.Generic.List[string]
     $oversized = New-Object System.Collections.Generic.List[string]
     foreach ($file in $MarkdownFiles) {
@@ -5345,7 +5368,6 @@ function Invoke-MarkdownLintAutoFix {
 
     # Capture SHA256 hashes BEFORE invoking --fix so we can detect content
     # changes from --fix (regardless of git tracking state).
-    $hashesBefore = @{}
     foreach ($file in $launchable) {
         if (Test-Path -LiteralPath $file -PathType Leaf) {
             $hashesBefore[$file] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
@@ -5366,23 +5388,9 @@ function Invoke-MarkdownLintAutoFix {
         $currentLength += $argLength
     }
     if ($current.Count -gt 0) { $batches.Add($current.ToArray()) | Out-Null }
-    if ($batches.Count -eq 0) { return $result }
+    if ($batches.Count -eq 0) { return (& $complete) }
 
-    # Detect auto-fixed files by comparing content hash before/after --fix. Run on EVERY exit once the fix pass has
-    # started: a later batch that cannot start, or reports the tool unavailable, leaves the earlier batches' repairs on
-    # disk, and the caller must know them (feature 207 round 2, finding-a7f9180d3f20d020).
-    $collectAutoFixed = {
-        $autoFixed = New-Object System.Collections.Generic.List[string]
-        foreach ($file in $launchable) {
-            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
-            $hashAfter = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
-            if ($hashesBefore.ContainsKey($file) -and $hashesBefore[$file] -ne $hashAfter) {
-                $null = $autoFixed.Add($file)
-            }
-        }
-        $result.AutoFixedFiles = @($autoFixed.ToArray())
-    }
-
+    $unavailablePattern = 'ENOENT|command not found|is not recognized|cannot find'
     Push-Location -LiteralPath $resolvedProjectRoot
     try {
         # Pass 1: invoke markdownlint-cli --fix, batch by batch (never in check-only mode)
@@ -5390,29 +5398,33 @@ function Invoke-MarkdownLintAutoFix {
             if ($CheckOnly.IsPresent) { break }
             $fixArgs = @('--yes', 'markdownlint-cli', '--fix', '--') + @($batch)
             try { $fixOutput = & npx @fixArgs 2>&1 }
-            catch { $result.LaunchFailure = [string]$_.Exception.Message; & $collectAutoFixed; return $result }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; return (& $complete) }
             $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
             # Detect "command not found" / launch failure (graceful degradation)
-            if ($fixOutputText -match 'ENOENT|command not found|is not recognized|cannot find') {
+            if ($fixOutputText -match $unavailablePattern) {
                 $result.MarkdownLintUnavailable = $true
-                & $collectAutoFixed
-                return $result
+                return (& $complete)
             }
         }
 
-        & $collectAutoFixed
-
         # Pass 2: run markdownlint-cli without --fix to detect unfixable violations, batch by batch
-        $violations = New-Object System.Collections.Generic.List[string]
-        $unchecked = New-Object System.Collections.Generic.List[object]
         foreach ($batch in $batches) {
             $checkArgs = @('--yes', 'markdownlint-cli', '--') + @($batch)
             $global:LASTEXITCODE = 0
             try { $checkOutput = & npx @checkArgs 2>&1 }
-            catch { $result.LaunchFailure = [string]$_.Exception.Message; $result.UncheckedBatches = @($unchecked.ToArray()); return $result }
+            catch { $result.LaunchFailure = [string]$_.Exception.Message; return (& $complete) }
             $checkExit = $LASTEXITCODE
+            $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
+            # The tool unavailable at a check launch (npm's ENOENT, a missing command) is the unavailable case, as it is in
+            # the fix pass, whatever the exit code: before round 4 it was read as clean (exit 0) or as an unchecked batch
+            # (nonzero), and the batches after it were launched anyway. Only npm's or the shell's own words count here, not
+            # the tool's: markdownlint reporting a file it cannot open ("ENOENT: no such file") or a config it cannot find
+            # ran and failed, and stays an unchecked batch. A line naming a file and line is never read as this.
+            if ($checkText -match '(?m)^npm (ERR!|error) code ENOENT|command not found|is not recognized as' -and $checkText -notmatch '(?m)^.+\.md:\d+') {
+                $result.MarkdownLintUnavailable = $true
+                return (& $complete)
+            }
             if ($checkExit -ne 0) {
-                $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
                 $batchFindings = 0
                 foreach ($line in ($checkText -split "`r?`n")) {
                     # markdownlint-cli prints `file:line error MD001/heading-increment ...` (the `error` column since
@@ -5432,12 +5444,10 @@ function Invoke-MarkdownLintAutoFix {
                 }
             }
         }
-        $result.UnfixableViolations = @($violations.ToArray())
-        $result.UncheckedBatches = @($unchecked.ToArray())
     }
     finally { Pop-Location }
 
-    return $result
+    return (& $complete)
 }
 
 function Resolve-SpecrewGitBaseRefCandidate {
