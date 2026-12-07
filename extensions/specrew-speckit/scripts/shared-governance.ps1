@@ -2430,11 +2430,13 @@ function Get-SpecrewUnauthorizedSourceDrift {
     $null = & git -C $ProjectRoot cat-file -e ("{0}^{{commit}}" -f $anchor) 2>$null
     if ($LASTEXITCODE -ne 0) { $result.reason = 'anchor-commit-unresolvable'; return $result }
 
-    $committedRaw = @(& git -C $ProjectRoot diff --name-only ("{0}..HEAD" -f $anchor) 2>$null)
-    if ($LASTEXITCODE -ne 0) { $result.reason = 'diff-failed'; return $result }
-    $uncommittedRaw = @(& git -C $ProjectRoot status --porcelain --untracked-files=all 2>$null | ForEach-Object {
-            $line = [string]$_
-            if ($line.Length -gt 3) { $line.Substring(3).Trim('"') } })
+    # Feature 207 round 2 sweep (reader 2): both sides read NUL-separated, UTF-8 decoded, so a non-ASCII path is named
+    # literally (both reads escaped it) and a staged rename is its new path (the status read kept "old -> new").
+    $committedRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-only', '-z', ("{0}..HEAD" -f $anchor))
+    if (-not $committedRun.Ok) { $result.reason = 'diff-failed'; return $result }
+    $committedRaw = @($committedRun.Records)
+    $uncommittedStatus = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot
+    $uncommittedRaw = @(if ($uncommittedStatus.Ok) { @($uncommittedStatus.Entries) | ForEach-Object { [string]$_.Path } })
 
     # W48: machinery-aware - a `specrew update` refreshing the deployed bundle is not the project
     # writing product code, and the first downstream firing proved the difference matters.
@@ -5271,14 +5273,53 @@ function Get-SpecrewGitStatusEntries {
         [AllowEmptyCollection()][string[]]$Pathspec = @()
     )
 
-    $result = [pscustomobject]@{ Ok = $false; ExitCode = -1; Entries = @() }
+    $arguments = @('status', '--porcelain=v1', '-z', '--untracked-files=all')
+    if (@($Pathspec).Count -gt 0) { $arguments += @('--') + @($Pathspec | ForEach-Object { [string]$_ }) }
+    $run = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments $arguments
+    $result = [pscustomobject]@{ Ok = [bool]$run.Ok; ExitCode = $run.ExitCode; Entries = @() }
+    if ($run.Ok) { $result.Entries = @(ConvertFrom-SpecrewGitStatusZ -Records $run.Records) }
+    return $result
+}
+
+function ConvertFrom-SpecrewGitStatusZ {
+    # The PURE parse of `git status --porcelain=v1 -z` output into entries {Status, Path, SourcePath}, for a caller that
+    # already has the text (-Text) or its NUL-split records (-Records). A rename's or copy's second record is its
+    # SourcePath, consumed with it. No quoting to undo: -z output is never quoted. Writes and runs nothing.
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Text,
+        [AllowNull()][AllowEmptyCollection()][AllowEmptyString()][string[]]$Records
+    )
+
+    # @() around the whole if: an if-expression unrolls a one-item array into a bare string
+    $items = @(if ($PSBoundParameters.ContainsKey('Records')) { $Records } elseif (-not [string]::IsNullOrEmpty($Text)) { $Text -split "`0" })
+    $entries = New-Object System.Collections.Generic.List[object]
+    for ($index = 0; $index -lt $items.Count; $index++) {
+        $record = [string]$items[$index]
+        if ($record.Length -lt 4) { continue }
+        $status = $record.Substring(0, 2)
+        $sourcePath = $null
+        if ($status -cmatch '[RC]') {
+            # a rename or copy: the NEXT record is its source path, not an entry of its own
+            if ($index + 1 -lt $items.Count) { $index++; $sourcePath = [string]$items[$index] }
+        }
+        $entries.Add([pscustomobject][ordered]@{ Status = $status; Path = $record.Substring(3); SourcePath = $sourcePath }) | Out-Null
+    }
+    return @($entries.ToArray())
+}
+
+function Invoke-SpecrewGitNulRecords {
+    # Runs `git -C <root> <Arguments>` - a command given -z - in a dedicated process decoded as UTF-8 whatever the
+    # console encoding (as checkpoint-diff-provider does), and returns its stdout split on NUL: Ok, ExitCode (-1 when git
+    # could not start), Records (no empty records). git's stderr is drained and dropped. Writes nothing.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)][string[]]$Arguments
+    )
+
+    $result = [pscustomobject]@{ Ok = $false; ExitCode = -1; Records = @() }
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = 'git'
-    foreach ($argument in @('-C', $ProjectRoot, 'status', '--porcelain=v1', '-z', '--untracked-files=all')) { [void]$psi.ArgumentList.Add($argument) }
-    if (@($Pathspec).Count -gt 0) {
-        [void]$psi.ArgumentList.Add('--')
-        foreach ($spec in @($Pathspec)) { [void]$psi.ArgumentList.Add([string]$spec) }
-    }
+    foreach ($argument in @('-C', $ProjectRoot) + @($Arguments)) { [void]$psi.ArgumentList.Add([string]$argument) }
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -5301,20 +5342,7 @@ function Get-SpecrewGitStatusEntries {
     finally { if ($null -ne $process) { $process.Dispose() } }
     if ($result.ExitCode -ne 0) { return $result }
 
-    $entries = New-Object System.Collections.Generic.List[object]
-    $records = $stdout -split "`0"
-    for ($index = 0; $index -lt $records.Count; $index++) {
-        $record = $records[$index]
-        if ($record.Length -lt 4) { continue }
-        $status = $record.Substring(0, 2)
-        $sourcePath = $null
-        if ($status -cmatch '[RC]') {
-            # a rename or copy: the NEXT record is its source path, not an entry of its own
-            if ($index + 1 -lt $records.Count) { $index++; $sourcePath = $records[$index] }
-        }
-        $entries.Add([pscustomobject][ordered]@{ Status = $status; Path = $record.Substring(3); SourcePath = $sourcePath }) | Out-Null
-    }
-    $result.Entries = @($entries.ToArray())
+    $result.Records = @($stdout -split "`0" | Where-Object { $_.Length -gt 0 })
     $result.Ok = $true
     return $result
 }
