@@ -21,7 +21,35 @@
 - **T003**: the review preflight measured once in the review layout, and the plan's timeout sized from it. Recorded
   below.
 - **T006**: the hook-command bound: the Claude Code version, the date, the largest accepted and smallest refused
-  lengths, and the bound at 20% under the largest accepted. Not recorded yet.
+  lengths, and the bound at 20% under the largest accepted. Recorded below.
+
+### T006: The Hook-Command Bound on Claude Code (2026-12-07)
+
+Measured on the reviewer session's approved procedure. Claude Code 2.1.334 was started in a throwaway folder, with a
+private configuration folder (`CLAUDE_CONFIG_DIR`) and a private home (`HOME`, `USERPROFILE`, `APPDATA`,
+`LOCALAPPDATA`). It had no login ("Not logged in · Please run /login") and no credential variable. Every HTTP(S)
+request went to a closed local proxy, and the claude process and its children were polled for TCP connections: no
+remote address appeared in any launch. Each launch's hook was a `SessionStart` command in the deployed shape,
+`pwsh -NoProfile -ExecutionPolicy Bypass -EncodedCommand <base64>`, whose script writes a marker file; a launch counts
+as accepted when the marker appears and as refused when the refusal text appears in its own debug log.
+
+- **The refusal**, at 8,052 characters (the length 203 sighted): "SessionStart hook not run: Claude Code did not run
+  this command: it, or one of its arguments, is too long to pass on Windows, which may cut it so that only its
+  start runs."
+- **The rule**: Claude Code's own code checks UTF-8 bytes plus the count of `"` plus the count of `\` against 8,000.
+  A base64 command has neither character, so its measure is its length.
+
+| Environment | Size | Form | Accepted | Refused |
+| --- | --- | --- | --- | --- |
+| Real (89 variables) | 5,909 | base64, by search | 7,992 | 8,008 |
+| Real | 5,909 | base64, exact | 8,000 | 8,004 |
+| Padded (one 8,000-character variable) | 13,924 | base64, exact | 8,000 | 8,004 |
+| Real | 5,909 | `-Command` with backslashes, 4,084 raw characters | measure 8,000 | measure 8,001 |
+
+- **Reading**: the boundary is the formula's 8,000 in both environments, so the environment does not move the hook
+  bound. Backslashes count twice.
+- **The bound**: 6,400 on that measure (20% under 8,000), recorded in `hosts/claude/host.psd1` as
+  `HookCommandBound`. The deployed Claude hook commands measure at most 1,620.
 
 ### T003: The Review Preflight in the Review Layout (2026-12-06)
 

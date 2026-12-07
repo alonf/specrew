@@ -22,10 +22,12 @@
 
 ## Summary
 
-**Total drift events**: 13
-**Resolution rate**: 100% (13/13 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-013, implementation records; DRIFT-007 and
+**Total drift events**: 14
+**Resolution rate**: 100% (14/14 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-014, implementation records; DRIFT-007 and
 DRIFT-009, records)
+**Effort so far**: T001 to T006 took 11.0 points against 10.0 planned. Task overrun 1.0 (T005 0.5, T006 0.5); review
+rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -360,6 +362,47 @@ DRIFT-009, records)
   condition needed the real-sync case.
 - **Class closure**: `task-progress-phase` covers each writer path that could invent a phase or rewrite a closed
   iteration, the plan phase in the check, the reserved-name message, and the real sync on a legacy phase.
+
+### DRIFT-014 — T006 done: the hook-command bound is Claude Code's own rule, measured (implementation record)
+
+- **Red**: `09d8ff8ae`, `tests/unit/hook-command-bound.tests.ps1` (new, in lane `f207-i001-suites`); 3 of 3 failed. It
+  was turned by `1298c1631` after the rulings below, before the fix: the bound is on the hook path's own measure, and
+  only the Claude host's commands are held to it.
+- **What the binary says** (read only, nothing run): the hook refusal text 203 sighted is in Claude Code 2.1.334,
+  beside a check that UTF-8 bytes plus the count of `"` plus the count of `\` is at most 8,000. Two more constants sit
+  beside it, 32000 and 7000. From the text alone I could not tell what they limit or where they are used, and they
+  are not guessed at here. The Windows-sandbox length messages found first belong to another path, tool commands.
+- **The procedure** (the reviewer session's ruling, with five changes): the child environment is a copy of this
+  session's real one, with the credential variables and this session's own Claude variables removed. The hook is in
+  the deployed shape. `~/.claude.json` is hashed with the home hook set. TCP connections are polled every second.
+- **Run 1 stopped, UNCLEAR**: steps 1 and 2 matched (the hook ran with no login; 8,052 characters gave 203's text).
+  At 4,200 characters the hook ran, and the refusal text was also found, because the script read every debug file of
+  the last two minutes, so step 2's refusal leaked into the next launch. Fixed: each launch reads only the debug file
+  it created.
+- **Run 2 stopped by the home rule**: the real-environment search finished (largest accepted 7,992, smallest refused
+  8,008). Then the check after it found the real `~/.claude.json` with a new hash and the same size, written at
+  00:40:41Z, a new backup under `~/.claude/backups`, and `~/.claude/sessions/46616.json` written at 00:40:29Z. Both
+  live sessions' transcripts were written in the same second. pid 46616 is a long-running interactive Claude Code
+  session started on 30 Nov. Each probe wrote its own `.claude.json` and backups in the private configuration,
+  which shows it honoured `CLAUDE_CONFIG_DIR`. The reading that the live sessions wrote the real files, not the
+  probe, was accepted by the reviewer session as a reading. The 10-file hook set was unchanged.
+- **The rule refinement** (the reviewer session's ruling, 7 Dec): for the remaining probes, and only for
+  `~/.claude.json`, `~/.claude/sessions` and `~/.claude/backups`, a change inside a probe's launch window stops the run;
+  a change between launches is recorded, not counted. The hook set stayed absolute.
+- **Run 3**: its first attempt stopped on the crew's scripting error after one launch, before any outcome was
+  recorded (a count taken of an empty result under strict mode). The rerun found exactly 8,000 accepted and 8,004
+  refused in the real and in the padded environment (5,909 and 13,924 characters), and a backslash-padded `-Command`
+  of 4,084 raw characters accepted at measure 8,000 and refused at 8,001. No launch window saw a change to the live
+  files, and no launch made a remote connection.
+- **Fix**: `9fa27f115`. `HookCommandBound` in the Claude host manifest: 6,400 on the formula's measure, with the
+  version, the date, both environments and boundaries, the probe and the refusal text. The length test holds the
+  Claude host's commands to it, and the other hosts keep half of cmd.exe's limit, which T006 does not measure.
+- **What the bound promises** (the reviewer session's sentence): the recorded line states the environment sizes and
+  the version it was measured on. The health check warns at the bound and does not promise that anything below it
+  works in every environment.
+- **Effort**: 1.5 points against the planned 1.0. Three runs, two rulings on the measure, and the binary read.
+- **Class closure**: `hook-command-bound` requires a measured, complete record; the length test fails a Claude hook
+  command over the bound on Claude Code's own measure.
 
 <!--
   Every new ### DRIFT-... event includes:

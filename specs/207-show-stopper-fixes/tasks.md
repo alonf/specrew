@@ -72,7 +72,7 @@ preflight and the sweep are trustworthy before the first engine edit.
 
 **Goal**: the hook-command bound is measured; the update and the health check prove a released-form project works.
 
-- [ ] T006 [US1] [Owner: Implementer] [Capacity: 1.0] **Measure the hook-command bound (E01).** Failing test first:
+- [x] T006 [US1] [Owner: Implementer] [Capacity: 1.0] **Measure the hook-command bound (E01).** Failing test first:
   `tests/unit/hook-command-bound.tests.ps1` (new) finds no recorded bound in `hosts/claude/host.psd1`. Measurement:
   Claude Code started in a throwaway folder with a private configuration folder and no login, no credential copied or
   read, a dummy hook command of growing length, binary search on the refusal text; the real home's hook files hashed
