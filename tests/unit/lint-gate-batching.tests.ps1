@@ -47,6 +47,13 @@ function npx {
     if ($script:Mode -eq 'throw') { throw [System.ComponentModel.Win32Exception]::new(206, 'The filename or extension is too long.') }
     $global:LASTEXITCODE = 0
     if ($script:Mode -eq 'unavailable') { return 'npm ERR! code ENOENT' }
+    if ($script:Mode -eq 'fixing' -and $argList -contains '--fix') {
+        # Repairs "#Fixable" to "# Fixable" in every file it is given, from the launch folder, as the real --fix would.
+        foreach ($rel in @($argList | Where-Object { $_ -match '\.md$' })) {
+            $p = Join-Path (Get-Location).Path $rel
+            if (Test-Path -LiteralPath $p -PathType Leaf) { $t = [IO.File]::ReadAllText($p); $f = $t -replace '(?m)^#(?=[A-Za-z])', '# '; if ($f -cne $t) { [IO.File]::WriteAllText($p, $f, [Text.UTF8Encoding]::new($false)) } }
+        }
+    }
     $endOfOptions = $false
     $paths = [Collections.Generic.List[string]]::new()
     foreach ($a in $argList) {
@@ -159,6 +166,46 @@ try {
     $unavailError = $null
     $unavailOut = @(try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $unavailError = $_.Exception.Message })
     Assert-True ($null -eq $unavailError -and ($unavailOut -join "`n") -match '(?i)unavailable') ("the gate warns and goes on (got: {0})" -f $(if ($unavailError) { $unavailError } else { $unavailOut -join ' | ' }))
+
+    # CI red on d49caac0b (Specrew CI, pending-verdict-stop-artifact; rework on T010, which exposed it). The lint set
+    # took Specrew's own untracked runtime file .specrew/runtime/pending-verdict-stop.md. Before T010 the tool ran from
+    # the caller's folder and read that folder's config, which happened to switch MD041 off; launched from the project
+    # root, the project's defaults apply, and the tasks sync halted on Specrew's own artifact. The lint step never lints
+    # or repairs a machinery path (.specrew/, .specify/, .squad/ as the first path segment); a name that only starts
+    # with one of them, such as docs/.specrew-notes.md, is still linted.
+    Write-Host 'Case 8: machinery paths never reach the lint step, in the check or the fix pass; look-alike names still do'
+    $git8 = Join-Path $work 'git8'
+    [IO.Directory]::CreateDirectory($git8) | Out-Null
+    foreach ($a in @(@('init', '--quiet', '-b', 'main'), @('config', 'user.email', 'test@example.com'), @('config', 'user.name', 'Test'), @('config', 'core.autocrlf', 'false'))) { $null = & git -C $git8 @a 2>&1 }
+    [IO.File]::WriteAllText((Join-Path $git8 'README.md'), "# Readme`n", [Text.UTF8Encoding]::new($false))
+    $null = & git -C $git8 add -A 2>&1; $null = & git -C $git8 commit --quiet -m fixture 2>&1
+    $machinery = @('.specrew/runtime/pending-verdict-stop.md', '.specify/notes.md', '.squad/decisions.md')
+    $product = @('docs/new.md', 'docs/.specrew-notes.md', '.specrewish.md')
+    foreach ($rel in $machinery + $product) {
+        $p = Join-Path $git8 $rel
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $p)) | Out-Null
+        [IO.File]::WriteAllText($p, "#Fixable $rel`n", [Text.UTF8Encoding]::new($false))
+    }
+    $runtimeHashBefore = (Get-FileHash -LiteralPath (Join-Path $git8 $machinery[0]) -Algorithm SHA256).Hash
+    # The real Get-ChangedMarkdownFiles, in a child scope: the cases above replaced it with stand-ins in this one.
+    $listed = @(& {
+            . (Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1')
+            @(Get-ChangedMarkdownFiles -ProjectRoot $git8) | ForEach-Object { [IO.Path]::GetRelativePath($git8, [string]$_).Replace('\', '/') }
+        })
+    Assert-True (@($listed | Where-Object { $_ -in $machinery }).Count -eq 0) ("the changed-Markdown set holds no machinery path (got: {0})" -f ($listed -join ', '))
+    Assert-True (@($product | Where-Object { $_ -notin $listed }).Count -eq 0) ("it still holds the product files, look-alike names included (got: {0})" -f ($listed -join ', '))
+    $script:Calls.Clear(); $script:Mode = 'fixing'
+    $gate8 = [pscustomobject]@{ Error = $null }
+    $null = & {
+        . (Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1')
+        try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $git8 3>$null 2>$null | Out-Null } catch { $gate8.Error = $_.Exception.Message }
+    }
+    $gate8Error = $gate8.Error
+    $launched = @($script:Calls | ForEach-Object { @($_.Args | Where-Object { $_ -match '\.md$' }) })
+    Assert-True (@($launched | Where-Object { $_ -in $machinery }).Count -eq 0 -and @($product | Where-Object { $_ -notin $launched }).Count -eq 0) ("no launch, fix or check, receives a machinery path, and the product files are launched (launched: {0}; gate: {1})" -f ($launched -join ', '), $gate8Error)
+    Assert-True ((Get-FileHash -LiteralPath (Join-Path $git8 $machinery[0]) -Algorithm SHA256).Hash -eq $runtimeHashBefore) 'the untracked runtime file is not rewritten by --fix'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $git8 'docs/new.md')) -match '^# Fixable') 'the stand-in did repair a product file (fixture sanity)'
+    $script:Mode = 'record'
 }
 finally {
     Remove-Item Function:\npx -ErrorAction SilentlyContinue
