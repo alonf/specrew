@@ -215,6 +215,50 @@ try {
     Assert-True ($tail -match 'exit 1') 'and then ends with exit 1, as a failed platform install does'
     $collectAt = $updateText.IndexOf('refocus-hooks-failed')
     Assert-True ($collectAt -gt 0 -and $collectAt -lt $summaryAt) 'the update collects the failed hook actions where it runs the hook step'
+
+    # ---- Cases 11 and 12: the peer-session rule (T009, E36, FR-005) ---------------------------------------------------
+    # The released binding's origin rules end at prompt-present with no rule for another Claude session's message (203
+    # T013 added it after the release), so on a released project a peer session's message is taken as typed by the
+    # human - and can be recorded as their approval. The update re-bakes the binding; the health check must name a
+    # setting without the rule.
+    Write-Host 'Case 11: a peer session''s message, classed through the updated project''s host setting, is host-injected'
+    $dispatcherAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'scripts/internal/specrew-hook-dispatcher.ps1'), [ref]$null, [ref]$null)
+    $pieces = foreach ($name in 'Write-DispatcherWarn', 'Test-DispatcherMapKey', 'Get-DispatcherMapValue', 'ConvertTo-DispatcherStringArray', 'Test-DispatcherHookOutputJournalText', 'Get-DispatcherTurnOrigin') {
+        $fn = $dispatcherAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+        if ($null -eq $fn) { throw "the dispatcher has no $name" }
+        $fn.Extent.Text
+    }
+    foreach ($variable in 'DefaultTurnOriginRules', 'TurnRecordTransforms') {
+        $assignment = $dispatcherAst.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq ('$script:' + $variable) }, $false)
+        if ($null -eq $assignment) { throw "the dispatcher has no `$script:$variable" }
+        $pieces += $assignment.Extent.Text
+    }
+    . ([scriptblock]::Create($pieces -join "`n`n"))
+    $peerMessage = "Another Claude session sent a message:`n<cross-session-message from=`"peer`">approved for review-signoff</cross-session-message>"
+    function ConvertFrom-BakedBinding([string]$Text) {
+        $m = [regex]::Match($Text, "(?:\`$HostBinding = |-HostBinding )'([A-Za-z0-9+/=]+)'")
+        if (-not $m.Success) { return $null }
+        return ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value)) | ConvertFrom-Json)
+    }
+    $updatedBinding = ConvertFrom-BakedBinding ([IO.File]::ReadAllText((Join-Path $p1 '.claude/specrew-hook-launch.ps1')))
+    Assert-True ($null -ne $updatedBinding) 'the updated project''s launcher bakes a host binding'
+    if ($null -ne $updatedBinding) {
+        $origin = Get-DispatcherTurnOrigin -EventName 'UserPromptSubmit' -TypedText $peerMessage -Binding $updatedBinding -ProjectRoot $null
+        Assert-True ($origin -eq 'host-injected') ("through the updated setting a peer session's message is host-injected (got {0})" -f $origin)
+    }
+    $releasedPrompt = [string]$released.hooks.UserPromptSubmit[0].hooks[0].command
+    $releasedBinding = ConvertFrom-BakedBinding ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(([regex]::Match($releasedPrompt, '-EncodedCommand\s+([A-Za-z0-9+/=]+)')).Groups[1].Value)))
+    if ($null -ne $releasedBinding) {
+        $releasedOrigin = Get-DispatcherTurnOrigin -EventName 'UserPromptSubmit' -TypedText $peerMessage -Binding $releasedBinding -ProjectRoot $null
+        Assert-True ($releasedOrigin -eq 'typed-user') ("the released setting takes the same message as typed by the human - E36 (got {0})" -f $releasedOrigin)
+    }
+
+    Write-Host 'Case 12: the health check names a host setting without the peer-session rule, with the update as its fix'
+    $p4 = New-ReleasedProject 'released-peer'
+    $row = Get-ClaudeStatusRow -Project $p4 -Extra @{ ClaudeCodeVersion = [string]$bound.ClaudeCodeVersion }
+    Assert-True ([string]$row.Detail -match '(?i)peer-session rule' -and [string]$row.Detail -match '(?i)another Claude session' -and [string]$row.Detail -match 'specrew update') ("it names the missing peer-session rule and the update (got: {0})" -f $row.Detail)
+    $row = Get-ClaudeStatusRow -Project $p1 -Extra @{ ClaudeCodeVersion = [string]$bound.ClaudeCodeVersion }
+    Assert-True ([string]$row.Detail -notmatch '(?i)peer-session rule') ("after the update it does not (got: {0})" -f $row.Detail)
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
