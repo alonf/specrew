@@ -80,7 +80,7 @@ preflight and the sweep are trustworthy before the first engine edit.
   accepted and smallest refused lengths, and the bound at 20% under the largest accepted, in the manifest and in
   `iterations/001/quality/quality-evidence.md`. Verify: the new suite, `tests/unit/hook-command-length.tests.ps1` reading
   the recorded bound. (Trace: FR-002; E01)
-- [ ] T007 [US1] [Owner: Implementer] [Capacity: 2.0] **The update replaces released hook commands; the health check
+- [x] T007 [US1] [Owner: Implementer] [Capacity: 2.0] **The update replaces released hook commands; the health check
   names what is wrong (E01, E32).** Failing test first: `tests/integration/update-replaces-released-hooks.tests.ps1`
   (new) writes a released-form settings file (four long Specrew commands and one user hook) into a temporary project,
   runs this tree's update path with a private home, and runs the health check: today the check names no over-long

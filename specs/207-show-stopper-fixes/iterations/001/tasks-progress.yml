@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "001"
-updated_at: "2026-12-07T00:52:32.1146668Z"
+updated_at: "2026-12-07T01:39:36.9429603Z"
 tasks:
   T001:
     title: "Rewrite the sealed-iteration test on its own fixture feature; remove its census exclusion; name it in a lane (E02, first by the maintainer's ruling)"
@@ -41,9 +41,9 @@ tasks:
     blocked_reason: ""
   T007:
     title: "Replay a released-form settings file through this tree's update with a private home; the hook health check names over-long commands and an unmeasured host version, with the update as its fix (E01, E32)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-07T01:35:18.7910572Z"
+    completed_at: "2026-12-07T01:39:36.9349091Z"
     blocked_reason: ""
   T008:
     title: "Release notes for Windows projects on Claude Code: update; the previous release is not a recovery; stay on the beta and report, or the hook disable switch with its cost (E01)"
