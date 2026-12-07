@@ -211,6 +211,30 @@ Describe 'W47 the shared detector, edge by edge' {
         finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    It 'feature 207 round 2 sweep (reader 2): non-ASCII and renamed product files are named literally in the evidence' {
+        # The uncommitted side read plain `status --porcelain` (non-ASCII octal-escaped, a rename kept as "old -> new")
+        # and the committed side `diff --name-only` without -z (non-ASCII octal-escaped).
+        $f = New-GovernedProjectAtTasks
+        try {
+            $committedName = 'src/na' + [char]0x00EF + 've.ts'
+            $untrackedName = 'src/caf' + [char]0x00E9 + '.ts'
+            New-Item -ItemType Directory -Path (Join-Path $f.Root 'src') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $f.Root $committedName) -Value 'export const a = 1;' -Encoding UTF8
+            Set-Content -LiteralPath (Join-Path $f.Root 'src/old.ts') -Value 'export const b = 2;' -Encoding UTF8
+            Invoke-Git -Root $f.Root -GitArgs @('add', '-A') | Out-Null
+            Invoke-Git -Root $f.Root -GitArgs @('commit', '--quiet', '-m', 'feat: source after tasks') | Out-Null
+            Invoke-Git -Root $f.Root -GitArgs @('mv', 'src/old.ts', 'src/new.ts') | Out-Null
+            Set-Content -LiteralPath (Join-Path $f.Root $untrackedName) -Value 'export const c = 3;' -Encoding UTF8
+            $drift = Get-SpecrewUnauthorizedSourceDrift -ProjectRoot $f.Root
+            $drift.checked | Should -BeTrue
+            @($drift.committed_source) | Should -Contain $committedName -Because 'a committed non-ASCII product file is named literally'
+            @($drift.uncommitted_source) | Should -Contain $untrackedName -Because 'an uncommitted non-ASCII product file is named literally'
+            @($drift.uncommitted_source) | Should -Contain 'src/new.ts' -Because 'a staged rename is named by its new path'
+            @(@($drift.uncommitted_source) + @($drift.committed_source) | Where-Object { $_ -match '"|\\[0-7]{3}| -> ' }) | Should -BeNullOrEmpty -Because 'no path in the evidence carries git''s quoting or a rename arrow'
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     It 'reports implementation-authorized once the ledger crosses before-implement' {
         $f = New-GovernedProjectAtTasks
         try {
