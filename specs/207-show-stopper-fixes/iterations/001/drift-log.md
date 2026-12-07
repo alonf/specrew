@@ -22,13 +22,14 @@
 
 ## Summary
 
-**Total drift events**: 27
-**Resolution rate**: 100% (27/27 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-027,
+**Total drift events**: 28
+**Resolution rate**: 100% (28/28 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018 and DRIFT-020 to DRIFT-028,
 implementation records; DRIFT-007, DRIFT-009, DRIFT-017 and DRIFT-019, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
-T007 0.5, E54 0.5); review rework 1.5 (round 1) and 4.5 (round 2: T005 0.5, T011 3.75 with the sweep, T010 0.25), outside the cap. The cap of 20 counts actual task points; the cap
+T007 0.5, E54 0.5); review rework 1.5 (round 1) and 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25),
+outside the cap. The cap of 20 counts actual task points; the cap
 question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -767,6 +768,32 @@ question is with the maintainer.
 - **Class closure**: Case 7 of `lint-gate-repaired-files` and each reader's own suite fail if that reader reads
   status other than through the shared reader. The sweep's grep leaves three `git status` reads without `-z`, all
   listed above as parsing no path.
+
+### DRIFT-028 — The real-dispatcher harnesses ran the committed head when a change did not apply (rework on T011)
+
+- **Ruling**: the reviewer session's, after the sweep, before round 3. It covers three items: fix the harness, confirm
+  or add a schema 1 fallback test, and record E55.
+- **Found during the sweep**: `hook-run-git-snapshot` and `hook-run-status-reader-missing` carry the checkout's
+  uncommitted changes into their scratch clone with `git diff HEAD | Set-Content` and `git apply`, and they discarded
+  the result of `git apply`. Measured: the PowerShell pipeline rewrote the patch's line endings, so a change to a file
+  with CRLF lines in the work tree (the runtime claims file) did not apply. `git apply` then refused the whole patch,
+  and the suite ran the committed head without saying so. That gave a false red here, and it could give a false
+  green: a breaking change that does not apply, with the green committed head running instead. A grep of `tests/`
+  found no other harness with this step.
+- **Red**: `42e0603ac`, `tests/unit/scratch-clone-pending.tests.ps1`, 3 of 3. The helper is absent, and both harnesses
+  apply the patch inline. `8f512d068` is a test-only fix before the fix: this machine's global `core.autocrlf` checks a
+  clone out with CRLF, so the suite now compares file text with line endings normalized.
+- **Fix**: `634686d84`, 8 of 8. `tests/support/scratch-clone-pending.ps1` has git write the patch itself
+  (`diff HEAD --binary --output`), so a file with CRLF lines applies. When a change does not apply, the helper throws,
+  naming what git refused, and nothing is applied. Both harnesses use it, and both now run in this worktree with the
+  claims file dirty: hook-run-git-snapshot 5 of 5, hook-run-status-reader-missing 2 of 2. Home hook set identical.
+- **Schema 1 fallback** (the second item): `hook-git-snapshot-reader.tests.ps1` gains the case "a schema 1 snapshot an
+  older dispatcher wrote, claiming a clean tree, is never read as clean". With `status_ok` true and no lines, the turn
+  snapshot and orientation both ignore it and list the untracked file from git. It passes, 7 of 7, in `42e0603ac`.
+- **E55** (the third item) is recorded in `workshop/scope-evidence.md` with one instrumented run's breakdown.
+- **Effort**: 0.5 points of rework on T011, outside the cap.
+- **Class closure**: `scratch-clone-pending` fails if either harness applies a patch other than through the helper,
+  or if the helper lets a failed apply pass.
 
 <!--
   Every new ### DRIFT-... event includes:

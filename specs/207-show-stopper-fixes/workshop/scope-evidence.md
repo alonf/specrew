@@ -601,6 +601,27 @@ word of 23 Nov (recording only). None is sized; none joins a scope without the m
   release gate's full sweep. The fix uses an unreadable folder off Windows (`ef05a5891`); git's CRLF warning was
   measured and does not reach `git status`. The suite is also a step in Cross-Platform Validation's three-OS matrix
   (`c852905ed`).
+- **E55, not sized; recorded only, no fix in this iteration. One Stop hook run takes 8 to 10 seconds.** Recorded on
+  the reviewer session's word of 7 Dec, for the maintainer.
+  - **The medians**: measured during iteration 001's round 2 sweep on one Windows machine. Each run is one Stop
+    dispatcher run on a scratch clone, with the real provider catalog and a private home. Medians of 5 runs: 8.35 s
+    and 8.93 s in two separate sets, and 9.56 s and 9.73 s when the sets were alternated (iteration 001 DRIFT-027).
+  - **One instrumented run** at `634686d84`. A copy of the dispatcher in the clone wrote timestamps, and
+    `GIT_TRACE_PERFORMANCE` timed git. One warm-up run came first. The run took 12.79 s in all:
+    - the dispatcher's own start and setup, up to its providers: 1.58 s;
+    - the one git snapshot: 0.57 s;
+    - three providers, each a separate `pwsh` process, run one after another: handover 3.25 s, conformance 3.00 s,
+      co-review navigator 3.77 s (10.02 s together);
+    - the dispatcher after its providers: 0.50 s.
+  - **Inside those figures**:
+    - Git: six processes, 0.09 s in all.
+    - `pwsh` start: a bare `pwsh -NoProfile` start takes 0.41 s (median of 5), so the four processes cost about
+      1.6 s.
+    - The rest, about 10.5 s, is module and script loading, the providers' own logic, and their store writes. The
+      store writes were not separated from the loading: that needs each provider instrumented, which this recording
+      did not do.
+  - **Where the time goes**: in the three providers, which run one after another. Each starts its own `pwsh` and
+    loads its own scripts. Git is not a material part of it.
 
 ## Local Artifacts Cited, Not Copied
 

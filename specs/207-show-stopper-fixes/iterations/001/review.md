@@ -92,7 +92,10 @@ The sweep the reviewer session ruled after the third finding: every other `git s
 `d5fefb210` repaired the plan file that `59b3f9cf4` left unparseable. Three readers parse no path and are recorded,
 not changed.
 
-Round 2's rework in all: 4.5 points, outside the cap: the three findings 2.0, the sweep 2.5. All three findings and
+The real-dispatcher harnesses then got one helper that stops the suite when the checkout's changes cannot apply,
+instead of running the committed head (red `42e0603ac`, test-only fix `8f512d068`, fix `634686d84`; DRIFT-028).
+
+Round 2's rework in all: 5.0 points, outside the cap: the three findings 2.0, the sweep 2.5, the harness 0.5. All three findings and
 the sweep are fixed and await round 3, the last of the budget's three.
 
 Review rework is outside the iteration's cap (`plan.md`, Phase Baseline: "Rework: outside the cap"). Round 3 is the
