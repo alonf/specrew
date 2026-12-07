@@ -22,15 +22,15 @@
 
 ## Summary
 
-**Total drift events**: 32
-**Resolution rate**: 100% (32/32 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 and DRIFT-032, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029 and DRIFT-030,
+**Total drift events**: 33
+**Resolution rate**: 100% (33/33 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028 and
+DRIFT-031 to DRIFT-033, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029 and DRIFT-030,
 records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
-and 1.0 (round 3: T010 0.75, T007 0.25), outside the cap. The cap of 20 counts actual task points; the cap
+and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), outside the cap. The cap of 20 counts actual task points; the cap
 question is with the maintainer.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -866,6 +866,49 @@ question is with the maintainer.
 - **Effort**: 0.25 points of rework on T007, outside the cap.
 - **Class closure**: Cases 5a to 5c fail if a command at or under the limit is reported as refused, or one above it is
   not.
+
+### DRIFT-033 — CI on d49caac0b: T010's regression (the lint step linted Specrew's own runtime file), a macOS flake, and the lane gap (rework on T010)
+
+- **What happened**: the push of `d49caac0b` (the maintainer's word, relayed by the reviewer session: "207: push the
+  fix on top of the red, after the full gates", 14:00 local, 2026-12-07) ran three workflows. Test was green. Two
+  were red.
+  - Cross-Platform Validation: the macOS fake-provider job failed the codex vector of
+    `review-cross-platform-fault-matrix.Tests.ps1:168` ("Expected 1, but got 0", 1.45 s). No review-runtime file
+    changed in the range. On 11 Nov the sibling codex case failed the same job with
+    "macos-process-group-probe-membership-failed", and the membership wait is 1,000 ms. On the maintainer's word
+    ("207: rerun the failed macOS job once", 14:28 local, relayed) the reviewer session reran it, and it passed. A
+    flake; E entry pending, added after sign-off.
+  - Specrew CI: the honesty suite failed `tests/integration/pending-verdict-stop-artifact.tests.ps1`. The tasks sync
+    halted on ".specrew/runtime/pending-verdict-stop.md:1: MD041", Specrew's own untracked runtime file. It reproduced
+    on Windows. Bisected in a scratch clone with npm redirected: `70202decb` passes, and `d1d755802` (T010) is the
+    first to fail.
+- **Cause**: `Get-ChangedMarkdownFiles` excluded only `.squad/`, so Specrew's machinery files reached the lint step.
+  Before T010 the tool ran from the caller's folder and read that folder's config; in CI that is this repository's,
+  which switches MD041 off. Launched from the project root, the project's defaults apply. The earlier pass was an
+  accident of the caller's folder.
+- **Red**: `b302b2a1a`, `tests/unit/lint-gate-batching.tests.ps1` Case 8, 3 of 29. Untracked `.specrew/`, `.specify/`
+  and `.squad/` files must reach neither the set nor any launch, and the runtime file's hash must not change across
+  the gate. `docs/.specrew-notes.md` and `.specrewish.md` must still be linted.
+- **Fix**: `7a08765c0`, 29 of 29. The filter excludes every machinery root, matched on the whole first path segment;
+  the `.specify` mirror and its hash record are in the same commit. `pending-verdict-stop-artifact` and
+  `boundary-sync-markdownlint-gate` pass with npm redirected. Pushed on the maintainer's word ("207: push the
+  regression fix on top of the red, after the full gates", 14:46 local, relayed) after the full gates.
+- **Reader sweep** (the reviewer session's ruling): every user of the shared status reader was checked for the change
+  from one `dir/` entry to its files. Two had used git's default mode before this iteration, the closeout gate and the
+  navigator's coverage delta. Both classify per-file paths the same way, and the closeout gate now excludes an untracked
+  feature folder holding only the closeout dashboard. None needed a fix.
+- **The lane gap**: the 12 plan lanes named 113 suites, and about 249 more run on every push, so the lanes could not
+  catch this. By the reviewer session's narrowed ruling:
+  - `498ccc83a` adds one lane, `f207-honesty-suite`, which runs the honesty runner. It points npm at a temp folder and
+    passes WINDIR, which `verification-plan-end-to-end` needs under the cleared environment. Measured at 1,236 s in a
+    clean clone with the home unchanged; the limit is 2,490 s.
+  - The other suites stay out of the lanes, and the verification round launches only when its exact head is pushed and
+    Specrew CI, Test and Cross-Platform Validation are green on it. A red is rerun only on the maintainer's word.
+  - The 213 suites only the release gate runs stay out; the release gate runs them before the beta.
+  - E entry pending, added after sign-off.
+- **Effort**: 0.75 points of rework on T010, outside the cap.
+- **Class closure**: Case 8 fails if any machinery path reaches the lint step or is rewritten. The honesty lane runs the
+  suite that caught this in every round's preflight, and the green push CI the launch waits for covers the rest.
 
 <!--
   Every new ### DRIFT-... event includes:

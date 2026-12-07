@@ -131,4 +131,11 @@ grants one fix round and one verification round (DRIFT-030).
 | `finding-f2ddb1d3c354dc5f` | fixed | `d0153eede` | `f6bfb246d` | 0.75 on T010 (DRIFT-031) |
 | `finding-779269bbfea70a87` | fixed | `88ab5377e` | `2f9172c8e` | 0.25 on T007 (DRIFT-032) |
 
-Round 3's rework in all: 1.0 point, outside the cap. Both findings are fixed and await the verification round.
+The push of `d49caac0b` then turned Specrew CI red on a regression T010 introduced: the lint step linted Specrew's own
+untracked `.specrew/runtime/pending-verdict-stop.md` and halted the tasks sync. It was fixed in the same fix round,
+red first (red `b302b2a1a`, fix `7a08765c0`, 0.75 on T010, DRIFT-033). Cross-Platform's macOS red was a flake, green
+on the maintainer's one rerun. The plan gained the lane `f207-honesty-suite` (`498ccc83a`), and the verification round
+launches only on a pushed head with all three push workflows green.
+
+Round 3's rework in all: 1.75 points, outside the cap. Both findings and the regression are fixed and await the
+verification round.
