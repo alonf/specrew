@@ -22,12 +22,12 @@
 
 ## Summary
 
-**Total drift events**: 16
-**Resolution rate**: 100% (16/16 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
-closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-016, implementation records; DRIFT-007 and
-DRIFT-009, records)
-**Effort so far**: T001 to T007 took 13.5 points against 12.0 planned. Task overrun 1.5 (T005 0.5, T006 0.5, T007
-0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
+**Total drift events**: 18
+**Resolution rate**: 100% (18/18 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016 and DRIFT-018, implementation records;
+DRIFT-007, DRIFT-009 and DRIFT-017, records)
+**Effort so far**: T001 to T007 and T009 took 14.0 points against 12.5 planned. Task overrun 1.5 (T005 0.5, T006 0.5,
+T007 0.5); review rework 1.5 (round 1), outside the cap. The cap of 20 counts actual task points.
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -470,6 +470,40 @@ DRIFT-009, records)
 - **Effort**: 0.5 points more on T007 (2.5 against 2.0).
 - **Class closure**: cases 8 to 10 fail a deployer failure that is swallowed, whether thrown or exited, and an update
   that does not end with it.
+
+### DRIFT-017 — CI red on the T007 push: a repository-wide guard the crew did not run before pushing
+
+- **The red**: on `70202decb`, Specrew CI run 47730660950, the Deterministic gate (job 146340113160) failed and the
+  Contract lane after it was skipped. Test and Cross-Platform Validation were green. The failing suite was
+  `tests/unit/test-home-isolation.Tests.ps1`, 2 of 5 cases:
+  - `tests/support/released-hook-commands.ps1` names the deployer (it reads the released one with `git show`) and
+    carried no "specrew-test-home: not-a-writer" line;
+  - `update-replaces-released-hooks.tests.ps1` called `Exit-SpecrewPrivateTestHome` after an `if` block in its
+    `finally`, which the guard's pattern cannot see.
+- **Why it reached CI**: this guard runs only in CI's Deterministic gate, and the crew's push gates did not run it.
+  The crew already ran path-identity before pushes, for the same reason, but had not extended that to the other
+  repository-wide guards. The real home was never at risk: the suite does take a private home, and the hook set was
+  identical in every local run.
+- **Fix**: `5e8389476`, test only; locally the guard passes 5 of 5. The push gates now run test-home-isolation,
+  path-identity, drift-class-closure and self-leak-lint before every push.
+- **The push after it**: held. The maintainer's word is "previous push green first"; whether to push a fix on top of
+  a red is the maintainer's to allow, and the reviewer session has asked them. The red run is not rerun.
+- **Class closure**: the four repository-wide guards run before every push.
+
+### DRIFT-018 — T009 done: the health check names a host setting without the peer-session rule (implementation record)
+
+- **Red**: `6e6566cd9`, 1 of 55. Case 11 runs the dispatcher's own `Get-DispatcherTurnOrigin`, extracted by parsing,
+  on another Claude session's message. Through the updated project's launcher binding it is `host-injected`; through
+  the released 0.40.0-beta41 binding, whose origin rules end at `prompt-present` with no peer rule (203 T013 added
+  it after the release), it is `typed-user`. So on a released project another session's message can be recorded as
+  the human's approval: that is E36. Both pass today, because the update re-bakes the binding. Case 12, the red: the
+  health check said nothing about it.
+- **Fix**: `f7535b7eb`, 55 of 55. `Test-SpecrewHookBindingPeerRule` decodes every binding baked into the Claude
+  setting and runs a peer message through its own prompt rules. A binding without the rule makes the row stale and
+  says so, with the update as the fix.
+- **Effort**: 0.5 points, as planned.
+- **Class closure**: case 12 fails a health check that is silent on a setting without the peer-session rule; case 11
+  pins that the update's binding carries it.
 
 <!--
   Every new ### DRIFT-... event includes:

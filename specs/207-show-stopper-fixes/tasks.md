@@ -94,7 +94,7 @@ preflight and the sweep are trustworthy before the first engine edit.
   Code must update; that returning to the previous release is not a recovery; and what to do instead (stay on the beta
   and report; if the hooks stop the session, set the hook disable switch, with nothing recorded while it is set).
   Verify: markdownlint; review. (Trace: FR-004; E01)
-- [ ] T009 [US6] [Owner: Implementer] [Capacity: 0.5] **The host setting carries the peer-session rule after the update
+- [x] T009 [US6] [Owner: Implementer] [Capacity: 0.5] **The host setting carries the peer-session rule after the update
   (E36).** Failing test first: a case in T007's suite classes a peer session's message through the updated project's
   host setting, and a case runs the health check on a setting without the rule: today it says nothing. Fix: in the
   health check. Verify: T007's suite. (Trace: FR-005; E36)
