@@ -125,7 +125,8 @@ try {
         $tmpOut = Join-Path $work 'rederived.json'
         [IO.Directory]::CreateDirectory($work) | Out-Null
         $null = & pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'tests/support/released-hook-commands.ps1') -RepoRoot $repoRoot -OutJson $tmpOut 2>&1
-        Assert-True ((Test-Path -LiteralPath $tmpOut) -and ([IO.File]::ReadAllText($tmpOut) -ceq [IO.File]::ReadAllText($fixture))) 'the fixture equals the commands derived again from v0.40.0-beta41'
+        # Line endings aside: git may check the fixture out with CRLF on Windows.
+        Assert-True ((Test-Path -LiteralPath $tmpOut) -and (([IO.File]::ReadAllText($tmpOut) -replace "`r`n", "`n") -ceq ([IO.File]::ReadAllText($fixture) -replace "`r`n", "`n"))) 'the fixture equals the commands derived again from v0.40.0-beta41'
     }
     else { Write-Host 'SKIP: tag v0.40.0-beta41 not in this checkout; the fixture is not derived again' -ForegroundColor Yellow }
 
