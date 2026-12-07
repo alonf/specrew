@@ -5269,7 +5269,11 @@ function Invoke-MarkdownLintAutoFix {
         [string[]]$MarkdownFiles,
 
         [Parameter(Mandatory = $true)]
-        [string]$ProjectRoot
+        [string]$ProjectRoot,
+
+        # Feature 207 T012 (E44, FR-050): run only the check pass; nothing is launched with --fix, no file is written,
+        # and UnfixableViolations then holds every finding (fixable or not).
+        [switch]$CheckOnly
     )
 
     #   LaunchFailure        the reason a launch could not start (feature 207 T010, FR-007), or $null
@@ -5346,8 +5350,9 @@ function Invoke-MarkdownLintAutoFix {
 
     Push-Location -LiteralPath $resolvedProjectRoot
     try {
-        # Pass 1: invoke markdownlint-cli --fix, batch by batch
+        # Pass 1: invoke markdownlint-cli --fix, batch by batch (never in check-only mode)
         foreach ($batch in $batches) {
+            if ($CheckOnly.IsPresent) { break }
             $fixArgs = @('--yes', 'markdownlint-cli', '--fix') + @($batch)
             try { $fixOutput = & npx @fixArgs 2>&1 }
             catch { $result.LaunchFailure = [string]$_.Exception.Message; return $result }

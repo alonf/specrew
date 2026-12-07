@@ -1521,9 +1521,15 @@ function Invoke-PreBoundaryMarkdownLintGate {
     # that follow in the same sync - the gate preflight's and, at feature-closeout, the closeout gate - which used to
     # refuse on the lint step's own repairs. A file already uncommitted before the gate is the crew's work and is never
     # in the list; when the tree's state before the run cannot be read, the list is empty (nothing is exempted).
+    #
+    # Feature 207 T012 (E44, FR-050): -ReportOnly is the preflight-only sync's mode. The step launches the check pass
+    # only, writes no file, names every finding as a warning and refuses on none of them (the full sync repairs what it
+    # can and refuses on the rest), and returns no repaired files.
     param(
         [Parameter(Mandatory = $true)]
-        [string]$ProjectPath
+        [string]$ProjectPath,
+
+        [switch]$ReportOnly
     )
 
     $gateResult = [pscustomobject]@{ RepairedCleanPaths = @() }
@@ -1533,6 +1539,26 @@ function Invoke-PreBoundaryMarkdownLintGate {
     $changedFiles = @(Get-ChangedMarkdownFiles -ProjectRoot $resolvedProjectRoot)
     if ($changedFiles.Count -eq 0) {
         # No .md files in diff — gate is a no-op
+        return $gateResult
+    }
+
+    if ($ReportOnly.IsPresent) {
+        $report = Invoke-MarkdownLintAutoFix -MarkdownFiles $changedFiles -ProjectRoot $resolvedProjectRoot -CheckOnly
+        if ($report.MarkdownLintUnavailable) {
+            Write-Warning '[markdownlint-gate] preflight only: markdownlint-cli unavailable; nothing was checked and nothing was repaired'
+        }
+        elseif ($report.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$report.LaunchFailure)) {
+            Write-Warning ("[markdownlint-gate] preflight only: the lint step could not start: {0}. Nothing was repaired. To check that it starts, run: npx --yes markdownlint-cli --version" -f ([string]$report.LaunchFailure).Trim().TrimEnd('.'))
+        }
+        elseif (@($report.UnfixableViolations).Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: markdownlint reports {0} location(s); nothing was repaired. The boundary sync repairs what it can and stops on the rest:`n{1}" -f @($report.UnfixableViolations).Count, ((@($report.UnfixableViolations) | ForEach-Object { "  - $_" }) -join "`n"))
+        }
+        else {
+            Write-Warning '[markdownlint-gate] preflight only: markdownlint reports nothing; nothing was repaired'
+        }
+        if (@($report.OversizedPaths).Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: {0} file path(s) are too long to pass to the lint step and were not checked" -f @($report.OversizedPaths).Count)
+        }
         return $gateResult
     }
 
@@ -1961,7 +1987,8 @@ function Invoke-SpecrewBoundaryStateSync {
     # with a clear directive instead of half-syncing.
     # Feature 207 T011 (E20, FR-009): the files the lint gate repaired, clean before it, go to both working-tree checks
     # of this sync, which neither count them nor stay silent about them.
-    $lintGateResult = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $ProjectPath
+    # Feature 207 T012 (E44, FR-050): a preflight-only sync changes no file, so its lint step reports and repairs nothing.
+    $lintGateResult = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $ProjectPath -ReportOnly:$PreflightOnly
     $lintRepairedPaths = [string[]]@(if ($null -ne $lintGateResult -and $lintGateResult.PSObject.Properties['RepairedCleanPaths']) { @($lintGateResult.RepairedCleanPaths) })
     Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $ProjectPath -BoundaryType $BoundaryType -LintRepairedPaths $lintRepairedPaths
 
