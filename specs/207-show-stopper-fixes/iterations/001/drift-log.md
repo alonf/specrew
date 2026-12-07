@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 12
-**Resolution rate**: 92% (11/12 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-004 to
-DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-012, implementation records; DRIFT-007 and DRIFT-009, records; DRIFT-003
-is closed by T005)
+**Total drift events**: 13
+**Resolution rate**: 100% (13/13 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008 and DRIFT-010 to DRIFT-013, implementation records; DRIFT-007 and
+DRIFT-009, records)
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
 ## Events
@@ -97,6 +97,9 @@ is closed by T005)
   session state; that is the behaviour T005 (FR-014) removes ("an absent phase written as `before-implement`"). It is
   left as the writer wrote it, as a live sighting for T005's failing test.
 - **Class closure**: NONE — T004 and T005 (E13) in this iteration.
+- **Closed by T005** (DRIFT-013): the writer no longer writes a phase. This iteration's line, `before-implement`, is
+  left as it is: it was invented by the old writer, but it is also the boundary the before-implement verdict reached,
+  so the next boundary sync's mirror moves it forward from there.
 
 ### DRIFT-004 — T001 done: the sealed-iteration test on its own fixture; lane f207-i001-suites created by T001 (implementation record)
 
@@ -316,6 +319,47 @@ is closed by T005)
   told about. It is outside the iteration's 20-point cap, which counts planned tasks; review rework was planned
   outside the cap (`plan.md`, Phase Baseline, "Rework: outside the cap").
 - **Class closure**: case 6b covers each no-op status and a real change after them.
+
+### DRIFT-013 — T005 done: no invented phase, a closed iteration not rewritten, the plan phase accepted, a reserved name named (implementation record)
+
+- **Red**: `ab2fb8983`. `tests/unit/task-progress-phase.tests.ps1` (new, in lane `f207-i001-suites`) failed 7 of 11
+  assertions:
+  - a status change wrote `Current Phase: before-implement` where state.md had none, and kept it when every task
+    was done;
+  - a sync of a complete iteration whose plan ids (`T-001`) differ from `tasks.md`'s (`T001`) rewrote it to
+    `Iteration Status: not-started` and added a ledger;
+  - the state check refused `Current Phase: plan` with "Execution has not started yet.";
+  - a planning file named `dashboard.md` was refused as "evidence artifacts exist", without saying that the name is
+    reserved or that it alone is the cause.
+
+  The same commit turned two assertions in `task-progress-tracking` that required the invented phase itself.
+- **A mistake in the first red, corrected before the commit**: the reserved-word assertion passed only because the
+  fixture folder was named `reserved-name` and the message prints the path. The folder is now `note-file`, and the
+  assertion fails on the message as it was.
+- **The legacy phase** (the reviewer session's ruling of 7 Dec, option (a)): `task-progress-managed-summary` case 6
+  required the writer to map a non-canonical `implement` to `before-implement`, which is a phase no boundary reached.
+  It could also move an iteration that is in review back. The case now requires the writer to leave the line as it
+  finds it (`589ce5bda`). The ruling's condition: prove an old project cannot deadlock. Case 7 runs the real boundary
+  sync entry point, in a child process with a private home, at `before-implement`, on a git fixture whose state.md
+  says `Current Phase: implement`. It exits 0 and the line ends `before-implement`, because `implement` ranks -1 and
+  the crossing mirror rewrites it forward. No check before the mirror (the lint step, the gate preflight, the
+  state-truth gate) refused it.
+- **Fix**: `364531ba8`. Thirteen of thirteen pass.
+  - The state writer writes no phase.
+  - A closed iteration (`Test-SpecrewIterationClosed`) is treated like a sealed one: nothing is derived or
+    written, and `Set-TaskStatus` refuses, saying the iteration is closed.
+  - `plan` implies no progress in the state check.
+  - A refusal over evidence-named files lists the reserved names and says that a planning note's name alone is
+    the cause.
+- **Found by the red, fixed here**: the closed-iteration rewrite (`T-001` against `T001`) is in E13's family (the
+  reviewer session's ruling).
+- **`Set-TaskStatus`'s callers** (the reviewer session's check): none in the engine, the extensions, the skills or
+  the hooks other than its own wrappers `Set-TaskComplete` and `Set-TaskBlocked`. The crew calls it by hand, and no
+  retro or closeout step calls it, so the refusal on a closed iteration meets no normal flow.
+- **Effort**: 2.5 points against the planned 2.0. The red found the closed-iteration rewrite, and the ruling's
+  condition needed the real-sync case.
+- **Class closure**: `task-progress-phase` covers each writer path that could invent a phase or rewrite a closed
+  iteration, the plan phase in the check, the reserved-name message, and the real sync on a legacy phase.
 
 <!--
   Every new ### DRIFT-... event includes:

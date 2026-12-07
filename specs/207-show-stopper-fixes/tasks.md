@@ -60,7 +60,7 @@ preflight and the sweep are trustworthy before the first engine edit.
   `scripts/internal/coordinator-resume.ps1`. Verify: the new suite, `tests/unit/task-progress-no-demotion.tests.ps1`,
   `tests/integration/task-progress-tracking.tests.ps1` in a private home, `tests/integration/sealed-iteration-writers.tests.ps1`.
   (Trace: FR-013; E13)
-- [ ] T005 [US2] [Owner: Implementer] [Capacity: 2.0] **No invented phase; the plan phase accepted; a reserved name
+- [x] T005 [US2] [Owner: Implementer] [Capacity: 2.0] **No invented phase; the plan phase accepted; a reserved name
   named (E13).** Failing test first: `tests/unit/task-progress-phase.tests.ps1` (new) shows an absent phase written as
   `before-implement`, a finished iteration with differing task ids rewritten to "not started", a plan sync's `plan`
   phase refused by its own check, and a refusal over a reserved evidence file name that does not say the name is the
