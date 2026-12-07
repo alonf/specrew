@@ -25,7 +25,7 @@ function Get-SpecrewHookGitSnapshot {
             Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value ([pscustomobject]@{ path = $path; snapshot = $snapshot })
         }
         $wanted = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
-        if ([string]$snapshot.schema -cne '1' -or [string]$snapshot.project_root -cne $wanted) { return $null }
+        if ([string]$snapshot.schema -cne '2' -or [string]$snapshot.project_root -cne $wanted) { return $null }
         return $snapshot
     }
     catch { return $null }
@@ -115,13 +115,17 @@ function Get-SpecrewTurnSnapshot {
     }
 
     try {
-        # Feature 203 T025: the hook run's one git snapshot answers these when it describes this project; its listing is
-        # the exact command below (porcelain v1, every untracked file, core.quotepath=false, `-- .`).
+        # Feature 203 T025: the hook run's one git snapshot answers these when it describes this project. Feature 207
+        # round 2 sweep (readers 3 and 4): its listing is the shared reader's entries (schema 2), each path taken as git
+        # wrote it - never re-parsed - and a rename under its new path.
+        $statusItems = [System.Collections.Generic.List[object]]::new()
         $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
         if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok -and [bool]$hookSnapshot.status_ok) {
             $prefix = ([string]$hookSnapshot.prefix).Trim() -replace '\\', '/'
             $head = if ([bool]$hookSnapshot.head_ok) { [string]$hookSnapshot.head } else { '(unborn)' }
-            $statusLines = @($hookSnapshot.status_lines | ForEach-Object { [string]$_ })
+            foreach ($snapshotEntry in @($hookSnapshot.status_entries)) {
+                $statusItems.Add([pscustomobject]@{ status = [string]$snapshotEntry.status; path = [string]$snapshotEntry.path }) | Out-Null
+            }
         }
         else {
             $inside = ([string](& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)).Trim()
@@ -134,16 +138,19 @@ function Get-SpecrewTurnSnapshot {
 
             $statusLines = @(& git -c core.quotepath=false -C $ProjectRoot status --porcelain=v1 --untracked-files=all -- . 2>$null)
             if ($LASTEXITCODE -ne 0) { return $empty }
+            foreach ($rawLine in $statusLines) {
+                $line = [string]$rawLine
+                if ($line.Length -lt 4) { continue }
+                $linePath = $line.Substring(3).Trim()
+                if ($linePath -match ' -> ') { $linePath = ($linePath -split ' -> ')[-1] }
+                $statusItems.Add([pscustomobject]@{ status = $line.Substring(0, 2); path = ($linePath.Trim('"') -replace '\\', '/') }) | Out-Null
+            }
         }
 
         $entries = [System.Collections.Generic.List[object]]::new()
-        foreach ($rawLine in $statusLines) {
-            $line = [string]$rawLine
-            if ($line.Length -lt 4) { continue }
-            $status = $line.Substring(0, 2)
-            $path = $line.Substring(3).Trim()
-            if ($path -match ' -> ') { $path = ($path -split ' -> ')[-1] }
-            $path = $path.Trim('"') -replace '\\', '/'
+        foreach ($statusItem in $statusItems) {
+            $status = [string]$statusItem.status
+            $path = [string]$statusItem.path
             if (-not [string]::IsNullOrWhiteSpace($prefix) -and $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 $path = $path.Substring($prefix.Length)
             }

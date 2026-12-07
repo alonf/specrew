@@ -1176,25 +1176,45 @@ function New-DispatcherHookGitSnapshot {
     # run on 3ced8938b, about 0.2 s each. The dispatcher asks them once, in three processes, and writes the answers to a
     # file the providers find through SPECREW_HOOK_GIT_SNAPSHOT (Get-SpecrewHookGitSnapshot reads it). A provider that
     # finds no snapshot for its own project root asks git itself, exactly as before, so a missing or failed snapshot
-    # costs time and never changes an answer. The status listing is taken as the turn-delta core always took it
-    # (porcelain v1, every untracked file, core.quotepath=false, confined to the project with `-- .`).
+    # costs time and never changes an answer. The status listing is confined to the project with `-- .`.
+    # Feature 207 round 2 sweep (readers 3 and 4): schema 2. The listing is the ONE git status reader's entries
+    # (git-status-entries.ps1: -z, UTF-8, a rename with its source), not porcelain lines: those quoted a path with a space
+    # even under core.quotepath=false and wrote a rename "old -> new", and every consumer parsed them on its own. The reader
+    # sits beside the deployed dispatcher; this source-tree copy finds it in the extension. A dispatcher that cannot load
+    # it - a project deployed before the file shipped - writes no listing and one warning that orientation shows; the
+    # hook run goes on. Schema 1 readers ignore a schema 2 snapshot and ask git themselves, as for any unknown schema.
     # Returns the snapshot file's path, or $null when no snapshot was written.
-    param([AllowNull()][string]$ProjectRoot)
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$StatusReaderPath)
     if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    if (-not $PSBoundParameters.ContainsKey('StatusReaderPath')) {
+        $StatusReaderPath = @((Join-Path $PSScriptRoot 'git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    }
     try {
         $root = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
         $revParse = @(& git -C $root rev-parse --is-inside-work-tree --show-prefix --abbrev-ref HEAD 2>$null)
         $revParseOk = ($LASTEXITCODE -eq 0 -and $revParse.Count -eq 3 -and ([string]$revParse[0]).Trim() -ceq 'true')
         $headLines = @(& git -C $root log -1 '--format=%H%n%h%n%s' 2>$null)
         $headOk = ($LASTEXITCODE -eq 0 -and $headLines.Count -ge 2 -and -not [string]::IsNullOrWhiteSpace([string]$headLines[0]))
-        $statusLines = @()
+        $statusEntries = @()
         $statusOk = $false
+        $statusWarning = ''
         if ($revParseOk) {
-            $statusLines = @(& git -c core.quotepath=false -C $root status --porcelain=v1 --untracked-files=all -- . 2>$null | ForEach-Object { [string]$_ })
-            $statusOk = ($LASTEXITCODE -eq 0)
+            $readerLoaded = $false
+            if (-not [string]::IsNullOrWhiteSpace([string]$StatusReaderPath) -and (Test-Path -LiteralPath $StatusReaderPath -PathType Leaf)) {
+                try { . $StatusReaderPath; $readerLoaded = [bool](Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) } catch { $readerLoaded = $false }
+            }
+            if ($readerLoaded) {
+                $read = Get-SpecrewGitStatusEntries -ProjectRoot $root -Pathspec @('.')
+                $statusOk = [bool]$read.Ok
+                $statusEntries = @(@($read.Entries) | ForEach-Object { [ordered]@{ status = [string]$_.Status; path = [string]$_.Path; source = $_.SourcePath } })
+            }
+            else {
+                $statusWarning = "Uncommitted files could not be listed this turn: Specrew's git status reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
+            }
         }
         $snapshot = [ordered]@{
-            schema       = '1'
+            schema       = '2'
             project_root = $root
             taken_at     = [DateTimeOffset]::UtcNow.ToString('o')
             rev_parse_ok = $revParseOk
@@ -1205,8 +1225,9 @@ function New-DispatcherHookGitSnapshot {
             head         = $(if ($headOk) { ([string]$headLines[0]).Trim() } else { '' })
             head_short   = $(if ($headOk) { ([string]$headLines[1]).Trim() } else { '' })
             subject      = $(if ($headOk -and $headLines.Count -ge 3) { ([string]$headLines[2]).Trim() } else { '' })
-            status_ok    = $statusOk
-            status_lines = @($statusLines)
+            status_ok      = $statusOk
+            status_entries = @($statusEntries)
+            status_warning = $statusWarning
         }
         $directory = Join-Path ([System.IO.Path]::GetTempPath()) 'specrew-hook-run'
         [void][System.IO.Directory]::CreateDirectory($directory)

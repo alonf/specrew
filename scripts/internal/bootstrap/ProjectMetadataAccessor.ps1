@@ -798,7 +798,7 @@ function Get-SpecrewHookGitSnapshot {
             Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value ([pscustomobject]@{ path = $path; snapshot = $snapshot })
         }
         $wanted = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
-        if ([string]$snapshot.schema -cne '1' -or [string]$snapshot.project_root -cne $wanted) { return $null }
+        if ([string]$snapshot.schema -cne '2' -or [string]$snapshot.project_root -cne $wanted) { return $null }
         return $snapshot
     }
     catch { return $null }
@@ -879,6 +879,7 @@ function Get-SpecrewEmptySessionDelta {
         managed_file_count    = 0
         new_commits           = @()
         new_commit_count      = 0
+        status_warning        = ''
     }
 }
 
@@ -908,9 +909,8 @@ function Get-SpecrewSessionDelta {
     if (-not $scanScope.InWorkTree) { return Get-SpecrewEmptySessionDelta }
 
     $branch = ''; $headShort = ''; $headSubject = ''
-    # Feature 203 T025: the hook run's one git snapshot carries the branch, the short HEAD and the subject. Its status
-    # listing is taken with core.quotepath=false, so a path with non-ASCII characters reads as itself here rather than
-    # git's octal-quoted form; the files listed are the same.
+    # Feature 203 T025: the hook run's one git snapshot carries the branch, the short HEAD and the subject, and (schema 2)
+    # the shared reader's status entries, read below.
     $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
     if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok -and [bool]$hookSnapshot.head_ok) {
         $branch = ([string]$hookSnapshot.branch).Trim(); $headShort = ([string]$hookSnapshot.head_short).Trim(); $headSubject = ([string]$hookSnapshot.subject).Trim()
@@ -922,19 +922,38 @@ function Get-SpecrewSessionDelta {
     }
 
     $uncommittedFiles = @()
+    $statusWarning = ''
     try {
-        # --untracked-files=all expands untracked DIRECTORIES (e.g. specs/) into their individual files so the
-        # user's real work (specs/<feature>/spec.md, workshop/<lens>.md) surfaces instead of a bare "specs/".
-        # `-- .` confines the scan to $ProjectRoot's subtree (the cwd via -C) so a nested project never walks the
-        # parent repo. status --porcelain returns REPO-ROOT-relative paths, so strip the subtree prefix back to
-        # project-relative (Prefix='' at the repo root -> the strip is a no-op).
-        $porcelain = if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.status_ok) {
-            @($hookSnapshot.status_lines | ForEach-Object { [string]$_ }) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+        # Every untracked file is listed on its own, so the user's real work (specs/<feature>/spec.md,
+        # workshop/<lens>.md) surfaces instead of a bare "specs/". `-- .` confines the scan to $ProjectRoot's subtree so
+        # a nested project never walks the parent repo; paths come back REPO-ROOT-relative, so the subtree prefix is
+        # stripped back to project-relative (Prefix='' at the repo root -> the strip is a no-op).
+        # Feature 207 round 2 sweep (reader 4): the paths are the ONE git status reader's - from the hook snapshot's
+        # entries, or read here through the reader - so a path with a space or a non-ASCII character and a rename's new
+        # path are listed as themselves; the plain porcelain lines quoted, escaped and wrote "old -> new". When nothing
+        # can be read, orientation carries one warning saying so (the dispatcher's, when its snapshot has one).
+        $statusPaths = $null
+        if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.status_ok) {
+            $statusPaths = @(@($hookSnapshot.status_entries) | ForEach-Object { [string]$_.path })
         }
-        else { @(& git -C $ProjectRoot status --porcelain --untracked-files=all -- . 2>$null) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } }
-        $uncommittedFiles = @($porcelain | ForEach-Object {
-                $p = ($_ -replace '^..\s+', '').Trim()
-                if ($scanScope.Prefix -and $p) { $p = ($p -replace ('^' + [regex]::Escape($scanScope.Prefix)), '') }
+        else {
+            if ($null -ne $hookSnapshot -and $hookSnapshot.PSObject.Properties['status_warning']) { $statusWarning = [string]$hookSnapshot.status_warning }
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue)) {
+                $statusReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+                    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+                if (-not [string]::IsNullOrWhiteSpace([string]$statusReader)) { try { . $statusReader } catch { $null = $_ } }
+            }
+            if (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) {
+                $read = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @('.')
+                if ($read.Ok) { $statusPaths = @(@($read.Entries) | ForEach-Object { [string]$_.Path }) }
+            }
+            elseif ([string]::IsNullOrWhiteSpace($statusWarning)) {
+                $statusWarning = "Uncommitted files could not be listed this turn: Specrew's git status reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
+            }
+        }
+        $uncommittedFiles = @(@($statusPaths) | ForEach-Object {
+                $p = [string]$_
+                if ($scanScope.Prefix -and $p.StartsWith([string]$scanScope.Prefix, [System.StringComparison]::Ordinal)) { $p = $p.Substring(([string]$scanScope.Prefix).Length) }
                 $p
             } | Where-Object { $_ })
     }
@@ -974,6 +993,7 @@ function Get-SpecrewSessionDelta {
         managed_file_count    = $managedFiles.Count
         new_commits           = @($newCommits | Select-Object -First $MaxCommits)
         new_commit_count      = $newCommits.Count
+        status_warning        = $statusWarning
     }
 }
 

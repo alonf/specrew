@@ -2162,11 +2162,10 @@ function Update-SpecrewRollingHandover {
         # is any entry outside the project's .specrew, which is what the exclude pathspec below asks git for.
         $changeSnapshot = if (Get-Command -Name 'Get-SpecrewHookGitSnapshot' -ErrorAction SilentlyContinue) { Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot } else { $null }
         if ($null -ne $changeSnapshot -and [bool]$changeSnapshot.status_ok) {
+            # Feature 207 round 2 sweep: schema 2 carries the shared reader's entries; each path is git's own, never re-parsed.
             $changePrefix = ([string]$changeSnapshot.prefix).Trim() -replace '\\', '/'
-            $hasChange = @($changeSnapshot.status_lines | ForEach-Object { [string]$_ } | Where-Object { $_.Length -ge 4 } | Where-Object {
-                    $entryPath = $_.Substring(3).Trim()
-                    if ($entryPath -match ' -> ') { $entryPath = ($entryPath -split ' -> ')[-1] }
-                    $entryPath = $entryPath.Trim('"') -replace '\\', '/'
+            $hasChange = @(@($changeSnapshot.status_entries) | Where-Object {
+                    $entryPath = [string]$_.path
                     if ($changePrefix -and $entryPath.StartsWith($changePrefix, [System.StringComparison]::Ordinal)) { $entryPath = $entryPath.Substring($changePrefix.Length) }
                     -not ($entryPath -ceq '.specrew' -or $entryPath.StartsWith('.specrew/', [System.StringComparison]::Ordinal))
                 }).Count -gt 0
@@ -2246,7 +2245,9 @@ function Update-SpecrewRollingHandover {
     }
     elseif ($delta.has_uncommitted) { (" No user files changed; {0} Specrew-managed scaffolding file(s) uncommitted." -f $delta.managed_file_count) }
     else { '' }
-    $context = ("branch {0}, HEAD {1} ({2}). Active feature {3}, boundary {4}.{5}" -f $delta.branch, $delta.head_short, $delta.head_subject, $featureLabel, $boundaryLabel, $uncommittedNote)
+    # Feature 207 round 2 sweep: when the uncommitted files could not be listed, orientation says so, once.
+    $statusNote = if ($delta.PSObject.Properties['status_warning'] -and -not [string]::IsNullOrWhiteSpace([string]$delta.status_warning)) { ' ' + [string]$delta.status_warning } else { '' }
+    $context = ("branch {0}, HEAD {1} ({2}). Active feature {3}, boundary {4}.{5}{6}" -f $delta.branch, $delta.head_short, $delta.head_subject, $featureLabel, $boundaryLabel, $uncommittedNote, $statusNote)
 
     # F-174 iter-10 (T002, FR-022): the best-effort conversation tail. Fail-open + additive - only when the
     # capture component is loaded (the handover provider co-loads it; the workshop-skill/test paths may not)
