@@ -175,14 +175,31 @@ function Remove-TrackedPerSessionFiles {
             return @()
         }
 
-        $tracked = @(git ls-files)
-        $toRemove = @($tracked | Where-Object { Test-PathMatchesPerSession -Path $_ })
+        # The tracked list is read NUL-separated through the shared reader, and each path is removed as a literal
+        # pathspec (feature 207 round 5 sweep, group #18): read as lines, a per-session file whose name git quotes
+        # failed the per-session prefix and stayed tracked. The reader is loaded when present - from the extension
+        # scripts beside this one or the project's .specify copy - and without it nothing is untracked, and the
+        # warning says why.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+            $statusReader = @((Join-Path $PSScriptRoot '../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not [string]::IsNullOrWhiteSpace([string]$statusReader)) { try { . $statusReader } catch { $null = $_ } }
+        }
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+            Write-Warning "Per-session files were not untracked: Specrew's shared git reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
+            return @()
+        }
+        $listed = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-files', '-z')
+        if (-not $listed.Ok) {
+            return @()
+        }
+        $toRemove = @(@($listed.Records) | Where-Object { Test-PathMatchesPerSession -Path $_ })
         if ($toRemove.Count -eq 0) {
             return @()
         }
 
         foreach ($path in $toRemove) {
-            git rm --cached --quiet -- $path 2>$null | Out-Null
+            git --literal-pathspecs rm --cached --quiet -- $path 2>$null | Out-Null
         }
         return $toRemove
     }
