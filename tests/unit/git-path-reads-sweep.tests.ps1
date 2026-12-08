@@ -563,6 +563,23 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     try { $machinery16n = @(Get-ContinuousCoReviewMachineryPaths -RepoRoot $repo16n) } catch { Write-Host ("machinery list threw: {0}" -f $_.Exception.Message) }
     Assert-True ($null -ne $machinery16n -and @($marked16n | Where-Object { $_ -cin $machinery16n }).Count -eq $marked16n.Count) ("control: with nothing ignored, every marked folder stays on the machinery list (list: {0})" -f $(if ($null -ne $machinery16n) { $machinery16n -join ' | ' } else { 'threw' }))
 
+    # Group #18. Remove-TrackedPerSessionFiles (file-classification.ps1, run by specrew init) read `git ls-files` as
+    # lines: a tracked per-session file whose name git quotes failed the per-session prefix and stayed tracked.
+    Write-Host 'Case 18: init untracks every tracked per-session file, whatever it is called, and keeps its working copy'
+    . (Join-Path $repoRoot 'scripts/internal/file-classification.ps1')
+    $repo18 = New-SweepRepo 'g18'
+    $session18 = @('.squad/sessions/plain.md') + @($script:UnusualSegments | ForEach-Object { ".squad/sessions/$_.md" })
+    foreach ($rel in $session18) { Write-SweepFile $repo18 $rel }
+    Write-SweepFile $repo18 'docs/keep.md'
+    $null = Save-SweepCommit $repo18 'tracked per-session files'
+    $removed18 = @(Remove-TrackedPerSessionFiles -ProjectRoot $repo18 | ForEach-Object { [string]$_ })
+    $tracked18 = @((Invoke-SpecrewGitNulRecords -ProjectRoot $repo18 -Arguments @('ls-files', '-z')).Records)
+    foreach ($rel in $session18) {
+        Assert-True ($rel -cin $removed18 -and -not ($rel -cin $tracked18)) ("'{0}' is untracked and reported by its name (removed: {1}; still tracked: {2})" -f (Show-Name $rel), (($removed18 | ForEach-Object { Show-Name $_ }) -join ' | '), (($tracked18 | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+        Assert-True (Test-Path -LiteralPath (Join-Path $repo18 $rel) -PathType Leaf) ("'{0}': its working copy is kept" -f (Show-Name $rel))
+    }
+    Assert-True ('docs/keep.md' -cin $tracked18 -and -not ('docs/keep.md' -cin $removed18)) 'control: a file that is not per-session stays tracked'
+
     # Group #17. New-ContinuousCoReviewStrippedWorktree read `git diff --name-only` for the review's changed paths as
     # lines: a changed file whose name git quotes was listed by its quoted spelling in the run's changed_paths.
     Write-Host 'Case 17: the stripped review worktree lists each changed path by its name'
