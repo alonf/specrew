@@ -64,6 +64,56 @@ $script:UnusualSegments = @($script:Cafe, ' lead')
 if (-not $IsWindows) { $script:UnusualSegments += @("tab`tname", 'quote"name') }
 
 try {
+    # The shared NUL reader takes input records on stdin (feature 207 round 5 sweep, for group #16): `git check-ignore`
+    # gives NUL-separated output only with --stdin, and writing paths in while git writes matches back deadlocks the
+    # moment a pipe fills unless both are read and written at once (DRIFT-198-I009-001). Names whose spelling a line
+    # reader changes go through as they are, and a batch far larger than a pipe buffer completes.
+    Write-Host 'Case R: the shared NUL reader passes input records to git on stdin, as they are, without deadlocking'
+    $repoR = New-SweepRepo 'gR'
+    Write-SweepFile $repoR '.gitignore' "/ign-*`n/ lead-ign`n"
+    $ignoredR = @('ign-plain', ' lead-ign') + @($script:UnusualSegments | ForEach-Object { "ign-$_" })
+    $runR = $null
+    try { $runR = Invoke-SpecrewGitNulRecords -ProjectRoot $repoR -Arguments @('check-ignore', '--stdin', '-z') -InputRecords (@($ignoredR) + @('kept')) } catch { Write-Host ("reader threw: {0}" -f $_.Exception.Message) }
+    Assert-True ($null -ne $runR -and [bool]$runR.Ok) ("the reader runs git with input records (ok: {0}; exit: {1})" -f $(if ($null -ne $runR) { $runR.Ok } else { 'none' }), $(if ($null -ne $runR) { $runR.ExitCode } else { 'none' }))
+    if ($null -ne $runR) {
+        $gotR = @($runR.Records)
+        Assert-True ($gotR.Count -eq $ignoredR.Count -and -not ('kept' -cin $gotR)) ("only the ignored names come back (got: {0})" -f (($gotR | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+        foreach ($name in $ignoredR) {
+            Assert-True ($name -cin $gotR) ("'{0}' comes back by its name (got: {1})" -f (Show-Name $name), (($gotR | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+        }
+        # The input is UTF-8 with no byte-order mark: with one, the first record would read as U+FEFF + 'ign-plain', match
+        # no pattern, and be missing.
+        Assert-True ($gotR.Count -gt 0 -and [string]$gotR[0] -ceq 'ign-plain') ("the first record sent, 'ign-plain', is the first to come back, with no byte-order mark before it (got: {0})" -f $(if ($gotR.Count -gt 0) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$gotR[0])) } else { 'nothing' }))
+    }
+    # The reader stays neutral on exit codes: check-ignore exits 1 when nothing is ignored, and the reader returns that
+    # code without records or an error; the caller decides what 1 means.
+    $runNoneR = $null
+    try { $runNoneR = Invoke-SpecrewGitNulRecords -ProjectRoot $repoR -Arguments @('check-ignore', '--stdin', '-z') -InputRecords @('kept', 'also-kept') } catch { Write-Host ("reader threw: {0}" -f $_.Exception.Message) }
+    Assert-True ($null -ne $runNoneR -and -not [bool]$runNoneR.Ok -and [int]$runNoneR.ExitCode -eq 1 -and @($runNoneR.Records).Count -eq 0) ("when nothing is ignored the reader returns exit code 1 and no records (ok: {0}; exit: {1})" -f $(if ($null -ne $runNoneR) { $runNoneR.Ok } else { 'none' }), $(if ($null -ne $runNoneR) { $runNoneR.ExitCode } else { 'none' }))
+    # A batch far larger than a pipe buffer, in a child process with a hard timeout, so a deadlock fails this case
+    # instead of hanging the suite.
+    $childR = Join-Path $work 'reader-big-child.ps1'
+    [IO.File]::WriteAllText($childR, @'
+param([string]$Reader, [string]$RepoRoot)
+$ErrorActionPreference = 'Stop'
+. $Reader
+$names = @(1..6000 | ForEach-Object { 'ign-big/' + ('x' * 150) + $_ })
+$run = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('check-ignore', '--stdin', '-z') -InputRecords $names
+'BIG ok={0} exit={1} count={2} last={3}' -f $run.Ok, $run.ExitCode, @($run.Records).Count, ([string]@($run.Records)[-1] -ceq $names[-1])
+'@, [Text.UTF8Encoding]::new($false))
+    $psiR = [Diagnostics.ProcessStartInfo]::new('pwsh')
+    foreach ($a in @('-NoProfile', '-File', $childR, '-Reader', (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/git-status-entries.ps1'), '-RepoRoot', $repoR)) { [void]$psiR.ArgumentList.Add($a) }
+    $psiR.RedirectStandardOutput = $true
+    $psiR.RedirectStandardError = $true
+    $psiR.UseShellExecute = $false
+    $procR = [Diagnostics.Process]::Start($psiR)
+    $outTaskR = $procR.StandardOutput.ReadToEndAsync()
+    $errTaskR = $procR.StandardError.ReadToEndAsync()
+    $finishedR = $procR.WaitForExit(120000)
+    if (-not $finishedR) { try { $procR.Kill($true) } catch { $null = $_ } }
+    $bigOutR = if ($finishedR) { $outTaskR.Result + $errTaskR.Result } else { '' }
+    Assert-True ($finishedR -and $bigOutR -match 'BIG ok=True exit=0 count=6000 last=True') ("a batch of 6000 names, about 1 MB each way, completes within 120 s (finished: {0}; output: {1})" -f $finishedR, ($bigOutR -replace '\s+', ' ').Trim())
+
     # Group #4 (fail-open). Get-ChangedIterations read `git diff --name-only` as lines: a changed iteration under a
     # feature folder git quotes ("specs/207-caf\303\251/iterations/001/plan.md") failed the iteration regex, and the
     # validator was silently not scoped to it, so that iteration was not validated.
@@ -503,6 +553,15 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     foreach ($dir in $ignored16) {
         Assert-True (-not ($dir -cin $machinery16)) ("'{0}' is ignored, so it is not on the machinery list (list: {1})" -f (Show-Name $dir), (($machinery16 | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
     }
+    # Control: when no marked folder is ignored, git check-ignore exits 1, which means "nothing ignored", not a failure -
+    # every marked folder stays on the list and nothing throws.
+    $repo16n = New-SweepRepo 'g16n'
+    $marked16n = @('kept-a', 'kept-b')
+    foreach ($dir in $marked16n) { Write-SweepFile $repo16n "$dir/.specrew-managed" "managed`n" }
+    $null = Save-SweepCommit $repo16n 'markers'
+    $machinery16n = $null
+    try { $machinery16n = @(Get-ContinuousCoReviewMachineryPaths -RepoRoot $repo16n) } catch { Write-Host ("machinery list threw: {0}" -f $_.Exception.Message) }
+    Assert-True ($null -ne $machinery16n -and @($marked16n | Where-Object { $_ -cin $machinery16n }).Count -eq $marked16n.Count) ("control: with nothing ignored, every marked folder stays on the machinery list (list: {0})" -f $(if ($null -ne $machinery16n) { $machinery16n -join ' | ' } else { 'threw' }))
 
     # Group #17. New-ContinuousCoReviewStrippedWorktree read `git diff --name-only` for the review's changed paths as
     # lines: a changed file whose name git quotes was listed by its quoted spelling in the run's changed_paths.
