@@ -486,6 +486,46 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     $delta15c = Get-ContinuousCoReviewTrackerOnlyDelta -RepoRoot $repo15 -FromTreeId $treeA15 -ToTreeId ([string](& git -C $repo15 rev-parse 'HEAD^{tree}'))
     Assert-True ([bool]$delta15c.Ok -and -not [bool]$delta15c.TrackerOnly) ("control: a source change is not tracker-only (reason: {0})" -f $delta15c.Reason)
 
+    # Group #16. The machinery list's git-ignore pass (Remove-ContinuousCoReviewGitIgnoredPath in
+    # Get-ContinuousCoReviewMachineryPaths) read `git check-ignore` as trimmed lines: an ignored marker folder whose
+    # name git quotes, or whose leading space the trim lost, never matched its own input, so it stayed on the machinery
+    # list - an ignored scratch copy enumerated as deployed machinery.
+    Write-Host 'Case 16: an ignored folder holding a deployment marker is dropped from the machinery list, whatever it is called'
+    . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1')
+    $repo16 = New-SweepRepo 'g16'
+    Write-SweepFile $repo16 '.gitignore' "/ign-*`n/ lead-ign`n"
+    Write-SweepFile $repo16 'kept-marked/.specrew-managed' "managed`n"
+    $ignored16 = @('ign-plain', ' lead-ign') + @($script:UnusualSegments | ForEach-Object { "ign-$_" })
+    foreach ($dir in $ignored16) { Write-SweepFile $repo16 "$dir/.specrew-managed" "managed`n" }
+    $null = Save-SweepCommit $repo16 'markers'
+    $machinery16 = @(Get-ContinuousCoReviewMachineryPaths -RepoRoot $repo16)
+    Assert-True ('kept-marked' -cin $machinery16) ("control: a marked folder that is not ignored is machinery (list: {0})" -f (($machinery16 | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+    foreach ($dir in $ignored16) {
+        Assert-True (-not ($dir -cin $machinery16)) ("'{0}' is ignored, so it is not on the machinery list (list: {1})" -f (Show-Name $dir), (($machinery16 | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+    }
+
+    # Group #17. New-ContinuousCoReviewStrippedWorktree read `git diff --name-only` for the review's changed paths as
+    # lines: a changed file whose name git quotes was listed by its quoted spelling in the run's changed_paths.
+    Write-Host 'Case 17: the stripped review worktree lists each changed path by its name'
+    $repo17 = New-SweepRepo 'g17'
+    Write-SweepFile $repo17 'README.md'
+    $base17 = Save-SweepCommit $repo17 'base'
+    $changed17 = @('src/plain.ps1') + @($script:UnusualSegments | ForEach-Object { "src/$_.ps1" })
+    foreach ($rel in $changed17) { Write-SweepFile $repo17 $rel "Write-Output 1`n" }
+    $null = Save-SweepCommit $repo17 'changes'
+    $eph17 = Join-Path $work 'eph17'
+    [IO.Directory]::CreateDirectory($eph17) | Out-Null
+    $tree17 = $null
+    try { $tree17 = New-ContinuousCoReviewStrippedWorktree -RepoRoot $repo17 -BaselineRef $base17 -EphemeralRoot $eph17 } catch { Write-Host ("stripped worktree threw: {0}" -f $_.Exception.Message) }
+    Assert-True ($null -ne $tree17) 'fixture: the stripped review worktree was made'
+    if ($null -ne $tree17) {
+        $paths17 = @($tree17.changed_paths | ForEach-Object { [string]$_ })
+        foreach ($rel in $changed17) {
+            Assert-True ($rel -cin $paths17) ("'{0}' is a changed path by its name (got: {1})" -f (Show-Name $rel), (($paths17 | ForEach-Object { Show-Name $_ }) -join ' | '))
+        }
+        Assert-True ([int]$tree17.changed_count -eq $changed17.Count) ("the changed count is {0} (got: {1})" -f $changed17.Count, $tree17.changed_count)
+    }
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
