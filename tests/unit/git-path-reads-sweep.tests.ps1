@@ -48,6 +48,14 @@ function Save-SweepCommit {
     return [string](& git -C $Repo rev-parse HEAD)
 }
 function Show-Name { param([string]$Name) return ($Name -replace "`t", '<TAB>') }
+# The text of named functions from a script that is an entry point (dot-sourcing it would run it), read from its AST.
+function Get-ScriptFunctionText {
+    param([string]$RelativePath, [string[]]$Names)
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot $RelativePath), [ref]$null, [ref]$null)
+    $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in $Names }, $true))
+    if ($found.Count -ne $Names.Count) { throw ("expected {0} functions in {1}, found {2}" -f $Names.Count, $RelativePath, $found.Count) }
+    return (($found | ForEach-Object { $_.Extent.Text }) -join "`n`n")
+}
 
 # Names whose spelling git changes in its line output, or a trim loses. The tab and double-quote names exist only off
 # Windows.
@@ -111,6 +119,31 @@ try {
     Assert-True (@($warn7 | Where-Object { $_ -match 'proposals/901-plain\.md' }).Count -ge 1) ("control: the plain proposal's body edit is warned (warnings: {0})" -f ($warn7 -join ' | '))
     foreach ($key in @($proposals7.Keys | Where-Object { $_ -ne '901' })) {
         Assert-True (@($warn7 | Where-Object { $_ -match ('proposals/{0}-' -f $key) }).Count -ge 1) ("'{0}': its body edit is warned (warnings: {1})" -f (Show-Name $proposals7[$key]), (($warn7 | ForEach-Object { Show-Name $_ }) -join ' | '))
+    }
+
+    # Group #8 (fail-open). Get-ReviewerCloseoutDiffArtifacts read `git diff --name-only`, `git ls-files -m` and
+    # `git ls-files --others` as trimmed lines: a source file whose name git quotes had the extension `.ps1"`, so it was not
+    # source, and an iteration whose only code change it was did not owe the reviewer closeout artifacts; a root file's
+    # leading space was trimmed away. The real functions, read from validate-governance.ps1 (an entry point).
+    Write-Host 'Case 8: the reviewer closeout diff lists every committed, modified and untracked source file by its real name'
+    . ([scriptblock]::Create((Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/validate-governance.ps1' @('Get-ReviewerCloseoutDiffArtifacts', 'Test-IsManifestPath', 'Test-IsReviewerSourcePath'))))
+    $repo8 = New-SweepRepo 'g8'
+    Write-SweepFile $repo8 'README.md'
+    $kinds8 = @{ c = 'committed'; m = 'modified'; u = 'untracked' }
+    $names8 = @{}
+    foreach ($k in $kinds8.Keys) { $names8[$k] = @('plain-' + $k + '.ps1') + @($script:UnusualSegments | ForEach-Object { "$_-$k.ps1" }) }
+    foreach ($rel in $names8['m']) { Write-SweepFile $repo8 $rel "Write-Output 1`n" }
+    $base8 = Save-SweepCommit $repo8 'base'
+    foreach ($rel in $names8['c']) { Write-SweepFile $repo8 $rel "Write-Output 1`n" }
+    $null = Save-SweepCommit $repo8 'committed'
+    foreach ($rel in $names8['m']) { Write-SweepFile $repo8 $rel "Write-Output 2`n" }
+    foreach ($rel in $names8['u']) { Write-SweepFile $repo8 $rel "Write-Output 1`n" }
+    $diff8 = Get-ReviewerCloseoutDiffArtifacts -ProjectRoot $repo8 -BaselineRef $base8
+    foreach ($k in @('c', 'm', 'u')) {
+        foreach ($rel in $names8[$k]) {
+            $entry = @($diff8.Files | Where-Object { [string]$_.Path -ceq $rel })
+            Assert-True ($entry.Count -eq 1 -and [bool]$entry[0].IsSource) ("{0} '{1}' is listed by its name, as source (got: {2})" -f $kinds8[$k], (Show-Name $rel), ((@($diff8.Files) | ForEach-Object { Show-Name ([string]$_.Path) }) -join ' | '))
+        }
     }
 }
 finally {
