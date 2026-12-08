@@ -324,6 +324,95 @@ $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
     $treeC6 = [string](& git -C $repo6 rev-parse 'HEAD^{tree}')
     $drift6c = Get-SpecrewReviewedTreeSourceDrift -ProjectRoot $repo6 -CitedTreeId $treeA6 -CurrentTreeId $treeC6
     Assert-True ('src/plain.ps1' -cin @($drift6c.source)) ("control: a source change is source drift (source: {0})" -f (@($drift6c.source) -join ' | '))
+
+    # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
+    # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
+    # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
+    # project's .specify copy; without it the whole runtime failed to load. The reader is now loaded when present - from
+    # the source tree's extension scripts or a deployed project's .specify copy, nowhere else - and each reader that needs
+    # it fails closed at call time, naming the missing file and the remedy. Run in child processes on a runtime deployed by
+    # the real deploy script, so this process's loaded functions cannot mask a missing file.
+    $child21 = Join-Path $work 'runtime-child.ps1'
+    [IO.File]::WriteAllText($child21, @'
+param([string]$RuntimeRoot, [string]$RepoRoot)
+$ErrorActionPreference = 'Stop'
+$out = [ordered]@{ Loaded = $false; LoadError = ''; ReaderDefined = $false; Digest = ''; Key = 'unset'; Checkpoint = '' }
+try { . (Join-Path $RuntimeRoot '_load.ps1'); $out.Loaded = $true } catch { $out.LoadError = [string]$_.Exception.Message }
+if ($out.Loaded) {
+    $out.ReaderDefined = [bool](Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)
+    try { $out.Digest = (Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot | ConvertTo-Json -Depth 8 -Compress) } catch { $out.Digest = 'THREW: ' + $_.Exception.Message }
+    try { $out.Key = [string](Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $RepoRoot) } catch { $out.Key = 'THREW: ' + $_.Exception.Message }
+    $base = [string](& git -C $RepoRoot rev-parse HEAD)
+    try { $out.Checkpoint = (Get-ContinuousCoReviewCheckpointDiff -RepoRoot $RepoRoot -BaselineRef $base -CheckpointId 'cp-reader' | ConvertTo-Json -Depth 8 -Compress) } catch { $out.Checkpoint = 'THREW: ' + $_.Exception.Message }
+}
+$out | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    $repo21 = New-SweepRepo 'g21'
+    Write-SweepFile $repo21 'README.md'
+    $null = Save-SweepCommit $repo21 'base'
+    Write-SweepFile $repo21 'README.md' "# Changed`n"
+    function New-DeployedRuntime {
+        param([string]$Name)
+        $proj = Join-Path $work $Name
+        foreach ($d in @('.squad', '.specrew', '.specify')) { [IO.Directory]::CreateDirectory((Join-Path $proj $d)) | Out-Null }
+        $null = & (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/deploy-squad-runtime.ps1') -ProjectPath $proj 6>$null
+        return $proj
+    }
+    function Invoke-RuntimeChild {
+        param([string]$Project, [string]$WorkingDirectory)
+        Push-Location -LiteralPath $WorkingDirectory
+        try { $lines = @(& pwsh -NoProfile -File $child21 -RuntimeRoot (Join-Path $Project 'scripts/internal/continuous-co-review') -RepoRoot $repo21 2>&1 | ForEach-Object { [string]$_ }) }
+        finally { Pop-Location }
+        $json = $lines | Where-Object { $_ -match '^\{"Loaded"' } | Select-Object -Last 1
+        if ($null -eq $json) { return [pscustomobject]@{ Loaded = $false; LoadError = ($lines -join ' | '); ReaderDefined = $false; Digest = ''; Key = ''; Checkpoint = '' } }
+        return ($json | ConvertFrom-Json)
+    }
+    $remedy21 = '(?s)git-status-entries\.ps1.*specrew update'
+
+    Write-Host 'Case 21: a deployed co-review runtime without the shared reader loads, and each reader fails closed at call time'
+    $proj21a = New-DeployedRuntime 'deployed-absent'
+    Assert-True (Test-Path -LiteralPath (Join-Path $proj21a 'scripts/internal/continuous-co-review/_load.ps1')) 'fixture: the real deploy script placed the runtime'
+    $r21a = Invoke-RuntimeChild -Project $proj21a -WorkingDirectory $work
+    Assert-True ([bool]$r21a.Loaded) ("the runtime loads with the reader absent (load error: {0})" -f $r21a.LoadError)
+    if ([bool]$r21a.Loaded) {
+        Assert-True (-not [bool]$r21a.ReaderDefined) 'fixture: no reader is defined in the child'
+        Assert-True ([string]$r21a.Digest -match '"ok":false' -and [string]$r21a.Digest -match 'git-reader-unavailable' -and [string]$r21a.Digest -match $remedy21) ("the digest returns ok=false, git-reader-unavailable, naming the file and the remedy (got: {0})" -f $r21a.Digest)
+        Assert-True ([string]$r21a.Key -ceq '') ("the worktree key is empty (got: '{0}')" -f $r21a.Key)
+        Assert-True ([string]$r21a.Checkpoint -match 'infrastructure_failure' -and [string]$r21a.Checkpoint -match $remedy21) ("the checkpoint diff returns its infrastructure failure, naming the file and the remedy (got: {0})" -f $r21a.Checkpoint)
+    }
+
+    Write-Host 'Case 21b: a deployed project whose .specify copy holds the reader gets the real reader'
+    $proj21b = New-DeployedRuntime 'deployed-present'
+    $specifyScripts21 = Join-Path $proj21b '.specify/extensions/specrew-speckit/scripts'
+    [IO.Directory]::CreateDirectory($specifyScripts21) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/git-status-entries.ps1') -Destination $specifyScripts21
+    $r21b = Invoke-RuntimeChild -Project $proj21b -WorkingDirectory $work
+    Assert-True ([bool]$r21b.Loaded -and [bool]$r21b.ReaderDefined -and [string]$r21b.Digest -match '"ok":true' -and [string]$r21b.Key -match '^[0-9a-f]{64}$') ("the runtime loads the real reader from the .specify copy and the digest and key are computed (loaded: {0}; reader: {1}; key: {2}; digest: {3})" -f $r21b.Loaded, $r21b.ReaderDefined, $r21b.Key, $r21b.Digest)
+
+    Write-Host 'Case 21c: a reader file anywhere else - beside the deployed runtime, or in the caller''s folder - is not loaded'
+    $proj21c = New-DeployedRuntime 'deployed-planted'
+    $planted21 = "function Invoke-SpecrewGitNulRecords { 'PLANTED' }`n"
+    [IO.File]::WriteAllText((Join-Path $proj21c 'scripts/internal/continuous-co-review/git-status-entries.ps1'), $planted21, [Text.UTF8Encoding]::new($false))
+    $callerDir21 = Join-Path $work 'caller-folder'
+    [IO.Directory]::CreateDirectory($callerDir21) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $callerDir21 'git-status-entries.ps1'), $planted21, [Text.UTF8Encoding]::new($false))
+    $r21c = Invoke-RuntimeChild -Project $proj21c -WorkingDirectory $callerDir21
+    Assert-True ([bool]$r21c.Loaded -and -not [bool]$r21c.ReaderDefined -and [string]$r21c.Digest -match 'git-reader-unavailable') ("no planted reader is loaded, and the digest still reports the reader unavailable (loaded: {0}; reader: {1}; digest: {2}; load error: {3})" -f $r21c.Loaded, $r21c.ReaderDefined, $r21c.Digest, $r21c.LoadError)
+
+    Write-Host 'Case 21d: an empty worktree key never reads a cached digest - the digest is recomputed'
+    . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1')
+    $real21 = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $repo21
+    $cache21 = Get-ContinuousCoReviewDigestCachePath -RepoRoot $repo21
+    $fake21 = 'f' * 40
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $cache21)) | Out-Null
+    $seed21 = ([ordered]@{ schema_version = '1.0'; worktree_key = ''; tree_id = $fake21; included_ignored_count = 0; machinery_paths = @(); excluded_path_patterns = @(); computed_at = '2026-12-08T00:00:00Z' } | ConvertTo-Json -Compress)
+    [IO.File]::WriteAllText($cache21, $seed21, [Text.UTF8Encoding]::new($false))
+    $cached21 = & {
+        function Get-ContinuousCoReviewDigestWorktreeKey { param([string]$RepoRoot, [string[]]$ExcludedPathPatterns) return '' }
+        Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $repo21 -AllowCache
+    }
+    Assert-True ([bool]$real21.ok -and [string]$cached21.tree_id -ceq [string]$real21.tree_id -and [string]$cached21.tree_id -cne $fake21) ("with an empty key the cached entry keyed '' is not used: the digest is recomputed (real {0}; got {1})" -f $real21.tree_id, $cached21.tree_id)
+    Assert-True ([IO.File]::ReadAllText($cache21) -ceq $seed21) 'and nothing is cached under an empty key'
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
