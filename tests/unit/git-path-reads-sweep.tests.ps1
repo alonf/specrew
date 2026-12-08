@@ -243,6 +243,35 @@ $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
     foreach ($rel in $names1) {
         Assert-True ($rel -cin $files1) ("'{0}' is a changed file by its name (got: {1})" -f (Show-Name $rel), (($files1 | ForEach-Object { Show-Name $_ }) -join ' | '))
     }
+
+    # Group #2 with E1. Get-DiffArtifacts (scaffold-reviewer-artifacts.ps1) read `git diff --numstat` and
+    # `git diff --name-status` as trimmed lines: a changed file whose name git quotes was listed by its quoted spelling,
+    # so the sensitive-touchpoint scan and the public-API delta skipped it; and a rename came as `src/{old.ps1 =>
+    # new.ps1}` in --numstat and `R100<TAB>old<TAB>new` in --name-status, which the status pattern never matched. The
+    # real functions, read from the script (an entry point).
+    Write-Host 'Case 2: the reviewer artifacts diff lists every changed file by its real name, a rename by its new name'
+    . ([scriptblock]::Create((Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1' @('Get-DiffArtifacts', 'Test-IsManifestPath'))))
+    $repo2 = New-SweepRepo 'g2'
+    Write-SweepFile $repo2 'src/old-name.ps1' "Write-Output 'kept'`nWrite-Output 'same'`nWrite-Output 'lines'`n"
+    Write-SweepFile $repo2 'src/plain.ps1' "Write-Output 1`n"
+    $base2 = Save-SweepCommit $repo2 'base'
+    $added2 = @($script:UnusualSegments | ForEach-Object { "src/$_.ps1" }) + @($script:UnusualSegments | ForEach-Object { "$_-root.ps1" })
+    foreach ($rel in $added2) { Write-SweepFile $repo2 $rel "Write-Output 1`nWrite-Output 2`nWrite-Output 3`n" }
+    Write-SweepFile $repo2 'src/plain.ps1' "Write-Output 2`n"
+    $null = & git -C $repo2 mv 'src/old-name.ps1' 'src/new-name.ps1' 2>&1
+    $null = Save-SweepCommit $repo2 'changed'
+    $diff2 = Get-DiffArtifacts -ProjectRoot $repo2 -BaselineRef $base2
+    $files2 = @($diff2.Files)
+    $shown2 = (($files2 | ForEach-Object { '{0}={1}' -f (Show-Name ([string]$_.Path)), $_.Status }) -join ' | ')
+    foreach ($rel in $added2) {
+        $entry = @($files2 | Where-Object { [string]$_.Path -ceq $rel })
+        Assert-True ($entry.Count -eq 1 -and [string]$entry[0].Status -eq 'A' -and [string]$entry[0].Added -eq '3') ("added '{0}' is listed by its name, status A, 3 lines (got: {1})" -f (Show-Name $rel), $shown2)
+    }
+    $plain2 = @($files2 | Where-Object { [string]$_.Path -ceq 'src/plain.ps1' })
+    Assert-True ($plain2.Count -eq 1 -and [string]$plain2[0].Status -eq 'M') ("control: the modified plain file is listed, status M (got: {0})" -f $shown2)
+    $renamed2 = @($files2 | Where-Object { [string]$_.Path -ceq 'src/new-name.ps1' })
+    Assert-True ($renamed2.Count -eq 1 -and [string]$renamed2[0].Status -eq 'R') ("the rename is listed by its new name, status R (got: {0})" -f $shown2)
+    Assert-True (@($files2 | Where-Object { [string]$_.Path -match '=>|^\{|\}$|^"' }).Count -eq 0) ("no entry is git's rename or quoted notation (got: {0})" -f $shown2)
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
