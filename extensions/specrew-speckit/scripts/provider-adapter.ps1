@@ -21,6 +21,8 @@
 
 $script:WorkKindCommonPath = Join-Path $PSScriptRoot 'work-kind-common.ps1'
 if (Test-Path -LiteralPath $script:WorkKindCommonPath) { . $script:WorkKindCommonPath }
+# The shared git readers, beside this script (feature 207 round 5 sweep, group #1).
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'git-status-entries.ps1') }
 
 function Resolve-SpecrewProviderAdapter {
     # Resolve a provider adapter descriptor (a pure in-memory constructor — no state change).
@@ -64,10 +66,11 @@ function Get-SpecrewPrContext {
     $targetBranch = $null
     $sourceBranch = $null
     try {
-        $diff = & git -C $ProjectPath diff --name-only "$BaseRef...$HeadRef" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $diff) {
-            $changed = @($diff | Where-Object { $_ -and $_.Trim().Length -gt 0 } | ForEach-Object { ($_ -replace '\\', '/').Trim() })
-        }
+        # NUL-separated through the shared reader, and no path is trimmed or rewritten (feature 207 round 5 sweep, group
+        # #1): read as lines, a changed file whose name git quotes failed every allowed-scope glob of the work-kind
+        # validator, and a root file's leading space was trimmed away. git's -z paths are '/'-separated already.
+        $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectPath -Arguments @('diff', '--name-only', '-z', "$BaseRef...$HeadRef")
+        if ($diffRun.Ok) { $changed = @($diffRun.Records) }
     }
     catch { $changed = @() }
     try {

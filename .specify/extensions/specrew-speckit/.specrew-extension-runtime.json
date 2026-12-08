@@ -344,7 +344,7 @@
     },
     {
       "path": "scripts/provider-adapter.ps1",
-      "sha256": "7567515e7655eb5881648148ddbfb3ddac03cec49ca7c622e8edecda5f598f3c"
+      "sha256": "4d808366c0ccb1ae75f523a94d27061e95bb5b5161068d1d21591b5b0a6f4c71"
     },
     {
       "path": "scripts/provider-generic.ps1",
