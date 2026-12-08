@@ -6,6 +6,15 @@ Set-StrictMode -Version Latest
 if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathCaseSensitive' -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot 'path-identity.ps1')
 }
+# HARD dependency: the shared git readers (feature 207 round 5 sweep, groups #13 and #14). Every git read whose output is
+# used as paths goes through the NUL reader, which runs git in its own process decoded as UTF-8: PowerShell's native pipe
+# decodes by the console's code page, so on a console that is not UTF-8 a -z read still garbled a non-ASCII name.
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { throw "Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts." }
+    . $specrewGitReaders
+}
 
 # T065 / FR-025 / SEC-002: content-addressed reviewed-state identity.
 #
@@ -240,15 +249,19 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
         try {
             $head = ([string](& git rev-parse HEAD 2>$null)).Trim()
             if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { return '' }
-            $rawStatus = & git status --porcelain=v1 -z --untracked-files=all 2>$null
-            if ($LASTEXITCODE -ne 0) { return '' }
+            # Through the shared NUL reader (UTF-8 whatever the console's code page; feature 207 round 5 sweep, #13): a
+            # garbled name failed File.Exists below, its size and mtime left the key, and a further edit reused a stale
+            # digest.
+            $statusRun = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('status', '--porcelain=v1', '-z', '--untracked-files=all')
+            if (-not $statusRun.Ok) { return '' }
+            $rawStatus = @($statusRun.Records)
             $parts = [System.Collections.Generic.List[string]]::new()
             $parts.Add('head=' + $head)
             $parts.Add('exclusions=' + (@($ExcludedPathPatterns) -join '|'))
             # A rename or copy is written "XY <new>\0<old>\0": its second record is the SOURCE path, consumed with its
             # entry and kept in the entry's line, never read as another "XY path" entry - which cut three characters off
             # it (feature 207 round 2 sweep, reader 10).
-            $records = @(ConvertFrom-ContinuousCoReviewNulList -Raw $rawStatus)
+            $records = @($rawStatus)
             $entries = [System.Collections.Generic.List[object]]::new()
             for ($recordIndex = 0; $recordIndex -lt $records.Count; $recordIndex++) {
                 $record = [string]$records[$recordIndex]
@@ -267,9 +280,11 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
             $indexModes = @{}
             $listedPaths = @($entries | ForEach-Object { [string]$_.Path } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             if ($listedPaths.Count -gt 0) {
-                $rawStage = & git ls-files -s -z -- @listedPaths 2>$null
-                if ($LASTEXITCODE -eq 0) {
-                    foreach ($stageEntry in (ConvertFrom-ContinuousCoReviewNulList -Raw $rawStage)) {
+                # git's own names, passed back as literal pathspecs through the one primitive: a name holding '*', '?' or
+                # '[' is that file.
+                $stageRun = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments (@('ls-files', '-s', '-z', '--') + @($listedPaths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ }))
+                if ($stageRun.Ok) {
+                    foreach ($stageEntry in @($stageRun.Records)) {
                         # "<mode> <sha> <stage>\t<path>"
                         $tab = $stageEntry.IndexOf([char]9)
                         if ($tab -lt 0) { continue }
@@ -441,9 +456,11 @@ function Get-ContinuousCoReviewReviewedStateDigest {
         $execBitPaths = @()
         $coreFilemode = ([string](& git config --get core.filemode 2>$null)).Trim()
         if ($coreFilemode -ieq 'false') {
-            $rawIndexEntries = & git ls-files -z -s 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                foreach ($indexEntry in (ConvertFrom-ContinuousCoReviewNulList -Raw $rawIndexEntries)) {
+            # Through the shared NUL reader (feature 207 round 5 sweep, #14): decoded by a console that is not UTF-8, a
+            # non-ASCII 100755 path failed Test-Path below and lost its exec bit in the digest tree.
+            $indexRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedRepoRoot -Arguments @('ls-files', '-z', '-s')
+            if ($indexRun.Ok) {
+                foreach ($indexEntry in @($indexRun.Records)) {
                     if ($indexEntry -match '^100755 [0-9a-f]{40,64} \d\t(.+)$') { $execBitPaths += $Matches[1] }
                 }
             }
@@ -489,8 +506,12 @@ function Get-ContinuousCoReviewReviewedStateDigest {
         # This uses the MINIMAL strip list, NOT the broad denylist, so tracked SOURCE - even a
         # file named `keymap.key` or a script in `bin/` - stays in the tree-id and its drift is
         # detected (the 145 correctness false-allow fix).
-        $rawStaged = & git ls-files -z 2>$null
-        if ($LASTEXITCODE -eq 0) {
+        # Through the shared NUL reader (feature 207 round 5 sweep, #14), which inherits GIT_INDEX_FILE and so lists the
+        # temporary index: decoded by a console that is not UTF-8, a non-ASCII machinery path was garbled, its batched
+        # `git rm --cached` matched nothing and failed, and that path - with every path in its batch - stayed in the tree.
+        $stagedRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedRepoRoot -Arguments @('ls-files', '-z')
+        $rawStaged = @($stagedRun.Records)
+        if ($stagedRun.Ok) {
             # Collect the genuinely-non-source staged paths, then drop them from the index in BATCHED
             # git calls (NOT one `git rm --cached` per path - the ~24s O(files) fan-out on .specify).
             #
@@ -522,7 +543,7 @@ function Get-ContinuousCoReviewReviewedStateDigest {
                 else { $everyPathNeedsThePredicate = $true; break }
             }
             $toStrip = @()
-            foreach ($staged in (ConvertFrom-ContinuousCoReviewNulList -Raw $rawStaged)) {
+            foreach ($staged in $rawStaged) {
                 if (-not $everyPathNeedsThePredicate -and -not [string]::IsNullOrWhiteSpace($staged)) {
                     $firstSegment = (($staged -replace '\\', '/').TrimStart('/')).Split('/')[0]
                     if (-not $deniableFirstSegments.Contains($firstSegment)) { continue }

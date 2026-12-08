@@ -140,20 +140,21 @@ Describe 'reviewed-state digest: cheaper, and byte-identical' {
             (@(& git -C $root status --porcelain=v1) -join '|') | Should -Match '^R  src/a\.ps1 -> src/b\.ps1$' -Because 'fixture: one staged rename'
             $lsFilesPaths = [System.Collections.Generic.List[string]]::new()
             $gitCalls = [System.Collections.Generic.List[string]]::new()
-            $gitExe = Get-Command -Name git -CommandType Application | Select-Object -First 1
-            function git {
-                $argList = @($args | ForEach-Object { [string]$_ })
-                $gitCalls.Add(($argList -join ' '))
-                if ($argList.Count -gt 0 -and $argList[0] -eq 'ls-files') {
-                    # a function's binder consumes the `--` separator: the paths are every argument after the options
-                    foreach ($p in @($argList | Select-Object -Skip 1 | Where-Object { $_ -notin @('-s', '-z', '--') })) { $lsFilesPaths.Add($p) }
-                    & $gitExe ls-files -s -z -- @($argList | Select-Object -Skip 1 | Where-Object { $_ -notin @('-s', '-z', '--') })
-                    return
+            # The key reads git through the shared NUL reader (feature 207 round 5 sweep, #13): the stand-in records
+            # that reader's calls, in a child scope, and hands each to the real one.
+            $realNulReader = ${function:Invoke-SpecrewGitNulRecords}
+            $key = & {
+                function Invoke-SpecrewGitNulRecords {
+                    param([string]$ProjectRoot, [string[]]$Arguments)
+                    $gitCalls.Add(($Arguments -join ' '))
+                    if ($Arguments.Count -gt 0 -and $Arguments[0] -eq 'ls-files') {
+                        $afterSeparator = $Arguments.IndexOf('--')
+                        if ($afterSeparator -ge 0) { foreach ($p in @($Arguments | Select-Object -Skip ($afterSeparator + 1))) { $lsFilesPaths.Add(($p -replace '^:\(literal\)', '')) } }
+                    }
+                    & $realNulReader -ProjectRoot $ProjectRoot -Arguments $Arguments
                 }
-                & $gitExe @args
+                Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $root
             }
-            try { $key = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $root }
-            finally { Remove-Item Function:\git -ErrorAction SilentlyContinue }
             $key | Should -Not -BeNullOrEmpty
             @($gitCalls | Where-Object { $_ -like 'ls-files*' }).Count | Should -Be 1 -Because ('fixture: the stand-in sees the key''s one ls-files call (calls: {0})' -f ($gitCalls -join ' | '))
             (@($lsFilesPaths) -join ',') | Should -Be 'src/b.ps1' -Because 'the rename is one entry under its new path; its source record is consumed, never cut into "/a.ps1"'
