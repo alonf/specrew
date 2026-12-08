@@ -272,6 +272,20 @@ $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
     $renamed2 = @($files2 | Where-Object { [string]$_.Path -ceq 'src/new-name.ps1' })
     Assert-True ($renamed2.Count -eq 1 -and [string]$renamed2[0].Status -eq 'R') ("the rename is listed by its new name, status R (got: {0})" -f $shown2)
     Assert-True (@($files2 | Where-Object { [string]$_.Path -match '=>|^\{|\}$|^"' }).Count -eq 0) ("no entry is git's rename or quoted notation (got: {0})" -f $shown2)
+
+    # Group #3. Get-SpecrewBoundaryStageEvidence read `git ls-tree -r --name-only` of the bound tree as trimmed lines:
+    # under a feature folder git quotes, every entry was quoted, so the owed spec, plan or review read as missing from
+    # the bound tree and the stage-evidence gate flagged or blocked the boundary.
+    Write-Host 'Case 3: the stage-evidence gate finds the owed spec in the bound tree, whatever the feature folder is called'
+    $repo3 = New-SweepRepo 'g3'
+    $features3 = @('specs/207-plain') + @($script:UnusualSegments | ForEach-Object { "specs/207-$_" })
+    foreach ($feature in $features3) { Write-SweepFile $repo3 "$feature/spec.md" "# Spec`n" }
+    $null = Save-SweepCommit $repo3 'specs'
+    $tree3 = [string](& git -C $repo3 rev-parse 'HEAD^{tree}')
+    foreach ($feature in $features3) {
+        $evidence3 = Get-SpecrewBoundaryStageEvidence -ProjectRoot $repo3 -Boundary 'specify' -FeaturePath (Join-Path $repo3 $feature) -ArtifactStateId $tree3
+        Assert-True ([bool]$evidence3.Satisfied -and [bool]$evidence3.Checked) ("'{0}': the owed spec.md is found in the bound tree (satisfied: {1}; missing: {2})" -f (Show-Name $feature), $evidence3.Satisfied, (@($evidence3.Missing) -join ' | '))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
