@@ -4,14 +4,16 @@ Set-StrictMode -Version Latest
 # HARD dependency: excluded-path pattern identity follows the repository volume. A missing primitive
 # must be a load error, never a silent case-folding fallback.
 if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparer' -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'path-identity.ps1') }
-# HARD dependency: the shared git readers (feature 207 round 5 sweep). A git read whose output is used as paths goes
-# through the NUL reader (-z, its own process, UTF-8), never line output, which git C-quotes for a non-ASCII, tab or
-# double-quote name. The extension's scripts folder: the source tree's, or a deployed project's .specify copy.
+# The shared git readers (feature 207 round 5 sweep). A git read whose output is used as paths goes through the NUL
+# reader (-z, its own process, UTF-8), never line output, which git C-quotes for a non-ASCII, tab or double-quote name.
+# Loaded WHEN PRESENT, from the extension's scripts folder only - the source tree's, or a deployed project's .specify
+# copy - the same as worktree-navigator.ps1; a reader that needs it fails closed at call time, naming the file and the
+# remedy. Never required at load: a hard dependency here made the whole deployed runtime fail to load on a project
+# without the .specify copy (Specrew CI red on 7974d1f2d, co-review-deploy-completeness).
 if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
     $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
         Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-    if ([string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { throw "Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts." }
-    . $specrewGitReaders
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
 }
 
 function ConvertTo-ContinuousCoReviewRelativePath {
@@ -292,6 +294,20 @@ function Get-ContinuousCoReviewCheckpointDiff {
     # NUL-separated through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #9): read as
     # lines, a changed file whose name git quotes was listed by its quoted spelling, the batched `git diff -- <paths>`
     # below matched nothing for it, and the co-reviewer never saw that file's diff.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        return [pscustomobject][ordered]@{
+            schema_version = '1.0'
+            run_id         = $resolvedRunId
+            checkpoint_id  = $CheckpointId
+            baseline_ref   = $BaselineRef
+            status         = 'infrastructure_failure'
+            failure        = New-ContinuousCoReviewInfrastructureFailure `
+                -RunId $resolvedRunId `
+                -Category 'command-invocation-failure' `
+                -Message "Checkpoint changed paths could not be produced: Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts; run 'specrew update' to restore it." `
+                -SafeDetails ([pscustomobject]@{ baseline_ref = $BaselineRef; checkpoint_id = $CheckpointId })
+        }
+    }
     $nameResult = Invoke-SpecrewGitNulRecords -ProjectRoot $gitCwd -Arguments (@('diff', '--name-only', '-z', '--no-ext-diff', $BaselineRef, '--') + $subtreeScope)
     if (-not $nameResult.Ok) {
         return [pscustomobject][ordered]@{

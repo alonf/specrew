@@ -6,14 +6,16 @@ Set-StrictMode -Version Latest
 if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathCaseSensitive' -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot 'path-identity.ps1')
 }
-# HARD dependency: the shared git readers (feature 207 round 5 sweep, groups #13 and #14). Every git read whose output is
-# used as paths goes through the NUL reader, which runs git in its own process decoded as UTF-8: PowerShell's native pipe
-# decodes by the console's code page, so on a console that is not UTF-8 a -z read still garbled a non-ASCII name.
+# The shared git readers (feature 207 round 5 sweep, groups #13 and #14). Every git read whose output is used as paths goes
+# through the NUL reader, which runs git in its own process decoded as UTF-8: PowerShell's native pipe decodes by the
+# console's code page, so on a console that is not UTF-8 a -z read still garbled a non-ASCII name. Loaded WHEN PRESENT,
+# from the extension's scripts folder only - the source tree's, or a deployed project's .specify copy - the same as
+# worktree-navigator.ps1; the digest and its key fail closed at call time without it. Never required at load: a hard
+# dependency made the whole deployed runtime fail to load (Specrew CI red on 7974d1f2d, co-review-deploy-completeness).
 if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
     $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
         Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-    if ([string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { throw "Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts." }
-    . $specrewGitReaders
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
 }
 
 # T065 / FR-025 / SEC-002: content-addressed reviewed-state identity.
@@ -244,6 +246,8 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
     # listing or a listed file's stat, and the key with it. Returns '' when it cannot be built, and '' never
     # matches a stored key.
     param([Parameter(Mandatory)][string] $RepoRoot, [string[]] $ExcludedPathPatterns = @())
+    # Without the shared reader there is no key: '' never matches a stored key, and nothing is cached under it.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return '' }
     try {
         Push-Location -LiteralPath $RepoRoot
         try {
@@ -356,6 +360,12 @@ function Get-ContinuousCoReviewReviewedStateDigest {
     )
 
     $resolvedRepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+
+    # Fail closed without the shared git reader: the digest reads its index listings through it, never through the
+    # console's code page (feature 207 round 5 sweep).
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        return New-ContinuousCoReviewDigestResult -Ok $false -FailureReason "git-reader-unavailable: Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts; run 'specrew update' to restore it" -ExcludedPathPatterns $ExcludedPathPatterns
+    }
 
     # THE DIGEST IS CACHED BY WORKTREE STATE (PRED-BETA4-018). Measured on the self-host repo: 18-37 s per
     # computation, inside a Stop hook whose whole budget is 20 s shared by three providers - the conformance
