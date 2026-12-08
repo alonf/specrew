@@ -903,13 +903,13 @@ function Test-PostShipProposalAmendmentGovernance {
         return
     }
 
-    $diffArgs = @('diff', '--name-only', '--diff-filter=ACMRTD', "$baseRef...HEAD", '--', 'proposals/*.md')
-    $changedProposalFiles = @(
-        & git -C $ProjectRoot @diffArgs 2>$null |
-            ForEach-Object { ([string]$_).Trim() } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne 'proposals/INDEX.md' }
-    )
-    if ($LASTEXITCODE -ne 0 -or $changedProposalFiles.Count -eq 0) {
+    # NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #7): read as
+    # lines, a shipped proposal whose name git quotes looked deleted, its baseline could not be read, and a body edit to it
+    # escaped this check without a word.
+    $diffArgs = @('diff', '--name-only', '-z', '--diff-filter=ACMRTD', "$baseRef...HEAD", '--', 'proposals/*.md')
+    $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments $diffArgs
+    $changedProposalFiles = @($diffRun.Records | Where-Object { $_ -ne 'proposals/INDEX.md' })
+    if (-not $diffRun.Ok -or $changedProposalFiles.Count -eq 0) {
         return
     }
 
