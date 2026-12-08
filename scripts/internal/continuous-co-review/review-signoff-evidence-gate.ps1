@@ -34,6 +34,15 @@ if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction 
     . (Join-Path $PSScriptRoot 'path-identity.ps1')
 }
 
+# The shared git reader (Invoke-SpecrewGitNulRecords): loaded when present, from the source tree's extension scripts or
+# a deployed project's .specify copy, as checkpoint-diff-provider.ps1 loads it. Never required at load; each reader
+# below fails closed without it (feature 207 round 5 sweep, groups #10 to #12).
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
+}
+
 function New-ContinuousCoReviewSignoffGateDecision {
     param(
         [Parameter(Mandatory)]
@@ -278,13 +287,16 @@ function Test-ReviewCampaignFinalizationEnvelope {
     }
     catch { return & $fail 'digest-policy-unavailable' }
 
+    # Both reads are NUL-separated through the shared reader (feature 207 round 5 sweep, group #10): read as lines, a
+    # machinery file whose name git quotes was not recognised as stripped, and a valid finalization was refused.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return & $fail 'git-reader-unavailable' }
     foreach ($comparison in @(
         @{ left = $reviewedDigest; right = $reviewedCommit; reason = 'reviewed-digest-not-parent-state' },
         @{ left = $CurrentDigest; right = $finalizationCommit; reason = 'current-state-not-finalization-commit' }
     )) {
-        $differences = @(& git -C $root -c core.quotepath=false diff --name-only --no-renames ([string]$comparison.left) ([string]$comparison.right) 2>$null)
-        if ($LASTEXITCODE -ne 0) { return & $fail ([string]$comparison.reason) }
-        foreach ($path in $differences) {
+        $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('diff', '--name-only', '-z', '--no-renames', [string]$comparison.left, [string]$comparison.right)
+        if (-not $diffRun.Ok) { return & $fail ([string]$comparison.reason) }
+        foreach ($path in @($diffRun.Records)) {
             if (-not (Test-ContinuousCoReviewDigestPathDenied -Path ([string]$path).Replace('\', '/') -Denylist $stripPatterns)) {
                 return & $fail ([string]$comparison.reason)
             }
@@ -299,11 +311,14 @@ function Test-ReviewCampaignFinalizationEnvelope {
         $null = $allowed.Add("$iterationRoot/$name")
     }
     $changedPaths = [Collections.Generic.List[string]]::new()
-    $entries = @(& git -C $root -c core.quotepath=false diff-tree --no-commit-id --name-status --no-renames -r $reviewedCommit $finalizationCommit 2>$null)
-    if ($LASTEXITCODE -ne 0 -or $entries.Count -eq 0) { return & $fail 'finalization-diff-empty-or-unresolvable' }
-    foreach ($entry in $entries) {
-        if ([string]$entry -cnotmatch '^(?<status>[AM])\t(?<path>.+)$') { return & $fail 'finalization-diff-status-denied' }
-        $path = [string]$Matches.path
+    # -z --name-status: each entry is two records, the status and then the path.
+    $treeRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', '-z', $reviewedCommit, $finalizationCommit)
+    $entries = @($treeRun.Records)
+    if (-not $treeRun.Ok -or $entries.Count -eq 0) { return & $fail 'finalization-diff-empty-or-unresolvable' }
+    if ($entries.Count % 2 -ne 0) { return & $fail 'finalization-diff-status-denied' }
+    for ($i = 0; $i -lt $entries.Count; $i += 2) {
+        if ([string]$entries[$i] -cnotmatch '^[AM]$') { return & $fail 'finalization-diff-status-denied' }
+        $path = [string]$entries[$i + 1]
         if (-not $allowed.Contains($path)) { return & $fail ('finalization-path-denied:' + $path) }
         $changedPaths.Add($path) | Out-Null
     }
@@ -380,6 +395,10 @@ function Get-SpecrewCarriedSignoffOverrideAuthorization {
     if ([string]::IsNullOrWhiteSpace($CurrentTreeId) -or [string]::IsNullOrWhiteSpace($CampaignId)) { return $null }
     $root = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/review/signoff-gate/override-authorizations'
     if (-not [IO.Directory]::Exists($root)) { return $null }
+    # The moved paths are read NUL-separated through the shared reader (feature 207 round 5 sweep, group #11): read as
+    # lines, a record whose name git quotes read as source and the acceptance did not carry. Without the reader nothing
+    # carries.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $null }
     $best = $null
     foreach ($file in @(Get-ChildItem -LiteralPath $root -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
         $fact = $null
@@ -394,9 +413,9 @@ function Get-SpecrewCarriedSignoffOverrideAuthorization {
         if ($accepted -ceq [string]$CurrentTreeId) { continue }
         $changed = @()
         try {
-            $output = & git -C $ProjectRoot diff --no-renames --name-only $accepted $CurrentTreeId 2>$null
-            if ($LASTEXITCODE -ne 0) { continue }
-            $changed = @(@($output) | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--no-renames', '--name-only', '-z', $accepted, $CurrentTreeId)
+            if (-not $diffRun.Ok) { continue }
+            $changed = @($diffRun.Records)
         }
         catch { continue }
         if (@($changed).Count -eq 0) { continue }
@@ -584,9 +603,12 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
     # wrong-source mistake as an $IsWindows shortcut. 'distinct' keeps an undetermined volume STALING:
     # this predicate can only ever quiet the surface, so undetermined must never let it.
     $comparison = Get-ContinuousCoReviewPathComparison -Path $resolvedRoot -WhenUndetermined 'distinct'
+    # No path is trimmed of spaces, and only an empty one is skipped (feature 207 round 5 sweep, group #12): trimmed, a
+    # change under a top-level folder named " specs" read as the active feature's records, and a file named " " was
+    # skipped - both left a review current that the change had moved past.
     foreach ($raw in @($ChangedPaths)) {
-        $path = ([string]$raw -replace '\\', '/').Trim().Trim('/')
-        if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        $path = ([string]$raw -replace '\\', '/').Trim('/')
+        if ([string]::IsNullOrEmpty($path)) { continue }
         # Feature 203 T022: in the source repo, text is records only in named places; .specify and
         # non-Markdown docs are source. Wrong "records" is unread text that agents execute;
         # wrong "source" costs one review round. Apply this before machinery or shared classification.
@@ -810,9 +832,12 @@ function Get-ReviewCampaignChangedPathsSinceResult {
         & git -C $root cat-file -e ("{0}^{{tree}}" -f $digest) 2>$null
         if ($LASTEXITCODE -ne 0) { return $null }
     }
-    $paths = @(& git -C $root -c core.quotepath=false diff --name-only --no-renames $ReviewedDigest $CurrentDigest 2>$null)
-    if ($LASTEXITCODE -ne 0) { return $null }
-    return @($paths | ForEach-Object { ([string]$_).Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    # NUL-separated through the shared reader, and no path trimmed (feature 207 round 5 sweep, group #12). Without the
+    # reader the answer is unknown.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $null }
+    $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('diff', '--name-only', '-z', '--no-renames', $ReviewedDigest, $CurrentDigest)
+    if (-not $diffRun.Ok) { return $null }
+    return @($diffRun.Records)
 }
 
 function Test-ReviewCampaignResultReleasesBoundary {

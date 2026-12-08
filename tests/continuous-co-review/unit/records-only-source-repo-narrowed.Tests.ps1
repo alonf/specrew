@@ -385,7 +385,9 @@ Describe 'T022 records rule: the acceptance carry reads the delta without rename
     It 'the carry''s diff names --no-renames' {
         $gate = Get-Content -LiteralPath $script:GatePath -Raw -Encoding UTF8
         $fn = [regex]::Match($gate, '(?s)function Get-SpecrewCarriedSignoffOverrideAuthorization.+?\r?\nfunction ').Value
-        $fn | Should -Match 'diff --no-renames --name-only|diff --name-only --no-renames'
+        # Feature 207 round 5 sweep (group #11): the diff is read through the shared NUL reader, whose arguments are an
+        # array; --no-renames is still pinned.
+        $fn | Should -Match "diff --no-renames --name-only|diff --name-only --no-renames|'diff', '--no-renames', '--name-only'"
     }
 }
 
