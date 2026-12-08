@@ -5204,15 +5204,16 @@ function Get-ChangedMarkdownFiles {
         $global:LASTEXITCODE = 0
 
         if ($headExists) {
-            $diffOutput = @(& git -C $resolvedProjectRoot diff --name-only --diff-filter=d "$baseRef...HEAD" -- '*.md' 2>$null)
-            $diffExit = $LASTEXITCODE
-            $global:LASTEXITCODE = 0
-            if ($diffExit -eq 0) {
+            # Both reads are NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5,
+            # finding-45e3fe48fba68bc6): read as lines, git C-quoted a name with non-ASCII bytes, a tab or a double quote
+            # under core.quotePath=true ("docs/na\303\257ve.md"), Test-Path missed that spelling and the file was silently
+            # not linted; the trim lost a name's leading space.
+            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('diff', '--name-only', '-z', '--diff-filter=d', "$baseRef...HEAD", '--', '*.md')
+            if ($diffRun.Ok) {
                 $usedDiffPath = $true
-                foreach ($relPath in $diffOutput) {
-                    $trimmed = [string]$relPath
-                    if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
-                    $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath $trimmed.Trim()
+                foreach ($relPath in @($diffRun.Records)) {
+                    if ([string]::IsNullOrEmpty([string]$relPath)) { continue }
+                    $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath ([string]$relPath)
                     if (Test-Path -LiteralPath $absPath -PathType Leaf) {
                         $null = $markdownFiles.Add($absPath)
                     }
@@ -5225,14 +5226,11 @@ function Get-ChangedMarkdownFiles {
     # Activates when base-ref or HEAD is unavailable, OR when the diff path returned zero matches and
     # there might still be uncommitted edits the model just wrote.
     if (-not $usedDiffPath -or $markdownFiles.Count -eq 0) {
-        $statusOutput = @(& git -C $resolvedProjectRoot ls-files -m -o --exclude-standard -- '*.md' 2>$null)
-        $statusExit = $LASTEXITCODE
-        $global:LASTEXITCODE = 0
-        if ($statusExit -eq 0) {
-            foreach ($relPath in $statusOutput) {
-                $trimmed = [string]$relPath
-                if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
-                $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath $trimmed.Trim()
+        $listRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('ls-files', '-z', '-m', '-o', '--exclude-standard', '--', '*.md')
+        if ($listRun.Ok) {
+            foreach ($relPath in @($listRun.Records)) {
+                if ([string]::IsNullOrEmpty([string]$relPath)) { continue }
+                $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath ([string]$relPath)
                 if (Test-Path -LiteralPath $absPath -PathType Leaf) {
                     # Dedupe against anything already collected from the diff path.
                     if ($markdownFiles -notcontains $absPath) {
