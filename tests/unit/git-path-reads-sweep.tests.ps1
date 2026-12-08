@@ -301,6 +301,29 @@ $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
     $cite5 = Test-ReviewCitedFilesInTree -ReviewLines $review5 -ProjectRoot $repo5
     Assert-True ([bool]$cite5.TreeResolved -and [int]$cite5.CheckedCount -eq $cited5.Count) ("fixture: the tree resolves and every cited file is checked ({0} of {1})" -f $cite5.CheckedCount, $cited5.Count)
     Assert-True (@($cite5.MissingProduction).Count -eq 0 -and @($cite5.UnresolvedCited).Count -eq 0) ("no cited file reads as missing from the tree (missing: {0}; unresolved: {1})" -f (@($cite5.MissingProduction) -join ' | '), (@($cite5.UnresolvedCited) -join ' | '))
+
+    # Group #6. Get-SpecrewReviewedTreeSourceDrift read `git diff --name-only` between two reviewed trees as lines: a
+    # records-only change whose name git quotes ("docs/caf\303\251.md") missed the docs/ and .md exemptions, counted as
+    # source, and the review or coverage deferral it measured read as stale.
+    Write-Host 'Case 6: a records-only change between two reviewed trees is not source drift, whatever the record is called'
+    $repo6 = New-SweepRepo 'g6'
+    Write-SweepFile $repo6 'src/plain.ps1' "Write-Output 1`n"
+    $null = Save-SweepCommit $repo6 'reviewed'
+    $treeA6 = [string](& git -C $repo6 rev-parse 'HEAD^{tree}')
+    $records6 = @('docs/plain.md') + @($script:UnusualSegments | ForEach-Object { "docs/$_.md" })
+    foreach ($rel in $records6) { Write-SweepFile $repo6 $rel }
+    $null = Save-SweepCommit $repo6 'records'
+    $treeB6 = [string](& git -C $repo6 rev-parse 'HEAD^{tree}')
+    $drift6 = Get-SpecrewReviewedTreeSourceDrift -ProjectRoot $repo6 -CitedTreeId $treeA6 -CurrentTreeId $treeB6
+    Assert-True ([bool]$drift6.comparable -and @($drift6.source).Count -eq 0) ("a records-only change is no source drift (source: {0})" -f ((@($drift6.source) | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+    foreach ($rel in $records6) {
+        Assert-True ($rel -cin @($drift6.changed)) ("'{0}' is a changed path by its name (got: {1})" -f (Show-Name $rel), ((@($drift6.changed) | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+    }
+    Write-SweepFile $repo6 'src/plain.ps1' "Write-Output 2`n"
+    $null = Save-SweepCommit $repo6 'source'
+    $treeC6 = [string](& git -C $repo6 rev-parse 'HEAD^{tree}')
+    $drift6c = Get-SpecrewReviewedTreeSourceDrift -ProjectRoot $repo6 -CitedTreeId $treeA6 -CurrentTreeId $treeC6
+    Assert-True ('src/plain.ps1' -cin @($drift6c.source)) ("control: a source change is source drift (source: {0})" -f (@($drift6c.source) -join ' | '))
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
