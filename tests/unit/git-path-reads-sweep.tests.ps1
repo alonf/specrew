@@ -180,6 +180,52 @@ try {
     $paths9w = @($set9w.changed_paths | ForEach-Object { [string]$_ })
     Assert-True ($paths9w.Count -eq 1 -and $paths9w[0] -ceq 'src/warned.ps1') ("git's warning is not read as a changed path (got: {0})" -f ($paths9w -join ' | '))
     Assert-True ([string]$set9w.diff_inline -notmatch '(?m)^warning:') 'git''s warning is not part of the diff the co-reviewer sees'
+
+    # Groups #13 and #14 (fail-open). The reviewed-state digest read `git status -z`, `git ls-files -s -z` and
+    # `git ls-files -z` through PowerShell's native pipe, which decodes by the console's code page: -z, but a non-ASCII
+    # name came back garbled on a console that is not UTF-8 (a CLI run; the hook processes set UTF-8). Then the cache
+    # key left out the file's size and mtime, so a further edit reused a stale digest (#13); a 100755 file under
+    # core.filemode=false lost its exec bit in the digest tree, and a machinery file was not stripped from it (#14).
+    # Run in a child pwsh whose console code page is OEM 437; the tree is read back here through the NUL reader.
+    $repo13 = New-SweepRepo 'g13'
+    $null = & git -C $repo13 config core.filemode false 2>&1
+    $exec13 = 'tools/' + $script:Cafe + '.sh'
+    $machinery13 = '.specrew/' + $script:Cafe + '.json'
+    $edited13 = 'docs/' + $script:Cafe + '.md'
+    Write-SweepFile $repo13 'README.md'; Write-SweepFile $repo13 $exec13 "echo one`n"; Write-SweepFile $repo13 $machinery13 "{}`n"; Write-SweepFile $repo13 '.specrew/plain.json' "{}`n"; Write-SweepFile $repo13 $edited13 "# One`n"
+    $null = & git -C $repo13 add -A 2>&1
+    $null = & git -C $repo13 update-index --chmod=+x -- $exec13 2>&1
+    $null = & git -C $repo13 commit --quiet -m base 2>&1
+    $child13 = Join-Path $work 'digest-child.ps1'
+    [IO.File]::WriteAllText($child13, @'
+param([string]$RepoRoot, [string]$DigestScript, [string]$EditedPath)
+$ErrorActionPreference = 'Stop'
+try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437)
+. $DigestScript
+$edited = Join-Path $RepoRoot $EditedPath
+[IO.File]::WriteAllText($edited, "# Two`n", [Text.UTF8Encoding]::new($false))
+$key1 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $RepoRoot
+[IO.File]::WriteAllText($edited, "# Three, longer`n", [Text.UTF8Encoding]::new($false))
+$key2 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $RepoRoot
+$digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
+[pscustomobject]@{ CodePage = [Console]::OutputEncoding.CodePage; Key1 = $key1; Key2 = $key2; Ok = [bool]$digest.ok; TreeId = [string]$digest.tree_id; Reason = [string]$(if ($digest.PSObject.Properties['failure_reason']) { $digest.failure_reason } else { '' }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    Write-Host 'Case 13: the digest cache key changes when a non-ASCII file is edited again, on a console that is not UTF-8'
+    $childOut13 = @(& pwsh -NoProfile -File $child13 -RepoRoot $repo13 -DigestScript (Join-Path $repoRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1') -EditedPath $edited13 2>&1 | ForEach-Object { [string]$_ })
+    $result13 = $null
+    try { $result13 = ($childOut13 | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $result13 = $null }
+    Assert-True ($null -ne $result13 -and [int]$result13.CodePage -eq 437) ("fixture: the child's console code page is 437 (got: {0})" -f ($childOut13 -join ' | '))
+    if ($null -ne $result13) {
+        Assert-True (-not [string]::IsNullOrEmpty([string]$result13.Key1) -and [string]$result13.Key1 -ne [string]$result13.Key2) ("the key after the second edit differs from the key after the first (key1 {0}, key2 {1})" -f $result13.Key1, $result13.Key2)
+        Write-Host 'Case 14: the digest tree keeps a non-ASCII file''s exec bit and strips a non-ASCII machinery file, on a console that is not UTF-8'
+        Assert-True ([bool]$result13.Ok -and [string]$result13.TreeId -match '^[0-9a-f]{40}$') ("fixture: the digest was computed (ok: {0}; tree: {1}; reason: {2})" -f $result13.Ok, $result13.TreeId, $result13.Reason)
+        $tree14 = Invoke-SpecrewGitNulRecords -ProjectRoot $repo13 -Arguments @('ls-tree', '-r', '-z', [string]$result13.TreeId)
+        $entries14 = @{}
+        foreach ($rec in @($tree14.Records)) { $tab = $rec.IndexOf([char]9); if ($tab -gt 0) { $entries14[$rec.Substring($tab + 1)] = $rec.Substring(0, $tab).Split(' ')[0] } }
+        Assert-True ($entries14.ContainsKey($exec13) -and $entries14[$exec13] -eq '100755') ("'{0}' keeps mode 100755 in the digest tree (got: {1})" -f $exec13, $(if ($entries14.ContainsKey($exec13)) { $entries14[$exec13] } else { 'absent' }))
+        Assert-True (-not $entries14.ContainsKey($machinery13) -and -not $entries14.ContainsKey('.specrew/plain.json')) ("the machinery files are stripped from the digest tree (tree holds: {0})" -f (@($entries14.Keys | Sort-Object) -join ' | '))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
