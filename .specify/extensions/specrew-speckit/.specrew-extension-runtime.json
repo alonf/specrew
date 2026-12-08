@@ -412,7 +412,7 @@
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
-      "sha256": "b5878dd773578b4bec358ecb429ae6eaa5e2e3f9a8780a46634a026cc45f6ac2"
+      "sha256": "2ed05fd9bf99588e9f40ec7645be1c592ee806084372a870d08f5734c8ae78db"
     },
     {
       "path": "scripts/shared-governance.ps1",

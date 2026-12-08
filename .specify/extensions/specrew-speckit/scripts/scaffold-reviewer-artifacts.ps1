@@ -1502,26 +1502,46 @@ function Get-DiffArtifacts {
         $BaselineRef
     }
 
-    $numstatLines = @(& git -C $ProjectRoot diff --numstat $diffTarget -- 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # Both reads are NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group
+    # #2 with E1): read as lines, a changed file whose name git quotes was listed by its quoted spelling, so the
+    # sensitive-touchpoint scan and the public-API delta skipped it; and a rename came as "src/{old => new}" in --numstat
+    # and "R100<TAB>old<TAB>new" in --name-status, which the status pattern never matched, so it was listed under git's
+    # notation with status M. With -z a rename or copy is its own records: --name-status writes "R100", the source, the
+    # new path; --numstat writes "<added><TAB><removed><TAB>" with an empty path, then the source, then the new path. A
+    # rename is listed by its new path, status R (C for a copy).
+    $numstatRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--numstat', '-z', $diffTarget, '--')
+    if (-not $numstatRun.Ok) {
         return [pscustomobject]$result
     }
 
-    $nameStatusLookup = @{}
-    foreach ($line in @(& git -C $ProjectRoot diff --name-status $diffTarget -- 2>$null)) {
-        $match = [regex]::Match([string]$line, '^(?<status>[A-Z][0-9]?)\s+(?<path>.+)$')
-        if ($match.Success) {
-            $nameStatusLookup[$match.Groups['path'].Value.Trim()] = $match.Groups['status'].Value.Trim()
+    $nameStatusLookup = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    $statusRecords = @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-status', '-z', $diffTarget, '--')).Records)
+    for ($index = 0; $index -lt $statusRecords.Count; $index++) {
+        $statusLetter = ([string]$statusRecords[$index]).Substring(0, 1)
+        if ($statusLetter -cmatch '^[RC]$') {
+            if ($index + 2 -lt $statusRecords.Count) { $nameStatusLookup[[string]$statusRecords[$index + 2]] = $statusLetter }
+            $index += 2
+        }
+        else {
+            if ($index + 1 -lt $statusRecords.Count) { $nameStatusLookup[[string]$statusRecords[$index + 1]] = $statusLetter }
+            $index += 1
         }
     }
 
-    foreach ($line in $numstatLines) {
-        $match = [regex]::Match([string]$line, '^(?<added>\d+|-)\s+(?<removed>\d+|-)\s+(?<path>.+)$')
+    $numstatRecords = @($numstatRun.Records)
+    for ($index = 0; $index -lt $numstatRecords.Count; $index++) {
+        $match = [regex]::Match([string]$numstatRecords[$index], '^(?<added>\d+|-)\t(?<removed>\d+|-)\t(?<path>.*)$', [System.Text.RegularExpressions.RegexOptions]::Singleline)
         if (-not $match.Success) {
             continue
         }
 
-        $path = $match.Groups['path'].Value.Trim()
+        $path = $match.Groups['path'].Value
+        if ($path.Length -eq 0) {
+            # a rename or copy: the source record, then the new path
+            if ($index + 2 -ge $numstatRecords.Count) { break }
+            $path = [string]$numstatRecords[$index + 2]
+            $index += 2
+        }
         $result.Files += [pscustomobject]@{
             Path      = $path
             Added     = $match.Groups['added'].Value
