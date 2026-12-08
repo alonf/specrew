@@ -46,11 +46,27 @@ $script:Calls = [Collections.Generic.List[object]]::new()
 $script:Mode = 'record'
 $script:Stages = @('record')
 $script:CheckCalls = 0
+$script:FixText = ''; $script:FixExit = 0; $script:CheckText = ''; $script:CheckExit = 0
 function npx {
     $argList = @($args | ForEach-Object { [string]$_ })
     $script:Calls.Add([pscustomobject]@{ Args = $argList; Location = (Get-Location).Path; Line = ('npx ' + (($argList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')) })
     if ($script:Mode -eq 'throw') { throw [System.ComponentModel.Win32Exception]::new(206, 'The filename or extension is too long.') }
     $global:LASTEXITCODE = 0
+    if ($script:Mode -eq 'scripted') {
+        # Round 5 finding-1131cf538678c533 (Cases 16 and 17): each pass prints the text set for it and exits with the code
+        # set for it; '<md001>' prints markdownlint's own MD001 diagnostic for every file the launch was given, as
+        # markdownlint-cli does for an unfixable heading jump in both passes.
+        $isFix = $argList -contains '--fix'
+        if (-not $isFix) { $script:CheckCalls++ }
+        $text = if ($isFix) { $script:FixText } else { $script:CheckText }
+        $global:LASTEXITCODE = if ($isFix) { $script:FixExit } else { $script:CheckExit }
+        if ($text -eq '<md001>') {
+            foreach ($p in @($argList | Where-Object { $_ -match '\.md$' })) { Write-Output ('{0}:3 error MD001/heading-increment Heading levels should only increment by one level at a time [Expected: h2; Actual: h3]' -f $p) }
+            return
+        }
+        if (-not [string]::IsNullOrEmpty($text)) { return $text }
+        return
+    }
     if ($script:Mode -eq 'staged' -and $argList -notcontains '--fix') {
         $stage = $script:Stages[[Math]::Min($script:CheckCalls, $script:Stages.Count - 1)]
         $script:CheckCalls++
@@ -295,6 +311,72 @@ try {
     $gate15 = Invoke-StagedGate @('throw')
     Assert-True ($script:CheckCalls -eq 1) ("fixture: the first check launch could not start ({0})" -f $script:CheckCalls)
     Assert-True ($null -eq $gate15.Error -and $gate15.Text -match '(?i)could not start') ("the gate warns and goes on (got: {0})" -f $gate15.Text.Trim())
+
+    # Round 5 finding-1131cf538678c533 (rework on T010). The fix pass read ENOENT, "command not found", "is not
+    # recognized" or "cannot find" ANYWHERE in its output as the tool being unavailable, and returned before the check
+    # pass; the check pass had its own, narrower rule. markdownlint --fix prints the diagnostics it could not repair, each
+    # naming its file, so a changed docs/ENOENT.md with an unfixable MD001 made the step report the tool unavailable with
+    # no violation, and the gate warned and let the sync through. One rule now decides "unavailable" for both passes:
+    # npm's or the shell's own words only, never when the output names a Markdown file and line.
+    $script:GateFiles = @()
+    function Get-ChangedMarkdownFiles { param([string]$ProjectRoot) return $script:GateFiles }
+    function Set-ScriptedLaunch {
+        param([string]$FixText, [int]$FixExit, [string]$CheckText, [int]$CheckExit)
+        $script:Calls.Clear(); $script:Mode = 'scripted'; $script:CheckCalls = 0
+        $script:FixText = $FixText; $script:FixExit = $FixExit; $script:CheckText = $CheckText; $script:CheckExit = $CheckExit
+    }
+    function Invoke-ScriptedGate {
+        param([string[]]$Files, [string]$FixText, [int]$FixExit, [string]$CheckText, [int]$CheckExit)
+        Set-ScriptedLaunch -FixText $FixText -FixExit $FixExit -CheckText $CheckText -CheckExit $CheckExit
+        $script:GateFiles = $Files
+        $outcome = [pscustomobject]@{ Error = $null; Text = '' }
+        $out = @(try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $project 3>&1 2>&1 | ForEach-Object { [string]$_ } } catch { $outcome.Error = $_.Exception.Message })
+        $outcome.Text = (($out -join "`n") + "`n" + [string]$outcome.Error)
+        return $outcome
+    }
+    $wordNames = @('ENOENT.md', 'command not found.md', 'is not recognized as.md', 'cannot find.md')
+    foreach ($wordName in $wordNames) {
+        $wordPath = Join-Path $project ('docs/' + $wordName)
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $wordPath)) | Out-Null
+        [IO.File]::WriteAllText($wordPath, "# Title`n`n### Jumped a level`n", [Text.UTF8Encoding]::new($false))
+    }
+
+    Write-Host 'Case 16: the fix pass''s unfixable diagnostics name files whose names hold the "unavailable" words'
+    foreach ($wordName in $wordNames) {
+        $wordPath = Join-Path $project ('docs/' + $wordName)
+        $wordFinding = '^' + [regex]::Escape('docs/' + $wordName) + ':3: MD001/heading-increment$'
+        Set-ScriptedLaunch -FixText '<md001>' -FixExit 1 -CheckText '<md001>' -CheckExit 1
+        $step16 = Invoke-MarkdownLintAutoFix -MarkdownFiles @($wordPath) -ProjectRoot $project
+        Assert-True (-not [bool]$step16.MarkdownLintUnavailable -and $script:CheckCalls -eq 1) ("'{0}': the lint step does not read the diagnostic as the tool unavailable, and runs the check pass (unavailable: {1}; {2} check launches)" -f $wordName, $step16.MarkdownLintUnavailable, $script:CheckCalls)
+        Assert-True (@($step16.UnfixableViolations | Where-Object { $_ -match $wordFinding }).Count -eq 1) ("'{0}': the MD001 comes back as an unfixable violation (got: '{1}')" -f $wordName, (@($step16.UnfixableViolations) -join ' | '))
+        $gate16 = Invoke-ScriptedGate -Files @($wordPath) -FixText '<md001>' -FixExit 1 -CheckText '<md001>' -CheckExit 1
+        Assert-True ($null -ne $gate16.Error -and $gate16.Error -match [regex]::Escape('docs/' + $wordName + ':3: MD001')) ("'{0}': the gate halts and names the violation (got: {1})" -f $wordName, $gate16.Text.Trim())
+    }
+    Set-ScriptedLaunch -FixText '<md001>' -FixExit 1 -CheckText '<md001>' -CheckExit 1
+    $all16 = Invoke-MarkdownLintAutoFix -MarkdownFiles @($wordNames | ForEach-Object { Join-Path $project ('docs/' + $_) }) -ProjectRoot $project
+    Assert-True (-not [bool]$all16.MarkdownLintUnavailable -and @($all16.UnfixableViolations).Count -eq 4) ("all four in one batch: four violations, not the tool unavailable ({0} violations; unavailable: {1})" -f @($all16.UnfixableViolations).Count, $all16.MarkdownLintUnavailable)
+
+    Write-Host 'Case 16b: the tool''s own errors in the fix pass (a file it cannot open, a module it cannot find) are not the tool unavailable'
+    $okOne = @($files[0])
+    foreach ($toolError in @("Error: ENOENT: no such file or directory, open 'docs/gone.md'", "Error: Cannot find module 'markdownlint-rule-missing'")) {
+        Set-ScriptedLaunch -FixText $toolError -FixExit 1 -CheckText $toolError -CheckExit 1
+        $step16b = Invoke-MarkdownLintAutoFix -MarkdownFiles $okOne -ProjectRoot $project
+        Assert-True (-not [bool]$step16b.MarkdownLintUnavailable -and $script:CheckCalls -eq 1 -and @($step16b.UncheckedBatches).Count -eq 1) ("'{0}': the check pass runs and the batch is unchecked, not the tool unavailable (unavailable: {1}; {2} check launches; {3} unchecked)" -f $toolError, $step16b.MarkdownLintUnavailable, $script:CheckCalls, @($step16b.UncheckedBatches).Count)
+        $gate16b = Invoke-ScriptedGate -Files $okOne -FixText $toolError -FixExit 1 -CheckText $toolError -CheckExit 1
+        Assert-True ($null -ne $gate16b.Error -and $gate16b.Error -match '(?i)not checked') ("'{0}': the gate halts on the unchecked batch (got: {1})" -f $toolError, $gate16b.Text.Trim())
+    }
+
+    Write-Host 'Case 17: control - npm''s and the shell''s own "unavailable" words are the tool unavailable, in both passes'
+    foreach ($launchWords in @('npm ERR! code ENOENT', 'npm error code ENOENT', 'bash: npx: command not found', "'npx' is not recognized as an internal or external command,")) {
+        Set-ScriptedLaunch -FixText $launchWords -FixExit 1 -CheckText '' -CheckExit 0
+        $fix17 = Invoke-MarkdownLintAutoFix -MarkdownFiles $okOne -ProjectRoot $project
+        Assert-True ([bool]$fix17.MarkdownLintUnavailable -and $script:CheckCalls -eq 0) ("fix pass, '{0}': the tool unavailable, and the step stops there (unavailable: {1}; {2} check launches)" -f $launchWords, $fix17.MarkdownLintUnavailable, $script:CheckCalls)
+        Set-ScriptedLaunch -FixText '' -FixExit 0 -CheckText $launchWords -CheckExit 1
+        $check17 = Invoke-MarkdownLintAutoFix -MarkdownFiles $okOne -ProjectRoot $project -CheckOnly
+        Assert-True ([bool]$check17.MarkdownLintUnavailable -and @($check17.UncheckedBatches).Count -eq 0) ("check pass, '{0}': the tool unavailable, not an unchecked batch (unavailable: {1}; {2} unchecked)" -f $launchWords, $check17.MarkdownLintUnavailable, @($check17.UncheckedBatches).Count)
+        $gate17 = Invoke-ScriptedGate -Files $okOne -FixText $launchWords -FixExit 1 -CheckText '' -CheckExit 0
+        Assert-True ($null -eq $gate17.Error -and $gate17.Text -match '(?i)unavailable') ("gate, '{0}': it warns and goes on (got: {1})" -f $launchWords, $gate17.Text.Trim())
+    }
     $script:Mode = 'record'
 }
 finally {
