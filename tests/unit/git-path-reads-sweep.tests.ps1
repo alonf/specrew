@@ -72,6 +72,46 @@ try {
     foreach ($it in $expected4) {
         Assert-True ($it -in $got4) ("'{0}' is a scoped iteration (got: {1})" -f (Show-Name $it), (($got4 | ForEach-Object { Show-Name $_ }) -join ' | '))
     }
+
+    # Group #7 (fail-open). Test-PostShipProposalAmendmentGovernance read `git diff --name-only -- proposals/*.md` as
+    # trimmed lines: a shipped proposal whose name git quotes looked deleted on disk, its baseline could not be read, it
+    # was not treated as post-ship, and a body edit to it escaped the check without a word. Run through the real
+    # validator, as tests/unit/validate-governance.post-ship-proposal-amendment.tests.ps1 does, on a minimal workspace.
+    Write-Host 'Case 7: the post-ship proposal check warns on a body edit to a shipped proposal, whatever the proposal is called'
+    $repo7 = New-SweepRepo 'g7'
+    $fixtures7 = Join-Path $repoRoot 'tests/unit/fixtures/168-post-ship-proposal-amendment-discipline'
+    Write-SweepFile $repo7 'specs/168-post-ship-fixture/iterations/001/plan.md' ((@(
+                '# Iteration Plan: 001', '', '**Schema**: v1', '**Spec**: specs/168-post-ship-fixture/spec.md', '**Status**: planning',
+                '**Capacity**: 0.25/20 story_points', '**Started**: 2026-06-06', '', '## Tasks', '',
+                '| Task | Requirement | Story | Effort | Owner | Status |', '|---|---|---|---|---|---|', '| T001 | FR-001 | US1 | 0.25 | Implementer | planned |', '',
+                '## Effort Model', '', '| Setting | Value | Notes |', '|---|---|---|', '| Effort Unit | story_points | Fixture unit. |',
+                '| Planned Effort | 0.25 | Fixture planned effort. |', '| Capacity per Iteration | 20 | Fixture capacity. |', '| Iteration Bounding | scope | Fixture bounding. |',
+                '| Time Limit (hours) | n/a | Scope-bounded fixture. |', '| Overcommit Threshold | 1.0 | Fixture threshold. |', '| Defer Strategy | manual | Fixture strategy. |',
+                '| Calibration Enabled | true | Fixture calibration setting. |', '', '## Concurrency Rationale', '', 'All fixture work is serial.', '') -join "`n"))
+    Write-SweepFile $repo7 'specs/168-post-ship-fixture/spec.md' "# Fixture Spec`n`n## Requirements`n`n- FR-001: Fixture requirement.`n"
+    Write-SweepFile $repo7 '.squad/team.md' ((@('# Team', '', '## Specrew Baseline Roles', '', '| Role | Owner |', '|---|---|', '| Spec Steward | Spec Steward |', '| Planner | Planner |', '| Implementer | Implementer |', '| Reviewer | Reviewer |', '| Retro Facilitator | Retro Facilitator |', '') -join "`n"))
+    $baseText7 = [IO.File]::ReadAllText((Join-Path $fixtures7 'base-proposal.md')).Replace('__STATUS__', 'shipped')
+    $editText7 = [IO.File]::ReadAllText((Join-Path $fixtures7 'unsafe-body-edit.md')).Replace('__STATUS__', 'shipped')
+    $proposals7 = [ordered]@{ '901' = 'proposals/901-plain.md' }
+    $n7 = 902
+    foreach ($segment in $script:UnusualSegments) { $proposals7[[string]$n7] = "proposals/$n7-$segment.md"; $n7++ }
+    foreach ($rel in $proposals7.Values) { Write-SweepFile $repo7 $rel $baseText7 }
+    $null = Save-SweepCommit $repo7 'base'
+    $null = & git -C $repo7 update-ref refs/remotes/origin/main HEAD 2>&1
+    $null = & git -C $repo7 checkout --quiet -B feature/post-ship 2>&1
+    foreach ($rel in $proposals7.Values) { Write-SweepFile $repo7 $rel $editText7 }
+    $null = Save-SweepCommit $repo7 'edit'
+    $saved7 = @{ Scope = $env:SPECREW_SCOPE_BASE_REF; Github = $env:GITHUB_BASE_REF }
+    try {
+        $env:SPECREW_SCOPE_BASE_REF = ''; $env:GITHUB_BASE_REF = ''
+        $out7 = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1') -ProjectPath $repo7 -IterationPath (Join-Path $repo7 'specs/168-post-ship-fixture/iterations/001') -NoCacheRead -NoParallel 2>&1 | ForEach-Object { [string]$_ })
+    }
+    finally { $env:SPECREW_SCOPE_BASE_REF = $saved7.Scope; $env:GITHUB_BASE_REF = $saved7.Github }
+    $warn7 = @($out7 | Where-Object { $_ -match 'WARN \[post-ship-proposal\] normative-body-edit' })
+    Assert-True (@($warn7 | Where-Object { $_ -match 'proposals/901-plain\.md' }).Count -ge 1) ("control: the plain proposal's body edit is warned (warnings: {0})" -f ($warn7 -join ' | '))
+    foreach ($key in @($proposals7.Keys | Where-Object { $_ -ne '901' })) {
+        Assert-True (@($warn7 | Where-Object { $_ -match ('proposals/{0}-' -f $key) }).Count -ge 1) ("'{0}': its body edit is warned (warnings: {1})" -f (Show-Name $proposals7[$key]), (($warn7 | ForEach-Object { Show-Name $_ }) -join ' | '))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
