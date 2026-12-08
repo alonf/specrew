@@ -377,6 +377,83 @@ try {
         $gate17 = Invoke-ScriptedGate -Files $okOne -FixText $launchWords -FixExit 1 -CheckText '' -CheckExit 0
         Assert-True ($null -eq $gate17.Error -and $gate17.Text -match '(?i)unavailable') ("gate, '{0}': it warns and goes on (got: {1})" -f $launchWords, $gate17.Text.Trim())
     }
+
+    # Round 5 finding-45e3fe48fba68bc6 (rework on T010). Get-ChangedMarkdownFiles read `git diff --name-only` and
+    # `git ls-files` as ordinary lines and trimmed them: with core.quotePath=true git C-quotes a name with non-ASCII bytes,
+    # a tab or a double quote ("docs/na\303\257ve.md"), Test-Path missed that spelling, and the file was silently not
+    # linted; the trim lost a name's leading space. Both reads now go through the shared NUL reader. This runs the REAL
+    # collector (in a child scope, as Case 8 does), nothing stubbed, in scratch repositories with core.quotePath=true:
+    # one with a base ref (the diff branch) and one without (the fallback branch). A tab or a double quote cannot be in a
+    # Windows file name; those two names are made and checked where the platform allows them.
+    function New-QuotePathRepo {
+        param([string]$Name)
+        $repo = Join-Path $work $Name
+        [IO.Directory]::CreateDirectory($repo) | Out-Null
+        foreach ($a in @(@('init', '--quiet', '-b', 'main'), @('config', 'user.email', 'test@example.com'), @('config', 'user.name', 'Test'), @('config', 'core.autocrlf', 'false'), @('config', 'core.quotePath', 'true'))) { $null = & git -C $repo @a 2>&1 }
+        return $repo
+    }
+    function Write-FixtureFile {
+        param([string]$Repo, [string]$Relative)
+        $p = Join-Path $Repo $Relative
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $p)) | Out-Null
+        [IO.File]::WriteAllText($p, "# Title`n`n### Jumped a level`n", [Text.UTF8Encoding]::new($false))
+    }
+    function Get-RealCollectorList {
+        param([string]$Repo, [AllowEmptyString()][string]$BaseRef)
+        $saved = @{ Scope = $env:SPECREW_SCOPE_BASE_REF; Github = $env:GITHUB_BASE_REF }
+        try {
+            $env:SPECREW_SCOPE_BASE_REF = $BaseRef; $env:GITHUB_BASE_REF = ''
+            return @(& {
+                    . (Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1')
+                    @(Get-ChangedMarkdownFiles -ProjectRoot $Repo) | ForEach-Object { [IO.Path]::GetRelativePath($Repo, [string]$_).Replace('\', '/') }
+                })
+        }
+        finally { $env:SPECREW_SCOPE_BASE_REF = $saved.Scope; $env:GITHUB_BASE_REF = $saved.Github }
+    }
+    $unusual = @(('docs/na' + [char]0x00EF + 've.md'), ' leading space.md', 'docs/trailing space .md')
+    if (-not $IsWindows) { $unusual += @("docs/tab`tname.md", 'docs/quote"name.md') }
+
+    Write-Host 'Case 18: the diff branch lists every changed Markdown file under core.quotePath=true, a rename by its new name'
+    $repo18 = New-QuotePathRepo 'git18'
+    Write-FixtureFile $repo18 'README.md'; Write-FixtureFile $repo18 'docs/old-name.md'
+    $null = & git -C $repo18 add -A 2>&1; $null = & git -C $repo18 commit --quiet -m base 2>&1
+    $base18 = [string](& git -C $repo18 rev-parse HEAD)
+    foreach ($rel in $unusual) { Write-FixtureFile $repo18 $rel }
+    $renamed = 'docs/renamed-caf' + [char]0x00E9 + '.md'
+    $null = & git -C $repo18 mv 'docs/old-name.md' $renamed 2>&1
+    $null = & git -C $repo18 add -A 2>&1; $null = & git -C $repo18 commit --quiet -m change 2>&1
+    $quoted18 = @(& git -C $repo18 diff --name-only "$base18...HEAD" -- '*.md' 2>$null)
+    Assert-True (@($quoted18 | Where-Object { $_ -match '^"' }).Count -ge 1 -and @(& git -C $repo18 status --porcelain).Count -eq 0) ("fixture: git quotes at least one name in its line output, and the tree is committed (quoted: {0})" -f (@($quoted18 | Where-Object { $_ -match '^"' }) -join ', '))
+    $listed18 = Get-RealCollectorList -Repo $repo18 -BaseRef $base18
+    foreach ($rel in $unusual + @($renamed)) {
+        Assert-True ($rel -in $listed18) ("diff branch: '{0}' is listed (got: {1})" -f ($rel -replace "`t", '<TAB>'), (($listed18 | ForEach-Object { $_ -replace "`t", '<TAB>' }) -join ' | '))
+    }
+    Assert-True ('docs/old-name.md' -notin $listed18 -and 'README.md' -notin $listed18) ("diff branch: the rename's old name and the unchanged file are not listed (got: {0})" -f ($listed18 -join ' | '))
+    $script:Calls.Clear(); $script:Mode = 'record'
+    $saved18 = $env:SPECREW_SCOPE_BASE_REF
+    try {
+        $env:SPECREW_SCOPE_BASE_REF = $base18
+        $null = & {
+            . (Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1')
+            try { Invoke-PreBoundaryMarkdownLintGate -ProjectPath $repo18 3>$null 2>$null | Out-Null } catch { }
+        }
+    }
+    finally { $env:SPECREW_SCOPE_BASE_REF = $saved18 }
+    $launched18 = @($script:Calls | Where-Object { $_.Args -notcontains '--fix' } | ForEach-Object { @($_.Args | Where-Object { $_ -match '\.md$' }) })
+    Assert-True (@(($unusual + @($renamed)) | Where-Object { $_ -notin $launched18 }).Count -eq 0) ("the sync's lint gate launches the check on every one of them (launched: {0})" -f (($launched18 | ForEach-Object { $_ -replace "`t", '<TAB>' }) -join ' | '))
+
+    Write-Host 'Case 19: the fallback branch (no base ref) lists untracked and modified Markdown files under core.quotePath=true'
+    $repo19 = New-QuotePathRepo 'git19'
+    $modified19 = 'docs/caf' + [char]0x00E9 + '.md'
+    Write-FixtureFile $repo19 'README.md'; Write-FixtureFile $repo19 $modified19
+    $null = & git -C $repo19 add -A 2>&1; $null = & git -C $repo19 commit --quiet -m base 2>&1
+    foreach ($rel in $unusual) { Write-FixtureFile $repo19 $rel }
+    [IO.File]::AppendAllText((Join-Path $repo19 $modified19), "`nMore.`n", [Text.UTF8Encoding]::new($false))
+    $listed19 = Get-RealCollectorList -Repo $repo19 -BaseRef ''
+    foreach ($rel in $unusual + @($modified19)) {
+        Assert-True ($rel -in $listed19) ("fallback branch: '{0}' is listed (got: {1})" -f ($rel -replace "`t", '<TAB>'), (($listed19 | ForEach-Object { $_ -replace "`t", '<TAB>' }) -join ' | '))
+    }
+    Assert-True ('README.md' -notin $listed19) ("fallback branch: the unchanged file is not listed (got: {0})" -f ($listed19 -join ' | '))
     $script:Mode = 'record'
 }
 finally {
