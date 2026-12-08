@@ -325,6 +325,111 @@ $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
     $drift6c = Get-SpecrewReviewedTreeSourceDrift -ProjectRoot $repo6 -CitedTreeId $treeA6 -CurrentTreeId $treeC6
     Assert-True ('src/plain.ps1' -cin @($drift6c.source)) ("control: a source change is source drift (source: {0})" -f (@($drift6c.source) -join ' | '))
 
+    # Groups #10 to #12: the review sign-off gate (review-signoff-evidence-gate.ps1), loaded through the co-review
+    # runtime's own loader.
+    . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/_load.ps1')
+    $feature10 = '207-demo'
+    $records10 = @('plain') + @($script:UnusualSegments) | ForEach-Object { "specs/$feature10/quality/$_.md" }
+
+    # Group #12 (fail-open). Get-ReviewCampaignChangedPathsSinceResult read `git diff --name-only` between the reviewed
+    # and current trees as trimmed lines, and the records-only classifier trimmed each path again: a change under a
+    # top-level folder named " specs" read as the active feature's records, so a review it moved past stayed current.
+    # A records file whose name git quotes read as source instead, and staled the review.
+    Write-Host 'Case 12: the changed paths since a reviewed tree are listed by their names, and only the feature''s records are records'
+    $repo12 = New-SweepRepo 'g12'
+    Write-SweepFile $repo12 'src/plain.ps1' "Write-Output 1`n"
+    $null = Save-SweepCommit $repo12 'reviewed'
+    $treeA12 = [string](& git -C $repo12 rev-parse 'HEAD^{tree}')
+    foreach ($rel in $records10) { Write-SweepFile $repo12 $rel }
+    $null = Save-SweepCommit $repo12 'records'
+    $treeB12 = [string](& git -C $repo12 rev-parse 'HEAD^{tree}')
+    $lead12 = " specs/$feature10/review-signoff-listing.json"
+    Write-SweepFile $repo12 $lead12 '{}'
+    $null = Save-SweepCommit $repo12 'not records'
+    $treeC12 = [string](& git -C $repo12 rev-parse 'HEAD^{tree}')
+    $changedB12 = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $repo12 -ReviewedDigest $treeA12 -CurrentDigest $treeB12)
+    foreach ($rel in $records10) {
+        Assert-True ($rel -cin $changedB12) ("'{0}' is a changed path by its name (got: {1})" -f (Show-Name $rel), (($changedB12 | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+    }
+    Assert-True (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $changedB12 -RepoRoot $repo12 -FeatureId $feature10) ("a change to the feature's records only is records-only (paths: {0})" -f (($changedB12 | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+    $changedC12 = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $repo12 -ReviewedDigest $treeB12 -CurrentDigest $treeC12)
+    Assert-True ($changedC12.Count -eq 1 -and $changedC12[0] -ceq $lead12) ("'{0}' is a changed path by its name (got: {1})" -f $lead12, (($changedC12 | ForEach-Object { "[$_]" }) -join ' | '))
+    Assert-True (-not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths @("specs/$feature10/review.md", ' ') -RepoRoot $repo12 -FeatureId $feature10)) "a change to a file named ' ' (one space, a legal name off Windows) is not skipped as an empty path: the delta is not records-only"
+    Assert-True (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths @("specs/$feature10/review-signoff-listing.json") -RepoRoot $repo12 -FeatureId $feature10) "control: the feature's own review-signoff-listing.json is records"
+
+    # Group #12 on a console whose code page is not UTF-8: PowerShell's pipe from `& git` decoded git's UTF-8 by the
+    # console code page, so with core.quotepath=false a non-ASCII name still came back misspelled.
+    $child12 = Join-Path $work 'gate-child.ps1'
+    [IO.File]::WriteAllText($child12, @'
+param([string]$RepoRoot, [string]$Runtime, [string]$Reviewed, [string]$Current)
+$ErrorActionPreference = 'Stop'
+try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437)
+$global:OutputEncoding = [Text.Encoding]::GetEncoding(437)
+. (Join-Path $Runtime '_load.ps1')
+$paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -ReviewedDigest $Reviewed -CurrentDigest $Current)
+[ordered]@{ CodePage = [Console]::OutputEncoding.CodePage; Hex = @($paths | ForEach-Object { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$_)) }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    $childOut12 = @(& pwsh -NoProfile -File $child12 -RepoRoot $repo12 -Runtime (Join-Path $repoRoot 'scripts/internal/continuous-co-review') -Reviewed $treeA12 -Current $treeB12 2>&1 | ForEach-Object { [string]$_ })
+    $result12 = $null
+    try { $result12 = ($childOut12 | Where-Object { $_ -match '^\{"CodePage"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+    Assert-True ($null -ne $result12 -and [int]$result12.CodePage -eq 437) ("fixture: the child's console code page is 437 (got: {0})" -f ($childOut12 -join ' | '))
+    if ($null -ne $result12) {
+        $cafe12 = "specs/$feature10/quality/$($script:Cafe).md"
+        $got12 = @($result12.Hex | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$_)) })
+        Assert-True ($cafe12 -cin $got12) ("on a code page 437 console, '{0}' is a changed path by its name (got: {1})" -f $cafe12, ($got12 -join ' | '))
+    }
+
+    # Group #11. Get-SpecrewCarriedSignoffOverrideAuthorization read `git diff --name-only` between the accepted tree
+    # and the current one as lines under core.quotePath=true: a records-only move whose record git quotes
+    # ("specs/207-demo/quality/caf\303\251.md") read as source, so the human's acceptance did not carry and the gate
+    # asked for the same acceptance again.
+    Write-Host 'Case 11: a partial sign-off acceptance carries across a records-only change, whatever the record is called'
+    $override11 = Join-Path $repo12 '.specrew/review/signoff-gate/override-authorizations'
+    [IO.Directory]::CreateDirectory($override11) | Out-Null
+    $fact11 = [ordered]@{ fact_type = 'review-signoff-partial-override'; authority_kind = 'human'; campaign_id = 'cmp-207-demo-i001'; target_tree_id = $treeA12; observed_at = '2026-12-08T00:00:00Z' }
+    [IO.File]::WriteAllText((Join-Path $override11 'accepted.json'), ($fact11 | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    $carried11 = Get-SpecrewCarriedSignoffOverrideAuthorization -ProjectRoot $repo12 -CurrentTreeId $treeB12 -CampaignId 'cmp-207-demo-i001' -FeatureId $feature10
+    Assert-True ($null -ne $carried11 -and [string]$carried11.target_tree_id -ceq $treeA12) ("the acceptance carries across the records-only change ({0})" -f (($records10 | ForEach-Object { Show-Name $_ }) -join ' | '))
+    Write-SweepFile $repo12 'src/plain.ps1' "Write-Output 2`n"
+    $null = Save-SweepCommit $repo12 'source'
+    $treeD12 = [string](& git -C $repo12 rev-parse 'HEAD^{tree}')
+    $notCarried11 = Get-SpecrewCarriedSignoffOverrideAuthorization -ProjectRoot $repo12 -CurrentTreeId $treeD12 -CampaignId 'cmp-207-demo-i001' -FeatureId $feature10
+    Assert-True ($null -eq $notCarried11) 'control: the acceptance does not carry across a change to src/plain.ps1'
+
+    # Group #10. Test-ReviewCampaignFinalizationEnvelope read `git diff --name-only` (the reviewed digest against the
+    # reviewed commit) and `git diff-tree --name-status` (the finalization commit) as lines: a machinery file whose name
+    # git quotes was not recognised as stripped from the digest, and a valid finalization was refused. Its review
+    # contract checks are stood in for here; the git reads are real.
+    Write-Host 'Case 10: a finalization is valid when the reviewed digest differs from its commit only in machinery, whatever those files are called'
+    $repo10 = New-SweepRepo 'g10'
+    Write-SweepFile $repo10 'src/plain.ps1' "Write-Output 1`n"
+    $null = Save-SweepCommit $repo10 'source'
+    $digest10 = [string](& git -C $repo10 rev-parse 'HEAD^{tree}')
+    foreach ($seg in @('plain') + @($script:UnusualSegments)) { Write-SweepFile $repo10 ".specrew/$seg.json" '{}' }
+    $reviewedCommit10 = Save-SweepCommit $repo10 'machinery'
+    Write-SweepFile $repo10 "specs/$feature10/iterations/001/review.md" "# Final review evidence`n"
+    $finalization10 = Save-SweepCommit $repo10 'finalization'
+    $current10 = [string](& git -C $repo10 rev-parse 'HEAD^{tree}')
+    $result10 = [pscustomobject]@{ completion = 'complete'; verdict = 'pass'; runtime_outcome = 'completed'; termination_verified = $true; containment = 'verified'; currentness = 'current'; validation = 'valid'; can_approve_current = $true }
+    $factObj10 = [pscustomobject]@{ run_id = 'run-sweep-10'; reviewed_digest = $digest10; finalization_commit = $finalization10 }
+    $envelope10 = & {
+        function Test-ReviewAuthorityContractObject { param($ContractName, $InputObject, $ExpectedCampaignId, $ExpectedRunId, $ExpectedTargetDigest) [pscustomobject]@{ valid = $true; category = '' } }
+        Test-ReviewCampaignFinalizationEnvelope -RepoRoot $repo10 -CampaignId 'cmp-207-demo-i001' -Result $result10 -Fact $factObj10 -CurrentDigest $current10 -FeatureId $feature10 -IterationNumber '001'
+    }
+    Assert-True ([string]$envelope10.reason -ceq 'valid') ("the finalization is valid (reason: {0}; machinery: {1})" -f $envelope10.reason, ((@('plain') + @($script:UnusualSegments) | ForEach-Object { Show-Name ".specrew/$_.json" }) -join ' | '))
+    Assert-True (@($envelope10.changed_paths).Count -eq 1 -and [string]@($envelope10.changed_paths)[0] -ceq "specs/$feature10/iterations/001/review.md") ("the finalization's changed path is its review.md (got: {0})" -f (@($envelope10.changed_paths) -join ' | '))
+    Write-SweepFile $repo10 'src/plain.ps1' "Write-Output 2`n"
+    $null = & git -C $repo10 add -A 2>&1
+    $null = & git -C $repo10 commit --quiet --amend --no-edit 2>&1
+    $finalization10b = [string](& git -C $repo10 rev-parse HEAD)
+    $factObj10b = [pscustomobject]@{ run_id = 'run-sweep-10'; reviewed_digest = $digest10; finalization_commit = $finalization10b }
+    $envelope10b = & {
+        function Test-ReviewAuthorityContractObject { param($ContractName, $InputObject, $ExpectedCampaignId, $ExpectedRunId, $ExpectedTargetDigest) [pscustomobject]@{ valid = $true; category = '' } }
+        Test-ReviewCampaignFinalizationEnvelope -RepoRoot $repo10 -CampaignId 'cmp-207-demo-i001' -Result $result10 -Fact $factObj10b -CurrentDigest ([string](& git -C $repo10 rev-parse 'HEAD^{tree}')) -FeatureId $feature10 -IterationNumber '001'
+    }
+    Assert-True ([string]$envelope10b.reason -like 'finalization-path-denied:*') ("control: a finalization commit that also changes source is refused (reason: {0})" -f $envelope10b.reason)
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
