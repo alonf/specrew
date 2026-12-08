@@ -226,6 +226,23 @@ $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
         Assert-True ($entries14.ContainsKey($exec13) -and $entries14[$exec13] -eq '100755') ("'{0}' keeps mode 100755 in the digest tree (got: {1})" -f $exec13, $(if ($entries14.ContainsKey($exec13)) { $entries14[$exec13] } else { 'absent' }))
         Assert-True (-not $entries14.ContainsKey($machinery13) -and -not $entries14.ContainsKey('.specrew/plain.json')) ("the machinery files are stripped from the digest tree (tree holds: {0})" -f (@($entries14.Keys | Sort-Object) -join ' | '))
     }
+
+    # Group #1. Get-SpecrewPrContext read `git diff --name-only` as trimmed lines: a changed file whose name git quotes
+    # failed every allowed-scope glob of the work-kind validator (a false changed-file-scope failure), and a root file's
+    # leading space was trimmed away.
+    Write-Host 'Case 1: the forge-neutral PR context lists every changed file by its real name'
+    . (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/provider-adapter.ps1')
+    $repo1 = New-SweepRepo 'g1'
+    Write-SweepFile $repo1 'README.md'
+    $base1 = Save-SweepCommit $repo1 'base'
+    $names1 = @('docs/plain.md') + @($script:UnusualSegments | ForEach-Object { "docs/$_.md" }) + @($script:UnusualSegments | ForEach-Object { "$_-root.md" })
+    foreach ($rel in $names1) { Write-SweepFile $repo1 $rel }
+    $null = Save-SweepCommit $repo1 'changed'
+    $context1 = Get-SpecrewPrContext -ProjectPath $repo1 -BaseRef $base1 -HeadRef 'HEAD'
+    $files1 = @($context1['changed_files'] | ForEach-Object { [string]$_ })
+    foreach ($rel in $names1) {
+        Assert-True ($rel -cin $files1) ("'{0}' is a changed file by its name (got: {1})" -f (Show-Name $rel), (($files1 | ForEach-Object { Show-Name $_ }) -join ' | '))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
