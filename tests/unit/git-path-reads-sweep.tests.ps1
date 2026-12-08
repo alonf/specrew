@@ -145,6 +145,41 @@ try {
             Assert-True ($entry.Count -eq 1 -and [bool]$entry[0].IsSource) ("{0} '{1}' is listed by its name, as source (got: {2})" -f $kinds8[$k], (Show-Name $rel), ((@($diff8.Files) | ForEach-Object { Show-Name ([string]$_.Path) }) -join ' | '))
         }
     }
+
+    # Group #9 (fail-open) with E3. Get-ContinuousCoReviewCheckpointDiff read `git diff --name-only` as lines: a changed
+    # file whose name git quotes was listed by its quoted spelling, the follow-up `git diff -- <that spelling>` matched
+    # nothing, and the co-reviewer never saw that file's diff. Invoke-ContinuousCoReviewGit also appended git's stderr to
+    # its Output, so a warning git prints while exiting 0 (the line-ending warning, measured) was read as a changed path.
+    Write-Host 'Case 9: the co-review checkpoint diff lists and shows every changed file by its real name, and no warning as a path'
+    . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/checkpoint-diff-provider.ps1')
+    $repo9 = New-SweepRepo 'g9'
+    Write-SweepFile $repo9 'README.md'
+    $names9 = [ordered]@{}
+    $n9 = 1
+    foreach ($segment in @('plain') + $script:UnusualSegments) { $names9["src/$segment-c.ps1"] = "marker-committed-$n9"; $names9["src/$segment-w.ps1"] = "marker-worktree-$n9"; $n9++ }
+    # The -w files are tracked from the base and modified in the working tree (git diff lists no untracked file).
+    foreach ($rel in @($names9.Keys | Where-Object { $_ -match '-w\.ps1$' })) { Write-SweepFile $repo9 $rel "Write-Output 'base'`n" }
+    $base9 = Save-SweepCommit $repo9 'base'
+    foreach ($rel in @($names9.Keys | Where-Object { $_ -match '-c\.ps1$' })) { Write-SweepFile $repo9 $rel ("Write-Output '{0}'`n" -f $names9[$rel]) }
+    $null = Save-SweepCommit $repo9 'committed'
+    foreach ($rel in @($names9.Keys | Where-Object { $_ -match '-w\.ps1$' })) { Write-SweepFile $repo9 $rel ("Write-Output '{0}'`n" -f $names9[$rel]) }
+    $set9 = Get-ContinuousCoReviewCheckpointDiff -RepoRoot $repo9 -BaselineRef $base9 -CheckpointId 'cp-sweep-9'
+    $paths9 = @($set9.changed_paths | ForEach-Object { [string]$_ })
+    foreach ($rel in $names9.Keys) {
+        Assert-True ($rel -cin $paths9) ("'{0}' is a changed path by its name (got: {1})" -f (Show-Name $rel), (($paths9 | ForEach-Object { Show-Name $_ }) -join ' | '))
+        Assert-True ([string]$set9.diff_inline -match [regex]::Escape($names9[$rel])) ("'{0}': its diff is in what the co-reviewer sees ({1})" -f (Show-Name $rel), $names9[$rel])
+    }
+    $repo9w = New-SweepRepo 'g9w'
+    $null = & git -C $repo9w config core.autocrlf true 2>&1
+    Write-SweepFile $repo9w 'src/warned.ps1' "Write-Output 'one'`n"
+    $base9w = Save-SweepCommit $repo9w 'base'
+    Write-SweepFile $repo9w 'src/warned.ps1' "Write-Output 'two'`n"
+    $fixture9w = @(& git -C $repo9w diff --name-only $base9w -- 2>&1 | ForEach-Object { [string]$_ })
+    Assert-True (@($fixture9w | Where-Object { $_ -match '^warning:' }).Count -ge 1) ("fixture: git warns on stderr and exits 0 for this diff (got: {0})" -f ($fixture9w -join ' | '))
+    $set9w = Get-ContinuousCoReviewCheckpointDiff -RepoRoot $repo9w -BaselineRef $base9w -CheckpointId 'cp-sweep-9w'
+    $paths9w = @($set9w.changed_paths | ForEach-Object { [string]$_ })
+    Assert-True ($paths9w.Count -eq 1 -and $paths9w[0] -ceq 'src/warned.ps1') ("git's warning is not read as a changed path (got: {0})" -f ($paths9w -join ' | '))
+    Assert-True ([string]$set9w.diff_inline -notmatch '(?m)^warning:') 'git''s warning is not part of the diff the co-reviewer sees'
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
