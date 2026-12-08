@@ -5267,6 +5267,29 @@ function Get-ChangedMarkdownFiles {
     return @($filtered)
 }
 
+function Test-SpecrewMarkdownLintUnavailableOutput {
+    # The one rule both passes of the lint step use to decide that the tool is unavailable (feature 207 round 5,
+    # finding-1131cf538678c533). Only npm's or the shell's own words count: npm's ENOENT code line, or a shell saying npx,
+    # npm, node or markdownlint is not found or not recognized, each at the start of its line. Output that names a
+    # Markdown file and line is never this: markdownlint prints the diagnostics it could not repair, each naming its file,
+    # so a file named docs/ENOENT.md was read as the tool unavailable by the fix pass's old rule (any of ENOENT, "command
+    # not found", "is not recognized" or "cannot find" anywhere), and the step returned with no violation. The tool's own
+    # errors (a file it cannot open, a module it cannot find) are not the tool unavailable either: the tool ran.
+    param(
+        [AllowNull()]
+        [AllowEmptyString()]
+        [string]$Text
+    )
+
+    if ([string]::IsNullOrEmpty($Text)) { return $false }
+    if ($Text -match '(?m)^.+\.md:\d+') { return $false }
+    $tool = '(?:npx|npm|node|markdownlint(?:-cli)?)'
+    if ($Text -match '(?m)^npm (?:ERR!|error) code ENOENT\b') { return $true }
+    if ($Text -match ('(?m)^(?:\S+: )?(?:line \d+: )?{0}: command not found' -f $tool)) { return $true }
+    if ($Text -match ("(?m)^'{0}' is not recognized as an internal or external command" -f $tool)) { return $true }
+    return $false
+}
+
 function Invoke-MarkdownLintAutoFix {
     # Proposal 088: runs `markdownlint-cli --fix` against the supplied .md files,
     # detects which were auto-fixed (via `git diff --quiet`), and collects any
@@ -5390,7 +5413,6 @@ function Invoke-MarkdownLintAutoFix {
     if ($current.Count -gt 0) { $batches.Add($current.ToArray()) | Out-Null }
     if ($batches.Count -eq 0) { return (& $complete) }
 
-    $unavailablePattern = 'ENOENT|command not found|is not recognized|cannot find'
     Push-Location -LiteralPath $resolvedProjectRoot
     try {
         # Pass 1: invoke markdownlint-cli --fix, batch by batch (never in check-only mode)
@@ -5400,8 +5422,9 @@ function Invoke-MarkdownLintAutoFix {
             try { $fixOutput = & npx @fixArgs 2>&1 }
             catch { $result.LaunchFailure = [string]$_.Exception.Message; return (& $complete) }
             $fixOutputText = ($fixOutput | ForEach-Object { [string]$_ }) -join "`n"
-            # Detect "command not found" / launch failure (graceful degradation)
-            if ($fixOutputText -match $unavailablePattern) {
+            # The tool unavailable at a fix launch, by the same rule as the check pass: the diagnostics this pass prints
+            # for what it could not repair name their files, and a file's name is never read as the tool missing.
+            if (Test-SpecrewMarkdownLintUnavailableOutput -Text $fixOutputText) {
                 $result.MarkdownLintUnavailable = $true
                 return (& $complete)
             }
@@ -5419,8 +5442,9 @@ function Invoke-MarkdownLintAutoFix {
             # the fix pass, whatever the exit code: before round 4 it was read as clean (exit 0) or as an unchecked batch
             # (nonzero), and the batches after it were launched anyway. Only npm's or the shell's own words count here, not
             # the tool's: markdownlint reporting a file it cannot open ("ENOENT: no such file") or a config it cannot find
-            # ran and failed, and stays an unchecked batch. A line naming a file and line is never read as this.
-            if ($checkText -match '(?m)^npm (ERR!|error) code ENOENT|command not found|is not recognized as' -and $checkText -notmatch '(?m)^.+\.md:\d+') {
+            # ran and failed, and stays an unchecked batch. A line naming a file and line is never read as this. Both
+            # passes use the one rule (round 5, finding-1131cf538678c533).
+            if (Test-SpecrewMarkdownLintUnavailableOutput -Text $checkText) {
                 $result.MarkdownLintUnavailable = $true
                 return (& $complete)
             }
