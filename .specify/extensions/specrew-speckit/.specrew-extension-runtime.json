@@ -288,7 +288,7 @@
     },
     {
       "path": "scripts/git-status-entries.ps1",
-      "sha256": "e3bd7386b90747d5c6511ac5cc98a6a7f2b3a57a84687c5e30f0f962e054ad98"
+      "sha256": "9e750d0725be55d8199aa254cf705f9dc3d0284d13565e1ff807a4771b15431f"
     },
     {
       "path": "scripts/initialize-workshop-controller-state.ps1",

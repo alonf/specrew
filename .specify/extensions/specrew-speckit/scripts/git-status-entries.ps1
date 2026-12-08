@@ -62,11 +62,19 @@ function Invoke-SpecrewGitNulRecords {
     # Runs `git -C <root> <Arguments>` - a command given -z - in a dedicated process decoded as UTF-8 whatever the
     # console encoding (as checkpoint-diff-provider does), and returns its stdout split on NUL: Ok, ExitCode (-1 when git
     # could not start), Records (no empty records). git's stderr is drained and dropped. Writes nothing.
+    #
+    # -InputRecords (feature 207 round 5 sweep, group #16): records written to git's stdin, each NUL-terminated, UTF-8
+    # with no byte-order mark - for a command given --stdin -z, such as `git check-ignore --stdin -z`. stdout and stderr
+    # are both drained asynchronously before the input is written, so git blocking on a full stdout pipe can never
+    # stall the write (the DRIFT-198-I009-001 deadlock). The exit code is returned as it is: Ok is $true only for 0, and
+    # what any other code means (check-ignore's 1 is "nothing matched") is the caller's to decide.
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [Parameter(Mandatory = $true)][string[]]$Arguments
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [AllowEmptyCollection()][string[]]$InputRecords
     )
 
+    $hasInput = $PSBoundParameters.ContainsKey('InputRecords')
     $result = [pscustomobject]@{ Ok = $false; ExitCode = -1; Records = @() }
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = 'git'
@@ -77,6 +85,10 @@ function Invoke-SpecrewGitNulRecords {
     $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
     $psi.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
+    if ($hasInput) {
+        $psi.RedirectStandardInput = $true
+        $psi.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
+    }
 
     $stdout = ''
     $process = $null
@@ -84,7 +96,18 @@ function Invoke-SpecrewGitNulRecords {
         $process = [System.Diagnostics.Process]::Start($psi)
         # stderr is drained alongside stdout, so a warning-heavy run cannot fill its pipe and stall the read
         $stderrRead = $process.StandardError.ReadToEndAsync()
-        $stdout = $process.StandardOutput.ReadToEnd()
+        if ($hasInput) {
+            $stdoutRead = $process.StandardOutput.ReadToEndAsync()
+            $payload = -join @(@($InputRecords) | ForEach-Object { [string]$_ + [char]0 })
+            # git may stop reading early (a refused argument exits at once); the closed pipe is not this reader's error,
+            # the exit code below is what reports it
+            try { $process.StandardInput.WriteAsync($payload).Wait() } catch { $null = $_ }
+            try { $process.StandardInput.Close() } catch { $null = $_ }
+            $stdout = $stdoutRead.Result
+        }
+        else {
+            $stdout = $process.StandardOutput.ReadToEnd()
+        }
         $process.WaitForExit()
         $null = $stderrRead.Result
         $result.ExitCode = $process.ExitCode
