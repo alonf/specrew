@@ -11,6 +11,14 @@ if (-not (Get-Command -Name 'Resolve-ContinuousCoReviewDesignContextSelection' -
 # HARD dependency (DRIFT-198-I009-018): absent, the machinery dedup silently compared with a
 # DIFFERENT case rule instead of the worktree's own.
 if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathCaseSensitive' -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'path-identity.ps1') }
+# The shared git reader (Invoke-SpecrewGitNulRecords): loaded when present, from the source tree's extension scripts or
+# a deployed project's .specify copy, as checkpoint-diff-provider.ps1 loads it. Never required at load; each reader
+# below fails closed without it (feature 207 round 5 sweep, groups #16 and #17).
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
+}
 
 function Invoke-WorktreeReviewerGitCapture {
     param(
@@ -106,20 +114,24 @@ function Get-ContinuousCoReviewMachineryPaths {
         # Linux/macOS worktree, let an ignored directory drop a DISTINCT non-ignored directory whose
         # path differs only by case - under-stripping real deployed machinery into the candidate.
         $ignored = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        # Read NUL-separated through the shared reader, and no path trimmed (feature 207 round 5 sweep, group #16): read
+        # as lines, an ignored folder whose name git quotes, or whose leading space the trim lost, never matched its own
+        # input and stayed on the machinery list. Without the reader nothing is dropped - the list strips more, never
+        # less.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return @($candidates) }
         try {
-            # Pass paths as ARGUMENTS in chunks; never pipe them to git's stdin. Writing hundreds of
-            # paths in while git writes matches back deadlocks the moment its stdout buffer fills -
-            # the same pipe-deadlock class as DRIFT-198-I009-001.
+            # The paths go in on git's stdin (`check-ignore` gives NUL-separated output only with --stdin), through the
+            # shared reader, which drains git's stdout and stderr while it writes - writing paths in while git writes
+            # matches back otherwise deadlocks the moment a pipe fills, the DRIFT-198-I009-001 class that made this
+            # site pass paths as arguments before. Kept in chunks of 100.
             for ($offset = 0; $offset -lt $candidates.Count; $offset += 100) {
                 $end = [Math]::Min($offset + 100, $candidates.Count) - 1
                 $chunk = @($candidates[$offset..$end])
-                $output = & git -C $RepoRoot check-ignore -- @chunk 2>$null
+                $run = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('check-ignore', '--stdin', '-z') -InputRecords $chunk
                 # exit 0 = some ignored, 1 = none ignored; anything else is a real failure.
-                if ($LASTEXITCODE -gt 1) { return @($candidates) }
-                foreach ($line in @($output)) {
-                    $trimmed = ([string]$line).Trim().Replace('\', '/')
-                    if (-not [string]::IsNullOrWhiteSpace($trimmed)) { $null = $ignored.Add($trimmed) }
-                }
+                if ($run.ExitCode -eq 1) { continue }
+                if (-not $run.Ok) { return @($candidates) }
+                foreach ($record in @($run.Records)) { $null = $ignored.Add(([string]$record).Replace('\', '/')) }
             }
         }
         catch { return @($candidates) }
@@ -626,6 +638,11 @@ function New-ContinuousCoReviewStrippedWorktree {
         [string]$EphemeralRoot,
         [AllowEmptyString()][string]$SourceTreeId
     )
+    # The changed paths below are read through the shared git reader; without it nothing is materialized (feature 207
+    # round 5 sweep, group #17).
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        throw "review-changed-paths-unavailable: Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts; run 'specrew update' to restore it."
+    }
     $resolved = (Resolve-Path -LiteralPath $RepoRoot).Path
     $gitRoot = (& git -C $resolved rev-parse --show-toplevel 2>$null).Trim()
     $prefix = (& git -C $resolved rev-parse --show-prefix 2>$null).Trim().TrimEnd('/')   # '' when project == git root
@@ -757,9 +774,10 @@ function New-ContinuousCoReviewStrippedWorktree {
     $diffOriginRoots = @($resolved); if (-not [string]::IsNullOrWhiteSpace($gitRoot)) { $diffOriginRoots += $gitRoot }
     $diff = ConvertTo-ContinuousCoReviewOriginRelativized -Content $diff -OriginRoots $diffOriginRoots
     [System.IO.File]::WriteAllText((Join-Path $reviewDir 'changes.diff'), $diff)
-    $namesArgs = @('diff', '--name-only', $BaselineRef, $reviewSource, '--') + @($diffPathspec)
-    $namesRaw = Invoke-WorktreeReviewerGitCapture -RepoRoot $gitRoot -Arguments $namesArgs
-    $changed = @((($namesRaw -replace "`r`n", "`n") -split "`n") | Where-Object { $_ })
+    # The changed paths are read NUL-separated through the shared reader (feature 207 round 5 sweep, group #17): read as
+    # lines, a changed file whose name git quotes was listed by its quoted spelling.
+    $namesRun =Invoke-SpecrewGitNulRecords -ProjectRoot $gitRoot -Arguments (@('diff', '--name-only', '-z', $BaselineRef, $reviewSource, '--') + @($diffPathspec))
+    $changed = @($namesRun.Records)
     $designOriginRoots = @($resolved); if (-not [string]::IsNullOrWhiteSpace($gitRoot)) { $designOriginRoots += $gitRoot }
     foreach ($d in @($DesignContextFiles)) {
         $full = if ([System.IO.Path]::IsPathRooted($d)) { $d } else { Join-Path $resolved $d }

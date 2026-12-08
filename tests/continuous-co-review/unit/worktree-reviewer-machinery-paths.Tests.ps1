@@ -70,13 +70,19 @@ Describe 'worktree reviewer machinery path policy' {
         finally { Pop-Location }
     }
 
-    It 'asks Git about ignored paths by ARGUMENT, never through its stdin' {
+    It 'asks Git about ignored paths on stdin only through the shared reader, which drains while it writes' {
         # This scan was briefly made subprocess-free on the theory that `git check-ignore` hung the
         # Linux CI review job. There was never a hang: `gh run view --log` truncates per-job output,
         # and that truncated tail was read as silence while the job in fact ran to completion and
         # failed on a real assertion (DRIFT-198-I009-018). What IS real is the pipe-deadlock class of
         # DRIFT-198-I009-001 - writing hundreds of paths to git's stdin while it writes matches back
-        # blocks both ends once a buffer fills. So the probe stays, and stays argument-shaped.
+        # blocks both ends once a buffer fills. So the probe stays.
+        #
+        # Feature 207 round 5 sweep, group #16 (the reviewer session's ruling): the probe was argument-shaped, and read
+        # git's output as trimmed lines, so an ignored folder whose name git quotes never matched. `check-ignore` gives
+        # NUL-separated output only with --stdin, so the paths now go in on stdin - through the shared reader's
+        # -InputRecords only, which starts draining stdout and stderr before it writes; never through a native pipe.
+        # The behavioural proof, about 1 MB each way under a hard timeout, is in tests/unit/git-path-reads-sweep.tests.ps1.
         $source = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1') -Raw
         # Sliced to the NEXT top-level function, not to a magic character count. A fixed 6000-char
         # window silently truncated this block the moment the function gained a comment, and the
@@ -86,9 +92,13 @@ Describe 'worktree reviewer machinery path policy' {
         $start | Should -BeGreaterThan -1 -Because 'the function this test guards must exist'
         $next = $source.IndexOf("`nfunction ", $start + 1)
         $machineryBlock = if ($next -gt $start) { $source.Substring($start, $next - $start) } else { $source.Substring($start) }
-        $machineryBlock | Should -Match 'git -C \$RepoRoot check-ignore -- @chunk' -Because 'ignored paths are asked for by argument'
-        $machineryBlock | Should -Not -Match 'check-ignore --stdin' -Because 'piping the list to git deadlocks once its stdout buffer fills'
+        $machineryBlock | Should -Match "Invoke-SpecrewGitNulRecords -ProjectRoot \`$RepoRoot -Arguments @\('check-ignore', '--stdin', '-z'\) -InputRecords \`$chunk" -Because 'ignored paths go in on stdin only through the shared reader'
+        $machineryBlock | Should -Not -Match '&\s*git\b' -Because 'a native pipe to git''s stdin deadlocks once its stdout buffer fills'
         $machineryBlock | Should -Match '\$prunedRoots' -Because 'the cheap name prune runs first so the subprocess sees a bounded list'
+        # The reader's stdin path starts draining stdout before it writes the input.
+        $reader = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/git-status-entries.ps1') -Raw
+        $inputBranch = [regex]::Match($reader, '(?s)if \(\$hasInput\) \{\s*\$stdoutRead = .+?WriteAsync').Value
+        $inputBranch | Should -Match 'StandardOutput\.ReadToEndAsync\(\)' -Because 'stdout drains before the input is written'
     }
 
     It 'compares ignored paths by exact identity, never case-insensitively' {
