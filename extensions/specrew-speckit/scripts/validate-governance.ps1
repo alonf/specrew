@@ -4213,16 +4213,19 @@ function Get-ReviewerCloseoutDiffArtifacts {
         return [pscustomobject]$result
     }
 
+    # Every read is NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group
+    # #8): read as lines, a source file whose name git quotes had the extension `.ps1"`, so it was not source, and an
+    # iteration whose only code change it was did not owe the reviewer closeout artifacts; a root file's leading space was
+    # trimmed away.
     $pathsCollected = New-Object System.Collections.Generic.HashSet[string]
     $addPath = {
         param([string]$rawPath)
-        $trimmed = ([string]$rawPath).Trim()
-        if ([string]::IsNullOrWhiteSpace($trimmed)) { return }
-        if (-not $pathsCollected.Add($trimmed)) { return }
+        if ([string]::IsNullOrEmpty($rawPath)) { return }
+        if (-not $pathsCollected.Add($rawPath)) { return }
         $result.Files += [pscustomobject]@{
-            Path       = $trimmed
-            IsManifest = Test-IsManifestPath -Path $trimmed
-            IsSource   = Test-IsReviewerSourcePath -Path $trimmed
+            Path       = $rawPath
+            IsManifest = Test-IsManifestPath -Path $rawPath
+            IsSource   = Test-IsReviewerSourcePath -Path $rawPath
         }
     }
 
@@ -4233,26 +4236,20 @@ function Get-ReviewerCloseoutDiffArtifacts {
         $global:LASTEXITCODE = 0
         if ($baselineExit -eq 0) {
             $result.BaselineResolved = $true
-            $diffLines = @(& git -C $ProjectRoot diff --name-only $BaselineRef -- 2>$null)
-            $global:LASTEXITCODE = 0
-            foreach ($line in $diffLines) {
-                & $addPath $line
+            foreach ($path in @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-only', '-z', $BaselineRef, '--')).Records)) {
+                & $addPath $path
             }
         }
     }
 
     # Path 2: working-tree state — modified tracked files + untracked-not-ignored.
     # Always runs so brownfield WIP edits + greenfield first-commit-pending state both surface.
-    $modifiedLines = @(& git -C $ProjectRoot ls-files -m 2>$null)
-    $global:LASTEXITCODE = 0
-    foreach ($line in $modifiedLines) {
-        & $addPath $line
+    foreach ($path in @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-files', '-z', '-m')).Records)) {
+        & $addPath $path
     }
 
-    $untrackedLines = @(& git -C $ProjectRoot ls-files --others --exclude-standard 2>$null)
-    $global:LASTEXITCODE = 0
-    foreach ($line in $untrackedLines) {
-        & $addPath $line
+    foreach ($path in @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-files', '-z', '--others', '--exclude-standard')).Records)) {
+        & $addPath $path
     }
 
     # Treat fallback-only success as "baseline resolved enough to proceed". The caller's error
