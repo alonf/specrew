@@ -5614,12 +5614,12 @@ function Get-ChangedIterations {
         }
     }
 
-    $allDiffFiles = @(
-        & git -C $resolvedProjectRoot diff --name-only "$resolvedBaseRef...HEAD" -- 2>$null |
-            ForEach-Object { [string]$_ } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    )
-    if ($LASTEXITCODE -ne 0) {
+    # Both reads are NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group
+    # #4): read as lines, a changed iteration under a feature folder git quotes ("specs/207-caf\303\251/...") failed the
+    # iteration match below, and that iteration was silently not validated.
+    $allDiffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('diff', '--name-only', '-z', "$resolvedBaseRef...HEAD", '--')
+    $allDiffFiles = @($allDiffRun.Records)
+    if (-not $allDiffRun.Ok) {
         return [pscustomobject]@{
             UseScopedTargets = $false
             BaseRef          = $resolvedBaseRef
@@ -5630,13 +5630,10 @@ function Get-ChangedIterations {
     }
 
     $diffFileCount = $allDiffFiles.Count
-    $globalStateArgs = @('diff', '--name-only', "$resolvedBaseRef...HEAD", '--') + @(Get-ValidatorGlobalStatePathspecs)
-    $globalStateChanges = @(
-        & git -C $resolvedProjectRoot @globalStateArgs 2>$null |
-            ForEach-Object { [string]$_ } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    )
-    if ($LASTEXITCODE -ne 0) {
+    $globalStateArgs = @('diff', '--name-only', '-z', "$resolvedBaseRef...HEAD", '--') + @(Get-ValidatorGlobalStatePathspecs)
+    $globalStateRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments $globalStateArgs
+    $globalStateChanges = @($globalStateRun.Records)
+    if (-not $globalStateRun.Ok) {
         return [pscustomobject]@{
             UseScopedTargets = $false
             BaseRef          = $resolvedBaseRef
@@ -5663,7 +5660,7 @@ function Get-ChangedIterations {
 
     $iterationPaths = New-Object System.Collections.Generic.List[string]
     foreach ($changedFile in $changedIterationFiles) {
-        $match = [regex]::Match($changedFile.Trim(), '^(specs/[^/]+/iterations/[^/]+)(?:/|$)')
+        $match = [regex]::Match([string]$changedFile, '^(specs/[^/]+/iterations/[^/]+)(?:/|$)')
         if (-not $match.Success) {
             continue
         }
