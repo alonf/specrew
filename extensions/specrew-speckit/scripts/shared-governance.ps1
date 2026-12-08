@@ -7000,9 +7000,12 @@ function Test-ReviewCitedFilesInTree {
 
     $tracked = @()
     try {
-        $lsTree = & git -C $ProjectRoot ls-tree -r --name-only $treeHash 2>$null
-        if ($LASTEXITCODE -eq 0 -and $null -ne $lsTree) {
-            $tracked = @($lsTree | ForEach-Object { ($_ -replace '\\', '/').Trim() } | Where-Object { $_ })
+        # NUL-separated, through the shared reader, and no path is trimmed or rewritten (feature 207 round 5 sweep, group
+        # #5): read as lines, a cited non-ASCII file in the tree was not found in the quoted listing, and because it was
+        # on disk it was reported MissingProduction.
+        $lsTreeRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-tree', '-r', '-z', '--name-only', $treeHash)
+        if ($lsTreeRun.Ok) {
+            $tracked = @($lsTreeRun.Records)
             $result.TreeResolved = $true
         }
     }
