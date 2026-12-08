@@ -397,6 +397,36 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     $notCarried11 = Get-SpecrewCarriedSignoffOverrideAuthorization -ProjectRoot $repo12 -CurrentTreeId $treeD12 -CampaignId 'cmp-207-demo-i001' -FeatureId $feature10
     Assert-True ($null -eq $notCarried11) 'control: the acceptance does not carry across a change to src/plain.ps1'
 
+    # The shared path classifiers in shared-governance.ps1 (Test-SpecrewReviewAuthorshipSourcePath,
+    # Get-SpecrewReviewRecordPathMatch, Test-SpecrewLifecycleExecutionRecordPath) trimmed every path they were given. Their
+    # git-sourced callers pass the NUL reader's path as it is, so a change under a top-level folder named " specs" was
+    # classified as specs/ - the active feature's records to the sign-off gate (fail-open: the review stayed current and a
+    # partial acceptance carried across it), and not source to the validator's reviewed-tree drift check (fail-open: the
+    # review still covered the tree). Each classifier now takes a path exactly as given; the one caller that parses free
+    # text, the run's declared examined_paths, trims where it parses.
+    Write-Host 'Case 12b: a change under a top-level folder named '' specs'' is not the feature''s records, nor anything but source'
+    Assert-True (-not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $changedC12 -RepoRoot $repo12 -FeatureId $feature10)) ("the sign-off gate: a change under the top-level folder ' specs' is not records-only (paths: {0})" -f (($changedC12 | ForEach-Object { "[$_]" }) -join ' | '))
+    $override12b = Join-Path $repo12 '.specrew/review/signoff-gate/override-authorizations'
+    $fact12b = [ordered]@{ fact_type = 'review-signoff-partial-override'; authority_kind = 'human'; campaign_id = 'cmp-207-demo-i002'; target_tree_id = $treeB12; observed_at = '2026-12-08T00:00:00Z' }
+    [IO.File]::WriteAllText((Join-Path $override12b 'accepted-b.json'), ($fact12b | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    $carried12b = Get-SpecrewCarriedSignoffOverrideAuthorization -ProjectRoot $repo12 -CurrentTreeId $treeC12 -CampaignId 'cmp-207-demo-i002' -FeatureId $feature10
+    Assert-True ($null -eq $carried12b) ("the sign-off gate: a partial acceptance does not carry across a change to '{0}'" -f $lead12)
+    $drift12b = Get-SpecrewReviewedTreeSourceDrift -ProjectRoot $repo12 -CitedTreeId $treeB12 -CurrentTreeId $treeC12
+    Assert-True ([bool]$drift12b.comparable -and $lead12 -cin @($drift12b.source)) ("the validator: '{0}' is source drift (source: {1})" -f $lead12, ((@($drift12b.source) | ForEach-Object { "[$_]" }) -join ' | '))
+    $product12b = @(Select-SpecrewProductSourcePaths -ProjectRoot $repo12 -Paths @($lead12))
+    Assert-True ($product12b.Count -eq 1 -and $product12b[0] -ceq $lead12) ("the pre-implement source check: '{0}' is product source (got: {1})" -f $lead12, (($product12b | ForEach-Object { "[$_]" }) -join ' | '))
+
+    # Control: a path a reviewer declared in free text (a run's examined_paths) is still trimmed where it is parsed, so
+    # "  specs/x/review.md " is a record and "  src/a.ps1 " is source, as before.
+    $runs12b = Join-Path $repo12 '.specrew/review/authority/campaigns/cmp-207-demo-i003/runs'
+    foreach ($run in @(@{ id = 'run-records'; paths = @('  specs/x/review.md ') }, @{ id = 'run-source'; paths = @('  src/a.ps1 ', ' specs/x/review.md') })) {
+        [IO.Directory]::CreateDirectory((Join-Path $runs12b $run.id)) | Out-Null
+        $runResult = [ordered]@{ run_id = $run.id; completion = 'complete'; verdict = 'pass'; validation = 'valid'; currentness = 'current'; target_digest = ''; ended_at = '2026-12-08T00:00:00Z'; examined_paths = @($run.paths) }
+        [IO.File]::WriteAllText((Join-Path (Join-Path $runs12b $run.id) 'result.json'), ($runResult | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    }
+    $candidates12b = @(Get-SpecrewReviewRunCandidates -ProjectRoot $repo12)
+    Assert-True ($candidates12b.Count -eq 1 -and [string]$candidates12b[0].result.run_id -ceq 'run-source' -and [int]$candidates12b[0].source_count -eq 1) ("control: declared examined_paths are trimmed where they are parsed - '  specs/x/review.md ' is a record and '  src/a.ps1 ' is source (candidates: {0})" -f ((@($candidates12b) | ForEach-Object { '{0}:{1}' -f $_.result.run_id, $_.source_count }) -join ' | '))
+
     # Group #10. Test-ReviewCampaignFinalizationEnvelope read `git diff --name-only` (the reviewed digest against the
     # reviewed commit) and `git diff-tree --name-status` (the finalization commit) as lines: a machinery file whose name
     # git quotes was not recognised as stripped from the digest, and a valid finalization was refused. Its review
