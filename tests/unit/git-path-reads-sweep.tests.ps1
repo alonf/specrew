@@ -286,6 +286,21 @@ $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $RepoRoot
         $evidence3 = Get-SpecrewBoundaryStageEvidence -ProjectRoot $repo3 -Boundary 'specify' -FeaturePath (Join-Path $repo3 $feature) -ArtifactStateId $tree3
         Assert-True ([bool]$evidence3.Satisfied -and [bool]$evidence3.Checked) ("'{0}': the owed spec.md is found in the bound tree (satisfied: {1}; missing: {2})" -f (Show-Name $feature), $evidence3.Satisfied, (@($evidence3.Missing) -join ' | '))
     }
+
+    # Group #5. Test-ReviewCitedFilesInTree read `git ls-tree -r --name-only` of the Tree Under Review as trimmed lines:
+    # a cited production file with a non-ASCII name was in the tree but not found in the quoted listing, and because it
+    # is on disk it was reported MissingProduction - a false Pillar-5 failure. (The citation pattern takes word
+    # characters, dots and dashes, so a tab or a double quote is never cited.)
+    Write-Host 'Case 5: a cited production file in the Tree Under Review is found there, whatever it is called'
+    $repo5 = New-SweepRepo 'g5'
+    $cited5 = @('src/plain.ps1', ('src/' + $script:Cafe + '.ps1'), ('src/na' + [char]0x00EF + 've/tool.ps1'))
+    foreach ($rel in $cited5) { Write-SweepFile $repo5 $rel "Write-Output 1`n" }
+    $null = Save-SweepCommit $repo5 'cited'
+    $tree5 = [string](& git -C $repo5 rev-parse 'HEAD^{tree}')
+    $review5 = @('# Review', '', ('**Tree Under Review**: `{0}`' -f $tree5), '') + @($cited5 | ForEach-Object { "- The change touches $_ as planned." })
+    $cite5 = Test-ReviewCitedFilesInTree -ReviewLines $review5 -ProjectRoot $repo5
+    Assert-True ([bool]$cite5.TreeResolved -and [int]$cite5.CheckedCount -eq $cited5.Count) ("fixture: the tree resolves and every cited file is checked ({0} of {1})" -f $cite5.CheckedCount, $cited5.Count)
+    Assert-True (@($cite5.MissingProduction).Count -eq 0 -and @($cite5.UnresolvedCited).Count -eq 0) ("no cited file reads as missing from the tree (missing: {0}; unresolved: {1})" -f (@($cite5.MissingProduction) -join ' | '), (@($cite5.UnresolvedCited) -join ' | '))
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
