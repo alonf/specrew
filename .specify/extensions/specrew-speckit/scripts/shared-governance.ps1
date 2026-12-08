@@ -2747,8 +2747,11 @@ function Get-SpecrewBoundaryStageEvidence {
             return (& $unverifiable 'the active feature could not be resolved inside this project, so its evidence cannot be verified')
         }
 
-        $lsTree = @(& git -C $root ls-tree -r --name-only $ArtifactStateId 2>$null)
-        if ($LASTEXITCODE -ne 0 -or $lsTree.Count -eq 0) {
+        # NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #3): read as
+        # lines, under a feature folder git quotes every entry was quoted, and the owed artifacts read as missing.
+        $lsTreeRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('ls-tree', '-r', '-z', '--name-only', $ArtifactStateId)
+        $lsTree = @($lsTreeRun.Records)
+        if (-not $lsTreeRun.Ok -or $lsTree.Count -eq 0) {
             return (& $unverifiable ("the bound tree {0} could not be read, so the evidence cannot be verified" -f $ArtifactStateId.Substring(0, [Math]::Min(12, $ArtifactStateId.Length))))
         }
         # certify f4 (run-f198-beta2-c0c3cda6-certify): git tree entry names are CASE-SENSITIVE, and
@@ -2756,7 +2759,7 @@ function Get-SpecrewBoundaryStageEvidence {
         # let a committed Review.md satisfy the canonical review.md while the canonical artifact was
         # genuinely absent from the bound tree. Ordinal, matching the medium being read.
         $tracked = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        foreach ($line in $lsTree) { $null = $tracked.Add((($line -replace '\\', '/').Trim())) }
+        foreach ($entry in $lsTree) { $null = $tracked.Add([string]$entry) }
 
         $missing = New-Object System.Collections.Generic.List[string]
         foreach ($rel in @($row.Paths)) {
