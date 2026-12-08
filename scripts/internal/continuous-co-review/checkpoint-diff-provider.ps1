@@ -4,6 +4,15 @@ Set-StrictMode -Version Latest
 # HARD dependency: excluded-path pattern identity follows the repository volume. A missing primitive
 # must be a load error, never a silent case-folding fallback.
 if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparer' -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'path-identity.ps1') }
+# HARD dependency: the shared git readers (feature 207 round 5 sweep). A git read whose output is used as paths goes
+# through the NUL reader (-z, its own process, UTF-8), never line output, which git C-quotes for a non-ASCII, tab or
+# double-quote name. The extension's scripts folder: the source tree's, or a deployed project's .specify copy.
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { throw "Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts." }
+    . $specrewGitReaders
+}
 
 function ConvertTo-ContinuousCoReviewRelativePath {
     param(
@@ -144,7 +153,9 @@ function Invoke-ContinuousCoReviewGit {
     # provider context (the dispatcher's providers set a non-console UTF-8 [Console]::OutputEncoding and
     # the provider's stdout is itself redirected). A dedicated Process with EXPLICIT redirect + UTF-8
     # output encoding dodges that entirely. Caught by the F-197 iter-005 navigator dogfood; same lesson
-    # as the launcher's spawn. (Contract preserved: ExitCode + Output = lines, stdout then stderr.)
+    # as the launcher's spawn. Output is stdout's lines only; stderr's lines are Error (feature 207 round 5 sweep, E3):
+    # appended to Output, a warning git prints while exiting 0 - the line-ending warning, measured - was read as a changed
+    # path and became part of the diff the co-reviewer was given.
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = 'git'
     foreach ($a in $Arguments) { [void]$psi.ArgumentList.Add([string]$a) }
@@ -172,11 +183,10 @@ function Invoke-ContinuousCoReviewGit {
         if ($l.Count -gt 0 -and $l[-1] -eq '') { $l = @($l[0..($l.Count - 2)]) }
         return $l
     }
-    $output = @(& $toLines $stdout) + @(& $toLines $stderr)
-
     return [pscustomobject]@{
         ExitCode = $exitCode
-        Output   = @($output)
+        Output   = @(& $toLines $stdout)
+        Error    = @(& $toLines $stderr)
     }
 }
 
@@ -279,8 +289,11 @@ function Get-ContinuousCoReviewCheckpointDiff {
     # its exit code probed) is removed. The name-only call below is the exit probe AND drives
     # changed_paths; the reviewable diff further down produces diff_inline (the reviewer's
     # context) and a provenance diff_hash.
-    $nameResult = Invoke-ContinuousCoReviewGit -RepoRoot $gitCwd -Arguments (@('diff', '--name-only', '--no-ext-diff', $BaselineRef, '--') + $subtreeScope)
-    if ($nameResult.ExitCode -ne 0) {
+    # NUL-separated through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #9): read as
+    # lines, a changed file whose name git quotes was listed by its quoted spelling, the batched `git diff -- <paths>`
+    # below matched nothing for it, and the co-reviewer never saw that file's diff.
+    $nameResult = Invoke-SpecrewGitNulRecords -ProjectRoot $gitCwd -Arguments (@('diff', '--name-only', '-z', '--no-ext-diff', $BaselineRef, '--') + $subtreeScope)
+    if (-not $nameResult.Ok) {
         return [pscustomobject][ordered]@{
             schema_version = '1.0'
             run_id         = $resolvedRunId
@@ -303,12 +316,13 @@ function Get-ContinuousCoReviewCheckpointDiff {
     # content) plus repo read access + inherited env to review correctly and run tests. So the
     # change-set is NOT secret-stripped; only caller-supplied --exclude-path applies. See the
     # SEC-002 trust-boundary clause in spec.md.
-    foreach ($path in @($nameResult.Output)) {
-        if ([string]::IsNullOrWhiteSpace([string] $path)) {
+    foreach ($path in @($nameResult.Records)) {
+        if ([string]::IsNullOrEmpty([string] $path)) {
             continue
         }
 
-        $normalizedPath = ConvertTo-ContinuousCoReviewRelativePath -Path ([string] $path)
+        # git's -z paths are repository-relative and '/'-separated already: no trim, no separator rewrite.
+        $normalizedPath = [string] $path
         # Exclusion is tested against the PROJECT-RELATIVE path (the subtree prefix stripped) so patterns
         # are nesting-agnostic - `.specrew/**` matches whether the governance root is the git root (empty
         # prefix -> no-op strip) or a subdir (e.g. Tools/EnglishIntake/.specrew/...). changed_paths /
@@ -346,7 +360,9 @@ function Get-ContinuousCoReviewCheckpointDiff {
         }
         if ($cur.Count -gt 0) { $batches.Add(@($cur.ToArray())) }
         $parts = foreach ($batch in $batches) {
-            $r = Invoke-ContinuousCoReviewGit -RepoRoot $gitCwd -Arguments (@('diff', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', $BaselineRef, '--') + @($batch))
+            # The paths are git's own names, passed back as literal pathspecs: a name holding '*', '?' or '[' is that
+            # file, never a pattern (feature 207 round 5 sweep, group #9).
+            $r = Invoke-ContinuousCoReviewGit -RepoRoot $gitCwd -Arguments (@('--literal-pathspecs', 'diff', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', $BaselineRef, '--') + @($batch))
             ($r.Output -join "`n")
         }
         (@($parts) -join "`n")
