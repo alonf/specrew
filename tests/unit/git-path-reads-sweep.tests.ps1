@@ -460,6 +460,32 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     }
     Assert-True ([string]$envelope10b.reason -like 'finalization-path-denied:*') ("control: a finalization commit that also changes source is refused (reason: {0})" -f $envelope10b.reason)
 
+    # Group #15. Get-ContinuousCoReviewTrackerOnlyDelta (tracker-honesty-check.ps1) read `git diff --name-only` between
+    # two reviewed trees as lines: under a feature folder git quotes, a change to the iteration's state.md failed the
+    # tracker pattern, so a tracker-only delta read as non-tracker and the review it followed went stale.
+    Write-Host 'Case 15: a change to an iteration''s trackers only is tracker-only, whatever its feature folder is called'
+    $repo15 = New-SweepRepo 'g15'
+    $features15 = @('207-plain') + @($script:UnusualSegments | ForEach-Object { "207-$_" })
+    foreach ($feature in $features15) {
+        Write-SweepFile $repo15 "specs/$feature/iterations/001/review.md" "# Review`n"
+        Write-SweepFile $repo15 "specs/$feature/iterations/001/state.md" "# State`n"
+    }
+    $null = Save-SweepCommit $repo15 'reviewed'
+    $treeA15 = [string](& git -C $repo15 rev-parse 'HEAD^{tree}')
+    foreach ($feature in $features15) {
+        $state15 = "specs/$feature/iterations/001/state.md"
+        Write-SweepFile $repo15 $state15 "# State`n`nUpdated.`n"
+        $null = Save-SweepCommit $repo15 "tracker $feature"
+        $treeB15 = [string](& git -C $repo15 rev-parse 'HEAD^{tree}')
+        $delta15 = Get-ContinuousCoReviewTrackerOnlyDelta -RepoRoot $repo15 -FromTreeId $treeA15 -ToTreeId $treeB15
+        Assert-True ([bool]$delta15.Ok -and [bool]$delta15.TrackerOnly -and @($delta15.Paths).Count -eq 1 -and [string]@($delta15.Paths)[0] -ceq $state15) ("'{0}' alone is a tracker-only delta, listed by its name (reason: {1}; paths: {2})" -f (Show-Name $state15), $delta15.Reason, ((@($delta15.Paths) | ForEach-Object { Show-Name ([string]$_) }) -join ' | '))
+        $treeA15 = $treeB15
+    }
+    Write-SweepFile $repo15 'src/plain.ps1' "Write-Output 1`n"
+    $null = Save-SweepCommit $repo15 'source'
+    $delta15c = Get-ContinuousCoReviewTrackerOnlyDelta -RepoRoot $repo15 -FromTreeId $treeA15 -ToTreeId ([string](& git -C $repo15 rev-parse 'HEAD^{tree}'))
+    Assert-True ([bool]$delta15c.Ok -and -not [bool]$delta15c.TrackerOnly) ("control: a source change is not tracker-only (reason: {0})" -f $delta15c.Reason)
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
