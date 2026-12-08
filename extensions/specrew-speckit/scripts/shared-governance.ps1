@@ -2336,7 +2336,7 @@ function Select-SpecrewProductSourcePaths {
     )
 
     $candidates = @($Paths | ForEach-Object { ([string]$_).Replace([char]92, [char]47) } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-SpecrewReviewAuthorshipSourcePath -Path $_) })
+            Where-Object { -not [string]::IsNullOrEmpty($_) -and (Test-SpecrewReviewAuthorshipSourcePath -Path $_) })
     if ($candidates.Count -eq 0) { return @() }
 
     if (-not (Get-Command -Name 'Get-ContinuousCoReviewMachineryPaths' -ErrorAction SilentlyContinue)) {
@@ -8141,9 +8141,11 @@ function Test-SpecrewReviewAuthorshipSourcePath {
     # paperwork. Kept deliberately identical in shape - if the two ever disagree, a session could
     # author code that this rule cannot see.
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
-    $p = ([string]$Path).Trim().Replace([char]92, [char]47)
+    # A path is classified exactly as given, never trimmed (feature 207 round 5 sweep): trimmed, a change under a
+    # top-level folder named " specs" read as specs/. A caller that parses free text trims where it parses.
+    $p = ([string]$Path).Replace([char]92, [char]47)
     while ($p.StartsWith('./')) { $p = $p.Substring(2) }
-    if ([string]::IsNullOrWhiteSpace($p)) { return $false }
+    if ([string]::IsNullOrEmpty($p)) { return $false }
     if ($p -match '(?i)^(specs|docs)/') { return $false }
     # Round-16 finding (DRIFT-199-I001-126): .github/ was non-source WHOLESALE, so a commit
     # touching only .github/workflows/publish.yml read as records-only and signoff reused a review
@@ -8170,7 +8172,8 @@ function Test-SpecrewReviewAuthorshipSourcePath {
 
 function Get-SpecrewReviewRecordPathMatch {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
-    $p = ([string]$Path).Trim().Replace([char]92, [char]47)
+    # Classified exactly as given, never trimmed (feature 207 round 5 sweep).
+    $p = ([string]$Path).Replace([char]92, [char]47)
     while ($p.StartsWith('./')) { $p = $p.Substring(2) }
     if ($p -match '(?i)^specs/[^/]+/iterations/[^/]+/review\.md$') { return $p }
     return $null
@@ -8218,9 +8221,9 @@ function Write-SpecrewReviewAuthorshipObservation {
     # degraded, because a caller that does not say how it attributed cannot support a claim about
     # who wrote what.
     if ([string]::IsNullOrWhiteSpace($AttributionMode) -or $AttributionMode -cne 'exact-turn') { return }
-    $paths = @(@($ChangedPaths) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $paths = @(@($ChangedPaths) | Where-Object { -not [string]::IsNullOrEmpty([string]$_) })
     if ($paths.Count -eq 0) { return }
-    $reviewPaths = @($paths | ForEach-Object { Get-SpecrewReviewRecordPathMatch -Path $_ } | Where-Object { $null -ne $_ })
+    $reviewPaths =@($paths | ForEach-Object { Get-SpecrewReviewRecordPathMatch -Path $_ } | Where-Object { $null -ne $_ })
     $wroteSource = @($paths | Where-Object { Test-SpecrewReviewAuthorshipSourcePath -Path $_ }).Count -gt 0
     if ($reviewPaths.Count -eq 0 -and -not $wroteSource) { return }
 
@@ -9368,8 +9371,10 @@ function Test-SpecrewLifecycleExecutionRecordPath {
         [Parameter(Mandatory)][AllowEmptyString()][string]$Path,
         [AllowNull()][AllowEmptyString()][string]$FeatureId
     )
-    if ([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
-    $normalized = ([string]$Path).Replace([char]92, [char]47).Trim().Trim('/')
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
+    # The path is classified exactly as given, never trimmed of spaces (feature 207 round 5 sweep): trimmed, a change
+    # under a top-level folder named " specs" read as the active feature's records.
+    $normalized = ([string]$Path).Replace([char]92, [char]47).Trim('/')
     $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
     if (-not $normalized.StartsWith($featurePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
 
@@ -9599,7 +9604,9 @@ function Get-SpecrewReviewRunCandidates {
             if ([string]$result.validation -cne 'valid') { continue }
             $sourceCount = $null
             if ($result.PSObject.Properties['examined_paths']) {
-                $declared = @(@($result.examined_paths) | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+                # A reviewer's declared paths are free text: trimmed here, where they are parsed, since the shared
+                # classifiers take a path exactly as given (feature 207 round 5 sweep).
+                $declared = @(@($result.examined_paths) | ForEach-Object { ([string]$_).Trim() } | Where-Object { -not [string]::IsNullOrEmpty($_) })
                 # Round-13 finding (DRIFT-199-I001-122): a PRESENT empty list is declared ZERO coverage.
                 if (@($declared).Count -eq 0) { continue }
                 $sourceCount = @($declared | Where-Object { Test-SpecrewDerivedCoverageSourcePath -Path $_ }).Count
