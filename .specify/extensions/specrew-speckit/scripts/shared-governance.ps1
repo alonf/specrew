@@ -9448,14 +9448,16 @@ function Get-SpecrewReviewedTreeSourceDrift {
 
     $changed = @()
     try {
-        $output = & git -C $ProjectRoot diff --name-only $CitedTreeId $CurrentTreeId 2>$null
-        if ($LASTEXITCODE -ne 0) {
+        # NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #6): read as
+        # lines, a records-only change whose name git quotes missed the records exemptions and counted as source.
+        $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-only', '-z', $CitedTreeId, $CurrentTreeId)
+        if (-not $diffRun.Ok) {
             # The reviewed tree is a dangling object - written by the digest, never committed, and
             # collectable. Once it is gone, what changed cannot be established, and the honest answer is
             # that the citation can no longer be checked rather than that it is fine.
             return [pscustomobject]@{ comparable = $false; changed = @(); source = @(); reason = 'reviewed-tree-not-in-object-store' }
         }
-        $changed = @(@($output) | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $changed = @($diffRun.Records)
     }
     catch {
         return [pscustomobject]@{ comparable = $false; changed = @(); source = @(); reason = 'diff-failed' }
