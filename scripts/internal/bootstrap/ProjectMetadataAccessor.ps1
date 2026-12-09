@@ -848,14 +848,29 @@ function Get-SpecrewGitScanScope {
     try {
         # Feature 203 T025: the hook run's one git snapshot answers this when it describes this project.
         $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
+        # The prefix is taken as git gave it, never trimmed (feature 207 round 5 sweep, D): a project under ' lead café'
+        # has the prefix ' lead café/', and a trimmed one matched no path, so every file was listed under the folder name.
         if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok) {
-            return [pscustomobject]@{ InWorkTree = $true; Prefix = ([string]$hookSnapshot.prefix).Trim() }
+            return [pscustomobject]@{ InWorkTree = $true; Prefix = [string]$hookSnapshot.prefix }
         }
         $inside = (& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)
         if ($LASTEXITCODE -ne 0 -or ([string]$inside).Trim() -ne 'true') {
             return [pscustomobject]@{ InWorkTree = $false; Prefix = '' }
         }
-        $prefix = ([string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)).Trim()
+        # Read through the shared single-value reader (its own process, UTF-8, only the final newline removed), found
+        # where the session delta finds the status reader; through the native pipe the console's code page decoded it.
+        # Without the reader - a project deployed before it shipped - the native read stays, untrimmed.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+            $valueReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not [string]::IsNullOrWhiteSpace([string]$valueReader)) { try { . $valueReader } catch { $null = $_ } }
+        }
+        if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+            $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-prefix')
+            if (-not $prefixRead.Ok) { return [pscustomobject]@{ InWorkTree = $false; Prefix = '' } }
+            return [pscustomobject]@{ InWorkTree = $true; Prefix = [string]$prefixRead.Value }
+        }
+        $prefix = [string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)
         return [pscustomobject]@{ InWorkTree = $true; Prefix = $prefix }
     }
     catch { return [pscustomobject]@{ InWorkTree = $false; Prefix = '' } }
