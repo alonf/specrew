@@ -1325,6 +1325,40 @@ $run = Invoke-SpecrewGitValue -ProjectRoot $Dir -Arguments @('rev-parse', '--sho
     $childValueD1 = if ($null -ne $resultD1) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD1.Hex)) } else { '' }
     Assert-True ($null -ne $resultD1 -and [int]$resultD1.CodePage -eq 437 -and [bool]$resultD1.Ok -and $childValueD1 -ceq $expectedTopD1) ("on a code page 437 console, --show-toplevel is the repository's path exactly (expected [{0}]; got [{1}]; child: {2})" -f $expectedTopD1, $childValueD1, ($childOutD1 -join ' | '))
 
+    # D, end to end: the turn snapshot (conformance-turn-delta.ps1 Get-SpecrewTurnSnapshot, the Stop provider's record of
+    # what a turn changed) read the project's prefix with `git rev-parse --show-prefix` through PowerShell's native pipe
+    # and trimmed it. A project in a subfolder named ' lead café' lost the prefix's leading space (any console) and, on a
+    # console whose code page is not UTF-8, its 'é' too, so no changed path matched the prefix and every file was recorded
+    # under the wrong path - its fingerprint read from a file that does not exist.
+    Write-Host 'Case D2: the turn snapshot records a project''s files by their own paths, under any folder name, on any console'
+    $repoD2 = New-SweepRepo 'gD2'
+    $projectD2 = Join-Path $repoD2 (' lead ' + $script:Cafe)
+    Write-SweepFile $projectD2 'README.md'
+    $null = Save-SweepCommit $repoD2 'base'
+    Write-SweepFile $projectD2 'notes.md' "# Notes`n"
+    $childD2 = Join-Path $work 'turn-child.ps1'
+    [IO.File]::WriteAllText($childD2, @'
+param([string]$Delta, [string]$Project, [int]$CodePage)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+Remove-Item Env:SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue
+. $Delta
+$snap = Get-SpecrewTurnSnapshot -ProjectRoot $Project
+[ordered]@{ CodePage = [Console]::OutputEncoding.CodePage; Available = [bool]$snap.available; Hex = @(@($snap.entries) | ForEach-Object { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$_.path)) }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD2 in @(0, 437)) {
+        $outD2 = @(& pwsh -NoProfile -File $childD2 -Delta (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/conformance-turn-delta.ps1') -Project $projectD2 -CodePage $pageD2 2>&1 | ForEach-Object { [string]$_ })
+        $resultD2 = $null
+        try { $resultD2 = ($outD2 | Where-Object { $_ -match '^\{"CodePage"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $pathsD2 = @(if ($null -ne $resultD2) { @($resultD2.Hex) | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$_)) } })
+        $label = if ($pageD2 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($null -ne $resultD2 -and [bool]$resultD2.Available -and 'notes.md' -cin $pathsD2) ("{0}, the turn snapshot records 'notes.md' by its path inside the project (got: {1}; child: {2})" -f $label, (($pathsD2 | ForEach-Object { "[$_]" }) -join ' | '), $(if ($null -eq $resultD2) { $outD2 -join ' | ' } else { 'ok' }))
+    }
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
