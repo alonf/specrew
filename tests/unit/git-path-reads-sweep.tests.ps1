@@ -1424,6 +1424,44 @@ finally { if ($snapFile -and [IO.File]::Exists($snapFile)) { [IO.File]::Delete($
         }
     }
 
+    # D, the validator's scope: Get-SpecrewLocalScopeBaseRef (shared-governance.ps1) scopes validation to the changed
+    # iterations only when the project IS its repository's top level, and read that top level with `git rev-parse
+    # --show-toplevel` through PowerShell's native pipe. On a console whose code page is not UTF-8 a repository in a
+    # folder named 'café' came back as 'caf├⌐', Resolve-Path failed, and validation silently widened to the whole
+    # repository.
+    Write-Host 'Case D5: the validator scopes a repository in a folder named café to its base ref, on any console'
+    $repoD5 = Join-Path $work ('top-' + $script:Cafe)
+    [IO.Directory]::CreateDirectory($repoD5) | Out-Null
+    $null = & git -C $repoD5 init --quiet 2>&1
+    $null = & git -C $repoD5 config user.email 'test@example.com'
+    $null = & git -C $repoD5 config user.name 'Test'
+    Write-SweepFile $repoD5 'README.md'
+    $null = & git -C $repoD5 add -A 2>&1
+    $null = & git -C $repoD5 commit --quiet -m base 2>&1
+    $baseD5 = ([string](& git -C $repoD5 rev-parse HEAD)).Trim()
+    $childD5 = Join-Path $work 'scope-child.ps1'
+    [IO.File]::WriteAllText($childD5, @'
+param([string]$Governance, [string]$Project, [int]$CodePage, [string]$Base)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+Remove-Item Env:GITHUB_BASE_REF -ErrorAction SilentlyContinue
+$env:SPECREW_SCOPE_BASE_REF = $Base
+. $Governance
+$ref = Get-SpecrewLocalScopeBaseRef -ProjectRoot $Project
+[ordered]@{ Ref = [string]$ref } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD5 in @(0, 437)) {
+        $outD5 = @(& pwsh -NoProfile -File $childD5 -Governance (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1') -Project $repoD5 -CodePage $pageD5 -Base $baseD5 2>&1 | ForEach-Object { [string]$_ })
+        $resultD5 = $null
+        try { $resultD5 = ($outD5 | Where-Object { $_ -match '^\{"Ref"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $label = if ($pageD5 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($null -ne $resultD5 -and [string]$resultD5.Ref -ceq $baseD5) ("{0}, the validator scopes the repository in 'top-café' to its base ref (got: [{1}]; child: {2})" -f $label, $(if ($resultD5) { $resultD5.Ref }), $(if ($null -eq $resultD5) { $outD5 -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
