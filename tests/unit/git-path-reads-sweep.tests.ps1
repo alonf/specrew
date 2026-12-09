@@ -535,6 +535,25 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     $null = Save-SweepCommit $repo15 'source'
     $delta15c = Get-ContinuousCoReviewTrackerOnlyDelta -RepoRoot $repo15 -FromTreeId $treeA15 -ToTreeId ([string](& git -C $repo15 rev-parse 'HEAD^{tree}'))
     Assert-True ([bool]$delta15c.Ok -and -not [bool]$delta15c.TrackerOnly) ("control: a source change is not tracker-only (reason: {0})" -f $delta15c.Reason)
+    # Inventory group B, tracker-honesty-check.ps1: the tracker-only bypass rewrote each path git gave '\' -> '/' before
+    # matching the tracker pattern, and again before reading it, so off Windows a changed root file named
+    # 'specs\207-demo\iterations\001\state.md' passed as a tracker and the honesty check read the real tracker instead
+    # (fail-open: a changed file that is not a tracker let the review stay current).
+    Write-Host 'Case 15b: a root file whose name merely looks like a tracker is never a tracker'
+    $honest15b = Test-ContinuousCoReviewTrackerReconcileHonest -RepoRoot $repo15 -FromTreeId $treeA15 -ToTreeId $treeA15 -TrackerPaths @('specs\207-demo\iterations\001\state.md')
+    Assert-True (-not [bool]$honest15b.Honest -and [string]$honest15b.Reason -match '^non-tracker path') ("the reconcile check calls 'specs\207-demo\iterations\001\state.md' a non-tracker path (reason: {0})" -f $honest15b.Reason)
+    if (-not $IsWindows) {
+        $repo15b = New-SweepRepo 'g15b'
+        Write-SweepFile $repo15b 'specs/207-demo/iterations/001/review.md' "# Review`n"
+        Write-SweepFile $repo15b 'specs/207-demo/iterations/001/state.md' "# State`n"
+        [IO.File]::WriteAllText($repo15b + '/specs\207-demo\iterations\001\state.md', "# A root file`n")
+        $null = Save-SweepCommit $repo15b 'reviewed'
+        $treeA15b = [string](& git -C $repo15b rev-parse 'HEAD^{tree}')
+        [IO.File]::WriteAllText($repo15b + '/specs\207-demo\iterations\001\state.md', "# A root file, changed`n")
+        $null = Save-SweepCommit $repo15b 'root file changed'
+        $delta15b = Get-ContinuousCoReviewTrackerOnlyDelta -RepoRoot $repo15b -FromTreeId $treeA15b -ToTreeId ([string](& git -C $repo15b rev-parse 'HEAD^{tree}'))
+        Assert-True ([bool]$delta15b.Ok -and -not [bool]$delta15b.TrackerOnly) ("a change to the root file 'specs\207-demo\iterations\001\state.md' is not tracker-only (reason: {0})" -f $delta15b.Reason)
+    }
 
     # Group #16. The machinery list's git-ignore pass (Remove-ContinuousCoReviewGitIgnoredPath in
     # Get-ContinuousCoReviewMachineryPaths) read `git check-ignore` as trimmed lines: an ignored marker folder whose
