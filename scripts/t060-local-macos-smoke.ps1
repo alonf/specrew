@@ -73,7 +73,13 @@ $loadPath = Join-Path $root 'scripts/internal/continuous-co-review/_load.ps1'
 if (-not [IO.File]::Exists($loadPath)) { throw "t060-review-runtime-missing:$loadPath" }
 . $loadPath
 
-$topLevel = Invoke-T060Git -Root $root -ArgumentList @('rev-parse', '--show-toplevel')
+# Feature 207 round 5 sweep (D): the top level through the shared single-value reader the review runtime just loaded
+# (its own process, UTF-8, only the final newline removed); through the native pipe a clone in a folder named 'café'
+# on a console whose code page is not UTF-8 refused with t060-repo-root-mismatch. Fail closed without the reader.
+if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { throw 't060-git-reader-missing' }
+$topLevelRead = Invoke-SpecrewGitValue -ProjectRoot $root -Arguments @('rev-parse', '--show-toplevel')
+if (-not $topLevelRead.Ok -or [string]::IsNullOrEmpty([string]$topLevelRead.Value)) { throw 't060-git-failed:rev-parse---show-toplevel' }
+$topLevel = [string]$topLevelRead.Value
 $pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
 if (-not ([IO.Path]::GetFullPath($topLevel)).Equals([IO.Path]::GetFullPath($root), $pathComparison)) {
     throw 't060-repo-root-mismatch'
