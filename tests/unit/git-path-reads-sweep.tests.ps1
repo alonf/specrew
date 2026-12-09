@@ -605,6 +605,22 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     $plainE2a = @($filesE2a | Where-Object { [string]$_.Path -ceq 'src/app/index.js' })
     Assert-True ($plainE2a.Count -eq 1 -and -not [bool]$plainE2a[0].IsManifest) 'control: src/app/index.js is not a manifest'
 
+    # E2, the second copy: scaffold-reviewer-artifacts.ps1 holds its own Test-IsManifestPath with the same pattern, so
+    # the reviewer artifacts it writes (the dependency report among them) missed a nested manifest the same way.
+    Write-Host 'Case E2b: the reviewer artifacts see a nested dependency manifest as a manifest (scaffold-reviewer-artifacts)'
+    $diffE2b = & {
+        . ([scriptblock]::Create((Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1' @('Get-DiffArtifacts', 'Test-IsManifestPath'))))
+        Get-DiffArtifacts -ProjectRoot $repoE2 -BaselineRef $baseE2
+    }
+    $filesE2b = @($diffE2b.Files)
+    foreach ($rel in $manifestsE2) {
+        $entry = @($filesE2b | Where-Object { [string]$_.Path -ceq $rel })
+        $label = if ($rel -ceq 'package.json') { "control: the root-level '{0}' is a manifest" } else { "the nested '{0}' is a manifest" }
+        Assert-True ($entry.Count -eq 1 -and [bool]$entry[0].IsManifest) (($label -f $rel) + (" (files: {0})" -f (($filesE2b | ForEach-Object { '{0}={1}' -f $_.Path, $_.IsManifest }) -join ' | ')))
+    }
+    $plainE2b = @($filesE2b | Where-Object { [string]$_.Path -ceq 'src/app/index.js' })
+    Assert-True ($plainE2b.Count -eq 1 -and -not [bool]$plainE2b[0].IsManifest) 'control: src/app/index.js is not a manifest'
+
     # Group #20 with E3. Test-SessionLoadedFilesChanged (specrew-start.ps1) read `git diff --name-only ... 2>&1` as lines:
     # a session-loaded file under a folder git quotes (".squad/agents/caf\303\251/charter.md") missed its start-written
     # record and recommended a restart for nothing, and a warning git printed on stderr was listed as a changed file.
