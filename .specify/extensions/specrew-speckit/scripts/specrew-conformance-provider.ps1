@@ -70,6 +70,49 @@ $script:SpecrewLongTurnAssistantEntries = 15  # maintainer 2026-07-14 fixture (d
 # when it renders one, and this provider reads that record. $SpecrewReentryHeaders survives only as the
 # diagnostic header count in the journal row, which observes and decides nothing.
 
+function Test-SpecrewProductDomainRecordPath {
+    # True when a path the turn changed is a workshop's product-domain record. Extracted from the provider's main body,
+    # behaviour unchanged (feature 207 round 5 sweep, inventory group C).
+    param([AllowNull()][AllowEmptyString()][string]$Path)
+    $normalized = ([string]$Path).Replace([char]92, [char]47)
+    return ($normalized -match '(^|/)workshop/product-domain\.(md|yml)$')
+}
+
+function Test-SpecrewTurnPathInsideWorkshop {
+    # True when a path the turn changed is part of the workshop - its records, the lens applicability, the workshop
+    # question, the scaffolded spec - or, during an active workshop, ordinary repository documentation the human asked
+    # for (W26 below). Extracted from the provider's main body, behaviour unchanged (feature 207 round 5 sweep,
+    # inventory group C).
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Path,
+        [AllowNull()][string]$WorkshopSpecPath,
+        [bool]$WorkshopIntermediate
+    )
+    $normalizedTurnPath = ([string]$Path).Replace([char]92, [char]47)
+    return ($normalizedTurnPath -match '(^|/)workshop/' -or
+        $normalizedTurnPath -match '(^|/)lens-applicability\.json$' -or
+        $normalizedTurnPath -match '(^|/)\.specrew/handover/workshop-question\.json$' -or
+        (-not [string]::IsNullOrEmpty($WorkshopSpecPath) -and $normalizedTurnPath.Equals($WorkshopSpecPath, [StringComparison]::OrdinalIgnoreCase)) -or
+        # W26: PROJECT DOCUMENTATION THE HUMAN ASKED FOR IS NOT A SURPRISE EITHER.
+        #
+        # The exemption's own ruling says a workshop-record turn is exempt because "the
+        # material that moved IS the workshop record for the question just answered, and it
+        # cannot surprise the human who co-authored it". A README the human asked for in
+        # that same conversation cannot surprise them either - but the rule proxied
+        # "co-authored" as "path is a workshop record", so asking for a README mid-workshop
+        # produced a five-heading re-entry packet about a file the human had just requested.
+        # Measured 2026-08-19 (KeyContextAI walk): correct enforcement, wrong proportion.
+        #
+        # Scoped to an ACTIVE WORKSHOP and to ordinary repo documentation. Everything the
+        # guard exists for is untouched: `specs/` stays outside (premature spec authoring is
+        # the drift it catches), and so does every source, test, script and machinery path.
+        ($WorkshopIntermediate -and
+            $normalizedTurnPath -notmatch '^specs/' -and
+            ($normalizedTurnPath -match '(?i)(^|/)(README|LICENSE|LICENCE|NOTICE|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY|SUPPORT)(\.[A-Za-z0-9]+)?$' -or
+             $normalizedTurnPath -match '(?i)(^|/)\.(gitignore|gitattributes|editorconfig)$' -or
+             $normalizedTurnPath -match '(?i)^docs/')))
+}
+
 function Get-SpecrewBlockCount {
     # Consecutive-block count for THIS advance ($Key = "<working>|<lastAuth>"). 0 if absent / a DIFFERENT advance /
     # unreadable. Keyed by the advance identity (NOT a time window): the count accumulates across consecutive
@@ -1258,8 +1301,8 @@ try {
         $workshopConflictState = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -eq 'workshop-decision-binding-conflict')
         $workshopRepairState = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -in $workshopRepairReasons)
         $changedPathsForWorkshopRepair = @()
-        try { $changedPathsForWorkshopRepair = @($materialSignal.changed_paths | ForEach-Object { ([string]$_).Replace([char]92, [char]47) }) } catch { $changedPathsForWorkshopRepair = @() }
-        $productDomainRecordChanged = @($changedPathsForWorkshopRepair | Where-Object { $_ -match '(^|/)workshop/product-domain\.(md|yml)$' }).Count -gt 0
+        try { $changedPathsForWorkshopRepair = @($materialSignal.changed_paths | ForEach-Object { [string]$_ }) } catch { $changedPathsForWorkshopRepair = @() }
+        $productDomainRecordChanged = @($changedPathsForWorkshopRepair | Where-Object { Test-SpecrewProductDomainRecordPath -Path $_ }).Count -gt 0
         $missingWorkshopController = ($productDomainRecordChanged -and $materialStop -and -not $hasPending -and -not $hasActiveLifecycleBoundary -and [string]::IsNullOrWhiteSpace($activeIterationNumber) -and $null -ne $workshopQuestion -and [string]$workshopQuestion.reason -eq 'workshop-applicability-absent')
     }
 
@@ -1815,29 +1858,7 @@ try {
         catch { $turnPaths = @() }
         if (@($turnPaths).Count -gt 0) {
             $outsideWorkshop = @($turnPaths | Where-Object {
-                    $normalizedTurnPath = ([string]$_).Replace([char]92, [char]47)
-                    -not ($normalizedTurnPath -match '(^|/)workshop/' -or
-                        $normalizedTurnPath -match '(^|/)lens-applicability\.json$' -or
-                        $normalizedTurnPath -match '(^|/)\.specrew/handover/workshop-question\.json$' -or
-                        ($null -ne $workshopSpecPath -and $normalizedTurnPath.Equals($workshopSpecPath, [StringComparison]::OrdinalIgnoreCase)) -or
-                        # W26: PROJECT DOCUMENTATION THE HUMAN ASKED FOR IS NOT A SURPRISE EITHER.
-                        #
-                        # The exemption's own ruling says a workshop-record turn is exempt because "the
-                        # material that moved IS the workshop record for the question just answered, and it
-                        # cannot surprise the human who co-authored it". A README the human asked for in
-                        # that same conversation cannot surprise them either - but the rule proxied
-                        # "co-authored" as "path is a workshop record", so asking for a README mid-workshop
-                        # produced a five-heading re-entry packet about a file the human had just requested.
-                        # Measured 2026-08-19 (KeyContextAI walk): correct enforcement, wrong proportion.
-                        #
-                        # Scoped to an ACTIVE WORKSHOP and to ordinary repo documentation. Everything the
-                        # guard exists for is untouched: `specs/` stays outside (premature spec authoring is
-                        # the drift it catches), and so does every source, test, script and machinery path.
-                        ($workshopIntermediate -and
-                            $normalizedTurnPath -notmatch '^specs/' -and
-                            ($normalizedTurnPath -match '(?i)(^|/)(README|LICENSE|LICENCE|NOTICE|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY|SUPPORT)(\.[A-Za-z0-9]+)?$' -or
-                             $normalizedTurnPath -match '(?i)(^|/)\.(gitignore|gitattributes|editorconfig)$' -or
-                             $normalizedTurnPath -match '(?i)^docs/')))
+                    -not (Test-SpecrewTurnPathInsideWorkshop -Path ([string]$_) -WorkshopSpecPath $workshopSpecPath -WorkshopIntermediate ([bool]$workshopIntermediate))
                 })
             $workshopRecordOnlyTurn = (@($outsideWorkshop).Count -eq 0)
             if ($workshopIntermediate) { $workshopOutsidePaths = @($outsideWorkshop | Select-Object -First 3) }
