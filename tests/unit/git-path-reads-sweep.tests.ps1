@@ -1612,6 +1612,38 @@ $copy = [IO.Path]::Combine($ReviewDir, 'process', 'tasks.md')
         Assert-True ($copyD10 -like '*<project>/sibling.txt*' -and $copyD10.IndexOf($topD10Text, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("{0}, the reviewer's copy of tasks.md names the repository's top level as <project> (got: [{1}]; git top: [{2}]; child: {3})" -f $label, $copyD10.Trim(), $topD10, $(if ($null -eq $resultD10) { ($outD10 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
 
+    # D, the review orchestrator: Resolve-ContinuousCoReviewWorktreeBaseline (worktree-review-orchestrator.ps1) resolves the
+    # review baseline from the repository's top level, read through PowerShell's native pipe; on a console whose code page
+    # is not UTF-8 a repository in a folder named 'top-café' resolved no trunk and the review refused to start. The
+    # containment monitor's origin roots (the same file, inside the review run) read the top level the same way; that
+    # read is pinned structurally, since it runs only inside a full review.
+    Write-Host 'Case D11: the review orchestrator resolves the baseline of a repository in a folder named café, on any console'
+    $childD11 = Join-Path $work 'baseline-child.ps1'
+    [IO.File]::WriteAllText($childD11, @'
+param([string]$Orchestrator, [string]$Project, [int]$CodePage)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Orchestrator
+$baseline = $null; $err = ''
+try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project } catch { $err = [string]$_.Exception.Message }
+[ordered]@{ Baseline = [string]$baseline; Error = $err } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD11 in @(0, 437)) {
+        $outD11 = @(& pwsh -NoProfile -File $childD11 -Orchestrator (Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-review-orchestrator.ps1') -Project $repoD5 -CodePage $pageD11 2>&1 | ForEach-Object { [string]$_ })
+        $resultD11 = $null
+        try { $resultD11 = ($outD11 | Where-Object { $_ -match '^\{"Baseline"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $label = if ($pageD11 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($null -ne $resultD11 -and [string]::IsNullOrEmpty([string]$resultD11.Error) -and -not [string]::IsNullOrEmpty([string]$resultD11.Baseline)) ("{0}, the review baseline of the repository in 'top-café' resolves (got: [{1}]; error: [{2}]; child: {3})" -f $label, $(if ($resultD11) { $resultD11.Baseline }), $(if ($resultD11) { $resultD11.Error }), $(if ($null -eq $resultD11) { ($outD11 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+    $orchestratorSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-review-orchestrator.ps1'))
+    $containmentLine = @($orchestratorSource -split "`r?`n" | Where-Object { $_ -match '\$containmentOriginRoots \+=' })
+    $nativeContainment = @($containmentLine | Where-Object { $_.Contains('& git -C $RepoRoot rev-parse --show-toplevel') })
+    Assert-True (@($containmentLine | Where-Object { $_.Contains('Invoke-SpecrewGitValue') }).Count -ge 1 -and @($nativeContainment | Where-Object { $_.TrimStart() -notmatch '^else\s*\{' }).Count -eq 0) ("the containment monitor's origin roots read the top level through the shared single-value reader, the native pipe only as the reader-missing fallback (lines: {0})" -f (($containmentLine | ForEach-Object { $_.Trim() }) -join ' | '))
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
