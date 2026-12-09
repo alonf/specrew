@@ -1792,6 +1792,38 @@ try { $r = New-SpecrewIsolatedTaskWorktree -RepoRoot $Project -TreeId $Tree -Eph
         Assert-True ($null -ne $resultD15 -and [string]::IsNullOrEmpty([string]$resultD15.Error) -and [bool]$resultD15.Readme) ("{0}, the isolated task worktree of the repository in 'top-café' is materialized with its README.md (readme: {1}; error: [{2}]; child: {3})" -f $label, $(if ($resultD15) { $resultD15.Readme }), $(if ($resultD15) { $resultD15.Error }), $(if ($null -eq $resultD15) { ($outD15 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
 
+    # D, the rolling handover's material-change test: Update-SpecrewRollingHandover (HandoverStore.ps1) strips the hook
+    # snapshot's prefix from each changed path so Specrew's own .specrew runtime churn does not count as the user's
+    # change. It trimmed the prefix, so in a project under ' lead café' no path matched, the handover file it had just
+    # written counted as a change, and every PostToolUse rewrote the handover.
+    Write-Host 'Case D16: the rolling handover does not count its own .specrew writes as a change, in a project under '' lead café'''
+    $repoD16 = New-SweepRepo 'gD16'
+    $projectD16 = Join-Path $repoD16 (' lead ' + $script:Cafe)
+    Write-SweepFile $projectD16 'README.md'
+    $null = Save-SweepCommit $repoD16 'base'
+    $childD16 = Join-Path $work 'handover-child.ps1'
+    [IO.File]::WriteAllText($childD16, @'
+param([string]$Bootstrap, [string]$Project)
+$ErrorActionPreference = 'Stop'
+. ([IO.Path]::Combine($Bootstrap, 'HandoverStore.ps1'))
+. ([IO.Path]::Combine($Bootstrap, 'ClassificationEngine.ps1'))
+. ([IO.Path]::Combine($Bootstrap, 'ProjectMetadataAccessor.ps1'))
+Remove-Item Env:SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue
+$first = Update-SpecrewRollingHandover -ProjectRoot $Project -HostKind claude -Source 'stop' -NowUtc '2026-12-09T10:00:00Z'
+$prefix = ' lead caf' + [char]0x00E9 + '/'
+$snapFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'f207-d16-snap-' + [guid]::NewGuid().ToString('N') + '.json')
+$snap = [ordered]@{ schema = '2'; project_root = [IO.Path]::GetFullPath($Project).TrimEnd([char]'\', [char]'/'); rev_parse_ok = $true; inside = 'true'; prefix = $prefix; branch = 'main'; head_ok = $true; head = 'h'; head_short = 'h'; subject = 's'; status_ok = $true; status_entries = @([ordered]@{ status = '??'; path = $prefix + '.specrew/handover/session-handover.md'; source = $null }); status_warning = '' }
+[IO.File]::WriteAllText($snapFile, ($snap | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+$env:SPECREW_HOOK_GIT_SNAPSHOT = $snapFile
+try { $second = Update-SpecrewRollingHandover -ProjectRoot $Project -HostKind claude -Source 'PostToolUse' -NowUtc '2026-12-09T10:01:00Z' }
+finally { [IO.File]::Delete($snapFile) }
+[ordered]@{ FirstWrote = [bool]$first.wrote; SecondWrote = [bool]$second.wrote; SecondReason = [string]$second.reason } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    $outD16 = @(& pwsh -NoProfile -File $childD16 -Bootstrap (Join-Path $repoRoot 'scripts/internal/bootstrap') -Project $projectD16 2>&1 | ForEach-Object { [string]$_ })
+    $resultD16 = $null
+    try { $resultD16 = ($outD16 | Where-Object { $_ -match '^\{"FirstWrote"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+    Assert-True ($null -ne $resultD16 -and [bool]$resultD16.FirstWrote -and -not [bool]$resultD16.SecondWrote) ("a PostToolUse whose only change is the project's own .specrew handover does not rewrite it (first wrote: {0}; second wrote: {1}; reason: [{2}]; child: {3})" -f $(if ($resultD16) { $resultD16.FirstWrote }), $(if ($resultD16) { $resultD16.SecondWrote }), $(if ($resultD16) { $resultD16.SecondReason }), $(if ($null -eq $resultD16) { ($outD16 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
