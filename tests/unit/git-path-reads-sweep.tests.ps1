@@ -1488,6 +1488,34 @@ if ($CodePage -gt 0) {
         Assert-True ($wantD6 -match '^[0-9a-f]{40,64}$' -and $null -ne $resultD6 -and [string]$resultD6.Tree -ceq $wantD6) ("{0}, the co-review worktree identity is the tree of ' lead café' [{1}] (got: [{2}]; child: {3})" -f $label, $wantD6, $(if ($resultD6) { $resultD6.Tree }), $(if ($null -eq $resultD6) { ($outD6 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
 
+    # D, the reviewer's worktree: New-ContinuousCoReviewStrippedWorktree (worktree-reviewer.ps1) materializes the reviewed
+    # subtree from <source>:<prefix> in the repository's top level. It read both through PowerShell's native pipe and
+    # trimmed the prefix, so for a project in ' lead café' the tree was never found and git archive failed - no review.
+    Write-Host 'Case D7: the reviewer''s worktree is materialized from the project''s own subtree, under any folder name, on any console'
+    $childD7 = Join-Path $work 'stripped-child.ps1'
+    [IO.File]::WriteAllText($childD7, @'
+param([string]$Loader, [string]$Project, [int]$CodePage, [string]$Ephemeral)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Loader
+$tree = ''; $err = ''
+try { $r = New-ContinuousCoReviewStrippedWorktree -RepoRoot $Project -BaselineRef 'HEAD' -EphemeralRoot $Ephemeral; $tree = [string]$r.tree_id } catch { $err = [string]$_.Exception.Message }
+[ordered]@{ Tree = $tree; Error = $err } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD7 in @(0, 437)) {
+        $ephemeralD7 = Join-Path $work ('eph-' + $pageD7)
+        [IO.Directory]::CreateDirectory($ephemeralD7) | Out-Null
+        $outD7 = @(& pwsh -NoProfile -File $childD7 -Loader (Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1') -Project $projectD2 -CodePage $pageD7 -Ephemeral $ephemeralD7 2>&1 | ForEach-Object { [string]$_ })
+        $resultD7 = $null
+        try { $resultD7 = ($outD7 | Where-Object { $_ -match '^\{"Tree"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $label = if ($pageD7 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($null -ne $resultD7 -and [string]$resultD7.Tree -ceq $wantD6) ("{0}, the reviewer's worktree is materialized from the tree of ' lead café' [{1}] (got: [{2}]; error: [{3}]; child: {4})" -f $label, $wantD6, $(if ($resultD7) { $resultD7.Tree }), $(if ($resultD7) { $resultD7.Error }), $(if ($null -eq $resultD7) { ($outD7 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
