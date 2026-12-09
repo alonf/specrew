@@ -1124,6 +1124,31 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     Assert-True (@(@($productC1) + @($outsideC1) + @($repairC1) + @($turnC1) | Where-Object { $_.Extent.Text -match $rewrite }).Count -eq 0) "no backslash rewrite sits beside either decision in the provider's main body"
     Assert-True ($turnC1.Count -ge 1 -and @($turnC1 | Where-Object { $_.Extent.Text -match 'IsNullOrWhiteSpace' }).Count -eq 0) "the turn's path list skips only an empty path, never a whitespace-only name"
 
+    # Inventory group C, validate-governance.ps1 Get-IterationDirtyCanonicalArtifacts: the iteration's canonical record
+    # paths and the status pathspec came from GetRelativePath with an unconditional '\' -> '/', and each status path
+    # was rewritten the same way. Off Windows: a file named 'quality\hardening-gate.md' inside an iteration was read as
+    # the canonical 'quality/hardening-gate.md' record (a false dirty-record refusal), and under a feature folder named
+    # 'f\g' the pathspec became 'specs/f/g/...', so a dirty plan.md there was never seen (fail-open).
+    if (-not $IsWindows) {
+        Write-Host 'Case C2: the dirty-record check reads the iteration and its records by the names git and the file system give'
+        $fnC2 = Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/validate-governance.ps1' @('Get-IterationDirtyCanonicalArtifacts', 'Get-IterationCanonicalArtifactRelativePaths')
+        $repoC2 = New-SweepRepo 'gC2'
+        $iterC2 = $repoC2 + '/specs/f/iterations/001'
+        [IO.Directory]::CreateDirectory($iterC2) | Out-Null
+        [IO.File]::WriteAllText($iterC2 + '/plan.md', "# Plan`n")
+        [IO.File]::WriteAllText($iterC2 + '/quality\hardening-gate.md', "# Not the hardening gate`n")
+        $iterC2b = $repoC2 + '/specs/f\g/iterations/001'
+        [IO.Directory]::CreateDirectory($iterC2b) | Out-Null
+        [IO.File]::WriteAllText($iterC2b + '/plan.md', "# Plan`n")
+        $null = Save-SweepCommit $repoC2 'iterations'
+        [IO.File]::WriteAllText($iterC2 + '/quality\hardening-gate.md', "# Not the hardening gate, edited`n")
+        [IO.File]::WriteAllText($iterC2b + '/plan.md', "# Plan, edited`n")
+        $dirtyC2 = & { . ([scriptblock]::Create($fnC2)); @(Get-IterationDirtyCanonicalArtifacts -IterationDirectory $iterC2 -ProjectRoot $repoC2) }
+        Assert-True (@($dirtyC2).Count -eq 0) ("a file named 'quality\hardening-gate.md' is not the iteration's hardening-gate record (dirty: {0})" -f ((@($dirtyC2) | ForEach-Object { $_.Path }) -join ' | '))
+        $dirtyC2b = & { . ([scriptblock]::Create($fnC2)); @(Get-IterationDirtyCanonicalArtifacts -IterationDirectory $iterC2b -ProjectRoot $repoC2) }
+        Assert-True (@($dirtyC2b | Where-Object { [string]$_.Path -ceq 'specs/f\g/iterations/001/plan.md' }).Count -eq 1) ("under the feature folder 'f\g' the edited plan.md is a dirty record (dirty: {0})" -f ((@($dirtyC2b) | ForEach-Object { $_.Path }) -join ' | '))
+    }
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
