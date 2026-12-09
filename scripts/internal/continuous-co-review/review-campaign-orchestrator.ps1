@@ -234,13 +234,16 @@ function Get-ReviewCampaignVerificationSupportManifest {
             # Verification support is controller scaffolding, not product source. Never
             # materialize a symlink from it into the otherwise-contained verification copy.
             if ([string]$entry.mode -ceq '120000') { continue }
-            $normalized = ([string]$entry.path -replace '\\', '/').Trim()
-            if ([string]::IsNullOrWhiteSpace($normalized)) { continue }
+            # git's path as it is - never rewritten or trimmed: a backslash in it is part of a file's name, and a rewrite
+            # named a different file to restore and delete (feature 207 round 5 sweep, the backslash group).
+            $normalized = [string]$entry.path
+            if ([string]::IsNullOrEmpty($normalized)) { continue }
             # The selected plan is captured independently from current origin bytes,
             # hash-bound by the target port, and already materialized in the snapshot.
             # It is controller input, not pinned support to overwrite or remove.
             if ($normalized -ceq '.specrew/verification-plan.json') { continue }
-            $full = [IO.Path]::GetFullPath((Join-Path $snapshotPath $normalized))
+            # Path.Combine, not Join-Path: off Windows the PowerShell path cmdlets turn a backslash in a name into '/'.
+            $full = [IO.Path]::GetFullPath([IO.Path]::Combine($snapshotPath, $normalized))
             if (-not (Test-ReviewTargetPathUnderRoot -Path $full -Root $snapshotPath)) { throw "verification-support-path-unsafe:$normalized" }
             $null = $files.Add($normalized)
         }
@@ -257,23 +260,26 @@ function Remove-ReviewCampaignVerificationSupport {
     # case-distinct parents would leave one uncleaned. 'distinct' keeps both when undetermined.
     $pathComparer = Get-ContinuousCoReviewPathComparer -Path $root -WhenUndetermined 'distinct'
     $parents = [Collections.Generic.HashSet[string]]::new($pathComparer)
+    # The manifest's files are paths git gave: each is resolved with Path.Combine and deleted through [IO.File] /
+    # [IO.Directory] by its exact path, never through a PowerShell path cmdlet, which off Windows turns a backslash in a
+    # name into '/' and would delete a different file (feature 207 round 5 sweep, the backslash group).
     foreach ($relative in @($Manifest.files)) {
-        $full = [IO.Path]::GetFullPath((Join-Path $root ([string]$relative)))
+        $full = [IO.Path]::GetFullPath([IO.Path]::Combine($root, [string]$relative))
         if (-not (Test-ReviewTargetPathUnderRoot -Path $full -Root $root)) { throw "verification-support-cleanup-path-unsafe:$relative" }
-        for ($parent = Split-Path -Parent $full;
+        for ($parent = [IO.Path]::GetDirectoryName($full);
             -not [string]::IsNullOrWhiteSpace($parent) -and (Test-ReviewTargetPathUnderRoot -Path $parent -Root $root);
-            $parent = Split-Path -Parent $parent) {
+            $parent = [IO.Path]::GetDirectoryName($parent)) {
             $null = $parents.Add($parent)
         }
         if ([IO.File]::Exists($full)) { [IO.File]::Delete($full) }
-        elseif (Test-Path -LiteralPath $full) { Remove-Item -LiteralPath $full -Force }
+        elseif ([IO.Directory]::Exists($full)) { [IO.Directory]::Delete($full, $false) }
     }
     foreach ($directory in @($parents | Sort-Object { $_.Length } -Descending)) {
         if ([IO.Directory]::Exists($directory) -and [IO.Directory]::GetFileSystemEntries($directory).Count -eq 0) {
             [IO.Directory]::Delete($directory, $false)
         }
     }
-    $left = @($Manifest.files | Where-Object { Test-Path -LiteralPath (Join-Path $root ([string]$_)) })
+    $left = @($Manifest.files | Where-Object { $leftFull = [IO.Path]::Combine($root, [string]$_); [IO.File]::Exists($leftFull) -or [IO.Directory]::Exists($leftFull) })
     if ($left.Count -gt 0) { throw ('verification-support-cleanup-incomplete:' + ($left -join ',')) }
 }
 
@@ -299,7 +305,9 @@ function Add-ReviewCampaignVerificationSupport {
     if (@($manifest.files).Count -eq 0) { return $manifest }
     $snapshotPath = [IO.Path]::GetFullPath([string]$Snapshot.snapshot_path)
     foreach ($relative in @($manifest.files)) {
-        if (Test-Path -LiteralPath (Join-Path $snapshotPath ([string]$relative))) {
+        # Path.Combine, not Join-Path: the manifest's files are paths git gave (feature 207 round 5 sweep).
+        $collision = [IO.Path]::Combine($snapshotPath, [string]$relative)
+        if ([IO.File]::Exists($collision) -or [IO.Directory]::Exists($collision)) {
             throw "verification-support-path-collision:$relative"
         }
     }
@@ -312,7 +320,7 @@ function Add-ReviewCampaignVerificationSupport {
             # it could change the command result, then remove it again - leaving the post-run digest
             # matching target_digest and certifying green evidence for a composition that is not the
             # authorized candidate (co-review finding, run run-f198-i009-aab37c3b-codex-2).
-            $chunk = @($manifest.files[$offset..$end] | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ })
+            $chunk = @($manifest.files[$offset..$end] | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ -FromGit })
             $restored = Invoke-ReviewTargetGit -WorkingDirectory $snapshotPath -Arguments (@('restore', "--source=$($manifest.commit)", '--worktree', '--') + $chunk)
             if ($restored.exit_code -ne 0) { throw ('verification-support-restore-failed:' + $restored.stderr) }
         }
