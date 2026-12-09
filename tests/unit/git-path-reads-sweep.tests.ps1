@@ -603,6 +603,75 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     $warned20 = @(Test-SessionLoadedFilesChanged -ResolvedProjectPath $repo20 -BaselineCommitHash $base20 | ForEach-Object { [string]$_ })
     Assert-True ($warned20.Count -eq $charters20.Count -and @($warned20 | Where-Object { -not ($_ -cin $charters20) }).Count -eq 0) ("no line of git's warning is listed as a changed file: the list is the changed charters only (got: {0})" -f (($warned20 | ForEach-Object { Show-Name $_ }) -join ' | '))
 
+    # Group #19. Get-WorktreeRecords (worktree-awareness.ps1, behind `specrew where --worktrees`) read `git worktree list
+    # --porcelain` through PowerShell's native pipe as trimmed lines: on a console whose code page is not UTF-8 a
+    # non-ASCII worktree path came back misspelled, and a trailing space in a folder name (legal off Windows) was
+    # trimmed away - either way the worktree read as missing, "(path not found; run git worktree prune)".
+    #
+    # The linked worktrees live inside this case's own scratch repository under the test's temp root, which the
+    # finally block deletes by its exact path. No `git worktree remove`, `prune` or `clean` is run anywhere, and the
+    # real repository's worktree list is checked byte-identical before and after (the reviewer session's ruling).
+    Write-Host 'Case 19: every linked worktree is found by its path, whatever its folder is called'
+    function Get-RealWorktreeListHash {
+        $psi = [Diagnostics.ProcessStartInfo]::new('git')
+        foreach ($a in @('-C', $repoRoot, 'worktree', 'list', '--porcelain', '-z')) { [void]$psi.ArgumentList.Add($a) }
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.UseShellExecute = $false
+        $p = [Diagnostics.Process]::Start($psi)
+        $ms = [IO.MemoryStream]::new()
+        $errTask = $p.StandardError.ReadToEndAsync()
+        $p.StandardOutput.BaseStream.CopyTo($ms)
+        $p.WaitForExit()
+        $null = $errTask.Result
+        return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($ms.ToArray()))
+    }
+    $realBefore19 = Get-RealWorktreeListHash
+    . (Join-Path $repoRoot 'scripts/internal/worktree-awareness.ps1')
+    $repo19 = New-SweepRepo 'g19'
+    Write-SweepFile $repo19 'README.md'
+    $null = Save-SweepCommit $repo19 'base'
+    $names19 = @('wt-plain', ('wt-' + $script:Cafe), ' lead-wt')
+    if (-not $IsWindows) { $names19 += @("wt-tab`tname", 'wt-quote"name', 'wt-trail ') }
+    $root19 = Join-Path $work 'wt19'
+    [IO.Directory]::CreateDirectory($root19) | Out-Null
+    $paths19 = @()
+    foreach ($name in $names19) {
+        $wt = Join-Path $root19 $name
+        $null = & git -C $repo19 worktree add --detach --quiet $wt HEAD 2>&1
+        $paths19 += [IO.Path]::GetFullPath($wt)
+    }
+    Assert-True (@($paths19 | Where-Object { Test-Path -LiteralPath $_ -PathType Container }).Count -eq $paths19.Count) ("fixture: every linked worktree folder exists ({0})" -f (($paths19 | ForEach-Object { Show-Name $_ }) -join ' | '))
+    $states19 = @(Get-WorktreeState -ProjectRoot $repo19)
+    foreach ($path in $paths19) {
+        $state = @($states19 | Where-Object { [string]$_.path -ceq $path })
+        Assert-True ($state.Count -eq 1 -and [bool]$state[0].exists -and [string]$state[0].note -notmatch 'path not found') ("'{0}' is found by its path, with no '(path not found...)' note (listed: {1})" -f (Show-Name $path), ((@($states19) | ForEach-Object { '{0} [{1}]' -f (Show-Name ([string]$_.path)), $_.note }) -join ' | '))
+    }
+    # On a code page 437 console.
+    $child19 = Join-Path $work 'worktree-child.ps1'
+    [IO.File]::WriteAllText($child19, @'
+param([string]$Helper, [string]$RepoRoot)
+$ErrorActionPreference = 'Stop'
+try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437)
+$global:OutputEncoding = [Text.Encoding]::GetEncoding(437)
+. $Helper
+$states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
+[ordered]@{ CodePage = [Console]::OutputEncoding.CodePage; States = @($states | ForEach-Object { [ordered]@{ Hex = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$_.path)); Exists = [bool]$_.exists; Note = [string]$_.note } }) } | ConvertTo-Json -Compress -Depth 5
+'@, [Text.UTF8Encoding]::new($false))
+    $childOut19 = @(& pwsh -NoProfile -File $child19 -Helper (Join-Path $repoRoot 'scripts/internal/worktree-awareness.ps1') -RepoRoot $repo19 2>&1 | ForEach-Object { [string]$_ })
+    $result19 = $null
+    try { $result19 = ($childOut19 | Where-Object { $_ -match '^\{"CodePage"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+    Assert-True ($null -ne $result19 -and [int]$result19.CodePage -eq 437) ("fixture: the child's console code page is 437 (got: {0})" -f ($childOut19 -join ' | '))
+    if ($null -ne $result19) {
+        $childStates19 = @($result19.States | ForEach-Object { [pscustomobject]@{ path = [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$_.Hex)); exists = [bool]$_.Exists; note = [string]$_.Note } })
+        foreach ($path in $paths19) {
+            $state = @($childStates19 | Where-Object { $_.path -ceq $path })
+            Assert-True ($state.Count -eq 1 -and $state[0].exists -and $state[0].note -notmatch 'path not found') ("on a code page 437 console, '{0}' is found by its path (listed: {1})" -f (Show-Name $path), (($childStates19 | ForEach-Object { '{0} [{1}]' -f (Show-Name $_.path), $_.note }) -join ' | '))
+        }
+    }
+    Assert-True ((Get-RealWorktreeListHash) -ceq $realBefore19) "the real repository's worktree list is byte-identical before and after this case"
+
     # Group #17. New-ContinuousCoReviewStrippedWorktree read `git diff --name-only` for the review's changed paths as
     # lines: a changed file whose name git quotes was listed by its quoted spelling in the run's changed_paths.
     Write-Host 'Case 17: the stripped review worktree lists each changed path by its name'
