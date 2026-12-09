@@ -104,7 +104,7 @@ function Test-SpecrewTurnPathInsideWorkshop {
         # that same conversation cannot surprise them either - but the rule proxied
         # "co-authored" as "path is a workshop record", so asking for a README mid-workshop
         # produced a five-heading re-entry packet about a file the human had just requested.
-        # Measured 2026-08-19 (KeyContextAI walk): correct enforcement, wrong proportion.
+        # Measured 2026-08-19 on a downstream walk: correct enforcement, wrong proportion.
         #
         # Scoped to an ACTIVE WORKSHOP and to ordinary repo documentation. Everything the
         # guard exists for is untouched: `specs/` stays outside (premature spec authoring is
