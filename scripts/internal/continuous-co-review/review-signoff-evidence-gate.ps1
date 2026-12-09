@@ -297,7 +297,10 @@ function Test-ReviewCampaignFinalizationEnvelope {
         $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('diff', '--name-only', '-z', '--no-renames', [string]$comparison.left, [string]$comparison.right)
         if (-not $diffRun.Ok) { return & $fail ([string]$comparison.reason) }
         foreach ($path in @($diffRun.Records)) {
-            if (-not (Test-ContinuousCoReviewDigestPathDenied -Path ([string]$path).Replace('\', '/') -Denylist $stripPatterns)) {
+            # git's path as it is (-FromGit): a backslash in it is part of a file's name. Rewritten, a root file
+            # `.specrew\evil.json` read as stripped machinery and a finalization the digest never covered was valid
+            # (feature 207 round 5 sweep, the backslash group).
+            if (-not (Test-ContinuousCoReviewDigestPathDenied -Path ([string]$path) -Denylist $stripPatterns -FromGit)) {
                 return & $fail ([string]$comparison.reason)
             }
         }
