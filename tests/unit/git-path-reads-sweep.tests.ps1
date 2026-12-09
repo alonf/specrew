@@ -1462,6 +1462,32 @@ $ref = Get-SpecrewLocalScopeBaseRef -ProjectRoot $Project
         Assert-True ($null -ne $resultD5 -and [string]$resultD5.Ref -ceq $baseD5) ("{0}, the validator scopes the repository in 'top-café' to its base ref (got: [{1}]; child: {2})" -f $label, $(if ($resultD5) { $resultD5.Ref }), $(if ($null -eq $resultD5) { $outD5 -join ' | ' } else { 'ok' }))
     }
 
+    # D, the co-review identity: Get-ContinuousCoReviewWorktreeIdentity (co-review-service.ps1, the checkpoint identity's
+    # fallback when the digest fails) names the reviewed subtree by HEAD:<prefix>. It trimmed the prefix ' lead café/'
+    # to 'lead café', and read the top level through PowerShell's native pipe, so for a project in that folder no tree
+    # was found and the identity was empty.
+    Write-Host 'Case D6: the co-review worktree identity is the project''s own subtree, under any folder name, on any console'
+    $wantD6 = ([string](& git -C $projectD2 rev-parse 'HEAD:./' 2>$null)).Trim()
+    $childD6 = Join-Path $work 'identity-child.ps1'
+    [IO.File]::WriteAllText($childD6, @'
+param([string]$Service, [string]$Project, [int]$CodePage)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Service
+[ordered]@{ Tree = [string](Get-ContinuousCoReviewWorktreeIdentity -RepoRoot $Project) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD6 in @(0, 437)) {
+        $outD6 = @(& pwsh -NoProfile -File $childD6 -Service (Join-Path $repoRoot 'scripts/internal/continuous-co-review/co-review-service.ps1') -Project $projectD2 -CodePage $pageD6 2>&1 | ForEach-Object { [string]$_ })
+        $resultD6 = $null
+        try { $resultD6 = ($outD6 | Where-Object { $_ -match '^\{"Tree"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $label = if ($pageD6 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($wantD6 -match '^[0-9a-f]{40,64}$' -and $null -ne $resultD6 -and [string]$resultD6.Tree -ceq $wantD6) ("{0}, the co-review worktree identity is the tree of ' lead café' [{1}] (got: [{2}]; child: {3})" -f $label, $wantD6, $(if ($resultD6) { $resultD6.Tree }), $(if ($null -eq $resultD6) { ($outD6 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
