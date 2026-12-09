@@ -93,10 +93,11 @@ function Get-SpecrewTurnPathFingerprint {
     )
 
     try {
-        $nativePath = $RelativePath -replace '/', [System.IO.Path]::DirectorySeparatorChar
-        $fullPath = Join-Path $ProjectRoot $nativePath
-        if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { return 'missing' }
-        return (Get-FileHash -LiteralPath $fullPath -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+        # Path.Combine and [IO.File], not Join-Path / Test-Path / Get-FileHash: off Windows those turn a backslash in a
+        # name git gave into '/' and read a different file (feature 207 round 5 sweep). The same lower-case hex SHA-256.
+        $fullPath = [System.IO.Path]::Combine($ProjectRoot, $RelativePath)
+        if (-not [System.IO.File]::Exists($fullPath)) { return 'missing' }
+        return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($fullPath))).ToLowerInvariant()
     }
     catch { return 'unreadable' }
 }
@@ -121,29 +122,36 @@ function Get-SpecrewTurnSnapshot {
         $statusItems = [System.Collections.Generic.List[object]]::new()
         $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
         if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok -and [bool]$hookSnapshot.status_ok) {
-            $prefix = ([string]$hookSnapshot.prefix).Trim() -replace '\\', '/'
+            # The prefix as git gave it, never trimmed or rewritten (feature 207 round 5 sweep, D).
+            $prefix = [string]$hookSnapshot.prefix
             $head = if ([bool]$hookSnapshot.head_ok) { [string]$hookSnapshot.head } else { '(unborn)' }
             foreach ($snapshotEntry in @($hookSnapshot.status_entries)) {
                 $statusItems.Add([pscustomobject]@{ status = [string]$snapshotEntry.status; path = [string]$snapshotEntry.path }) | Out-Null
             }
         }
         else {
-            $inside = ([string](& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)).Trim()
-            if ($LASTEXITCODE -ne 0 -or $inside -ne 'true') { return $empty }
-            $prefix = ([string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)).Trim() -replace '\\', '/'
-            if ($LASTEXITCODE -ne 0) { return $empty }
-
-            $head = ([string](& git -C $ProjectRoot rev-parse HEAD 2>$null)).Trim()
-            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { $head = '(unborn)' }
-
             # Feature 207 round 2 sweep (reader 1): the ONE git status reader, from beside this script. Plain porcelain quoted
             # a name with a space, a tab or a double quote even under core.quotepath=false, and the line parse split any name
-            # containing " -> " as a rename. Without the reader the turn snapshot is unavailable, never guessed.
-            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue)) {
+            # containing " -> " as a rename. Without the reader the turn snapshot is unavailable, never guessed. Loaded first:
+            # the prefix below is read through its single-value reader too.
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) -or -not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
                 $statusReader = Join-Path $PSScriptRoot 'git-status-entries.ps1'
                 if (Test-Path -LiteralPath $statusReader -PathType Leaf) { try { . $statusReader } catch { $null = $_ } }
             }
-            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue)) { $empty.reason = 'status-reader-unavailable'; return $empty }
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) -or -not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { $empty.reason = 'status-reader-unavailable'; return $empty }
+
+            $inside = ([string](& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)).Trim()
+            if ($LASTEXITCODE -ne 0 -or $inside -ne 'true') { return $empty }
+            # The project's prefix through the shared single-value reader: its own process, UTF-8, only the final newline
+            # removed (feature 207 round 5 sweep, D). Read through the native pipe and trimmed, a subfolder ' lead café'
+            # lost its leading space (and its 'é' on a console whose code page is not UTF-8), and every changed path was
+            # recorded under the wrong name.
+            $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-prefix')
+            if (-not $prefixRead.Ok) { return $empty }
+            $prefix = [string]$prefixRead.Value
+
+            $head = ([string](& git -C $ProjectRoot rev-parse HEAD 2>$null)).Trim()
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { $head = '(unborn)' }
             $read = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @('.')
             if (-not $read.Ok) { return $empty }
             foreach ($readEntry in @($read.Entries)) {
@@ -159,7 +167,8 @@ function Get-SpecrewTurnSnapshot {
                 $path = $path.Substring($prefix.Length)
             }
             $path = $path.TrimStart('/')
-            if ([string]::IsNullOrWhiteSpace($path) -or $path -match $script:SpecrewTurnManagedPathPattern) { continue }
+            # Only an empty path is skipped: a file named ' ' is a changed file (feature 207 round 5 sweep).
+            if ([string]::IsNullOrEmpty($path) -or $path -match $script:SpecrewTurnManagedPathPattern) { continue }
             $entries.Add([pscustomobject]@{
                     path = $path
                     status = $status
