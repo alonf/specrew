@@ -804,6 +804,28 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True ($entriesB2.ContainsKey('.specrew\notes.md')) ("the root file '.specrew\notes.md' is reviewable source and stays in the digest tree (tree: {0})" -f $shownB2)
         Assert-True (-not $entriesB2.ContainsKey('.specrew/config.yml')) ("the machinery file '.specrew/config.yml' is stripped from the digest tree (tree: {0})" -f $shownB2)
         Assert-True ($entriesB2.ContainsKey('src/x.ps1')) ("control: src/x.ps1 is in the digest tree (tree: {0})" -f $shownB2)
+
+        # The sign-off gate's finalization check (Test-ReviewCampaignFinalizationEnvelope) rewrote each path git gave
+        # before asking the strip predicate, so a reviewed commit that added a root file `.specrew\evil.json` -
+        # reviewable source the reviewed digest never held - read as stripped machinery, and the finalization was valid
+        # (fail-open). Its review contract checks are stood in for, as in case 10.
+        Write-Host 'Case B3: the finalization check never takes a root file with a backslash in its name for stripped machinery'
+        $repoB3 = New-SweepRepo 'gB3'
+        Write-SweepFile $repoB3 'src/plain.ps1' "Write-Output 1`n"
+        $null = Save-SweepCommit $repoB3 'source'
+        $digestB3 = [string](& git -C $repoB3 rev-parse 'HEAD^{tree}')
+        [IO.File]::WriteAllText($repoB3 + '/.specrew\evil.json', "{}`n", [Text.UTF8Encoding]::new($false))
+        $reviewedB3 = Save-SweepCommit $repoB3 'a root file named .specrew\evil.json'
+        Write-SweepFile $repoB3 "specs/$feature10/iterations/001/review.md" "# Final review evidence`n"
+        $finalB3 = Save-SweepCommit $repoB3 'finalization'
+        $treeListB3 = @((Invoke-SpecrewGitNulRecords -ProjectRoot $repoB3 -Arguments @('ls-tree', '-r', '-z', '--name-only', $reviewedB3)).Records)
+        Assert-True ('.specrew\evil.json' -cin $treeListB3) ("fixture: the reviewed commit holds the root file '.specrew\evil.json' (tree: {0})" -f ($treeListB3 -join ' | '))
+        $factB3 = [pscustomobject]@{ run_id = 'run-sweep-b3'; reviewed_digest = $digestB3; finalization_commit = $finalB3 }
+        $envelopeB3 = & {
+            function Test-ReviewAuthorityContractObject { param($ContractName, $InputObject, $ExpectedCampaignId, $ExpectedRunId, $ExpectedTargetDigest) [pscustomobject]@{ valid = $true; category = '' } }
+            Test-ReviewCampaignFinalizationEnvelope -RepoRoot $repoB3 -CampaignId 'cmp-207-demo-i001' -Result $result10 -Fact $factB3 -CurrentDigest ([string](& git -C $repoB3 rev-parse 'HEAD^{tree}')) -FeatureId $feature10 -IterationNumber '001'
+        }
+        Assert-True ([string]$envelopeB3.reason -ceq 'reviewed-digest-not-parent-state') ("the finalization is refused: the reviewed digest lacks the source file '.specrew\evil.json' (reason: {0})" -f $envelopeB3.reason)
     }
 
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
