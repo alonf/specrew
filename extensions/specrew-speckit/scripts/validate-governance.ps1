@@ -4052,7 +4052,9 @@ function Get-IterationCanonicalArtifactRelativePaths {
         [string]$ProjectRoot
     )
 
-    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)) -replace '\\', '/'
+    # Only the platform's separator becomes '/': off Windows a backslash is part of a folder's name (feature 207 round
+    # 5 sweep).
+    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
     return @(
         "$iterationRelativePath/plan.md",
         "$iterationRelativePath/state.md",
@@ -4080,7 +4082,9 @@ function Get-IterationDirtyCanonicalArtifacts {
         return @()
     }
 
-    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)) -replace '\\', '/'
+    # Only the platform's separator becomes '/', so the pathspec names the iteration's own folder (feature 207 round 5
+    # sweep): off Windows a feature folder 'f\g' became 'specs/f/g' and its dirty records went unseen.
+    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
     $canonicalPaths = @(
         Get-IterationCanonicalArtifactRelativePaths -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot |
             ForEach-Object { $_.ToLowerInvariant() }
@@ -4095,8 +4099,9 @@ function Get-IterationDirtyCanonicalArtifacts {
 
     $dirtyArtifacts = New-Object System.Collections.Generic.List[object]
     foreach ($entry in @($status.Entries)) {
-        # git reports forward slashes on every platform, and the canonical list uses them too: keep one separator.
-        $normalizedPath = ([string]$entry.Path) -replace '\\', '/'
+        # git reports forward slashes on every platform, and the canonical list uses them too: the path is taken as git
+        # gave it, since a backslash in it is part of a name (feature 207 round 5 sweep).
+        $normalizedPath = [string]$entry.Path
         if ($normalizedPath.ToLowerInvariant() -notin $canonicalPaths) {
             continue
         }
