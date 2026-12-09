@@ -1139,13 +1139,16 @@ function Get-ChangedCodeFiles {
 function Get-ModuleIdFromPath {
     param([string]$Path)
 
-    $normalized = ($Path -replace '/', '\').Trim()
+    # The path as it is - a path git gave, or an import target already '/'-separated - with only its extension removed:
+    # rewritten '/' -> '\' and back, 'src/a\b.ps1' merged into 'src/a/b', and a trim cut an edge space (feature 207
+    # round 5 sweep).
+    $normalized = [string]$Path
     $withoutExtension = [System.IO.Path]::ChangeExtension($normalized, $null)
     if ([string]::IsNullOrWhiteSpace($withoutExtension)) {
-        return $normalized.Replace('\', '/')
+        return $normalized
     }
 
-    return $withoutExtension.TrimEnd('.').Replace('\', '/')
+    return $withoutExtension.TrimEnd('.')
 }
 
 function Get-ModuleLabel {
@@ -1595,13 +1598,15 @@ function Get-FileTextAtBaseline {
         return $null
     }
 
-    $showRef = '{0}:{1}' -f $BaselineRef, ($Path -replace '\\','/')
-    $showOutput = @(& git -C $ProjectRoot show $showRef 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # The path git gave, as it is (a backslash in it is part of a name), read through the shared single-value reader, so
+    # the text is git's bytes decoded as UTF-8 whatever the console (feature 207 round 5 sweep): rewritten, 'src/a\b.ps1'
+    # was read as 'src/a/b.ps1', a different file.
+    $show = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('show', ('{0}:{1}' -f $BaselineRef, $Path))
+    if (-not $show.Ok) {
         return $null
     }
 
-    return ($showOutput -join [Environment]::NewLine)
+    return [string]$show.Value
 }
 
 function Get-PublicApiSymbolsFromText {
@@ -1654,8 +1659,10 @@ function Get-PublicApiDelta {
             continue
         }
 
-        $currentPath = Join-Path $ProjectRoot $file.Path
-        $currentText = if (Test-Path -LiteralPath $currentPath -PathType Leaf) { Get-Content -LiteralPath $currentPath -Raw -Encoding UTF8 } else { $null }
+        # Path.Combine and [IO.File], not Join-Path / Test-Path: off Windows those turn a backslash in a name git gave into
+        # '/' and read a different file (feature 207 round 5 sweep).
+        $currentPath = [System.IO.Path]::Combine($ProjectRoot, [string]$file.Path)
+        $currentText = if ([System.IO.File]::Exists($currentPath)) { [System.IO.File]::ReadAllText($currentPath, [System.Text.Encoding]::UTF8) } else { $null }
         $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$file.Path)
         $currentSymbols = @(Get-PublicApiSymbolsFromText -Text $currentText -Path ([string]$file.Path))
         $previousSymbols = @(Get-PublicApiSymbolsFromText -Text $previousText -Path ([string]$file.Path))
@@ -1727,16 +1734,11 @@ function Get-ManifestDiffRows {
             continue
         }
 
-        $currentPath = Join-Path $ProjectRoot $manifestFile.Path
-        $currentText = if (Test-Path -LiteralPath $currentPath -PathType Leaf) { Get-Content -LiteralPath $currentPath -Raw -Encoding UTF8 } else { $null }
-        $previousText = $null
-        if (-not [string]::IsNullOrWhiteSpace($BaselineRef)) {
-            $showRef = '{0}:{1}' -f $BaselineRef, ($manifestFile.Path -replace '\\','/')
-            $showOutput = @(& git -C $ProjectRoot show $showRef 2>$null)
-            if ($LASTEXITCODE -eq 0) {
-                $previousText = $showOutput -join [Environment]::NewLine
-            }
-        }
+        # The manifest's path is git's: read now through Path.Combine and [IO.File], and at the baseline through the same
+        # reader as Get-FileTextAtBaseline, never rewritten (feature 207 round 5 sweep).
+        $currentPath = [System.IO.Path]::Combine($ProjectRoot, [string]$manifestFile.Path)
+        $currentText = if ([System.IO.File]::Exists($currentPath)) { [System.IO.File]::ReadAllText($currentPath, [System.Text.Encoding]::UTF8) } else { $null }
+        $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$manifestFile.Path)
 
         $currentDependencies = Get-PackageJsonDependencies -JsonText $currentText
         $previousDependencies = Get-PackageJsonDependencies -JsonText $previousText
