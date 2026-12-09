@@ -1149,6 +1149,36 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True (@($dirtyC2b | Where-Object { [string]$_.Path -ceq 'specs/f\g/iterations/001/plan.md' }).Count -eq 1) ("under the feature folder 'f\g' the edited plan.md is a dirty record (dirty: {0})" -f ((@($dirtyC2b) | ForEach-Object { $_.Path }) -join ' | '))
     }
 
+    # Inventory group C, the changed-iterations chain: Get-ChangedIterations (shared-governance.ps1) built each changed
+    # iteration's folder from git's path with Join-Path and checked it with Test-Path, which off Windows turn a
+    # backslash in a feature folder's name into '/', so the iteration under 'specs/f\g/' was never validated (fail-open,
+    # the class of group #4); and validate-governance read the feature and iteration out of each target after an
+    # unconditional '\' -> '/' (the finding record, and the frozen and closed filters inline in its main body).
+    Write-Host 'Case C3: every changed iteration is found and named by its own folder, whatever the feature folder holds'
+    $vgTextC3 = [IO.File]::ReadAllText((Join-Path $repoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1'))
+    $oldFrozenC3 = '$normalized = ([string]$tp) -replace ' + "'\\', '/'"
+    $oldClosedC3 = '$normalized = $tp -replace ' + "'\\', '/'"
+    Assert-True (-not $vgTextC3.Contains($oldFrozenC3) -and -not $vgTextC3.Contains($oldClosedC3)) "the validator's frozen and closed target filters convert only the platform's separator, not every backslash"
+    if (-not $IsWindows) {
+        $repoC3 = New-SweepRepo 'gC3'
+        Write-SweepFile $repoC3 'README.md'
+        $baseC3 = Save-SweepCommit $repoC3 'base'
+        $iterC3 = $repoC3 + '/specs/f\g/iterations/001'
+        [IO.Directory]::CreateDirectory($iterC3) | Out-Null
+        [IO.File]::WriteAllText($iterC3 + '/plan.md', "# Plan`n")
+        $null = Save-SweepCommit $repoC3 'an iteration under f\g'
+        $scopeC3 = Get-ChangedIterations -ProjectRoot $repoC3 -BaseBranch $baseC3
+        $pathsC3 = @($scopeC3.IterationPaths | ForEach-Object { [string]$_ })
+        Assert-True ($pathsC3.Count -eq 1 -and [IO.Path]::GetFullPath($pathsC3[0]) -ceq [IO.Path]::GetFullPath($iterC3)) ("the iteration under 'specs/f\g/' is a changed iteration, by its own folder (got: {0}; reason: {1})" -f ($pathsC3 -join ' | '), $scopeC3.Reason)
+        $recordC3 = & {
+            . ([scriptblock]::Create((Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/validate-governance.ps1' @('Add-ValidatorFindingRecord'))))
+            $script:ValidatorFindingRecords = [Collections.Generic.List[object]]::new()
+            Add-ValidatorFindingRecord -TargetPath $iterC3 -ProjectRoot $repoC3 -Message 'x' -Rule 'r'
+            @($script:ValidatorFindingRecords)[0]
+        }
+        Assert-True ([string]$recordC3.iteration -ceq 'f\g/001') ("the finding record names the iteration 'f\g/001' (got: {0})" -f $recordC3.iteration)
+    }
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
