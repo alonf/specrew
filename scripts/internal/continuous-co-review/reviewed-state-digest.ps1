@@ -336,8 +336,13 @@ function Get-ContinuousCoReviewDigestCachePath {
     try {
         Push-Location -LiteralPath $RepoRoot
         try {
-            $gitPath = ([string](& git rev-parse --git-path 'specrew-reviewed-state-digest-cache.json' 2>$null)).Trim()
-            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($gitPath)) { return '' }
+            # Feature 207 round 5 sweep (D): through the shared single-value reader (its own process, UTF-8, only the
+            # final newline removed). In a linked worktree git answers with an absolute path under the main repository's
+            # git dir, which the native pipe decoded by the console's code page. Without the reader, no cache path.
+            if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return '' }
+            $gitPathRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--git-path', 'specrew-reviewed-state-digest-cache.json')
+            $gitPath = if ($gitPathRead.Ok) { [string]$gitPathRead.Value } else { '' }
+            if ([string]::IsNullOrEmpty($gitPath)) { return '' }
             if (-not [IO.Path]::IsPathRooted($gitPath)) { $gitPath = [IO.Path]::GetFullPath((Join-Path $RepoRoot $gitPath)) }
             return $gitPath
         }
@@ -488,11 +493,15 @@ function Get-ContinuousCoReviewReviewedStateDigest {
         # and executable modes without mutating the caller's index. `git add -A` then overlays
         # the current working tree and adds only untracked NON-IGNORED files. Starting from an
         # empty temporary index would incorrectly drop tracked-but-ignored paths.
-        $realIndexOutput = & git rev-parse --git-path index 2>$null
-        if ($LASTEXITCODE -ne 0) {
+        # Feature 207 round 5 sweep (D): the real index's path through the shared single-value reader (its own process,
+        # UTF-8, only the final newline removed). In a linked worktree git answers with an absolute path under the main
+        # repository's git dir; decoded by the console's code page it named no file, the seed below was skipped, and
+        # tracked-but-ignored files silently left the reviewed identity.
+        $realIndexRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedRepoRoot -Arguments @('rev-parse', '--git-path', 'index')
+        if (-not $realIndexRead.Ok -or [string]::IsNullOrEmpty([string]$realIndexRead.Value)) {
             return New-ContinuousCoReviewDigestResult -Ok $false -FailureReason 'git-index-path-unavailable' -ExcludedPathPatterns $canonicalExclusions
         }
-        $realIndexPath = ([string](@($realIndexOutput) | Select-Object -First 1)).Trim()
+        $realIndexPath = [string]$realIndexRead.Value
         if (-not [IO.Path]::IsPathRooted($realIndexPath)) {
             $realIndexPath = [IO.Path]::GetFullPath((Join-Path $resolvedRepoRoot $realIndexPath))
         }
