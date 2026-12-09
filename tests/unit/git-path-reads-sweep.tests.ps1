@@ -670,6 +670,34 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
             Assert-True ($state.Count -eq 1 -and $state[0].exists -and $state[0].note -notmatch 'path not found') ("on a code page 437 console, '{0}' is found by its path (listed: {1})" -f (Show-Name $path), (($childStates19 | ForEach-Object { '{0} [{1}]' -f (Show-Name $_.path), $_.note }) -join ' | '))
         }
     }
+    # Group #19, older git: `worktree list --porcelain -z` needs git 2.36, and Specrew supports git 2.30. On an older git
+    # the -z call is refused as an unknown option (exit 129), and the list must still come back - read without -z, LF
+    # separated, through the same reader. Simulated by running the real git with an option it does not know in place
+    # of -z, so the 129 is git's own. Any other failure still throws.
+    Write-Host 'Case 19b: on a git older than 2.36 the worktree list still comes back; any other failure still throws'
+    $realNul19 = ${function:Invoke-SpecrewGitNulRecords}
+    $old19 = & {
+        function Invoke-SpecrewGitNulRecords {
+            param([string]$ProjectRoot, [string[]]$Arguments, [string[]]$InputRecords)
+            $passed = @($Arguments | ForEach-Object { if ($_ -ceq '-z' -and ($Arguments -ccontains 'worktree')) { '--no-such-option-before-2-36' } else { $_ } })
+            & $realNul19 -ProjectRoot $ProjectRoot -Arguments $passed
+        }
+        $probe = Invoke-SpecrewGitNulRecords -ProjectRoot $repo19 -Arguments @('worktree', 'list', '--porcelain', '-z')
+        $states = $null; $threw = ''
+        try { $states = @(Get-WorktreeState -ProjectRoot $repo19) } catch { $threw = $_.Exception.Message }
+        [pscustomobject]@{ ProbeExit = $probe.ExitCode; States = $states; Threw = $threw }
+    }
+    Assert-True ([int]$old19.ProbeExit -eq 129) ("fixture: the stood-in -z call exits 129, git's unknown-option usage error (got: {0})" -f $old19.ProbeExit)
+    Assert-True ([string]::IsNullOrEmpty([string]$old19.Threw)) ("nothing throws on the older git (got: {0})" -f $old19.Threw)
+    foreach ($path in $paths19) {
+        $state = @(@($old19.States) | Where-Object { $null -ne $_ -and [string]$_.path -ceq $path })
+        Assert-True ($state.Count -eq 1 -and [bool]$state[0].exists -and [string]$state[0].note -notmatch 'path not found') ("on the older git, '{0}' is found by its path (listed: {1})" -f (Show-Name $path), ((@($old19.States) | Where-Object { $null -ne $_ } | ForEach-Object { '{0} [{1}]' -f (Show-Name ([string]$_.path)), $_.note }) -join ' | '))
+    }
+    $notRepo19 = Join-Path $work 'not-a-repo-19'
+    [IO.Directory]::CreateDirectory($notRepo19) | Out-Null
+    $threw19 = ''
+    try { $null = Get-WorktreeRecords -ProjectRoot $notRepo19 } catch { $threw19 = $_.Exception.Message }
+    Assert-True ($threw19 -match 'Failed to enumerate git worktrees') ("control: outside a repository (git exit 128) the list still throws 'Failed to enumerate git worktrees' (got: {0})" -f $threw19)
     Assert-True ((Get-RealWorktreeListHash) -ceq $realBefore19) "the real repository's worktree list is byte-identical before and after this case"
 
     # Group #17. New-ContinuousCoReviewStrippedWorktree read `git diff --name-only` for the review's changed paths as
