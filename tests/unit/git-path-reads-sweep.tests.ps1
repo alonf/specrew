@@ -579,6 +579,20 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
         Assert-True (Test-Path -LiteralPath (Join-Path $repo18 $rel) -PathType Leaf) ("'{0}': its working copy is kept" -f (Show-Name $rel))
     }
     Assert-True ('docs/keep.md' -cin $tracked18 -and -not ('docs/keep.md' -cin $removed18)) 'control: a file that is not per-session stays tracked'
+    # Inventory group B, file-classification.ps1: Test-PathMatchesPerSession rewrote the path git gave '\' -> '/' before
+    # matching, so off Windows a tracked root file '.squad\sessions\notes.md' - a user's file, not under .squad/sessions/ -
+    # read as per-session and init removed it from the index.
+    if (-not $IsWindows) {
+        Write-Host 'Case 18b: init never untracks a root file whose name merely looks like a per-session path'
+        $repo18b = New-SweepRepo 'g18b'
+        [IO.File]::WriteAllText($repo18b + '/.squad\sessions\notes.md', "# A user's notes`n")
+        Write-SweepFile $repo18b '.squad/sessions/real.md'
+        $null = Save-SweepCommit $repo18b 'tracked'
+        $removed18b = @(Remove-TrackedPerSessionFiles -ProjectRoot $repo18b | ForEach-Object { [string]$_ })
+        $tracked18b = @((Invoke-SpecrewGitNulRecords -ProjectRoot $repo18b -Arguments @('ls-files', '-z')).Records)
+        Assert-True ('.squad\sessions\notes.md' -cin $tracked18b -and -not ('.squad\sessions\notes.md' -cin $removed18b)) ("the root file '.squad\sessions\notes.md' stays tracked (removed: {0}; tracked: {1})" -f ($removed18b -join ' | '), ($tracked18b -join ' | '))
+        Assert-True ('.squad/sessions/real.md' -cin $removed18b) "control: '.squad/sessions/real.md' is per-session and untracked"
+    }
 
     # E2. Test-IsManifestPath (validate-governance.ps1) matched a manifest's name only at the root or after a backslash,
     # and git gives every path with '/': a nested manifest (src/app/package.json) was not a manifest, so the reviewer
