@@ -231,9 +231,10 @@ $script:SpecrewSharedInstructionFiles = @('.github/copilot-instructions.md')
 function Test-SpecrewSharedInstructionFile {
     param([AllowNull()][AllowEmptyString()][string]$RelativePath)
     if ([string]::IsNullOrWhiteSpace($RelativePath)) { return $false }
-    # Exact match: the paths come from git and the session-loaded globs, which give the tracked spelling.
-    $normalized = $RelativePath.Trim().Replace('\', '/')
-    return (@($script:SpecrewSharedInstructionFiles | Where-Object { $_ -ceq $normalized }).Count -gt 0)
+    # Exact match: the paths come from git and the record (keyed by the snapshot below), which give the tracked
+    # spelling. Never trimmed or rewritten: off Windows a backslash is part of a name, and the root file
+    # '.github\copilot-instructions.md' is not the shared instructions file (feature 207 round 5 sweep).
+    return (@($script:SpecrewSharedInstructionFiles | Where-Object { $_ -ceq $RelativePath }).Count -gt 0)
 }
 
 function Get-SpecrewStartWrittenFilesRecordPath {
@@ -258,6 +259,78 @@ function Get-SpecrewStartWrittenContentHash {
     }
 }
 
+function Get-SpecrewGlobFile {
+    # The files matching a project-relative glob ('/'-separated, a wildcard only within a segment, such as
+    # '.squad/agents/*/charter.md'), walked one segment at a time through [IO.Directory]. Get-ChildItem's wildcard
+    # expansion turns a backslash in a name into '/' off Windows, so 'a\b/charter.md' came back as 'a/b/charter.md'
+    # (feature 207 round 5 sweep). The same answer as Get-ChildItem -File -Force for ordinary names:
+    #   - wildcards: '*' only, within one segment (the only one the session-loaded globs use). Any other wildcard - '?',
+    #     '[', ']', or '**' - throws, never read as a literal;
+    #   - matching: simple, as PowerShell's wildcard is (no Win32 8.3 quirks). Case as Get-ChildItem did it, measured on
+    #     both platforms: the literal folders before the first wildcard segment resolve as the file system does
+    #     (ignoring case on Windows, exactly on Linux), and from the first wildcard segment on names match ignoring case
+    #     everywhere;
+    #   - hidden entries are included, as -Force did; an unreadable folder is skipped, as -ErrorAction SilentlyContinue did;
+    #   - a symlinked or junction folder is followed only when its target lies inside the root - never out of the project.
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][string]$Glob
+    )
+
+    $segments = @($Glob.Split('/') | Where-Object { $_ -ne '' })
+    if ($segments.Count -eq 0) { return @() }
+    foreach ($segment in $segments) {
+        if ($segment.Contains('**') -or $segment.IndexOfAny([char[]]@('?', '[', ']')) -ge 0) {
+            throw "Unsupported wildcard in session-loaded glob '$Glob': only '*' within one segment is supported."
+        }
+    }
+    $newOptions = {
+        param([System.IO.MatchCasing]$Casing)
+        $built = [System.IO.EnumerationOptions]::new()
+        $built.MatchType = [System.IO.MatchType]::Simple
+        $built.MatchCasing = $Casing
+        $built.AttributesToSkip = [System.IO.FileAttributes]0
+        $built.IgnoreInaccessible = $true
+        $built.RecurseSubdirectories = $false
+        $built
+    }
+    $fileSystemCase = & $newOptions ([System.IO.MatchCasing]::PlatformDefault)
+    $ignoreCase = & $newOptions ([System.IO.MatchCasing]::CaseInsensitive)
+    $firstWildcard = -1
+    for ($index = 0; $index -lt $segments.Count; $index++) { if ($segments[$index].Contains('*')) { $firstWildcard = $index; break } }
+    $optionsFor = { param([int]$Index) if ($firstWildcard -ge 0 -and $Index -ge $firstWildcard) { $ignoreCase } else { $fileSystemCase } }
+    $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $rootComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $insideRoot = {
+        param([string]$Directory)
+        $info = [System.IO.DirectoryInfo]::new($Directory)
+        if (-not $info.Attributes.HasFlag([System.IO.FileAttributes]::ReparsePoint)) { return $true }
+        $target = $null
+        try { $target = $info.ResolveLinkTarget($true) } catch { return $false }
+        if ($null -eq $target) { return $false }
+        $targetFull = [System.IO.Path]::GetFullPath($target.FullName).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+        return ($targetFull.Equals($rootFull, $rootComparison) -or $targetFull.StartsWith($rootFull + [System.IO.Path]::DirectorySeparatorChar, $rootComparison))
+    }
+    $current = @($Root)
+    for ($index = 0; $index -lt $segments.Count - 1; $index++) {
+        $next = [System.Collections.Generic.List[string]]::new()
+        foreach ($directory in $current) {
+            try {
+                foreach ($found in [System.IO.Directory]::EnumerateDirectories($directory, $segments[$index], (& $optionsFor $index))) {
+                    if (& $insideRoot $found) { $next.Add($found) }
+                }
+            }
+            catch { $null = $_ }
+        }
+        $current = @($next)
+    }
+    $files = [System.Collections.Generic.List[string]]::new()
+    foreach ($directory in $current) {
+        try { foreach ($found in [System.IO.Directory]::EnumerateFiles($directory, $segments[-1], (& $optionsFor ($segments.Count - 1)))) { $files.Add($found) } } catch { $null = $_ }
+    }
+    return @($files)
+}
+
 function Get-SpecrewSessionLoadedFileSnapshot {
     # The hash of every existing file matching the session-loaded globs, keyed by its project-relative path with
     # forward slashes. Globs are project-relative (for example '.squad/agents/*/charter.md').
@@ -270,10 +343,12 @@ function Get-SpecrewSessionLoadedFileSnapshot {
     $snapshot = @{}
     foreach ($glob in $Globs) {
         if ([string]::IsNullOrWhiteSpace($glob)) { continue }
-        foreach ($file in @(Get-ChildItem -Path (Join-Path $root $glob) -File -Force -ErrorAction SilentlyContinue)) {
-            $relative = [System.IO.Path]::GetRelativePath($root, $file.FullName) -replace '\\', '/'
+        foreach ($filePath in @(Get-SpecrewGlobFile -Root $root -Glob $glob)) {
+            # Only the platform's own separator becomes '/': on Windows that is '\'; off Windows a backslash is part of
+            # a name and stays, so the key matches the path git gives (feature 207 round 5 sweep).
+            $relative = ([System.IO.Path]::GetRelativePath($root, $filePath)).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
             if ($snapshot.ContainsKey($relative)) { continue }
-            $snapshot[$relative] = Get-SpecrewStartWrittenContentHash -Content ([System.IO.File]::ReadAllText($file.FullName))
+            $snapshot[$relative] = Get-SpecrewStartWrittenContentHash -Content ([System.IO.File]::ReadAllText($filePath))
         }
     }
 
@@ -352,18 +427,22 @@ function Get-SpecrewCommittedContentHash {
         [Parameter(Mandatory = $true)][string]$RelativePath
     )
 
-    $previousEncoding = [Console]::OutputEncoding
+    # git's path as it is (a backslash in it is part of a name), read through the shared single-value reader: UTF-8,
+    # its own process, whatever the console (feature 207 round 5 sweep). Rewritten, '.squad/agents/a\b/charter.md' read
+    # the content of '.squad/agents/a/b/charter.md'. Without the reader there is no hash, and the file counts as changed.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        $gitReader = @((Join-Path $PSScriptRoot '../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $ProjectPath '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (-not [string]::IsNullOrWhiteSpace([string]$gitReader)) { try { . $gitReader } catch { $null = $_ } }
+    }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return $null }
     try {
-        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-        $lines = @(& git -C $ProjectPath show ('HEAD:{0}' -f ($RelativePath -replace '\\', '/')) 2>$null)
-        if ($LASTEXITCODE -ne 0) { return $null }
-        return (Get-SpecrewStartWrittenContentHash -Content ($lines -join "`n"))
+        $show = Invoke-SpecrewGitValue -ProjectRoot $ProjectPath -Arguments @('show', ('HEAD:{0}' -f $RelativePath))
+        if (-not $show.Ok) { return $null }
+        return (Get-SpecrewStartWrittenContentHash -Content ([string]$show.Value))
     }
     catch {
         return $null
-    }
-    finally {
-        [Console]::OutputEncoding = $previousEncoding
     }
 }
 

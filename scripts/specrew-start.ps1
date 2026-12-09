@@ -2249,13 +2249,15 @@ function Get-RestartTriggerFiles {
             continue
         }
 
-        $normalizedChangedFile = ([string]$changedFile).Trim() -replace '/', '\'
+        # The Windows-form copy is for the list shown to the user only; every lookup and comparison below uses git's path
+        # as it is, never trimmed or rewritten (feature 207 round 5 sweep): off Windows a backslash is part of a name.
+        $normalizedChangedFile = ([string]$changedFile) -replace '/', '\'
         # F-206 T020 (FR-003, D5-a): a whole file start created or repaired itself is bookkeeping while its committed
         # content still matches the hash start recorded when it wrote it; any edit changes the hash, so it is the
         # user's. A file with no record entry is the user's.
         # Round 1, F1: a file Specrew and the user share (copilot-instructions.md) is never consulted in the record,
         # even if an older record holds it; T003's block-aware classifier below decides it.
-        $recordKey = ([string]$changedFile).Trim() -replace '\\', '/'
+        $recordKey = [string]$changedFile
         if (-not (Get-Command -Name 'Get-SpecrewCommittedContentHash' -ErrorAction SilentlyContinue)) {
             . (Join-Path $PSScriptRoot 'internal\instruction-file-merge.ps1')
         }
@@ -2265,7 +2267,7 @@ function Get-RestartTriggerFiles {
                 continue
             }
         }
-        if ($normalizedChangedFile -ieq '.github\copilot-instructions.md') {
+        if ([string]$changedFile -ieq '.github/copilot-instructions.md') {
             # F-206 T003 (FR-003): start heals Specrew's coordinator block into this file before it classifies,
             # so compare with Specrew's matched specrew-managed blocks stripped from both sides; an unbalanced
             # marker on either side compares the whole files.
