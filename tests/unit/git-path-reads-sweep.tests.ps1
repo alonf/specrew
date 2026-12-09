@@ -763,6 +763,16 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True ([int]$tree17.changed_count -eq $changed17.Count) ("the changed count is {0} (got: {1})" -f $changed17.Count, $tree17.changed_count)
     }
 
+    # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
+    # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
+    # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
+    # different file. -FromGit passes git's path as it is.
+    Write-Host 'Case B1: the literal-pathspec primitive passes a path git gave as it is, and still converts a Windows file-system path'
+    $b1 = $null
+    try { $b1 = ConvertTo-ContinuousCoReviewLiteralPathspec -Path 'a\b.md' -FromGit } catch { Write-Host ("primitive threw: {0}" -f $_.Exception.Message) }
+    Assert-True ([string]$b1 -ceq ':(literal)a\b.md') ("a path git gave keeps its backslash: 'a\b.md' -> ':(literal)a\b.md' (got: {0})" -f $b1)
+    Assert-True ((ConvertTo-ContinuousCoReviewLiteralPathspec -Path 'a\b') -ceq ':(literal)a/b') "control: a Windows file-system path is still converted: 'a\b' -> ':(literal)a/b'"
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
