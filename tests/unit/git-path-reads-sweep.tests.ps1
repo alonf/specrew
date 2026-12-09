@@ -820,6 +820,33 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     $candidatesA3 = @(Get-SpecrewReviewRunCandidates -ProjectRoot $repoA3)
     Assert-True ($candidatesA3.Count -eq 1 -and [string]$candidatesA3[0].result.run_id -ceq 'run-text-source') ("control: a reviewer's declared paths are free text, converted where they are parsed - ' specs\x\review.md ' is a record and ' src\a.ps1 ' is source (candidates: {0})" -f ((@($candidatesA3) | ForEach-Object { [string]$_.result.run_id }) -join ' | '))
 
+    # Inventory group A, the review campaign's records-only rules. The sign-off gate's records classifier
+    # (Test-ReviewCampaignDeltaIsRecordsOnly) rewrote each changed path git gave '\' -> '/', so the root file
+    # 'specs\207-demo\review.md' read as the active feature's review record; and the worktree navigator's coverage check
+    # (Test-ReviewCampaignCoverageDeltaHasImplementation) rewrote and trimmed each path, so a change under a top-level
+    # folder ' specs' read as records and the campaign surface went quiet with implementation present (fail-open).
+    Write-Host 'Case A4: a path git gave is records only by its own name - no rewrite or trim makes it one'
+    # A record name that is not Markdown: downstream, any root-level .md is a document and records anyway.
+    Assert-True (-not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths @('specs\207-demo\tasks-progress.yml') -RepoRoot $repo12 -FeatureId $feature10)) "the gate: the root file 'specs\207-demo\tasks-progress.yml' is not the feature's records"
+    Assert-True (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths @("specs/$feature10/tasks-progress.yml") -RepoRoot $repo12 -FeatureId $feature10) "control: the gate's 'specs/207-demo/tasks-progress.yml' is records"
+    . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-navigator.ps1')
+    $repoA4 = New-SweepRepo 'gA4'
+    Write-SweepFile $repoA4 'README.md'
+    $null = Save-SweepCommit $repoA4 'base on main'
+    $null = & git -C $repoA4 checkout --quiet -b 207-demo 2>&1
+    Write-SweepFile $repoA4 ' specs/x.md'
+    $null = Save-SweepCommit $repoA4 'a change under the top-level folder " specs"'
+    $navA4 = Test-ReviewCampaignCoverageDeltaHasImplementation -RepoRoot $repoA4
+    Assert-True ([bool]$navA4.has_implementation -and [string]$navA4.reason -ceq 'implementation-present: specs/x.md') ("the navigator: a change under the top-level folder ' specs' is implementation, named by its path (reason: [{0}])" -f $navA4.reason)
+    $repoA4c = New-SweepRepo 'gA4c'
+    Write-SweepFile $repoA4c 'README.md'
+    $null = Save-SweepCommit $repoA4c 'base on main'
+    $null = & git -C $repoA4c checkout --quiet -b 207-demo 2>&1
+    Write-SweepFile $repoA4c 'specs/207-demo/notes.md'
+    $null = Save-SweepCommit $repoA4c 'records'
+    $navA4c = Test-ReviewCampaignCoverageDeltaHasImplementation -RepoRoot $repoA4c
+    Assert-True (-not [bool]$navA4c.has_implementation -and [string]$navA4c.reason -ceq 'coverage-delta-is-records-only') ("control: the navigator reads a change under specs/ as records only (reason: [{0}])" -f $navA4c.reason)
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
