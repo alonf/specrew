@@ -1516,6 +1516,38 @@ try { $r = New-ContinuousCoReviewStrippedWorktree -RepoRoot $Project -BaselineRe
         Assert-True ($null -ne $resultD7 -and [string]$resultD7.Tree -ceq $wantD6) ("{0}, the reviewer's worktree is materialized from the tree of ' lead café' [{1}] (got: [{2}]; error: [{3}]; child: {4})" -f $label, $wantD6, $(if ($resultD7) { $resultD7.Tree }), $(if ($resultD7) { $resultD7.Error }), $(if ($null -eq $resultD7) { ($outD7 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
 
+    # D, the checkpoint diff: Get-ContinuousCoReviewCheckpointDiff (checkpoint-diff-provider.ps1, what the co-reviewer is
+    # given) scopes git diff to the project's subtree with the prefix git gave. Its own UTF-8 reader kept the 'é', but it
+    # trimmed the prefix ' lead café/' to 'lead café', so the scope matched nothing and the co-reviewer saw no change.
+    Write-Host 'Case D8: the checkpoint diff lists a changed file in a project under '' lead café'''
+    $repoD8 = New-SweepRepo 'gD8'
+    $projectD8 = Join-Path $repoD8 (' lead ' + $script:Cafe)
+    Write-SweepFile $projectD8 'README.md' "one`n"
+    $null = Save-SweepCommit $repoD8 'base'
+    Write-SweepFile $projectD8 'README.md' "two`n"
+    $childD8 = Join-Path $work 'checkpoint-child.ps1'
+    [IO.File]::WriteAllText($childD8, @'
+param([string]$Loader, [string]$Project, [int]$CodePage)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Loader
+$r = Get-ContinuousCoReviewCheckpointDiff -RepoRoot $Project -BaselineRef 'HEAD' -CheckpointId 'd8' -ExcludedPathPatterns @()
+[ordered]@{ Status = [string]$r.status; Changed = @(@($r.changed_paths) | ForEach-Object { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$_)) }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD8 in @(0, 437)) {
+        $outD8 = @(& pwsh -NoProfile -File $childD8 -Loader (Join-Path $repoRoot 'scripts/internal/continuous-co-review/_load.ps1') -Project $projectD8 -CodePage $pageD8 2>&1 | ForEach-Object { [string]$_ })
+        $resultD8 = $null
+        try { $resultD8 = ($outD8 | Where-Object { $_ -match '^\{"Status"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $changedD8 = @(if ($null -ne $resultD8) { @($resultD8.Changed) | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$_)) } })
+        $label = if ($pageD8 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        $wantD8 = ' lead ' + $script:Cafe + '/README.md'
+        Assert-True ($null -ne $resultD8 -and $wantD8 -cin $changedD8) ("{0}, the checkpoint diff lists [{1}] (status: {2}; got: {3}; child: {4})" -f $label, $wantD8, $(if ($resultD8) { $resultD8.Status }), (($changedD8 | ForEach-Object { "[$_]" }) -join ' | '), $(if ($null -eq $resultD8) { ($outD8 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
