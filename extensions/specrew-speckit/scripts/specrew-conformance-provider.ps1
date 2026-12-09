@@ -74,8 +74,9 @@ function Test-SpecrewProductDomainRecordPath {
     # True when a path the turn changed is a workshop's product-domain record. Extracted from the provider's main body,
     # behaviour unchanged (feature 207 round 5 sweep, inventory group C).
     param([AllowNull()][AllowEmptyString()][string]$Path)
-    $normalized = ([string]$Path).Replace([char]92, [char]47)
-    return ($normalized -match '(^|/)workshop/product-domain\.(md|yml)$')
+    # The path git gave, as it is: a backslash in it is part of a name, and rewritten, a root file
+    # 'workshop\product-domain.md' read as the record (feature 207 round 5 sweep).
+    return ([string]$Path -match '(^|/)workshop/product-domain\.(md|yml)$')
 }
 
 function Test-SpecrewTurnPathInsideWorkshop {
@@ -88,7 +89,9 @@ function Test-SpecrewTurnPathInsideWorkshop {
         [AllowNull()][string]$WorkshopSpecPath,
         [bool]$WorkshopIntermediate
     )
-    $normalizedTurnPath = ([string]$Path).Replace([char]92, [char]47)
+    # The path git gave, as it is: a backslash in it is part of a name, and rewritten, a root file
+    # 'specs\f\workshop\a.md' read as a workshop record and a material turn went quiet (feature 207 round 5 sweep).
+    $normalizedTurnPath = [string]$Path
     return ($normalizedTurnPath -match '(^|/)workshop/' -or
         $normalizedTurnPath -match '(^|/)lens-applicability\.json$' -or
         $normalizedTurnPath -match '(^|/)\.specrew/handover/workshop-question\.json$' -or
@@ -1854,7 +1857,8 @@ try {
     else { $null }
     if ($blockKind -eq 'material' -and $canAssess -and $null -ne $materialSignal) {
         $turnPaths = @()
-        try { $turnPaths = @($materialSignal.changed_paths | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }) }
+        # Only an empty path is skipped: a file named ' ' is a changed file (feature 207 round 5 sweep).
+        try { $turnPaths = @($materialSignal.changed_paths | Where-Object { -not [string]::IsNullOrEmpty([string]$_) }) }
         catch { $turnPaths = @() }
         if (@($turnPaths).Count -gt 0) {
             $outsideWorkshop = @($turnPaths | Where-Object {
