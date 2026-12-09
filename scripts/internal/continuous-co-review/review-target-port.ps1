@@ -104,21 +104,28 @@ function Test-GitReviewTargetSymlinkContained {
     # accepted on one host must remain safe when reviewed on another.
     if ($Target -match '^[\\/]' -or $Target -match '^[A-Za-z]:') { return $false }
 
-    $segments = [Collections.Generic.List[string]]::new()
-    $parent = ([string]$LinkPath -replace '\\', '/') -replace '/[^/]+$', ''
-    if ($parent -cne $LinkPath) {
-        foreach ($part in @($parent -split '/')) {
-            if (-not [string]::IsNullOrEmpty($part)) { $segments.Add($part) | Out-Null }
+    # The link's own path is one git gave, separated by '/' only, and a backslash in it is part of a name. Linux checks
+    # it out that way; Windows also reads '\' as a separator. A tree accepted on one host must stay safe on the other, so
+    # the link is contained only when it is contained under BOTH readings of its path (feature 207 round 5 sweep): with
+    # the link path rewritten '\' -> '/' alone, 'a\b/link' -> '../../x' was measured from two levels down and escaped the
+    # copy from one. The target keeps reading '\' as a separator too - the stricter reading.
+    foreach ($separators in @('/', '[\\/]')) {
+        $segments = [Collections.Generic.List[string]]::new()
+        $linkParts = @([string]$LinkPath -split $separators)
+        if ($linkParts.Count -gt 1) {
+            foreach ($part in @($linkParts[0..($linkParts.Count - 2)])) {
+                if (-not [string]::IsNullOrEmpty($part)) { $segments.Add($part) | Out-Null }
+            }
         }
-    }
-    foreach ($part in @(($Target -replace '\\', '/') -split '/')) {
-        if ([string]::IsNullOrEmpty($part) -or $part -ceq '.') { continue }
-        if ($part -ceq '..') {
-            if ($segments.Count -eq 0) { return $false }
-            $segments.RemoveAt($segments.Count - 1)
-            continue
+        foreach ($part in @(($Target -replace '\\', '/') -split '/')) {
+            if ([string]::IsNullOrEmpty($part) -or $part -ceq '.') { continue }
+            if ($part -ceq '..') {
+                if ($segments.Count -eq 0) { return $false }
+                $segments.RemoveAt($segments.Count - 1)
+                continue
+            }
+            $segments.Add($part) | Out-Null
         }
-        $segments.Add($part) | Out-Null
     }
     return $true
 }
