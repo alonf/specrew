@@ -1078,6 +1078,52 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     Assert-True (Test-SpecrewWorkKindGlob -Path './src/a.ps1' -Pattern 'src/**') "control: a leading './' prefix is removed: './src/a.ps1' matches 'src/**'"
     Assert-True (Test-SpecrewWorkKindGlob -Path '.github/x.yml' -Pattern '.github\**') "control: a catalog pattern written with a backslash still normalizes: '.github\**' matches '.github/x.yml'"
 
+    # Inventory group C, specrew-conformance-provider.ps1. Two decisions of the Stop provider read the paths the turn
+    # changed (git status): whether the product-domain record changed, and whether every changed path is part of the
+    # workshop. Both rewrote each path '\' -> '/', so off Windows a root file named 'specs\f\workshop\a.md' read as a
+    # workshop record and a material turn went quiet (fail-open), and a root file 'workshop\product-domain.md' read as
+    # the product-domain record; and the turn's path list skipped a file named ' ' as empty. The two decisions are the
+    # named functions Test-SpecrewTurnPathInsideWorkshop and Test-SpecrewProductDomainRecordPath (extracted unchanged
+    # first); the wiring pin checks the provider's main body decides both only through them, with no rewrite beside them.
+    Write-Host 'Case C1: the conformance provider decides workshop paths by the names git gave'
+    $providerC1 = 'extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1'
+    $fnC1 = Get-ScriptFunctionText $providerC1 @('Test-SpecrewTurnPathInsideWorkshop', 'Test-SpecrewProductDomainRecordPath')
+    $resultC1 = & {
+        . ([scriptblock]::Create($fnC1))
+        [pscustomobject]@{
+            RootWorkshop  = Test-SpecrewTurnPathInsideWorkshop -Path 'specs\f\workshop\a.md' -WorkshopSpecPath $null -WorkshopIntermediate $true
+            RealWorkshop  = Test-SpecrewTurnPathInsideWorkshop -Path 'specs/f/workshop/a.md' -WorkshopSpecPath $null -WorkshopIntermediate $true
+            Space         = Test-SpecrewTurnPathInsideWorkshop -Path ' ' -WorkshopSpecPath $null -WorkshopIntermediate $true
+            Readme        = Test-SpecrewTurnPathInsideWorkshop -Path 'README.md' -WorkshopSpecPath $null -WorkshopIntermediate $true
+            RootProduct   = Test-SpecrewProductDomainRecordPath -Path 'workshop\product-domain.md'
+            RealProduct   = Test-SpecrewProductDomainRecordPath -Path 'specs/f/workshop/product-domain.md'
+        }
+    }
+    Assert-True (-not [bool]$resultC1.RootWorkshop) "the root file 'specs\f\workshop\a.md' is not part of the workshop"
+    Assert-True ([bool]$resultC1.RealWorkshop) "control: 'specs/f/workshop/a.md' is part of the workshop"
+    Assert-True (-not [bool]$resultC1.Space) "a file named ' ' is not part of the workshop"
+    Assert-True ([bool]$resultC1.Readme) "control: README.md during a workshop is documentation the human asked for (W26)"
+    Assert-True (-not [bool]$resultC1.RootProduct) "the root file 'workshop\product-domain.md' is not the product-domain record"
+    Assert-True ([bool]$resultC1.RealProduct) "control: 'specs/f/workshop/product-domain.md' is the product-domain record"
+    # The wiring pin: in the provider's main body (outside any function), the assignments that make these two decisions
+    # call the named functions, rewrite nothing, and the turn's path list skips only an empty path.
+    $astC1 = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot $providerC1), [ref]$null, [ref]$null)
+    $assignC1 = @($astC1.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true) | Where-Object {
+            $owner = $_.Parent; $inFunction = $false
+            while ($null -ne $owner) { if ($owner -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $inFunction = $true; break }; $owner = $owner.Parent }
+            -not $inFunction
+        })
+    $byVarC1 = { param([string]$Name) @($assignC1 | Where-Object { $_.Left.Extent.Text -ceq ('$' + $Name) }) }
+    $productC1 = @(& $byVarC1 'productDomainRecordChanged')
+    $outsideC1 = @(& $byVarC1 'outsideWorkshop')
+    $repairC1 = @(& $byVarC1 'changedPathsForWorkshopRepair')
+    $turnC1 = @(& $byVarC1 'turnPaths')
+    $rewrite = '\[char\]92|-replace\s+''\\\\\\\\''|\.Replace\(''\\\\'''
+    Assert-True ($productC1.Count -ge 1 -and @($productC1 | Where-Object { $_.Extent.Text -notmatch 'Test-SpecrewProductDomainRecordPath' }).Count -eq 0) "the provider decides 'product-domain record changed' only through Test-SpecrewProductDomainRecordPath"
+    Assert-True ($outsideC1.Count -ge 1 -and @($outsideC1 | Where-Object { $_.Extent.Text -notmatch 'Test-SpecrewTurnPathInsideWorkshop' }).Count -eq 0) "the provider decides 'outside the workshop' only through Test-SpecrewTurnPathInsideWorkshop"
+    Assert-True (@(@($productC1) + @($outsideC1) + @($repairC1) + @($turnC1) | Where-Object { $_.Extent.Text -match $rewrite }).Count -eq 0) "no backslash rewrite sits beside either decision in the provider's main body"
+    Assert-True ($turnC1.Count -ge 1 -and @($turnC1 | Where-Object { $_.Extent.Text -match 'IsNullOrWhiteSpace' }).Count -eq 0) "the turn's path list skips only an empty path, never a whitespace-only name"
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
