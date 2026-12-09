@@ -1713,6 +1713,55 @@ try { $result = [string](Resolve-ReviewCampaignTargetExternalRoot -RepoRoot $Pro
         Assert-True ($null -ne $resultD13 -and [string]$resultD13.Error -like '*review-campaign-target-root-inside-origin*') ("a requested target root inside 'trail-top ' is refused as inside the origin (result: [{0}]; error: [{1}]; child: {2})" -f $(if ($resultD13) { $resultD13.Result }), $(if ($resultD13) { $resultD13.Error }), $(if ($null -eq $resultD13) { ($outD13 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
 
+    # D, the reviewed-state digest: Get-ContinuousCoReviewReviewedStateDigest (reviewed-state-digest.ps1) seeds its
+    # temporary index from the real one, found with `git rev-parse --git-path index`; in a linked worktree git answers
+    # with an absolute path under the main repository's git dir, and through PowerShell's native pipe on a console whose
+    # code page is not UTF-8 a main repository folder named 'dg-café' came back wrongly, the seed was skipped, and a
+    # tracked-but-ignored file silently left the reviewed identity. The digest cache path
+    # (Get-ContinuousCoReviewDigestCachePath) is read the same way. The linked worktree belongs to this test's own scratch
+    # repository and lives in its own temp folder.
+    Write-Host 'Case D14: in a linked worktree the reviewed-state digest keeps a tracked-but-ignored file and finds its cache under the real git dir, on any console'
+    $repoD14 = Join-Path $work ('dg-' + $script:Cafe)
+    [IO.Directory]::CreateDirectory($repoD14) | Out-Null
+    $null = & git -C $repoD14 init --quiet 2>&1
+    $null = & git -C $repoD14 config user.email 'test@example.com'
+    $null = & git -C $repoD14 config user.name 'Test'
+    $projectD14 = Join-Path $repoD14 'proj'
+    Write-SweepFile $projectD14 'README.md'
+    Write-SweepFile $projectD14 '.gitignore' "kept-ignored.txt`n"
+    Write-SweepFile $projectD14 'kept-ignored.txt' "tracked although ignored`n"
+    $null = & git -C $repoD14 add -A 2>&1
+    $null = & git -C $repoD14 add -f -- 'proj/kept-ignored.txt' 2>&1
+    $null = & git -C $repoD14 commit --quiet -m base 2>&1
+    $worktreeD14 = Join-Path $work 'dg-wt'
+    $null = & git -C $repoD14 worktree add --quiet --detach $worktreeD14 2>&1
+    $projectD14 = Join-Path $worktreeD14 'proj'
+    $cacheWantD14 = [IO.Path]::GetFullPath([IO.Path]::Combine($repoD14, '.git', 'worktrees', 'dg-wt', 'specrew-reviewed-state-digest-cache.json'))
+    $childD14 = Join-Path $work 'digest-child.ps1'
+    [IO.File]::WriteAllText($childD14, @'
+param([string]$Digest, [string]$Project, [int]$CodePage)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Digest
+$dg = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Project
+$cache = [string](Get-ContinuousCoReviewDigestCachePath -RepoRoot $Project)
+[ordered]@{ Ok = [bool]$dg.ok; Tree = [string]$dg.tree_id; Reason = [string]$dg.failure_reason; Cache = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($cache)) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD14 in @(0, 437)) {
+        $outD14 = @(& pwsh -NoProfile -File $childD14 -Digest (Join-Path $repoRoot 'scripts/internal/continuous-co-review/reviewed-state-digest.ps1') -Project $projectD14 -CodePage $pageD14 2>&1 | ForEach-Object { [string]$_ })
+        $resultD14 = $null
+        try { $resultD14 = ($outD14 | Where-Object { $_ -match '^\{"Ok"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $label = if ($pageD14 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        $namesD14 = @(if ($null -ne $resultD14 -and [bool]$resultD14.Ok) { & git -C $repoD14 ls-tree -r --name-only ([string]$resultD14.Tree) 2>$null })
+        Assert-True ($null -ne $resultD14 -and [bool]$resultD14.Ok -and @($namesD14 | Where-Object { ([string]$_).EndsWith('kept-ignored.txt') }).Count -eq 1) ("{0}, the reviewed-state digest keeps the tracked-but-ignored kept-ignored.txt (ok: {1}; reason: [{2}]; tree names: {3}; child: {4})" -f $label, $(if ($resultD14) { $resultD14.Ok }), $(if ($resultD14) { $resultD14.Reason }), ($namesD14 -join ' | '), $(if ($null -eq $resultD14) { ($outD14 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+        $cacheD14 = if ($null -ne $resultD14 -and -not [string]::IsNullOrEmpty([string]$resultD14.Cache)) { [IO.Path]::GetFullPath([Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD14.Cache))) } else { '' }
+        Assert-True ($cacheD14 -ceq $cacheWantD14) ("{0}, the digest cache path is under the repository's own git dir (got: [{1}]; want: [{2}])" -f $label, $cacheD14, $cacheWantD14)
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
