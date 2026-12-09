@@ -50,17 +50,25 @@ function Get-ContinuousCoReviewWorktreeIdentity {
     # working-tree changes by construction - do not key dedup on it directly).
     param([Parameter(Mandatory)][string]$RepoRoot)
     $resolved = (Resolve-Path -LiteralPath $RepoRoot).Path
-    $prefixRaw = (& git -C $resolved rev-parse --show-prefix 2>$null)
-    $prefix = if ($null -ne $prefixRaw) { ([string]$prefixRaw).Trim().TrimEnd('/') } else { '' }
-    $treeId = if ([string]::IsNullOrWhiteSpace($prefix)) {
-        (& git -C $resolved rev-parse 'HEAD^{tree}' 2>$null)
+    # Feature 207 round 5 sweep (D): the prefix and the tree id through the shared single-value reader (its own process,
+    # UTF-8, only the final newline removed), the prefix untrimmed but for git's one trailing '/', and the tree id only
+    # when git succeeded. A trimmed prefix (' lead café/' -> 'lead café') or one decoded by the console's code page named
+    # no tree, and git rev-parse then printed its argument back, which became the identity. HEAD:<path> is relative to
+    # the top level from any folder inside the work tree, so the project folder itself is the working directory.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
     }
-    else {
-        $gitRoot = (& git -C $resolved rev-parse --show-toplevel 2>$null).Trim()
-        (& git -C $gitRoot rev-parse "HEAD:$prefix" 2>$null)
-    }
-    if ([string]::IsNullOrWhiteSpace($treeId)) { return $null }
-    return ([string]$treeId).Trim()
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return $null }
+    $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--show-prefix')
+    if (-not $prefixRead.Ok) { return $null }
+    $prefix = [string]$prefixRead.Value
+    if ($prefix.EndsWith('/')) { $prefix = $prefix.Substring(0, $prefix.Length - 1) }
+    $treeArgument = if ([string]::IsNullOrEmpty($prefix)) { 'HEAD^{tree}' } else { "HEAD:$prefix" }
+    $treeRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--verify', '--quiet', $treeArgument)
+    if (-not $treeRead.Ok -or [string]::IsNullOrEmpty([string]$treeRead.Value)) { return $null }
+    return [string]$treeRead.Value
 }
 
 # Feature 203 T015 (B5F-051 site 13): how long a failed lease handoff waits for the stopped supervisor to exit.
