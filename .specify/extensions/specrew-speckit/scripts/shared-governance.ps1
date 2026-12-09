@@ -2335,7 +2335,8 @@ function Select-SpecrewProductSourcePaths {
         [AllowEmptyCollection()][object[]]$Paths = @()
     )
 
-    $candidates = @($Paths | ForEach-Object { ([string]$_).Replace([char]92, [char]47) } |
+    # The paths are git's (diff -z and the status reader): taken as they are, never rewritten (feature 207 round 5 sweep).
+    $candidates = @($Paths | ForEach-Object { [string]$_ } |
             Where-Object { -not [string]::IsNullOrEmpty($_) -and (Test-SpecrewReviewAuthorshipSourcePath -Path $_) })
     if ($candidates.Count -eq 0) { return @() }
 
@@ -8143,7 +8144,9 @@ function Test-SpecrewReviewAuthorshipSourcePath {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
     # A path is classified exactly as given, never trimmed (feature 207 round 5 sweep): trimmed, a change under a
     # top-level folder named " specs" read as specs/. A caller that parses free text trims where it parses.
-    $p = ([string]$Path).Replace([char]92, [char]47)
+    # Nor rewritten: a backslash in a path git gave is part of a name, and 'specs\x.ps1' at the root is source. A caller
+    # holding a Windows file-system or free-text path converts it where it reads it (feature 207 round 5 sweep).
+    $p = [string]$Path
     while ($p.StartsWith('./')) { $p = $p.Substring(2) }
     if ([string]::IsNullOrEmpty($p)) { return $false }
     if ($p -match '(?i)^(specs|docs)/') { return $false }
@@ -8172,8 +8175,9 @@ function Test-SpecrewReviewAuthorshipSourcePath {
 
 function Get-SpecrewReviewRecordPathMatch {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
-    # Classified exactly as given, never trimmed (feature 207 round 5 sweep).
-    $p = ([string]$Path).Replace([char]92, [char]47)
+    # Classified exactly as given, never trimmed or rewritten (feature 207 round 5 sweep): a backslash in a path git gave
+    # is part of a name. The file-system callers convert where they read the path.
+    $p = [string]$Path
     while ($p.StartsWith('./')) { $p = $p.Substring(2) }
     if ($p -match '(?i)^specs/[^/]+/iterations/[^/]+/review\.md$') { return $p }
     return $null
@@ -9374,7 +9378,9 @@ function Test-SpecrewLifecycleExecutionRecordPath {
     if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
     # The path is classified exactly as given, never trimmed of spaces (feature 207 round 5 sweep): trimmed, a change
     # under a top-level folder named " specs" read as the active feature's records.
-    $normalized = ([string]$Path).Replace([char]92, [char]47).Trim('/')
+    # Nor rewritten '\' -> '/': a backslash in a path git gave is part of a name, and the root file
+    # 'specs\<feature>\review.md' read as the feature's record (feature 207 round 5 sweep).
+    $normalized = ([string]$Path).Trim('/')
     $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
     if (-not $normalized.StartsWith($featurePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
 
@@ -9487,7 +9493,7 @@ function Get-SpecrewReviewedTreeSourceDrift {
             $path = $_
             if (Test-SpecrewReviewAuthorshipSourcePath -Path $path) { return $true }
             if ($null -ne $activeFeaturePrefix -and
-                ([string]$path).Replace([char]92, [char]47).StartsWith($activeFeaturePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                ([string]$path).StartsWith($activeFeaturePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 return (-not (Test-SpecrewLifecycleExecutionRecordPath -Path $path -FeatureId $activeFeature))
             }
             return $false
@@ -9606,7 +9612,9 @@ function Get-SpecrewReviewRunCandidates {
             if ($result.PSObject.Properties['examined_paths']) {
                 # A reviewer's declared paths are free text: trimmed here, where they are parsed, since the shared
                 # classifiers take a path exactly as given (feature 207 round 5 sweep).
-                $declared = @(@($result.examined_paths) | ForEach-Object { ([string]$_).Trim() } | Where-Object { -not [string]::IsNullOrEmpty($_) })
+                # ...and a backslash in them, as a reviewer may write a Windows path, is converted here too: the shared
+                # classifiers no longer rewrite (feature 207 round 5 sweep).
+                $declared = @(@($result.examined_paths) | ForEach-Object { ([string]$_).Trim().Replace([char]92, [char]47) } | Where-Object { -not [string]::IsNullOrEmpty($_) })
                 # Round-13 finding (DRIFT-199-I001-122): a PRESENT empty list is declared ZERO coverage.
                 if (@($declared).Count -eq 0) { continue }
                 $sourceCount = @($declared | Where-Object { Test-SpecrewDerivedCoverageSourcePath -Path $_ }).Count
