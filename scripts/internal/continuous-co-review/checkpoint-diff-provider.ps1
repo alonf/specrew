@@ -267,11 +267,18 @@ function Get-ContinuousCoReviewCheckpointDiff {
     # 1 of 706 files, none the actual work). Running from the TOPLEVEL + scoping to the prefix makes
     # name-only and the batched diff share one repo-root-relative frame. Own-repo projects (toplevel ==
     # governance root, empty prefix) are unaffected: $gitCwd == $resolvedRepoRoot, scope = whole repo.
-    $topLevelResult = Invoke-ContinuousCoReviewGit -RepoRoot $resolvedRepoRoot -Arguments @('rev-parse', '--show-toplevel')
-    $gitCwd = if ($topLevelResult.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace(($topLevelResult.Output -join ''))) { ([string]($topLevelResult.Output -join '')).Trim() } else { $resolvedRepoRoot }
-    $prefixResult = Invoke-ContinuousCoReviewGit -RepoRoot $resolvedRepoRoot -Arguments @('rev-parse', '--show-prefix')
-    $subtreePrefix = if ($prefixResult.ExitCode -eq 0) { ([string]($prefixResult.Output -join '')).Trim().TrimEnd('/') } else { '' }
-    $subtreeScope = if ([string]::IsNullOrWhiteSpace($subtreePrefix)) { @() } else { @("$subtreePrefix/") }
+    # Feature 207 round 5 sweep (D): the top level and the prefix through the shared single-value reader, never trimmed -
+    # only git's one trailing '/' comes off the prefix. A trimmed ' lead café/' scoped the diff to 'lead café/', which
+    # matched nothing. Without the reader both stay unread here, and the name-only read below refuses, naming the file.
+    $topLevelRead = $null; $prefixRead = $null
+    if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+        $topLevelRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedRepoRoot -Arguments @('rev-parse', '--show-toplevel')
+        $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedRepoRoot -Arguments @('rev-parse', '--show-prefix')
+    }
+    $gitCwd = if ($null -ne $topLevelRead -and $topLevelRead.Ok -and -not [string]::IsNullOrEmpty([string]$topLevelRead.Value)) { [string]$topLevelRead.Value } else { $resolvedRepoRoot }
+    $subtreePrefix = if ($null -ne $prefixRead -and $prefixRead.Ok) { [string]$prefixRead.Value } else { '' }
+    if ($subtreePrefix.EndsWith('/')) { $subtreePrefix = $subtreePrefix.Substring(0, $subtreePrefix.Length - 1) }
+    $subtreeScope = if ([string]::IsNullOrEmpty($subtreePrefix)) { @() } else { @("$subtreePrefix/") }
 
     $baselineCheck = Invoke-ContinuousCoReviewGit -RepoRoot $resolvedRepoRoot -Arguments @('rev-parse', '--verify', "$BaselineRef^{commit}")
     if ($baselineCheck.ExitCode -ne 0) {
@@ -348,7 +355,7 @@ function Get-ContinuousCoReviewCheckpointDiff {
         # excluded_paths keep the TOPLEVEL-relative path: the batched `git diff -- <paths>` below runs from
         # the toplevel and needs repo-root-relative pathspecs (the 81b7070e subtree frame).
         $projectRelativePath = $normalizedPath
-        if (-not [string]::IsNullOrWhiteSpace($subtreePrefix) -and $normalizedPath.StartsWith("$subtreePrefix/")) {
+        if (-not [string]::IsNullOrEmpty($subtreePrefix) -and $normalizedPath.StartsWith("$subtreePrefix/", [System.StringComparison]::Ordinal)) {
             $projectRelativePath = $normalizedPath.Substring($subtreePrefix.Length + 1)
         }
         if (Test-ContinuousCoReviewPathExcluded -Path $projectRelativePath -ExcludedPathPatterns $ExcludedPathPatterns) {
