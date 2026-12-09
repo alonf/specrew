@@ -66,7 +66,7 @@ function Invoke-SpecrewGitNulRecords {
     # -InputRecords (feature 207 round 5 sweep, group #16): records written to git's stdin, each NUL-terminated, UTF-8
     # with no byte-order mark - for a command given --stdin -z, such as `git check-ignore --stdin -z`. stdout and stderr
     # are both drained asynchronously before the input is written, so git blocking on a full stdout pipe can never
-    # stall the write (the DRIFT-198-I009-001 deadlock). The exit code is returned as it is: Ok is $true only for 0, and
+    # stall the write (the stdin/stdout pipe deadlock). The exit code is returned as it is: Ok is $true only for 0, and
     # what any other code means (check-ignore's 1 is "nothing matched") is the caller's to decide.
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
