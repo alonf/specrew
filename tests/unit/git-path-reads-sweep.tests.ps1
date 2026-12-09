@@ -796,6 +796,30 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     $changedA2 = @($setA2.changed_paths | ForEach-Object { [string]$_ })
     Assert-True (' .specrew/notes.md' -cin $changedA2 -and -not ('.specrew/notes.md' -cin $changedA2)) ("the co-reviewer sees ' .specrew/notes.md' and not the excluded '.specrew/notes.md' (changed: {0})" -f (($changedA2 | ForEach-Object { "[$_]" }) -join ' | '))
 
+    # Inventory group A, the shared classifiers in shared-governance.ps1 (Test-SpecrewLifecycleExecutionRecordPath,
+    # Test-SpecrewReviewAuthorshipSourcePath, Get-SpecrewReviewRecordPathMatch). Each rewrote the path it was given
+    # '\' -> '/'. Their git-sourced callers pass a path in which a backslash is part of a name, so the root file
+    # 'specs\207-demo\review.md' read as the feature's review record and the root script 'specs\x.ps1' as not source
+    # (fail-open). The one caller that parses free text - a run's declared examined_paths - converts where it parses.
+    Write-Host 'Case A3: the shared classifiers read a path git gave as it is; free text still converts where it is parsed'
+    Assert-True (-not (Test-SpecrewLifecycleExecutionRecordPath -Path 'specs\207-demo\review.md' -FeatureId '207-demo')) "the root file 'specs\207-demo\review.md' is not the feature's review record"
+    Assert-True (Test-SpecrewLifecycleExecutionRecordPath -Path 'specs/207-demo/review.md' -FeatureId '207-demo') "control: 'specs/207-demo/review.md' is the feature's review record"
+    Assert-True (Test-SpecrewReviewAuthorshipSourcePath -Path 'specs\x.ps1') "the root script 'specs\x.ps1' is source"
+    Assert-True (-not (Test-SpecrewReviewAuthorshipSourcePath -Path 'specs/x.ps1')) "control: 'specs/x.ps1' is under specs/ and not source"
+    Assert-True ($null -eq (Get-SpecrewReviewRecordPathMatch -Path 'specs\f\iterations\001\review.md')) "the root file 'specs\f\iterations\001\review.md' is not a review record"
+    Assert-True ([string](Get-SpecrewReviewRecordPathMatch -Path 'specs/f/iterations/001/review.md') -ceq 'specs/f/iterations/001/review.md') "control: 'specs/f/iterations/001/review.md' is a review record"
+    $repoA3 = New-SweepRepo 'gA3'
+    Write-SweepFile $repoA3 'README.md'
+    $null = Save-SweepCommit $repoA3 'base'
+    $runsA3 = Join-Path $repoA3 '.specrew/review/authority/campaigns/cmp-a3/runs'
+    foreach ($run in @(@{ id = 'run-text-records'; paths = @(' specs\x\review.md ') }, @{ id = 'run-text-source'; paths = @(' src\a.ps1 ') })) {
+        [IO.Directory]::CreateDirectory((Join-Path $runsA3 $run.id)) | Out-Null
+        $runResult = [ordered]@{ run_id = $run.id; completion = 'complete'; verdict = 'pass'; validation = 'valid'; currentness = 'current'; target_digest = ''; ended_at = '2026-12-09T00:00:00Z'; examined_paths = @($run.paths) }
+        [IO.File]::WriteAllText((Join-Path (Join-Path $runsA3 $run.id) 'result.json'), ($runResult | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    }
+    $candidatesA3 = @(Get-SpecrewReviewRunCandidates -ProjectRoot $repoA3)
+    Assert-True ($candidatesA3.Count -eq 1 -and [string]$candidatesA3[0].result.run_id -ceq 'run-text-source') ("control: a reviewer's declared paths are free text, converted where they are parsed - ' specs\x\review.md ' is a record and ' src\a.ps1 ' is source (candidates: {0})" -f ((@($candidatesA3) | ForEach-Object { [string]$_.result.run_id }) -join ' | '))
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
