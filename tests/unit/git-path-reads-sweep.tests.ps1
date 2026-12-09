@@ -1644,6 +1644,46 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
     $nativeContainment = @($containmentLine | Where-Object { $_.Contains('& git -C $RepoRoot rev-parse --show-toplevel') })
     Assert-True (@($containmentLine | Where-Object { $_.Contains('Invoke-SpecrewGitValue') }).Count -ge 1 -and @($nativeContainment | Where-Object { $_.TrimStart() -notmatch '^else\s*\{' }).Count -eq 0) ("the containment monitor's origin roots read the top level through the shared single-value reader, the native pipe only as the reader-missing fallback (lines: {0})" -f (($containmentLine | ForEach-Object { $_.Trim() }) -join ' | '))
 
+    # D, the implementer evidence: Copy-ContinuousCoReviewImplementerEvidence (test-evidence-recorder.ps1) scrubs the
+    # origin's absolute paths - the project root AND the repository's top level - from the evidence copy the reviewer
+    # reads. It read the top level through PowerShell's native pipe, so on a console whose code page is not UTF-8 a
+    # repository folder named 'ev-top-café' was never scrubbed and its absolute path reached the reviewer.
+    Write-Host 'Case D12: the implementer evidence copy scrubs the repository''s top level of a nested project, on any console'
+    $repoD12 = Join-Path $work ('ev-top-' + $script:Cafe)
+    [IO.Directory]::CreateDirectory($repoD12) | Out-Null
+    $null = & git -C $repoD12 init --quiet 2>&1
+    $null = & git -C $repoD12 config user.email 'test@example.com'
+    $null = & git -C $repoD12 config user.name 'Test'
+    $projectD12 = Join-Path $repoD12 'proj'
+    Write-SweepFile $projectD12 'README.md'
+    $null = & git -C $repoD12 add -A 2>&1
+    $null = & git -C $repoD12 commit --quiet -m base 2>&1
+    $topD12Text = [IO.Path]::GetFullPath($repoD12).Replace('\', '/')
+    $childD12 = Join-Path $work 'evidence-child.ps1'
+    [IO.File]::WriteAllText($childD12, @'
+param([string]$Loader, [string]$Project, [int]$CodePage, [string]$Top, [string]$Out)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Loader
+$record = Write-ContinuousCoReviewTestEvidence -RepoRoot $Project -Suite 'sweep' -Passed 1 -ExitCode 0 -Command ('pwsh -File ' + $Top + '/sibling/run.ps1')
+$copied = $false
+if ($null -ne $record) { $copied = Copy-ContinuousCoReviewImplementerEvidence -RepoRoot $Project -OutputPath $Out -DigestTreeId ([string]$record.reviewed_digest_tree_id) }
+[ordered]@{ Copied = [bool]$copied; Text = $(if ([IO.File]::Exists($Out)) { [Convert]::ToHexString([IO.File]::ReadAllBytes($Out)) } else { '' }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD12 in @(0, 437)) {
+        $outFileD12 = Join-Path $work ('evidence-d12-' + $pageD12 + '.json')
+        $outD12 = @(& pwsh -NoProfile -File $childD12 -Loader (Join-Path $repoRoot 'scripts/internal/continuous-co-review/_load.ps1') -Project $projectD12 -CodePage $pageD12 -Top $topD12Text -Out $outFileD12 2>&1 | ForEach-Object { [string]$_ })
+        $resultD12 = $null
+        try { $resultD12 = ($outD12 | Where-Object { $_ -match '^\{"Copied"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $textD12 = if ($null -ne $resultD12 -and -not [string]::IsNullOrEmpty([string]$resultD12.Text)) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD12.Text)) } else { '' }
+        $label = if ($pageD12 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($null -ne $resultD12 -and [bool]$resultD12.Copied -and $textD12 -like '*<project>/sibling/run.ps1*' -and $textD12.IndexOf($topD12Text, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("{0}, the reviewer's evidence copy names the repository's top level as <project> (copied: {1}; command in copy: [{2}]; child: {3})" -f $label, $(if ($resultD12) { $resultD12.Copied }), ([regex]::Match($textD12, '"command":\s*"([^"]*)"').Groups[1].Value), $(if ($null -eq $resultD12) { ($outD12 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
