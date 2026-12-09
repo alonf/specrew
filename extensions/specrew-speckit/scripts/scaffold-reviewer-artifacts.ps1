@@ -1088,7 +1088,9 @@ function Get-ReviewerConfig {
 function Test-IsManifestPath {
     param([string]$Path)
 
-    return $Path -match '(?:^|\\)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
+    # A manifest's name at the root or after either separator: git gives every path with '/', so a nested manifest
+    # matched only after a backslash was never one (feature 207 round 5 sweep, E2).
+    return $Path -match '(?:^|[\\/])(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
 }
 
 function Test-IsTestPath {
