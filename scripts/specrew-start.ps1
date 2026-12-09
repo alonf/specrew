@@ -2215,10 +2215,16 @@ function Test-SessionLoadedFilesChanged {
         $sessionLoadedGlobs = Get-SessionLoadedPaths
         $changedFiles = @()
 
+        # Read NUL-separated through the shared reader (loaded with shared-governance.ps1), stdout only (feature 207 round
+        # 5 sweep, group #20 with E3): read as lines with 2>&1, a session-loaded file under a folder git quotes was listed
+        # by its quoted spelling, and each line of a warning git printed on stderr was listed as a changed file.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+            return @()
+        }
         foreach ($glob in $sessionLoadedGlobs) {
-            $diffOutput = @(& git -C $ResolvedProjectPath diff --name-only $baseline HEAD -- $glob 2>&1)
-            if ($LASTEXITCODE -eq 0) {
-                $changedFiles += $diffOutput | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ResolvedProjectPath -Arguments @('diff', '--name-only', '-z', $baseline, 'HEAD', '--', $glob)
+            if ($diffRun.Ok) {
+                $changedFiles += @($diffRun.Records)
             }
         }
 
