@@ -1762,6 +1762,36 @@ $cache = [string](Get-ContinuousCoReviewDigestCachePath -RepoRoot $Project)
         Assert-True ($cacheD14 -ceq $cacheWantD14) ("{0}, the digest cache path is under the repository's own git dir (got: [{1}]; want: [{2}])" -f $label, $cacheD14, $cacheWantD14)
     }
 
+    # D, the isolated task worktree: New-SpecrewIsolatedTaskWorktree (agent-tasks/isolated-task-launcher.ps1) archives the
+    # tree from the repository's absolute git dir, read with `git rev-parse --absolute-git-dir` through PowerShell's
+    # native pipe; on a console whose code page is not UTF-8 a repository in a folder named 'top-café' came back wrongly,
+    # git archive failed, and the task worktree was never materialized.
+    Write-Host 'Case D15: the isolated task worktree is materialized from a repository in a folder named café, on any console'
+    $treeD15 = ([string](& git -C $repoD5 rev-parse 'HEAD^{tree}' 2>$null)).Trim()
+    $childD15 = Join-Path $work 'itask-child.ps1'
+    [IO.File]::WriteAllText($childD15, @'
+param([string]$Launcher, [string]$Project, [int]$CodePage, [string]$Tree, [string]$Ephemeral)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Launcher
+$made = ''; $err = ''
+try { $r = New-SpecrewIsolatedTaskWorktree -RepoRoot $Project -TreeId $Tree -EphemeralRoot $Ephemeral; $made = [string]$(if ($r -is [string]) { $r } elseif ($r.PSObject.Properties['worktree_path']) { $r.worktree_path } elseif ($r.PSObject.Properties['Path']) { $r.Path } else { $r }) } catch { $err = [string]$_.Exception.Message }
+[ordered]@{ Made = $made; Readme = [bool]($made -and [IO.File]::Exists([IO.Path]::Combine($made, 'README.md'))); Error = $err } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD15 in @(0, 437)) {
+        $ephemeralD15 = Join-Path $work ('itask-' + $pageD15)
+        [IO.Directory]::CreateDirectory($ephemeralD15) | Out-Null
+        $outD15 = @(& pwsh -NoProfile -File $childD15 -Launcher (Join-Path $repoRoot 'scripts/internal/agent-tasks/isolated-task-launcher.ps1') -Project $repoD5 -CodePage $pageD15 -Tree $treeD15 -Ephemeral $ephemeralD15 2>&1 | ForEach-Object { [string]$_ })
+        $resultD15 = $null
+        try { $resultD15 = ($outD15 | Where-Object { $_ -match '^\{"Made"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $label = if ($pageD15 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($null -ne $resultD15 -and [string]::IsNullOrEmpty([string]$resultD15.Error) -and [bool]$resultD15.Readme) ("{0}, the isolated task worktree of the repository in 'top-café' is materialized with its README.md (readme: {1}; error: [{2}]; child: {3})" -f $label, $(if ($resultD15) { $resultD15.Readme }), $(if ($resultD15) { $resultD15.Error }), $(if ($null -eq $resultD15) { ($outD15 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
