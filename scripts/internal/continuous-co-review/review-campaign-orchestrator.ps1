@@ -2658,7 +2658,12 @@ function Resolve-ReviewCampaignTargetExternalRoot {
     $root = (Resolve-Path -LiteralPath $RepoRoot).Path
     $gitRootResult = Invoke-ReviewTargetGit -WorkingDirectory $root -Arguments @('rev-parse', '--show-toplevel')
     if ($gitRootResult.exit_code -ne 0) { throw ('review-campaign-target-root-repo-invalid:' + $gitRootResult.stderr) }
-    $gitRoot = [IO.Path]::GetFullPath($gitRootResult.stdout)
+    # Feature 207 round 5 sweep (D): the top level as git wrote it - the raw output with only its final newline removed,
+    # never trimmed. Trimmed, a repository folder whose name ends in a space (legal off Windows) was taken for its
+    # sibling, and a target root inside the repository passed the containment check below.
+    $gitRootText = [string]$gitRootResult.stdout_raw
+    if ($gitRootText.EndsWith("`n")) { $gitRootText = $gitRootText.Substring(0, $gitRootText.Length - 1) }
+    $gitRoot = [IO.Path]::GetFullPath($gitRootText)
 
     if (-not [string]::IsNullOrWhiteSpace($RequestedRoot)) {
         $requestedFull = [IO.Path]::GetFullPath($RequestedRoot, $root)
