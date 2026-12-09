@@ -1833,6 +1833,11 @@ finally { [IO.File]::Delete($snapFile) }
     $macosTopLine = @($macosSmokeSource -split "`r?`n" | Where-Object { $_.Contains("'--show-toplevel'") })
     Assert-True (@($macosTopLine | Where-Object { $_.Contains('Invoke-SpecrewGitValue') }).Count -eq 1 -and @($macosTopLine | Where-Object { $_.Contains('Invoke-T060Git') }).Count -eq 0) ("t060-local-macos-smoke.ps1 reads its top level through Invoke-SpecrewGitValue, not the native pipe (lines: {0})" -f (($macosTopLine | ForEach-Object { $_.Trim() }) -join ' | '))
 
+    Write-Host 'Case D18: the T060 platform smoke reads its top level through the shared single-value reader'
+    $platformSmokeSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/t060-local-platform-smoke.ps1'))
+    $platformTopLine = @($platformSmokeSource -split "`r?`n" | Where-Object { $_.Contains("'--show-toplevel'") })
+    Assert-True (@($platformTopLine | Where-Object { $_.Contains('Invoke-SpecrewGitValue') }).Count -eq 1 -and @($platformTopLine | Where-Object { $_.Contains('Invoke-T060LocalGit') }).Count -eq 0) ("t060-local-platform-smoke.ps1 reads its top level through Invoke-SpecrewGitValue, not the native pipe (lines: {0})" -f (($platformTopLine | ForEach-Object { $_.Trim() }) -join ' | '))
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
