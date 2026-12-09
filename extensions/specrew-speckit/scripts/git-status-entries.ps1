@@ -58,6 +58,50 @@ function ConvertFrom-SpecrewGitStatusZ {
     return @($entries.ToArray())
 }
 
+function Invoke-SpecrewGitValue {
+    # Runs `git -C <root> <Arguments>` - a command that prints one raw value, such as `rev-parse --show-toplevel`,
+    # `--show-prefix` or `--git-path` - in a dedicated process decoded as UTF-8 whatever the console encoding, and
+    # returns Ok (exit 0), ExitCode (-1 when git could not start) and Value: stdout with only its final newline removed,
+    # never trimmed. Read through PowerShell's native pipe, such a value was decoded by the console's code page (a
+    # project under a non-ASCII folder came back misspelled) and the .Trim() each site added cut a folder name's edge
+    # space (feature 207 round 5 sweep, D). git's stderr is drained and dropped. Writes nothing.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)][string[]]$Arguments
+    )
+
+    $result = [pscustomobject]@{ Ok = $false; ExitCode = -1; Value = '' }
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = 'git'
+    foreach ($argument in @('-C', $ProjectRoot) + @($Arguments)) { [void]$psi.ArgumentList.Add([string]$argument) }
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $psi.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
+
+    $stdout = ''
+    $process = $null
+    try {
+        $process = [System.Diagnostics.Process]::Start($psi)
+        $stderrRead = $process.StandardError.ReadToEndAsync()
+        $stdout = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        $null = $stderrRead.Result
+        $result.ExitCode = $process.ExitCode
+    }
+    catch { return $result }
+    finally { if ($null -ne $process) { $process.Dispose() } }
+    if ($result.ExitCode -ne 0) { return $result }
+
+    if ($stdout.EndsWith("`r`n", [StringComparison]::Ordinal)) { $stdout = $stdout.Substring(0, $stdout.Length - 2) }
+    elseif ($stdout.EndsWith("`n", [StringComparison]::Ordinal)) { $stdout = $stdout.Substring(0, $stdout.Length - 1) }
+    $result.Value = $stdout
+    $result.Ok = $true
+    return $result
+}
+
 function Invoke-SpecrewGitNulRecords {
     # Runs `git -C <root> <Arguments>` - a command given -z - in a dedicated process decoded as UTF-8 whatever the
     # console encoding (as checkpoint-diff-provider does), and returns its stdout split on NUL: Ok, ExitCode (-1 when git
