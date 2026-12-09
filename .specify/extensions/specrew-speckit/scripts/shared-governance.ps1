@@ -5540,13 +5540,16 @@ function Get-SpecrewLocalScopeBaseRef {
     # diff doesn't reflect the fixture's iteration state — auto-scoping against
     # it returns zero changed iterations and the validator silently skips work.
     # Refuse to auto-scope in that case; caller falls back to full-repo.
-    $gitTopLevelOutput = & git -C $resolvedProjectRoot rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]$gitTopLevelOutput)) {
+    # The top level through the shared single-value reader (its own process, UTF-8, only the final newline removed;
+    # feature 207 round 5 sweep, D): through the native pipe a console whose code page is not UTF-8 decoded a folder
+    # named 'café' as 'caf├⌐', Resolve-Path failed, and validation silently widened to the whole repository.
+    $gitTopLevelRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedProjectRoot -Arguments @('rev-parse', '--show-toplevel')
+    if (-not $gitTopLevelRead.Ok -or [string]::IsNullOrEmpty([string]$gitTopLevelRead.Value)) {
         return $null
     }
 
     try {
-        $gitTopLevelNormalized = (Resolve-Path -LiteralPath ([string]$gitTopLevelOutput).Trim()).Path
+        $gitTopLevelNormalized = (Resolve-Path -LiteralPath ([string]$gitTopLevelRead.Value)).Path
         $projectRootNormalized = (Resolve-Path -LiteralPath $resolvedProjectRoot).Path
     }
     catch {

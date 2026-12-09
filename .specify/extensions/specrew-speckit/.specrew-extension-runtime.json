@@ -416,7 +416,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "ce1ac8f90d5fd471262c876a31c1652559edac12326a1cfada96386c72f95b0b"
+      "sha256": "3063ea4b25e47df09131ab8458eb9b3ff014f861882920edf2981bfbd3a67a3a"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
