@@ -777,6 +777,25 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     Assert-True (-not [bool](Test-GitReviewTargetSymlinkContained -LinkPath 'a/link' -Target '../../x')) "control: 'a/link' -> '../../x' escapes and is refused"
     Assert-True (-not [bool](Test-GitReviewTargetSymlinkContained -LinkPath 'link' -Target '..\x')) "control: a target's backslash is still read as a separator (the stricter reading): 'link' -> '..\x' escapes"
 
+    # Inventory group A, checkpoint-diff-provider.ps1. Test-ContinuousCoReviewPathExcluded trimmed and rewrote the changed
+    # path git gave before matching the caller's exclusion patterns, so a changed ' .specrew/notes.md' (a top-level
+    # folder named ' .specrew') or a root file '.specrew\notes.md' matched '.specrew/**' and was hidden from the
+    # co-reviewer (fail-open). The patterns are the caller's configuration and keep their normalization.
+    Write-Host 'Case A2: the checkpoint diff hides only what an exclusion pattern names, never a path a trim or rewrite made match'
+    Assert-True (-not (Test-ContinuousCoReviewPathExcluded -Path ' .specrew/notes.md' -ExcludedPathPatterns @('.specrew/**'))) "' .specrew/notes.md' is not under '.specrew/**'"
+    Assert-True (-not (Test-ContinuousCoReviewPathExcluded -Path '.specrew\notes.md' -ExcludedPathPatterns @('.specrew/**'))) "the root file '.specrew\notes.md' is not under '.specrew/**'"
+    Assert-True (Test-ContinuousCoReviewPathExcluded -Path '.specrew/notes.md' -ExcludedPathPatterns @('.specrew/**')) "control: '.specrew/notes.md' is under '.specrew/**'"
+    Assert-True (Test-ContinuousCoReviewPathExcluded -Path '.specrew/notes.md' -ExcludedPathPatterns @('.specrew\**')) "control: a pattern written with a backslash is still normalized: '.specrew\**' excludes '.specrew/notes.md'"
+    $repoA2 = New-SweepRepo 'gA2'
+    Write-SweepFile $repoA2 'README.md'
+    $baseA2 = Save-SweepCommit $repoA2 'base'
+    Write-SweepFile $repoA2 ' .specrew/notes.md'
+    Write-SweepFile $repoA2 '.specrew/notes.md'
+    $null = Save-SweepCommit $repoA2 'changes'
+    $setA2 = Get-ContinuousCoReviewCheckpointDiff -RepoRoot $repoA2 -BaselineRef $baseA2 -CheckpointId 'cp-sweep-a2' -ExcludedPathPatterns @('.specrew/**')
+    $changedA2 = @($setA2.changed_paths | ForEach-Object { [string]$_ })
+    Assert-True (' .specrew/notes.md' -cin $changedA2 -and -not ('.specrew/notes.md' -cin $changedA2)) ("the co-reviewer sees ' .specrew/notes.md' and not the excluded '.specrew/notes.md' (changed: {0})" -f (($changedA2 | ForEach-Object { "[$_]" }) -join ' | '))
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
