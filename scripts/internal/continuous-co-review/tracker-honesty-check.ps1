@@ -48,8 +48,10 @@ function Get-ContinuousCoReviewTrackerOnlyDelta {
         return [pscustomobject]@{ Ok = $true; TrackerOnly = $false; Paths = @(); Reason = 'empty-delta' }
     }
     $trackerOnly = $true
+    # Each path is git's, matched as it is: a backslash in it is part of a name, and rewritten, a root file named like a
+    # tracker passed as one (feature 207 round 5 sweep).
     foreach ($p in $paths) {
-        if (($p -replace '\\', '/') -notmatch $script:TrackerPathPattern) { $trackerOnly = $false; break }
+        if ([string]$p -notmatch $script:TrackerPathPattern) { $trackerOnly = $false; break }
     }
     [pscustomobject]@{ Ok = $true; TrackerOnly = $trackerOnly; Paths = $paths; Reason = $(if ($trackerOnly) { 'tracker-only' } else { 'non-tracker-paths' }) }
 }
@@ -60,7 +62,7 @@ function Get-ContinuousCoReviewTreeFileContent {
         [Parameter(Mandatory)][string]$TreeId,
         [Parameter(Mandatory)][string]$Path
     )
-    $result = Invoke-ContinuousCoReviewGit -RepoRoot $RepoRoot -Arguments @('show', ("{0}:{1}" -f $TreeId, (($Path) -replace '\\', '/')))
+    $result = Invoke-ContinuousCoReviewGit -RepoRoot $RepoRoot -Arguments @('show', ("{0}:{1}" -f $TreeId, [string]$Path))
     if ($result.ExitCode -ne 0) { return $null }
     return ($result.Output -join "`n")
 }
@@ -114,7 +116,7 @@ function Get-ContinuousCoReviewAcceptedReviewRecord {
         [Parameter(Mandatory)][string]$TreeId,
         [Parameter(Mandatory)][string]$IterationDirRelative
     )
-    $reviewPath = ("{0}/review.md" -f ($IterationDirRelative -replace '\\', '/')).TrimStart('/')
+    $reviewPath = ("{0}/review.md" -f [string]$IterationDirRelative).TrimStart('/')
     $content = Get-ContinuousCoReviewTreeFileContent -RepoRoot $RepoRoot -TreeId $TreeId -Path $reviewPath
     if ([string]::IsNullOrWhiteSpace($content)) { return $null }
     $overall = if ($content -match '(?m)^\*\*Overall Verdict\*\*:\s*(?<v>[a-z-]+)\s*$') { $Matches['v'] } else { $null }
@@ -139,7 +141,8 @@ function Test-ContinuousCoReviewTrackerReconcileHonest {
     )
 
     foreach ($path in $TrackerPaths) {
-        $normalized = $path -replace '\\', '/'
+        # git's path as it is (feature 207 round 5 sweep): a root file named like a tracker is a non-tracker path.
+        $normalized = [string]$path
         if ($normalized -notmatch $script:TrackerPathPattern) {
             return [pscustomobject]@{ Honest = $false; Reason = ("non-tracker path '{0}' in a tracker-only check" -f $normalized) }
         }
