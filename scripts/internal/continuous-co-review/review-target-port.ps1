@@ -231,10 +231,17 @@ function New-GitReviewTargetSnapshot {
     $origin = (Resolve-Path -LiteralPath $OriginRepo).Path
     $gitRootResult = Invoke-ReviewTargetGit -WorkingDirectory $origin -Arguments @('rev-parse', '--show-toplevel')
     if ($gitRootResult.exit_code -ne 0) { throw ('review-target-not-git:' + $gitRootResult.stderr) }
-    $gitRoot = [IO.Path]::GetFullPath($gitRootResult.stdout)
+    # Feature 207 round 5 sweep (D): the top level and the prefix as git wrote them - the raw output with only its final
+    # newline removed, never trimmed - and only git's one trailing '/' off the prefix. Trimmed, a project in ' lead café'
+    # was looked for as 'lead café' in the target worktree.
+    $gitRootText = [string]$gitRootResult.stdout_raw
+    if ($gitRootText.EndsWith("`n")) { $gitRootText = $gitRootText.Substring(0, $gitRootText.Length - 1) }
+    $gitRoot = [IO.Path]::GetFullPath($gitRootText)
     $prefixResult = Invoke-ReviewTargetGit -WorkingDirectory $origin -Arguments @('rev-parse', '--show-prefix')
     if ($prefixResult.exit_code -ne 0) { throw ('review-target-prefix-unavailable:' + $prefixResult.stderr) }
-    $prefix = $prefixResult.stdout.Trim().TrimEnd('/')
+    $prefix = [string]$prefixResult.stdout_raw
+    if ($prefix.EndsWith("`n")) { $prefix = $prefix.Substring(0, $prefix.Length - 1) }
+    if ($prefix.EndsWith('/')) { $prefix = $prefix.Substring(0, $prefix.Length - 1) }
     $before = Get-GitReviewTargetOriginEvidence -OriginRepo $origin -ExcludedPathPatterns $ExcludedPathPatterns
     # The canonical code digest deliberately excludes .specrew/**. The selected verification plan is
     # nevertheless a project-owned campaign input, so freeze its exact bytes alongside the code tree and
@@ -263,7 +270,7 @@ function New-GitReviewTargetSnapshot {
         $added = $true
         $checkout = Invoke-ReviewTargetGit -WorkingDirectory $workspaceRoot -Arguments @('read-tree', '--reset', '-u', $before.reviewed_state_digest)
         if ($checkout.exit_code -ne 0) { throw ('review-target-tree-checkout-failed:' + $checkout.stderr) }
-        $snapshotPath = if ([string]::IsNullOrWhiteSpace($prefix)) { $workspaceRoot } else { Join-Path $workspaceRoot $prefix }
+        $snapshotPath = if ([string]::IsNullOrEmpty($prefix)) { $workspaceRoot } else { [IO.Path]::Combine($workspaceRoot, $prefix) }
         if (-not [IO.Directory]::Exists($snapshotPath)) { throw 'review-target-snapshot-subtree-missing' }
         if ((Test-ReviewTargetPathUnderRoot -Path $workspaceRoot -Root $gitRoot) -or (Test-ReviewTargetPathUnderRoot -Path $workspaceRoot -Root $origin)) { throw 'review-target-worktree-inside-origin' }
         if (-not (Get-Command -Name 'Get-ContinuousCoReviewWorktreeSourceHashes' -ErrorAction SilentlyContinue)) {
