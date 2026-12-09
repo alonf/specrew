@@ -1606,7 +1606,9 @@ function Invoke-PreBoundaryMarkdownLintGate {
     # working-tree checks must still know them (feature 207 round 2, finding-a7f9180d3f20d020).
     if ($null -ne $dirtyBefore) {
         $gateResult.RepairedCleanPaths = @(foreach ($fixedFile in @($result.AutoFixedFiles)) {
-                $relativeFixed = [IO.Path]::GetRelativePath($resolvedProjectRoot, [IO.Path]::GetFullPath([string]$fixedFile)).Replace('\', '/')
+                # Only the platform's separator becomes '/', so the path is compared with git's status paths as git gives
+                # them: off Windows a backslash is part of a name (feature 207 round 5 sweep).
+                $relativeFixed = [IO.Path]::GetRelativePath($resolvedProjectRoot, [IO.Path]::GetFullPath([string]$fixedFile)).Replace([IO.Path]::DirectorySeparatorChar, '/')
                 if ($relativeFixed.StartsWith('../') -or [IO.Path]::IsPathRooted($relativeFixed)) { continue }
                 if (-not $dirtyBefore.Contains($relativeFixed)) { $relativeFixed }
             })

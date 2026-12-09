@@ -5217,8 +5217,10 @@ function Get-ChangedMarkdownFiles {
                 $usedDiffPath = $true
                 foreach ($relPath in @($diffRun.Records)) {
                     if ([string]::IsNullOrEmpty([string]$relPath)) { continue }
-                    $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath ([string]$relPath)
-                    if (Test-Path -LiteralPath $absPath -PathType Leaf) {
+                    # Path.Combine and [IO.File], not Join-Path / Test-Path: off Windows those turn a backslash in a name
+                    # git gave into '/' and name a different file (feature 207 round 5 sweep).
+                    $absPath = [System.IO.Path]::Combine($resolvedProjectRoot, [string]$relPath)
+                    if ([System.IO.File]::Exists($absPath)) {
                         $null = $markdownFiles.Add($absPath)
                     }
                 }
@@ -5234,8 +5236,8 @@ function Get-ChangedMarkdownFiles {
         if ($listRun.Ok) {
             foreach ($relPath in @($listRun.Records)) {
                 if ([string]::IsNullOrEmpty([string]$relPath)) { continue }
-                $absPath = Join-Path -Path $resolvedProjectRoot -ChildPath ([string]$relPath)
-                if (Test-Path -LiteralPath $absPath -PathType Leaf) {
+                $absPath = [System.IO.Path]::Combine($resolvedProjectRoot, [string]$relPath)
+                if ([System.IO.File]::Exists($absPath)) {
                     # Dedupe against anything already collected from the diff path.
                     if ($markdownFiles -notcontains $absPath) {
                         $null = $markdownFiles.Add($absPath)
@@ -5261,8 +5263,11 @@ function Get-ChangedMarkdownFiles {
             $keep = $false
         }
         elseif ($_.StartsWith($resolvedProjectRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-            $relative = $_.Substring($resolvedProjectRoot.Length).TrimStart('\', '/')
-            if ((($relative -split '[\\/]', 2)[0]) -in $machineryRoots) { $keep = $false }
+            # Split on the platform's separators only: off Windows a backslash is part of a name, and the root file
+            # '.specrew\x.md' is a product file, not under .specrew (feature 207 round 5 sweep).
+            $separators = [char[]]@('/', [System.IO.Path]::DirectorySeparatorChar)
+            $relative = $_.Substring($resolvedProjectRoot.Length).TrimStart($separators)
+            if (($relative.Split($separators, 2)[0]) -in $machineryRoots) { $keep = $false }
         }
         $keep
     })
@@ -5342,8 +5347,8 @@ function Invoke-MarkdownLintAutoFix {
         # list is empty.
         $autoFixed = New-Object System.Collections.Generic.List[string]
         foreach ($file in $launchable) {
-            if (-not $hashesBefore.ContainsKey($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
-            if ($hashesBefore[$file] -ne (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) { $null = $autoFixed.Add($file) }
+            if (-not $hashesBefore.ContainsKey($file) -or -not [System.IO.File]::Exists($file)) { continue }
+            if ($hashesBefore[$file] -ne [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($file)))) { $null = $autoFixed.Add($file) }
         }
         $result.AutoFixedFiles = @($autoFixed.ToArray())
         $result.UnfixableViolations = @($violations.ToArray())
@@ -5381,7 +5386,10 @@ function Invoke-MarkdownLintAutoFix {
     foreach ($file in $MarkdownFiles) {
         $full = [IO.Path]::GetFullPath([string]$file)
         $path = if ($full.StartsWith($rootPrefix + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($rootPrefix + '/', [StringComparison]::OrdinalIgnoreCase)) {
-            [IO.Path]::GetRelativePath($resolvedProjectRoot, $full).Replace('\', '/')
+            # Only the platform's separator becomes '/': off Windows a backslash is part of the name git gave, and
+            # markdownlint-cli takes an argument that exists as a file literally (its prepareFileList), so the path is
+            # passed as it is, never escaped (feature 207 round 5 sweep).
+            [IO.Path]::GetRelativePath($resolvedProjectRoot, $full).Replace([IO.Path]::DirectorySeparatorChar, '/')
         }
         else { $full }
         $argLength = 1 + $path.Length + $(if ($path -match '\s') { 2 } else { 0 })
@@ -5394,8 +5402,10 @@ function Invoke-MarkdownLintAutoFix {
     # Capture SHA256 hashes BEFORE invoking --fix so we can detect content
     # changes from --fix (regardless of git tracking state).
     foreach ($file in $launchable) {
-        if (Test-Path -LiteralPath $file -PathType Leaf) {
-            $hashesBefore[$file] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+        # [IO.File], not Test-Path / Get-FileHash: off Windows those turn a backslash in a name into '/' (feature 207 round
+        # 5 sweep). The same upper-case hex SHA-256 as Get-FileHash.
+        if ([System.IO.File]::Exists($file)) {
+            $hashesBefore[$file] = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($file)))
         }
     }
 
