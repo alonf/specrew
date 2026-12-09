@@ -33,7 +33,10 @@ function Test-ContinuousCoReviewPathExcluded {
         [string[]] $ExcludedPathPatterns = @()
     )
 
-    $normalizedPath = ConvertTo-ContinuousCoReviewRelativePath -Path $Path
+    # The path is one git gave ('/'-separated, a backslash or an edge space part of a name) and is matched as it is; only
+    # the caller's patterns are normalized. Trimmed and rewritten, ' .specrew/x' and the root file '.specrew\x' matched
+    # '.specrew/**' and were hidden from the co-reviewer (feature 207 round 5 sweep).
+    $normalizedPath = [string]$Path
     foreach ($pattern in @($ExcludedPathPatterns)) {
         if ([string]::IsNullOrWhiteSpace($pattern)) {
             continue
