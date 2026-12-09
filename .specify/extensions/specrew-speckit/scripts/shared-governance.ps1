@@ -5679,8 +5679,10 @@ function Get-ChangedIterations {
             continue
         }
 
-        $iterationPath = Join-Path $resolvedProjectRoot $match.Groups[1].Value
-        if ((Test-Path -LiteralPath $iterationPath -PathType Container) -and -not $iterationPaths.Contains($iterationPath)) {
+        # Path.Combine and [IO.Directory], not Join-Path / Test-Path: off Windows those turn a backslash in the feature
+        # folder's name into '/', and the iteration was never validated (feature 207 round 5 sweep).
+        $iterationPath = [System.IO.Path]::Combine($resolvedProjectRoot, $match.Groups[1].Value)
+        if ([System.IO.Directory]::Exists($iterationPath) -and -not $iterationPaths.Contains($iterationPath)) {
             $null = $iterationPaths.Add($iterationPath)
         }
     }

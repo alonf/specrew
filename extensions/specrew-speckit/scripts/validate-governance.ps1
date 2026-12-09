@@ -48,7 +48,8 @@ function Add-ValidatorFindingRecord {
     )
     $iteration = '(repository)'
     if (-not [string]::IsNullOrWhiteSpace($TargetPath)) {
-        $normalizedTarget = ([string]$TargetPath) -replace '\\', '/'
+        # A target is a file-system path: only the platform's separator becomes '/' (feature 207 round 5 sweep).
+        $normalizedTarget = ([string]$TargetPath).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
         if ($normalizedTarget -match 'specs/([^/]+)/iterations/([^/]+?)/?$') {
             $iteration = '{0}/{1}' -f $Matches[1], (Normalize-SpecrewIterationNumber -IterationNumber $Matches[2])
         }
@@ -6101,7 +6102,7 @@ try {
             $frozenSkippedCount = 0
             $unfrozen = New-Object System.Collections.Generic.List[string]
             foreach ($tp in $targets) {
-                $normalized = ([string]$tp) -replace '\\', '/'
+                $normalized = ([string]$tp).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
                 if ($normalized -match 'specs/([^/]+)/iterations/([^/]+?)/?$') {
                     $frozenKey = '{0}/{1}' -f $Matches[1], (Normalize-SpecrewIterationNumber -IterationNumber $Matches[2])
                     if ($frozenTargetKeys -contains $frozenKey) {
@@ -6136,7 +6137,8 @@ try {
         $frozenKeys = @(Get-SpecrewLegacyFrozenIterationKeys -ProjectRoot $resolvedProjectPath)
         $filtered = New-Object System.Collections.Generic.List[string]
         foreach ($tp in $targets) {
-            $normalized = $tp -replace '\\', '/'
+            # A target is a file-system path: only the platform's separator becomes '/' (feature 207 round 5 sweep).
+            $normalized = ([string]$tp).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
             if ($normalized -match 'specs/([^/]+)/iterations/([^/]+)$') {
                 if (Test-SpecrewIterationClosed -ProjectRoot $resolvedProjectPath -Feature $Matches[1] -Iteration $Matches[2] -ClosedIndex $closedIndex -FrozenKeys $frozenKeys) {
                     $closedSkippedCount++
