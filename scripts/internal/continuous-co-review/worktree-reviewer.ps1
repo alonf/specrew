@@ -267,8 +267,18 @@ function Write-ContinuousCoReviewProcessContext {
     New-Item -ItemType Directory -Path $procDir -Force | Out-Null
     # FR-009 origin-path hygiene: the origin roots whose absolute form must never appear in the
     # reviewer's context - the governance RepoRoot AND the git top-level (nested-project safe).
+    # Feature 207 round 5 sweep (D): the top level through the shared single-value reader (its own process, UTF-8, only
+    # the final newline removed), untrimmed. Through the native pipe a console whose code page is not UTF-8 decoded a
+    # repository folder named 'café' wrongly, and its absolute path was never scrubbed from the reviewer's copies.
     $originRoots = @($RepoRoot)
-    try { $gitTop = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null); if (-not [string]::IsNullOrWhiteSpace($gitTop)) { $originRoots += $gitTop.Trim() } } catch { $null = $_ }
+    if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+        $gitTopRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--show-toplevel')
+        if ($gitTopRead.Ok -and -not [string]::IsNullOrEmpty([string]$gitTopRead.Value)) { $originRoots += [string]$gitTopRead.Value }
+    }
+    else {
+        # Without the reader the native read stays, as before, so the scrub never loses the top level.
+        try { $gitTop = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null); if (-not [string]::IsNullOrWhiteSpace($gitTop)) { $originRoots += $gitTop.Trim() } } catch { $null = $_ }
+    }
 
     $featureDir = $null; $phase = $null
     $fj = Join-Path $RepoRoot '.specify/feature.json'
