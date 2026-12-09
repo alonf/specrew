@@ -476,11 +476,11 @@
     },
     {
       "path": "scripts/work-kind-common.ps1",
-      "sha256": "d931bc65f42c12e49fe26993ead29e23daf05b466fa536c0af96c8e591dbd380"
+      "sha256": "17e32e5c847b67dcabeb406bb28d400777249f8f63c46d52d0a4b9eafc5d4651"
     },
     {
       "path": "scripts/work-kind-validator.ps1",
-      "sha256": "73f38118d1c0395ca78f7560d2f2144d34513223d4c1eb3a06f270020dc5faef"
+      "sha256": "3a40a0d5e49e7f3c5978c32572b98d92d42a58c3ca0b8a90167752a2c8d41ba6"
     },
     {
       "path": "scripts/workshop-authority-store.ps1",

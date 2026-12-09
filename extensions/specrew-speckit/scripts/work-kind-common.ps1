@@ -189,8 +189,13 @@ function Test-SpecrewWorkKindGlob {
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$Pattern
     )
-    $p = ($Path -replace '\\', '/').TrimStart('./')
-    $g = ($Pattern -replace '\\', '/').TrimStart('./')
+    # Only a leading './' PREFIX is removed - TrimStart('./') stripped every leading '.' and '/' character, so
+    # '.github/**' matched 'github/...' and '.env' matched 'env'. The path is the one git gave (or the validator's
+    # -ChangedFiles override, converted where it is read): a backslash in it is part of a name and is not rewritten.
+    # The pattern is the catalog's configuration and still normalizes '\' (feature 207 round 5 sweep).
+    $stripDotSlash = { param([string]$Value) while ($Value.StartsWith('./', [StringComparison]::Ordinal)) { $Value = $Value.Substring(2) }; $Value }
+    $p = & $stripDotSlash ([string]$Path)
+    $g = & $stripDotSlash (([string]$Pattern) -replace '\\', '/')
     # Build a regex from the glob. Order matters: handle `**/` (zero-or-more leading/intermediate
     # path segments, gitignore semantics) before the bare `**` and `*`.
     $rx = [System.Text.RegularExpressions.Regex]::Escape($g)

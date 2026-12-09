@@ -113,7 +113,9 @@ function Invoke-SpecrewWorkKindValidation {
     # --- PR context (changed files + branch): explicit overrides (tests/callers) win; else the
     #     adapter's read_pr_context / git-diff fallback ---
     if ($null -ne $ChangedFiles -or -not [string]::IsNullOrWhiteSpace($Branch)) {
-        $changed = @($ChangedFiles)
+        # Free text from the command line: a Windows-style path is converted here, where it is read; the glob match takes a
+    # path as it is (feature 207 round 5 sweep).
+    $changed = @(@($ChangedFiles) | ForEach-Object { ([string]$_).Replace('\', '/') })
         $branch = [string]$Branch
     }
     elseif (-not [string]::IsNullOrWhiteSpace($BaseRef)) {
