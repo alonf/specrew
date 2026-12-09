@@ -773,6 +773,39 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     Assert-True ([string]$b1 -ceq ':(literal)a\b.md') ("a path git gave keeps its backslash: 'a\b.md' -> ':(literal)a\b.md' (got: {0})" -f $b1)
     Assert-True ((ConvertTo-ContinuousCoReviewLiteralPathspec -Path 'a\b') -ceq ':(literal)a/b') "control: a Windows file-system path is still converted: 'a\b' -> ':(literal)a/b'"
 
+    # The reviewed-state digest's strip predicate and its batched git calls rewrote a backslash in a path git gave: a
+    # root file `.specrew\notes.md` read as machinery under `.specrew/`, and the batched `rm --cached` naming the
+    # rewritten path matched nothing, failed, and left the real machinery (`.specrew/config.yml`) in the tree; the
+    # exec-bit restore for `a\b.sh` set the bit on `a/b.sh`. A '\' cannot be in a Windows file name, so this runs off
+    # Windows only (the suite runs in WSL before each push).
+    if (-not $IsWindows) {
+        Write-Host 'Case B2: the reviewed-state digest strips and restores the file git named, never the one a backslash rewrite names'
+        $repoB2 = New-SweepRepo 'gB2'
+        $null = & git -C $repoB2 config core.filemode false 2>&1
+        foreach ($rel in @('a/b.sh', '.specrew/config.yml', 'src/x.ps1')) { Write-SweepFile $repoB2 $rel "x`n" }
+        # Written through .NET, not Join-Path: PowerShell's path cmdlets turn '\' into '/' off Windows, which would make
+        # these the very files they sit next to.
+        foreach ($name in @('a\b.sh', '.specrew\notes.md')) { [IO.File]::WriteAllText($repoB2 + '/' + $name, "x`n", [Text.UTF8Encoding]::new($false)) }
+        $null = & git -C $repoB2 add -A 2>&1
+        $null = & git -C $repoB2 update-index --chmod=+x -- 'a\b.sh' 2>&1
+        $null = & git -C $repoB2 commit --quiet -m base 2>&1
+        $indexB2 = @((Invoke-SpecrewGitNulRecords -ProjectRoot $repoB2 -Arguments @('ls-files', '-s', '-z')).Records)
+        Assert-True (@($indexB2 | Where-Object { $_ -cmatch '^100755 .*\ta\\b\.sh$' }).Count -eq 1 -and @($indexB2 | Where-Object { $_ -cmatch '\t\.specrew\\notes\.md$' }).Count -eq 1) ("fixture: the index holds 'a\b.sh' (100755) and '.specrew\notes.md' beside 'a/b.sh' and '.specrew/config.yml' (index: {0})" -f ($indexB2 -join ' | '))
+        $digestB2 = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $repoB2
+        Assert-True ([bool]$digestB2.ok) ("fixture: the digest was computed (reason: {0})" -f $digestB2.failure_reason)
+        $entriesB2 = @{}
+        foreach ($record in @((Invoke-SpecrewGitNulRecords -ProjectRoot $repoB2 -Arguments @('ls-tree', '-r', '-z', [string]$digestB2.tree_id)).Records)) {
+            $tab = $record.IndexOf([char]9)
+            if ($tab -gt 0) { $entriesB2[$record.Substring($tab + 1)] = $record.Substring(0, $tab).Split(' ')[0] }
+        }
+        $shownB2 = (@($entriesB2.Keys | Sort-Object) | ForEach-Object { '{0}={1}' -f $_, $entriesB2[$_] }) -join ' | '
+        Assert-True ($entriesB2.ContainsKey('a\b.sh') -and $entriesB2['a\b.sh'] -ceq '100755') ("'a\b.sh' keeps mode 100755 in the digest tree (tree: {0})" -f $shownB2)
+        Assert-True ($entriesB2.ContainsKey('a/b.sh') -and $entriesB2['a/b.sh'] -ceq '100644') ("'a/b.sh' keeps mode 100644 - the exec bit was not set on it (tree: {0})" -f $shownB2)
+        Assert-True ($entriesB2.ContainsKey('.specrew\notes.md')) ("the root file '.specrew\notes.md' is reviewable source and stays in the digest tree (tree: {0})" -f $shownB2)
+        Assert-True (-not $entriesB2.ContainsKey('.specrew/config.yml')) ("the machinery file '.specrew/config.yml' is stripped from the digest tree (tree: {0})" -f $shownB2)
+        Assert-True ($entriesB2.ContainsKey('src/x.ps1')) ("control: src/x.ps1 is in the digest tree (tree: {0})" -f $shownB2)
+    }
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
