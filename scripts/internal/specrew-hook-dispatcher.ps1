@@ -1192,18 +1192,29 @@ function New-DispatcherHookGitSnapshot {
     }
     try {
         $root = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
-        $revParse = @(& git -C $root rev-parse --is-inside-work-tree --show-prefix --abbrev-ref HEAD 2>$null)
-        $revParseOk = ($LASTEXITCODE -eq 0 -and $revParse.Count -eq 3 -and ([string]$revParse[0]).Trim() -ceq 'true')
+        $readerLoaded = $false
+        if (-not [string]::IsNullOrWhiteSpace([string]$StatusReaderPath) -and (Test-Path -LiteralPath $StatusReaderPath -PathType Leaf)) {
+            try { . $StatusReaderPath; $readerLoaded = [bool](Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) -and [bool](Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) } catch { $readerLoaded = $false }
+        }
+        # The three values (work tree, prefix, branch) through the shared single-value reader: its own process, UTF-8, only
+        # the final newline removed, then split on LF, so the prefix keeps every character of the project's folder name
+        # (feature 207 round 5 sweep, D). Through the native pipe it was decoded by the console's code page and trimmed.
+        # Without the reader - a project deployed before it shipped - the native read stays, as before.
+        if ($readerLoaded) {
+            $revRead = Invoke-SpecrewGitValue -ProjectRoot $root -Arguments @('rev-parse', '--is-inside-work-tree', '--show-prefix', '--abbrev-ref', 'HEAD')
+            $revParse = @(if ($revRead.Ok) { ([string]$revRead.Value).Split("`n") })
+            $revParseOk = ([bool]$revRead.Ok -and $revParse.Count -eq 3 -and [string]$revParse[0] -ceq 'true')
+        }
+        else {
+            $revParse = @(& git -C $root rev-parse --is-inside-work-tree --show-prefix --abbrev-ref HEAD 2>$null)
+            $revParseOk = ($LASTEXITCODE -eq 0 -and $revParse.Count -eq 3 -and ([string]$revParse[0]).Trim() -ceq 'true')
+        }
         $headLines = @(& git -C $root log -1 '--format=%H%n%h%n%s' 2>$null)
         $headOk = ($LASTEXITCODE -eq 0 -and $headLines.Count -ge 2 -and -not [string]::IsNullOrWhiteSpace([string]$headLines[0]))
         $statusEntries = @()
         $statusOk = $false
         $statusWarning = ''
         if ($revParseOk) {
-            $readerLoaded = $false
-            if (-not [string]::IsNullOrWhiteSpace([string]$StatusReaderPath) -and (Test-Path -LiteralPath $StatusReaderPath -PathType Leaf)) {
-                try { . $StatusReaderPath; $readerLoaded = [bool](Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) } catch { $readerLoaded = $false }
-            }
             if ($readerLoaded) {
                 $read = Get-SpecrewGitStatusEntries -ProjectRoot $root -Pathspec @('.')
                 $statusOk = [bool]$read.Ok
@@ -1219,7 +1230,7 @@ function New-DispatcherHookGitSnapshot {
             taken_at     = [DateTimeOffset]::UtcNow.ToString('o')
             rev_parse_ok = $revParseOk
             inside       = $(if ($revParseOk) { ([string]$revParse[0]).Trim() } else { '' })
-            prefix       = $(if ($revParseOk) { ([string]$revParse[1]).Trim() } else { '' })
+            prefix       = $(if ($revParseOk) { [string]$revParse[1] } else { '' })
             branch       = $(if ($revParseOk) { ([string]$revParse[2]).Trim() } else { '' })
             head_ok      = $headOk
             head         = $(if ($headOk) { ([string]$headLines[0]).Trim() } else { '' })
