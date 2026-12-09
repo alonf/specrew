@@ -763,6 +763,20 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True ([int]$tree17.changed_count -eq $changed17.Count) ("the changed count is {0} (got: {1})" -f $changed17.Count, $tree17.changed_count)
     }
 
+    # Inventory group A, review-target-port.ps1. Test-GitReviewTargetSymlinkContained decides whether a symlink in the
+    # reviewed tree stays inside it. It rewrote the link's own path, which git gave, '\' -> '/': a link at 'a\b/link'
+    # (inside the folder 'a\b', one level down, as Linux checks it out) was measured two levels down, so a target of
+    # '../../x' - which escapes the copy from one level down - counted as contained. A tree accepted on one host must stay
+    # safe on another (its own comment), so a link is contained only when it is contained under BOTH readings of its
+    # path: '/' alone (Linux) and '\' as well (Windows, where 'a\b/link' is a/b/link). Pure string logic: runs everywhere.
+    Write-Host 'Case A1: a symlink is contained only when it is contained under both the Linux and the Windows reading of its path'
+    $escapeA1 = Test-GitReviewTargetSymlinkContained -LinkPath 'a\b/link' -Target '../../x'
+    Assert-True (-not [bool]$escapeA1) "'a\b/link' -> '../../x' escapes the copy as Linux checks it out (the link is one level down), so it is refused"
+    Assert-True ([bool](Test-GitReviewTargetSymlinkContained -LinkPath 'a\b/link' -Target '../x')) "control: 'a\b/link' -> '../x' stays inside under both readings"
+    Assert-True ([bool](Test-GitReviewTargetSymlinkContained -LinkPath 'a/link' -Target '../x')) "control: 'a/link' -> '../x' stays inside"
+    Assert-True (-not [bool](Test-GitReviewTargetSymlinkContained -LinkPath 'a/link' -Target '../../x')) "control: 'a/link' -> '../../x' escapes and is refused"
+    Assert-True (-not [bool](Test-GitReviewTargetSymlinkContained -LinkPath 'link' -Target '..\x')) "control: a target's backslash is still read as a separator (the stricter reading): 'link' -> '..\x' escapes"
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
