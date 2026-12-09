@@ -1359,6 +1359,40 @@ $snap = Get-SpecrewTurnSnapshot -ProjectRoot $Project
         Assert-True ($null -ne $resultD2 -and [bool]$resultD2.Available -and 'notes.md' -cin $pathsD2) ("{0}, the turn snapshot records 'notes.md' by its path inside the project (got: {1}; child: {2})" -f $label, (($pathsD2 | ForEach-Object { "[$_]" }) -join ' | '), $(if ($null -eq $resultD2) { $outD2 -join ' | ' } else { 'ok' }))
     }
 
+    # D, the hook dispatcher: its one git snapshot per hook run (New-DispatcherHookGitSnapshot) read the work-tree flag,
+    # the prefix and the branch with one `git rev-parse` through PowerShell's native pipe and trimmed each, so every
+    # provider that took the snapshot's prefix got ' lead café/' without its leading space (and, on a console whose code
+    # page is not UTF-8, without its 'é').
+    Write-Host 'Case D3: the hook dispatcher''s snapshot carries the project''s prefix as git gave it, on any console'
+    $childD3 = Join-Path $work 'dispatcher-child.ps1'
+    [IO.File]::WriteAllText($childD3, @'
+param([string]$Dispatcher, [string]$Reader, [string]$Project, [int]$CodePage)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+$ast = [Management.Automation.Language.Parser]::ParseFile($Dispatcher, [ref]$null, [ref]$null)
+$writer = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-DispatcherHookGitSnapshot' }, $true)
+. ([scriptblock]::Create($writer.Extent.Text))
+$file = New-DispatcherHookGitSnapshot -ProjectRoot $Project -StatusReaderPath $Reader
+$snap = if ($file -and [IO.File]::Exists($file)) { [IO.File]::ReadAllText($file, [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json } else { $null }
+if ($file -and [IO.File]::Exists($file)) { [IO.File]::Delete($file) }
+[ordered]@{ Written = ($null -ne $snap); Ok = [bool]$(if ($snap) { $snap.rev_parse_ok }); Prefix = $(if ($snap) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$snap.prefix)) } else { '' }); Branch = $(if ($snap) { [string]$snap.branch } else { '' }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    $wantD3 = ' lead ' + $script:Cafe + '/'
+    foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
+        foreach ($pageD3 in @(0, 437)) {
+            $outD3 = @(& pwsh -NoProfile -File $childD3 -Dispatcher (Join-Path $repoRoot $dispatcherD3) -Reader (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/git-status-entries.ps1') -Project $projectD2 -CodePage $pageD3 2>&1 | ForEach-Object { [string]$_ })
+            $resultD3 = $null
+            try { $resultD3 = ($outD3 | Where-Object { $_ -match '^\{"Written"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+            $prefixD3 = if ($null -ne $resultD3 -and -not [string]::IsNullOrEmpty([string]$resultD3.Prefix)) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD3.Prefix)) } else { '' }
+            $label = if ($pageD3 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+            Assert-True ($null -ne $resultD3 -and [bool]$resultD3.Written -and [bool]$resultD3.Ok -and $prefixD3 -ceq $wantD3 -and -not [string]::IsNullOrEmpty([string]$resultD3.Branch)) ("{0} ({1}), the dispatcher's snapshot prefix is [{2}] (got: [{3}]; child: {4})" -f $dispatcherD3, $label, $wantD3, $prefixD3, $(if ($null -eq $resultD3) { $outD3 -join ' | ' } else { 'ok' }))
+        }
+    }
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
