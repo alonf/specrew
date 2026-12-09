@@ -1824,6 +1824,15 @@ finally { [IO.File]::Delete($snapFile) }
     try { $resultD16 = ($outD16 | Where-Object { $_ -match '^\{"FirstWrote"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
     Assert-True ($null -ne $resultD16 -and [bool]$resultD16.FirstWrote -and -not [bool]$resultD16.SecondWrote) ("a PostToolUse whose only change is the project's own .specrew handover does not rewrite it (first wrote: {0}; second wrote: {1}; reason: [{2}]; child: {3})" -f $(if ($resultD16) { $resultD16.FirstWrote }), $(if ($resultD16) { $resultD16.SecondWrote }), $(if ($resultD16) { $resultD16.SecondReason }), $(if ($null -eq $resultD16) { ($outD16 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
 
+    # D, the T060 smoke runners: each compares `git rev-parse --show-toplevel` with its root before it runs, read through
+    # PowerShell's native pipe with stderr merged in and trimmed, so a clone in a folder named 'café' on a console whose
+    # code page is not UTF-8 refused with 't060-repo-root-mismatch'. Running them end to end spends a real review, so
+    # the read is pinned structurally: the top level comes from the shared single-value reader.
+    Write-Host 'Case D17: the T060 macOS smoke reads its top level through the shared single-value reader'
+    $macosSmokeSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/t060-local-macos-smoke.ps1'))
+    $macosTopLine = @($macosSmokeSource -split "`r?`n" | Where-Object { $_.Contains("'--show-toplevel'") })
+    Assert-True (@($macosTopLine | Where-Object { $_.Contains('Invoke-SpecrewGitValue') }).Count -eq 1 -and @($macosTopLine | Where-Object { $_.Contains('Invoke-T060Git') }).Count -eq 0) ("t060-local-macos-smoke.ps1 reads its top level through Invoke-SpecrewGitValue, not the native pipe (lines: {0})" -f (($macosTopLine | ForEach-Object { $_.Trim() }) -join ' | '))
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
