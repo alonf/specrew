@@ -151,10 +151,25 @@ function New-SpecrewIsolatedTaskWorktree {
     # fall back to $RepoRoot/.git only if git cannot resolve it. (iter-007 real-host dogfood: the project
     # WAS a subdir, so $RepoRoot/.git did not exist and `git --git-dir=... archive` failed exit 128 at the
     # fire step - the navigator reached FIRE but could not materialize the read-only review worktree.)
+    # Feature 207 round 5 sweep (D): the git dir through the shared single-value reader (its own process, UTF-8, only
+    # the final newline removed), loaded from the extension's scripts when present; through the native pipe a console
+    # whose code page is not UTF-8 decoded a repository folder named 'café' wrongly and git archive failed. Without the
+    # reader, the native read stays, as before.
     $gitDir = $null
-    $resolvedGitDir = (& git -C $RepoRoot rev-parse --absolute-git-dir 2>$null)
-    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($resolvedGitDir)) {
-        $gitDir = ([string]$resolvedGitDir).Trim()
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        $specrewGitReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReader)) { try { . $specrewGitReader } catch { $null = $_ } }
+    }
+    if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+        $gitDirRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--absolute-git-dir')
+        if ($gitDirRead.Ok -and -not [string]::IsNullOrEmpty([string]$gitDirRead.Value)) { $gitDir = [string]$gitDirRead.Value }
+    }
+    else {
+        $resolvedGitDir = (& git -C $RepoRoot rev-parse --absolute-git-dir 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($resolvedGitDir)) {
+            $gitDir = ([string]$resolvedGitDir).Trim()
+        }
     }
     if ([string]::IsNullOrWhiteSpace($gitDir)) { $gitDir = Join-Path $RepoRoot '.git' }
     $worktreeDir = Join-Path $EphemeralRoot ('specrew-itask-' + [guid]::NewGuid().ToString('N'))
