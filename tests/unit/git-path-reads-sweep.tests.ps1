@@ -994,6 +994,76 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True (@($sharedB6).Count -eq 1) ("the root file '.github\copilot-instructions.md' is a changed file of its own, not the shared instructions file (got: {0})" -f (@($sharedB6) -join ' | '))
     }
 
+    # Inventory group B, the markdown lint chain (shared-governance.ps1 Get-ChangedMarkdownFiles and
+    # Invoke-MarkdownLintAutoFix, sync-boundary-state.ps1 Invoke-PreBoundaryMarkdownLintGate). The changed files' absolute
+    # paths were built with Join-Path and checked with Test-Path, the tool's arguments rewritten '\' -> '/', and the
+    # repaired files' relative paths rewritten again before they were compared with git's status paths: off Windows a
+    # changed 'docs\x.md' became 'docs/x.md', so the step linted and repaired the file beside it, and the repaired set
+    # named the wrong file. markdownlint-cli takes an argument that exists as a file literally (its prepareFileList), so
+    # the fix passes git's path as it is - no escaping.
+    Write-Host 'Case B7: the markdown lint step lints, repairs and reports the file git named'
+    . (Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1')
+    if (-not $IsWindows) {
+        $repoB7 = New-SweepRepo 'gB7'
+        [IO.Directory]::CreateDirectory($repoB7 + '/docs') | Out-Null
+        [IO.File]::WriteAllText($repoB7 + '/docs/x.md', "# Fine neighbour`n")
+        [IO.File]::WriteAllText($repoB7 + '/docs\x.md', "# Fine root file`n")
+        $baseB7 = Save-SweepCommit $repoB7 'base'
+        [IO.File]::WriteAllText($repoB7 + '/docs\x.md', "#Fixable root file`n")
+        $null = Save-SweepCommit $repoB7 'the root file changes'
+        $savedScopeB7 = $env:SPECREW_SCOPE_BASE_REF
+        $env:SPECREW_SCOPE_BASE_REF = $baseB7
+        try {
+            $changedB7 = @(Get-ChangedMarkdownFiles -ProjectRoot $repoB7)
+            $expectedB7 = [IO.Path]::GetFullPath([IO.Path]::Combine($repoB7, 'docs\x.md'))
+            Assert-True ($changedB7.Count -eq 1 -and [IO.Path]::GetFullPath([string]$changedB7[0]) -ceq $expectedB7) ("the changed Markdown file is 'docs\x.md' itself (got: {0})" -f ($changedB7 -join ' | '))
+            $runB7 = & {
+                $recorded = [Collections.Generic.List[string]]::new()
+                function npx {
+                    $argList = @($args | ForEach-Object { [string]$_ })
+                    $global:LASTEXITCODE = 0
+                    if ($argList -contains '--fix') {
+                        foreach ($rel in @($argList | Where-Object { $_ -match '\.md$' })) {
+                            $recorded.Add($rel)
+                            $full = [IO.Path]::Combine((Get-Location).Path, $rel)
+                            $text = [IO.File]::ReadAllText($full)
+                            $fixed = $text -replace '(?m)^#(?=[A-Za-z])', '# '
+                            if ($fixed -cne $text) { [IO.File]::WriteAllText($full, $fixed, [Text.UTF8Encoding]::new($false)) }
+                        }
+                    }
+                }
+                $gate = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $repoB7 2>$null
+                [pscustomobject]@{ Gate = $gate; Args = @($recorded) }
+            }
+            Assert-True ('docs\x.md' -cin @($runB7.Args) -and -not ('docs/x.md' -cin @($runB7.Args))) ("the tool is given 'docs\x.md', never 'docs/x.md' (given: {0})" -f (@($runB7.Args) -join ' | '))
+            $repairedB7 = @(if ($null -ne $runB7.Gate -and $runB7.Gate.PSObject.Properties['RepairedCleanPaths']) { @($runB7.Gate.RepairedCleanPaths) })
+            Assert-True ($repairedB7.Count -eq 1 -and [string]$repairedB7[0] -ceq 'docs\x.md') ("the repaired set names 'docs\x.md' as git does (got: {0})" -f ($repairedB7 -join ' | '))
+            Assert-True ([IO.File]::ReadAllText($repoB7 + '/docs/x.md') -ceq "# Fine neighbour`n") "the neighbour 'docs/x.md' is untouched"
+            Assert-True ([IO.File]::ReadAllText($repoB7 + '/docs\x.md') -ceq "# Fixable root file`n") "the root file 'docs\x.md' is the one repaired"
+        }
+        finally { $env:SPECREW_SCOPE_BASE_REF = $savedScopeB7 }
+    }
+    else {
+        # The real markdownlint-cli, as lint-gate-autofix-proceeds runs it, with npm's cache and prefix in this test's
+        # temp folder: 'docs/a[1].md' (an MD001 heading jump) beside 'docs/a1.md' (a fixable MD009 trailing space). A
+        # glob reading of 'docs/a[1].md' would select 'docs/a1.md'; the tool must report and touch the named file only.
+        $repoB7r = New-SweepRepo 'gB7r'
+        [IO.Directory]::CreateDirectory((Join-Path $repoB7r 'docs')) | Out-Null
+        $targetB7r = [IO.Path]::Combine($repoB7r, 'docs', 'a[1].md')
+        $neighbourB7r = [IO.Path]::Combine($repoB7r, 'docs', 'a1.md')
+        [IO.File]::WriteAllText($targetB7r, "# Title`n`n### Skipped level`n")
+        [IO.File]::WriteAllText($neighbourB7r, "# Neighbour   `n")
+        $savedCacheB7 = $env:npm_config_cache; $savedPrefixB7 = $env:npm_config_prefix
+        $env:npm_config_cache = Join-Path $work 'npm-cache'; $env:npm_config_prefix = Join-Path $work 'npm-prefix'
+        $lintB7 = $null
+        try { $lintB7 = Invoke-MarkdownLintAutoFix -MarkdownFiles @($targetB7r) -ProjectRoot $repoB7r }
+        finally { $env:npm_config_cache = $savedCacheB7; $env:npm_config_prefix = $savedPrefixB7 }
+        $violationsB7 = @(if ($null -ne $lintB7) { @($lintB7.UnfixableViolations) })
+        Assert-True ($null -ne $lintB7 -and -not [bool]$lintB7.MarkdownLintUnavailable) ("fixture: the real markdownlint-cli ran (unavailable: {0}; launch failure: {1})" -f $(if ($lintB7) { $lintB7.MarkdownLintUnavailable } else { 'n/a' }), $(if ($lintB7) { $lintB7.LaunchFailure } else { 'n/a' }))
+        Assert-True (@($violationsB7 | Where-Object { $_ -match 'a\[1\]\.md' -and $_ -match 'MD001' }).Count -ge 1 -and @($violationsB7 | Where-Object { $_ -match 'a1\.md' }).Count -eq 0) ("the real tool reports MD001 for 'docs/a[1].md' and nothing for 'docs/a1.md' (violations: {0})" -f ($violationsB7 -join ' | '))
+        Assert-True ([IO.File]::ReadAllText($neighbourB7r) -ceq "# Neighbour   `n") "the neighbour 'docs/a1.md' keeps its trailing spaces: the fix pass never touched it"
+    }
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
