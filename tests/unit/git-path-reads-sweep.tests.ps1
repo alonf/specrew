@@ -1381,6 +1381,49 @@ $snap = if ($file -and [IO.File]::Exists($file)) { [IO.File]::ReadAllText($file,
 if ($file -and [IO.File]::Exists($file)) { [IO.File]::Delete($file) }
 [ordered]@{ Written = ($null -ne $snap); Ok = [bool]$(if ($snap) { $snap.rev_parse_ok }); Prefix = $(if ($snap) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$snap.prefix)) } else { '' }); Branch = $(if ($snap) { [string]$snap.branch } else { '' }) } | ConvertTo-Json -Compress
 '@, [Text.UTF8Encoding]::new($false))
+    # D, the bootstrap side: the session delta (ProjectMetadataAccessor.ps1 Get-SpecrewSessionDelta, orientation's and
+    # the handover's list of uncommitted files) strips the project's prefix from each path git gave. Get-SpecrewGitScanScope
+    # trimmed that prefix, whether it came from the hook snapshot or from its own `git rev-parse --show-prefix` through
+    # PowerShell's native pipe, so in a project under ' lead café' no path matched and every file was listed under the
+    # subfolder's name.
+    Write-Host 'Case D4: the session delta lists a project''s uncommitted files by their own paths, with or without the hook snapshot, on any console'
+    $childD4 = Join-Path $work 'delta-child.ps1'
+    [IO.File]::WriteAllText($childD4, @'
+param([string]$Accessor, [string]$Project, [int]$CodePage, [string]$SnapshotPrefixHex)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+Remove-Item Env:SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue
+$snapFile = $null
+if (-not [string]::IsNullOrEmpty($SnapshotPrefixHex)) {
+    $prefix = [Text.Encoding]::UTF8.GetString([Convert]::FromHexString($SnapshotPrefixHex))
+    $snapFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'f207-d4-snap-' + [guid]::NewGuid().ToString('N') + '.json')
+    $snap = [ordered]@{ schema = '2'; project_root = [IO.Path]::GetFullPath($Project).TrimEnd([char]'\', [char]'/'); rev_parse_ok = $true; inside = 'true'; prefix = $prefix; branch = 'main'; head_ok = $true; head = 'h'; head_short = 'h'; subject = 's'; status_ok = $true; status_entries = @([ordered]@{ status = '??'; path = $prefix + 'notes.md'; source = $null }); status_warning = '' }
+    [IO.File]::WriteAllText($snapFile, ($snap | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+    $env:SPECREW_HOOK_GIT_SNAPSHOT = $snapFile
+}
+try {
+    . $Accessor
+    $delta = Get-SpecrewSessionDelta -ProjectRoot $Project
+    [ordered]@{ Files = @(@($delta.user_files) | ForEach-Object { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$_)) }) } | ConvertTo-Json -Compress
+}
+finally { if ($snapFile -and [IO.File]::Exists($snapFile)) { [IO.File]::Delete($snapFile) } }
+'@, [Text.UTF8Encoding]::new($false))
+    $prefixHexD4 = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes(' lead ' + $script:Cafe + '/'))
+    foreach ($modeD4 in @('', $prefixHexD4)) {
+        foreach ($pageD4 in @(0, 437)) {
+            $outD4 = @(& pwsh -NoProfile -File $childD4 -Accessor (Join-Path $repoRoot 'scripts/internal/bootstrap/ProjectMetadataAccessor.ps1') -Project $projectD2 -CodePage $pageD4 -SnapshotPrefixHex $modeD4 2>&1 | ForEach-Object { [string]$_ })
+            $resultD4 = $null
+            try { $resultD4 = ($outD4 | Where-Object { $_ -match '^\{"Files"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+            $filesD4 = @(if ($null -ne $resultD4) { @($resultD4.Files) | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$_)) } })
+            $label = '{0}, {1}' -f $(if ($modeD4) { 'from the hook snapshot' } else { 'reading git itself' }), $(if ($pageD4 -eq 437) { 'on a code page 437 console' } else { 'on this console' })
+            Assert-True ($null -ne $resultD4 -and 'notes.md' -cin $filesD4) ("{0}, the session delta lists 'notes.md' by its path inside the project (got: {1}; child: {2})" -f $label, (($filesD4 | ForEach-Object { "[$_]" }) -join ' | '), $(if ($null -eq $resultD4) { $outD4 -join ' | ' } else { 'ok' }))
+        }
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
