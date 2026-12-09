@@ -883,6 +883,84 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True ($rowsB5.Count -eq 1 -and [string]$rowsB5[0].Package -ceq 'right-pad' -and [string]$rowsB5[0].ChangeType -ceq 'added') ("the dependency report for 'web\package.json' adds right-pad only (rows: {0})" -f (($rowsB5 | ForEach-Object { '{0}:{1}' -f $_.Package, $_.ChangeType }) -join ', '))
     }
 
+    # Inventory group B, specrew start's restart check (specrew-start.ps1 Get-RestartTriggerFiles, with
+    # instruction-file-merge.ps1). The record of files start wrote is keyed by a session-loaded file's path; the check
+    # trimmed git's path and rewrote it '\' -> '/' before looking it up and before reading its committed content with
+    # `git show`, and compared a '/' -> '\' copy against the shared instructions file. The record's writer rewrote every
+    # backslash too. Off Windows a backslash is part of a name: '.squad/agents/a\b/charter.md' missed its own record entry
+    # (a restart recommended for start's own write), and a root file '.github\copilot-instructions.md' was taken for the
+    # shared instructions file. The list shown to the user keeps its Windows form: display only.
+    Write-Host 'Case B6: the restart check looks up and reads the file git named; the list shown keeps its form'
+    . (Join-Path $repoRoot 'scripts/internal/instruction-file-merge.ps1')
+    $classifierAstB6 = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'extensions/specrew-speckit/scripts/Test-CopilotInstructionsChangeType.ps1'), [ref]$null, [ref]$null)
+    $classifierFnsB6 = @($classifierAstB6.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Extent.Text }) -join "`n`n"
+    $fnB6 = (Get-ScriptFunctionText 'scripts/specrew-start.ps1' @('Get-RestartTriggerFiles')) + "`n`n" + $classifierFnsB6
+    $repoB6c = New-SweepRepo 'gB6c'
+    Write-SweepFile $repoB6c '.squad/agents/planner/charter.md' "# Planner`n"
+    $baseB6c = Save-SweepCommit $repoB6c 'base'
+    Write-SweepFile $repoB6c '.squad/agents/planner/charter.md' "# Planner`n`nEdited.`n"
+    $null = Save-SweepCommit $repoB6c 'user edit'
+    $shownB6 = & { . ([scriptblock]::Create($fnB6)); @(Get-RestartTriggerFiles -ResolvedProjectPath $repoB6c -BaselineCommitHash $baseB6c -ChangedFiles @('.squad/agents/planner/charter.md') -StartWrittenFiles @{}) }
+    Assert-True (@($shownB6).Count -eq 1 -and [string]@($shownB6)[0] -ceq '.squad\agents\planner\charter.md') ("control: a user's edit triggers, shown in its Windows form (got: {0})" -f (@($shownB6) -join ' | '))
+    # The session-loaded snapshot's file walk (the reviewer session's conditions on B2): for ordinary names it returns
+    # exactly what Get-ChildItem -File -Force returned - written out here per platform, never compared at run time -
+    # with hidden folders included, nested folders not matched by a one-segment '*', empty folders contributing nothing,
+    # and case matched as the platform does. It follows no symlinked or junction folder out of the project, and it
+    # supports only '*': any other wildcard throws.
+    Write-Host 'Case B6b: the session-loaded file walk returns the expected set, follows no link out of the project, and supports only *'
+    $rootB6b = Join-Path $work 'gB6b'
+    foreach ($rel in @('.squad/agents/planner/charter.md', '.squad/agents/Reviewer/charter.md', '.squad/agents/.x/charter.md', '.squad/agents/caps/Charter.md', '.squad/agents/nested/deep/charter.md', '.github/agents/squad.agent.md', '.github/agents/.hidden.agent.md', '.github/agents/sub/inner.md', '.github/copilot-instructions.md', 'notes.md')) { Write-SweepFile $rootB6b $rel }
+    [IO.Directory]::CreateDirectory((Join-Path $rootB6b '.squad/agents/empty')) | Out-Null
+    $outsideB6b = Join-Path $work 'outside-b6b'
+    Write-SweepFile $outsideB6b 'charter.md' "# Outside the project`n"
+    $linkOutB6b = Join-Path $rootB6b '.squad/agents/escape'
+    $linkInB6b = Join-Path $rootB6b '.squad/agents/inlink'
+    if ($IsWindows) {
+        $null = New-Item -ItemType Junction -Path $linkOutB6b -Target $outsideB6b
+        $null = New-Item -ItemType Junction -Path $linkInB6b -Target (Join-Path $rootB6b '.squad/agents/planner')
+    }
+    else {
+        $null = [IO.Directory]::CreateSymbolicLink($linkOutB6b, $outsideB6b)
+        $null = [IO.Directory]::CreateSymbolicLink($linkInB6b, (Join-Path $rootB6b '.squad/agents/planner'))
+    }
+    $globsB6b = @('.github/agents/*', '.github/copilot-instructions.md', 'extensions/specrew-speckit/squad-templates/coordinator/*', '.specify/extensions/specrew-speckit/squad-templates/coordinator/*', '.squad/agents/*/charter.md')
+    # Case, as Get-ChildItem did it (measured on both platforms): from the first wildcard segment on, names match
+    # ignoring case everywhere - so 'caps/Charter.md' is a charter on Linux too; the literal folders before the first
+    # wildcard resolve as the file system does - ignoring case on Windows, exactly on Linux (pinned below).
+    $expectedB6b = @('.github/agents/.hidden.agent.md', '.github/agents/squad.agent.md', '.github/copilot-instructions.md', '.squad/agents/.x/charter.md', '.squad/agents/caps/Charter.md', '.squad/agents/inlink/charter.md', '.squad/agents/planner/charter.md', '.squad/agents/Reviewer/charter.md')
+    $snapB6b = Get-SpecrewSessionLoadedFileSnapshot -ProjectPath $rootB6b -Globs $globsB6b
+    $gotB6b = @($snapB6b.Keys | Sort-Object -CaseSensitive)
+    $wantB6b = @($expectedB6b | Sort-Object -CaseSensitive)
+    Assert-True ((@(Compare-Object -ReferenceObject $wantB6b -DifferenceObject $gotB6b -CaseSensitive).Count -eq 0) -and $gotB6b.Count -eq $wantB6b.Count) ("the walk returns exactly the expected set for this platform (expected: {0}; got: {1})" -f ($wantB6b -join ' | '), ($gotB6b -join ' | '))
+    Assert-True (-not $snapB6b.ContainsKey('.squad/agents/escape/charter.md')) "a symlinked or junction folder pointing out of the project is not followed"
+    $upperB6b = Get-SpecrewSessionLoadedFileSnapshot -ProjectPath $rootB6b -Globs @('.SQUAD/agents/planner/*')
+    if ($IsWindows) { Assert-True ($upperB6b.Count -eq 1) ("on Windows the literal folder '.SQUAD' resolves to '.squad', ignoring case (got: {0})" -f (@($upperB6b.Keys) -join ' | ')) }
+    else { Assert-True ($upperB6b.Count -eq 0) ("on Linux the literal folder '.SQUAD' does not resolve to '.squad' (got: {0})" -f (@($upperB6b.Keys) -join ' | ')) }
+    $wildcardB6b = ''
+    try { $null = Get-SpecrewGlobFile -Root $rootB6b -Glob '.squad/agents/?/charter.md' } catch { $wildcardB6b = $_.Exception.Message }
+    Assert-True ($wildcardB6b -match 'Unsupported wildcard') ("'?' in a glob throws as unsupported (got: {0})" -f $wildcardB6b)
+    $doubleB6b = ''
+    try { $null = Get-SpecrewGlobFile -Root $rootB6b -Glob '.squad/**/charter.md' } catch { $doubleB6b = $_.Exception.Message }
+    Assert-True ($doubleB6b -match 'Unsupported wildcard') ("'**' in a glob throws as unsupported (got: {0})" -f $doubleB6b)
+
+    if (-not $IsWindows) {
+        $repoB6 = New-SweepRepo 'gB6'
+        [IO.Directory]::CreateDirectory($repoB6 + '/.squad/agents/a\b') | Out-Null
+        [IO.Directory]::CreateDirectory($repoB6 + '/.squad/agents/a/b') | Out-Null
+        $startWroteB6 = "# A charter start wrote`n"
+        [IO.File]::WriteAllText($repoB6 + '/.squad/agents/a\b/charter.md', $startWroteB6)
+        [IO.File]::WriteAllText($repoB6 + '/.squad/agents/a/b/charter.md', "# A different charter`n")
+        [IO.File]::WriteAllText($repoB6 + '/.github\copilot-instructions.md', "# A root file, not the shared instructions file`n")
+        $baseB6 = Save-SweepCommit $repoB6 'base'
+        $snapB6 = Get-SpecrewSessionLoadedFileSnapshot -ProjectPath $repoB6 -Globs @('.squad/agents/*/charter.md')
+        Assert-True ($snapB6.ContainsKey('.squad/agents/a\b/charter.md')) ("the record writer keys '.squad/agents/a\b/charter.md' by its own name (keys: {0})" -f (@($snapB6.Keys) -join ' | '))
+        $recordB6 = @{ '.squad/agents/a\b/charter.md' = (Get-SpecrewStartWrittenContentHash -Content $startWroteB6) }
+        $resultB6 = & { . ([scriptblock]::Create($fnB6)); @(Get-RestartTriggerFiles -ResolvedProjectPath $repoB6 -BaselineCommitHash $baseB6 -ChangedFiles @('.squad/agents/a\b/charter.md') -StartWrittenFiles $recordB6) }
+        Assert-True (@($resultB6).Count -eq 0) ("a charter start wrote, whose committed content still matches its record, recommends no restart (got: {0})" -f (@($resultB6) -join ' | '))
+        $sharedB6 = & { . ([scriptblock]::Create($fnB6)); @(Get-RestartTriggerFiles -ResolvedProjectPath $repoB6 -BaselineCommitHash $baseB6 -ChangedFiles @('.github\copilot-instructions.md') -StartWrittenFiles @{}) }
+        Assert-True (@($sharedB6).Count -eq 1) ("the root file '.github\copilot-instructions.md' is a changed file of its own, not the shared instructions file (got: {0})" -f (@($sharedB6) -join ' | '))
+    }
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
