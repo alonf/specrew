@@ -1893,6 +1893,95 @@ else {
         }
     }
 
+    # STRUCTURAL GUARD (round 5 sweep, last): a path git gives as a single value - the prefix, the top level, a git dir or
+    # a --git-path answer - is read through the shared single-value reader, never through PowerShell's native pipe
+    # (which decodes it with the console's code page, and trims it at the callers); and the shared readers' output is
+    # never trimmed or rewritten from '\' to '/'. The only native reads left are listed here by file and function, each
+    # with its count and the reason it cannot change a result. It does not ban '& git -C' as such (E68's later work).
+    Write-Host 'Case G: no native single-path git read and no trimmed or rewritten shared-reader output outside the recorded list'
+    # Every PowerShell file type that ships (.ps1 and .psm1) under the shipped roots - scripts/, extensions/, the deployed
+    # .specify/extensions/ mirror, hosts/ and templates/ - and the root module (Specrew.psm1) at the top.
+    function Get-SweepGuardSourceFile {
+        param([string]$Root)
+        foreach ($rel in @('scripts', 'extensions', '.specify/extensions', 'hosts', 'templates')) {
+            $dir = [IO.Path]::Combine($Root, $rel)
+            if (-not [IO.Directory]::Exists($dir)) { continue }
+            foreach ($pattern in @('*.ps1', '*.psm1')) { [IO.Directory]::EnumerateFiles($dir, $pattern, [IO.SearchOption]::AllDirectories) }
+        }
+        if ([IO.Directory]::Exists($Root)) { [IO.Directory]::EnumerateFiles($Root, '*.psm1', [IO.SearchOption]::TopDirectoryOnly) }
+    }
+    function Get-SweepGuardFunctionName {
+        param($Ast, [int]$Line)
+        $fn = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Extent.StartLineNumber -le $Line -and $n.Extent.EndLineNumber -ge $Line }, $true) | Sort-Object { $_.Extent.StartLineNumber } -Descending | Select-Object -First 1)
+        if ($fn.Count) { return $fn[0].Name } else { return '<script>' }
+    }
+    function Get-SweepGuardFinding {
+        param([string]$Root)
+        $nativeRead = '&\s*git(\.exe)?\b[^#\r\n]*rev-parse[^#\r\n]*--(show-prefix|show-toplevel|git-path|absolute-git-dir|git-common-dir|git-dir)\b'
+        foreach ($file in @(Get-SweepGuardSourceFile -Root $Root)) {
+            $text = [IO.File]::ReadAllText($file)
+            $rel = [IO.Path]::GetRelativePath($Root, $file).Replace([IO.Path]::DirectorySeparatorChar, '/')
+            $lines = $text -split "`r?`n"
+            $readerVars = @([regex]::Matches($text, '\$(\w+)\s*=\s*Invoke-SpecrewGit(Value|NulRecords)\b') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+            $ast = $null
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+                $line = $lines[$i]
+                if ($line -match '^\s*#') { continue }
+                $kind = $null
+                if ($line -match $nativeRead) { $kind = 'native-single-path-read' }
+                else {
+                    foreach ($v in $readerVars) {
+                        if ($line -match ('\$' + [regex]::Escape($v) + '\.(Value|Records)\b') -and ($line -match '\.Trim(Start|End)?\(' -or $line -match "-replace\s+'\\\\\\\\'" -or $line -match "\.Replace\('\\'")) { $kind = 'reader-output-rewritten'; break }
+                    }
+                }
+                if ($null -eq $kind) { continue }
+                if ($null -eq $ast) { $ast = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null) }
+                [pscustomobject]@{ Kind = $kind; File = $rel; Function = (Get-SweepGuardFunctionName -Ast $ast -Line ($i + 1)); Line = $i + 1 }
+            }
+        }
+    }
+    # The recorded list: file | function | kind -> count, and why no result can change.
+    $guardAllow = [ordered]@{
+        # The reader-missing fallbacks: each runs only when git-status-entries.ps1 cannot be loaded (a project deployed
+        # before it shipped), where the native read is the only read there is and the pre-207 behaviour is kept.
+        'scripts/internal/specrew-hook-dispatcher.ps1|New-DispatcherHookGitSnapshot|native-single-path-read' = 1
+        'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1|New-DispatcherHookGitSnapshot|native-single-path-read' = 1
+        '.specify/extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1|New-DispatcherHookGitSnapshot|native-single-path-read' = 1
+        'scripts/internal/agent-tasks/isolated-task-launcher.ps1|New-SpecrewIsolatedTaskWorktree|native-single-path-read' = 1
+        'scripts/internal/bootstrap/ProjectMetadataAccessor.ps1|Get-SpecrewGitScanScope|native-single-path-read' = 1
+        'scripts/internal/continuous-co-review/test-evidence-recorder.ps1|Copy-ContinuousCoReviewImplementerEvidence|native-single-path-read' = 1
+        'scripts/internal/continuous-co-review/worktree-review-orchestrator.ps1|Resolve-ContinuousCoReviewWorktreeBaseline|native-single-path-read' = 1
+        'scripts/internal/continuous-co-review/worktree-review-orchestrator.ps1|Invoke-ContinuousCoReviewWorktreeReviewRun|native-single-path-read' = 1
+        'scripts/internal/continuous-co-review/worktree-reviewer.ps1|Write-ContinuousCoReviewProcessContext|native-single-path-read' = 1
+        # Read for its emptiness only (a prefix always ends in '/', so a trim never empties it).
+        'scripts/internal/bootstrap/ProjectMetadataAccessor.ps1|Test-SpecrewIsGitRepoRoot|native-single-path-read' = 1
+        'scripts/init/post-bootstrap-output.ps1|Get-SpecrewProjectGitScope|native-single-path-read' = 1
+        # Display only: shown in the init message and the action outcome text.
+        'scripts/init/post-bootstrap-output.ps1|Get-SpecrewEnclosingTopLevel|native-single-path-read' = 1
+        # Exit code only: the value is never used (one occurrence of the variable in the function).
+        'scripts/specrew-start.ps1|Test-SessionLoadedFilesChanged|native-single-path-read' = 1
+        # check-ignore -z echoes its inputs, which the caller already converted with the platform's separator: a no-op.
+        'scripts/internal/continuous-co-review/worktree-reviewer.ps1|Remove-ContinuousCoReviewGitIgnoredPath|reader-output-rewritten' = 1
+    }
+    $guardFound = @(Get-SweepGuardFinding -Root $repoRoot)
+    $guardGroups = @($guardFound | Group-Object { '{0}|{1}|{2}' -f $_.File, $_.Function, $_.Kind })
+    $guardUnlisted = @($guardGroups | Where-Object { -not $guardAllow.Contains($_.Name) -or $_.Count -gt [int]$guardAllow[$_.Name] } | ForEach-Object { '{0} (x{1}; lines {2})' -f $_.Name, $_.Count, (($_.Group | ForEach-Object { $_.Line }) -join ',') })
+    Assert-True ($guardUnlisted.Count -eq 0) ("no native single-path git read and no trimmed or rewritten shared-reader output outside the recorded list (unlisted: {0})" -f ($guardUnlisted -join ' ; '))
+    # A recorded file absent from this checkout (a partial copy) cannot hide a read, so only present files are held to it.
+    $guardStale = @($guardAllow.Keys | Where-Object { $k = $_; [IO.File]::Exists([IO.Path]::Combine($repoRoot, ($k -split '\|')[0])) -and -not ($guardGroups | Where-Object { $_.Name -eq $k -and $_.Count -eq [int]$guardAllow[$k] }) })
+    Assert-True ($guardStale.Count -eq 0) ("every recorded exception still exists with its recorded count, so the list cannot hide a moved or added read (stale: {0})" -f ($guardStale -join ' ; '))
+    # CONTROL: the guard fires on a planted native read and on a planted trim of reader output, in a scratch tree, and an
+    # allowlisted function name in another file is still caught (the list is keyed by file).
+    $controlRoot = Join-Path $work 'guard-control'
+    Write-SweepFile $controlRoot 'scripts/internal/planted.ps1' ("function Get-Planted {`n    param([string]`$Root)`n    `$top = (& git -C `$Root rev-parse --show-toplevel 2>`$null).Trim()`n    `$read = Invoke-SpecrewGitValue -ProjectRoot `$Root -Arguments @('rev-parse', '--show-prefix')`n    return ([string]`$read.Value).Trim()`n}`n")
+    Write-SweepFile $controlRoot 'scripts/specrew-start-copy.ps1' ("function Test-SessionLoadedFilesChanged {`n    `$gitRoot = & git -C `$P rev-parse --show-toplevel 2>&1`n}`n")
+    Write-SweepFile $controlRoot 'Planted.psm1' ("function Get-PlantedModule {`n    `$d = & git -C `$R rev-parse --absolute-git-dir`n}`n")
+    Write-SweepFile $controlRoot 'templates/work-kind/planted.psm1' ("function Get-PlantedTemplate {`n    `$d = & git rev-parse --git-path index`n}`n")
+    $controlFound = @(Get-SweepGuardFinding -Root $controlRoot)
+    $controlKinds = @($controlFound | ForEach-Object { '{0}|{1}|{2}' -f $_.File, $_.Function, $_.Kind })
+    Assert-True ('scripts/internal/planted.ps1|Get-Planted|native-single-path-read' -cin $controlKinds -and 'scripts/internal/planted.ps1|Get-Planted|reader-output-rewritten' -cin $controlKinds -and 'scripts/specrew-start-copy.ps1|Test-SessionLoadedFilesChanged|native-single-path-read' -cin $controlKinds -and -not $guardAllow.Contains('scripts/specrew-start-copy.ps1|Test-SessionLoadedFilesChanged|native-single-path-read')) ("CONTROL: the guard fires on a planted native read, a planted trim of reader output, and an allowlisted function name in another file (found: {0})" -f ($controlKinds -join ' ; '))
+    Assert-True ('Planted.psm1|Get-PlantedModule|native-single-path-read' -cin $controlKinds -and 'templates/work-kind/planted.psm1|Get-PlantedTemplate|native-single-path-read' -cin $controlKinds) ("CONTROL: the guard reads every shipped PowerShell file type - a root .psm1 and a .psm1 under templates/ (found: {0})" -f ($controlKinds -join ' ; '))
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
