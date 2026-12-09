@@ -1575,6 +1575,43 @@ catch { $err = [string]$_.Exception.Message }
     $leafD9 = if ($null -ne $resultD9 -and -not [string]::IsNullOrEmpty([string]$resultD9.Leaf)) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD9.Leaf)) } else { '' }
     Assert-True ($leafD9 -ceq (' lead ' + $script:Cafe)) ("the review target snapshot is the subtree [ lead {0}] (got: [{1}]; error: [{2}]; child: {3})" -f $script:Cafe, $leafD9, $(if ($resultD9) { $resultD9.Error }), $(if ($null -eq $resultD9) { ($outD9 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
 
+    # D, the reviewer's process context: Write-ContinuousCoReviewProcessContext (worktree-reviewer.ps1) scrubs the origin's
+    # absolute paths - the project root AND the repository's top level - out of the progress snapshots the reviewer reads.
+    # It read the top level through PowerShell's native pipe, so on a console whose code page is not UTF-8 a repository in
+    # a folder named 'top-café' was never scrubbed and its absolute path reached the reviewer.
+    Write-Host 'Case D10: the reviewer''s process context scrubs the repository''s top level of a nested project, on any console'
+    $repoD10 = Join-Path $work ('wr-top-' + $script:Cafe)
+    [IO.Directory]::CreateDirectory($repoD10) | Out-Null
+    $null = & git -C $repoD10 init --quiet 2>&1
+    $projectD10 = Join-Path $repoD10 'proj'
+    $topD10 = ([string](& git -C $repoD10 rev-parse --show-toplevel 2>$null))
+    $topD10Text = [IO.Path]::GetFullPath($repoD10).Replace('\', '/')
+    Write-SweepFile $projectD10 '.specify/feature.json' '{"feature_directory":"specs/001-x"}'
+    Write-SweepFile $projectD10 'specs/001-x/tasks.md' ("- see " + $topD10Text + "/sibling.txt`n")
+    $childD10 = Join-Path $work 'process-context-child.ps1'
+    [IO.File]::WriteAllText($childD10, @'
+param([string]$Reviewer, [string]$Project, [int]$CodePage, [string]$ReviewDir)
+$ErrorActionPreference = 'Stop'
+if ($CodePage -gt 0) {
+    try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+    [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+    $global:OutputEncoding = [Text.Encoding]::GetEncoding($CodePage)
+}
+. $Reviewer
+Write-ContinuousCoReviewProcessContext -RepoRoot $Project -ReviewDir $ReviewDir
+$copy = [IO.Path]::Combine($ReviewDir, 'process', 'tasks.md')
+[ordered]@{ Tasks = $(if ([IO.File]::Exists($copy)) { [Convert]::ToHexString([IO.File]::ReadAllBytes($copy)) } else { '' }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($pageD10 in @(0, 437)) {
+        $reviewD10 = Join-Path $work ('review-d10-' + $pageD10)
+        $outD10 = @(& pwsh -NoProfile -File $childD10 -Reviewer (Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1') -Project $projectD10 -CodePage $pageD10 -ReviewDir $reviewD10 2>&1 | ForEach-Object { [string]$_ })
+        $resultD10 = $null
+        try { $resultD10 = ($outD10 | Where-Object { $_ -match '^\{"Tasks"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        $copyD10 = if ($null -ne $resultD10 -and -not [string]::IsNullOrEmpty([string]$resultD10.Tasks)) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD10.Tasks)) } else { '' }
+        $label = if ($pageD10 -eq 437) { 'on a code page 437 console' } else { 'on this console' }
+        Assert-True ($copyD10 -like '*<project>/sibling.txt*' -and $copyD10.IndexOf($topD10Text, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("{0}, the reviewer's copy of tasks.md names the repository's top level as <project> (got: [{1}]; git top: [{2}]; child: {3})" -f $label, $copyD10.Trim(), $topD10, $(if ($null -eq $resultD10) { ($outD10 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
