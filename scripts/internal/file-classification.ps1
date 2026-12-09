@@ -141,7 +141,9 @@ function Test-PathMatchesPerSession {
     [OutputType([bool])]
     param([Parameter(Mandatory = $true)][string]$Path)
 
-    $normalized = $Path -replace '\\', '/'
+    # git's path as it is: a backslash in it is part of a name, and rewritten, a user's root file
+    # '.squad\sessions\notes.md' read as per-session and was untracked (feature 207 round 5 sweep).
+    $normalized = [string]$Path
     foreach ($pattern in $script:SpecrewPerSessionPatterns) {
         if ($pattern.EndsWith('/')) {
             if ($normalized.StartsWith($pattern, [System.StringComparison]::Ordinal)) { return $true }
