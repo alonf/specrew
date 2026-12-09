@@ -1684,6 +1684,35 @@ if ($null -ne $record) { $copied = Copy-ContinuousCoReviewImplementerEvidence -R
         Assert-True ($null -ne $resultD12 -and [bool]$resultD12.Copied -and $textD12 -like '*<project>/sibling/run.ps1*' -and $textD12.IndexOf($topD12Text, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("{0}, the reviewer's evidence copy names the repository's top level as <project> (copied: {1}; command in copy: [{2}]; child: {3})" -f $label, $(if ($resultD12) { $resultD12.Copied }), ([regex]::Match($textD12, '"command":\s*"([^"]*)"').Groups[1].Value), $(if ($null -eq $resultD12) { ($outD12 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
 
+    # D, the review campaign's target root: Resolve-ReviewCampaignTargetExternalRoot (review-campaign-orchestrator.ps1)
+    # refuses a requested target root inside the origin repository. It took the top level from its reader's TRIMMED
+    # output, so on Linux a repository in a folder whose name ends in a space was taken to be the sibling folder without
+    # it, and a target root inside the repository passed the containment check. (Windows cannot create such a folder.)
+    if (-not $IsWindows) {
+        Write-Host 'Case D13: the campaign refuses a target root inside a repository whose folder name ends in a space'
+        $repoD13 = Join-Path $work 'trail-top '
+        [IO.Directory]::CreateDirectory($repoD13) | Out-Null
+        $null = & git -C $repoD13 init --quiet 2>&1
+        $null = & git -C $repoD13 config user.email 'test@example.com'
+        $null = & git -C $repoD13 config user.name 'Test'
+        Write-SweepFile $repoD13 'README.md'
+        $null = & git -C $repoD13 add -A 2>&1
+        $null = & git -C $repoD13 commit --quiet -m base 2>&1
+        $childD13 = Join-Path $work 'campaign-root-child.ps1'
+        [IO.File]::WriteAllText($childD13, @'
+param([string]$Orchestrator, [string]$Project, [string]$Requested)
+$ErrorActionPreference = 'Stop'
+. $Orchestrator
+$result = ''; $err = ''
+try { $result = [string](Resolve-ReviewCampaignTargetExternalRoot -RepoRoot $Project -RequestedRoot $Requested) } catch { $err = [string]$_.Exception.Message }
+[ordered]@{ Result = $result; Error = $err } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+        $outD13 = @(& pwsh -NoProfile -File $childD13 -Orchestrator (Join-Path $repoRoot 'scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1') -Project $repoD13 -Requested ($repoD13 + '/targets') 2>&1 | ForEach-Object { [string]$_ })
+        $resultD13 = $null
+        try { $resultD13 = ($outD13 | Where-Object { $_ -match '^\{"Result"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        Assert-True ($null -ne $resultD13 -and [string]$resultD13.Error -like '*review-campaign-target-root-inside-origin*') ("a requested target root inside 'trail-top ' is refused as inside the origin (result: [{0}]; error: [{1}]; child: {2})" -f $(if ($resultD13) { $resultD13.Result }), $(if ($resultD13) { $resultD13.Error }), $(if ($null -eq $resultD13) { ($outD13 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
