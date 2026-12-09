@@ -580,6 +580,29 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     }
     Assert-True ('docs/keep.md' -cin $tracked18 -and -not ('docs/keep.md' -cin $removed18)) 'control: a file that is not per-session stays tracked'
 
+    # Group #20 with E3. Test-SessionLoadedFilesChanged (specrew-start.ps1) read `git diff --name-only ... 2>&1` as lines:
+    # a session-loaded file under a folder git quotes (".squad/agents/caf\303\251/charter.md") missed its start-written
+    # record and recommended a restart for nothing, and a warning git printed on stderr was listed as a changed file.
+    Write-Host 'Case 20: the session-loaded files changed since start are listed by their names, and a git warning is never one of them'
+    . ([scriptblock]::Create((Get-ScriptFunctionText 'scripts/specrew-start.ps1' @('Test-SessionLoadedFilesChanged', 'Get-SessionLoadedPaths'))))
+    $repo20 = New-SweepRepo 'g20'
+    Write-SweepFile $repo20 'README.md'
+    $base20 = Save-SweepCommit $repo20 'base'
+    $charters20 = @('.squad/agents/plain/charter.md') + @($script:UnusualSegments | ForEach-Object { ".squad/agents/$_/charter.md" })
+    foreach ($rel in $charters20) { Write-SweepFile $repo20 $rel }
+    $null = Save-SweepCommit $repo20 'charters'
+    $changed20 = @(Test-SessionLoadedFilesChanged -ResolvedProjectPath $repo20 -BaselineCommitHash $base20 | ForEach-Object { [string]$_ })
+    foreach ($rel in $charters20) {
+        Assert-True ($rel -cin $changed20) ("'{0}' is a changed session-loaded file by its name (got: {1})" -f (Show-Name $rel), (($changed20 | ForEach-Object { Show-Name $_ }) -join ' | '))
+    }
+    Assert-True ($changed20.Count -eq $charters20.Count) ("only the changed charters are listed (got: {0})" -f (($changed20 | ForEach-Object { Show-Name $_ }) -join ' | '))
+    # E3: a branch named after the baseline's full hash makes git warn on stderr that the name is ambiguous, and exit 0.
+    $null = & git -C $repo20 branch $base20 2>&1
+    $fixture20 = @(& git -C $repo20 diff --name-only $base20 HEAD -- '.squad/agents/*/charter.md' 2>&1 | ForEach-Object { [string]$_ })
+    Assert-True ($LASTEXITCODE -eq 0 -and @($fixture20 | Where-Object { $_ -match '^warning:' }).Count -ge 1) ("fixture: git warns on stderr and exits 0 for this diff (got: {0})" -f ($fixture20 -join ' | '))
+    $warned20 = @(Test-SessionLoadedFilesChanged -ResolvedProjectPath $repo20 -BaselineCommitHash $base20 | ForEach-Object { [string]$_ })
+    Assert-True ($warned20.Count -eq $charters20.Count -and @($warned20 | Where-Object { -not ($_ -cin $charters20) }).Count -eq 0) ("no line of git's warning is listed as a changed file: the list is the changed charters only (got: {0})" -f (($warned20 | ForEach-Object { Show-Name $_ }) -join ' | '))
+
     # Group #17. New-ContinuousCoReviewStrippedWorktree read `git diff --name-only` for the review's changed paths as
     # lines: a changed file whose name git quotes was listed by its quoted spelling in the run's changed_paths.
     Write-Host 'Case 17: the stripped review worktree lists each changed path by its name'
