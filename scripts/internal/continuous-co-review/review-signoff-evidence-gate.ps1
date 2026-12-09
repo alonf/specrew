@@ -609,8 +609,10 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
     # No path is trimmed of spaces, and only an empty one is skipped (feature 207 round 5 sweep, group #12): trimmed, a
     # change under a top-level folder named " specs" read as the active feature's records, and a file named " " was
     # skipped - both left a review current that the change had moved past.
+    # Nor rewritten '\' -> '/': every caller passes paths git gave, in which a backslash is part of a name - rewritten,
+    # the root file 'specs\<feature>\review.md' read as the feature's records (feature 207 round 5 sweep).
     foreach ($raw in @($ChangedPaths)) {
-        $path = ([string]$raw -replace '\\', '/').Trim('/')
+        $path = ([string]$raw).Trim('/')
         if ([string]::IsNullOrEmpty($path)) { continue }
         # Feature 203 T022: in the source repo, text is records only in named places; .specify and
         # non-Markdown docs are source. Wrong "records" is unread text that agents execute;

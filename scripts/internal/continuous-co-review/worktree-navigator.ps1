@@ -272,14 +272,14 @@ function Test-ReviewCampaignCoverageDeltaHasImplementation {
     $changed = New-Object System.Collections.Generic.List[string]
     $committed = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('diff', '--name-only', '-z', ($anchor + '..HEAD'))
     if (-not $committed.Ok) { return & $mk $true 'coverage-delta-unreadable' }
-    foreach ($path in @($committed.Records)) { if (-not [string]::IsNullOrWhiteSpace($path)) { $changed.Add([string]$path) } }
+    foreach ($path in @($committed.Records)) { if (-not [string]::IsNullOrEmpty($path)) { $changed.Add([string]$path) } }
 
     # The working tree counts too: uncommitted implementation must keep the surface live. A rename is its new path.
     $status = Get-SpecrewGitStatusEntries -ProjectRoot $RepoRoot
     if (-not $status.Ok) { return & $mk $true 'working-tree-unreadable' }
     foreach ($entry in @($status.Entries)) {
         $path = [string]$entry.Path
-        if (-not [string]::IsNullOrWhiteSpace($path)) { $changed.Add($path) }
+        if (-not [string]::IsNullOrEmpty($path)) { $changed.Add($path) }
     }
 
     $machinery = @()
@@ -304,9 +304,11 @@ function Test-ReviewCampaignCoverageDeltaHasImplementation {
     # surface stays LIVE rather than going quiet on an assumption.
     $pathComparison = Get-ContinuousCoReviewPathComparison -Path $RepoRoot -WhenUndetermined 'distinct'
 
+    # Each path is git's, taken as it is - never rewritten or trimmed of spaces, and only an empty one skipped (feature
+    # 207 round 5 sweep): trimmed, a change under a top-level folder ' specs' read as records and the surface went quiet.
     foreach ($raw in $changed) {
-        $path = ([string]$raw -replace '\\', '/').Trim().Trim('/')
-        if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        $path = ([string]$raw).Trim('/')
+        if ([string]::IsNullOrEmpty($path)) { continue }
         $isRecords = $false
         foreach ($root in $recordsRoots) {
             if ([string]::IsNullOrWhiteSpace($root)) { continue }
