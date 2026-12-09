@@ -118,22 +118,29 @@ function Get-WorktreeRecords {
     param([Parameter(Mandatory = $true)][string]$ProjectRoot)
 
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectRoot
-    $output = @(& git -C $resolvedProjectRoot worktree list --porcelain 2>&1)
-    if ($LASTEXITCODE -ne 0) {
-        throw ("Failed to enumerate git worktrees: {0}" -f (($output -join [Environment]::NewLine).Trim()))
+    # Read NUL-separated through the shared reader (loaded with shared-governance.ps1), and each path taken exactly as
+    # git gives it (feature 207 round 5 sweep, group #19): through the native pipe, a non-ASCII worktree path came back
+    # misspelled on a console whose code page is not UTF-8, and a trim lost a folder name's trailing space - either way
+    # the worktree read as "(path not found; run git worktree prune)".
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        throw "Failed to enumerate git worktrees: Specrew's shared git reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
+    }
+    $listed = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('worktree', 'list', '--porcelain', '-z')
+    if (-not $listed.Ok) {
+        throw ("Failed to enumerate git worktrees: git worktree list --porcelain -z exited with code {0}." -f $listed.ExitCode)
     }
 
     $records = New-Object System.Collections.Generic.List[object]
     $current = $null
-    foreach ($line in $output) {
-        $text = [string]$line
-        if ($text -match '^worktree\s+(.+)$') {
+    foreach ($record in @($listed.Records)) {
+        $text = [string]$record
+        if ($text.StartsWith('worktree ', [StringComparison]::Ordinal)) {
             if ($null -ne $current) {
                 $records.Add([pscustomobject]$current) | Out-Null
             }
 
             $current = [ordered]@{
-                path     = $Matches[1].Trim()
+                path     = $text.Substring('worktree '.Length)
                 branch   = $null
                 head     = $null
                 prunable = $false
@@ -141,17 +148,17 @@ function Get-WorktreeRecords {
             continue
         }
 
-        if ($null -eq $current -or [string]::IsNullOrWhiteSpace($text)) {
+        if ($null -eq $current) {
             continue
         }
 
-        if ($text -match '^branch\s+(.+)$') {
-            $current.branch = $Matches[1].Trim()
+        if ($text.StartsWith('branch ', [StringComparison]::Ordinal)) {
+            $current.branch = $text.Substring('branch '.Length)
         }
-        elseif ($text -match '^HEAD\s+(.+)$') {
-            $current.head = $Matches[1].Trim()
+        elseif ($text.StartsWith('HEAD ', [StringComparison]::Ordinal)) {
+            $current.head = $text.Substring('HEAD '.Length)
         }
-        elseif ($text -match '^prunable') {
+        elseif ($text -ceq 'prunable' -or $text.StartsWith('prunable ', [StringComparison]::Ordinal)) {
             $current.prunable = $true
         }
     }
