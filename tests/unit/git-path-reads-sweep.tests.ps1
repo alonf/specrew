@@ -1548,6 +1548,33 @@ $r = Get-ContinuousCoReviewCheckpointDiff -RepoRoot $Project -BaselineRef 'HEAD'
         Assert-True ($null -ne $resultD8 -and $wantD8 -cin $changedD8) ("{0}, the checkpoint diff lists [{1}] (status: {2}; got: {3}; child: {4})" -f $label, $wantD8, $(if ($resultD8) { $resultD8.Status }), (($changedD8 | ForEach-Object { "[$_]" }) -join ' | '), $(if ($null -eq $resultD8) { ($outD8 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
 
+    # D, the review target: New-GitReviewTargetSnapshot (review-target-port.ps1, the campaign's snapshot of the code under
+    # review) reads the top level and the prefix through its own UTF-8 reader but took the trimmed output, so for a project
+    # in ' lead café' the snapshot looked for 'lead café' in the target worktree and refused
+    # (review-target-snapshot-subtree-missing). The snapshot's linked worktree lives in this test's own scratch repository
+    # and its own temp folder, and is removed through the port's own remover.
+    Write-Host 'Case D9: the review target snapshot is taken of the project''s own subtree under '' lead café'''
+    $childD9 = Join-Path $work 'target-child.ps1'
+    [IO.File]::WriteAllText($childD9, @'
+param([string]$Port, [string]$Project, [string]$External)
+$ErrorActionPreference = 'Stop'
+. $Port
+$path = ''; $err = ''
+try {
+    $snap = New-GitReviewTargetSnapshot -OriginRepo $Project -RunId 'run-d9-sweep' -ExternalRoot $External
+    $path = [string]$snap.snapshot_path
+    $null = Remove-GitReviewTargetSnapshot -Snapshot $snap
+}
+catch { $err = [string]$_.Exception.Message }
+[ordered]@{ Leaf = $(if ($path) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFileName($path))) } else { '' }); Error = $err } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    $externalD9 = Join-Path $work 'targets-d9'
+    $outD9 = @(& pwsh -NoProfile -File $childD9 -Port (Join-Path $repoRoot 'scripts/internal/continuous-co-review/review-target-port.ps1') -Project $projectD8 -External $externalD9 2>&1 | ForEach-Object { [string]$_ })
+    $resultD9 = $null
+    try { $resultD9 = ($outD9 | Where-Object { $_ -match '^\{"Leaf"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+    $leafD9 = if ($null -ne $resultD9 -and -not [string]::IsNullOrEmpty([string]$resultD9.Leaf)) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD9.Leaf)) } else { '' }
+    Assert-True ($leafD9 -ceq (' lead ' + $script:Cafe)) ("the review target snapshot is the subtree [ lead {0}] (got: [{1}]; error: [{2}]; child: {3})" -f $script:Cafe, $leafD9, $(if ($resultD9) { $resultD9.Error }), $(if ($null -eq $resultD9) { ($outD9 | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
