@@ -1838,6 +1838,61 @@ finally { [IO.File]::Delete($snapFile) }
     $platformTopLine = @($platformSmokeSource -split "`r?`n" | Where-Object { $_.Contains("'--show-toplevel'") })
     Assert-True (@($platformTopLine | Where-Object { $_.Contains('Invoke-SpecrewGitValue') }).Count -eq 1 -and @($platformTopLine | Where-Object { $_.Contains('Invoke-T060LocalGit') }).Count -eq 0) ("t060-local-platform-smoke.ps1 reads its top level through Invoke-SpecrewGitValue, not the native pipe (lines: {0})" -f (($platformTopLine | ForEach-Object { $_.Trim() }) -join ' | '))
 
+    # The magic pathspec: the reviewer's change-set and names diffs (worktree-reviewer.ps1 New-ContinuousCoReviewStrippedWorktree)
+    # exclude Specrew's deployed skill machinery with one glob per parent ('<prefix>/<parent>/specrew-*'), the prefix
+    # embedded unescaped. The scope and the literal excludes match through git's literal-first pathspec comparison, but a
+    # glob never matches literally, so for a project folder named 'proj[1]' (an everyday name) the glob read as 'proj1'
+    # and the project's own .claude/skills/specrew-x machinery stayed in the reviewer's change set. The checkpoint diff's
+    # scope is pinned beside it (git's literal-first match keeps it right). Paths reach the child hex-encoded: on Linux,
+    # PowerShell globs a native command's argument, and 'proj[1]' would arrive as the sibling 'proj1'.
+    foreach ($magicName in @('proj[1]') + $(if ($IsWindows) { @() } else { @('proj*') })) {
+        $siblingName = if ($magicName -eq 'proj[1]') { 'proj1' } else { 'projX' }
+        Write-Host ("Case P: a project folder named '{0}' is reviewed by its own change only, without its sibling '{1}' or its own machinery" -f $magicName, $siblingName)
+        $repoP = New-SweepRepo ('gP-' + $siblingName)
+        $projectP = $repoP + [IO.Path]::DirectorySeparatorChar + $magicName
+        $siblingP = $repoP + [IO.Path]::DirectorySeparatorChar + $siblingName
+        Write-SweepFile $projectP 'a.txt' "one`n"
+        Write-SweepFile $siblingP 'b.txt' "one`n"
+        Write-SweepFile $projectP '.specrew/state.yml' "machinery: 1`n"
+        Write-SweepFile $projectP '.claude/skills/specrew-x/SKILL.md' "# skill 1`n"
+        Write-SweepFile $projectP '.claude/skills/specrew-x/.specrew-managed' "managed`n"
+        $baseP = Save-SweepCommit $repoP 'base'
+        Write-SweepFile $projectP 'a.txt' "two`n"
+        Write-SweepFile $siblingP 'b.txt' "two`n"
+        Write-SweepFile $projectP '.specrew/state.yml' "machinery: 2`n"
+        Write-SweepFile $projectP '.claude/skills/specrew-x/SKILL.md' "# skill 2`n"
+        $wantP = $magicName + '/a.txt'
+        $childP = Join-Path $work 'pathspec-child.ps1'
+        [IO.File]::WriteAllText($childP, @'
+param([string]$Loader, [string]$Reviewer, [string]$ProjectHex, [string]$Base, [string]$EphemeralHex, [string]$Mode)
+$ErrorActionPreference = 'Stop'
+$Project = [Text.Encoding]::UTF8.GetString([Convert]::FromHexString($ProjectHex))
+$Ephemeral = [Text.Encoding]::UTF8.GetString([Convert]::FromHexString($EphemeralHex))
+. $Loader
+if ($Mode -eq 'checkpoint') {
+    $r = Get-ContinuousCoReviewCheckpointDiff -RepoRoot $Project -BaselineRef 'HEAD' -CheckpointId 'p' -ExcludedPathPatterns @()
+}
+else {
+    . $Reviewer
+    $r = New-ContinuousCoReviewStrippedWorktree -RepoRoot $Project -BaselineRef $Base -EphemeralRoot $Ephemeral
+}
+[ordered]@{ Paths = @(@($r.changed_paths) | ForEach-Object { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$_)) }) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+        $hexP = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($projectP))
+        $hexEph = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($work))
+        foreach ($modeP in @('checkpoint', 'reviewer')) {
+            # The checkpoint diff reads the working tree against HEAD; the reviewer's change set reads base..HEAD, so the
+            # changes are committed before it runs.
+            if ($modeP -eq 'reviewer') { $null = Save-SweepCommit $repoP 'change' }
+            $outP = @(& pwsh -NoProfile -File $childP -Loader (Join-Path $repoRoot 'scripts/internal/continuous-co-review/_load.ps1') -Reviewer (Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1') -ProjectHex $hexP -Base $baseP -EphemeralHex $hexEph -Mode $modeP 2>&1 | ForEach-Object { [string]$_ })
+            $resultP = $null
+            try { $resultP = ($outP | Where-Object { $_ -match '^\{"Paths"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+            $pathsP = @(if ($null -ne $resultP) { @($resultP.Paths) | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$_)) } })
+            $machineryOk = ($modeP -eq 'checkpoint') -or -not ($pathsP | Where-Object { $_.Contains('/.specrew/') -or $_.Contains('/.claude/skills/specrew-') })
+            Assert-True ($wantP -cin $pathsP -and -not ($pathsP | Where-Object { $_.StartsWith($siblingName + '/') }) -and $machineryOk) ("the {0} of '{1}' lists [{2}], nothing of '{3}'{4} (got: {5}; child: {6})" -f $(if ($modeP -eq 'checkpoint') { 'checkpoint diff' } else { "reviewer's change set" }), $magicName, $wantP, $siblingName, $(if ($modeP -eq 'checkpoint') { '' } else { ' and none of its own machinery' }), (($pathsP | ForEach-Object { "[$_]" }) -join ' | '), $(if ($null -eq $resultP) { ($outP | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+        }
+    }
+
     $wantD3 = ' lead ' + $script:Cafe + '/'
     foreach ($dispatcherD3 in @('scripts/internal/specrew-hook-dispatcher.ps1', 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1')) {
         foreach ($pageD3 in @(0, 437)) {
