@@ -640,12 +640,21 @@ function New-ContinuousCoReviewStrippedWorktree {
     )
     # The changed paths below are read through the shared git reader; without it nothing is materialized (feature 207
     # round 5 sweep, group #17).
-    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue) -or -not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
         throw "review-changed-paths-unavailable: Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts; run 'specrew update' to restore it."
     }
     $resolved = (Resolve-Path -LiteralPath $RepoRoot).Path
-    $gitRoot = (& git -C $resolved rev-parse --show-toplevel 2>$null).Trim()
-    $prefix = (& git -C $resolved rev-parse --show-prefix 2>$null).Trim().TrimEnd('/')   # '' when project == git root
+    # The top level, the prefix and the subtree's tree id through the shared single-value reader (its own process, UTF-8,
+    # only the final newline removed; feature 207 round 5 sweep, D), the prefix untrimmed but for git's one trailing '/'
+    # ('' when project == git root). Through the native pipe and trimmed, a project in ' lead café' resolved no tree.
+    $gitRootRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--show-toplevel')
+    $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--show-prefix')
+    if (-not $gitRootRead.Ok -or -not $prefixRead.Ok -or [string]::IsNullOrEmpty([string]$gitRootRead.Value)) {
+        throw "[co-review] could not read where '$resolved' sits in its git repository; the reviewer's worktree was not materialized."
+    }
+    $gitRoot = [string]$gitRootRead.Value
+    $prefix = [string]$prefixRead.Value
+    if ($prefix.EndsWith('/')) { $prefix = $prefix.Substring(0, $prefix.Length - 1) }
     # IDENTITY UNIFICATION (escalation 20260708T211331029, FR-025 class): when the orchestrator passes the
     # reviewed-state digest tree (-SourceTreeId), materialize FROM THAT TREE - the reviewed content and the
     # gate-certified content are then the SAME git object by construction, so uncommitted working-tree changes
@@ -653,12 +662,12 @@ function New-ContinuousCoReviewStrippedWorktree {
     # the orchestrator's reviewed_digest_error then says why the identities may differ.
     $reviewSource = if (-not [string]::IsNullOrWhiteSpace($SourceTreeId)) { $SourceTreeId } else { 'HEAD' }
     # Resolve the reviewed subtree's TREE id (<src>:path is already a tree; a commit-ish needs ^{tree} to peel).
-    $treeId = if ([string]::IsNullOrWhiteSpace($prefix)) {
-        (& git -C $gitRoot rev-parse "$reviewSource^{tree}" 2>$null).Trim()
+    $treeArgument = if ([string]::IsNullOrEmpty($prefix)) { "$reviewSource^{tree}" } else { "${reviewSource}:$prefix" }
+    $treeRead = Invoke-SpecrewGitValue -ProjectRoot $gitRoot -Arguments @('rev-parse', '--verify', '--quiet', $treeArgument)
+    if (-not $treeRead.Ok -or [string]::IsNullOrEmpty([string]$treeRead.Value)) {
+        throw "[co-review] the reviewed subtree '$treeArgument' could not be resolved; the reviewer's worktree was not materialized."
     }
-    else {
-        (& git -C $gitRoot rev-parse "${reviewSource}:$prefix" 2>$null).Trim()
-    }
+    $treeId = [string]$treeRead.Value
 
     if ([string]::IsNullOrWhiteSpace($EphemeralRoot)) { $EphemeralRoot = [System.IO.Path]::GetTempPath() }
     # FR-008 (203 W1) / SC-002 containment: the reviewer worktree MUST materialize OUTSIDE the origin so
@@ -727,7 +736,7 @@ function New-ContinuousCoReviewStrippedWorktree {
     # Change-set diff = the subtree, MINUS the machinery churn (the SAME single-source set as the worktree
     # strip — a known list, NOT a heuristic). So the reviewer's entry point is the user's changes, consistent
     # with the stripped worktree. Paths made subtree-relative so they match the worktree root.
-    $scope = if ([string]::IsNullOrWhiteSpace($prefix)) { @() } else { @("$prefix/") }
+    $scope = if ([string]::IsNullOrEmpty($prefix)) { @() } else { @("$prefix/") }
     # Collapse same-parent `specrew-*` mirror dirs into ONE glob exclude per parent: the marker
     # scan yields hundreds of sibling dirs (398 in the self-host repo) and the literal exclude
     # list crossed the Windows 32K command-line limit mid-F-198 ("The filename or extension is
@@ -747,11 +756,11 @@ function New-ContinuousCoReviewStrippedWorktree {
     }
     $machineryExcludes = @(
         foreach ($m in $literalMachinery) {
-            $mp = if ([string]::IsNullOrWhiteSpace($prefix)) { $m } else { "$prefix/$m" }
+            $mp = if ([string]::IsNullOrEmpty($prefix)) { $m } else { "$prefix/$m" }
             ":(exclude)$mp"
         }
         foreach ($p in $globParents) {
-            $pp = if ([string]::IsNullOrWhiteSpace($prefix)) { $p } else { "$prefix/$p" }
+            $pp = if ([string]::IsNullOrEmpty($prefix)) { $p } else { "$prefix/$p" }
             ":(exclude)$pp/specrew-*"
         }
     )
@@ -764,7 +773,7 @@ function New-ContinuousCoReviewStrippedWorktree {
     # no --pathspec-from-file, so the command line is the only channel).
     $diffArgs = @('diff', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', $BaselineRef, $reviewSource, '--') + @($diffPathspec)
     $diff = Invoke-WorktreeReviewerGitCapture -RepoRoot $gitRoot -Arguments $diffArgs
-    if (-not [string]::IsNullOrWhiteSpace($prefix)) { $diff = $diff -replace ([regex]::Escape("$prefix/")), '' }
+    if (-not [string]::IsNullOrEmpty($prefix)) { $diff = $diff -replace ([regex]::Escape("$prefix/")), '' }
     # FR-009 / SC-002 (finding 9e3a44f1): the change-set diff CONTENT can carry ORIGIN-ABSOLUTE paths - a
     # committed doc that references file:///<origin>, or committed review-evidence echoing an earlier run -
     # and that is a real leak in the reviewer bundle (and hands the reviewer a route toward the origin).
