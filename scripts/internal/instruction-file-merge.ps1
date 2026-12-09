@@ -300,7 +300,17 @@ function Get-SpecrewGlobFile {
     for ($index = 0; $index -lt $segments.Count; $index++) { if ($segments[$index].Contains('*')) { $firstWildcard = $index; break } }
     $optionsFor = { param([int]$Index) if ($firstWildcard -ge 0 -and $Index -ge $firstWildcard) { $ignoreCase } else { $fileSystemCase } }
     $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
-    $rootComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    # The containment comparison's case rule comes from the volume, through the one path-identity primitive - never the
+    # OS family. 'distinct' when undetermined, and exact when the primitive is absent: an in-project link may then be
+    # skipped, but a link out of the project is never followed.
+    if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction SilentlyContinue)) {
+        $pathIdentity = Join-Path $PSScriptRoot 'continuous-co-review/path-identity.ps1'
+        if (Test-Path -LiteralPath $pathIdentity -PathType Leaf) { try { . $pathIdentity } catch { $null = $_ } }
+    }
+    $rootComparison = if (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction SilentlyContinue) {
+        Get-ContinuousCoReviewPathComparison -Path $rootFull -WhenUndetermined 'distinct'
+    }
+    else { [StringComparison]::Ordinal }
     $insideRoot = {
         param([string]$Directory)
         $info = [System.IO.DirectoryInfo]::new($Directory)
