@@ -826,6 +826,44 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
             Test-ReviewCampaignFinalizationEnvelope -RepoRoot $repoB3 -CampaignId 'cmp-207-demo-i001' -Result $result10 -Fact $factB3 -CurrentDigest ([string](& git -C $repoB3 rev-parse 'HEAD^{tree}')) -FeatureId $feature10 -IterationNumber '001'
         }
         Assert-True ([string]$envelopeB3.reason -ceq 'reviewed-digest-not-parent-state') ("the finalization is refused: the reviewed digest lacks the source file '.specrew\evil.json' (reason: {0})" -f $envelopeB3.reason)
+
+        # The review campaign's verification support (review-campaign-orchestrator.ps1) lists the machinery files of the
+        # pinned commit from a git tree listing, then restores them into the verification copy and deletes them after.
+        # It rewrote each listed path's '\' to '/' and trimmed it, passed the rewritten path to `git restore`, and
+        # resolved each delete through Join-Path, which also turns '\' into '/' off Windows: a tracked 'm/x\y' was
+        # restored and deleted as 'm/x/y' - a different file. Here 'm' is the machinery folder, 'm/x\y' is its tracked
+        # file (absent from the copy, as stripped machinery is), and 'm/x/y' is an untracked sentinel beside it that
+        # neither the restore nor the delete may touch.
+        Write-Host 'Case B4: the verification support restores and deletes the machinery file git named, and nothing beside it'
+        $repoB4 = New-SweepRepo 'gB4'
+        Write-SweepFile $repoB4 'src/plain.ps1' "Write-Output 1`n"
+        [IO.Directory]::CreateDirectory($repoB4 + '/m') | Out-Null
+        [IO.File]::WriteAllText($repoB4 + '/m/x\y', "tracked machinery`n", [Text.UTF8Encoding]::new($false))
+        $commitB4 = Save-SweepCommit $repoB4 'machinery m/x\y'
+        [IO.File]::Delete($repoB4 + '/m/x\y')
+        [IO.Directory]::CreateDirectory($repoB4 + '/m/x') | Out-Null
+        $sentinelB4 = $repoB4 + '/m/x/y'
+        [IO.File]::WriteAllText($sentinelB4, "sentinel - not machinery`n", [Text.UTF8Encoding]::new($false))
+        $frozenB4 = @('m')
+        $snapshotB4 = [pscustomobject]@{
+            snapshot_path = $repoB4; origin_head_before = $commitB4; machinery_paths = $frozenB4
+            machinery_paths_sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($frozenB4 -join "`n")))).ToLowerInvariant()
+        }
+        $manifestB4 = $null; $addErrorB4 = ''
+        try { $manifestB4 = Add-ReviewCampaignVerificationSupport -Snapshot $snapshotB4 } catch { $addErrorB4 = $_.Exception.Message }
+        Assert-True ([string]::IsNullOrEmpty($addErrorB4)) ("the support is restored without error (error: {0})" -f $addErrorB4)
+        Assert-True ($null -ne $manifestB4 -and @($manifestB4.files).Count -eq 1 -and [string]@($manifestB4.files)[0] -ceq 'm/x\y') ("the support manifest names 'm/x\y' as git gave it (files: {0})" -f $(if ($null -ne $manifestB4) { @($manifestB4.files) -join ' | ' } else { 'none' }))
+        Assert-True ([IO.File]::Exists($repoB4 + '/m/x\y') -and [IO.File]::ReadAllText($repoB4 + '/m/x\y') -ceq "tracked machinery`n") "the restore wrote 'm/x\y' with its committed bytes"
+        Assert-True ([IO.File]::Exists($sentinelB4) -and [IO.File]::ReadAllText($sentinelB4) -ceq "sentinel - not machinery`n") "the restore left the sentinel 'm/x/y' untouched"
+        if ($null -ne $manifestB4) {
+            $removeErrorB4 = ''
+            try { Remove-ReviewCampaignVerificationSupport -SnapshotPath $repoB4 -Manifest $manifestB4 } catch { $removeErrorB4 = $_.Exception.Message }
+            Assert-True ([string]::IsNullOrEmpty($removeErrorB4) -and -not [IO.File]::Exists($repoB4 + '/m/x\y')) ("the cleanup deleted 'm/x\y' (error: {0})" -f $removeErrorB4)
+            Assert-True ([IO.File]::Exists($sentinelB4) -and [IO.File]::ReadAllText($sentinelB4) -ceq "sentinel - not machinery`n") "the cleanup left the sentinel 'm/x/y' in place, bytes unchanged"
+        }
+        # Containment: nothing outside the verification copy was written or deleted.
+        $outsideB4 = Join-Path $work 'outside-b4.txt'
+        Assert-True (-not [IO.File]::Exists($outsideB4) -and [IO.Directory]::Exists($repoB4 + '/src')) 'containment: the work stayed inside the verification copy'
     }
 
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
