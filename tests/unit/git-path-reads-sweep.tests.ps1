@@ -580,6 +580,31 @@ $paths = @(Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $RepoRoot -Review
     }
     Assert-True ('docs/keep.md' -cin $tracked18 -and -not ('docs/keep.md' -cin $removed18)) 'control: a file that is not per-session stays tracked'
 
+    # E2. Test-IsManifestPath (validate-governance.ps1) matched a manifest's name only at the root or after a backslash,
+    # and git gives every path with '/': a nested manifest (src/app/package.json) was not a manifest, so the reviewer
+    # closeout did not see that a dependency manifest had changed. Its own child scope, so another script's copy of the
+    # same function cannot answer for it.
+    Write-Host 'Case E2a: the reviewer closeout sees a nested dependency manifest as a manifest (validate-governance)'
+    $repoE2 = New-SweepRepo 'gE2'
+    Write-SweepFile $repoE2 'README.md'
+    $baseE2 = Save-SweepCommit $repoE2 'base'
+    $manifestsE2 = @('package.json', 'src/app/package.json', 'web/Web.csproj', 'svc/go.mod', ('src/' + $script:Cafe + '/pyproject.toml'))
+    foreach ($rel in $manifestsE2) { Write-SweepFile $repoE2 $rel "{}`n" }
+    Write-SweepFile $repoE2 'src/app/index.js' "module.exports = 1`n"
+    $null = Save-SweepCommit $repoE2 'manifests'
+    $diffE2a = & {
+        . ([scriptblock]::Create((Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/validate-governance.ps1' @('Get-ReviewerCloseoutDiffArtifacts', 'Test-IsManifestPath', 'Test-IsReviewerSourcePath'))))
+        Get-ReviewerCloseoutDiffArtifacts -ProjectRoot $repoE2 -BaselineRef $baseE2
+    }
+    $filesE2a = @($diffE2a.Files)
+    foreach ($rel in $manifestsE2) {
+        $entry = @($filesE2a | Where-Object { [string]$_.Path -ceq $rel })
+        $label = if ($rel -ceq 'package.json') { "control: the root-level '{0}' is a manifest" } else { "the nested '{0}' is a manifest" }
+        Assert-True ($entry.Count -eq 1 -and [bool]$entry[0].IsManifest) (($label -f $rel) + (" (files: {0})" -f (($filesE2a | ForEach-Object { '{0}={1}' -f $_.Path, $_.IsManifest }) -join ' | ')))
+    }
+    $plainE2a = @($filesE2a | Where-Object { [string]$_.Path -ceq 'src/app/index.js' })
+    Assert-True ($plainE2a.Count -eq 1 -and -not [bool]$plainE2a[0].IsManifest) 'control: src/app/index.js is not a manifest'
+
     # Group #20 with E3. Test-SessionLoadedFilesChanged (specrew-start.ps1) read `git diff --name-only ... 2>&1` as lines:
     # a session-loaded file under a folder git quotes (".squad/agents/caf\303\251/charter.md") missed its start-written
     # record and recommended a restart for nothing, and a warning git printed on stderr was listed as a changed file.
