@@ -866,6 +866,49 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True (-not [IO.File]::Exists($outsideB4) -and [IO.Directory]::Exists($repoB4 + '/src')) 'containment: the work stayed inside the verification copy'
     }
 
+    # D, the shared single-value reader. `git rev-parse --show-toplevel` / `--show-prefix` / `--git-path` print one raw
+    # value, never quoted - but read through PowerShell's native pipe it is decoded by the console's code page, so a
+    # project under a non-ASCII folder came back misspelled on a console that is not UTF-8, and the .Trim() each site
+    # added cut a folder name's leading or trailing space. Invoke-SpecrewGitValue runs git in its own process, decodes
+    # UTF-8, and strips only the final newline.
+    Write-Host 'Case D1: the shared single-value reader returns git''s value exactly, on any console'
+    $rootD1 = Join-Path $work (' lead ' + $script:Cafe)
+    [IO.Directory]::CreateDirectory($rootD1) | Out-Null
+    foreach ($a in @(@('init', '--quiet', '-b', 'main'), @('config', 'user.email', 'test@example.com'), @('config', 'user.name', 'Test'))) { $null = & git -C $rootD1 @a 2>&1 }
+    $subD1 = Join-Path $rootD1 ' sub'
+    [IO.Directory]::CreateDirectory($subD1) | Out-Null
+    $expectedTopD1 = ([IO.Path]::GetFullPath($rootD1)).Replace('\', '/')
+    $topD1 = $null; $prefixD1 = $null; $rootPrefixD1 = $null; $outsideD1 = $null
+    try {
+        $topD1 = Invoke-SpecrewGitValue -ProjectRoot $subD1 -Arguments @('rev-parse', '--show-toplevel')
+        $prefixD1 = Invoke-SpecrewGitValue -ProjectRoot $subD1 -Arguments @('rev-parse', '--show-prefix')
+        $rootPrefixD1 = Invoke-SpecrewGitValue -ProjectRoot $rootD1 -Arguments @('rev-parse', '--show-prefix')
+        $notRepoD1 = Join-Path $work 'not-a-repo-d1'
+        [IO.Directory]::CreateDirectory($notRepoD1) | Out-Null
+        $outsideD1 = Invoke-SpecrewGitValue -ProjectRoot $notRepoD1 -Arguments @('rev-parse', '--show-toplevel')
+    }
+    catch { Write-Host ("reader threw: {0}" -f $_.Exception.Message) }
+    Assert-True ($null -ne $topD1 -and [bool]$topD1.Ok -and [string]$topD1.Value -ceq $expectedTopD1) ("--show-toplevel is the repository's path exactly, leading space and all (expected [{0}]; got [{1}])" -f $expectedTopD1, $(if ($null -ne $topD1) { $topD1.Value } else { 'none' }))
+    Assert-True ($null -ne $prefixD1 -and [bool]$prefixD1.Ok -and [string]$prefixD1.Value -ceq ' sub/') ("--show-prefix keeps the subfolder's leading space: [ sub/] (got [{0}])" -f $(if ($null -ne $prefixD1) { $prefixD1.Value } else { 'none' }))
+    Assert-True ($null -ne $rootPrefixD1 -and [bool]$rootPrefixD1.Ok -and [string]$rootPrefixD1.Value -ceq '') ("at the root, --show-prefix is empty: only the final newline is stripped (got [{0}])" -f $(if ($null -ne $rootPrefixD1) { $rootPrefixD1.Value } else { 'none' }))
+    Assert-True ($null -ne $outsideD1 -and -not [bool]$outsideD1.Ok -and [int]$outsideD1.ExitCode -eq 128) ("outside a repository the reader is not Ok and returns git's exit code 128 (got: {0}/{1})" -f $(if ($null -ne $outsideD1) { $outsideD1.Ok } else { 'none' }), $(if ($null -ne $outsideD1) { $outsideD1.ExitCode } else { 'none' }))
+    $childD1 = Join-Path $work 'value-child.ps1'
+    [IO.File]::WriteAllText($childD1, @'
+param([string]$Reader, [string]$Dir)
+$ErrorActionPreference = 'Stop'
+try { [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance) } catch { $null = $_ }
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437)
+$global:OutputEncoding = [Text.Encoding]::GetEncoding(437)
+. $Reader
+$run = Invoke-SpecrewGitValue -ProjectRoot $Dir -Arguments @('rev-parse', '--show-toplevel')
+[ordered]@{ CodePage = [Console]::OutputEncoding.CodePage; Ok = [bool]$run.Ok; Hex = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$run.Value)) } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    $childOutD1 = @(& pwsh -NoProfile -File $childD1 -Reader (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/git-status-entries.ps1') -Dir $subD1 2>&1 | ForEach-Object { [string]$_ })
+    $resultD1 = $null
+    try { $resultD1 = ($childOutD1 | Where-Object { $_ -match '^\{"CodePage"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+    $childValueD1 = if ($null -ne $resultD1) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString([string]$resultD1.Hex)) } else { '' }
+    Assert-True ($null -ne $resultD1 -and [int]$resultD1.CodePage -eq 437 -and [bool]$resultD1.Ok -and $childValueD1 -ceq $expectedTopD1) ("on a code page 437 console, --show-toplevel is the repository's path exactly (expected [{0}]; got [{1}]; child: {2})" -f $expectedTopD1, $childValueD1, ($childOutD1 -join ' | '))
+
     # CI red on 7974d1f2d (Specrew CI, Deterministic gate: co-review-deploy-completeness, "Expected: 'LOADS-AND-FIRES'").
     # Groups #9 and #13/#14 made the shared reader a hard dependency that threw at load. A deployed project's co-review
     # runtime (scripts/internal/continuous-co-review/, placed by deploy-squad-runtime.ps1) finds the reader only in the
