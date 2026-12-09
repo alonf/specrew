@@ -1064,6 +1064,20 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
         Assert-True ([IO.File]::ReadAllText($neighbourB7r) -ceq "# Neighbour   `n") "the neighbour 'docs/a1.md' keeps its trailing spaces: the fix pass never touched it"
     }
 
+    # Inventory group C, work-kind-common.ps1. Test-SpecrewWorkKindGlob matched a changed path against the work kind's
+    # scope and allowlist globs after `-replace '\\','/'` and `.TrimStart('./')`. TrimStart strips CHARACTERS, not a
+    # prefix: every leading '.' and '/' went, so '.github/**' matched 'github/workflows/ci.yml' and '.env' matched 'env';
+    # and a path git gave with a backslash in a name ('src\a.ps1' at the root) matched 'src/**'. Only a leading './'
+    # prefix is removed now; git's path is otherwise matched as it is; the catalog's patterns still normalize.
+    Write-Host 'Case C4: a work-kind glob matches a path git gave by its own name; only a ./ prefix is removed'
+    . (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/work-kind-common.ps1')
+    Assert-True (-not (Test-SpecrewWorkKindGlob -Path 'github/workflows/ci.yml' -Pattern '.github/**')) "'.github/**' does not match 'github/workflows/ci.yml'"
+    Assert-True (-not (Test-SpecrewWorkKindGlob -Path 'env' -Pattern '.env')) "'.env' does not match 'env'"
+    Assert-True (-not (Test-SpecrewWorkKindGlob -Path 'src\a.ps1' -Pattern 'src/**')) "'src/**' does not match the root file 'src\a.ps1'"
+    Assert-True (Test-SpecrewWorkKindGlob -Path '.github/workflows/ci.yml' -Pattern '.github/**') "control: '.github/**' matches '.github/workflows/ci.yml'"
+    Assert-True (Test-SpecrewWorkKindGlob -Path './src/a.ps1' -Pattern 'src/**') "control: a leading './' prefix is removed: './src/a.ps1' matches 'src/**'"
+    Assert-True (Test-SpecrewWorkKindGlob -Path '.github/x.yml' -Pattern '.github\**') "control: a catalog pattern written with a backslash still normalizes: '.github\**' matches '.github/x.yml'"
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
