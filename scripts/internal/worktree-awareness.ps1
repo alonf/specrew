@@ -126,13 +126,22 @@ function Get-WorktreeRecords {
         throw "Failed to enumerate git worktrees: Specrew's shared git reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
     }
     $listed = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('worktree', 'list', '--porcelain', '-z')
+    $lines = @($listed.Records)
+    if (-not $listed.Ok -and $listed.ExitCode -eq 129) {
+        # `worktree list --porcelain -z` needs git 2.36; Specrew supports git 2.30. An older git refuses -z as an unknown
+        # option (its usage error, exit 129), so the list is read again without -z - still through the shared reader's
+        # UTF-8 decoding, split on LF only, nothing trimmed. The one limit of that form: git C-quotes a worktree path
+        # there only when the path holds a newline, and such a path is not found.
+        $listed = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('worktree', 'list', '--porcelain')
+        $lines = @(@($listed.Records) | ForEach-Object { ([string]$_).Split("`n") } | Where-Object { $_.Length -gt 0 })
+    }
     if (-not $listed.Ok) {
-        throw ("Failed to enumerate git worktrees: git worktree list --porcelain -z exited with code {0}." -f $listed.ExitCode)
+        throw ("Failed to enumerate git worktrees: git worktree list --porcelain exited with code {0}." -f $listed.ExitCode)
     }
 
     $records = New-Object System.Collections.Generic.List[object]
     $current = $null
-    foreach ($record in @($listed.Records)) {
+    foreach ($record in $lines) {
         $text = [string]$record
         if ($text.StartsWith('worktree ', [StringComparison]::Ordinal)) {
             if ($null -ne $current) {
