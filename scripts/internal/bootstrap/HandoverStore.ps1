@@ -2163,7 +2163,9 @@ function Update-SpecrewRollingHandover {
         $changeSnapshot = if (Get-Command -Name 'Get-SpecrewHookGitSnapshot' -ErrorAction SilentlyContinue) { Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot } else { $null }
         if ($null -ne $changeSnapshot -and [bool]$changeSnapshot.status_ok) {
             # Feature 207 round 2 sweep: schema 2 carries the shared reader's entries; each path is git's own, never re-parsed.
-            $changePrefix = ([string]$changeSnapshot.prefix).Trim() -replace '\\', '/'
+            # The prefix as git gave it, never trimmed or rewritten (feature 207 round 5 sweep, D): trimmed, a project under
+            # ' lead café' matched no path and its own .specrew writes counted as the user's change.
+            $changePrefix = [string]$changeSnapshot.prefix
             $hasChange = @(@($changeSnapshot.status_entries) | Where-Object {
                     $entryPath = [string]$_.path
                     if ($changePrefix -and $entryPath.StartsWith($changePrefix, [System.StringComparison]::Ordinal)) { $entryPath = $entryPath.Substring($changePrefix.Length) }
