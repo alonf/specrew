@@ -847,6 +847,42 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     $navA4c = Test-ReviewCampaignCoverageDeltaHasImplementation -RepoRoot $repoA4c
     Assert-True (-not [bool]$navA4c.has_implementation -and [string]$navA4c.reason -ceq 'coverage-delta-is-records-only') ("control: the navigator reads a change under specs/ as records only (reason: [{0}])" -f $navA4c.reason)
 
+    # Inventory group B, scaffold-reviewer-artifacts.ps1. The reviewer artifacts read a changed file's baseline text with
+    # `git show <ref>:<path>` after rewriting the path git gave '\' -> '/', and its current text through Join-Path and
+    # Test-Path, which turn '\' into '/' off Windows: for 'src/a\b.ps1' both reads landed on 'src/a/b.ps1', a different
+    # file, so the public-API delta and the dependency report described the wrong file. The module id rewrote
+    # '/' -> '\' and back, merging 'src/a\b.ps1' into 'src/a/b'.
+    Write-Host 'Case B5: the reviewer artifacts read the file git named, at the baseline and now'
+    $fnB5 = Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1' @('Get-FileTextAtBaseline', 'Get-ManifestDiffRows', 'Get-PackageJsonDependencies', 'Get-PublicApiDelta', 'Get-PublicApiSymbolsFromText', 'Test-IsManifestPath', 'Get-ModuleIdFromPath')
+    $moduleB5 = & { . ([scriptblock]::Create($fnB5)); Get-ModuleIdFromPath -Path 'src/a\b.ps1' }
+    Assert-True ([string]$moduleB5 -ceq 'src/a\b') ("the module id of 'src/a\b.ps1' is 'src/a\b', never merged into 'src/a/b' (got: {0})" -f $moduleB5)
+    $moduleB5c = & { . ([scriptblock]::Create($fnB5)); Get-ModuleIdFromPath -Path 'src/app/main.ps1' }
+    Assert-True ([string]$moduleB5c -ceq 'src/app/main') ("control: the module id of 'src/app/main.ps1' is 'src/app/main' (got: {0})" -f $moduleB5c)
+    if (-not $IsWindows) {
+        $repoB5 = New-SweepRepo 'gB5'
+        foreach ($dir in @('src/a', 'web')) { [IO.Directory]::CreateDirectory($repoB5 + '/' + $dir) | Out-Null }
+        [IO.File]::WriteAllText($repoB5 + '/src/a/b.ps1', "function Get-Slash { }`n")
+        [IO.File]::WriteAllText($repoB5 + '/src/a\b.ps1', "function Get-Base { }`n")
+        [IO.File]::WriteAllText($repoB5 + '/web/package.json', '{ "dependencies": { "left-pad": "1.0.0" } }')
+        [IO.File]::WriteAllText($repoB5 + '/web\package.json', '{ "dependencies": { } }')
+        $baseB5 = Save-SweepCommit $repoB5 'base'
+        [IO.File]::WriteAllText($repoB5 + '/src/a\b.ps1', "function Get-New { }`n")
+        [IO.File]::WriteAllText($repoB5 + '/web\package.json', '{ "dependencies": { "right-pad": "2.0.0" } }')
+        $null = Save-SweepCommit $repoB5 'head'
+        $resultB5 = & {
+            . ([scriptblock]::Create($fnB5))
+            [pscustomobject]@{
+                Baseline = Get-FileTextAtBaseline -ProjectRoot $repoB5 -BaselineRef $baseB5 -Path 'src/a\b.ps1'
+                Api      = Get-PublicApiDelta -ProjectRoot $repoB5 -BaselineRef $baseB5 -Files @([pscustomobject]@{ Path = 'src/a\b.ps1' })
+                Manifest = Get-ManifestDiffRows -ProjectRoot $repoB5 -BaselineRef $baseB5 -ManifestFiles @([pscustomobject]@{ Path = 'web\package.json' }) -PlanTasks @()
+            }
+        }
+        Assert-True ([string]$resultB5.Baseline -match 'Get-Base' -and [string]$resultB5.Baseline -notmatch 'Get-Slash') ("the baseline text of 'src/a\b.ps1' is its own (got: {0})" -f $resultB5.Baseline)
+        Assert-True (@(@($resultB5.Api.Added) | Where-Object { $_ -match '^Get-New\b' }).Count -eq 1 -and @(@($resultB5.Api.Removed) | Where-Object { $_ -match '^Get-Base\b' }).Count -eq 1 -and @(@($resultB5.Api.Added) + @($resultB5.Api.Removed) | Where-Object { $_ -match 'Get-Slash' }).Count -eq 0) ("the public-API delta of 'src/a\b.ps1' adds Get-New and removes Get-Base (added: {0}; removed: {1})" -f (@($resultB5.Api.Added) -join ','), (@($resultB5.Api.Removed) -join ','))
+        $rowsB5 = @($resultB5.Manifest.Rows)
+        Assert-True ($rowsB5.Count -eq 1 -and [string]$rowsB5[0].Package -ceq 'right-pad' -and [string]$rowsB5[0].ChangeType -ceq 'added') ("the dependency report for 'web\package.json' adds right-pad only (rows: {0})" -f (($rowsB5 | ForEach-Object { '{0}:{1}' -f $_.Package, $_.ChangeType }) -join ', '))
+    }
+
     # The backslash group. git gives every path with '/', so a '\' in a path git gave is part of a file's name (legal
     # off Windows): `a\b.md` is a file at the root, not `a/b.md`. The one literal-pathspec primitive rewrote every '\'
     # to '/', which is right only for a path read from the Windows file system; given a path git gave, it named a
