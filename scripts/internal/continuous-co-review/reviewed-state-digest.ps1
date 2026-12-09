@@ -104,10 +104,15 @@ function Test-ContinuousCoReviewDigestPathDenied {
         # Root whose VOLUME decides case semantics. Case sensitivity is a volume property, not an
         # OS-family one; undetermined resolves to 'distinct' so this predicate strips LESS and can
         # never remove a case-distinct reviewable path from the identity.
-        [string] $CaseRoot = '.'
+        [string] $CaseRoot = '.',
+
+        # The path is one git gave, which always separates with '/': a backslash in it is part of a file's name (legal
+        # off Windows) and is kept. Rewritten, the root file `.specrew\notes.md` read as machinery under `.specrew/`
+        # (feature 207 round 5 sweep, the backslash group). Without it the path is read as a Windows file-system path.
+        [switch] $FromGit
     )
 
-    $normalized = ($Path -replace '\\', '/').TrimEnd('/')
+    $normalized = if ($FromGit) { ([string]$Path).TrimEnd('/') } else { ($Path -replace '\\', '/').TrimEnd('/') }
     if ([string]::IsNullOrWhiteSpace($normalized)) {
         return $true
     }
@@ -230,7 +235,9 @@ function Invoke-ContinuousCoReviewGitPathBatch {
     # Called directly: the file-scope load above guarantees the primitive. The former per-path
     # `Get-Command` guard carried a hand-copied second implementation of it, which is the
     # duplicate-rule problem the primitive exists to remove (DRIFT-198-I009-018).
-    $literalPaths = @($Paths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ })
+    # -FromGit: every caller passes paths git gave, and a backslash in one is part of its name - rewritten, the batch
+    # named a different file (feature 207 round 5 sweep, the backslash group).
+    $literalPaths = @($Paths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ -FromGit })
     for ($i = 0; $i -lt $literalPaths.Count; $i += $ChunkSize) {
         $end = [Math]::Min($i + $ChunkSize, $literalPaths.Count) - 1
         $chunk = @($literalPaths[$i..$end])
@@ -286,7 +293,7 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
             if ($listedPaths.Count -gt 0) {
                 # git's own names, passed back as literal pathspecs through the one primitive: a name holding '*', '?' or
                 # '[' is that file.
-                $stageRun = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments (@('ls-files', '-s', '-z', '--') + @($listedPaths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ }))
+                $stageRun = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments (@('ls-files', '-s', '-z', '--') + @($listedPaths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ -FromGit }))
                 if ($stageRun.Ok) {
                     foreach ($stageEntry in @($stageRun.Records)) {
                         # "<mode> <sha> <stage>\t<path>"
@@ -502,7 +509,8 @@ function Get-ContinuousCoReviewReviewedStateDigest {
             # Only restore paths still present in the working tree: update-index aborts a whole
             # chunk on the first missing path (deleted-in-worktree file), and the batch helper
             # swallows that failure — which would leave later paths in the chunk unrestored.
-            $execBitPaths = @($execBitPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+            # Path.Combine, not a PowerShell path cmdlet: off Windows those turn a backslash in a name git gave into '/'.
+            $execBitPaths = @($execBitPaths | Where-Object { [IO.File]::Exists([IO.Path]::Combine($resolvedRepoRoot, [string]$_)) })
             Invoke-ContinuousCoReviewGitPathBatch -GitArgs @('update-index', '--chmod=+x') -Paths $execBitPaths
         }
 
@@ -555,10 +563,11 @@ function Get-ContinuousCoReviewReviewedStateDigest {
             $toStrip = @()
             foreach ($staged in $rawStaged) {
                 if (-not $everyPathNeedsThePredicate -and -not [string]::IsNullOrWhiteSpace($staged)) {
-                    $firstSegment = (($staged -replace '\\', '/').TrimStart('/')).Split('/')[0]
+                    # git's path as it is: a backslash in it is part of a name, never a separator.
+                    $firstSegment = (([string]$staged).TrimStart('/')).Split('/')[0]
                     if (-not $deniableFirstSegments.Contains($firstSegment)) { continue }
                 }
-                if (Test-ContinuousCoReviewDigestPathDenied -Path $staged -Denylist $stripList -LiteralPath $machineryPaths -CaseRoot $resolvedRepoRoot) {
+                if (Test-ContinuousCoReviewDigestPathDenied -Path $staged -Denylist $stripList -LiteralPath $machineryPaths -CaseRoot $resolvedRepoRoot -FromGit) {
                     $toStrip += $staged
                 }
             }
