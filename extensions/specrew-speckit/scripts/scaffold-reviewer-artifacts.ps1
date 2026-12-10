@@ -1681,16 +1681,22 @@ function Get-PublicApiDelta {
 
     $added = New-Object System.Collections.Generic.List[string]
     $removed = New-Object System.Collections.Generic.List[string]
+    # git's path is relative to the repository's top level, as the baseline read (`git show <ref>:<path>`) takes it; in a
+    # project nested inside its repository the current text was looked for under the project root, not found, and every
+    # symbol read as removed (review round 6 sweep, G2). Without the top level no delta is claimed.
+    $gitTopLevel = if (@($Files).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
 
     foreach ($file in $Files) {
         if (Test-IsManifestPath -Path ([string]$file.Path)) {
             continue
         }
+        if ([string]::IsNullOrEmpty($gitTopLevel)) {
+            continue
+        }
 
         # Path.Combine and [IO.File], not Join-Path / Test-Path: off Windows those turn a backslash in a name git gave into
         # '/' and read a different file (feature 207 round 5 sweep).
-        $currentPath = [System.IO.Path]::Combine($ProjectRoot, [string]$file.Path)
-        $currentText = if ([System.IO.File]::Exists($currentPath)) { [System.IO.File]::ReadAllText($currentPath, [System.Text.Encoding]::UTF8) } else { $null }
+        $currentText = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$file.Path)
         $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$file.Path)
         $currentSymbols = @(Get-PublicApiSymbolsFromText -Text $currentText -Path ([string]$file.Path))
         $previousSymbols = @(Get-PublicApiSymbolsFromText -Text $previousText -Path ([string]$file.Path))
@@ -1757,15 +1763,20 @@ function Get-ManifestDiffRows {
     $newToProject = New-Object System.Collections.Generic.List[string]
     $unknownLicenses = New-Object System.Collections.Generic.List[string]
 
+    # The manifest's path is git's, relative to the repository's top level (review round 6 sweep, G2), as at the baseline.
+    $gitTopLevel = if (@($ManifestFiles).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
+
     foreach ($manifestFile in $ManifestFiles) {
         if ($manifestFile.Path -notmatch '(?:^|[\\/])package\.json$') {
+            continue
+        }
+        if ([string]::IsNullOrEmpty($gitTopLevel)) {
             continue
         }
 
         # The manifest's path is git's: read now through Path.Combine and [IO.File], and at the baseline through the same
         # reader as Get-FileTextAtBaseline, never rewritten (feature 207 round 5 sweep).
-        $currentPath = [System.IO.Path]::Combine($ProjectRoot, [string]$manifestFile.Path)
-        $currentText = if ([System.IO.File]::Exists($currentPath)) { [System.IO.File]::ReadAllText($currentPath, [System.Text.Encoding]::UTF8) } else { $null }
+        $currentText = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$manifestFile.Path)
         $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$manifestFile.Path)
 
         $currentDependencies = Get-PackageJsonDependencies -JsonText $currentText

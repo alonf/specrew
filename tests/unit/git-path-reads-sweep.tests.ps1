@@ -893,7 +893,7 @@ $states = @(Get-WorktreeState -ProjectRoot $RepoRoot)
     # file, so the public-API delta and the dependency report described the wrong file. The module id rewrote
     # '/' -> '\' and back, merging 'src/a\b.ps1' into 'src/a/b'.
     Write-Host 'Case B5: the reviewer artifacts read the file git named, at the baseline and now'
-    $fnB5 = Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1' @('Get-FileTextAtBaseline', 'Get-ManifestDiffRows', 'Get-PackageJsonDependencies', 'Get-PublicApiDelta', 'Get-PublicApiSymbolsFromText', 'Test-IsManifestPath', 'Get-ModuleIdFromPath')
+    $fnB5 = Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1' @('Get-FileTextAtBaseline', 'Get-ManifestDiffRows', 'Get-PackageJsonDependencies', 'Get-PublicApiDelta', 'Get-PublicApiSymbolsFromText', 'Test-IsManifestPath', 'Get-ModuleIdFromPath', 'Get-ScaffoldGitTopLevel', 'Read-ScaffoldChangedFileText')
     $moduleB5 = & { . ([scriptblock]::Create($fnB5)); Get-ModuleIdFromPath -Path 'src/a\b.ps1' }
     Assert-True ([string]$moduleB5 -ceq 'src/a\b') ("the module id of 'src/a\b.ps1' is 'src/a\b', never merged into 'src/a/b' (got: {0})" -f $moduleB5)
     $moduleB5c = & { . ([scriptblock]::Create($fnB5)); Get-ModuleIdFromPath -Path 'src/app/main.ps1' }
