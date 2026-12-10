@@ -412,7 +412,7 @@
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
-      "sha256": "89e0c4a07085bcc8cf17c8e912566f845402f0d9af2876bc10526a441bfb2c26"
+      "sha256": "32c7fc5b4e662762896878b2934a26e340625f6dcff4f23a5426a928991094e8"
     },
     {
       "path": "scripts/shared-governance.ps1",
@@ -464,7 +464,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "fc1050b36ac64ea13bfca53d81ceb9ee6e0a41d49d51e60364cd838fa392cdf4"
+      "sha256": "643d85ff603e55484ba912b49634cece25c8ac4cd0462c9e8e72037a2c89174f"
     },
     {
       "path": "scripts/validate-versions.ps1",

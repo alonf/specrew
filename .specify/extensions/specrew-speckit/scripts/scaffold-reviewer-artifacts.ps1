@@ -1198,6 +1198,38 @@ function Resolve-ModuleReference {
     return $null
 }
 
+function Get-ScaffoldGitTopLevel {
+    # git's diff paths are relative to the repository's TOP LEVEL, which a project nested inside its repository is not
+    # (review round 6 sweep). Read once, raw, through the shared single-value reader; $null when it cannot be read, and
+    # then no changed file's text is read - never a guess from the project root.
+    param([string]$ProjectRoot)
+
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        return $null
+    }
+    $topRun = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-toplevel')
+    if (-not $topRun.Ok -or [string]::IsNullOrEmpty([string]$topRun.Value)) {
+        return $null
+    }
+    return [string]$topRun.Value
+}
+
+function Read-ScaffoldChangedFileText {
+    # The text of a file git listed, found from the top level with Path.Combine and read through [IO.File]: off Windows,
+    # Join-Path and the path cmdlets read a '\' in git's name as a separator, even with -LiteralPath (review round 6
+    # sweep). $null when the top level is unknown or the file is not on disk.
+    param([AllowNull()][string]$GitTopLevel, [string]$Path)
+
+    if ([string]::IsNullOrEmpty($GitTopLevel) -or [string]::IsNullOrEmpty($Path)) {
+        return $null
+    }
+    $fullPath = [System.IO.Path]::Combine($GitTopLevel, $Path)
+    if (-not [System.IO.File]::Exists($fullPath)) {
+        return $null
+    }
+    return [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
+}
+
 function Get-ModuleGraphEvidence {
     param(
         [string]$ProjectRoot,
@@ -1223,6 +1255,7 @@ function Get-ModuleGraphEvidence {
     $edges = New-Object System.Collections.Generic.List[object]
     $edgeKeys = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
     $entrypoints = New-Object System.Collections.Generic.List[object]
+    $gitTopLevel = if ($modules.Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
 
     foreach ($module in $modules) {
         $leafName = [System.IO.Path]::GetFileNameWithoutExtension($module.Path)
@@ -1230,12 +1263,11 @@ function Get-ModuleGraphEvidence {
             $null = $entrypoints.Add($module)
         }
 
-        $absolutePath = Join-Path $ProjectRoot $module.Path
-        if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
+        $text = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$module.Path)
+        if ($null -eq $text) {
             continue
         }
 
-        $text = Get-Content -LiteralPath $absolutePath -Raw -Encoding UTF8
         foreach ($pattern in @(
                 '(?im)^\s*import\s+.+?\s+from\s+["''](?<target>\.[^"'']+)["'']'
                 '(?im)require\(\s*["''](?<target>\.[^"'']+)["'']\s*\)'
@@ -1334,6 +1366,7 @@ function Get-SensitiveTouchpoints {
     )
 
     $touchpoints = New-Object System.Collections.Generic.List[string]
+    $gitTopLevel = if (@($ChangedFiles).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
     foreach ($file in $ChangedFiles) {
         if ($file.IsManifest) {
             continue
@@ -1346,16 +1379,11 @@ function Get-SensitiveTouchpoints {
         # never saw it, which is why it survived reading, -WhatIf, -DryRun and three fixtures.
         $matchedPatterns = New-Object System.Collections.Generic.List[string]
         $pathText = ([string]$file.Path).ToLowerInvariant()
-        $contentText = ''
-        $absolutePath = Join-Path $ProjectRoot $file.Path
-        if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
-            # `Get-Content -Raw` returns $null for an EMPTY file, and a `.gitkeep` in the changed set is an
-            # ordinary shape - the router-skill consumer had three. The method call on that null took the whole
-            # scaffold down on every invocation form, -DryRun included (PRED-BETA4-017). An empty file has no
-            # content to match; it contributes nothing and is not an error.
-            $rawContent = Get-Content -LiteralPath $absolutePath -Raw -Encoding UTF8
-            $contentText = if ($null -eq $rawContent) { '' } else { ([string]$rawContent).ToLowerInvariant() }
-        }
+        # An EMPTY file, such as a `.gitkeep` in the changed set, contributes no content and is not an error: a null
+        # here once took the whole scaffold down (PRED-BETA4-017). The file is found from git's top level and read
+        # through [IO.File] (review round 6 sweep).
+        $rawContent = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$file.Path)
+        $contentText = if ($null -eq $rawContent) { '' } else { ([string]$rawContent).ToLowerInvariant() }
 
         foreach ($pattern in $Patterns) {
             $regex = Convert-WildcardToRegex -Pattern $pattern.ToLowerInvariant()

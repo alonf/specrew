@@ -925,7 +925,10 @@ function Test-PostShipProposalAmendmentGovernance {
     $proposalOrder.Sort([StringComparer]::Ordinal)
 
     foreach ($relativePath in $proposalOrder) {
-        $proposalPath = Join-Path -Path $ProjectRoot -ChildPath $relativePath
+        # git's name, found with Path.Combine and read through [IO.File]: off Windows, Join-Path and the path cmdlets read
+        # a '\' in it as a separator, even with -LiteralPath, so an edited 'proposals/9xx-a\b.md' was reported as deleted
+        # (review round 6 sweep, G1). The base matches: Get-SpecrewLocalScopeBaseRef scopes only a project at the top level.
+        $proposalPath = [System.IO.Path]::Combine($ProjectRoot, $relativePath)
 
         # Baseline (pre-change) status from the base ref. A shipped/superseded baseline keeps the
         # proposal post-ship-governed even if this change downgraded its status to a mutable one,
@@ -937,14 +940,14 @@ function Test-PostShipProposalAmendmentGovernance {
 
         # Deletion bypass: removing a shipped/superseded proposal entirely. Supersede via a new
         # proposal, do not delete.
-        if (-not (Test-Path -LiteralPath $proposalPath -PathType Leaf)) {
+        if (-not [System.IO.File]::Exists($proposalPath)) {
             if ($baselineIsPostShip) {
                 Write-PostShipProposalWarning -Category 'normative-body-edit' -Detail ("{0} ({1} proposal) was deleted; shipped/superseded proposals must be superseded via a new/superseding proposal, not removed." -f $relativePath, $normalizedBaselineStatus)
             }
             continue
         }
 
-        $currentLines = Get-MarkdownContent -Path $proposalPath
+        $currentLines = @([System.IO.File]::ReadAllLines($proposalPath, [System.Text.Encoding]::UTF8))
         $status = Get-ProposalFrontMatterValue -Lines $currentLines -Name 'status'
         $normalizedStatus = if ([string]::IsNullOrWhiteSpace($status)) { '' } else { $status.Trim().ToLowerInvariant() }
         if ($normalizedStatus -notin $allowedProposalStatuses) {
