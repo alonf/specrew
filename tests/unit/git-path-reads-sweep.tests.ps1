@@ -2374,6 +2374,40 @@ $out | ConvertTo-Json -Compress
         Assert-True ($null -ne $closeErrNoList27 -and $closeErrNoList27.Contains('docs/guide.md')) ("{0}: without the repaired list the closeout gate refuses on the uncommitted docs/guide.md (refused: {1})" -f $spec27.Name, $closeErrNoList27)
     }
 
+    # Review round 6 sweep, the string-only sites: specrew start's restart check. `git diff --name-only` names a changed
+    # session-loaded file from the repository's top level; start's record of the files it wrote is keyed relative to the
+    # project root, and the shared instructions file is compared as '.github/copilot-instructions.md' and read at the
+    # baseline as `<commit>:.github/copilot-instructions.md`, a path from the top level. In a project nested inside its
+    # repository a charter start wrote itself, and an instructions file whose only change is Specrew's managed block,
+    # each recommended a restart.
+    $fnStart28 = (Get-ScriptFunctionText 'scripts/specrew-start.ps1' @('Get-SessionLoadedPaths', 'Test-SessionLoadedFilesChanged', 'Get-RestartTriggerFiles')) + "`n`n" + $classifierFnsB6
+    foreach ($spec28 in @(@{ Name = 'a nested project'; Repo = 'g28n'; Prefix = 'proj' }, @{ Name = 'control: a top-level project'; Repo = 'g28t'; Prefix = '' })) {
+        Write-Host ("Case 28 ({0}): the restart check recognises start's own writes and the shared instructions file" -f $spec28.Name)
+        $repo28 = New-SweepRepo $spec28.Repo
+        $root28 = if ($spec28.Prefix) { [IO.Path]::Combine($repo28, $spec28.Prefix) } else { $repo28 }
+        foreach ($dir28 in @('.github', '.squad/agents/planner')) { [IO.Directory]::CreateDirectory([IO.Path]::Combine($root28, $dir28)) | Out-Null }
+        $instr28 = "# Instructions`n`nThe user's own text.`n`n<!-- >>> specrew-managed coordinator >>> -->`n{0}`n<!-- <<< specrew-managed coordinator <<< -->`n"
+        [IO.File]::WriteAllText([IO.Path]::Combine($root28, '.github', 'copilot-instructions.md'), ($instr28 -f 'old managed text'))
+        [IO.File]::WriteAllText([IO.Path]::Combine($root28, 'README.md'), "# Base`n")
+        $base28 = Save-SweepCommit $repo28 'base'
+        $charter28 = "# Planner`n`nWritten by start.`n"
+        [IO.File]::WriteAllText([IO.Path]::Combine($root28, '.squad', 'agents', 'planner', 'charter.md'), $charter28)
+        [IO.File]::WriteAllText([IO.Path]::Combine($root28, '.github', 'copilot-instructions.md'), ($instr28 -f 'new managed text'))
+        $null = Save-SweepCommit $repo28 'start writes'
+        $rootFull28 = (Resolve-Path -LiteralPath $root28).Path
+        $record28 = @{ '.squad/agents/planner/charter.md' = (Get-SpecrewStartWrittenContentHash -Content $charter28) }
+        $run28 = & {
+            . ([scriptblock]::Create($fnStart28))
+            $changed = @(Test-SessionLoadedFilesChanged -ResolvedProjectPath $rootFull28 -BaselineCommitHash $base28)
+            [pscustomobject]@{
+                Changed  = $changed
+                Triggers = @(Get-RestartTriggerFiles -ResolvedProjectPath $rootFull28 -BaselineCommitHash $base28 -ChangedFiles $changed -StartWrittenFiles $record28)
+            }
+        }
+        Assert-True (@($run28.Changed).Count -eq 2) ("{0}: both session-loaded files are listed as changed (got: [{1}])" -f $spec28.Name, (@($run28.Changed) -join ' | '))
+        Assert-True (@($run28.Triggers).Count -eq 0) ("{0}: neither start's own charter nor a managed-block-only instructions change recommends a restart (triggers: [{1}])" -f $spec28.Name, (@($run28.Triggers) -join ' | '))
+    }
+
     $child25 = Join-Path $work 'trunk-child.ps1'
     [IO.File]::WriteAllText($child25, @'
 param([string]$Orchestrator, [string]$Project)
