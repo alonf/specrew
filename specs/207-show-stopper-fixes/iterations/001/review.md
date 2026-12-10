@@ -2,7 +2,7 @@
 
 **Schema**: v1
 **Reviewed**: 2026-12-07
-**Overall Verdict**: needs-rework: round 3's two findings are fixed under the maintainer's allowance reset; its verification round follows
+**Overall Verdict**: needs-rework: round 5's two findings are fixed, the second as a class, under the maintainer's second allowance reset; its verification round, round 6, follows
 
 This record covers the review campaign of iteration 001 while it runs. It is written after each round, as a
 records-only change; the sign-off section is added after the last round.
@@ -19,6 +19,8 @@ and after every round.
 | 1, checkpoint after T004 | `run-20261206-223507301-4a950128` | `9486ff6d9` | 2 major, 1 minor | All three to be fixed in this iteration, red first, in the order below (the reviewer session's rulings, 7 Dec) |
 | 2, the whole iteration (T001 to T012, E54) | `run-20261207-035119890-b1b9a201` | `905bcaaad` | 3 major | All three to be fixed in this iteration, red first, in the order below (the reviewer session's rulings, 7 Dec) |
 | 3, round 2's fixes, the sweep and the whole iteration | `run-20261207-074346993-f431e83a` | `790eb1fab` | 1 major, 1 minor | Budget spent with a finding open; the maintainer typed `approved for allowance reset`; both fixed, red first |
+| 4, the reset's fix round | `run-20261207-172707743-143a68a7` | `5cc9f446f` | 1 major | Fixed as a class, red first (DRIFT-037) |
+| 5, the reset's verification round | `run-20261207-191258774-a30d7647` | `d16110ec4` | 2 major | Budget spent with both open; the maintainer typed `approved for allowance reset` again; both fixed, red first, the second as a class (DRIFT-038) |
 
 ## Round 1
 
@@ -177,3 +179,37 @@ edit, and the next step goes to the maintainer.
 
 A correction to the records: the lane runs before rounds 2, 3 and 4 read `run-lane.ps1`'s own exit code, which is
 always 0; the engine's preflights are the real confirmation that the lanes passed (DRIFT-036).
+
+## Round 5
+
+Run `run-20261207-191258774-a30d7647`, launched at 21:12:54 local on 2026-12-07 from the pin `52d8c3ef1` with
+`--live --host codex --design-context-ref docs/review-scope/207-i001-round-5.md`, on `d16110ec4`, pushed and green on
+Specrew CI (run 47892037598), Test (47892037769) and Cross-Platform Validation (47892037719). As for round 4, the
+engine's preflight was the lane check. The preflight passed at 3,401.2 s, the reviewer ran from 3,401.5 s, and the run
+was terminal at 3,697.9 s: completion complete, currentness current, verdict findings, 2 of 2 rounds under the first
+reset used, target digest `1c6d85016`. The reviewer found round 4's finding resolved. Home hook files: 10 hashed before
+the launch and after the round, 0 changed.
+
+| ID | Location | Finding | Outcome |
+| --- | --- | --- | --- |
+| `finding-1131cf538678c533` (major) | `extensions/specrew-speckit/scripts/shared-governance.ps1:5404` | The fix pass matches ENOENT, "command not found", "is not recognized" or "cannot find" anywhere in its output, so a file named like `docs/ENOENT.md` with an unfixable violation reads as the tool unavailable, and the gate warns and lets the sync go on past the violation | Fixed, as rework on T010 (DRIFT-038) |
+| `finding-45e3fe48fba68bc6` (major) | `extensions/specrew-speckit/scripts/shared-governance.ps1:5207` | The lint file collector reads `git diff --name-only` and `git ls-files` as lines; under `core.quotePath=true` a name git quotes, such as `docs/naïve.md`, is looked up by its quoted spelling, not found, and never linted | Fixed as a class, as rework on T010 (DRIFT-038) |
+
+Both were read against the code and are real. The maintainer's standing word of 01:24 local on 2026-12-07 ("we will
+fix all finding always in 207", Round 1 above) made the second a class: every place Specrew reads a path from git. The
+sweep, its readers and its structural guard are in DRIFT-038.
+
+The budget was spent with both findings open. The engine offered the maintainer four lines; the maintainer typed
+`approved for allowance reset` in the crew's session, captured from the typed prompt at 19:18 local on 2026-12-08,
+and the reset was recorded at 19:22 local (`reset-ce38dfbb8dfa837192f0`). It grants one fix round and one
+verification round: round 6 is that verification round. Home hook files: 10 hashed before and after the reset, 0
+changed.
+
+| Finding | Status | Red | Fix | Rework |
+| --- | --- | --- | --- | --- |
+| `finding-1131cf538678c533` | fixed | `061bddb61` (17 of 82) | `4326a296f` (82 of 82) | in round 5's 8.0 on T010 (DRIFT-038) |
+| `finding-45e3fe48fba68bc6` | fixed | `87d1ae3e7` (7 of 94 on Windows, 11 of 98 on Linux) | `ecb89e0c0` (94 of 94, 98 of 98) | in round 5's 8.0 on T010 (DRIFT-038) |
+
+Round 5's rework in all: 8.0 points on T010, outside the cap, for both findings and the sweep (DRIFT-038). The sweep's
+last commit is `a2ffb1338`, pushed and green on Specrew CI (run 48431570330), Test (48431570367) and Cross-Platform
+Validation (48431570429). Round 6 reviews both fixes and the sweep.
