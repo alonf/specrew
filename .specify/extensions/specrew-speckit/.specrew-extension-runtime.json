@@ -288,7 +288,7 @@
     },
     {
       "path": "scripts/git-status-entries.ps1",
-      "sha256": "f2201799668b47e1159cc23c0f43e0d0a5febb7960b9d36533f2b3d1f4460803"
+      "sha256": "1ce6d660a0b7852897253537bcb2988e845d617f752abb7b14abcafa125aefd9"
     },
     {
       "path": "scripts/initialize-workshop-controller-state.ps1",
@@ -464,7 +464,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "643d85ff603e55484ba912b49634cece25c8ac4cd0462c9e8e72037a2c89174f"
+      "sha256": "56c066bd2e7743a25ad1cab01bcfc2f9e6ec7816bbd69a6a1cd78c9d4a05a42c"
     },
     {
       "path": "scripts/validate-versions.ps1",

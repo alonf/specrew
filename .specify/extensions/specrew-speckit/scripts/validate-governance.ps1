@@ -4096,7 +4096,9 @@ function Get-IterationDirtyCanonicalArtifacts {
 
     # Feature 207 round 2 sweep (reader 5): the shared NUL-separated reader. Plain porcelain quoted a path with a space
     # or a non-ASCII character, so a record under such a feature folder matched no canonical path and went unseen.
-    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @($iterationRelativePath)
+    # -ProjectRelative: the canonical paths are relative to the project root, which can be nested inside the repository
+    # (review round 6 sweep, string-only sites).
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @($iterationRelativePath) -ProjectRelative
     if (-not $status.Ok) {
         throw 'Unable to inspect git working tree state for the iteration directory.'
     }

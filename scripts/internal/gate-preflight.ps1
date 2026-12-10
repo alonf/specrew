@@ -34,7 +34,9 @@ function Get-SpecrewGatePreflightStatus {
     # Feature 207 round 2 (finding-711a4cc7460f83fa): the shared NUL-separated reader, so a path with a space or a
     # non-ASCII character is read literally - plain porcelain quoted it, and it then matched no lint repair and no
     # governance-record pattern. A rename is one entry, under its new path.
-    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot
+    # -ProjectRelative: the patterns below and the lint step's repaired paths are relative to the project root, which can
+    # be nested inside the repository (review round 6 sweep, string-only sites).
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -ProjectRelative
     if (-not $status.Ok) { throw "git status failed for '$ProjectRoot'." }
     foreach ($entry in @($status.Entries)) {
         $normalized = [string]$entry.Path

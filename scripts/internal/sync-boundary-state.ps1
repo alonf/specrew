@@ -1587,7 +1587,9 @@ function Invoke-PreBoundaryMarkdownLintGate {
     # (feature 207 round 2, with finding-711a4cc7460f83fa).
     $dirtyBefore = $null
     try {
-        $statusBefore = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot
+        # -ProjectRelative: compared with the repaired files' paths relative to the project root, which can be nested
+        # inside the repository (review round 6 sweep, string-only sites).
+        $statusBefore = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot -ProjectRelative
         if ($statusBefore.Ok) {
             $dirtyBefore = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             foreach ($entry in @($statusBefore.Entries)) {
@@ -1719,7 +1721,9 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
     # with a space or a non-ASCII character, so the lint step's literal repaired paths never matched it. git's warnings
     # on stderr ("could not open directory ...") are not entries: the reader keeps them out, as the ErrorRecord skip did.
     try {
-        $status = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot
+        # -ProjectRelative: the patterns below and the lint step's repaired paths are relative to the project root, which
+        # can be nested inside the repository (review round 6 sweep, string-only sites).
+        $status = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot -ProjectRelative
     }
     catch {
         Write-Warning ("[feature-closeout-working-tree-gate] git status raised: {0}; skipping gate." -f $_.Exception.Message)

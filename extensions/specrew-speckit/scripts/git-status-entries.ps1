@@ -19,16 +19,40 @@ function Get-SpecrewGitStatusEntries {
     #   Ok        - git ran and exited 0
     #   ExitCode  - git's exit code (-1 when it could not start)
     #   Entries   - Status (the two status letters), Path, SourcePath (a rename's or copy's source, else $null)
+    # -ProjectRelative: for the checks that compare a path with names relative to the project root, or classify it by
+    # patterns anchored there. Only the project's own folder is read (the pathspec '.', when none is given), and each
+    # path is given relative to the project root: git's prefix for this folder (`rev-parse --show-prefix`, read raw) is
+    # removed. In a project nested inside its repository git's top-relative 'proj/.specrew/x' matched none of them
+    # (review round 6 sweep, string-only sites). A rename's source outside the project keeps git's path. Without the
+    # prefix, nothing is read (Ok is $false).
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [AllowEmptyCollection()][string[]]$Pathspec = @()
+        [AllowEmptyCollection()][string[]]$Pathspec = @(),
+        [switch]$ProjectRelative
     )
+
+    $prefix = ''
+    if ($ProjectRelative.IsPresent) {
+        $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-prefix')
+        if (-not $prefixRead.Ok) { return [pscustomobject]@{ Ok = $false; ExitCode = $prefixRead.ExitCode; Entries = @() } }
+        $prefix = [string]$prefixRead.Value
+        if (@($Pathspec).Count -eq 0) { $Pathspec = @('.') }
+    }
 
     $arguments = @('status', '--porcelain=v1', '-z', '--untracked-files=all')
     if (@($Pathspec).Count -gt 0) { $arguments += @('--') + @($Pathspec | ForEach-Object { [string]$_ }) }
     $run = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments $arguments
     $result = [pscustomobject]@{ Ok = [bool]$run.Ok; ExitCode = $run.ExitCode; Entries = @() }
-    if ($run.Ok) { $result.Entries = @(ConvertFrom-SpecrewGitStatusZ -Records $run.Records) }
+    if ($run.Ok) {
+        $entries = @(ConvertFrom-SpecrewGitStatusZ -Records $run.Records)
+        if ($prefix.Length -gt 0) {
+            foreach ($entry in $entries) {
+                if (([string]$entry.Path).StartsWith($prefix, [StringComparison]::Ordinal)) { $entry.Path = ([string]$entry.Path).Substring($prefix.Length) }
+                if ($null -ne $entry.SourcePath -and ([string]$entry.SourcePath).StartsWith($prefix, [StringComparison]::Ordinal)) { $entry.SourcePath = ([string]$entry.SourcePath).Substring($prefix.Length) }
+            }
+        }
+        $result.Entries = $entries
+    }
     return $result
 }
 
