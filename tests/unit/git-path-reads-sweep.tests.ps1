@@ -2307,6 +2307,73 @@ $out | ConvertTo-Json -Compress
         Assert-True (@($patch26.'[ab].ps1').Count -eq 1 -and [string]@($patch26.'[ab].ps1')[0] -ceq ('+++ b/' + $prefix26 + 'src/[ab].ps1')) ("{0}: src/[ab].ps1's patch is its own, its name never read as a pattern that matches src/a.ps1 (got: [{1}])" -f $spec26.Name, (@($patch26.'[ab].ps1') -join ' | '))
     }
 
+    # Review round 6 sweep, the string-only sites. `git status --porcelain` names a path from the repository's top level;
+    # these checks compare it with names relative to the project root, or classify it by patterns anchored there. In a
+    # project nested inside its repository: the validator's dirty-artifact check (validate-governance.ps1
+    # Get-IterationDirtyCanonicalArtifacts) saw no dirty iteration record; the gate preflight (gate-preflight.ps1) took
+    # a .specrew record for product work; the lint gate (sync-boundary-state.ps1) returned the crew's own dirty file as
+    # one it repaired; and neither working-tree check exempted the lint step's repairs - the closeout gate counted no
+    # uncommitted implementation file at all.
+    $fnValidate27 = Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/validate-governance.ps1' @('Get-IterationCanonicalArtifactRelativePaths', 'Get-IterationDirtyCanonicalArtifacts')
+    foreach ($spec27 in @(@{ Name = 'a nested project'; Repo = 'g27n'; Prefix = 'proj' }, @{ Name = 'control: a top-level project'; Repo = 'g27t'; Prefix = '' })) {
+        Write-Host ("Case 27 ({0}): the working-tree checks read git's status paths as paths in this project" -f $spec27.Name)
+        $repo27 = New-SweepRepo $spec27.Repo
+        $root27 = if ($spec27.Prefix) { [IO.Path]::Combine($repo27, $spec27.Prefix) } else { $repo27 }
+        $iter27 = [IO.Path]::Combine($root27, 'specs', '207-n', 'iterations', '001')
+        [IO.Directory]::CreateDirectory($iter27) | Out-Null
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($root27, 'docs')) | Out-Null
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($root27, '.specrew')) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($iter27, 'state.md'), "# State`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root27, '.specrew', 'notes.md'), "notes`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root27, 'docs', 'guide.md'), "#Fixable guide`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root27, 'docs', 'crew-note.md'), "# Note`n")
+        $null = Save-SweepCommit $repo27 'base'
+        $rootFull27 = (Resolve-Path -LiteralPath $root27).Path
+        $iterFull27 = [IO.Path]::Combine($rootFull27, 'specs', '207-n', 'iterations', '001')
+
+        [IO.File]::WriteAllText([IO.Path]::Combine($iter27, 'state.md'), "# State`n`nEdited.`n")
+        $dirty27 = @(& { . ([scriptblock]::Create($fnValidate27)); Get-IterationDirtyCanonicalArtifacts -IterationDirectory $iterFull27 -ProjectRoot $rootFull27 })
+        Assert-True (@($dirty27 | Where-Object { ([string]$_.Path).EndsWith('specs/207-n/iterations/001/state.md', [StringComparison]::Ordinal) }).Count -eq 1) ("{0}: the validator sees the iteration's state.md dirty (got: [{1}])" -f $spec27.Name, (@($dirty27 | ForEach-Object { $_.Path }) -join ' | '))
+        $null = & git -C $repo27 checkout --quiet -- . 2>&1
+
+        [IO.File]::WriteAllText([IO.Path]::Combine($root27, '.specrew', 'notes.md'), "notes`nmore`n")
+        $status27 = @(Get-SpecrewGatePreflightStatus -ProjectRoot $rootFull27)
+        $notes27 = @($status27 | Where-Object { ([string]$_.path).EndsWith('.specrew/notes.md', [StringComparison]::Ordinal) })
+        Assert-True ($notes27.Count -eq 1 -and [string]$notes27[0].writer -ceq 'governance-record') ("{0}: the gate preflight classes .specrew/notes.md as a governance record (got: [{1}])" -f $spec27.Name, (@($status27 | ForEach-Object { '{0}={1}' -f $_.path, $_.writer }) -join ' | '))
+        $null = & git -C $repo27 checkout --quiet -- . 2>&1
+
+        # The lint step repairs docs/guide.md (clean before it) and docs/crew-note.md (the crew's own edit, dirty before it).
+        [IO.File]::WriteAllText([IO.Path]::Combine($root27, 'docs', 'crew-note.md'), "# Note`n`n#Fixable crew edit`n")
+        $changed27 = @('guide.md', 'crew-note.md' | ForEach-Object { [IO.Path]::Combine($rootFull27, 'docs', $_) })
+        $gate27 = & {
+            function Get-ChangedMarkdownFiles { param([string]$ProjectRoot) return $changed27 }
+            function npx {
+                $argList = @($args | ForEach-Object { [string]$_ })
+                $global:LASTEXITCODE = 0
+                if ($argList -contains '--fix') {
+                    foreach ($rel in @($argList | Where-Object { $_ -match '\.md$' })) {
+                        $full = [IO.Path]::Combine((Get-Location).Path, $rel)
+                        $text = [IO.File]::ReadAllText($full)
+                        $fixed = $text -replace '(?m)^#(?=[A-Za-z])', '# '
+                        if ($fixed -cne $text) { [IO.File]::WriteAllText($full, $fixed, [Text.UTF8Encoding]::new($false)) }
+                    }
+                }
+            }
+            Invoke-PreBoundaryMarkdownLintGate -ProjectPath $rootFull27 2>$null
+        }
+        $repaired27 = [string[]]@(if ($null -ne $gate27 -and $gate27.PSObject.Properties['RepairedCleanPaths']) { @($gate27.RepairedCleanPaths) })
+        Assert-True ($repaired27.Count -eq 1 -and ([string]$repaired27[0]).EndsWith('docs/guide.md', [StringComparison]::Ordinal)) ("{0}: the lint gate returns docs/guide.md only, never the crew's dirty docs/crew-note.md (got: [{1}])" -f $spec27.Name, ($repaired27 -join ' | '))
+        $null = & git -C $repo27 checkout --quiet -- (($spec27.Prefix + '/docs/crew-note.md').TrimStart('/')) 2>&1
+        $check27 = @((Invoke-SpecrewGatePreflight -ProjectRoot $rootFull27 -BoundaryType plan -LintRepairedPaths $repaired27).checks | Where-Object { $_.name -eq 'working-tree' })[0]
+        Assert-True ([string]$check27.status -ceq 'pass') ("{0}: the gate preflight does not count the lint step's own repair (status: {1}; {2})" -f $spec27.Name, $check27.status, $check27.message)
+        $closeErr27 = $null
+        try { Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $rootFull27 -BoundaryType 'feature-closeout' -LintRepairedPaths $repaired27 3>$null } catch { $closeErr27 = $_.Exception.Message }
+        Assert-True ($null -eq $closeErr27) ("{0}: the closeout gate does not count the lint step's own repair (refused: {1})" -f $spec27.Name, $closeErr27)
+        $closeErrNoList27 = $null
+        try { Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $rootFull27 -BoundaryType 'feature-closeout' 3>$null } catch { $closeErrNoList27 = $_.Exception.Message }
+        Assert-True ($null -ne $closeErrNoList27 -and $closeErrNoList27.Contains('docs/guide.md')) ("{0}: without the repaired list the closeout gate refuses on the uncommitted docs/guide.md (refused: {1})" -f $spec27.Name, $closeErrNoList27)
+    }
+
     $child25 = Join-Path $work 'trunk-child.ps1'
     [IO.File]::WriteAllText($child25, @'
 param([string]$Orchestrator, [string]$Project)
