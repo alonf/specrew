@@ -22,16 +22,16 @@
 
 ## Summary
 
-**Total drift events**: 38
-**Resolution rate**: 100% (38/38 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 39
+**Resolution rate**: 100% (39/39 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 and DRIFT-038, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
+DRIFT-031 to DRIFT-033 and DRIFT-037 to DRIFT-039, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030 and DRIFT-034 to DRIFT-036, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
 and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), 1.0 (round 4: T010) and 8.0 (round 5: T010,
-the git-path sweep, DRIFT-038), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
+the git-path sweep, DRIFT-038), and round 6 (T010, the nested-project sweep, DRIFT-039, the figure awaiting the reviewer session's ruling), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
 maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -1128,6 +1128,91 @@ The gate, before and after:
   `.ps1` and `.psm1` under `scripts/`, `extensions/`, `.specify/extensions/`, `hosts/` and `templates/` and the root
   module, outside a recorded list keyed by file and function with exact counts (stale entries fail too); its control
   plants five violations and it fires on all five. Each reader's own suite fails if its site reads another way.
+
+### DRIFT-039 — Round 6 sweep: a path git gives is read from the folder git gave it for, in a project nested inside its repository (rework on T010)
+
+- **Origin**: round 6 (`run-20261210-120808190-58e02572`, on `8d55918ed`) resolved both round-5 findings and found one,
+  `finding-0df8fa627c2e5d36` (major): the reviewed-state digest's cache key
+  (`Get-ContinuousCoReviewDigestWorktreeKey`) joined a path `git status` gave, relative to the repository's top level,
+  to the project root with Join-Path. In a project nested inside its repository the key hashed files under
+  `<project>/<project>/`, which do not exist, so an edit changed no key and a stale review could be reused; off Windows
+  Join-Path also read a '\' in the name as a separator. Red `ed9deff26` (4 of 257 on Windows, 6 of 348 on Linux),
+  fix `388a2613c`: the top level is read once through the shared single-value reader, `ls-files -s` runs there, and the
+  file is found with `[IO.Path]::Combine` and `[IO.File]`; without the top level there is no key and no cache reuse.
+- **The class**: git gives a path relative to one folder, and Specrew read it from another. Status, diff and
+  `<rev>:<path>` paths are relative to the repository's top level; ls-files, ls-tree, plain pathspecs and `--show-prefix`
+  are relative to the folder git runs in. When the project root is the top level the two agree, so every top-level
+  test passed. The reviewer session's ruling, by the maintainer's word of 01:24 on 7 Dec ("we will fix all finding
+  always in 207"): the inventory's sites, each with a red that shows a wrong result in a nested project, or recorded
+  with the reason.
+- **The sweep**, each item one red commit and one fix commit, Windows and Linux (WSL) counts in each subject:
+  - G1, `562e25ecc` / `2b6a29cf2`: the reviewer artifacts' module graph and sensitive-touchpoint scan, and the
+    post-ship proposal check, read a changed file through Join-Path and Test-Path/Get-Content. In a nested project the
+    module graph missed a dot-source and the scan missed a secret; off Windows a touched `src/va\ult.ps1` was not read
+    and an edited `proposals/9xx-back\slash.md` was reported as deleted. The scaffold gained
+    `Get-ScaffoldGitTopLevel` and `Read-ScaffoldChangedFileText`.
+  - G2, `a99561602` / `dcf5aa111`: the public-API delta and the dependency report read a changed file's current text
+    under the project root and its baseline from the top level, so in a nested project every symbol and dependency
+    read as removed.
+  - G4, `bc169bda2` / `12327cef7`: `specrew where --worktrees` read each worktree's `.specify` and `.specrew` at the
+    worktree's top level and marked the current worktree by comparing a top level with the project root, so a nested
+    project showed no feature, no boundary and no current worktree; the review baseline read `co_review_trunk` from the
+    top level's config, so a nested project's configured trunk was never used (the trunk resolver takes `-ConfigRoot`).
+  - The git-object pair, `e6fa8b201` / `8aa42ed7a`: the stage-evidence gate listed the bound tree relative to the
+    project but read a content row from the top level, so a recorded clarify session read as unverifiable; it now
+    reads `<tree>:./<path>`. `Get-DiffPatchLines` passed git's path as a plain pathspec: empty in a nested project,
+    and in any project `src/[ab].ps1` was read as a pattern that also matched `src/a.ps1`; it now passes
+    `:(top,literal)<path>`. It has no caller today.
+  - The string-only sites, `5a99f2917` / `820713415`: the shared status reader takes `-ProjectRelative` (the project's
+    own folder, each path relative to the project root, git's prefix removed). The validator's dirty-artifact check,
+    the gate preflight's classification, the lint gate's before-set and the closeout working-tree gate use it. In a
+    nested project the validator saw no dirty iteration record, the preflight took a `.specrew` record for product
+    work, the lint gate returned the crew's own dirty file as its repair, and the closeout gate counted no uncommitted
+    implementation file at all. The closeout gate (`sync-boundary-state` `:1722`) was not in the inventory; it was
+    found while building this red and shares the repaired-files list.
+  - The restart check, `674f854a0` / `acd7f59bc`: specrew start listed changed session-loaded files by top-relative
+    name against a record keyed relative to the project root, so in a nested project start's own write, and an
+    instructions file whose only change is Specrew's managed block, each recommended a restart. It now uses
+    `git diff --relative` and reads `<rev>:./<path>`.
+- **Recorded, not changed**:
+  - G5, `review-target-port` `:332`: a '\' there would be in the project folder's own name, and the snapshot fails
+    first at `:231` (`Resolve-Path -LiteralPath` on the project root). Under E72, the reviewer session's ruling.
+  - `validate-governance` `:688` (a non-literal pathspec): the top-level-equals-project guard applies there.
+  - `worktree-awareness` `:207` (is_current) and `sync-boundary-state` `:1608` were shown wrong and fixed inside G4
+    and the string-only pair.
+  - The module graph's '\' read is fixed by G1 but has no red: `Resolve-ModuleReference` (scaffold `:1172-1184`, an E66
+    overlap, not folded in) folds the '\' when it resolves the import. The other E66 overlap, worktree-reviewer
+    `:136/:140`, is marked too.
+  - New E entries: E71 (the digest key's status listing has no pathspec, so a nested project's key also changes for
+    edits outside it: an extra review, never a stale one); E72 (off Windows, a '\' in a folder at or above the project
+    is a separator to every PowerShell path cmdlet, even with `-LiteralPath`; probe `r6-probe-cmdlets.ps1`; it takes
+    in the inventory's section C, the '\' half of G4, G5 and the machinery joins in review-campaign-orchestrator
+    `:292/:296` and worktree-reviewer `:727`). Both await the maintainer's placement.
+- **The guard, not added**: the narrow form (inside one function that calls a shared git reader, Join-Path, a path
+  cmdlet or `[IO.Path]`/`[IO.File]` whose argument is the `.Path` or `.RelativePath` of a loop variable over the
+  reader's records) was run over every shipped script at `8d55918ed` and at `acd7f59bc`: 0 hits in either. Of the 11
+  sites, 2 read git in the same function as the join (the digest `:312`, the validator `:928`), and both reach it
+  through an intermediate variable (`$relative`; a filtered, reordered `$relativePath`); the other 9 receive the path
+  as a parameter, an object property set three functions away, a worktree record or a single value. It catches 0 of
+  the 2 in-function sites, so by the ruling it is not added; catching them needs data-flow tracking that a text or
+  AST guard does not do well. Each group's red stays in `git-path-reads-sweep.tests.ps1` as its regression test.
+- **The EXIT=128 sighting**: unexplained. One Windows run of `git-path-reads-sweep.tests.ps1`, while the G1
+  red was being built (13:29:46 to 13:34:27 UTC on 10 Dec), failed 9 assertions in older cases and ended with
+  EXIT=128 and no summary line; the shared reader's reads there came back from git with exit 1, so git started and
+  refused. The 9: "--show-toplevel is the repository's path exactly, leading space and all"; "--show-prefix keeps the
+  subfolder's leading space"; "at the root, --show-prefix is empty: only the final newline is stripped"; "outside a
+  repository the reader is not Ok and returns git's exit code 128" (got False/1); "on a code page 437 console,
+  --show-toplevel is the repository's path exactly"; and the turn snapshot and the session delta recording
+  'notes.md' by its path inside the project, each on this console and on a code page 437 console. Nothing else of
+  this session was running then (the 13-suite run had ended at 13:26:40 UTC). An automatic third-party software
+  install ran on the machine from 13:31:27 to 13:33:07 UTC, with a restore point and two power events in the window;
+  that is a match in time, not a shown cause. The rerun minutes later was clean, and so was every run after it. On
+  the reviewer session's condition, five runs of the suite alone on Windows at `acd7f59bc`, each with a private home
+  (15:35 to 15:49 UTC): 295 of 295 each, EXIT=0 each. The records commit after `acd7f59bc` changes only Markdown.
+- **Effort**: rework on T010, outside the cap; the figure awaits the reviewer session's ruling.
+- **Class closure**: NONE as a structural guard (above). Every site the inventory found is either fixed with a
+  nested-project red and a top-level control in `git-path-reads-sweep.tests.ps1` (cases 22 to 28) or recorded with
+  its reason; the next site of this shape is caught only by a test that runs the project nested.
 
 <!--
   Every new ### DRIFT-... event includes:
