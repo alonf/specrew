@@ -2266,6 +2266,47 @@ $out | ConvertTo-Json -Compress
         $null = & git -C $repo25 worktree remove --force $wt25 2>&1
     }
 
+    # Review round 6 sweep, the git-object pair. The stage-evidence gate (Get-SpecrewBoundaryStageEvidence,
+    # shared-governance.ps1) lists the bound tree with `git ls-tree` from the project root - which lists the project's
+    # own folder, relative to it - then reads a content row with `git show <tree>:<path>`, where the path is taken from
+    # the repository's top level. In a project nested inside its repository the owed spec.md is listed but not read,
+    # so the clarify evidence reads as unverifiable. Get-DiffPatchLines (scaffold-reviewer-artifacts.ps1) passed git's
+    # top-relative path as a plain pathspec, which git takes relative to the project and as a glob.
+    foreach ($spec26 in @(@{ Name = 'a nested project'; Repo = 'g26n'; Prefix = 'proj' }, @{ Name = 'control: a top-level project'; Repo = 'g26t'; Prefix = '' })) {
+        Write-Host ("Case 26 ({0}): the stage-evidence gate reads a content row from the bound tree" -f $spec26.Name)
+        $repo26 = New-SweepRepo $spec26.Repo
+        $root26 = if ($spec26.Prefix) { [IO.Path]::Combine($repo26, $spec26.Prefix) } else { $repo26 }
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($root26, 'specs', '207-nested')) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($root26, 'specs', '207-nested', 'spec.md'), "# Spec`n`n## Clarifications`n`n### Session 2026-01-01`n`n- Q: none`n")
+        $null = Save-SweepCommit $repo26 'spec'
+        $tree26 = [string](& git -C $repo26 rev-parse 'HEAD^{tree}')
+        $rootFull26 = (Resolve-Path -LiteralPath $root26).Path
+        $ev26 = Get-SpecrewBoundaryStageEvidence -ProjectRoot $rootFull26 -Boundary 'clarify' -FeaturePath ([IO.Path]::Combine($rootFull26, 'specs', '207-nested')) -ArtifactStateId $tree26
+        Assert-True ([bool]$ev26.Satisfied -and [bool]$ev26.Checked -and -not [bool]$ev26.Unverifiable) ("{0}: the clarify session in spec.md is read from the bound tree (satisfied: {1}; unverifiable: {2}; missing: {3})" -f $spec26.Name, $ev26.Satisfied, $ev26.Unverifiable, (@($ev26.Missing) -join ' | '))
+
+        Write-Host ("Case 26b ({0}): the patch of one changed file is that file's patch only" -f $spec26.Name)
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($root26, 'src')) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($root26, 'src', 'one.ps1'), "1`n")
+        $base26 = Save-SweepCommit $repo26 'base'
+        [IO.File]::WriteAllText([IO.Path]::Combine($root26, 'src', 'one.ps1'), "1`n2`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root26, 'src', '[ab].ps1'), "x`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root26, 'src', 'a.ps1'), "y`n")
+        $null = Save-SweepCommit $repo26 'head'
+        $patch26 = & {
+            . ([scriptblock]::Create($scaffoldFns23))
+            $files = @((Get-DiffArtifacts -ProjectRoot $rootFull26 -BaselineRef $base26).Files)
+            $result = [ordered]@{}
+            foreach ($leaf in @('one.ps1', '[ab].ps1')) {
+                $entry = @($files | Where-Object { ([string]$_.Path).EndsWith('src/' + $leaf, [StringComparison]::Ordinal) })
+                $result[$leaf] = if ($entry.Count -eq 1) { @(Get-DiffPatchLines -ProjectRoot $rootFull26 -BaselineRef $base26 -Path ([string]$entry[0].Path) | Where-Object { ([string]$_).StartsWith('+++ ', [StringComparison]::Ordinal) }) } else { @('(not listed)') }
+            }
+            [pscustomobject]$result
+        }
+        $prefix26 = if ($spec26.Prefix) { $spec26.Prefix + '/' } else { '' }
+        Assert-True (@($patch26.'one.ps1').Count -eq 1 -and [string]@($patch26.'one.ps1')[0] -ceq ('+++ b/' + $prefix26 + 'src/one.ps1')) ("{0}: src/one.ps1's patch is its own (got: [{1}])" -f $spec26.Name, (@($patch26.'one.ps1') -join ' | '))
+        Assert-True (@($patch26.'[ab].ps1').Count -eq 1 -and [string]@($patch26.'[ab].ps1')[0] -ceq ('+++ b/' + $prefix26 + 'src/[ab].ps1')) ("{0}: src/[ab].ps1's patch is its own, its name never read as a pattern that matches src/a.ps1 (got: [{1}])" -f $spec26.Name, (@($patch26.'[ab].ps1') -join ' | '))
+    }
+
     $child25 = Join-Path $work 'trunk-child.ps1'
     [IO.File]::WriteAllText($child25, @'
 param([string]$Orchestrator, [string]$Project)
