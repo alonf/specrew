@@ -22,15 +22,16 @@
 
 ## Summary
 
-**Total drift events**: 37
-**Resolution rate**: 100% (37/37 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 38
+**Resolution rate**: 100% (38/38 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033 and DRIFT-037, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
+DRIFT-031 to DRIFT-033, DRIFT-037 and DRIFT-038, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030 and DRIFT-034 to DRIFT-036, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
-and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), and 1.0 (round 4: T010), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
+and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), 1.0 (round 4: T010) and 8.0 (round 5: T010,
+the git-path sweep, DRIFT-038), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
 maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -1024,6 +1025,109 @@ The gate, before and after:
 | Unchecked batches | halted without naming the violations | one message names both | Case 11 |
 | Violations | halted | halted, naming a later launch's failure | Cases 5, 9, 14 |
 | Preflight-only | an elseif chain let a launch failure or the tool unavailable hide the violations | each established item warned on its own | Cases 9, 10, 12 |
+
+### DRIFT-038 — Round 5 sweep: every git path Specrew reads is taken as git wrote it, through the shared readers (rework on T010)
+
+- **Origin**: round 5 (`run-20261207-191258774-a30d7647`) found `finding-45e3fe48fba68bc6`: the lint file collector read
+  `git diff --name-only` and `git ls-files` as lines under `core.quotePath=true`, so a name git quotes, or one with a
+  leading space, was never linted. Red `87d1ae3e7`, fix `ecb89e0c0`. Round 5's other finding,
+  `finding-1131cf538678c533` (the fix pass read its own ENOENT diagnostics as the tool unavailable), is `061bddb61` /
+  `4326a296f`. The maintainer's word, relayed with the time (01:24 on 7 Dec, "we will fix all finding always in 207"),
+  made the first a class: every place Specrew reads a path from git.
+- **The class**: git writes paths with '/' and quotes, escapes or lets the console's code page decode them unless it is
+  read NUL-separated or as one raw value in its own UTF-8 process. A backslash, a leading or trailing space and a
+  non-ASCII character are all legal in a git path. So a git path is never trimmed, never rewritten '\' to '/', and
+  never read through PowerShell's native pipe. A path Specrew builds for the file system converts only the platform's
+  own separator.
+- **The readers**: `git-status-entries.ps1` holds both shared readers. `Invoke-SpecrewGitNulRecords` (round 2) gained
+  `-InputRecords` (`ba1305888` / `4182a57cd`), written to git's stdin while stdout and stderr drain, for
+  `check-ignore --stdin -z`. `Invoke-SpecrewGitValue` is new (`91175004a` / `9b2f00b6f`): one raw value, only the final
+  newline removed.
+- **The sweep**, each item one red commit and one fix commit, in the reviewer's order. The full map is the 120 commits
+  `git log --reverse --fixed-strings --grep='round 5 sweep' c06728c14..a2ffb1338`, from `4ae402d6b` to `a2ffb1338`;
+  every one carries the phrase in its subject. The round's two findings and the held-suite commits are outside it.
+  - Groups #1 to #20, the NUL readers: forge-neutral PR context (#1), reviewer artifacts with E1 (#2), stage-evidence
+    gate (#3), `Get-ChangedIterations` (#4), cited files (#5), source drift (#6), post-ship proposals (#7), reviewer
+    closeout (#8), checkpoint diff with E3 (#9), the sign-off gate (#10 to #12), the reviewed-state digest (#13, #14),
+    tracker honesty (#15), the worktree reader's check-ignore and names diff (#16, #17), init's per-session untrack
+    (#18), the worktree list (#19, with git before 2.36: `5ef8bb487` / `dc1e23742`), start's session-loaded check with
+    E3 (#20). The co-review runtime loads the reader when present and fails closed at call time without it
+    (`756d446b8` / `3404f23d9`).
+  - E2 and the backslash group: `Test-IsManifestPath` in both copies, the literal-pathspec primitive (`-FromGit`), the
+    digest's strip predicate, the sign-off finalization, the campaign's verification support.
+  - The inventory, groups A (fail-open), B (wrong file read or acted on) and C (a result changes), 4, 6 and 5 pairs.
+    B2 (`5e10e818c` / `d53974649`) is also a behaviour fix: the start-written record's glob expansion followed a
+    symlinked or junction folder out of the project; the walk now follows a link only when its target is inside.
+  - D, the single values, 14 scripts: the turn snapshot, the hook dispatcher, `Get-SpecrewGitScanScope`, the
+    validator's scope, the co-review identity (for a project in ' lead café' its fallback identity, meant to be the
+    subtree's tree id, became the argument text 'HEAD:lead café' that git echoed back for an unresolvable path), the
+    reviewer's worktree, the checkpoint diff, the review target, the process context, the orchestrator ('has no
+    commits'), the implementer evidence, the campaign's target root, the digest, the task launcher, the handover, the
+    two t060 smokes.
+- **Defects worth naming**:
+  - **Fail-open containment (Linux only)**: `Resolve-ReviewCampaignTargetExternalRoot` (`:2659`) took the top level
+    trimmed, so a repository folder 'trail-top ' read as its sibling 'trail-top' and a target root inside the
+    repository passed the containment check. Red `da007e13e` (1 of 321, WSL; cannot exist on Windows), fix `e46f4e411`.
+  - **The reviewed identity**: when the main repository sits under a non-ASCII folder (the red used 'dg-café') and is
+    read through a console whose code page is not UTF-8, `--git-path` from a linked worktree answers with an absolute
+    path the console decoded wrongly; the digest's temporary index was never seeded from the real one, and a
+    tracked-but-ignored file left the identity a review certifies. Red `b589980b4`, fix `26f0ed37d`.
+  - **Origin paths reaching the reviewer**: the process context and the implementer evidence copy did not scrub a
+    nested project's repository path. Reds `7ec8e6380`, `e762c07dc`; fixes `0e020d791`, `7bffe9900`.
+- **Investigated, no defect**: the magic pathspec. Probed with Git for Windows 2.56.0.windows.4 and Linux git 2.43.0:
+  git compares a pathspec literally before it globs it, so `proj[1]/` scopes to its own folder beside `proj1`, and the
+  literal machinery excludes match the same way; a glob exclude would mis-match under a bracketed prefix, but every
+  such parent is itself a literal machinery entry in a deployed project. Kept as a green guard, `525fb70bb`. The first
+  Linux "red" was the test's own artifact: PowerShell globs a bare variable argument to a native command (E68).
+- **Recorded, not changed** (each pinned by the structural guard's list where it is a native read):
+  - Emptiness only: `Test-SpecrewIsGitRepoRoot`, post-bootstrap `:36`. Display only: post-bootstrap `:76`, the start
+    trigger list (Windows form), `ProjectMetadataAccessor` `:968/:969`, `sync-boundary-state` `:1800`. Exit code only:
+    specrew-start `:2203` (one occurrence of `$gitRoot`, checked by AST). No-op: worktree-reviewer `:134`. Emptiness
+    checks in `live-engine-pin` `:34` and the three t060 scripts. `scaffold-reviewer-artifacts` `:1181` is source text.
+  - No production caller, for a removal proposal: `review-identity-contracts` `:294`, `design-analysis-gate`
+    `:1373/:1387`.
+  - New E entries:
+    - E66: 72 file-system '\'→'/' rewrites. Awaiting the maintainer's placement.
+    - E67: stale-cleanup-e2e red since `837b4f09a` (206), because the FR-024 confirmation has no non-console path.
+      Iteration 2, the maintainer's word of 16:20 on 9 Dec ("207: add E67 to iteration 2").
+    - E68: on Linux a bare variable argument to a native command is globbed (123 `git -C` sites, 2 tar, 23
+      `pwsh -File`, 5 other git path options). Iteration 2, the maintainer's word of 00:50 on 10 Dec ("207: add E68
+      to iteration 2").
+    - E69: a second flusher re-reads an outage-buffer file it did not claim, giving a duplicate journal line by
+      contract. Awaiting the maintainer's placement.
+- **The held release suites**: run under the maintainer's word of 14:00 on 9 Dec, inside temp projects with a private
+  home, the home hook hash checked before the run and after each suite: unchanged throughout. 27 of 28 green; 12 moved
+  off the worktree's `.scratch` to temp roots first (test-only). start-recovery-flow is 5 of 6: its stale-cleanup-e2e
+  is E67, unpinned on purpose.
+- **Process slips, each caught before it could stand and fixed in its own commit or before the push**:
+  - The co-review runtime made the shared reader a hard dependency (groups #9, #13 and #14), so a deployed project
+    without the `.specify` copy failed to load; this was the one red push of the sweep (below), fixed by the soft load.
+  - A drift id in a deployed comment (self-leak-lint, `064823bed`).
+  - An OS-family case rule in a new walk (path-identity, `d7db25e9c`).
+  - A moved comment naming a downstream project (the scan of added lines, `f74fb2f48`). Check before commit: a moved
+    line is an added line.
+  - The A4 red (`854bd6627`) first expected a root `.md` to read as source, but a root Markdown file counts as records
+    downstream; the red was amended before the push to use `tasks-progress.yml`.
+  - One diagnostic copy of the maintainer's user profile was made to the session scratchpad to confirm a held suite's
+    cause, then deleted at once; never again (the suite writes its own made-up profile).
+- **CI**: two red pushes in the round.
+  - `7974d1f2d`, Specrew CI run 48128460116, Deterministic gate, co-review-deploy-completeness ("Expected:
+    'LOADS-AND-FIRES'"): the hard reader dependency above. Fixed by the soft load, `756d446b8` / `3404f23d9`; green
+    from the next push.
+  - `a4966ed6e`, Cross-Platform Validation run 48343955817, macOS journal case (e): the DRIFT-023 wall-clock class on
+    code the push did not change (E59 sighting; E69 explains the 4001st line). Failed jobs rerun on the maintainer's
+    word of 00:50 on 10 Dec ("207: rerun the failed macOS job on a4966ed6e"): green, attempt 2 of run 48343955817,
+    the macOS job a success at 00:57 local.
+  - Every other push was green on all three workflows.
+- **Effort**: 8.0 points of rework on T010, outside the cap, not spread over the task rows. Basis: about 60 red/fix
+  pairs, the two shared readers with the `-InputRecords` extension, one structural guard and the investigations,
+  rated against round 2's six-reader sweep at 2.5 points (DRIFT-027). The figure is the reviewer session's ruling
+  under the maintainer's delegation for 207, not a measured value.
+- **Class closure**: the structural guard in `git-path-reads-sweep.tests.ps1` (Case G, `a2ffb1338`) fails on any
+  native single-value git path read and any trim or '\'→'/' rewrite of the shared readers' output, in every shipped
+  `.ps1` and `.psm1` under `scripts/`, `extensions/`, `.specify/extensions/`, `hosts/` and `templates/` and the root
+  module, outside a recorded list keyed by file and function with exact counts (stale entries fail too); its control
+  plants five violations and it fires on all five. Each reader's own suite fails if its site reads another way.
 
 <!--
   Every new ### DRIFT-... event includes:
