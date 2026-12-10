@@ -31,7 +31,7 @@ DRIFT-030 and DRIFT-034 to DRIFT-036, records)
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
 and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), 1.0 (round 4: T010) and 8.0 (round 5: T010,
-the git-path sweep, DRIFT-038), and round 6 (T010, the nested-project sweep, DRIFT-039, the figure awaiting the reviewer session's ruling), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
+the git-path sweep, DRIFT-038), and 3.0 (round 6: T010, the nested-project sweep, DRIFT-039), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
 maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -1168,8 +1168,10 @@ The gate, before and after:
     the gate preflight's classification, the lint gate's before-set and the closeout working-tree gate use it. In a
     nested project the validator saw no dirty iteration record, the preflight took a `.specrew` record for product
     work, the lint gate returned the crew's own dirty file as its repair, and the closeout gate counted no uncommitted
-    implementation file at all. The closeout gate (`sync-boundary-state` `:1722`) was not in the inventory; it was
-    found while building this red and shares the repaired-files list.
+    implementation file at all. The closeout working-tree gate (`sync-boundary-state` `:1722`) is a site beyond the
+    inventory, found while building this red: in a nested project it was fail-open at feature-closeout, since its
+    `^scripts/`, `^docs/` ... patterns never matched a top-relative path. It shares the repaired-files list and has its
+    own assertion; kept in this pair by the reviewer session's ruling.
   - The restart check, `674f854a0` / `acd7f59bc`: specrew start listed changed session-loaded files by top-relative
     name against a record keyed relative to the project root, so in a nested project start's own write, and an
     instructions file whose only change is Specrew's managed block, each recommended a restart. It now uses
@@ -1209,8 +1211,12 @@ The gate, before and after:
   that is a match in time, not a shown cause. The rerun minutes later was clean, and so was every run after it. On
   the reviewer session's condition, five runs of the suite alone on Windows at `acd7f59bc`, each with a private home
   (15:35 to 15:49 UTC): 295 of 295 each, EXIT=0 each. The records commit after `acd7f59bc` changes only Markdown.
-- **Effort**: rework on T010, outside the cap; the figure awaits the reviewer session's ruling.
-- **Class closure**: NONE as a structural guard (above). Every site the inventory found is either fixed with a
+- **Effort**: 3.0 points of rework on T010, outside the cap, not spread over the task rows. Basis: 7 red/fix pairs (the
+  finding, G1, G2, G4, the git-object pair and the two string-only pairs), one site beyond the inventory, the guard
+  trial and the EXIT=128 investigation, rated against round 2's six-reader sweep at 2.5 points (DRIFT-027) and round
+  5's 60 pairs at 8.0 (DRIFT-038). The figure is the reviewer session's ruling under the maintainer's delegation for
+  207, not a measured value.
+- **Class closure**: NONE — a structural guard cannot tell these paths apart (above). Every site the inventory found is either fixed with a
   nested-project red and a top-level control in `git-path-reads-sweep.tests.ps1` (cases 22 to 28) or recorded with
   its reason; the next site of this shape is caught only by a test that runs the project nested.
 
