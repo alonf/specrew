@@ -153,11 +153,16 @@ $run = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('check-ig
     $proposals7 = [ordered]@{ '901' = 'proposals/901-plain.md' }
     $n7 = 902
     foreach ($segment in $script:UnusualSegments) { $proposals7[[string]$n7] = "proposals/$n7-$segment.md"; $n7++ }
-    foreach ($rel in $proposals7.Values) { Write-SweepFile $repo7 $rel $baseText7 }
+    # Review round 6 sweep, G1: off Windows the check found each proposal through Join-Path and Test-Path, which read a
+    # '\' in git's name as a separator, so 'proposals/9xx-back\slash.md' looked deleted and its body edit was not checked.
+    if (-not $IsWindows) { $proposals7[[string]$n7] = "proposals/$n7-back\slash.md"; $n7++ }
+    # Written with Path.Combine and [IO.File]: Write-SweepFile's Join-Path would make 'back\slash' a folder off Windows.
+    $write7 = { param($Rel, $Text) $p = [IO.Path]::Combine($repo7, $Rel); [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)) | Out-Null; [IO.File]::WriteAllText($p, $Text, [Text.UTF8Encoding]::new($false)) }
+    foreach ($rel in $proposals7.Values) { & $write7 $rel $baseText7 }
     $null = Save-SweepCommit $repo7 'base'
     $null = & git -C $repo7 update-ref refs/remotes/origin/main HEAD 2>&1
     $null = & git -C $repo7 checkout --quiet -B feature/post-ship 2>&1
-    foreach ($rel in $proposals7.Values) { Write-SweepFile $repo7 $rel $editText7 }
+    foreach ($rel in $proposals7.Values) { & $write7 $rel $editText7 }
     $null = Save-SweepCommit $repo7 'edit'
     $saved7 = @{ Scope = $env:SPECREW_SCOPE_BASE_REF; Github = $env:GITHUB_BASE_REF }
     try {
@@ -169,6 +174,8 @@ $run = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('check-ig
     Assert-True (@($warn7 | Where-Object { $_ -match 'proposals/901-plain\.md' }).Count -ge 1) ("control: the plain proposal's body edit is warned (warnings: {0})" -f ($warn7 -join ' | '))
     foreach ($key in @($proposals7.Keys | Where-Object { $_ -ne '901' })) {
         Assert-True (@($warn7 | Where-Object { $_ -match ('proposals/{0}-' -f $key) }).Count -ge 1) ("'{0}': its body edit is warned (warnings: {1})" -f (Show-Name $proposals7[$key]), (($warn7 | ForEach-Object { Show-Name $_ }) -join ' | '))
+        # The proposal is on disk: it is warned as edited, never as deleted (round 6 sweep, G1).
+        Assert-True (@($warn7 | Where-Object { $_ -match ('proposals/{0}-' -f $key) -and $_ -match 'was deleted' }).Count -eq 0) ("'{0}': it is not reported as deleted (warnings: {1})" -f (Show-Name $proposals7[$key]), (($warn7 | ForEach-Object { Show-Name $_ }) -join ' | '))
     }
 
     # Group #8 (fail-open). Get-ReviewerCloseoutDiffArtifacts read `git diff --name-only`, `git ls-files -m` and
@@ -2152,6 +2159,56 @@ $out | ConvertTo-Json -Compress
         Assert-True (-not [string]::IsNullOrEmpty($k1) -and $k1 -cne $k2) ("{0}: the key after 'update-index --chmod=+x' of a staged file differs (key1 {1}, key2 {2})" -f $spec22c.Name, $k1, $k2)
         Assert-True ([bool]$direct.ok -and [string]$cached.tree_id -ceq [string]$direct.tree_id) ("{0}: the cached digest after the mode change is the current tree (cached {1}; direct {2})" -f $spec22c.Name, $cached.tree_id, $direct.tree_id)
         $null = & git -C $repo22c commit --quiet -m ('mode ' + $spec22c.Rel) 2>&1
+    }
+
+    # Review round 6 sweep, G1 (scaffold-reviewer-artifacts.ps1). The module graph and the sensitive-touchpoint scan read
+    # each changed file git listed through `Join-Path $ProjectRoot <path>` and Test-Path/Get-Content. git's diff paths
+    # are relative to the repository's top level, so in a project nested inside its repository the file was looked for
+    # under '<project>/<project>/...' and never read: no import edge, and a secret in the file's text went unreported.
+    # Off Windows the cmdlets also read a '\' in git's name as a separator, even with -LiteralPath.
+    $scaffoldFns23 = & {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1'), [ref]$null, [ref]$null)
+        @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Parent -is [System.Management.Automation.Language.NamedBlockAst] }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n`n"
+    }
+    # A changed main.ps1 dot-sources util.ps1 beside it, and a changed vault.ps1 holds 'secret_key' in its text only.
+    function New-Case23Repo {
+        param([string]$Name, [string]$Prefix, [string]$VaultName = 'vault.ps1')
+        $repo = New-SweepRepo $Name
+        $root = if ($Prefix) { Join-Path $repo $Prefix } else { $repo }
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($root, 'src')) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($repo, 'README.md'), "# Base`n")
+        $base = Save-SweepCommit $repo 'base'
+        [IO.File]::WriteAllText([IO.Path]::Combine($root, 'src', 'main.ps1'), ". ./util.ps1`nGet-Util`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root, 'src', 'util.ps1'), "function Get-Util { }`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root, 'src', $VaultName), "`$secret_key = 'x'`n")
+        $null = Save-SweepCommit $repo 'head'
+        return [pscustomobject]@{ Root = (Resolve-Path -LiteralPath $root).Path; Base = $base }
+    }
+    function Get-Case23Evidence {
+        param([string]$Root, [string]$Base)
+        & {
+            . ([scriptblock]::Create($scaffoldFns23))
+            $files = @((Get-DiffArtifacts -ProjectRoot $Root -BaselineRef $Base).Files)
+            [pscustomobject]@{
+                Files       = @($files | ForEach-Object { [string]$_.Path })
+                Graph       = Get-ModuleGraphEvidence -ProjectRoot $Root -ChangedFiles $files -TestPathGlobs @()
+                Touchpoints = @(Get-SensitiveTouchpoints -ProjectRoot $Root -ChangedFiles $files -Patterns @('*secret_key*'))
+            }
+        }
+    }
+    foreach ($spec23 in @(@{ Name = 'a nested project'; Repo = 'g23n'; Prefix = 'proj' }, @{ Name = 'control: a top-level project'; Repo = 'g23t'; Prefix = '' })) {
+        Write-Host ("Case 23 ({0}): the module graph and the sensitive-touchpoint scan read each changed file's text" -f $spec23.Name)
+        $made23 = New-Case23Repo $spec23.Repo $spec23.Prefix
+        $ev23 = Get-Case23Evidence $made23.Root $made23.Base
+        $edges23 = @(@($ev23.Graph.Edges) | ForEach-Object { '{0}->{1}' -f $_.From.ModuleId, $_.To.ModuleId })
+        Assert-True (@($edges23 | Where-Object { $_ -match 'src/main->.*src/util$' }).Count -eq 1) ("{0}: main.ps1's dot-source of util.ps1 is an edge (files: {1}; edges: {2})" -f $spec23.Name, ($ev23.Files -join ' | '), ($edges23 -join ' | '))
+        Assert-True (@($ev23.Touchpoints | Where-Object { $_ -match 'src/vault\.ps1 \(matched: \*secret_key\*\)' }).Count -eq 1) ("{0}: vault.ps1's text matches '*secret_key*' (touchpoints: {1})" -f $spec23.Name, ($ev23.Touchpoints -join ' | '))
+    }
+    if (-not $IsWindows) {
+        Write-Host 'Case 23 (off Windows): the sensitive-touchpoint scan reads a changed file whose name holds a backslash'
+        $made23b = New-Case23Repo 'g23b' '' 'va\ult.ps1'
+        $ev23b = Get-Case23Evidence $made23b.Root $made23b.Base
+        Assert-True (@($ev23b.Touchpoints | Where-Object { $_ -match 'src/va\\ult\.ps1 \(matched: \*secret_key\*\)' }).Count -eq 1) ("'src/va\ult.ps1': its text matches '*secret_key*' (touchpoints: {0})" -f ($ev23b.Touchpoints -join ' | '))
     }
 }
 finally {
