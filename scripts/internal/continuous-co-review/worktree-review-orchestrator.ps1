@@ -41,7 +41,9 @@ function Resolve-ContinuousCoReviewWorktreeBaseline {
         $resolverPath = Join-Path $PSScriptRoot 'co-review-trunk-resolver.ps1'
         if (Test-Path -LiteralPath $resolverPath -PathType Leaf) { . $resolverPath }
     }
-    $resolvedTrunk = Resolve-ContinuousCoReviewTrunkRef -RepoRoot $gitRoot -Trunk $Trunk
+    # git runs from the top level; the configured co_review_trunk is the PROJECT's (.specrew/config.yml under $RepoRoot,
+    # which can be nested inside the repository; review round 6 sweep, G4).
+    $resolvedTrunk = Resolve-ContinuousCoReviewTrunkRef -RepoRoot $gitRoot -Trunk $Trunk -ConfigRoot $RepoRoot
 
     # FAIL-LOUD on EVERY ok=false (ambiguous, explicit-trunk-unresolvable, no-commit-repo): surface the resolver's
     # configuration instruction rather than silently guessing or reviewing everything.

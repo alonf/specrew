@@ -186,16 +186,30 @@ function Get-WorktreeState {
     $records = @(Get-WorktreeRecords -ProjectRoot $resolvedProjectRoot)
     $states = New-Object System.Collections.Generic.List[object]
 
+    # `git worktree list` gives each worktree's TOP LEVEL. A project nested inside its repository sits at the same
+    # prefix in every worktree, so its .specify and .specrew are found there, and the current worktree is the one whose
+    # top level is this project's (review round 6 sweep, G4). Both read raw through the shared single-value reader,
+    # which Get-WorktreeRecords has already required.
+    $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedProjectRoot -Arguments @('rev-parse', '--show-prefix')
+    $topRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedProjectRoot -Arguments @('rev-parse', '--show-toplevel')
+    if (-not $prefixRead.Ok -or -not $topRead.Ok -or [string]::IsNullOrEmpty([string]$topRead.Value)) {
+        throw ("Failed to locate this project inside its git worktree: git rev-parse exited with code {0}." -f $(if (-not $prefixRead.Ok) { $prefixRead.ExitCode } else { $topRead.ExitCode }))
+    }
+    $projectPrefix = [string]$prefixRead.Value
+    if ($projectPrefix.EndsWith('/')) { $projectPrefix = $projectPrefix.Substring(0, $projectPrefix.Length - 1) }
+    $projectTopLevel = [System.IO.Path]::GetFullPath([string]$topRead.Value)
+
     foreach ($record in $records) {
         $worktreePath = [System.IO.Path]::GetFullPath([string]$record.path)
         $exists = Test-Path -LiteralPath $worktreePath -PathType Container
-        $featureRef = if ($exists) { Get-WorktreeFeatureRef -WorktreePath $worktreePath } else { $null }
-        $boundary = if ($exists) { Get-WorktreeBoundarySummary -WorktreePath $worktreePath } else { $null }
+        $projectInWorktree = if ([string]::IsNullOrEmpty($projectPrefix)) { $worktreePath } else { [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($worktreePath, $projectPrefix)) }
+        $featureRef = if ($exists) { Get-WorktreeFeatureRef -WorktreePath $projectInWorktree } else { $null }
+        $boundary = if ($exists) { Get-WorktreeBoundarySummary -WorktreePath $projectInWorktree } else { $null }
         $lastActivity = if ($null -ne $boundary -and -not [string]::IsNullOrWhiteSpace([string]$boundary.recorded_at) -and [string]$boundary.recorded_at -ne '(none)') {
             [string]$boundary.recorded_at
         }
         elseif ($exists) {
-            $promptPath = Join-Path $worktreePath '.specrew\last-start-prompt.md'
+            $promptPath = Join-Path $projectInWorktree '.specrew\last-start-prompt.md'
             if (Test-Path -LiteralPath $promptPath -PathType Leaf) {
                 (Get-Item -LiteralPath $promptPath).LastWriteTimeUtc.ToString('o')
             }
@@ -209,7 +223,7 @@ function Get-WorktreeState {
 
         $states.Add([pscustomobject]@{
                 path           = $worktreePath
-                is_current     = ($worktreePath -eq $resolvedProjectRoot)
+                is_current     = ($worktreePath -eq $projectTopLevel)
                 exists         = $exists
                 feature_ref    = $featureRef
                 feature_number = Get-WorktreeFeatureNumber -FeatureRef $featureRef
