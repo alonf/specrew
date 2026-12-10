@@ -447,7 +447,9 @@ function Get-SpecrewCommittedContentHash {
     }
     if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return $null }
     try {
-        $show = Invoke-SpecrewGitValue -ProjectRoot $ProjectPath -Arguments @('show', ('HEAD:{0}' -f $RelativePath))
+        # './': $RelativePath is relative to the project root git runs in, which can be nested inside the repository;
+        # `HEAD:<path>` alone is read from the top level (review round 6 sweep, string-only sites).
+        $show = Invoke-SpecrewGitValue -ProjectRoot $ProjectPath -Arguments @('show', ('HEAD:./{0}' -f $RelativePath))
         if (-not $show.Ok) { return $null }
         return (Get-SpecrewStartWrittenContentHash -Content ([string]$show.Value))
     }

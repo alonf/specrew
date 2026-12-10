@@ -2222,7 +2222,10 @@ function Test-SessionLoadedFilesChanged {
             return @()
         }
         foreach ($glob in $sessionLoadedGlobs) {
-            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ResolvedProjectPath -Arguments @('diff', '--name-only', '-z', $baseline, 'HEAD', '--', $glob)
+            # --relative: each name relative to the project root, as start's written-files record and the shared
+            # instructions file are named - from the top level, a project nested inside its repository had every one
+            # read as the user's change (review round 6 sweep, string-only sites).
+            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ResolvedProjectPath -Arguments @('diff', '--name-only', '--relative', '-z', $baseline, 'HEAD', '--', $glob)
             if ($diffRun.Ok) {
                 $changedFiles += @($diffRun.Records)
             }
@@ -2278,7 +2281,9 @@ function Get-RestartTriggerFiles {
             $afterContent = if (Test-Path -LiteralPath $instructionsPath -PathType Leaf) { Get-Content -LiteralPath $instructionsPath -Raw -Encoding UTF8 } else { '' }
             $beforeContent = $afterContent
             if (-not [string]::IsNullOrWhiteSpace($BaselineCommitHash)) {
-                $beforeOutput = @(& git -C $ResolvedProjectPath show ("{0}:.github/copilot-instructions.md" -f $BaselineCommitHash) 2>$null)
+                # './': the project's own file, read from the folder git runs in, which can be nested inside the
+                # repository (review round 6 sweep, string-only sites).
+                $beforeOutput = @(& git -C $ResolvedProjectPath show ("{0}:./.github/copilot-instructions.md" -f $BaselineCommitHash) 2>$null)
                 $beforeContent = if ($LASTEXITCODE -eq 0) { $beforeOutput -join [Environment]::NewLine } else { '' }
             }
             # A side may be empty: the file added or deleted since the baseline (compared as empty, as before
