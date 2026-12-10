@@ -1,0 +1,22 @@
+# Feature 207 iteration 001, round 7 (the verification round of the third reset): files changed since round 6's head 8d55918ed, to 176821ae1
+# git diff --numstat 8d55918ed..176821ae1 (added, deleted, path)
+4	4	.specify/extensions/specrew-speckit/.specrew-extension-runtime.json
+26	2	.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1
+60	18	.specify/extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1
+5	2	.specify/extensions/specrew-speckit/scripts/shared-governance.ps1
+9	4	.specify/extensions/specrew-speckit/scripts/validate-governance.ps1
+2	2	.specrew/verification-plan.json
+26	2	extensions/specrew-speckit/scripts/git-status-entries.ps1
+60	18	extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1
+5	2	extensions/specrew-speckit/scripts/shared-governance.ps1
+9	4	extensions/specrew-speckit/scripts/validate-governance.ps1
+7	2	scripts/internal/continuous-co-review/co-review-trunk-resolver.ps1
+13	3	scripts/internal/continuous-co-review/reviewed-state-digest.ps1
+3	1	scripts/internal/continuous-co-review/worktree-review-orchestrator.ps1
+3	1	scripts/internal/gate-preflight.ps1
+3	1	scripts/internal/instruction-file-merge.ps1
+6	2	scripts/internal/sync-boundary-state.ps1
+18	4	scripts/internal/worktree-awareness.ps1
+7	2	scripts/specrew-start.ps1
+95	4	specs/207-show-stopper-fixes/iterations/001/drift-log.md
+357	3	tests/unit/git-path-reads-sweep.tests.ps1
