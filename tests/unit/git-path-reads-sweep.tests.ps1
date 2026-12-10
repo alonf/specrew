@@ -2210,6 +2210,37 @@ $out | ConvertTo-Json -Compress
         $ev23b = Get-Case23Evidence $made23b.Root $made23b.Base
         Assert-True (@($ev23b.Touchpoints | Where-Object { $_ -match 'src/va\\ult\.ps1 \(matched: \*secret_key\*\)' }).Count -eq 1) ("'src/va\ult.ps1': its text matches '*secret_key*' (touchpoints: {0})" -f ($ev23b.Touchpoints -join ' | '))
     }
+
+    # Review round 6 sweep, G2 (scaffold-reviewer-artifacts.ps1). The public-API delta and the dependency report read a
+    # changed file's current text from [IO.Path]::Combine($ProjectRoot, <git's path>). git's path is relative to the
+    # repository's top level, so in a project nested inside its repository the current text was not found while the
+    # baseline (`git show <ref>:<path>`, top-relative) was: every symbol read as removed, every dependency as removed.
+    foreach ($spec24 in @(@{ Name = 'a nested project'; Repo = 'g24n'; Prefix = 'proj' }, @{ Name = 'control: a top-level project'; Repo = 'g24t'; Prefix = '' })) {
+        Write-Host ("Case 24 ({0}): the public-API delta and the dependency report read a changed file's current text" -f $spec24.Name)
+        $repo24 = New-SweepRepo $spec24.Repo
+        $root24 = if ($spec24.Prefix) { Join-Path $repo24 $spec24.Prefix } else { $repo24 }
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($root24, 'src')) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($root24, 'src', 'api.ps1'), "function Get-Kept { }`nfunction Get-Old { }`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root24, 'package.json'), '{ "dependencies": { "kept-dep": "1.0.0" } }')
+        $base24 = Save-SweepCommit $repo24 'base'
+        [IO.File]::WriteAllText([IO.Path]::Combine($root24, 'src', 'api.ps1'), "function Get-Kept { }`nfunction Get-New { }`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root24, 'package.json'), '{ "dependencies": { "kept-dep": "1.0.0", "new-dep": "2.0.0" } }')
+        $null = Save-SweepCommit $repo24 'head'
+        $rootFull24 = (Resolve-Path -LiteralPath $root24).Path
+        $ev24 = & {
+            . ([scriptblock]::Create($scaffoldFns23))
+            $files = @((Get-DiffArtifacts -ProjectRoot $rootFull24 -BaselineRef $base24).Files)
+            [pscustomobject]@{
+                Files    = @($files | ForEach-Object { [string]$_.Path })
+                Api      = Get-PublicApiDelta -ProjectRoot $rootFull24 -BaselineRef $base24 -Files @($files | Where-Object { -not $_.IsManifest })
+                Manifest = Get-ManifestDiffRows -ProjectRoot $rootFull24 -BaselineRef $base24 -ManifestFiles @($files | Where-Object { $_.IsManifest }) -PlanTasks @()
+            }
+        }
+        $added24 = @(@($ev24.Api.Added) | ForEach-Object { [string]$_ }); $removed24 = @(@($ev24.Api.Removed) | ForEach-Object { [string]$_ })
+        Assert-True (@($added24 | Where-Object { $_ -match '^Get-New\b' }).Count -eq 1 -and @($removed24 | Where-Object { $_ -match '^Get-Old\b' }).Count -eq 1 -and @($added24 + $removed24 | Where-Object { $_ -match 'Get-Kept' }).Count -eq 0) ("{0}: the API delta adds Get-New and removes Get-Old, and Get-Kept is unchanged (files: {1}; added: {2}; removed: {3})" -f $spec24.Name, ($ev24.Files -join ' | '), ($added24 -join ','), ($removed24 -join ','))
+        $rows24 = @(@($ev24.Manifest.Rows) | ForEach-Object { '{0}:{1}' -f $_.Package, $_.ChangeType })
+        Assert-True ($rows24.Count -eq 1 -and $rows24[0] -ceq 'new-dep:added') ("{0}: the dependency report adds new-dep only (rows: {1})" -f $spec24.Name, ($rows24 -join ', '))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
