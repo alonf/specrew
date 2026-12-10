@@ -2082,6 +2082,77 @@ $out | ConvertTo-Json -Compress
     }
     Assert-True ([bool]$real21.ok -and [string]$cached21.tree_id -ceq [string]$real21.tree_id -and [string]$cached21.tree_id -cne $fake21) ("with an empty key the cached entry keyed '' is not used: the digest is recomputed (real {0}; got {1})" -f $real21.tree_id, $cached21.tree_id)
     Assert-True ([IO.File]::ReadAllText($cache21) -ceq $seed21) 'and nothing is cached under an empty key'
+
+    # Review round 6, finding-0df8fa627c2e5d36. Get-ContinuousCoReviewDigestWorktreeKey took each listed file's size and
+    # mtime from `Join-Path $RepoRoot <porcelain path>`. Off Windows, Join-Path reads a '\' in git's name as a separator,
+    # so a tracked 'src/a\b.ps1' was looked up as 'src/a/b.ps1' (22a). Porcelain paths are relative to the repository's
+    # top level, so in a project nested inside its repository the path was joined to the wrong folder (22b), and the
+    # index-mode listing ran from the project folder, where git takes a pathspec and prints a name relative to that
+    # folder, so its keys never matched the porcelain path (22c). In each case the key missed the change: a further edit
+    # kept the key, and the cached digest (-AllowCache, the Stop-hook path) returned the previous tree.
+    function Set-Case22File {
+        param([string]$Path, [string]$Text, [int]$Minutes)
+        [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
+        [IO.File]::SetLastWriteTimeUtc($Path, [datetime]::new(2026, 1, 1, 0, 0, 0, [DateTimeKind]::Utc).AddMinutes($Minutes))
+    }
+    # Edit, key and cache the digest, edit again, key again; then the cached read against a direct one.
+    function Test-Case22TwoEdits {
+        param([string]$Name, [string]$Root, [string]$File)
+        Set-Case22File $File "# Two`n" 10
+        $k1 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $Root
+        $null = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Root -AllowCache
+        Set-Case22File $File "# Three, longer`n" 20
+        $k2 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $Root
+        $cached = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Root -AllowCache
+        $direct = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Root
+        Assert-True (-not [string]::IsNullOrEmpty($k1) -and $k1 -cne $k2) ("{0}: the key after the second edit differs from the key after the first (key1 {1}, key2 {2})" -f $Name, $k1, $k2)
+        Assert-True ([bool]$direct.ok -and [string]$cached.tree_id -ceq [string]$direct.tree_id) ("{0}: the cached digest after the second edit is the current tree (cached {1}; direct {2}; reason: {3})" -f $Name, $cached.tree_id, $direct.tree_id, $(if ($direct.PSObject.Properties['failure_reason']) { $direct.failure_reason } else { '' }))
+    }
+
+    if (-not $IsWindows) {
+        Write-Host 'Case 22a: the digest cache key sees a second edit of a tracked file whose name holds a backslash (off Windows)'
+        $repo22a = New-SweepRepo 'g22a'
+        [IO.Directory]::CreateDirectory((Join-Path $repo22a 'src')) | Out-Null
+        $file22a = [IO.Path]::Combine($repo22a, 'src', 'a\b.ps1')
+        Set-Case22File $file22a "# One`n" 0
+        $null = Save-SweepCommit $repo22a 'base'
+        Test-Case22TwoEdits 'a tracked src/a\b.ps1 (no src/a/b.ps1)' $repo22a $file22a
+    }
+
+    Write-Host 'Case 22b: the digest cache key sees a second edit in a project nested inside its repository'
+    $repo22b = New-SweepRepo 'g22b'
+    $proj22b = Join-Path $repo22b 'proj'
+    [IO.Directory]::CreateDirectory($proj22b) | Out-Null
+    $file22b = Join-Path $proj22b 'notes.md'
+    Set-Case22File $file22b "# One`n" 0
+    $null = Save-SweepCommit $repo22b 'base'
+    Test-Case22TwoEdits 'a nested project' $proj22b $file22b
+    $file22bTop = Join-Path $repo22b 'top.md'
+    Set-Case22File $file22bTop "# One`n" 0
+    $null = Save-SweepCommit $repo22b 'top file'
+    Test-Case22TwoEdits 'control: the same repository keyed from its top level' $repo22b $file22bTop
+
+    Write-Host 'Case 22c: the digest cache key sees an index-mode change in a project nested inside its repository'
+    $repo22c = New-SweepRepo 'g22c'
+    $null = & git -C $repo22c config core.filemode false 2>&1
+    $proj22c = Join-Path $repo22c 'proj'
+    [IO.Directory]::CreateDirectory($proj22c) | Out-Null
+    foreach ($spec22c in @(@{ Name = 'a nested project'; Root = $proj22c; Rel = 'proj/run.sh' }, @{ Name = 'control: a top-level file'; Root = $repo22c; Rel = 'top.sh' })) {
+        $file22c = Join-Path $repo22c $spec22c.Rel
+        Set-Case22File $file22c "echo one`n" 0
+        $null = Save-SweepCommit $repo22c ('base ' + $spec22c.Rel)
+        Set-Case22File $file22c "echo two, longer`n" 10
+        $null = & git -C $repo22c add -- $spec22c.Rel 2>&1
+        $k1 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $spec22c.Root
+        $null = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $spec22c.Root -AllowCache
+        $null = & git -C $repo22c update-index --chmod=+x -- $spec22c.Rel 2>&1
+        $k2 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $spec22c.Root
+        $cached = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $spec22c.Root -AllowCache
+        $direct = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $spec22c.Root
+        Assert-True (-not [string]::IsNullOrEmpty($k1) -and $k1 -cne $k2) ("{0}: the key after 'update-index --chmod=+x' of a staged file differs (key1 {1}, key2 {2})" -f $spec22c.Name, $k1, $k2)
+        Assert-True ([bool]$direct.ok -and [string]$cached.tree_id -ceq [string]$direct.tree_id) ("{0}: the cached digest after the mode change is the current tree (cached {1}; direct {2})" -f $spec22c.Name, $cached.tree_id, $direct.tree_id)
+        $null = & git -C $repo22c commit --quiet -m ('mode ' + $spec22c.Rel) 2>&1
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
