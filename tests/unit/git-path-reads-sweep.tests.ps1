@@ -2241,6 +2241,59 @@ $out | ConvertTo-Json -Compress
         $rows24 = @(@($ev24.Manifest.Rows) | ForEach-Object { '{0}:{1}' -f $_.Package, $_.ChangeType })
         Assert-True ($rows24.Count -eq 1 -and $rows24[0] -ceq 'new-dep:added') ("{0}: the dependency report adds new-dep only (rows: {1})" -f $spec24.Name, ($rows24 -join ', '))
     }
+
+    # Review round 6 sweep, G4. `specrew where --worktrees` (Get-WorktreeState, worktree-awareness.ps1) read each
+    # worktree's .specify/feature.json and .specrew/last-start-prompt.md at the worktree's top level, and marked the
+    # current worktree by comparing its top level with the project root. In a project nested inside its repository those
+    # files live under the project's folder in every worktree, so no feature or boundary was shown, and no worktree was
+    # the current one. The review baseline (Resolve-ContinuousCoReviewWorktreeBaseline) read co_review_trunk from
+    # .specrew/config.yml at the top level, so a nested project's configured trunk was never used.
+    foreach ($spec25 in @(@{ Name = 'a nested project'; Repo = 'g25n'; Prefix = 'proj' }, @{ Name = 'control: a top-level project'; Repo = 'g25t'; Prefix = '' })) {
+        Write-Host ("Case 25 ({0}): the worktree list shows each worktree's feature and boundary, and marks the current one" -f $spec25.Name)
+        $repo25 = New-SweepRepo $spec25.Repo
+        $root25 = if ($spec25.Prefix) { [IO.Path]::Combine($repo25, $spec25.Prefix) } else { $repo25 }
+        foreach ($dir25 in @('.specify', '.specrew')) { [IO.Directory]::CreateDirectory([IO.Path]::Combine($root25, $dir25)) | Out-Null }
+        [IO.File]::WriteAllText([IO.Path]::Combine($root25, '.specify', 'feature.json'), '{ "feature_directory": "specs/207-nested" }')
+        [IO.File]::WriteAllText([IO.Path]::Combine($root25, '.specrew', 'last-start-prompt.md'), "---`nsession_state_feature: 207-nested`nsession_state_boundary: plan`nsession_state_recorded_at: 2026-01-01T00:00:00Z`n---`n# Prompt`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($repo25, 'README.md'), "# Base`n")
+        $null = Save-SweepCommit $repo25 'base'
+        $wt25 = Join-Path $work ($spec25.Repo + '-second')
+        $null = & git -C $repo25 worktree add --quiet -b second $wt25 2>&1
+        $states25 = @(Get-WorktreeState -ProjectRoot (Resolve-Path -LiteralPath $root25).Path)
+        $shown25 = (($states25 | ForEach-Object { '{0}: feature={1} boundary={2} current={3}' -f $_.path, $_.feature_ref, $_.boundary_type, $_.is_current }) -join ' | ')
+        Assert-True ($states25.Count -eq 2 -and @($states25 | Where-Object { [string]$_.feature_ref -ceq '207-nested' -and [string]$_.boundary_type -ceq 'plan' }).Count -eq 2) ("{0}: both worktrees show feature 207-nested at boundary plan ({1})" -f $spec25.Name, $shown25)
+        Assert-True (@($states25 | Where-Object { [bool]$_.is_current }).Count -eq 1 -and -not [bool](@($states25 | Where-Object { [IO.Path]::GetFullPath([string]$_.path) -eq [IO.Path]::GetFullPath($wt25) })[0].is_current)) ("{0}: exactly one worktree is the current one, and it is not the second ({1})" -f $spec25.Name, $shown25)
+        $null = & git -C $repo25 worktree remove --force $wt25 2>&1
+    }
+
+    $child25 = Join-Path $work 'trunk-child.ps1'
+    [IO.File]::WriteAllText($child25, @'
+param([string]$Orchestrator, [string]$Project)
+$ErrorActionPreference = 'Stop'
+. $Orchestrator
+$baseline = $null; $err = ''
+try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project } catch { $err = [string]$_.Exception.Message }
+[ordered]@{ Baseline = [string]$baseline; Error = $err } | ConvertTo-Json -Compress
+'@, [Text.UTF8Encoding]::new($false))
+    foreach ($spec25b in @(@{ Name = 'a nested project'; Repo = 'g25bn'; Prefix = 'proj' }, @{ Name = 'control: a top-level project'; Repo = 'g25bt'; Prefix = '' })) {
+        Write-Host ("Case 25b ({0}): the review baseline uses the project's configured co_review_trunk" -f $spec25b.Name)
+        $repo25b = New-SweepRepo $spec25b.Repo
+        $root25b = if ($spec25b.Prefix) { [IO.Path]::Combine($repo25b, $spec25b.Prefix) } else { $repo25b }
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($root25b, '.specrew')) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($root25b, '.specrew', 'config.yml'), "co_review_trunk: base-line`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root25b, 'a.txt'), "a`n")
+        $commitA = Save-SweepCommit $repo25b 'A on main'
+        $null = & git -C $repo25b checkout --quiet -b base-line 2>&1
+        [IO.File]::WriteAllText([IO.Path]::Combine($root25b, 'b.txt'), "b`n")
+        $commitB = Save-SweepCommit $repo25b 'B on base-line'
+        $null = & git -C $repo25b checkout --quiet -b feature 2>&1
+        [IO.File]::WriteAllText([IO.Path]::Combine($root25b, 'c.txt'), "c`n")
+        $null = Save-SweepCommit $repo25b 'C on feature'
+        $out25b = @(& pwsh -NoProfile -File $child25 -Orchestrator (Join-Path $repoRoot 'scripts/internal/continuous-co-review/worktree-review-orchestrator.ps1') -Project (Resolve-Path -LiteralPath $root25b).Path 2>&1 | ForEach-Object { [string]$_ })
+        $result25b = $null
+        try { $result25b = ($out25b | Where-Object { $_ -match '^\{"Baseline"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
+        Assert-True ($null -ne $result25b -and [string]$result25b.Baseline -ceq $commitB) ("{0}: the baseline is the merge-base with the configured base-line ({1}), not with main ({2}) (got: [{3}]; error: [{4}]; child: {5})" -f $spec25b.Name, $commitB, $commitA, $(if ($result25b) { $result25b.Baseline }), $(if ($result25b) { $result25b.Error }), $(if ($null -eq $result25b) { ($out25b | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
