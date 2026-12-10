@@ -2782,8 +2782,11 @@ function Get-SpecrewBoundaryStageEvidence {
                 elseif (-not [string]::IsNullOrWhiteSpace([string]$row.Marker)) { $markers = @([regex]::Escape([string]$row.Marker)) }
                 if ($markers.Count -eq 0) { continue }
 
-                # Content comes from the BOUND TREE too, not the working copy.
-                $raw = (@(& git -C $root show ("{0}:{1}" -f $ArtifactStateId, $treePath) 2>$null) -join "`n")
+                # Content comes from the BOUND TREE too, not the working copy. The path is the one ls-tree listed, relative
+                # to the project root git runs in; `<tree>:<path>` would take it from the repository's top level, so it is
+                # read as `<tree>:./<path>`, relative to the same folder - in a project nested inside its repository the
+                # owed content was listed but never read (review round 6 sweep, git-object pair).
+                $raw = (@(& git -C $root show ("{0}:./{1}" -f $ArtifactStateId, $treePath) 2>$null) -join "`n")
                 if ($LASTEXITCODE -ne 0) {
                     return (& $unverifiable ("'{0}' could not be read from the bound tree, so its content cannot be verified" -f $relNorm))
                 }

@@ -1612,7 +1612,10 @@ function Get-DiffPatchLines {
         $BaselineRef
     }
 
-    return @(& git -C $ProjectRoot diff --unified=0 $diffTarget -- $Path 2>$null)
+    # $Path is git's, relative to the repository's top level: the pathspec says so (top) and matches that one name
+    # (literal), never a glob - a plain pathspec is taken relative to the project root, which can be nested inside the
+    # repository, and 'src/[ab].ps1' also matched src/a.ps1 (review round 6 sweep, git-object pair).
+    return @(& git -C $ProjectRoot diff --unified=0 $diffTarget -- (':(top,literal)' + $Path) 2>$null)
 }
 
 function Get-FileTextAtBaseline {
