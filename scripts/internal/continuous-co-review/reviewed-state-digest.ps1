@@ -255,11 +255,20 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
     param([Parameter(Mandatory)][string] $RepoRoot, [string[]] $ExcludedPathPatterns = @())
     # Without the shared reader there is no key: '' never matches a stored key, and nothing is cached under it.
     if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return '' }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return '' }
     try {
         Push-Location -LiteralPath $RepoRoot
         try {
             $head = ([string](& git rev-parse HEAD 2>$null)).Trim()
             if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { return '' }
+            # GIT'S PATHS ARE RELATIVE TO THE REPOSITORY'S TOP LEVEL, not to $RepoRoot, which can be a project nested
+            # inside its repository (review round 6, finding-0df8fa627c2e5d36). The top level is read once, raw, and
+            # every listed file is found from it with [IO.Path]::Combine, which keeps git's spelling: Join-Path reads a
+            # '\' in a name as a separator off Windows. Without the top level there is no key, so no cached digest is
+            # reused; falling back to $RepoRoot would stat the wrong files in a nested project.
+            $topRun = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--show-toplevel')
+            if (-not $topRun.Ok -or [string]::IsNullOrEmpty([string]$topRun.Value)) { return '' }
+            $gitTop = [string]$topRun.Value
             # Through the shared NUL reader (UTF-8 whatever the console's code page; feature 207 round 5 sweep, #13): a
             # garbled name failed File.Exists below, its size and mtime left the key, and a further edit reused a stale
             # digest.
@@ -292,8 +301,9 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
             $listedPaths = @($entries | ForEach-Object { [string]$_.Path } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             if ($listedPaths.Count -gt 0) {
                 # git's own names, passed back as literal pathspecs through the one primitive: a name holding '*', '?' or
-                # '[' is that file.
-                $stageRun = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments (@('ls-files', '-s', '-z', '--') + @($listedPaths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ -FromGit }))
+                # '[' is that file. Run from the top level, where a pathspec and the names ls-files prints are relative
+                # to the same folder as the porcelain paths, so the modes are keyed by the listed path (round 6).
+                $stageRun = Invoke-SpecrewGitNulRecords -ProjectRoot $gitTop -Arguments (@('ls-files', '-s', '-z', '--') + @($listedPaths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ -FromGit }))
                 if ($stageRun.Ok) {
                     foreach ($stageEntry in @($stageRun.Records)) {
                         # "<mode> <sha> <stage>\t<path>"
@@ -309,7 +319,7 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
                 $status = if ([string]::IsNullOrEmpty([string]$entry.Source)) { [string]$entry.Status } else { '{0}<{1}' -f $entry.Status, $entry.Source }
                 $relative = [string]$entry.Path
                 $stat = ''
-                $full = Join-Path $RepoRoot $relative
+                $full = [IO.Path]::Combine($gitTop, $relative)
                 if ([IO.File]::Exists($full)) {
                     $info = [IO.FileInfo]::new($full)
                     $stat = '{0}:{1}' -f $info.Length, $info.LastWriteTimeUtc.Ticks
