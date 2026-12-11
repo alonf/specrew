@@ -2436,6 +2436,39 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
         try { $result25b = ($out25b | Where-Object { $_ -match '^\{"Baseline"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null = $_ }
         Assert-True ($null -ne $result25b -and [string]$result25b.Baseline -ceq $commitB) ("{0}: the baseline is the merge-base with the configured base-line ({1}), not with main ({2}) (got: [{3}]; error: [{4}]; child: {5})" -f $spec25b.Name, $commitB, $commitA, $(if ($result25b) { $result25b.Baseline }), $(if ($result25b) { $result25b.Error }), $(if ($null -eq $result25b) { ($out25b | Select-Object -Last 3) -join ' | ' } else { 'ok' }))
     }
+
+    # Review round 7, finding-cfee449e4a05f2cf. The digest key's index-mode map was a PowerShell hashtable, which compares
+    # its string keys without case. On a case-sensitive checkout git lists 'src/Foo.sh' before 'src/foo.sh', so the second
+    # mode overwrote the first and both paths keyed with it: 'update-index --chmod=+x -- src/Foo.sh' on a staged file under
+    # core.filemode=false left the key unchanged (HEAD, porcelain letters, size and mtime are all unchanged), and the cached
+    # digest (-AllowCache, the Stop-hook path) returned the previous tree. A case-sensitive checkout cannot exist on Windows;
+    # the control, one staged file with no case twin, runs everywhere.
+    $specs29 = @(@{ Name = 'control: one staged file, no case twin'; Repo = 'g29c'; Files = @('src/Bar.sh'); Chmod = 'src/Bar.sh' })
+    if (-not $IsWindows) {
+        $specs29 = @(@{ Name = 'two staged files differing only in case, the first listed made executable'; Repo = 'g29'; Files = @('src/Foo.sh', 'src/foo.sh'); Chmod = 'src/Foo.sh' }) + $specs29
+    }
+    foreach ($spec29 in $specs29) {
+        Write-Host ("Case 29 ({0}): the digest cache key sees an index-mode change" -f $spec29.Name)
+        $repo29 = New-SweepRepo $spec29.Repo
+        $null = & git -C $repo29 config core.filemode false 2>&1
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($repo29, 'src')) | Out-Null
+        foreach ($rel29 in $spec29.Files) { Set-Case22File ([IO.Path]::Combine($repo29, $rel29)) "echo one`n" 0 }
+        $null = Save-SweepCommit $repo29 'base'
+        foreach ($rel29 in $spec29.Files) {
+            Set-Case22File ([IO.Path]::Combine($repo29, $rel29)) "echo two, longer`n" 10
+            $null = & git -C $repo29 add -- $rel29 2>&1
+        }
+        $k1 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $repo29
+        $null = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $repo29 -AllowCache
+        $null = & git -C $repo29 update-index --chmod=+x -- $spec29.Chmod 2>&1
+        $modes29 = @(& git -C $repo29 ls-files -s -- 'src' 2>$null | ForEach-Object { [string]$_ })
+        $k2 = Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $repo29
+        $cached = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $repo29 -AllowCache
+        $direct = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $repo29
+        Assert-True (@($modes29 | Where-Object { $_ -match '^100755 ' }).Count -eq 1) ("{0}: the index now holds exactly one executable entry (index: [{1}])" -f $spec29.Name, ($modes29 -join ' | '))
+        Assert-True (-not [string]::IsNullOrEmpty($k1) -and $k1 -cne $k2) ("{0}: the key after 'update-index --chmod=+x -- {1}' differs (key1 {2}, key2 {3})" -f $spec29.Name, $spec29.Chmod, $k1, $k2)
+        Assert-True ([bool]$direct.ok -and [string]$cached.tree_id -ceq [string]$direct.tree_id) ("{0}: the cached digest after the mode change is the current tree (cached {1}; direct {2})" -f $spec29.Name, $cached.tree_id, $direct.tree_id)
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
