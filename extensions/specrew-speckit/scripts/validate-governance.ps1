@@ -4089,10 +4089,15 @@ function Get-IterationDirtyCanonicalArtifacts {
     # Only the platform's separator becomes '/', so the pathspec names the iteration's own folder (feature 207 round 5
     # sweep): off Windows a feature folder 'f\g' became 'specs/f/g' and its dirty records went unseen.
     $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
-    $canonicalPaths = @(
-        Get-IterationCanonicalArtifactRelativePaths -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot |
-            ForEach-Object { $_.ToLowerInvariant() }
-    )
+    # Compared by the checkout's own case rule (review round 7 sweep, C3). Lowercasing both sides read an edited
+    # 'State.md' beside a clean 'state.md' as the state record on a case-sensitive checkout. Where git says
+    # core.ignorecase=true (git sets it at init or clone on a case-insensitive volume), the index can hold a record under
+    # another spelling, and on that volume 'State.md' is the state record, so case is still ignored there.
+    $ignoreCaseRead = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('config', '--bool', '--get', 'core.ignorecase')
+    $canonicalComparer = if ($ignoreCaseRead.Ok -and [string]$ignoreCaseRead.Value -ceq 'true') { [System.StringComparer]::OrdinalIgnoreCase } else { [System.StringComparer]::Ordinal }
+    $canonicalPaths = [System.Collections.Generic.HashSet[string]]::new(
+        [string[]]@(Get-IterationCanonicalArtifactRelativePaths -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot),
+        $canonicalComparer)
 
     # Feature 207 round 2 sweep (reader 5): the shared NUL-separated reader. Plain porcelain quoted a path with a space
     # or a non-ASCII character, so a record under such a feature folder matched no canonical path and went unseen.
@@ -4108,7 +4113,7 @@ function Get-IterationDirtyCanonicalArtifacts {
         # git reports forward slashes on every platform, and the canonical list uses them too: the path is taken as git
         # gave it, since a backslash in it is part of a name (feature 207 round 5 sweep).
         $normalizedPath = [string]$entry.Path
-        if ($normalizedPath.ToLowerInvariant() -notin $canonicalPaths) {
+        if (-not $canonicalPaths.Contains($normalizedPath)) {
             continue
         }
 
