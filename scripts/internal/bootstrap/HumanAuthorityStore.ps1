@@ -17,6 +17,13 @@ if (-not (Get-Variable -Name SpecrewCitedTurnParseCache -Scope Script -ErrorActi
 }
 if (-not (Get-Variable -Name SpecrewSenderLookupMemo -Scope Script -ErrorAction SilentlyContinue)) {
     $script:SpecrewSenderLookupMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+}# Feature 207 E79 part A2: a record is the parse of its line's text, so a line this process has already parsed is not parsed
+# again - the whole-file window after the 2 MiB tail parses only the lines the tail did not hold. Keyed by the exact text
+# (ordinal); a line that does not parse is remembered as such. Bounded by the characters it holds.
+if (-not (Get-Variable -Name SpecrewCitedTurnLineParseMemo -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:SpecrewCitedTurnLineParseMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    $script:SpecrewCitedTurnLineParseMemoChars = [long]0
+    $script:SpecrewCitedTurnUnparsedLine = [object]::new()
 }
 
 function Add-SpecrewSenderLookupMemo {
@@ -45,8 +52,19 @@ function Get-SpecrewCitedTurnParsedRecords {
         # transcript that is a third of the bytes.
         if ($line.Contains('"type":"assistant","uuid":"')) { continue }
         $o = $null
-        try { $o = $line | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { continue }
-        if ($null -eq $o) { continue }
+        if ($script:SpecrewCitedTurnLineParseMemo.TryGetValue($line, [ref]$o)) {
+            if ([object]::ReferenceEquals($o, $script:SpecrewCitedTurnUnparsedLine)) { continue }
+        }
+        else {
+            try { $o = $line | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { $o = $null }
+            if ($null -eq $o) { $o = $script:SpecrewCitedTurnUnparsedLine }
+            if ($script:SpecrewCitedTurnLineParseMemoChars + $line.Length -gt 67108864) {
+                $script:SpecrewCitedTurnLineParseMemo.Clear(); $script:SpecrewCitedTurnLineParseMemoChars = [long]0
+            }
+            $script:SpecrewCitedTurnLineParseMemo[$line] = $o
+            $script:SpecrewCitedTurnLineParseMemoChars += $line.Length
+            if ([object]::ReferenceEquals($o, $script:SpecrewCitedTurnUnparsedLine)) { continue }
+        }
         $parsed.Add($o)
     }
     $records = $parsed.ToArray()
