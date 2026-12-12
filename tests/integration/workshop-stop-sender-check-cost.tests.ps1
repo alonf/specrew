@@ -11,6 +11,9 @@
 #   Case 3: the question-only Stop after the confirmation, through the real dispatcher, completes and moves the question
 #           record to the first lens; the typed lens answer then binds to that lens.
 #   Case 4: with a lens closed, one state read checks two different receipts and still parses each window once.
+#   Part A5 (the reviewer session's ruling, 11:39 local, 12 Dec, item 4): in Case 1, each record-to-turn binding check (the
+#           record says what the turn it cites said) is made once per distinct record and turn in the process, not on every
+#           receipt check (8 a Stop, about 0.45 s each).
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -82,6 +85,15 @@ function Get-SpecrewTranscriptTailLines {
     $script:windows.Add($window)
     & $tailReader @args
 }
+$script:bindings = 0
+$script:bindingInputs = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$bindingCheck = ${function:Test-SpecrewAuthorizationRecordMatchesTurn}
+function Test-SpecrewAuthorizationRecordMatchesTurn {
+    param($Record, $Turn)
+    $script:bindings++
+    [void]$script:bindingInputs.Add((($Record | ConvertTo-Json -Compress -Depth 8) + [char]0 + [string]$Turn.host + [char]0 + [string]$Turn.text))
+    & $bindingCheck -Record $Record -Turn $Turn
+}
 $statuses = @()
 $perRead = @()
 for ($i = 0; $i -lt $Reads; $i++) {
@@ -92,7 +104,7 @@ for ($i = 0; $i -lt $Reads; $i++) {
     $statuses += ('{0}/{1}' -f [string]$state.status, [string]$state.reason)
     $perRead += ($script:tailReads - $readsBefore)
 }
-[pscustomobject]@{ tail_reads = $script:tailReads; windows = @($script:windows | Select-Object -Unique).Count; per_read = $perRead; statuses = $statuses } | ConvertTo-Json -Compress
+[pscustomobject]@{ tail_reads = $script:tailReads; windows = @($script:windows | Select-Object -Unique).Count; per_read = $perRead; statuses = $statuses; bindings = $script:bindings; binding_inputs = $script:bindingInputs.Count } | ConvertTo-Json -Compress
 '@
 function Read-State([int]$Reads, [string]$BetweenScript = '') {
     $out = @(& pwsh -NoProfile -File $probe -ModuleRoot $ModuleRoot -ProjectRoot $root -FeatureRef $feature -Reads $Reads -BetweenScript $BetweenScript 2>$null)
@@ -163,6 +175,7 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
     # The sender check reads up to two windows of the transcript (the 2 MiB tail, then the whole file when the cited turn is
     # not proven inside the tail); each window is parsed once in a process, however many receipts are checked.
     Check ([int]$four.tail_reads -ge 1 -and [int]$four.tail_reads -eq [int]$four.windows) ("four state reads after the confirmation parse each transcript window once (measured: $($four.tail_reads) reads of $($four.windows) windows)")
+    Check ([int]$four.binding_inputs -ge 1 -and [int]$four.bindings -eq [int]$four.binding_inputs) ("four state reads make each record-to-turn binding check once (measured: $($four.bindings) checks of $($four.binding_inputs) distinct record and turn)")
 
     # Case 2: a change between two reads of ONE process is seen by the second read. Without the typed confirmation in the
     # transcript, the agenda receipt has no typed reply behind it; with the turn ledger pointing at no transcript, the
