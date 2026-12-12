@@ -2497,6 +2497,21 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
         $cite30b = Test-ReviewCitedFilesInTree -ReviewLines $review30b -ProjectRoot $repo30b
         Assert-True ((@($cite30b.MissingProduction) -join '|') -ceq 'src/foo.ps1') ("src/foo.ps1, untracked beside the committed src/Foo.ps1, reads as missing from the tree (missing: [{0}]; unresolved: [{1}])" -f (@($cite30b.MissingProduction) -join ' | '), (@($cite30b.UnresolvedCited) -join ' | '))
     }
+
+    # Review round 7 sweep, C2. Get-ChangedMarkdownFiles deduplicated its working-tree list with -notcontains, which
+    # compares without case: on a case-sensitive checkout the second of two changed markdown files differing only in case
+    # was dropped and never linted. A case-sensitive checkout cannot exist on Windows; the control, one changed file listed
+    # once, runs everywhere.
+    Write-Host 'Case 31: the lint list keeps every changed markdown file by its own name, each once'
+    $repo31 = New-SweepRepo 'g31'
+    Write-SweepFile $repo31 'README.md' "# Base`n"
+    $null = Save-SweepCommit $repo31 'base'
+    $files31 = @('docs/notes.md')
+    if (-not $IsWindows) { $files31 += 'docs/Notes.md' }
+    foreach ($rel31 in $files31) { Write-SweepFile $repo31 $rel31 "# Notes`n" }
+    $md31 = @(Get-ChangedMarkdownFiles -ProjectRoot $repo31 | ForEach-Object { [IO.Path]::GetRelativePath($repo31, [string]$_).Replace([IO.Path]::DirectorySeparatorChar, '/') } | Sort-Object -CaseSensitive)
+    $want31 = @($files31 | Sort-Object -CaseSensitive)
+    Assert-True (($md31 -join '|') -ceq ($want31 -join '|')) ("the lint list is exactly [{0}] (got: [{1}])" -f ($want31 -join ' | '), ($md31 -join ' | '))
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
