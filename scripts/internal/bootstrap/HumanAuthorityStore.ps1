@@ -2153,6 +2153,39 @@ function Read-SpecrewCitedTypedTurn {
     return [pscustomobject]@{ Turn = $null; Reason = $(if ($hadRecord) { 'turn-not-in-host-record' } else { 'no-host-record' }) }
 }
 
+function Read-SpecrewCitedTypedTurnThroughProof {
+    # Feature 207 E79 part A9b (the reviewer session's ruling, 18:12 12 Dec): Read-SpecrewCitedTypedTurn's answer for the
+    # turn end, from a proof that still holds when there is one (Test-SpecrewCitedTurnProof, within the read's own window
+    # and only for a declared identity on Claude), else from the read itself, which then keeps its proof when RecordProof is
+    # set (New-SpecrewCitedTurnProof: the same eligibility, blocks, resolver version and append as the sender check's).
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [AllowNull()][AllowEmptyString()][string]$TurnIdentity,
+        [AllowNull()][AllowEmptyString()][string]$TranscriptPath,
+        [AllowNull()][AllowEmptyString()][string]$PromptText,
+        [AllowNull()][AllowEmptyString()][string]$MessageIdentity,
+        [switch]$RecordProof
+    )
+    # Read-SpecrewCitedTypedTurn's own window when the turn end calls it.
+    $maxBytes = 2097152; $maxLines = 4000
+    $cited = ([string]$TurnIdentity).Trim()
+    $declared = (([string]$MessageIdentity).Trim() -cnotin @('stand-in', 'position-key'))
+    $provable = ($declared -and ([string]$HostKind).Trim().ToLowerInvariant() -ceq 'claude' -and -not [string]::IsNullOrWhiteSpace($cited) -and
+        -not [string]::IsNullOrWhiteSpace($TranscriptPath) -and [IO.File]::Exists($TranscriptPath))
+    if ($provable) {
+        $proved = Test-SpecrewCitedTurnProof -ProjectRoot $ProjectRoot -HostKind $HostKind -Citation $cited -TranscriptPath $TranscriptPath -MaxBytes $maxBytes -MaxLines $maxLines
+        if ($null -ne $proved) { return [pscustomobject]@{ Turn = $proved; Reason = '' } }
+    }
+    $read = Read-SpecrewCitedTypedTurn -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText `
+        -MessageIdentity $MessageIdentity -MaxLines $maxLines -MaxBytes $maxBytes
+    if ($RecordProof -and $provable -and $null -ne $read -and $null -ne $read.Turn) {
+        $null = New-SpecrewCitedTurnProof -ProjectRoot $ProjectRoot -HostKind $HostKind -Citation $cited -TranscriptPath $TranscriptPath -Turn $read.Turn
+    }
+    return $read
+}
+
 function Resolve-SpecrewCitedTypedAct {
     # The act a cited turn IS: re-read from the host's record and classified against what waits now. Pure apart from
     # reading the stores. Text is the human's own line (outside any paste the host marks), for the act's writer; a
@@ -2165,9 +2198,12 @@ function Resolve-SpecrewCitedTypedAct {
         [AllowNull()][AllowEmptyString()][string]$TranscriptPath,
         [AllowNull()][AllowEmptyString()][string]$PromptText,
         [AllowNull()][AllowEmptyString()][string]$MessageIdentity,
-        [AllowNull()]$Pending
+        [AllowNull()]$Pending,
+        # Feature 207 E79 part A9b: the turn end keeps the proof of a turn its full read accepted; other readers stay pure.
+        [switch]$RecordProof
     )
-    $read = Read-SpecrewCitedTypedTurn -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -MessageIdentity $MessageIdentity
+    $read = Read-SpecrewCitedTypedTurnThroughProof -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText `
+        -MessageIdentity $MessageIdentity -RecordProof:$RecordProof
     if ($null -eq $read.Turn) {
         $act = [pscustomobject]@{ Kind = 'none'; Reason = [string]$read.Reason; Report = $false; TurnIdentity = ''; IdentityKind = 'none'; Target = ''; Answer = ''; Argument = ''; Shape = '' }
         $act | Add-Member -NotePropertyName VerdictText -NotePropertyValue ''
@@ -2216,7 +2252,7 @@ function Write-SpecrewTypedAct {
         [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
     )
     if ([string]::IsNullOrWhiteSpace($SourceEvent)) { $SourceEvent = if (-not [string]::IsNullOrWhiteSpace($TranscriptPath)) { 'stop-transcript' } else { 'UserPromptSubmit' } }
-    $act = Resolve-SpecrewCitedTypedAct -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -MessageIdentity $MessageIdentity
+    $act = Resolve-SpecrewCitedTypedAct -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -MessageIdentity $MessageIdentity -RecordProof
     $result = [pscustomobject]@{ Act = $act; Written = $false }
     if ([string]$act.Kind -ceq 'none') { return $result }
     if ($ExceptBoundaryVerdict -and [string]$act.Kind -ceq 'boundary-verdict') { return $result }
@@ -2226,7 +2262,7 @@ function Write-SpecrewTypedAct {
     # verdict: the router reserves every message it sees but records no verdict (the verdict capture does, keyed on the
     # ledger's turn identity), so its reservation says nothing about one.
     $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
-    $read = Read-SpecrewCitedTypedTurn -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -MessageIdentity $MessageIdentity
+    $read = Read-SpecrewCitedTypedTurnThroughProof -ProjectRoot $ProjectRoot -HostKind $HostKind -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -MessageIdentity $MessageIdentity
     $contentHash = Get-SpecrewHumanAuthorityHash -Text ([string]$act.Text).Trim()
     $legacyKey = if ($null -ne $read.Turn) { Get-SpecrewTypedTurnIdentity -Response ([string]$act.Text) -HostKind $hostKey -MessageId ([string]$read.Turn.message_id) } else { '' }
     $alreadyRecorded = $false
@@ -2785,7 +2821,7 @@ function Get-SpecrewCitedTurnProofResolverVersion {
         'Get-SpecrewTypedActIdentity', 'ConvertTo-SpecrewTypedActText', 'Get-SpecrewConversationTurnRolePartsFromObject', 'Get-SpecrewConversationContentText',
         'Test-SpecrewConversationMetaFlag', 'Format-SpecrewConversationTurnText', 'Resolve-SpecrewApprovalForm', 'Resolve-SpecrewApprovalFormReading',
         'Get-SpecrewHumanAuthorityHash', 'Get-SpecrewCitedTurnProofContext', 'Find-SpecrewCitedTurnProofOccurrences', 'Get-SpecrewCitedTurnProofLine',
-        'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath')
+        'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath', 'Read-SpecrewCitedTypedTurnThroughProof')
     $parts = foreach ($name in $names) {
         $item = Get-Item -LiteralPath ('function:' + $name) -ErrorAction SilentlyContinue
         $name + [char]10 + $(if ($null -ne $item) { $item.ScriptBlock.ToString() } else { '<absent>' })
@@ -2992,19 +3028,29 @@ function Get-SpecrewCitedTurnProofContext {
     # The ledger rows that could name this record or give another record its identity: any row whose turn ID is the citation,
     # the identity, or the record's base or as-cited key, and any row carrying one of its prompt events. A row of that kind
     # whose prompt event is not this record's own could become pending or bound elsewhere, so it is never proved.
-    $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($v in @($Citation, $resolved, [string]$template.Base, [string]$template.AsCited)) { if (-not [string]::IsNullOrWhiteSpace($v)) { [void]$names.Add($v) } }
     $ownEvents = [System.Collections.Generic.HashSet[string]]::new([string[]]@($promptEvents), [StringComparer]::Ordinal)
+    # Feature 207 E79 part A9b: the pins name the record, not the citation, so one row serves 'entry:<uuid>' and the act
+    # identity alike; a row naming the citation itself is checked live below and never pinned.
+    $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($v in @($resolved, [string]$template.Base, [string]$template.AsCited)) { if (-not [string]::IsNullOrWhiteSpace($v)) { [void]$names.Add($v) } }
+    if (-not $names.Contains($Citation)) {
+        foreach ($row in (& $parseRows @($Citation))) {
+            if ($row.TurnId -cne $Citation -or [string]::IsNullOrWhiteSpace($row.PromptEvent)) { continue }
+            if (-not $ownEvents.Contains($row.PromptEvent)) { return (& $refuse 'ledger-elsewhere') }
+        }
+    }
     $namingRows = [System.Collections.Generic.List[string]]::new()
     $keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($v in @($chain) + @($messageId) + @($promptEvents)) { [void]$keys.Add($v) }
-    if (& $isAscii $Citation) { [void]$keys.Add($Citation) } else { return (& $refuse 'citation') }
+    if (-not (& $isAscii $Citation)) { return (& $refuse 'citation') }
     foreach ($row in $rows) {
         $carriesOwn = (-not [string]::IsNullOrWhiteSpace($row.PromptEvent) -and $ownEvents.Contains($row.PromptEvent))
         if (-not $names.Contains($row.TurnId) -and -not $carriesOwn) { continue }
         if (-not [string]::IsNullOrWhiteSpace($row.PromptEvent)) {
             if (-not (& $isAscii $row.PromptEvent)) { return (& $refuse 'ledger') }
-            if (-not $ownEvents.Contains($row.PromptEvent) -and $row.Event -notin @('', 'stop', 'stop-transcript', 'agentstop')) { return (& $refuse 'ledger-elsewhere') }
+            # Feature 207 E79 part A9b: whatever event the row claims. The binding takes the first row for a prompt event
+            # without reading source_event, so a row labelled stop gives the other record this identity all the same.
+            if (-not $ownEvents.Contains($row.PromptEvent)) { return (& $refuse 'ledger-elsewhere') }
             [void]$keys.Add($row.PromptEvent)
         }
         $namingRows.Add((Get-SpecrewHumanAuthorityHash -Text $row.Raw))
@@ -3086,11 +3132,16 @@ function Test-SpecrewCitedTurnProof {
         [Parameter(Mandatory)][string]$ProjectRoot,
         [AllowNull()][AllowEmptyString()][string]$HostKind,
         [Parameter(Mandatory)][string]$Citation,
-        [Parameter(Mandatory)][string]$TranscriptPath
+        [Parameter(Mandatory)][string]$TranscriptPath,
+        # Feature 207 E79 part A9b: the window of the read the proof stands in for - its tail bytes and its last lines, as
+        # Get-SpecrewTranscriptTailLines takes them (0: the whole file). A record that read would not reach is not proved.
+        [long]$MaxBytes = 0,
+        [int]$MaxLines = 0
     )
     try {
         $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
         if ($hostKey -cne 'claude') { return $null }
+        $entryUuid = if ($Citation.StartsWith('entry:', [StringComparison]::Ordinal)) { $Citation.Substring(6) } else { '' }
         $path = Get-SpecrewCitedTurnProofPath -ProjectRoot $ProjectRoot
         if (-not [IO.File]::Exists($path)) { return $null }
         if (-not (Get-Variable -Name SpecrewCitedTurnProofMemo -Scope Script -ErrorAction SilentlyContinue)) {
@@ -3107,12 +3158,14 @@ function Test-SpecrewCitedTurnProof {
         $full = [IO.Path]::GetFullPath($TranscriptPath)
         $proof = $null
         foreach ($line in $lines) {
-            if ([string]::IsNullOrWhiteSpace($line) -or -not $line.Contains($Citation)) { continue }
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            if (-not $line.Contains($Citation) -and ([string]::IsNullOrEmpty($entryUuid) -or -not $line.Contains($entryUuid))) { continue }
             $candidate = $null
             try { $candidate = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
             $get = { param($f) if ($null -ne $candidate -and $candidate.PSObject.Properties[$f]) { [string]$candidate.$f } else { '' } }
-            if ((& $get 'fact_type') -cne 'cited-turn-proof' -or (& $get 'schema_version') -cne '1' -or (& $get 'citation') -cne $Citation -or
-                (& $get 'host') -cne $hostKey -or (& $get 'transcript_path') -cne $full) { continue }
+            if ((& $get 'fact_type') -cne 'cited-turn-proof' -or (& $get 'schema_version') -cne '1' -or (& $get 'host') -cne $hostKey -or (& $get 'transcript_path') -cne $full) { continue }
+            # A row serves any citation of its record: the one it was kept for, its record ('entry:<uuid>') or its act identity.
+            if ((& $get 'citation') -cne $Citation -and ('entry:' + (& $get 'record_uuid')) -cne $Citation -and (& $get 'act_identity') -cne $Citation) { continue }
             $proof = $candidate
         }
         if ($null -eq $proof) { return $null }
@@ -3125,10 +3178,27 @@ function Test-SpecrewCitedTurnProof {
         $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $ProjectRoot -HostKey $hostKey -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset $offset -RecordUuid ([string]$proof.record_uuid)
         if (-not [bool]$context.Ok) { return $null }
         if ($context.ChosenLength -ne [long]$proof.chosen_length -or $context.ChosenSha -cne [string]$proof.chosen_sha256) { return $null }
-        if ($context.Identity -cne [string]$proof.act_identity -or $context.Source -cne [string]$proof.source -or $context.Match -cne [string]$proof.match -or
-            $context.MessageId -cne [string]$proof.message_id) { return $null }
+        if ($context.Identity -cne [string]$proof.act_identity -or $context.Source -cne [string]$proof.source -or $context.MessageId -cne [string]$proof.message_id) { return $null }
+        # The match form is recomputed for the citation asked (the context refuses any other than exact or entry); for the
+        # citation the row was kept for it must be the one recorded.
+        if ([string]$proof.citation -ceq $Citation -and $context.Match -cne [string]$proof.match) { return $null }
         if ((@($context.Occurrences) -join "`n") -cne (@($proof.occurrences | ForEach-Object { [string]$_ }) -join "`n")) { return $null }
         if ((@($context.LedgerRows) -join "`n") -cne (@($proof.ledger_rows | ForEach-Object { [string]$_ }) -join "`n")) { return $null }
+        # The window: the tail reader keeps the lines that start after the first line break in its last MaxBytes (at least
+        # 4096) bytes, then the last MaxLines of them, the empty piece after a final line break included.
+        if ($MaxBytes -gt 0) {
+            $span = [long][Math]::Min([long]$bytes.Length, [Math]::Max([long]4096, $MaxBytes))
+            if ($span -lt $bytes.Length -and $offset -le ($bytes.Length - $span)) { return $null }
+        }
+        if ($MaxLines -gt 0) {
+            $pieces = 1
+            $at = $text.IndexOf([char]10, [int]$offset)
+            while ($at -ge 0) {
+                $pieces++
+                if ($pieces -gt $MaxLines) { return $null }
+                $at = $text.IndexOf([char]10, $at + 1)
+            }
+        }
         return $context.Turn
     }
     catch { return $null }
