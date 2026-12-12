@@ -2512,6 +2512,34 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
     $md31 = @(Get-ChangedMarkdownFiles -ProjectRoot $repo31 | ForEach-Object { [IO.Path]::GetRelativePath($repo31, [string]$_).Replace([IO.Path]::DirectorySeparatorChar, '/') } | Sort-Object -CaseSensitive)
     $want31 = @($files31 | Sort-Object -CaseSensitive)
     Assert-True (($md31 -join '|') -ceq ($want31 -join '|')) ("the lint list is exactly [{0}] (got: [{1}])" -f ($want31 -join ' | '), ($md31 -join ' | '))
+
+    # Review round 7 sweep, C3. Get-IterationDirtyCanonicalArtifacts lowercased the canonical record paths and each status
+    # path before comparing them. On a case-sensitive checkout an edited 'State.md' beside a clean 'state.md' read as the
+    # iteration's state record (a false dirty-record refusal). The lowercasing also carried a real case: where git says
+    # core.ignorecase=true (git sets it at init or clone on a case-insensitive volume), the index can hold a record under
+    # another spelling, and on that volume 'State.md' is the state record; that is kept. Cases 32a and 32b are controls
+    # and run everywhere; 32c needs a case-sensitive checkout.
+    $fn32 = Get-ScriptFunctionText 'extensions/specrew-speckit/scripts/validate-governance.ps1' @('Get-IterationDirtyCanonicalArtifacts', 'Get-IterationCanonicalArtifactRelativePaths')
+    $specs32 = @(
+        @{ Name = '32a: an edited state.md is a dirty record'; Repo = 'g32a'; IgnoreCase = $null; Files = @('state.md'); Edit = 'state.md'; Want = 'specs/f/iterations/001/state.md' },
+        @{ Name = '32b: under core.ignorecase=true an edited record held as State.md is the dirty state record'; Repo = 'g32b'; IgnoreCase = 'true'; Files = @('State.md'); Edit = 'State.md'; Want = 'specs/f/iterations/001/State.md' }
+    )
+    if (-not $IsWindows) {
+        $specs32 += @{ Name = '32c (off Windows): on a case-sensitive checkout an edited State.md beside a clean state.md is not the state record'; Repo = 'g32c'; IgnoreCase = 'false'; Files = @('state.md', 'State.md'); Edit = 'State.md'; Want = '' }
+    }
+    foreach ($spec32 in $specs32) {
+        Write-Host ("Case {0}" -f $spec32.Name)
+        $repo32 = New-SweepRepo $spec32.Repo
+        if ($null -ne $spec32.IgnoreCase) { $null = & git -C $repo32 config core.ignorecase $spec32.IgnoreCase 2>&1 }
+        $iter32 = [IO.Path]::Combine($repo32, 'specs', 'f', 'iterations', '001')
+        [IO.Directory]::CreateDirectory($iter32) | Out-Null
+        foreach ($file32 in $spec32.Files) { [IO.File]::WriteAllText([IO.Path]::Combine($iter32, $file32), "# $file32`n") }
+        $null = Save-SweepCommit $repo32 'iteration'
+        [IO.File]::WriteAllText([IO.Path]::Combine($iter32, $spec32.Edit), "# $($spec32.Edit), edited`n")
+        $dirty32 = & { . ([scriptblock]::Create($fn32)); @(Get-IterationDirtyCanonicalArtifacts -IterationDirectory $iter32 -ProjectRoot $repo32) }
+        $got32 = (@($dirty32) | ForEach-Object { [string]$_.Path }) -join '|'
+        Assert-True ($got32 -ceq $spec32.Want) ("{0}: the dirty records are [{1}] (got: [{2}])" -f $spec32.Name, $spec32.Want, $got32)
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
