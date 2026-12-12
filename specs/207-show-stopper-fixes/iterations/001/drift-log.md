@@ -22,16 +22,16 @@
 
 ## Summary
 
-**Total drift events**: 39
-**Resolution rate**: 100% (39/39 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 41
+**Resolution rate**: 100% (41/41 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033 and DRIFT-037 to DRIFT-039, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
-DRIFT-030 and DRIFT-034 to DRIFT-036, records)
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
+DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
 and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), 1.0 (round 4: T010) and 8.0 (round 5: T010,
-the git-path sweep, DRIFT-038), and 3.0 (round 6: T010, the nested-project sweep, DRIFT-039), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
+the git-path sweep, DRIFT-038), and 3.0 (round 6: T010, the nested-project sweep, DRIFT-039), and 2.0 (round 7: T010, the case sweep, DRIFT-041), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
 maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -1219,6 +1219,74 @@ The gate, before and after:
 - **Class closure**: NONE — a structural guard cannot tell these paths apart (above). Every site the inventory found is either fixed with a
   nested-project red and a top-level control in `git-path-reads-sweep.tests.ps1` (cases 22 to 28) or recorded with
   its reason; the next site of this shape is caught only by a test that runs the project nested.
+
+### DRIFT-040 — Home hook files changed between two checks, reported eleven hours late (records)
+
+- **Found**: 11 Dec, at the round 7 pre-launch home hash (02:55 local).
+- **What**: compared with round 6's pre-launch hash (14:07 local, 10 Dec), nine files were added under the
+  maintainer's `~/.copilot/hooks`: `azureSkills.json` and `azureSkills/` (Microsoft's "azure" skills plugin, version
+  1.2.147; a SessionStart and a PostToolUse telemetry hook for Copilot). Nothing was changed or removed; the Specrew
+  hook files there and every other hashed file were unchanged.
+- **When and source**: created at 15:34:12 local on 10 Dec, between the crew's hashes of 15:26:40 and 15:54:11. The
+  reviewer session's read-only check found Copilot runtime starts at 15:33:56 and 15:34:08 and a plugin install
+  (`dotnet-agent-skills`) at 15:34:10 in `~/.copilot`: a Copilot plugin install from outside this session, not
+  Specrew's doing.
+- **The miss**: every home check the crew reported compared one step's before and after, never the last reported
+  baseline, so a change between two steps read "0 changed" on every later step. Each report was true for its step,
+  and together they hid the change for about eleven hours.
+- **Fix (practice)**: every home check now also compares against the last reported baseline.
+- **Decision**: the maintainer's word, relayed by the reviewer session, 15:04 local on 11 Dec: "Accept and launch".
+  The new baseline is the hash taken before round 7's launch on 11 Dec (19 entries, the 9 azure files included).
+- **Effort**: 0 (no product change).
+- **Class closure**: NONE — a practice gap in the crew's own checks, not a product defect; no product site carries it.
+
+### DRIFT-041 — Round 7 sweep: a path git gives is compared with its case, as git keeps it (rework on T010)
+
+- **Origin**: round 7 (`run-20261211-130545121-5ca02130`, on `45f61ee06`, funded by the 8 Dec reset
+  `reset-ce38dfbb8dfa837192f0`) found one finding, `finding-cfee449e4a05f2cf` (major): the reviewed-state digest's
+  cache key kept the index mode of each listed path in a PowerShell hashtable, which compares its keys without case.
+  On a case-sensitive checkout `src/foo.sh` overwrote the mode of `src/Foo.sh`, so `update-index --chmod=+x` on the
+  first left the key unchanged and the cached digest returned the previous tree. Red `3346d8b16` (2 of 397 on Linux,
+  298 of 298 on Windows), fix `aba5cbc6f`: the map is an ordinal dictionary.
+- **The class**: git keeps a path's case exactly; PowerShell's hashtables, `-eq`, `-contains`, `-in` and their negations,
+  and `ToLowerInvariant` comparisons ignore it. The crew's inventory (an AST scan of every shipped function that reads
+  git paths: 56 functions, 214 candidate constructs, 46 kept after reading each) went to the reviewer session, which
+  ruled at 16:07 local on 11 Dec, under the maintainer's word of 01:24 on 7 Dec ("we will fix all finding always in
+  207"): C1, C2, C3 and C5 fixed, C4 recorded, the sites already exact (section 7) accepted.
+- **The sweep**, each item one red commit and one fix commit, Windows and Linux (WSL) counts in each subject:
+  - C1, `fa7d373f0` / `15eaf9f8b`: `Test-ReviewCitedFilesInTree` kept the tree's paths and the cited paths in
+    hashtables, so two citations differing only in case were one check, and a cited `src/foo.ps1` present only in the
+    working tree passed as delivered because the tree held `src/Foo.ps1`. Both sets are ordinal now, and a cited path
+    missing from the tree is on disk only when that exact spelling is listed (`Test-SpecrewRelativeFileListedAsSpelled`):
+    a wrong-case citation of a tree file is unresolved (a warning), never a false failure on a case-insensitive volume.
+  - C2, `2489e2cae` / `853da3d71`: `Get-ChangedMarkdownFiles` deduplicated with `-notcontains`, so of two changed
+    markdown files differing only in case one was never linted. It deduplicates through an ordinal set.
+  - C3, `b189e9621` / `d990f17a7`: `Get-IterationDirtyCanonicalArtifacts` lowercased both sides, so on a case-sensitive
+    checkout an edited `State.md` beside a clean `state.md` was the iteration's state record. The lowercasing also
+    carried a real case, kept: where git says `core.ignorecase=true` (set at init or clone on a case-insensitive volume)
+    the index can hold a record under another spelling, and there it is the record. The crew decided this from git's
+    own setting, read through the shared single-value reader, because that is the rule git applies to the index whose
+    paths the check compares; the control (32b) shows it.
+  - C5, `5f80fa2dd` / `a90a62658`: the reviewer-output allowlist used `-notcontains` while the before and after hash
+    maps key on the volume's own rule, so on a case-sensitive volume a planted `.review/Findings.jsonl` passed as the
+    reviewer's output. It is a set with the hash maps' comparer; on a case-insensitive volume that spelling is the
+    output file and stays accepted (the Windows control).
+- **Recorded, not changed**: C4, `worktree-awareness` `:226` (the `is_current` display compares with `-eq`), as E77,
+  placed in iteration 5 by the reviewer session at 02:54 local on 12 Dec.
+- **The inventory's limit**: it read only functions that themselves call a git reader. A function that receives git
+  paths from its caller, and code outside any function, were not inventoried; the sweep was not widened, by the
+  ruling.
+- **The guard, added** (`cabb2c915`, Case 33 of `git-path-reads-sweep.tests.ps1`): inside one function that calls a
+  shared git reader, a value read from the reader (through assignments and loops, to a fixpoint) must not meet a
+  hashtable initialised with `@{}`, `-contains`/`-notcontains`/`-in`/`-notin`, or a `ToLower`/`ToUpper` call. Run over
+  the shipped scripts at `3346d8b16`, before the fix and the sweep: 5 constructs at 4 sites, exactly the finding, C1,
+  C2 and C3, and nothing else. At `a90a62658`: 0 hits in 227 shipped files on Windows and 226 in the Linux copy. Its self check holds one copy of
+  each shape and the ordinal form. C5 is outside its reach (the paths come from a directory listing, not git).
+- **Effort**: 2.0 points of rework on T010, outside the cap, not spread over the task rows. Basis: the finding, four
+  red/fix pairs (C1, C2, C3, C5) and a structural guard that was added, rated on round 6's basis (DRIFT-039, 3.0). The
+  figure is the reviewer session's ruling under the maintainer's delegation for 207, not a measured value.
+- **Class closure**: the structural guard in Case 33 makes the next case-insensitive compare of a git-read path loud in
+  CI, inside functions that read git themselves; each site's red stays in its suite as its regression test.
 
 <!--
   Every new ### DRIFT-... event includes:
