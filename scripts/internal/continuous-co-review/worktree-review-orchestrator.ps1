@@ -770,7 +770,12 @@ function Invoke-ContinuousCoReviewWorktreeReviewRun {
             # the reviewer must inspect, never edit, the certified fire-time tree. This is MONITORED
             # confinement, not OS-enforced filesystem isolation (a dedicated process identity + worktree-only
             # ACL isolation is recorded as a separate future proposal, not T015 scope).
-            $reviewerOutputAllow = @('.review/findings.jsonl')
+            # The allowlist compares by the volume's own rule, as the hash maps do (review round 7 sweep, C5): -notcontains
+            # ignores case, so on a case-sensitive volume a NEW '.review/Findings.jsonl' planted beside the real output
+            # passed as the reviewer's own output.
+            $reviewerOutputAllow = [System.Collections.Generic.HashSet[string]]::new(
+                [string[]]@('.review/findings.jsonl'),
+                (Get-ContinuousCoReviewPathComparer -Path $wt.worktree_path -WhenUndetermined 'distinct'))
             $reviewerPreHashes = Get-ContinuousCoReviewWorktreeSourceHashes -WorktreePath $wt.worktree_path
             # T016 (FR-011/SC-003) MONITORED containment: the origin roots the reviewer tree must NOT reach - the
             # SAME two T013 guards against (the governance RepoRoot + the git top-level). Violations accumulate
@@ -829,10 +834,10 @@ function Invoke-ContinuousCoReviewWorktreeReviewRun {
             $reviewerTamperedPaths = New-Object System.Collections.Generic.List[string]
             # MODIFIED or DELETED pre-existing file (source, .review authority, OR tracked config under a
             # host dir) -> tampering, unless it is the reviewer's own findings output.
-            foreach ($k in $reviewerPreHashes.Keys) { if ((-not $reviewerPostHashes.ContainsKey($k) -or $reviewerPostHashes[$k] -ne $reviewerPreHashes[$k]) -and ($reviewerOutputAllow -notcontains $k)) { [void]$reviewerTamperedPaths.Add($k) } }
+            foreach ($k in $reviewerPreHashes.Keys) { if ((-not $reviewerPostHashes.ContainsKey($k) -or $reviewerPostHashes[$k] -ne $reviewerPreHashes[$k]) -and (-not $reviewerOutputAllow.Contains($k))) { [void]$reviewerTamperedPaths.Add($k) } }
             # NEW file -> tampering, UNLESS it is the reviewer's findings output OR legitimate host session
             # state (a NEW file under a volatile host-runtime dir). A new file anywhere else is planted.
-            foreach ($k in $reviewerPostHashes.Keys) { if ((-not $reviewerPreHashes.ContainsKey($k)) -and ($reviewerOutputAllow -notcontains $k) -and -not (Test-ContinuousCoReviewIsHostChurnPath -RelativePath $k)) { [void]$reviewerTamperedPaths.Add($k) } }
+            foreach ($k in $reviewerPostHashes.Keys) { if ((-not $reviewerPreHashes.ContainsKey($k)) -and (-not $reviewerOutputAllow.Contains($k)) -and -not (Test-ContinuousCoReviewIsHostChurnPath -RelativePath $k)) { [void]$reviewerTamperedPaths.Add($k) } }
             if ($reviewerTamperedPaths.Count -gt 0) {
                 $currentPhase = 'reviewer-tamper'
                 $tamperSpend = Get-ContinuousCoReviewRoundSpendClass -InputMaterialized $true -ModelInvoked $true -ProducedReview $false
