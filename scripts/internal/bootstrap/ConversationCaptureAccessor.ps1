@@ -1200,13 +1200,17 @@ function Get-SpecrewTranscriptParsedTurns {
             if ($null -ne $copilotData) { $entryId = [string](Get-SpecrewConversationProp $copilotData 'messageId') }
             if ([string]::IsNullOrWhiteSpace($entryId)) { $entryId = [string](Get-SpecrewConversationProp $o 'uuid') }
             if ([string]::IsNullOrWhiteSpace($entryId)) { $entryId = [string](Get-SpecrewConversationProp $o 'id') }
-            $rp | Add-Member -NotePropertyName message_id -NotePropertyValue $messageId -Force
-            $rp | Add-Member -NotePropertyName entry_id -NotePropertyValue $entryId -Force
             # ConvertFrom-Json turns an ISO timestamp into a local DateTime; keep it as UTC ISO text.
             $entryTime = Get-SpecrewConversationProp $o 'timestamp'
             $entryTimeText = if ($entryTime -is [datetime]) { $entryTime.ToUniversalTime().ToString('o') } else { [string]$entryTime }
-            $rp | Add-Member -NotePropertyName timestamp -NotePropertyValue $entryTimeText -Force
-            $turns.Add($rp) | Out-Null
+            # Feature 207 E79 part A4: the turn is built once - the role/parts fields in their order, then its message id,
+            # entry id and time - instead of three Add-Member calls on each of up to 500 turns per Stop.
+            $fields = [ordered]@{}
+            foreach ($field in $rp.PSObject.Properties) { $fields[$field.Name] = $field.Value }
+            $fields['message_id'] = $messageId
+            $fields['entry_id'] = $entryId
+            $fields['timestamp'] = $entryTimeText
+            $turns.Add([pscustomobject]$fields) | Out-Null
         }
     }
     $arr = @($turns.ToArray())
