@@ -2866,8 +2866,17 @@ function Test-SpecrewAuthorizationRecordSender {
     if ([bool]$sender.accepted -and $null -ne $sender.turn) {
         # Maintainer ruling 2026-11-12: the record is bound to what its turn said. Its kind must be that turn's act, and its
         # text must be what the turn said (the phrase, or the phrase with the same-line instruction the turn carried).
-        $binding = Test-SpecrewAuthorizationRecordMatchesTurn -Record $Record -Turn $sender.turn
-        if (-not $binding) {
+        # Feature 207 E79 part A5 (the reviewer session's ruling, 11:39 local, 12 Dec): the binding answer is remembered for
+        # this process. It reads only the turn's host and text and the record's kind, text, hash and answer fields, so those
+        # are its key; a workshop Stop asked it eight times for one record and turn, each reading the turn's approval form.
+        $bindGet = { param($o, $n) if ($o -is [System.Collections.IDictionary]) { [string]$o[$n] } elseif ($o.PSObject.Properties[$n]) { [string]$o.$n } else { '' } }
+        $bindingKey = 'binding|' + (@((& $bindGet $sender.turn 'host'), (& $bindGet $sender.turn 'text'), (& $bindGet $Record 'fact_type'), (& $bindGet $Record 'to_boundary'),
+                (& $bindGet $Record 'proposal_id'), (& $bindGet $Record 'response_hash'), (& $bindGet $Record 'verdict_text'), (& $bindGet $Record 'answer')) -join [char]0)
+        if ($script:SpecrewSenderLookupMemo.ContainsKey($bindingKey)) { $binding = [bool]$script:SpecrewSenderLookupMemo[$bindingKey] }
+        else {
+            $binding = Test-SpecrewAuthorizationRecordMatchesTurn -Record $Record -Turn $sender.turn
+            Add-SpecrewSenderLookupMemo -Key $bindingKey -Value ([bool]$binding)
+        }        if (-not $binding) {
             $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose }
             try { [Console]::Error.WriteLine(("Specrew: this {0} was not used: the message it cites does not say it. Nothing else changed. To approve, type the line yourself in the terminal session." -f $what)) } catch { $null = $_ }
             return $false
