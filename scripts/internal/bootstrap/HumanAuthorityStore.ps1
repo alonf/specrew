@@ -546,7 +546,43 @@ function Remove-SpecrewPairedPastes {
     return $kept.ToString()
 }
 
+# Feature 207 E79 part A6 (the reviewer session's ruling, 13:22 local, 12 Dec): THE APPROVAL FORM OF ONE TEXT IS READ ONCE A
+# PROCESS. The reading is pure: it depends on the text, on whether the host marks pastes, on the patterns and limits below,
+# and on which recognizer functions are loaded. All of those are the key, so a recognizer loaded, removed or replaced
+# between two readings gives a new reading. Each call gets its own copy, so a caller that changes its form cannot change
+# the next caller's. Bounded at 16M key characters; the memory is cleared when it would pass that.
+if (-not (Get-Variable -Name SpecrewApprovalFormMemo -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:SpecrewApprovalFormMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    $script:SpecrewApprovalFormMemoChars = 0
+}
+
 function Resolve-SpecrewApprovalForm {
+    # The remembered reading of Resolve-SpecrewApprovalFormReading (below), keyed by everything that reading reads.
+    [OutputType([pscustomobject])]
+    param([AllowNull()][AllowEmptyString()][string]$Text, [AllowNull()][string]$HostKind)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return (Resolve-SpecrewApprovalFormReading -Text $Text -HostKind $HostKind) }
+    $id = { param($fn) [string][System.Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($fn) }
+    $key = (@(
+            ([string]$HostKind).Trim().ToLowerInvariant(), [string][bool](Test-SpecrewHostMarksPastes -HostKind $HostKind),
+            [string]$script:SpecrewMachineryEnvelopeLinePattern, [string]$script:SpecrewVerdictOptionLinePattern,
+            [string]$script:SpecrewTypedTextMaxLines, [string]$script:SpecrewTypedTextMaxChars, [string]$script:SpecrewAuthorityContextReversalPattern,
+            (& $id ${function:Resolve-SpecrewApprovalFormReading}), (& $id ${function:Remove-SpecrewPairedPastes}), (& $id ${function:ConvertTo-SpecrewVerdictOptionText}),
+            (& $id ${function:Get-SpecrewTypedAuthorityShape}), (& $id ${function:Test-SpecrewApprovalWithdrawalPhrase}), (& $id ${function:Test-SpecrewReviewRoundApprovalPhrase}),
+            (& $id ${function:Test-SpecrewPauseDecisionPhrase}), (& $id ${function:Test-SpecrewAllowanceResetPhrase}), (& $id ${function:Test-SpecrewCoverageDeferralPhrase}),
+            (& $id ${function:Test-SpecrewAuthorityContextQualifies}), (& $id ${function:Test-SpecrewConditionalDeferralClause})) -join [char]0) + [char]0 + $Text
+    $kept = $null
+    if (-not $script:SpecrewApprovalFormMemo.TryGetValue($key, [ref]$kept)) {
+        $kept = Resolve-SpecrewApprovalFormReading -Text $Text -HostKind $HostKind
+        if ($null -eq $kept) { return $null }
+        if ($script:SpecrewApprovalFormMemoChars + $key.Length -gt 16MB) { $script:SpecrewApprovalFormMemo.Clear(); $script:SpecrewApprovalFormMemoChars = 0 }
+        $script:SpecrewApprovalFormMemo[$key] = [pscustomobject]@{ Text = [string]$kept.Text; Reason = [string]$kept.Reason; Options = [string[]]@($kept.Options) }
+        $script:SpecrewApprovalFormMemoChars += $key.Length
+        $kept = $script:SpecrewApprovalFormMemo[$key]
+    }
+    return [pscustomobject]@{ Text = [string]$kept.Text; Reason = [string]$kept.Reason; Options = @($kept.Options) }
+}
+
+function Resolve-SpecrewApprovalFormReading {
     # What the recognizers decide on. { Text; Reason; Options }: Reason 'quoted-menu' when the human's own text carries
     # more than one verdict option and one of them is a typed authority phrase (Text unchanged, so nothing mints); on a
     # host that marks pastes, Text is the one authority line outside every paste, or the text with its pastes removed.
