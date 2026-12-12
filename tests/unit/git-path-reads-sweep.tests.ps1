@@ -2469,6 +2469,34 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
         Assert-True (-not [string]::IsNullOrEmpty($k1) -and $k1 -cne $k2) ("{0}: the key after 'update-index --chmod=+x -- {1}' differs (key1 {2}, key2 {3})" -f $spec29.Name, $spec29.Chmod, $k1, $k2)
         Assert-True ([bool]$direct.ok -and [string]$cached.tree_id -ceq [string]$direct.tree_id) ("{0}: the cached digest after the mode change is the current tree (cached {1}; direct {2})" -f $spec29.Name, $cached.tree_id, $direct.tree_id)
     }
+
+    # Review round 7 sweep, C1. Test-ReviewCitedFilesInTree kept the Tree Under Review's paths and the cited paths in
+    # PowerShell hashtables, which compare keys without case. A git tree is exact about case, so two citations differing
+    # only in case folded into one check, and a citation whose case twin was in the tree read as found. On a case-sensitive
+    # checkout that let a cited file present only in the working tree pass as delivered (the Shape-5 case). A cited spelling
+    # that is not in the tree is on disk only when that exact spelling is listed: a case-insensitive volume finds the
+    # tree's own file under a wrong-case citation, which is not a working-tree-only file.
+    Write-Host 'Case 30a: two citations differing only in case are two checks, and a wrong-case citation of a tree file is unresolved, not missing'
+    $repo30 = New-SweepRepo 'g30'
+    Write-SweepFile $repo30 'src/Foo.ps1' "Write-Output 1`n"
+    $null = Save-SweepCommit $repo30 'cited'
+    $tree30 = [string](& git -C $repo30 rev-parse 'HEAD^{tree}')
+    $review30 = @('# Review', '', ('**Tree Under Review**: `{0}`' -f $tree30), '', '- The change touches src/Foo.ps1 as planned.', '- It also names src/foo.ps1.')
+    $cite30 = Test-ReviewCitedFilesInTree -ReviewLines $review30 -ProjectRoot $repo30
+    Assert-True ([bool]$cite30.TreeResolved -and [int]$cite30.CheckedCount -eq 2) ("both spellings are checked (checked: {0})" -f $cite30.CheckedCount)
+    Assert-True (@($cite30.MissingProduction).Count -eq 0) ("no citation reads as delivered from the working tree only (missing: [{0}])" -f (@($cite30.MissingProduction) -join ' | '))
+    Assert-True ((@($cite30.UnresolvedCited) -join '|') -ceq 'src/foo.ps1') ("only the wrong-case citation is unresolved; the exact citation src/Foo.ps1 is found (unresolved: [{0}])" -f (@($cite30.UnresolvedCited) -join ' | '))
+    if (-not $IsWindows) {
+        Write-Host 'Case 30b (off Windows): a cited file present only in the working tree is missing, though its case twin is in the tree'
+        $repo30b = New-SweepRepo 'g30b'
+        Write-SweepFile $repo30b 'src/Foo.ps1' "Write-Output 1`n"
+        $null = Save-SweepCommit $repo30b 'cited'
+        Write-SweepFile $repo30b 'src/foo.ps1' "Write-Output 2`n"
+        $tree30b = [string](& git -C $repo30b rev-parse 'HEAD^{tree}')
+        $review30b = @('# Review', '', ('**Tree Under Review**: `{0}`' -f $tree30b), '', '- The change delivers src/foo.ps1.')
+        $cite30b = Test-ReviewCitedFilesInTree -ReviewLines $review30b -ProjectRoot $repo30b
+        Assert-True ((@($cite30b.MissingProduction) -join '|') -ceq 'src/foo.ps1') ("src/foo.ps1, untracked beside the committed src/Foo.ps1, reads as missing from the tree (missing: [{0}]; unresolved: [{1}])" -f (@($cite30b.MissingProduction) -join ' | '), (@($cite30b.UnresolvedCited) -join ' | '))
+    }
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
