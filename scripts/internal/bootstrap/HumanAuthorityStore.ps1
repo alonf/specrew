@@ -17,13 +17,24 @@ if (-not (Get-Variable -Name SpecrewCitedTurnParseCache -Scope Script -ErrorActi
 }
 if (-not (Get-Variable -Name SpecrewSenderLookupMemo -Scope Script -ErrorAction SilentlyContinue)) {
     $script:SpecrewSenderLookupMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-}# Feature 207 E79 part A2: a record is the parse of its line's text, so a line this process has already parsed is not parsed
+}
+# Feature 207 E79 part A2: a record is the parse of its line's text, so a line this process has already parsed is not parsed
 # again - the whole-file window after the 2 MiB tail parses only the lines the tail did not hold. Keyed by the exact text
 # (ordinal); a line that does not parse is remembered as such. Bounded by the characters it holds.
 if (-not (Get-Variable -Name SpecrewCitedTurnLineParseMemo -Scope Script -ErrorAction SilentlyContinue)) {
     $script:SpecrewCitedTurnLineParseMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     $script:SpecrewCitedTurnLineParseMemoChars = [long]0
     $script:SpecrewCitedTurnUnparsedLine = [object]::new()
+}
+# Feature 207 E79 part A3 (the reviewer session's ruling, 11:39 local, 12 Dec): the part of a cited-turn entry that no
+# neighbouring record decides (its turn's fields, its base and as-cited keys, its session and its author) is built once per
+# process for each record line, caller host and identity kind; a record that makes no entry is remembered as such. Each call
+# makes its own turn object from what is kept, because the act identity is set on it per window. Bounded by the characters
+# of its keys.
+if (-not (Get-Variable -Name SpecrewCitedTurnEntryMemo -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:SpecrewCitedTurnEntryMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    $script:SpecrewCitedTurnEntryMemoChars = [long]0
+    $script:SpecrewCitedTurnNoEntry = [object]::new()
 }
 
 function Add-SpecrewSenderLookupMemo {
@@ -41,10 +52,18 @@ function Get-SpecrewCitedTurnParsedRecords {
     # which builds its own entries from them on every call, so each lookup's verdict is the one it always was.
     [OutputType([object])]
     param([Parameter(Mandatory)][string]$TranscriptPath, [int]$MaxLines, [int]$MaxBytes)
+    return (Get-SpecrewCitedTurnParsedWindow -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes).Records
+}
+
+function Get-SpecrewCitedTurnParsedWindow {
+    # The window's parsed records and, beside each, the line it was parsed from (E79 part A3 keys an entry by that line).
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$TranscriptPath, [int]$MaxLines, [int]$MaxBytes)
     $info = [IO.FileInfo]::new($TranscriptPath)
     $key = '{0}|{1}|{2}|{3}|{4}' -f $info.FullName, $info.Length, $info.LastWriteTimeUtc.Ticks, $MaxLines, $MaxBytes
     if ($script:SpecrewCitedTurnParseCache.ContainsKey($key)) { return $script:SpecrewCitedTurnParseCache[$key] }
     $parsed = [System.Collections.Generic.List[object]]::new()
+    $parsedLines = [System.Collections.Generic.List[string]]::new()
     foreach ($line in @(Get-SpecrewTranscriptTailLines -Path $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         # Round D finding 1: an assistant record is never a cited turn and nothing reads it, so it is not parsed (the
@@ -66,12 +85,76 @@ function Get-SpecrewCitedTurnParsedRecords {
             if ([object]::ReferenceEquals($o, $script:SpecrewCitedTurnUnparsedLine)) { continue }
         }
         $parsed.Add($o)
+        $parsedLines.Add($line)
     }
-    $records = $parsed.ToArray()
+    $window = [pscustomobject]@{ Records = $parsed.ToArray(); Lines = $parsedLines.ToArray() }
     # Two windows (the tail and the whole file) of one transcript are the most a check needs; four leave room for a second.
     if ($script:SpecrewCitedTurnParseCache.Count -ge 4) { $script:SpecrewCitedTurnParseCache.Clear() }
-    $script:SpecrewCitedTurnParseCache[$key] = $records
-    return $records
+    $script:SpecrewCitedTurnParseCache[$key] = $window
+    return $window
+}
+
+function New-SpecrewCitedTurnEntryTemplate {
+    # Feature 207 E79 part A3: the context-free part of one record's cited-turn entry, as Read-SpecrewCitedTypedTurn built it
+    # inline before, or $null when the record makes no entry. The message ID of a Codex response_item comes from the window
+    # (the turn_context before it) and is handed in. Returns { Props (the turn's fields, in order); Base; AsCited; Session;
+    # Author }; the caller makes the turn object from Props.
+    [OutputType([object])]
+    param([Parameter(Mandatory)]$Object, [AllowEmptyString()][string]$EntryType, [AllowEmptyString()][string]$Uuid,
+        [AllowEmptyString()][string]$HostKey, [AllowEmptyString()][string]$IdentityKind, [AllowEmptyString()][string]$CodexTurnId)
+    $o = $Object
+    $prop = { param($p, $n) if ($null -ne $p -and $p.PSObject.Properties[$n]) { $p.$n } else { $null } }
+    $rp = Get-SpecrewConversationTurnRolePartsFromObject -Object $o
+    if ($null -eq $rp -or [string]$rp.role -cne 'user') { return $null }
+    $formatted = Format-SpecrewConversationTurnText -Turn $rp -Raw
+    if ($null -eq $formatted) { return $null }
+    $messageId = [string](& $prop $o 'promptId')
+    if ([string]::IsNullOrWhiteSpace($messageId) -and $EntryType -ceq 'response_item') { $messageId = $CodexTurnId }
+    if ([string]::IsNullOrWhiteSpace($messageId)) { return $null }
+    # Co-review round 11 (finding 1): THE ENTRY'S HOST IS THE RECORD'S, NOT THE CALLER'S. The host is part of the act
+    # identity, and the reader labelled each entry with the host it was told, so one Claude approval cited again as
+    # codex (or with no host) had a second identity, and once spent it was recorded again. The entry's own shape
+    # names its host (a Codex rollout's response_item, a Claude entry's promptId); an entry whose shape is the other
+    # of those two hosts than the caller names is not this caller's message. A caller naming neither (no host, or the
+    # handover's 'host' when nothing named one) reads every entry under its own host.
+    $entryHost = if ($EntryType -ceq 'response_item') { 'codex' } else { 'claude' }
+    if ($HostKey -cin @('claude', 'codex') -and $HostKey -cne $entryHost) { return $null }
+    # Who wrote it, from the entry itself: Claude records origin.kind ('human', 'task-notification', ...) and marks
+    # a sub-agent's entries isSidechain; the role/parts reader marks metadata and host envelopes as machinery.
+    $origin = 'typed-user'
+    if ([string]$rp.verdict_evidence -cne 'human') { $origin = 'host-injected' }
+    $side = & $prop $o 'isSidechain'
+    $sidechain = ($side -eq $true -or [string]$side -match '(?i)^\s*true\s*$')
+    if ($sidechain) { $origin = 'host-injected' }
+    $entryOrigin = & $prop $o 'origin'
+    if ($null -ne $entryOrigin -and $null -ne (& $prop $entryOrigin 'kind') -and [string](& $prop $entryOrigin 'kind') -cne 'human') { $origin = 'host-injected' }
+    # When the human typed it, as the host recorded it: the act is ordered by this, never by when a recovery ran.
+    $entryTime = & $prop $o 'timestamp'
+    $observedAt = if ($entryTime -is [datetime]) { $entryTime.ToUniversalTime().ToString('o') } elseif ($null -ne $entryTime) { [string]$entryTime } else { '' }
+    # The turn's fields in the order they always had, each part written as the reader's own hashtable (the turn-author
+    # guard reads a hashtable key as the reader's write), joined once rather than added member by member.
+    $recordOriginKind = [string](& $prop $entryOrigin 'kind')
+    $parts = @(
+        [ordered]@{ host = $entryHost; message_id = $messageId; message_identity = $IdentityKind; origin = $origin; text = [string]$formatted.text; record_uuid = $Uuid; observed_at = $observedAt }
+        $(if (Test-SpecrewConversationMetaFlag -Object $o) { [ordered]@{ is_compact_summary = $true } })
+        # Round 3 of 203 iteration 002's review (finding-be18f96e95952c83): the sender check reads this; a sub-agent's
+        # record is never the human's.
+        $(if ($sidechain) { [ordered]@{ record_is_sidechain = $true } })
+        # Feature 203 T013 (maintainer ruling 2026-11-12): the record's own word on who wrote it, for the classifier's
+        # positive rule (turnOrigin human with promptSource typed or queued). Absent on older hosts.
+        # Every field Get-SpecrewTranscriptRecordSender reads, each where the record has it (an older host has some or none).
+        [ordered]@{ record_turn_origin = [string](& $prop $o 'turnOrigin'); record_prompt_source = [string](& $prop $o 'promptSource')
+            record_origin_kind = $recordOriginKind; record_is_meta = (& $prop $o 'isMeta') }
+        $(if ($recordOriginKind -ceq 'peer') { [ordered]@{ record_peer_name = [string](& $prop $entryOrigin 'name'); record_peer_address = [string](& $prop $entryOrigin 'from') } })
+    )
+    $props = [ordered]@{}
+    foreach ($part in $parts) { if ($null -ne $part) { foreach ($field in $part.GetEnumerator()) { $props[$field.Key] = $field.Value } } }
+    $turn = [pscustomobject]$props
+    # The id-and-text key a caller with no host label computed, so its citation still finds the entry; the turn and
+    # its identity keep the entry's own host.
+    $asCited = [string](Get-SpecrewTypedActIdentity -Turn ([pscustomobject]@{ host = $HostKey; message_id = $messageId; text = [string]$formatted.text })).Identity
+    return [pscustomobject]@{ Props = $props; Base = [string](Get-SpecrewTypedActIdentity -Turn $turn).Identity; AsCited = $asCited
+        Session = [string](& $prop $o 'sessionId'); Author = (Get-SpecrewTranscriptTurnAuthor -Turn $turn) }
 }
 
 function Get-SpecrewReviewSignoffOverrideRoot {
@@ -1787,7 +1870,8 @@ function Resolve-SpecrewTranscriptEntryActIdentity {
     $isUnbound = { param($Entry) $u = [string]$Entry.Turn.record_uuid; return ([string]::IsNullOrWhiteSpace($u) -or -not $boundTo.ContainsKey($u)) }
     # Round 4 (finding-d4b2f612fa8ffcf1): the first pass is every record a person could have typed, by the one answer
     # (Get-SpecrewTranscriptTurnAuthor); before, only the two host flags were read, and an sdk program's record claimed first.
-    $isHostEntry = { param($Entry) return (-not [bool](Get-SpecrewTranscriptTurnAuthor -Turn $Entry.Turn).could_be_typed) }
+    # Feature 207 E79 part A3: the reader hands each entry's author, computed once; a caller without one gets it computed here.
+    $isHostEntry = { param($Entry) $author = if ($Entry.PSObject.Properties['Author'] -and $null -ne $Entry.Author) { $Entry.Author } else { Get-SpecrewTranscriptTurnAuthor -Turn $Entry.Turn }; return (-not [bool]$author.could_be_typed) }
     $claimed = @{}
     foreach ($hostPass in @($false, $true)) {
         for ($i = $Entries.Count - 1; $i -ge 0 -and $pending.Count -gt 0; $i--) {
@@ -1865,9 +1949,15 @@ function Read-SpecrewCitedTypedTurn {
         $records = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         $hookEvents = [System.Collections.Generic.List[object]]::new()
         $codexTurnId = ''
-        # Feature 207 E79: the window's records come parsed once per process (Get-SpecrewCitedTurnParsedRecords, which skips
-        # blank lines and assistant records as this loop did); the entries below are built from them on every call.
-        foreach ($o in @(Get-SpecrewCitedTurnParsedRecords -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes)) {
+        # Feature 207 E79: the window's records come parsed once per process (Get-SpecrewCitedTurnParsedWindow, which skips
+        # blank lines and assistant records as this loop did). Part A3: what a record's entry takes from no other record is
+        # built once per process (New-SpecrewCitedTurnEntryTemplate); what the window decides is read here on every call -
+        # the Codex turn_context, the attachments (hook outputs and their parents, queued messages) and the record set.
+        $parsedWindow = Get-SpecrewCitedTurnParsedWindow -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes
+        $windowRecords = @($parsedWindow.Records)
+        $windowLines = @($parsedWindow.Lines)
+        for ($recordIndex = 0; $recordIndex -lt $windowRecords.Count; $recordIndex++) {
+            $o = $windowRecords[$recordIndex]
             $entryType = [string](& $prop $o 'type')
             if ($entryType -ceq 'turn_context') { $codexTurnId = [string](& $prop (& $prop $o 'payload') 'turn_id'); continue }
             $uuid = [string](& $prop $o 'uuid')
@@ -1890,7 +1980,8 @@ function Read-SpecrewCitedTypedTurn {
                             record_kind = 'queued_command'; record_origin_kind = [string](& $prop $queuedOrigin 'kind'); record_human_turn = (& $prop $attachment 'humanTurn')
                             record_command_mode = [string](& $prop $attachment 'commandMode'); record_turn_origin = ''; record_prompt_source = ''; record_is_meta = $null }
                         $queuedAsCited = [string](Get-SpecrewTypedActIdentity -Turn ([pscustomobject]@{ host = $hostKey; message_id = ('queued:' + $uuid); text = $queuedText })).Identity
-                        $entries.Add([pscustomobject]@{ Turn = $queuedTurn; Base = [string](Get-SpecrewTypedActIdentity -Turn $queuedTurn).Identity; AsCited = $queuedAsCited; Session = [string](& $prop $o 'sessionId') }) | Out-Null
+                        $entries.Add([pscustomobject]@{ Turn = $queuedTurn; Base = [string](Get-SpecrewTypedActIdentity -Turn $queuedTurn).Identity; AsCited = $queuedAsCited; Session = [string](& $prop $o 'sessionId')
+                                Author = (Get-SpecrewTranscriptTurnAuthor -Turn $queuedTurn) }) | Out-Null
                     }
                 }
                 elseif (-not [string]::IsNullOrWhiteSpace($uuid)) { $parentOf[$uuid] = [string](& $prop $o 'parentUuid') }
@@ -1903,54 +1994,23 @@ function Read-SpecrewCitedTypedTurn {
                 continue
             }
             if ($entryType -ceq 'user' -and -not [string]::IsNullOrWhiteSpace($uuid)) { [void]$records.Add($uuid) }
-            $rp = Get-SpecrewConversationTurnRolePartsFromObject -Object $o
-            if ($null -eq $rp -or [string]$rp.role -cne 'user') { continue }
-            $formatted = Format-SpecrewConversationTurnText -Turn $rp -Raw
-            if ($null -eq $formatted) { continue }
-            $messageId = [string](& $prop $o 'promptId')
-            if ([string]::IsNullOrWhiteSpace($messageId) -and $entryType -ceq 'response_item') { $messageId = $codexTurnId }
-            if ([string]::IsNullOrWhiteSpace($messageId)) { continue }
-            # Co-review round 11 (finding 1): THE ENTRY'S HOST IS THE RECORD'S, NOT THE CALLER'S. The host is part of the act
-            # identity, and the reader labelled each entry with the host it was told, so one Claude approval cited again as
-            # codex (or with no host) had a second identity, and once spent it was recorded again. The entry's own shape
-            # names its host (a Codex rollout's response_item, a Claude entry's promptId); an entry whose shape is the other
-            # of those two hosts than the caller names is not this caller's message. A caller naming neither (no host, or the
-            # handover's 'host' when nothing named one) reads every entry under its own host.
-            $entryHost = if ($entryType -ceq 'response_item') { 'codex' } else { 'claude' }
-            if ($hostKey -cin @('claude', 'codex') -and $hostKey -cne $entryHost) { continue }
-            # Who wrote it, from the entry itself: Claude records origin.kind ('human', 'task-notification', ...) and marks
-            # a sub-agent's entries isSidechain; the role/parts reader marks metadata and host envelopes as machinery.
-            $origin = 'typed-user'
-            if ([string]$rp.verdict_evidence -cne 'human') { $origin = 'host-injected' }
-            $side = & $prop $o 'isSidechain'
-            if ($side -eq $true -or [string]$side -match '(?i)^\s*true\s*$') { $origin = 'host-injected' }
-            $entryOrigin = & $prop $o 'origin'
-            if ($null -ne $entryOrigin -and $null -ne (& $prop $entryOrigin 'kind') -and [string](& $prop $entryOrigin 'kind') -cne 'human') { $origin = 'host-injected' }
-            # When the human typed it, as the host recorded it: the act is ordered by this, never by when a recovery ran.
-            $entryTime = & $prop $o 'timestamp'
-            $observedAt = if ($entryTime -is [datetime]) { $entryTime.ToUniversalTime().ToString('o') } elseif ($null -ne $entryTime) { [string]$entryTime } else { '' }
-            $turn = [pscustomobject]@{ host = $entryHost; message_id = $messageId; message_identity = $identityKind; origin = $origin; text = [string]$formatted.text; record_uuid = $uuid; observed_at = $observedAt }
-            if (Test-SpecrewConversationMetaFlag -Object $o) { $turn | Add-Member -NotePropertyName is_compact_summary -NotePropertyValue $true }
-            # Round 3 of 203 iteration 002's review (finding-be18f96e95952c83): the sender check reads this; a sub-agent's
-            # record is never the human's.
-            if ($side -eq $true -or [string]$side -match '(?i)^\s*true\s*$') { $turn | Add-Member -NotePropertyName record_is_sidechain -NotePropertyValue $true }
-            # Feature 203 T013 (maintainer ruling 2026-11-12): the record's own word on who wrote it, for the classifier's
-            # positive rule (turnOrigin human with promptSource typed or queued). Absent on older hosts.
-            # Every field Get-SpecrewTranscriptRecordSender reads, each where the record has it (an older host has some or none).
-            $recordOriginKind = [string](& $prop $entryOrigin 'kind')
-            $recordMeta = & $prop $o 'isMeta'
-            $turn | Add-Member -NotePropertyName record_turn_origin -NotePropertyValue ([string](& $prop $o 'turnOrigin'))
-            $turn | Add-Member -NotePropertyName record_prompt_source -NotePropertyValue ([string](& $prop $o 'promptSource'))
-            $turn | Add-Member -NotePropertyName record_origin_kind -NotePropertyValue $recordOriginKind
-            $turn | Add-Member -NotePropertyName record_is_meta -NotePropertyValue $recordMeta
-            if ($recordOriginKind -ceq 'peer') {
-                $turn | Add-Member -NotePropertyName record_peer_name -NotePropertyValue ([string](& $prop $entryOrigin 'name'))
-                $turn | Add-Member -NotePropertyName record_peer_address -NotePropertyValue ([string](& $prop $entryOrigin 'from'))
+            # The record's line, caller host and identity kind decide the rest, and a Codex response_item's message ID from the
+            # turn_context before it, so that is part of its key.
+            $codexContext = if ($entryType -ceq 'response_item') { $codexTurnId } else { '' }
+            $entryKey = $hostKey + [char]0 + $identityKind + [char]0 + $codexContext + [char]0 + [string]$windowLines[$recordIndex]
+            $template = $null
+            if (-not $script:SpecrewCitedTurnEntryMemo.TryGetValue($entryKey, [ref]$template)) {
+                $template = New-SpecrewCitedTurnEntryTemplate -Object $o -EntryType $entryType -Uuid $uuid -HostKey $hostKey -IdentityKind $identityKind -CodexTurnId $codexTurnId
+                if ($null -eq $template) { $template = $script:SpecrewCitedTurnNoEntry }
+                if ($script:SpecrewCitedTurnEntryMemoChars + $entryKey.Length -gt 67108864) {
+                    $script:SpecrewCitedTurnEntryMemo.Clear(); $script:SpecrewCitedTurnEntryMemoChars = [long]0
+                }
+                $script:SpecrewCitedTurnEntryMemo[$entryKey] = $template
+                $script:SpecrewCitedTurnEntryMemoChars += $entryKey.Length
             }
-            # The id-and-text key a caller with no host label computed, so its citation still finds the entry; the turn and
-            # its identity keep the entry's own host.
-            $asCited = [string](Get-SpecrewTypedActIdentity -Turn ([pscustomobject]@{ host = $hostKey; message_id = $messageId; text = [string]$formatted.text })).Identity
-            $entries.Add([pscustomobject]@{ Turn = $turn; Base = [string](Get-SpecrewTypedActIdentity -Turn $turn).Identity; AsCited = $asCited; Session = [string](& $prop $o 'sessionId') }) | Out-Null
+            if ([object]::ReferenceEquals($template, $script:SpecrewCitedTurnNoEntry)) { continue }
+            # A turn object of this call's own: the act identity is set on it below, for this window.
+            $entries.Add([pscustomobject]@{ Turn = [pscustomobject]$template.Props; Base = $template.Base; AsCited = $template.AsCited; Session = $template.Session; Author = $template.Author }) | Out-Null
         }
         # Round 3 of 203 iteration 002's review (finding-be18f96e95952c83; the reviewer session's ruling, closing the class
         # T020 began for round E's finding-cf1fe81e0398f883): THE HOST'S OWN RECORDS ARE NO CITATION CANDIDATE. A compaction
@@ -1964,7 +2024,7 @@ function Read-SpecrewCitedTypedTurn {
         # with its own sentence.
         $candidates = [System.Collections.Generic.List[object]]::new()
         foreach ($candidate in $entries) {
-            if (-not [bool](Get-SpecrewTranscriptTurnAuthor -Turn $candidate.Turn).unnamed_host_text) { $candidates.Add($candidate) | Out-Null }
+            if (-not [bool]$candidate.Author.unnamed_host_text) { $candidates.Add($candidate) | Out-Null }
         }
         Resolve-SpecrewTranscriptEntryActIdentity -ProjectRoot $ProjectRoot -Entries $candidates -ParentOf $parentOf -Records $records -HookEvents $hookEvents
         # The citation names an entry by the act identity it resolved to, or by its record ('entry:<uuid>'). A message id,
@@ -1975,10 +2035,11 @@ function Read-SpecrewCitedTypedTurn {
         # typed: in every branch the newest such record wins, and a host record is returned only when nothing else matches.
         # Round 4 (finding-d4b2f612fa8ffcf1): "a record a person could have typed" is the one answer
         # (Get-SpecrewTranscriptTurnAuthor), not the two host flags: an sdk program's newer record under the same key won.
-        $isHostRecord = { param($e) [bool](Get-SpecrewTranscriptTurnAuthor -Turn $e.Turn).host_record }
+        # Part A3: each entry's author is computed once, when the entry is built (it reads no field the resolver sets).
+        $isHostRecord = { param($e) [bool]$e.Author.host_record }
         $pickNewest = {
             param([object[]]$Matched)
-            $person = @($Matched | Where-Object { [bool](Get-SpecrewTranscriptTurnAuthor -Turn $_.Turn).could_be_typed })
+            $person = @($Matched | Where-Object { [bool]$_.Author.could_be_typed })
             if ($person.Count -ge 1) { return $person[$person.Count - 1] }
             if (@($Matched).Count -ge 1) { return @($Matched)[@($Matched).Count - 1] }
             return $null
