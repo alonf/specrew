@@ -2540,6 +2540,94 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
         $got32 = (@($dirty32) | ForEach-Object { [string]$_.Path }) -join '|'
         Assert-True ($got32 -ceq $spec32.Want) ("{0}: the dirty records are [{1}] (got: [{2}])" -f $spec32.Name, $spec32.Want, $got32)
     }
+
+    # Review round 7 sweep, the structural guard (narrow form). Inside one function that calls a shared git reader, a value
+    # is tainted when it comes from that reader: a variable assigned from a reader variable's .Records or .Entries, a foreach
+    # variable over a tainted expression, and any variable assigned from an expression holding a tainted variable. A tainted
+    # value must not meet a case-insensitive compare: an index, ContainsKey, Add or Remove on a variable initialised with @{}
+    # (a PowerShell hashtable); -contains or -notcontains with it on the right, -in or -notin with it on the left; or
+    # ToLower, ToLowerInvariant, ToUpper or ToUpperInvariant called on it. At 3346d8b16 (before the round 7 fix and the
+    # sweep) this found exactly the round's finding and C1, C2 and C3 (5 constructs at 4 sites) and nothing else; the self
+    # check below holds one copy of each shape. Its limit: a path that reaches a function as a parameter, or code outside a
+    # function, is not traced.
+    function Find-SweepCaseFoldedGitPathUse {
+        param([string]$Root, [string[]]$RelativeFiles)
+        $readers = 'Invoke-SpecrewGitNulRecords', 'Get-SpecrewGitStatusEntries', 'Invoke-SpecrewGitValue'
+        $found = [Collections.Generic.List[string]]::new()
+        foreach ($relFile in $RelativeFiles) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile([IO.Path]::Combine($Root, $relFile), [ref]$null, [ref]$null)
+            foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+                $owned = { param($n) $p = $n.Parent; while ($p) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return ($p -eq $fn) }; $p = $p.Parent }; return $false }
+                $body = $fn.Body
+                if (@($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in $readers }, $true) | Where-Object { & $owned $_ }).Count -eq 0) { continue }
+                $assigns = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object { & $owned $_ })
+                $loops = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] }, $true) | Where-Object { & $owned $_ })
+                $readerVars = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                foreach ($as in $assigns) { if (@($as.Right.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in $readers }, $true)).Count -gt 0) { [void]$readerVars.Add($as.Left.VariablePath.UserPath) } }
+                $tainted = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                $isTainted = {
+                    param($expr)
+                    if ($null -eq $expr) { return $false }
+                    foreach ($m in @($expr.FindAll({ param($n) $n -is [System.Management.Automation.Language.MemberExpressionAst] }, $true))) {
+                        if ([string]$m.Member.Extent.Text -in 'Records', 'Entries' -and $m.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and $readerVars.Contains($m.Expression.VariablePath.UserPath)) { return $true }
+                    }
+                    foreach ($v in @($expr.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true))) { if ($tainted.Contains($v.VariablePath.UserPath)) { return $true } }
+                    return $false
+                }
+                do {
+                    $before = $tainted.Count
+                    foreach ($as in $assigns) { if (-not $readerVars.Contains($as.Left.VariablePath.UserPath) -and (& $isTainted $as.Right)) { [void]$tainted.Add($as.Left.VariablePath.UserPath) } }
+                    foreach ($fe in $loops) { if (& $isTainted $fe.Condition) { [void]$tainted.Add($fe.Variable.VariablePath.UserPath) } }
+                } while ($tainted.Count -gt $before)
+                if ($tainted.Count -eq 0) { continue }
+                $hashVars = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                foreach ($as in $assigns) { if ($as.Right.Extent.Text.Trim() -ceq '@{}') { [void]$hashVars.Add($as.Left.VariablePath.UserPath) } }
+                $note = { param($node, $kind) $found.Add(('{0}:{1} [{2}] {3}' -f $relFile, $node.Extent.StartLineNumber, $fn.Name, $kind)) }
+                foreach ($ix in @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.IndexExpressionAst] }, $true) | Where-Object { & $owned $_ })) {
+                    if ($ix.Target -is [System.Management.Automation.Language.VariableExpressionAst] -and $hashVars.Contains($ix.Target.VariablePath.UserPath) -and (& $isTainted $ix.Index)) { & $note $ix 'hashtable-index' }
+                }
+                foreach ($inv in @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true) | Where-Object { & $owned $_ })) {
+                    $member = [string]$inv.Member.Extent.Text
+                    if ($member -in 'ContainsKey', 'Add', 'Remove' -and $inv.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and $hashVars.Contains($inv.Expression.VariablePath.UserPath) -and $inv.Arguments.Count -ge 1 -and (& $isTainted $inv.Arguments[0])) { & $note $inv "hashtable-$member" }
+                    if ($member -in 'ToLower', 'ToLowerInvariant', 'ToUpper', 'ToUpperInvariant' -and (& $isTainted $inv.Expression)) { & $note $inv $member }
+                }
+                foreach ($bin in @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.BinaryExpressionAst] }, $true) | Where-Object { & $owned $_ })) {
+                    $op = [string]$bin.Operator
+                    if ($op -in 'Icontains', 'Inotcontains' -and (& $isTainted $bin.Right)) { & $note $bin ('-' + $op.Substring(1).ToLowerInvariant()) }
+                    if ($op -in 'Iin', 'Inotin' -and (& $isTainted $bin.Left)) { & $note $bin ('-' + $op.Substring(1).ToLowerInvariant()) }
+                }
+            }
+        }
+        return @($found)
+    }
+
+    Write-Host 'Case 33a: the case-fold guard finds each shape the round 7 sweep fixed, and not its ordinal form'
+    $guardDir33 = [IO.Path]::Combine($work, 'g33')
+    [IO.Directory]::CreateDirectory($guardDir33) | Out-Null
+    $fixture33 = @'
+function Fixture-DigestKey { $run = Invoke-SpecrewGitNulRecords -ProjectRoot . -Arguments @('ls-files'); $modes = @{}; foreach ($e in @($run.Records)) { $tab = $e.IndexOf([char]9); $modes[$e.Substring($tab + 1)] = 'x' } }
+function Fixture-CitedSet { $run = Invoke-SpecrewGitNulRecords -ProjectRoot . -Arguments @('ls-tree'); $tracked = @($run.Records); $set = @{}; foreach ($t in $tracked) { $set[$t] = $true } }
+function Fixture-MarkdownList { $run = Invoke-SpecrewGitNulRecords -ProjectRoot . -Arguments @('ls-files'); $list = [System.Collections.Generic.List[string]]::new(); foreach ($r in @($run.Records)) { $abs = [System.IO.Path]::Combine('.', $r); if ($list -notcontains $abs) { $list.Add($abs) } } }
+function Fixture-DirtyRecords { $status = Get-SpecrewGitStatusEntries -ProjectRoot .; $canon = @('a/state.md'); foreach ($entry in @($status.Entries)) { $p = [string]$entry.Path; if ($p.ToLowerInvariant() -notin $canon) { continue } } }
+function Fixture-Ordinal { $run = Invoke-SpecrewGitNulRecords -ProjectRoot . -Arguments @('ls-files'); $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal); $list = [System.Collections.Generic.List[string]]::new(); foreach ($r in @($run.Records)) { [void]$set.Add($r); if ($list -cnotcontains $r) { $list.Add($r) } } }
+'@
+    [IO.File]::WriteAllText([IO.Path]::Combine($guardDir33, 'fixture.ps1'), $fixture33, [Text.UTF8Encoding]::new($false))
+    $selfHits33 = @(Find-SweepCaseFoldedGitPathUse -Root $guardDir33 -RelativeFiles @('fixture.ps1'))
+    foreach ($fixtureFn in 'Fixture-DigestKey', 'Fixture-CitedSet', 'Fixture-MarkdownList', 'Fixture-DirtyRecords') {
+        Assert-True (@($selfHits33 | Where-Object { $_.Contains(" [$fixtureFn] ") }).Count -ge 1) ("the guard finds the shape in {0} (hits: [{1}])" -f $fixtureFn, ($selfHits33 -join ' | '))
+    }
+    Assert-True (@($selfHits33 | Where-Object { $_.Contains(' [Fixture-Ordinal] ') }).Count -eq 0) ("the guard passes the ordinal form (hits: [{0}])" -f ($selfHits33 -join ' | '))
+
+    Write-Host 'Case 33b: no shipped function compares a path a shared git reader gave without case'
+    # The shipped folders as the file system lists them (a sweep copy need not be a git checkout); test folders excluded.
+    $shipped33 = @(foreach ($top33 in 'scripts', 'extensions', 'hosts', 'templates') {
+            $dir33 = [IO.Path]::Combine($repoRoot, $top33)
+            if ([IO.Directory]::Exists($dir33)) { [IO.Directory]::EnumerateFiles($dir33, '*', [IO.SearchOption]::AllDirectories) }
+        }) + @([IO.Directory]::EnumerateFiles($repoRoot, '*.psm1')) |
+        ForEach-Object { [IO.Path]::GetRelativePath($repoRoot, $_).Replace([IO.Path]::DirectorySeparatorChar, '/') } |
+        Where-Object { $_ -cmatch '\.psm?1$' -and $_ -cnotmatch '(^|/)tests/' }
+    $guardHits33 = @(Find-SweepCaseFoldedGitPathUse -Root $repoRoot -RelativeFiles $shipped33)
+    Assert-True ($shipped33.Count -gt 100 -and $guardHits33.Count -eq 0) ("no case-insensitive compare of a git-read path in {0} shipped files (hits: [{1}])" -f $shipped33.Count, ($guardHits33 -join ' | '))
 }
 finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
