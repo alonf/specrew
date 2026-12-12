@@ -107,6 +107,45 @@ function Write-DispatcherWarn {
     [Console]::Error.WriteLine(("{0} WARN {1} {2}" -f $script:Banner, $Code, $Message))
 }
 
+# Feature 207 E79 part B (the reviewer session's rulings, 12 Dec): A SKIPPED CHECK LEAVES A RECORD. The providers share one
+# budget for the whole fire, so a slow provider can leave a later one stopped or never started, and until now nothing said
+# so: a downstream workshop's question was never moved on, and the owner's typed answer was refused with a cause that was
+# not true. Each provider the dispatcher stops or skips leaves .specrew/runtime/skipped-providers/<id>.json (event, session,
+# time, reason, budget and elapsed milliseconds); only a completed Stop of that same provider removes it. The workshop's
+# prompt-time check reads conformance's. A marker that cannot be written is said once and the fire goes on.
+function Get-DispatcherSkippedProviderMarkerPath {
+    param([string]$ProjectRoot, [string]$ProviderId)
+    if ([string]::IsNullOrWhiteSpace($ProjectRoot) -or [string]$ProviderId -cnotmatch '^[a-z0-9][a-z0-9-]{0,63}$') { return $null }
+    return (Join-Path (Join-Path $ProjectRoot '.specrew/runtime/skipped-providers') ($ProviderId + '.json'))
+}
+
+function Write-DispatcherSkippedProviderMarker {
+    param([string]$ProjectRoot, [string]$ProviderId, [string]$EventName, [AllowNull()][string]$SessionId, [string]$Reason, [int]$BudgetMs, [int]$ElapsedMs)
+    $path = Get-DispatcherSkippedProviderMarkerPath -ProjectRoot $ProjectRoot -ProviderId $ProviderId
+    if ($null -eq $path) { return }
+    $temp = $null
+    try {
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+        $marker = [ordered]@{
+            provider = $ProviderId; event = $EventName; session_id = [string]$SessionId; time = [DateTimeOffset]::UtcNow.ToString('o')
+            reason = $Reason; budget_ms = $BudgetMs; elapsed_ms = $ElapsedMs
+        }
+        $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
+        [IO.File]::WriteAllText($temp, ($marker | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temp, $path, $true)
+    }
+    catch { Write-DispatcherWarn -Code 'SKIP_MARKER' -Message ("the record that provider '{0}' was skipped could not be written: {1}" -f $ProviderId, $_.Exception.Message) }
+    finally { if ($null -ne $temp -and (Test-Path -LiteralPath $temp -PathType Leaf)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+}
+
+function Clear-DispatcherSkippedProviderMarker {
+    param([string]$ProjectRoot, [string]$ProviderId)
+    $path = Get-DispatcherSkippedProviderMarkerPath -ProjectRoot $ProjectRoot -ProviderId $ProviderId
+    if ($null -eq $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    try { [IO.File]::Delete($path) }
+    catch { Write-DispatcherWarn -Code 'SKIP_MARKER' -Message ("the record that provider '{0}' was skipped could not be removed: {1}" -f $ProviderId, $_.Exception.Message) }
+}
+
 function ConvertTo-DispatcherInstant {
     # A STORED TIME IS AN INSTANT, NOT A RENDERED STRING (202 iteration 002, after review sign-off). ConvertFrom-Json
     # hands an ISO time back as a [datetime]; casting that to [string] drops the fraction and, for a `+00:00` row,
@@ -2331,6 +2370,7 @@ try {
         $remainingMs = $providerBudgetMs - [int]$providerBudget.ElapsedMilliseconds
         if ($remainingMs -le 0) {
             Write-DispatcherWarn -Code 'PROVIDER_BUDGET' -Message ("provider budget exhausted before '{0}'; skipped" -f $providerId)
+            Write-DispatcherSkippedProviderMarker -ProjectRoot $projectRoot -ProviderId $providerId -EventName $Event -SessionId $sessionId -Reason 'budget-exhausted' -BudgetMs $providerBudgetMs -ElapsedMs ([int]$providerBudget.ElapsedMilliseconds)
             continue
         }
         $providerTimeoutForCall = [Math]::Max(1, [int][Math]::Ceiling($remainingMs / 1000.0))
@@ -2341,6 +2381,8 @@ try {
             elseif ($result.LaunchFailed) { "failed to launch: $($result.StdErr)" }
             else { "exited $($result.ExitCode)" }
             Write-DispatcherWarn -Code 'PROVIDER_FAILED' -Message ("provider '{0}' {1}; skipped" -f $providerId, $why)
+            $markerReason = if ($result.TimedOut) { 'timed-out' } elseif ($result.LaunchFailed) { 'launch-failed' } else { 'exited-' + [string]$result.ExitCode }
+            Write-DispatcherSkippedProviderMarker -ProjectRoot $projectRoot -ProviderId $providerId -EventName $Event -SessionId $sessionId -Reason $markerReason -BudgetMs $providerBudgetMs -ElapsedMs ([int]$providerBudget.ElapsedMilliseconds)
             if ((Test-IsBootstrapDeliveryEvent -EventName $Event -Binding $hostRuntimeBinding) -and $providerId -in @('bootstrap', 'refocus')) {
                 $failedSessionStartProviders.Add($providerId) | Out-Null
             }
@@ -2350,6 +2392,8 @@ try {
             }
             continue
         }
+        # Feature 207 E79 part B: this provider completed a Stop, so a record that it was skipped earlier no longer holds.
+        if ($Event -in @('Stop', 'agentStop', 'stop')) { Clear-DispatcherSkippedProviderMarker -ProjectRoot $projectRoot -ProviderId $providerId }
         if (-not [string]::IsNullOrWhiteSpace($result.StdOut)) {
             $stdoutTrim = $result.StdOut.Trim()
             if ($stdoutTrim.StartsWith('<<<SPECREW-STOP-BLOCK>>>')) {

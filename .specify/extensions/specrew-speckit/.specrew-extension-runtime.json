@@ -436,7 +436,7 @@
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "7c9ebe4e91de47b9e53251c39aa4c526a5d87bf944fed02905d3df83c474e745"
+      "sha256": "31d98883aac924cb8c297c261acafb14f93789a5de8c840679a1c2ba647cdd3d"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
@@ -484,7 +484,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "d36afd649a7e329b824a70cf727d8bf9a63837f25f2cd16f64f2fc937f7f7a7f"
+      "sha256": "6f6758fb84b353de8e51ef412f5acb4f1c65490a9981a3f7dd31a7eec550c972"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",

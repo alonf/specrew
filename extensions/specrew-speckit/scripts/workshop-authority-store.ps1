@@ -655,7 +655,8 @@ function Get-SpecrewWorkshopRefusalCauseText {
         'workshop-records-missing'         { return 'the feature''s workshop records are missing' }
         'workshop-records-incompatible'    { return 'the feature''s workshop records were written by an incompatible version' }
         'reply-write-failed'               { return 'Specrew could not write the record of the reply' }
-        default                            { return 'Specrew could not match it to the open workshop question' }
+        'question-check-skipped'           { return 'Specrew''s check of the last question did not finish in time, so the question was not recorded' }
+        default                           { return 'Specrew could not match it to the open workshop question' }
     }
 }
 
@@ -673,7 +674,10 @@ function Get-SpecrewWorkshopReceiptOutcomeDisclosure {
         'not-typed-by-human'       { $lines.Add('Tell the human this in your reply, and wait for their typed answer.') | Out-Null }
         'record-check-unavailable' { $lines.Add('Tell the human this in your reply. Nothing is deleted; they can send the same answer again next turn.') | Out-Null }
         'reply-write-failed'       { $lines.Add('Tell the human this in your reply. Nothing is deleted; they can send the same answer again next turn.') | Out-Null }
-        default                    { $lines.Add('Tell the human this in your reply, in these words, before anything else.') | Out-Null }
+        # Feature 207 E79 part B (the reviewer session's ruling, 12 Dec; the refusal standard): what could not be done, that
+        # the answers are safe, one recovery, asked before it is taken.
+        'question-check-skipped'   { $lines.Add('Your answer is safe and nothing is deleted. Tell the human this in your reply, and offer to ask the question again so it is recorded; ask it again only after they agree, then wait for their typed answer.') | Out-Null }
+        default                   { $lines.Add('Tell the human this in your reply, in these words, before anything else.') | Out-Null }
     }
     return ($lines -join "`n")
 }
@@ -947,6 +951,37 @@ function Get-SpecrewWorkshopTurnReceiptOutcome {
     catch { return $null }
 }
 
+function ConvertTo-SpecrewWorkshopInstant {
+    # A stored time as an instant: ConvertFrom-Json hands an ISO time back as a [datetime] (its kind keeps the instant); a
+    # string is parsed. $null when there is no readable time.
+    param([AllowNull()]$Value)
+    if ($Value -is [DateTimeOffset]) { return $Value }
+    if ($Value -is [datetime]) { return [DateTimeOffset]$Value }
+    $parsed = [DateTimeOffset]::MinValue
+    if (-not [string]::IsNullOrWhiteSpace([string]$Value) -and [DateTimeOffset]::TryParse([string]$Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { return $parsed }
+    return $null
+}
+
+function Test-SpecrewWorkshopQuestionCheckSkipped {
+    # Feature 207 E79 part B: $true when the dispatcher's marker for the conformance check (written when it stopped or skipped
+    # that check at its shared budget, removed by the check's next completed Stop) is from this session and newer than the
+    # open question's record. A missing, unreadable or other-session marker, or a question record with no readable time, is
+    # $false: the marker never refuses on a guess.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][string]$SessionId, [AllowNull()]$Question)
+    if ([string]::IsNullOrWhiteSpace($SessionId) -or $null -eq $Question) { return $false }
+    $markerPath = Join-Path $ProjectRoot '.specrew/runtime/skipped-providers/conformance.json'
+    if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) { return $false }
+    try {
+        $marker = Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $marker -or -not $marker.PSObject.Properties['session_id'] -or [string]$marker.session_id -cne $SessionId) { return $false }
+        $skippedAt = if ($marker.PSObject.Properties['time']) { ConvertTo-SpecrewWorkshopInstant $marker.time } else { $null }
+        $askedAt = if ($Question.PSObject.Properties['recorded_at']) { ConvertTo-SpecrewWorkshopInstant $Question.recorded_at } else { $null }
+        if ($null -eq $skippedAt -or $null -eq $askedAt) { return $false }
+        return ($skippedAt -gt $askedAt)
+    }
+    catch { return $false }
+}
+
 function Write-SpecrewWorkshopAuthorityReceipt {
     # SPECREW-AUTHORITY-CONTROL: workshop-agenda-question-identity
     [CmdletBinding()]
@@ -1014,6 +1049,17 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         $hookReason = if ($script:SpecrewWorkshopLastHookOutputCheck -eq 'unavailable') { 'record-check-unavailable' } else { 'matches-hook-output' }
         $hookStatus = if ($hookReason -eq 'record-check-unavailable') { 'degraded' } else { 'refused' }
         $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status $hookStatus -Reason $hookReason -FeatureRef $featureRef -Phase $phase -Response $Response
+        return $null
+    }
+
+    # Feature 207 E79 part B (the reviewer session's ruling, 12 Dec): A SKIPPED CHECK IS SAID. When the hook dispatcher
+    # stopped or skipped the conformance check at its shared budget, in this session and after the open question was
+    # recorded, the question the human just answered may never have been recorded: binding the reply to the old one would
+    # record it against the wrong question, or refuse it with a cause that is not true ("the agenda is already confirmed").
+    # Only conformance's marker counts here: it is the check that records the question. The next completed conformance
+    # Stop removes the marker and records the question again.
+    if (Test-SpecrewWorkshopQuestionCheckSkipped -ProjectRoot $root -SessionId $SessionId -Question $question) {
+        $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'degraded' -Reason 'question-check-skipped' -FeatureRef $featureRef -Phase $phase -Response $Response
         return $null
     }
 
