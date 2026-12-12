@@ -8,6 +8,54 @@ if (-not (Get-Command Test-SpecrewConditionalDeferralClause -ErrorAction Silentl
     $specrewCaptureAccessor = Join-Path $PSScriptRoot 'ConversationCaptureAccessor.ps1'
     if (Test-Path -LiteralPath $specrewCaptureAccessor -PathType Leaf) { . $specrewCaptureAccessor }
 }
+# Feature 207 E79 (the reviewer session's ruling, 12 Dec): this process's memory of transcript windows already parsed and of
+# sender lookups already made. In memory only: never written to disk, and gone when the hook's process ends, so it never
+# carries from one Stop or event to the next. Every key holds the length and last-write time of the files it was read from.
+# Kept when this file is loaded again in the same process, so a second load does not throw away what the first one read.
+if (-not (Get-Variable -Name SpecrewCitedTurnParseCache -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:SpecrewCitedTurnParseCache = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+}
+if (-not (Get-Variable -Name SpecrewSenderLookupMemo -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:SpecrewSenderLookupMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+}
+
+function Add-SpecrewSenderLookupMemo {
+    param([Parameter(Mandatory)][string]$Key, [AllowNull()]$Value)
+    # Bounded: a process that checks many turns keeps the newest few hundred, never an unbounded store.
+    if ($script:SpecrewSenderLookupMemo.Count -ge 256) { $script:SpecrewSenderLookupMemo.Clear() }
+    $script:SpecrewSenderLookupMemo[$Key] = $Value
+}
+
+function Get-SpecrewCitedTurnParsedRecords {
+    # Feature 207 E79: THE TRANSCRIPT WINDOW IS PARSED ONCE IN A PROCESS. The parse (one ConvertFrom-Json per record) is the
+    # cost of a sender check, and a workshop Stop made eight to sixteen of them over the same 2 MiB, each a second or more.
+    # The parsed records of one window are kept for this process, keyed by the transcript's full path, length and last-write
+    # time and the window, so an appended or rewritten transcript is parsed again. The records are only read by the caller,
+    # which builds its own entries from them on every call, so each lookup's verdict is the one it always was.
+    [OutputType([object])]
+    param([Parameter(Mandatory)][string]$TranscriptPath, [int]$MaxLines, [int]$MaxBytes)
+    $info = [IO.FileInfo]::new($TranscriptPath)
+    $key = '{0}|{1}|{2}|{3}|{4}' -f $info.FullName, $info.Length, $info.LastWriteTimeUtc.Ticks, $MaxLines, $MaxBytes
+    if ($script:SpecrewCitedTurnParseCache.ContainsKey($key)) { return $script:SpecrewCitedTurnParseCache[$key] }
+    $parsed = [System.Collections.Generic.List[object]]::new()
+    foreach ($line in @(Get-SpecrewTranscriptTailLines -Path $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        # Round D finding 1: an assistant record is never a cited turn and nothing reads it, so it is not parsed (the
+        # substring is the record's own top-level type; inside a JSON string it would be escaped). On this project's 53 MB
+        # transcript that is a third of the bytes.
+        if ($line.Contains('"type":"assistant","uuid":"')) { continue }
+        $o = $null
+        try { $o = $line | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { continue }
+        if ($null -eq $o) { continue }
+        $parsed.Add($o)
+    }
+    $records = $parsed.ToArray()
+    # Two windows (the tail and the whole file) of one transcript are the most a check needs; four leave room for a second.
+    if ($script:SpecrewCitedTurnParseCache.Count -ge 4) { $script:SpecrewCitedTurnParseCache.Clear() }
+    $script:SpecrewCitedTurnParseCache[$key] = $records
+    return $records
+}
+
 function Get-SpecrewReviewSignoffOverrideRoot {
     param([Parameter(Mandatory)][string]$ProjectRoot)
     return Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/review/signoff-gate'
@@ -1799,15 +1847,9 @@ function Read-SpecrewCitedTypedTurn {
         $records = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         $hookEvents = [System.Collections.Generic.List[object]]::new()
         $codexTurnId = ''
-        foreach ($line in @(Get-SpecrewTranscriptTailLines -Path $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes)) {
-            if ([string]::IsNullOrWhiteSpace($line)) { continue }
-            # Round D finding 1: an assistant record is never a cited turn and nothing below reads it, so it is not parsed (the
-            # substring is the record's own top-level type; inside a JSON string it would be escaped). On this project's 53 MB
-            # transcript that is a third of the bytes.
-            if ($line.Contains('"type":"assistant","uuid":"')) { continue }
-            $o = $null
-            try { $o = $line | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { continue }
-            if ($null -eq $o) { continue }
+        # Feature 207 E79: the window's records come parsed once per process (Get-SpecrewCitedTurnParsedRecords, which skips
+        # blank lines and assistant records as this loop did); the entries below are built from them on every call.
+        foreach ($o in @(Get-SpecrewCitedTurnParsedRecords -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes)) {
             $entryType = [string](& $prop $o 'type')
             if ($entryType -ceq 'turn_context') { $codexTurnId = [string](& $prop (& $prop $o 'payload') 'turn_id'); continue }
             $uuid = [string](& $prop $o 'uuid')
@@ -2615,17 +2657,39 @@ function Resolve-SpecrewAuthorizationSender {
     if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) {
         $row = $null
         $ledger = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $root
+        # Feature 207 E79 (the reviewer session's ruling, 12 Dec): ONE LOOKUP PER TURN IN A PROCESS. A workshop Stop checks the
+        # same receipt up to eight times (four state reads, two agenda checks each), and each check read the ledger and parsed
+        # the transcript again, until the hook dispatcher's budget killed the provider. The lookup below is remembered for
+        # this process only, never on disk, keyed by the ledger's and the transcript's length and last-write time, so a
+        # changed file is read again. The verdict, the refusal text and the turn-senders row are made from it as before.
+        $ledgerKey = $null
         if ([IO.File]::Exists($ledger)) {
-            foreach ($line in [IO.File]::ReadAllLines($ledger)) {
-                if ([string]::IsNullOrWhiteSpace($line)) { continue }
-                $entry = $null
-                try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
-                if ($null -eq $entry -or -not $entry.PSObject.Properties['turn_id'] -or [string]$entry.turn_id -cne $TurnIdentity.Trim()) { continue }
-                $anyRow = $entry
-                if ($entry.PSObject.Properties['transcript_path'] -and -not [string]::IsNullOrWhiteSpace([string]$entry.transcript_path)) { $row = $entry }
+            $ledgerInfo = [IO.FileInfo]::new($ledger)
+            $ledgerKey = '{0}|{1}|{2}|{3}' -f $ledger, $ledgerInfo.Length, $ledgerInfo.LastWriteTimeUtc.Ticks, $TurnIdentity.Trim()
+            if ($script:SpecrewSenderLookupMemo.ContainsKey('ledger|' + $ledgerKey)) {
+                $remembered = $script:SpecrewSenderLookupMemo['ledger|' + $ledgerKey]
+                $anyRow = $remembered.AnyRow; $row = $remembered.Row
+            }
+            else {
+                foreach ($line in [IO.File]::ReadAllLines($ledger)) {
+                    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                    $entry = $null
+                    try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
+                    if ($null -eq $entry -or -not $entry.PSObject.Properties['turn_id'] -or [string]$entry.turn_id -cne $TurnIdentity.Trim()) { continue }
+                    $anyRow = $entry
+                    if ($entry.PSObject.Properties['transcript_path'] -and -not [string]::IsNullOrWhiteSpace([string]$entry.transcript_path)) { $row = $entry }
+                }
+                Add-SpecrewSenderLookupMemo -Key ('ledger|' + $ledgerKey) -Value ([pscustomobject]@{ AnyRow = $anyRow; Row = $row })
             }
         }
+        $turnKey = $null
         if ($null -ne $row -and [IO.File]::Exists([string]$row.transcript_path)) {
+            $transcriptInfo = [IO.FileInfo]::new([string]$row.transcript_path)
+            $turnKey = 'turn|{0}|{1}|{2}|{3}|{4}' -f $ledgerKey, ([string]$HostKind).Trim().ToLowerInvariant(), $transcriptInfo.FullName, $transcriptInfo.Length, $transcriptInfo.LastWriteTimeUtc.Ticks
+            if ($script:SpecrewSenderLookupMemo.ContainsKey($turnKey)) { $turn = $script:SpecrewSenderLookupMemo[$turnKey].Turn }
+        }
+        if ($null -ne $turnKey -and -not $script:SpecrewSenderLookupMemo.ContainsKey($turnKey)) {
+            $lookupFailed = $false
             # Iteration review round D finding 1: AN APPROVAL DOES NOT EXPIRE AS THE CONVERSATION GROWS. The hot-path tail
             # (2 MiB) is tried first; when the cited message is not in it and the transcript is longer, the whole transcript
             # is read once more. Only a lookup that misses the tail pays for the full read.
@@ -2659,7 +2723,9 @@ function Resolve-SpecrewAuthorizationSender {
                     if ($null -ne $turn) { break }
                 }
             }
-            catch { $turn = $null }
+            catch { $turn = $null; $lookupFailed = $true }
+            # A lookup that threw is not remembered: the next check in this process tries again.
+            if (-not $lookupFailed) { Add-SpecrewSenderLookupMemo -Key $turnKey -Value ([pscustomobject]@{ Turn = $turn }) }
         }
     }
     $rowHost = if ($null -ne $anyRow -and $anyRow.PSObject.Properties['host_kind']) { ([string]$anyRow.host_kind).Trim().ToLowerInvariant() } else { '' }
