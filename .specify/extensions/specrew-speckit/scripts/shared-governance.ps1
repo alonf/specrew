@@ -6973,6 +6973,33 @@ function Add-SpecrewHandoffEvidence {
     $payload | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $evidencePath -Encoding UTF8
 }
 
+function Test-SpecrewRelativeFileListedAsSpelled {
+    # True when the '/'-separated relative path names a file whose every segment is listed in its parent folder with exactly
+    # this spelling. Test-Path folds case on a case-insensitive volume, so it also finds a file under a spelling git does not
+    # hold (review round 7 sweep, C1). '.' and '..' segments are followed as they are.
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][string]$RelativePath
+    )
+    try {
+        $current = $Root
+        $segments = @($RelativePath -split '/' | Where-Object { $_ -ne '' })
+        if ($segments.Count -eq 0) { return $false }
+        foreach ($segment in $segments) {
+            if ($segment -ceq '.' -or $segment -ceq '..') { $current = [System.IO.Path]::Combine($current, $segment); continue }
+            if (-not [System.IO.Directory]::Exists($current)) { return $false }
+            $listed = $false
+            foreach ($entry in [System.IO.Directory]::EnumerateFileSystemEntries($current)) {
+                if ([System.IO.Path]::GetFileName($entry) -ceq $segment) { $listed = $true; break }
+            }
+            if (-not $listed) { return $false }
+            $current = [System.IO.Path]::Combine($current, $segment)
+        }
+        return [System.IO.File]::Exists($current)
+    }
+    catch { return $false }
+}
+
 function Test-ReviewCitedFilesInTree {
     <#
     .SYNOPSIS
@@ -7033,15 +7060,18 @@ function Test-ReviewCitedFilesInTree {
     }
     if (-not $result.TreeResolved) { return $result }
 
-    $trackedSet = @{}
-    foreach ($t in $tracked) { $trackedSet[$t] = $true }
+    # Ordinal sets (review round 7 sweep, C1): a git tree is exact about case, and a PowerShell hashtable is not. Two
+    # citations differing only in case folded into one check, and a cited 'src/foo.ps1' read as found because the tree held
+    # 'src/Foo.ps1', so on a case-sensitive checkout a cited file present only in the working tree passed as delivered.
+    $trackedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($t in $tracked) { [void]$trackedSet.Add([string]$t) }
 
-    $citedSet = @{}
+    $citedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     $pathRegex = [regex]'(?<path>(?:[\w.\-]+/)+[\w.\-]+\.(?:cs|tsx|ts|jsx|js|py|rs|go|ps1|psm1|psd1|java|rb|php|sql|md|ya?ml|json))'
     foreach ($m in $pathRegex.Matches($reviewText)) {
         $p = ($m.Groups['path'].Value -replace '\\', '/').Trim()
         $p = $p -replace '^\./', ''
-        if ($p) { $citedSet[$p] = $true }
+        if ($p) { [void]$citedSet.Add($p) }
     }
 
     $productionExt = @('.cs', '.tsx', '.ts', '.jsx', '.js', '.py', '.rs', '.go', '.ps1', '.psm1', '.java', '.rb', '.php')
@@ -7049,13 +7079,15 @@ function Test-ReviewCitedFilesInTree {
     $missingTest = New-Object System.Collections.Generic.List[string]
     $unresolved = New-Object System.Collections.Generic.List[string]
 
-    foreach ($cited in $citedSet.Keys) {
+    foreach ($cited in $citedSet) {
         $result.CheckedCount++
-        if ($trackedSet.ContainsKey($cited)) { continue }
+        if ($trackedSet.Contains($cited)) { continue }
 
         $ext = [System.IO.Path]::GetExtension($cited).ToLowerInvariant()
         $isTest = ($cited -match '(?i)(^|/)tests?/') -or ($cited -match '(?i)\.(test|spec|tests)\.')
-        $onDisk = Test-Path -LiteralPath (Join-Path $ProjectRoot ($cited -replace '/', [System.IO.Path]::DirectorySeparatorChar)) -PathType Leaf
+        # On disk only under this exact spelling: a case-insensitive volume finds the tree's own 'src/Foo.ps1' under a
+        # cited 'src/foo.ps1', and that is not a working-tree-only file (review round 7 sweep, C1).
+        $onDisk = Test-SpecrewRelativeFileListedAsSpelled -Root $ProjectRoot -RelativePath $cited
 
         if ($isTest) {
             $missingTest.Add($cited) | Out-Null
