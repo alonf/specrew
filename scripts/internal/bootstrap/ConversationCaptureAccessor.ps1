@@ -80,11 +80,13 @@ function Get-SpecrewConversationContentText {
         if (-not [string]::IsNullOrWhiteSpace($Content)) { $parts.Add([string]$Content) | Out-Null }
         return , $parts.ToArray()
     }
+    # Feature 207 E79 part A7: the part's text is read directly (Get-SpecrewConversationProp's reading, without a call a part).
     foreach ($c in @($Content)) {
         if ($null -eq $c) { continue }
-        if ($c -is [string]) { if (-not [string]::IsNullOrWhiteSpace($c)) { $parts.Add([string]$c) | Out-Null }; continue }
-        $t = Get-SpecrewConversationProp $c 'text'
-        if (-not [string]::IsNullOrWhiteSpace([string]$t)) { $parts.Add([string]$t) | Out-Null }
+        if ($c -is [string]) { if (-not [string]::IsNullOrWhiteSpace($c)) { [void]$parts.Add([string]$c) }; continue }
+        $textProperty = $c.PSObject.Properties['text']
+        $t = if ($null -ne $textProperty) { $textProperty.Value } else { $null }
+        if (-not [string]::IsNullOrWhiteSpace([string]$t)) { [void]$parts.Add([string]$t) }
     }
     return , $parts.ToArray()
 }
@@ -100,8 +102,11 @@ function Test-SpecrewConversationMetaFlag {
     # /compact entry's promptId. It is the host's text, never the human's, and it routinely quotes approval lines.
     # Today the one-line rule keeps it from minting; T018 lets a phrase on its own line count, so this flag is what
     # keeps a summary out of authority from here on.
+    # Feature 207 E79 part A7: read directly (Get-SpecrewConversationProp's reading, without a call a name).
+    $properties = $Object.PSObject.Properties
     foreach ($name in @('isMeta', 'is_meta', 'isCompactSummary', 'is_compact_summary')) {
-        $value = Get-SpecrewConversationProp $Object $name
+        $property = $properties[$name]
+        $value = if ($null -ne $property) { $property.Value } else { $null }
         if ($value -is [bool] -and [bool]$value) { return $true }
         if ([string]$value -match '(?i)^\s*(?:true|1)\s*$') { return $true }
     }
@@ -1041,37 +1046,47 @@ function Get-SpecrewConversationTurnRolePartsFromObject {
     $o = $Object
 
     $role = $null; $parts = @()
-    $typeVal = [string](Get-SpecrewConversationProp $o 'type')
-    $topRole = Get-SpecrewConversationProp $o 'role'
-    $msg = Get-SpecrewConversationProp $o 'message'
-    $payload = Get-SpecrewConversationProp $o 'payload'
-    $data = Get-SpecrewConversationProp $o 'data'
-    $sourceVal = [string](Get-SpecrewConversationProp $o 'source')
+    # Feature 207 E79 part A7 (the reviewer session's ruling, 13:22 local, 12 Dec): every property is read directly, as
+    # Get-SpecrewConversationProp reads it (the value when the object has the property, else null), without a function
+    # call a read: this runs on every transcript record a Stop reads.
+    $props = $o.PSObject.Properties
+    $p = $props['type']; $typeVal = if ($null -ne $p) { [string]$p.Value } else { '' }
+    $p = $props['role']; $topRole = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['message']; $msg = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['payload']; $payload = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['data']; $data = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['source']; $sourceVal = if ($null -ne $p) { [string]$p.Value } else { '' }
+    $payloadType = ''
+    if ($null -ne $payload) { $p = $payload.PSObject.Properties['type']; if ($null -ne $p) { $payloadType = [string]$p.Value } }
 
     if (-not [string]::IsNullOrWhiteSpace([string]$topRole) -and $null -ne $msg) {
         # Cursor: top-level role + message.content[]
         $role = [string]$topRole
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $msg 'content')
+        $p = $msg.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     elseif ($typeVal -in @('user', 'assistant') -and $null -ne $msg) {
         # Claude: type in {user,assistant} + message.content[]
         $role = $typeVal
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $msg 'content')
+        $p = $msg.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
-    elseif ($typeVal -eq 'response_item' -and $null -ne $payload -and [string](Get-SpecrewConversationProp $payload 'type') -eq 'message') {
+    elseif ($typeVal -eq 'response_item' -and $null -ne $payload -and $payloadType -eq 'message') {
         # Codex: response_item -> payload.role + payload.content[] (input_text/output_text/text)
-        $role = [string](Get-SpecrewConversationProp $payload 'role')
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $payload 'content')
+        $p = $payload.PSObject.Properties['role']; $role = if ($null -ne $p) { [string]$p.Value } else { '' }
+        $p = $payload.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     elseif ($typeVal -match '^(user|assistant)\.message$' -and $null -ne $data) {
         # Copilot: the TYPE prefix carries the role (data has no role field); data.content is the text string
         $role = $matches[1]
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $data 'content')
+        $p = $data.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     elseif ($sourceVal -eq 'USER_EXPLICIT' -and $typeVal -eq 'USER_INPUT') {
         # Antigravity: explicit human turns are top-level content wrapped in <USER_REQUEST>...</USER_REQUEST>.
         $role = 'user'
-        $content = [string](Get-SpecrewConversationProp $o 'content')
+        $p = $props['content']; $content = if ($null -ne $p) { [string]$p.Value } else { '' }
         $m = [regex]::Match($content, '<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
         if ($m.Success) { $content = [string]$m.Groups[1].Value }
         $parts = Get-SpecrewConversationContentText $content
@@ -1079,7 +1094,8 @@ function Get-SpecrewConversationTurnRolePartsFromObject {
     elseif ($sourceVal -eq 'MODEL' -and $typeVal -eq 'PLANNER_RESPONSE') {
         # Antigravity: assistant planner response is top-level content.
         $role = 'assistant'
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $o 'content')
+        $p = $props['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     else { return $null }
 
