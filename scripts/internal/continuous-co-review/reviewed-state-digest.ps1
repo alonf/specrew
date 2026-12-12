@@ -296,8 +296,10 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
             # THE INDEX MODE IS PART OF THE KEY (R1, the independent review of ebb7597f). `git update-index
             # --chmod=+x` on a staged file under core.filemode=false changes the tree identity and nothing this key
             # used to read: not the porcelain letters, not the bytes, not the size, not the mtime. One `ls-files
-            # -s` over the listed paths carries the mode the tree will carry.
-            $indexModes = @{}
+            # -s` over the listed paths carries the mode the tree will carry. Keyed ORDINALLY (review round 7,
+            # finding-cfee449e4a05f2cf): a PowerShell hashtable compares keys without case, so on a case-sensitive
+            # checkout 'src/foo.sh' overwrote the mode of 'src/Foo.sh' and a chmod of the first left the key unchanged.
+            $indexModes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
             $listedPaths = @($entries | ForEach-Object { [string]$_.Path } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             if ($listedPaths.Count -gt 0) {
                 # git's own names, passed back as literal pathspecs through the one primitive: a name holding '*', '?' or
