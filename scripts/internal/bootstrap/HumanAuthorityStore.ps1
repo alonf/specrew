@@ -55,6 +55,16 @@ function Get-SpecrewCitedTurnParsedRecords {
     return (Get-SpecrewCitedTurnParsedWindow -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes).Records
 }
 
+# Feature 207 E79 part A8 (the reviewer session's ruling, 18:12 12 Dec): THE LITERAL PATTERNS THE CITED-TURN SCANS MATCH ON,
+# and the record fields the decision reads. The proof's escape guard covers every character of these as well as of the
+# ids, so a line a JSON parser reads one way cannot slip past a raw byte search written the other way.
+$script:SpecrewCitedTurnAssistantRecordLiteral = '"type":"assistant","uuid":"'
+$script:SpecrewCitedTurnUuidKeyLiteral = '"uuid":"'
+$script:SpecrewCitedTurnProofLiterals = @($script:SpecrewCitedTurnAssistantRecordLiteral, $script:SpecrewCitedTurnUuidKeyLiteral, '"parentUuid":"', '"promptId":"',
+    '"sessionId":"', '"type":"user"', '"type":"attachment"', '"message"', '"role"', '"content"', '"text"', '"origin"', '"kind"', '"turnOrigin"', '"promptSource"',
+    '"isMeta"', '"isSidechain"', '"attachment"', '"hookEvent":"UserPromptSubmit"', '"type":"hook_additional_context"', '"type":"queued_command"', '"prompt"',
+    'specrew-prompt-event:', '"turn_id":"', '"prompt_event":"', '"content_hash":"', '"source_event":"', '"session_id":"', '"transcript_path":"', '"message_id":"')
+
 function Get-SpecrewCitedTurnParsedWindow {
     # The window's parsed records and, beside each, the line it was parsed from (E79 part A3 keys an entry by that line).
     [OutputType([pscustomobject])]
@@ -69,7 +79,7 @@ function Get-SpecrewCitedTurnParsedWindow {
         # Round D finding 1: an assistant record is never a cited turn and nothing reads it, so it is not parsed (the
         # substring is the record's own top-level type; inside a JSON string it would be escaped). On this project's 53 MB
         # transcript that is a third of the bytes.
-        if ($line.Contains('"type":"assistant","uuid":"')) { continue }
+        if ($line.Contains($script:SpecrewCitedTurnAssistantRecordLiteral)) { continue }
         $o = $null
         if ($script:SpecrewCitedTurnLineParseMemo.TryGetValue($line, [ref]$o)) {
             if ([object]::ReferenceEquals($o, $script:SpecrewCitedTurnUnparsedLine)) { continue }
@@ -2749,6 +2759,381 @@ function Get-SpecrewAuthorizationSenderRefusal {
     return ("Specrew: this {0} was not used: it came from {1}, not from you typing it. Nothing else changed. To approve, type the line yourself in the terminal session; if you typed it in a Claude app, update Claude Code and type it again there." -f $what, $from)
 }
 
+# Feature 207 E79 part A8 (the reviewer session's rulings, 12 Dec): A CITED TURN ALREADY VERIFIED IS RECHECKED FROM THE
+# TRANSCRIPT'S REAL BYTES, NOT PARSED AGAIN. Every handover and conformance process re-verified each typed answer that binds
+# the workshop state by parsing the transcript it was typed in, record by record; on the slowest supported machine that alone
+# pushed a confirmed Stop past the hook budget. After the full path accepts a turn whose decision its own record and its own
+# hook output fix (act identity source 'missed' or 'bound', matched exactly or by entry:<uuid>), a proof row is kept in
+# .specrew/authority/turn-proofs.jsonl. The row carries no authority, and an agent can write one: it only says where to
+# look. A later check re-derives every claim from the real bytes - the chosen line read back at its offset and parsed alone;
+# every occurrence of its uuid, its prompt ID, its hook-chain uuids and the prompt events of every ledger row that could name
+# it (host ids, ASCII, never escaped by JSON); the whole ledger re-read and the chosen record's act identity rebuilt alone -
+# and any difference sends the check to today's full path. Pending and history identities, refusals, other hosts and a
+# decision the tail and the whole file disagree on are never proved.
+
+function Get-SpecrewCitedTurnProofPath {
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    return (Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/authority/turn-proofs.jsonl')
+}
+
+function Get-SpecrewCitedTurnProofResolverVersion {
+    # The deciding code's text, hashed once a process: a proof made by other code is never used, so a later fix to the
+    # lookup never inherits an old decision. Read through the function drive, so an absent name costs no command search.
+    if (Get-Variable -Name SpecrewCitedTurnProofResolverVersion -Scope Script -ErrorAction SilentlyContinue) { return $script:SpecrewCitedTurnProofResolverVersion }
+    $names = @('Resolve-SpecrewAuthorizationSender', 'Read-SpecrewCitedTypedTurn', 'Get-SpecrewCitedTurnParsedWindow', 'Get-SpecrewTranscriptTailLines',
+        'New-SpecrewCitedTurnEntryTemplate', 'Resolve-SpecrewTranscriptEntryActIdentity', 'Get-SpecrewTranscriptTurnAuthor', 'Get-SpecrewTranscriptRecordSender',
+        'Get-SpecrewTypedActIdentity', 'ConvertTo-SpecrewTypedActText', 'Get-SpecrewConversationTurnRolePartsFromObject', 'Get-SpecrewConversationContentText',
+        'Test-SpecrewConversationMetaFlag', 'Format-SpecrewConversationTurnText', 'Resolve-SpecrewApprovalForm', 'Resolve-SpecrewApprovalFormReading',
+        'Get-SpecrewHumanAuthorityHash', 'Get-SpecrewCitedTurnProofContext', 'Find-SpecrewCitedTurnProofOccurrences', 'Get-SpecrewCitedTurnProofLine',
+        'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath')
+    $parts = foreach ($name in $names) {
+        $item = Get-Item -LiteralPath ('function:' + $name) -ErrorAction SilentlyContinue
+        $name + [char]10 + $(if ($null -ne $item) { $item.ScriptBlock.ToString() } else { '<absent>' })
+    }
+    $script:SpecrewCitedTurnProofResolverVersion = Get-SpecrewHumanAuthorityHash -Text ($parts -join ([string][char]0))
+    return $script:SpecrewCitedTurnProofResolverVersion
+}
+
+function Find-SpecrewCitedTurnProofOccurrences {
+    # Every byte offset of an ASCII key in the transcript, read as Latin-1 so a character is a byte: an ASCII key matches
+    # only its own bytes, never part of a multi-byte UTF-8 character.
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [Parameter(Mandatory)][string]$Key)
+    $found = [System.Collections.Generic.List[long]]::new()
+    $at = $Text.IndexOf($Key, [StringComparison]::Ordinal)
+    while ($at -ge 0) {
+        $found.Add([long]$at)
+        $at = $Text.IndexOf($Key, $at + 1, [StringComparison]::Ordinal)
+    }
+    return , $found.ToArray()
+}
+
+function Test-SpecrewCitedTurnProofEscapedAscii {
+    # True when the JSON text writes one of Characters as a \u escape: \u00XX whose code point is one of them, after an even
+    # run of backslashes (so the backslash starts an escape and is not itself escaped text). The two-character escapes
+    # (\" \\ \/ \n \t \r \b \f) and escapes of other characters (control characters such as \u001b, other punctuation, any
+    # non-ASCII character) never fire: none of them can spell a character of the ids the proof finds by their bytes.
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [Parameter(Mandatory)][string]$Characters)
+    $at = $Text.IndexOf('\u00', [StringComparison]::Ordinal)
+    while ($at -ge 0) {
+        if ($at + 5 -lt $Text.Length) {
+            $code = 0
+            if ([int]::TryParse($Text.Substring($at + 4, 2), [Globalization.NumberStyles]::AllowHexSpecifier, [Globalization.CultureInfo]::InvariantCulture, [ref]$code) -and
+                $Characters.IndexOf([char]$code) -ge 0) {
+                $run = 0; $j = $at - 1
+                while ($j -ge 0 -and $Text[$j] -eq [char]'\') { $run++; $j-- }
+                if ($run % 2 -eq 0) { return $true }
+            }
+        }
+        $at = $Text.IndexOf('\u00', $at + 1, [StringComparison]::Ordinal)
+    }
+    return $false
+}
+function Get-SpecrewCitedTurnProofLine {
+    # The whole line holding a byte offset: its start, its length (without the newline) and the record it parses to.
+    param([Parameter(Mandatory)][byte[]]$Bytes, [Parameter(Mandatory)][AllowEmptyString()][string]$Text, [Parameter(Mandatory)][long]$Offset)
+    $start = if ($Offset -le 0) { 0 } else { $Text.LastIndexOf([char]10, [int]($Offset - 1)) + 1 }
+    $end = $Text.IndexOf([char]10, [int]$Offset)
+    if ($end -lt 0) { $end = $Text.Length }
+    $length = $end - $start
+    $raw = [Text.Encoding]::UTF8.GetString($Bytes, $start, $length).TrimEnd([char]13)
+    $record = $null
+    if (-not [string]::IsNullOrWhiteSpace($raw)) { try { $record = $raw | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { $record = $null } }
+    return [pscustomobject]@{ Start = [long]$start; Length = [long]$length; Raw = $raw; Record = $record }
+}
+
+function Get-SpecrewCitedTurnProofContext {
+    # What the full path would decide about ONE record, re-derived from the bytes: the record at the line starting at
+    # ChosenOffset, its hook chain and prompt events, every occurrence of the ids that could make another record compete,
+    # the ledger rows that could name it, and its act identity rebuilt alone by Resolve-SpecrewTranscriptEntryActIdentity's
+    # rules. Used to make a proof and to check one, so the two can never disagree about what is checked.
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][string]$HostKey,
+        [Parameter(Mandatory)][string]$Citation,
+        [Parameter(Mandatory)][byte[]]$Bytes,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Text,
+        [Parameter(Mandatory)][long]$ChosenOffset,
+        [Parameter(Mandatory)][string]$RecordUuid
+    )
+    $refuse = { param([string]$Why) return [pscustomobject]@{ Ok = $false; Reason = $Why } }
+    $prop = { param($o, $n) if ($null -ne $o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
+    $isAscii = { param([string]$s) return (-not [string]::IsNullOrEmpty($s) -and $s -cmatch '^[\x21-\x7E]+$' -and -not $s.Contains('"') -and -not $s.Contains('\')) }
+    if ($HostKey -cne 'claude') { return (& $refuse 'host') }
+    if (-not (& $isAscii $RecordUuid)) { return (& $refuse 'uuid') }
+    if ($ChosenOffset -lt 0 -or $ChosenOffset -ge $Bytes.Length) { return (& $refuse 'offset') }
+    if ($ChosenOffset -gt 0 -and $Bytes[$ChosenOffset - 1] -ne 10) { return (& $refuse 'offset') }
+    $chosen = Get-SpecrewCitedTurnProofLine -Bytes $Bytes -Text $Text -Offset $ChosenOffset
+    if ($chosen.Start -ne $ChosenOffset -or $null -eq $chosen.Record) { return (& $refuse 'line') }
+    # The window reader drops a line holding this text before parsing it, so such a line is never a candidate.
+    if ($chosen.Raw.Contains($script:SpecrewCitedTurnAssistantRecordLiteral)) { return (& $refuse 'line') }
+    $o = $chosen.Record
+    if ([string](& $prop $o 'type') -cne 'user' -or [string](& $prop $o 'uuid') -cne $RecordUuid) { return (& $refuse 'line') }
+    $template = New-SpecrewCitedTurnEntryTemplate -Object $o -EntryType 'user' -Uuid $RecordUuid -HostKey $HostKey -IdentityKind 'declared' -CodexTurnId ''
+    if ($null -eq $template) { return (& $refuse 'entry') }
+    if (-not [bool]$template.Author.could_be_typed -or [bool]$template.Author.unnamed_host_text) { return (& $refuse 'author') }
+    $messageId = [string]$template.Props['message_id']
+    if (-not (& $isAscii $messageId)) { return (& $refuse 'message-id') }
+    # The escape guard (below, with every id the scans use) first runs here with what is known already - the literal patterns,
+    # this record's own ids and the hex digits and hyphen every other id is written in - so nothing is read for a file it refuses.
+    $earlyCharacters = -join @(@($script:SpecrewCitedTurnProofLiterals) + @($RecordUuid, $messageId, $Citation, '0123456789abcdef-') | ForEach-Object { ([string]$_).ToCharArray() } | Sort-Object -Unique -CaseSensitive)
+    if (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $earlyCharacters) { return (& $refuse 'escaped') }
+    $chosenBytes = [byte[]]::new([int]$chosen.Length); [Array]::Copy($Bytes, [long]$chosen.Start, $chosenBytes, [long]0, [long]$chosen.Length)
+    $chosenSha = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($chosenBytes))).ToLowerInvariant()
+
+    # The hook chain: attachments (not queued commands) whose parent is the record or another attachment of the chain, and
+    # the prompt events of the UserPromptSubmit hook output among them, in the order the transcript holds them.
+    $chain = [System.Collections.Generic.List[string]]::new(); $chain.Add($RecordUuid)
+    $inChain = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal); [void]$inChain.Add($RecordUuid)
+    $hookEvents = [System.Collections.Generic.List[object]]::new()
+    $seenLines = [System.Collections.Generic.HashSet[long]]::new()
+    for ($n = 0; $n -lt $chain.Count; $n++) {
+        if ($chain.Count -gt 64) { return (& $refuse 'chain') }
+        foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $chain[$n])) {
+            $line = Get-SpecrewCitedTurnProofLine -Bytes $Bytes -Text $Text -Offset $at
+            if (-not $seenLines.Add($line.Start)) { continue }
+            $r = $line.Record
+            if ($null -eq $r -or [string](& $prop $r 'type') -cne 'attachment') { continue }
+            $attachment = & $prop $r 'attachment'
+            $attachmentType = [string](& $prop $attachment 'type')
+            $childUuid = [string](& $prop $r 'uuid')
+            if ($attachmentType -ceq 'queued_command' -or [string]::IsNullOrWhiteSpace($childUuid)) { continue }
+            $parent = [string](& $prop $r 'parentUuid')
+            if (-not $inChain.Contains($parent)) { continue }
+            if (-not (& $isAscii $childUuid)) { return (& $refuse 'chain') }
+            if ($inChain.Add($childUuid)) { $chain.Add($childUuid) }
+            if ($attachmentType -ceq 'hook_additional_context' -and [string](& $prop $attachment 'hookEvent') -ceq 'UserPromptSubmit') {
+                $content = (@(& $prop $attachment 'content') | ForEach-Object { [string]$_ }) -join "`n"
+                $k = 0
+                foreach ($m in [regex]::Matches($content, 'specrew-prompt-event:\s*([0-9a-f]{32})')) { $hookEvents.Add([pscustomobject]@{ At = $line.Start; Order = $k; PromptEvent = $m.Groups[1].Value }); $k++ }
+            }
+        }
+    }
+    $promptEvents = @($hookEvents | Sort-Object At, Order | ForEach-Object { [string]$_.PromptEvent })
+
+    # No other record the lookup could take for this citation by its key or its message ID (Read-SpecrewCitedTypedTurn's
+    # branches after the exact one): with none, the tail window and the whole file decide the same record, wherever the
+    # chosen record lies, and a record added later that could compete carries the message ID, so its bytes move a pinned
+    # occurrence.
+    $competitorKeys = @($messageId, $Citation)
+    $checkedLines = [System.Collections.Generic.HashSet[long]]::new(); [void]$checkedLines.Add($chosen.Start)
+    foreach ($competitorKey in $competitorKeys) {
+        foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $competitorKey)) {
+            $line = Get-SpecrewCitedTurnProofLine -Bytes $Bytes -Text $Text -Offset $at
+            if (-not $checkedLines.Add($line.Start) -or $null -eq $line.Record -or $line.Raw.Contains($script:SpecrewCitedTurnAssistantRecordLiteral)) { continue }
+            $other = New-SpecrewCitedTurnEntryTemplate -Object $line.Record -EntryType ([string](& $prop $line.Record 'type')) -Uuid ([string](& $prop $line.Record 'uuid')) -HostKey $HostKey -IdentityKind 'declared' -CodexTurnId ''
+            if ($null -eq $other) { continue }
+            if ([string]$other.Base -ceq $Citation -or [string]$other.AsCited -ceq $Citation -or [string]$other.Props['message_id'] -ceq $Citation) { return (& $refuse 'competitor') }
+        }
+    }
+
+    # The ledger, as Resolve-SpecrewTranscriptEntryActIdentity reads it: every row that can bear on this record is parsed (it
+    # carries one of the record's prompt events, keys or content hashes, as written, never escaped: see below).
+    $missedIdentity = [string](Get-SpecrewTypedActIdentity -Turn ([pscustomobject]@{ host = $template.Props['host']; message_id = $messageId; text = $template.Props['text']; occurrence = ('record:' + $RecordUuid) })).Identity
+    $entryText = ([string]$template.Props['text']).Trim()
+    $hashes = @((Get-SpecrewHumanAuthorityHash -Text $entryText))
+    try {
+        $form = Resolve-SpecrewApprovalForm -Text $entryText -HostKind ([string]$template.Props['host'])
+        if ($null -ne $form -and -not [string]::IsNullOrWhiteSpace([string]$form.Text)) { $hashes += Get-SpecrewHumanAuthorityHash -Text ([string]$form.Text).Trim() }
+    }
+    catch { $null = $_ }
+    $ledgerLines = @()
+    $ledger = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $ProjectRoot
+    if ([IO.File]::Exists($ledger)) {
+        $ledgerRaw = [IO.File]::ReadAllText($ledger)
+        $ledgerLines = @($ledgerRaw -split "`r?`n")
+    }
+    $parsedRows = @{}
+    $parseRows = {
+        param([string[]]$Needles)
+        for ($i = 0; $i -lt $ledgerLines.Count; $i++) {
+            $rawRow = [string]$ledgerLines[$i]
+            if ($parsedRows.ContainsKey($i) -or [string]::IsNullOrWhiteSpace($rawRow)) { continue }
+            $hit = $false
+            foreach ($needle in $Needles) { if (-not [string]::IsNullOrEmpty($needle) -and $rawRow.Contains($needle)) { $hit = $true; break } }
+            if (-not $hit) { continue }
+            $row = $null
+            try { $row = $rawRow | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { $parsedRows[$i] = $null; continue }
+            if ($null -eq $row -or -not $row.PSObject.Properties['turn_id']) { $parsedRows[$i] = $null; continue }
+            $get = { param($f) if ($row.PSObject.Properties[$f]) { [string]$row.$f } else { '' } }
+            $parsedRows[$i] = [pscustomobject]@{ Index = ($i + 1); Raw = $rawRow; TurnId = [string]$row.turn_id; PromptEvent = (& $get 'prompt_event'); ContentHash = (& $get 'content_hash')
+                Session = (& $get 'session_id'); Event = (& $get 'source_event').Trim().ToLowerInvariant() }
+        }
+        return , @($parsedRows.Keys | Sort-Object | ForEach-Object { $parsedRows[$_] } | Where-Object { $null -ne $_ })
+    }
+    $rows = & $parseRows (@($promptEvents) + @($Citation, [string]$template.Base, [string]$template.AsCited, $missedIdentity) + @($hashes))
+    $byEvent = @{}
+    foreach ($row in $rows) { if (-not [string]::IsNullOrWhiteSpace($row.PromptEvent) -and -not $byEvent.ContainsKey($row.PromptEvent)) { $byEvent[$row.PromptEvent] = $row } }
+
+    # The record's act identity, alone. Bound first (its own chain's prompt events, the first ledger row for each); a bound
+    # record that resolves nothing skips pending, as today. Unbound: any reservation it could claim, or a history row under
+    # its base key, means the identity is not one a proof may carry.
+    $resolved = ''; $source = ''
+    if ($promptEvents.Count -gt 0) {
+        foreach ($pe in $promptEvents) { if ($byEvent.ContainsKey($pe)) { $resolved = [string]$byEvent[$pe].TurnId; $source = 'bound'; break } }
+    }
+    else {
+        foreach ($row in $rows) {
+            if ([string]::IsNullOrWhiteSpace($row.PromptEvent) -or $row.Event -in @('', 'stop', 'stop-transcript', 'agentstop')) { continue }
+            if ($hashes -cnotcontains $row.ContentHash) { continue }
+            if (-not [string]::IsNullOrWhiteSpace($row.Session) -and -not [string]::IsNullOrWhiteSpace([string]$template.Session) -and $row.Session -cne [string]$template.Session) { continue }
+            return (& $refuse 'pending-possible')
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($resolved)) {
+        foreach ($row in $rows) { if ([string]::IsNullOrWhiteSpace($row.PromptEvent) -and $row.TurnId -ceq [string]$template.Base) { return (& $refuse 'history') } }
+        $resolved = $missedIdentity
+        $source = 'missed'
+    }
+    $match = if ($resolved -ceq $Citation) { 'exact' } elseif (('entry:' + $RecordUuid) -ceq $Citation) { 'entry' } else { '' }
+    if ([string]::IsNullOrWhiteSpace($match)) { return (& $refuse 'match') }
+    # A bound identity is a ledger row's turn ID: the rows naming it are read too.
+    $rows = & $parseRows @($resolved)
+
+    # The ledger rows that could name this record or give another record its identity: any row whose turn ID is the citation,
+    # the identity, or the record's base or as-cited key, and any row carrying one of its prompt events. A row of that kind
+    # whose prompt event is not this record's own could become pending or bound elsewhere, so it is never proved.
+    $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($v in @($Citation, $resolved, [string]$template.Base, [string]$template.AsCited)) { if (-not [string]::IsNullOrWhiteSpace($v)) { [void]$names.Add($v) } }
+    $ownEvents = [System.Collections.Generic.HashSet[string]]::new([string[]]@($promptEvents), [StringComparer]::Ordinal)
+    $namingRows = [System.Collections.Generic.List[string]]::new()
+    $keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($v in @($chain) + @($messageId) + @($promptEvents)) { [void]$keys.Add($v) }
+    if (& $isAscii $Citation) { [void]$keys.Add($Citation) } else { return (& $refuse 'citation') }
+    foreach ($row in $rows) {
+        $carriesOwn = (-not [string]::IsNullOrWhiteSpace($row.PromptEvent) -and $ownEvents.Contains($row.PromptEvent))
+        if (-not $names.Contains($row.TurnId) -and -not $carriesOwn) { continue }
+        if (-not [string]::IsNullOrWhiteSpace($row.PromptEvent)) {
+            if (-not (& $isAscii $row.PromptEvent)) { return (& $refuse 'ledger') }
+            if (-not $ownEvents.Contains($row.PromptEvent) -and $row.Event -notin @('', 'stop', 'stop-transcript', 'agentstop')) { return (& $refuse 'ledger-elsewhere') }
+            [void]$keys.Add($row.PromptEvent)
+        }
+        $namingRows.Add((Get-SpecrewHumanAuthorityHash -Text $row.Raw))
+    }
+    # Every id above is found by its bytes, and JSON may write any character as a \u escape (no host or Specrew writer
+    # does), so a file holding an escape of a character those ids, or the literal patterns and fields the scans and the
+    # decision read ($script:SpecrewCitedTurnProofLiterals), use could hide a line from the scan: no proof.
+    $idCharacters = -join @(@($keys) + @($competitorKeys) + @($names) + @($hashes) + @($missedIdentity) + @($script:SpecrewCitedTurnProofLiterals) | ForEach-Object { [string]$_ } | ForEach-Object { $_.ToCharArray() } | Sort-Object -Unique -CaseSensitive)
+    if (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $idCharacters) { return (& $refuse 'escaped') }
+    if ($ledgerLines.Count -gt 0 -and (Test-SpecrewCitedTurnProofEscapedAscii -Text ($ledgerLines -join "`n") -Characters $idCharacters)) { return (& $refuse 'escaped') }
+    $occurrences = foreach ($key in @($keys | Sort-Object -CaseSensitive)) {
+        $key + '=' + ((Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $key) -join ',')
+    }
+    $turn = [pscustomobject]$template.Props
+    $turn | Add-Member -NotePropertyName act_identity -NotePropertyValue $resolved -Force
+    $turn | Add-Member -NotePropertyName act_identity_source -NotePropertyValue $source -Force
+    return [pscustomobject]@{ Ok = $true; Reason = ''; Turn = $turn; Identity = $resolved; Source = $source; Match = $match; MessageId = $messageId
+        ChosenOffset = [long]$chosen.Start; ChosenLength = [long]$chosen.Length; ChosenSha = $chosenSha
+        Occurrences = [string[]]@($occurrences); LedgerRows = [string[]]$namingRows.ToArray() }
+}
+
+function New-SpecrewCitedTurnProof {
+    # Called after the full path ACCEPTED Turn for Citation from the whole transcript's decision. Writes nothing unless the
+    # bytes re-derive exactly the turn the full path chose. Never throws to its caller and never changes the decision.
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [Parameter(Mandatory)][string]$Citation,
+        [Parameter(Mandatory)][string]$TranscriptPath,
+        [Parameter(Mandatory)]$Turn
+    )
+    try {
+        $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
+        $source = if ($Turn.PSObject.Properties['act_identity_source']) { [string]$Turn.act_identity_source } else { '' }
+        $uuid = if ($Turn.PSObject.Properties['record_uuid']) { [string]$Turn.record_uuid } else { '' }
+        if ($source -cnotin @('missed', 'bound') -or [string]::IsNullOrWhiteSpace($uuid)) { return $false }
+        $full = [IO.Path]::GetFullPath($TranscriptPath)
+        $bytes = [IO.File]::ReadAllBytes($full)
+        $text = [Text.Encoding]::Latin1.GetString($bytes)
+        # The newest line holding the record (a host can copy a record): today's lookup takes the newest of equal matches.
+        $chosenAt = -1
+        foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $text -Key ($script:SpecrewCitedTurnUuidKeyLiteral + $uuid + '"'))) {
+            $line = Get-SpecrewCitedTurnProofLine -Bytes $bytes -Text $text -Offset $at
+            if ($null -ne $line.Record -and $line.Record.PSObject.Properties['type'] -and [string]$line.Record.type -ceq 'user' -and
+                $line.Record.PSObject.Properties['uuid'] -and [string]$line.Record.uuid -ceq $uuid) { $chosenAt = $line.Start }
+        }
+        if ($chosenAt -lt 0) { return $false }
+        $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $ProjectRoot -HostKey $hostKey -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset $chosenAt -RecordUuid $uuid
+        if (-not [bool]$context.Ok) { return $false }
+        $strip = { param($t) $c = [ordered]@{}; foreach ($p in $t.PSObject.Properties) { if ($p.Name -cnotin @('act_identity', 'act_identity_source')) { $c[$p.Name] = $p.Value } }; return ($c | ConvertTo-Json -Compress -Depth 8) }
+        if ($context.Identity -cne [string]$Turn.act_identity -or $context.Source -cne $source -or (& $strip $context.Turn) -cne (& $strip $Turn)) { return $false }
+        $row = [pscustomobject][ordered]@{
+            schema_version = '1'; fact_type = 'cited-turn-proof'; resolver = (Get-SpecrewCitedTurnProofResolverVersion); host = $hostKey; citation = $Citation
+            transcript_path = $full; record_uuid = $uuid; message_id = $context.MessageId; source = $context.Source; act_identity = $context.Identity; match = $context.Match
+            chosen_offset = $context.ChosenOffset; chosen_length = $context.ChosenLength; chosen_sha256 = $context.ChosenSha
+            occurrences = $context.Occurrences; ledger_rows = $context.LedgerRows; written_at = [DateTimeOffset]::UtcNow.ToString('o')
+        }
+        $path = Get-SpecrewCitedTurnProofPath -ProjectRoot $ProjectRoot
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path)) | Out-Null
+        $line = $row | ConvertTo-Json -Compress -Depth 6
+        # The ledger's own append: a sharing violation (two hooks at once) is retried for up to three seconds.
+        $deadline = [DateTime]::UtcNow.AddSeconds(3)
+        while ($true) {
+            try { Add-Content -LiteralPath $path -Value $line -Encoding UTF8 -ErrorAction Stop; break }
+            catch {
+                if (-not ($_.Exception -is [IO.IOException]) -or [DateTime]::UtcNow -gt $deadline) { throw }
+                Start-Sleep -Milliseconds 25
+            }
+        }
+        return $true
+    }
+    catch { return $false }
+}
+
+function Test-SpecrewCitedTurnProof {
+    # The turn the full path would choose for Citation, when a proof row for it still holds against the real bytes; else
+    # $null and the caller takes the full path. Nothing in the row is trusted: every value it holds is re-derived and compared.
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [Parameter(Mandatory)][string]$Citation,
+        [Parameter(Mandatory)][string]$TranscriptPath
+    )
+    try {
+        $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
+        if ($hostKey -cne 'claude') { return $null }
+        $path = Get-SpecrewCitedTurnProofPath -ProjectRoot $ProjectRoot
+        if (-not [IO.File]::Exists($path)) { return $null }
+        if (-not (Get-Variable -Name SpecrewCitedTurnProofMemo -Scope Script -ErrorAction SilentlyContinue)) {
+            $script:SpecrewCitedTurnProofMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+        }
+        $info = [IO.FileInfo]::new($path)
+        $memoKey = '{0}|{1}|{2}' -f $info.FullName, $info.Length, $info.LastWriteTimeUtc.Ticks
+        $lines = $null
+        if (-not $script:SpecrewCitedTurnProofMemo.TryGetValue($memoKey, [ref]$lines)) {
+            $lines = [IO.File]::ReadAllLines($path)
+            $script:SpecrewCitedTurnProofMemo.Clear()
+            $script:SpecrewCitedTurnProofMemo[$memoKey] = $lines
+        }
+        $full = [IO.Path]::GetFullPath($TranscriptPath)
+        $proof = $null
+        foreach ($line in $lines) {
+            if ([string]::IsNullOrWhiteSpace($line) -or -not $line.Contains($Citation)) { continue }
+            $candidate = $null
+            try { $candidate = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
+            $get = { param($f) if ($null -ne $candidate -and $candidate.PSObject.Properties[$f]) { [string]$candidate.$f } else { '' } }
+            if ((& $get 'fact_type') -cne 'cited-turn-proof' -or (& $get 'schema_version') -cne '1' -or (& $get 'citation') -cne $Citation -or
+                (& $get 'host') -cne $hostKey -or (& $get 'transcript_path') -cne $full) { continue }
+            $proof = $candidate
+        }
+        if ($null -eq $proof) { return $null }
+        if ([string]$proof.resolver -cne (Get-SpecrewCitedTurnProofResolverVersion)) { return $null }
+        if (-not [IO.File]::Exists($full)) { return $null }
+        $bytes = [IO.File]::ReadAllBytes($full)
+        $offset = [long]$proof.chosen_offset
+        if ($offset -lt 0 -or $offset + [long]$proof.chosen_length -gt $bytes.Length) { return $null }
+        $text = [Text.Encoding]::Latin1.GetString($bytes)
+        $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $ProjectRoot -HostKey $hostKey -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset $offset -RecordUuid ([string]$proof.record_uuid)
+        if (-not [bool]$context.Ok) { return $null }
+        if ($context.ChosenLength -ne [long]$proof.chosen_length -or $context.ChosenSha -cne [string]$proof.chosen_sha256) { return $null }
+        if ($context.Identity -cne [string]$proof.act_identity -or $context.Source -cne [string]$proof.source -or $context.Match -cne [string]$proof.match -or
+            $context.MessageId -cne [string]$proof.message_id) { return $null }
+        if ((@($context.Occurrences) -join "`n") -cne (@($proof.occurrences | ForEach-Object { [string]$_ }) -join "`n")) { return $null }
+        if ((@($context.LedgerRows) -join "`n") -cne (@($proof.ledger_rows | ForEach-Object { [string]$_ }) -join "`n")) { return $null }
+        return $context.Turn
+    }
+    catch { return $null }
+}
+
 function Resolve-SpecrewAuthorizationSender {
     # Feature 203 T013 (B5F-066; maintainer rulings 2026-11-12): THE CHECK WHEN AN AUTHORIZATION IS USED. The prompt hook runs
     # before the host writes the message's transcript record, so who sent it is read here, from the record the turn's ledger
@@ -2817,6 +3202,12 @@ function Resolve-SpecrewAuthorizationSender {
             # running turn) stand in for an approval that lay beyond the tail, and its text then refused the approval.
             $citations = @($TurnIdentity.Trim())
             if ($row.PSObject.Properties['message_id'] -and -not [string]::IsNullOrWhiteSpace([string]$row.message_id)) { $citations += [string]$row.message_id }
+            # Feature 207 E79 part A8 (the reviewer session's rulings, 12 Dec): a turn this lookup already accepted from its own
+            # record and hook output is rechecked from the transcript's bytes (Test-SpecrewCitedTurnProof) and parsed again only
+            # when anything that could change the answer moved. A full lookup that accepts such a turn keeps its proof.
+            $proved = Test-SpecrewCitedTurnProof -ProjectRoot $root -HostKind $HostKind -Citation $TurnIdentity.Trim() -TranscriptPath ([string]$row.transcript_path)
+            if ($null -ne $proved) { $turn = $proved; $citations = @() }
+            $hitCitation = $null
             try {
                 foreach ($citation in $citations) {
                     foreach ($window in $windows) {
@@ -2833,12 +3224,15 @@ function Resolve-SpecrewAuthorizationSender {
                         # (Get-SpecrewTranscriptTurnAuthor): an sdk program's record in the tail sent the lookup no further.
                         if ($partialWindow -and $null -ne $read -and $null -ne $read.Turn -and
                             -not [bool](Get-SpecrewTranscriptTurnAuthor -Turn $read.Turn).could_be_typed) { continue }
-                        if ($null -ne $read -and $null -ne $read.Turn) { $turn = $read.Turn; break }
+                        if ($null -ne $read -and $null -ne $read.Turn) { $turn = $read.Turn; $hitCitation = $citation; break }
                     }
                     if ($null -ne $turn) { break }
                 }
             }
             catch { $turn = $null; $lookupFailed = $true }
+            if ($null -eq $proved -and -not $lookupFailed -and -not $NoRecord -and $null -ne $turn -and $hitCitation -ceq $TurnIdentity.Trim()) {
+                $null = New-SpecrewCitedTurnProof -ProjectRoot $root -HostKind $HostKind -Citation $TurnIdentity.Trim() -TranscriptPath ([string]$row.transcript_path) -Turn $turn
+            }
             # A lookup that threw is not remembered: the next check in this process tries again.
             if (-not $lookupFailed) { Add-SpecrewSenderLookupMemo -Key $turnKey -Value ([pscustomobject]@{ Turn = $turn }) }
         }

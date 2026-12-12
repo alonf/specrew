@@ -14,7 +14,10 @@
 #
 # Each case below compares the outcome with a proof against today's full path (the proof file held aside) after the change
 # it makes, so every citation shape keeps today's answer. The cost: a rechecked Stop over an unchanged transcript reads no
-# transcript window.
+# transcript window. Case 21 (added with the fix): JSON may write any character as a \u escape, and an id written that way
+# is invisible to a byte scan, so a file escaping a character of those ids is never proved. Case 22 (added with the fix, the
+# reviewer session's ruling 18:12 12 Dec): nor one escaping a character of the literal patterns and fields the scans and
+# the decision read (a key name with an escaped letter); the escape guard, not the competitor check, is what refuses it.
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -359,6 +362,34 @@ try {
     $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
     Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text $s.Cited.Text))
     $null = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '20 duplicate record line'
+
+    # --- 21. A newer copy of the chosen record with other text, its uuid written with a \u escape the byte scan cannot see. ---
+    $s = New-BoundScenario
+    $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+    $copyLine = ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text 'no, change the agenda')
+    # The first hyphen escaped as backslash-u-002d (a digit's escape would end in the digit itself and leave the uuid in the line).
+    $escapedUuid = $s.Cited.Uuid.Substring(0, 8) + ('\' + 'u002d') + $s.Cited.Uuid.Substring(9)
+    $escapedPrompt = ('\u{0:x4}' -f [int]$s.Cited.PromptId[0]) + $s.Cited.PromptId.Substring(1)
+    $copyLine = $copyLine.Replace(('"uuid":"' + $s.Cited.Uuid + '"'), ('"uuid":"' + $escapedUuid + '"')).Replace(('"promptId":"' + $s.Cited.PromptId + '"'), ('"promptId":"' + $escapedPrompt + '"'))
+    Check (-not $copyLine.Contains($s.Cited.Uuid)) '21: the copy holds the uuid only in escaped form'
+    Check (-not $copyLine.Contains($s.Cited.PromptId)) '21: the copy holds the prompt ID only in escaped form'
+    Add-Line $s.Transcript $copyLine
+    $null = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '21 newer copy with an escaped uuid and other text'
+
+    # --- 22. A newer competitor whose key name carries an escaped printable letter ("type" with its y escaped). ---
+    $s = New-BoundScenario
+    $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+    $proofRow = @(Get-ProofRows -Root $s.Root -Citation $s.Citation)[0]
+    $escapedKey = '"t' + ('\' + 'u0079') + 'pe":'
+    $competitor = (ConvertTo-Line (New-TypedRecord -Uuid (New-Id) -PromptId $s.Cited.PromptId -Text $s.Cited.Text)).Replace('"type":', $escapedKey)
+    Check ($competitor.Contains($escapedKey) -and -not $competitor.Contains('"type":')) '22: the competitor holds its type key only in escaped form'
+    Add-Line $s.Transcript $competitor
+    $c22 = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '22 competitor with an escaped letter in a key name'
+    Check ($c22.Reads -gt 0) ("22: the proof is not used once such a line is present (read {0})" -f $c22.Reads)
+    $bytes22 = [IO.File]::ReadAllBytes($s.Transcript)
+    $context22 = Get-SpecrewCitedTurnProofContext -ProjectRoot $s.Root -HostKey 'claude' -Citation $s.Citation -Bytes $bytes22 -Text ([Text.Encoding]::Latin1.GetString($bytes22)) `
+        -ChosenOffset ([long]$proofRow.chosen_offset) -RecordUuid ([string]$proofRow.record_uuid)
+    Check (-not [bool]$context22.Ok -and [string]$context22.Reason -ceq 'escaped') ("22: the escape guard is what refuses it, ahead of the competitor check (reason {0})" -f [string]$context22.Reason)
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
