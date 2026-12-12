@@ -803,7 +803,8 @@ function Get-DispatcherProjectRoot {
     # Resolve the project root (the dir holding .specrew) so the dispatcher works from ANY host cwd.
     #
     # An explicit root (Feature 203 T002: the launcher passes the host's project directory when it runs a pinned
-    # dispatcher) is used as given and never walked from; one without a .specrew is not a Specrew project.
+    # dispatcher) is never walked from; one without a .specrew is not a Specrew project, and neither is one that is a walk
+    # stop (Feature 207 E81: a host opened in the home folder itself finds the user store there, not a project).
     #
     # When THIS dispatcher is the DEPLOYED copy — its own directory is
     # <project>/.specify/extensions/specrew-speckit/scripts — its location reliably identifies the project the
@@ -815,18 +816,64 @@ function Get-DispatcherProjectRoot {
     param([AllowNull()][string]$ExplicitRoot)
     if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
         if (-not (Test-Path -LiteralPath (Join-Path $ExplicitRoot '.specrew') -PathType Container)) { return $null }
-        return (Resolve-Path -LiteralPath $ExplicitRoot).Path
+        $resolved = (Resolve-Path -LiteralPath $ExplicitRoot).Path
+        # Started at the root itself, which holds a .specrew, the walk gives the root back unless it is a stop.
+        return (Find-DispatcherSpecrewRoot -Start $resolved -Stops @(Get-DispatcherWalkStops))
     }
     $isDeployedCopy = Test-DispatcherIsDeployedCopy
     $starts = if ($isDeployedCopy) { @($PSScriptRoot, (Get-Location).Path) } else { @((Get-Location).Path, $PSScriptRoot) }
+    $stops = @(Get-DispatcherWalkStops)
     foreach ($start in $starts) {
-        $candidate = $start
-        while (-not [string]::IsNullOrWhiteSpace($candidate)) {
-            if (Test-Path -LiteralPath (Join-Path $candidate '.specrew') -PathType Container) { return $candidate }
-            $parent = Split-Path -Parent $candidate
-            if ($parent -eq $candidate) { break }
-            $candidate = $parent
+        $found = Find-DispatcherSpecrewRoot -Start $start -Stops $stops
+        if ($null -ne $found) { return $found }
+    }
+    return $null
+}
+
+function Get-DispatcherOsProfileFolder {
+    # The OS profile folder. On Windows GetFolderPath ignores USERPROFILE and HOME; elsewhere it is HOME.
+    try { return [Environment]::GetFolderPath('UserProfile') } catch { return $null }
+}
+
+function Get-DispatcherWalkStops {
+    # Feature 207 E81: the folders a walk for .specrew ends at. The user's home holds the Specrew user store (~/.specrew),
+    # so a walk that passed it took the home itself as the project for every folder under it and wrote hook state into the
+    # user store. The walk ends at the Specrew user home (SPECREW_USER_HOME_OVERRIDE, else the OS profile folder) and at the
+    # OS profile folder, takes neither as the root and goes no higher; a project below either is found first. A home folder
+    # governed as a project is not supported. A filesystem root is never a stop.
+    param(
+        [AllowNull()][AllowEmptyString()][string]$UserHomeOverride = $env:SPECREW_USER_HOME_OVERRIDE,
+        [AllowNull()][AllowEmptyString()][string]$OsProfile = (Get-DispatcherOsProfileFolder)
+    )
+    $specrewHome = if (-not [string]::IsNullOrWhiteSpace($UserHomeOverride)) { $UserHomeOverride } else { $OsProfile }
+    $stops = [Collections.Generic.List[string]]::new()
+    foreach ($folder in @($specrewHome, $OsProfile)) {
+        if ([string]::IsNullOrWhiteSpace($folder)) { continue }
+        $full = $null
+        try { $full = [IO.Path]::GetFullPath($folder) } catch { continue }
+        if ($full -eq [IO.Path]::GetPathRoot($full)) { continue }
+        $trimmed = $full.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        if (-not $stops.Contains($trimmed)) { $stops.Add($trimmed) }
+    }
+    return @($stops)
+}
+
+function Find-DispatcherSpecrewRoot {
+    # Walks up from -Start to the first folder holding a .specrew, ending without a root at any of -Stops.
+    param([AllowNull()][AllowEmptyString()][string]$Start, [string[]]$Stops = @())
+    $candidate = $Start
+    while (-not [string]::IsNullOrWhiteSpace($candidate)) {
+        $here = $null
+        try { $here = [IO.Path]::GetFullPath($candidate).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) } catch { return $null }
+        foreach ($stop in $Stops) {
+            # Case-insensitive unconditionally, the fail-closed direction: this file is deployed into projects and cannot
+            # reach the volume-derived primitive (path-identity.ps1), and a false match only ever declines a root.
+            if ([string]::Equals($here, $stop, [StringComparison]::OrdinalIgnoreCase)) { return $null }
         }
+        if (Test-Path -LiteralPath (Join-Path $candidate '.specrew') -PathType Container) { return $candidate }
+        $parent = Split-Path -Parent $candidate
+        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $candidate) { break }
+        $candidate = $parent
     }
     return $null
 }
@@ -2080,9 +2127,11 @@ function Write-DispatcherHookHealthReceipt {
 try {
     $earlyHostRuntimeBinding = Resolve-DispatcherHostRuntimeBinding -Kind $HostKind -ProjectRoot $null -EncodedBinding $HostBinding
 
-    # Self-gate: a stray hook firing outside a Specrew project is a silent no-op.
+    # Self-gate: a stray hook firing outside a Specrew project is a silent no-op. $projectRoot IS the [string]$ProjectRoot
+    # parameter (PowerShell names are case-insensitive), which stores a missing root as "", so the gate tests for empty
+    # (feature 207 E81: a `$null -eq` test here never fired and the run went on with an empty root).
     $projectRoot = Get-DispatcherProjectRoot -ExplicitRoot $ProjectRoot
-    if ($null -eq $projectRoot) {
+    if ([string]::IsNullOrWhiteSpace($projectRoot)) {
         Write-DecisionOnlyNoopIfNeeded -EventName $Event -Binding $earlyHostRuntimeBinding
         exit 0
     }
