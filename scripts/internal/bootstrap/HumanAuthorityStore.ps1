@@ -2911,7 +2911,9 @@ function Get-SpecrewCitedTurnProofContext {
     if (-not (& $isAscii $messageId)) { return (& $refuse 'message-id') }
     # The escape guard (below, with every id the scans use) first runs here with what is known already - the literal patterns,
     # this record's own ids and the hex digits and hyphen every other id is written in - so nothing is read for a file it refuses.
-    $earlyCharacters = -join @(@($script:SpecrewCitedTurnProofLiterals) + @($RecordUuid, $messageId, $Citation, '0123456789abcdef-') | ForEach-Object { ([string]$_).ToCharArray() } | Sort-Object -Unique -CaseSensitive)
+    # The character sets are deduplicated by ordinal char equality (Enumerable.Distinct), never by Sort-Object -Unique: a
+    # culture-aware dedup can treat two distinct characters as one and drop the one an escape would spell.
+    $earlyCharacters = -join [Linq.Enumerable]::Distinct([char[]](-join @(@($script:SpecrewCitedTurnProofLiterals) + @($RecordUuid, $messageId, $Citation, '0123456789abcdef-') | ForEach-Object { [string]$_ })))
     if (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $earlyCharacters) { return (& $refuse 'escaped') }
     $chosenBytes = [byte[]]::new([int]$chosen.Length); [Array]::Copy($Bytes, [long]$chosen.Start, $chosenBytes, [long]0, [long]$chosen.Length)
     $chosenSha = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($chosenBytes))).ToLowerInvariant()
@@ -3058,7 +3060,7 @@ function Get-SpecrewCitedTurnProofContext {
     # Every id above is found by its bytes, and JSON may write any character as a \u escape (no host or Specrew writer
     # does), so a file holding an escape of a character those ids, or the literal patterns and fields the scans and the
     # decision read ($script:SpecrewCitedTurnProofLiterals), use could hide a line from the scan: no proof.
-    $idCharacters = -join @(@($keys) + @($competitorKeys) + @($names) + @($hashes) + @($missedIdentity) + @($script:SpecrewCitedTurnProofLiterals) | ForEach-Object { [string]$_ } | ForEach-Object { $_.ToCharArray() } | Sort-Object -Unique -CaseSensitive)
+    $idCharacters = -join [Linq.Enumerable]::Distinct([char[]](-join @(@($keys) + @($competitorKeys) + @($names) + @($hashes) + @($missedIdentity) + @($script:SpecrewCitedTurnProofLiterals) | ForEach-Object { [string]$_ })))
     if (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $idCharacters) { return (& $refuse 'escaped') }
     if ($ledgerLines.Count -gt 0 -and (Test-SpecrewCitedTurnProofEscapedAscii -Text ($ledgerLines -join "`n") -Characters $idCharacters)) { return (& $refuse 'escaped') }
     $occurrences = foreach ($key in @($keys | Sort-Object -CaseSensitive)) {
