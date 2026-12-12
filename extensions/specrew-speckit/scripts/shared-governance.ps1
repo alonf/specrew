@@ -5200,6 +5200,9 @@ function Get-ChangedMarkdownFiles {
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectRoot
 
     $markdownFiles = New-Object System.Collections.Generic.List[string]
+    # Deduplicated ordinally (review round 7 sweep, C2): -notcontains compares without case, so on a case-sensitive
+    # checkout the second of two changed files differing only in case was dropped and never linted.
+    $seenMarkdownFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 
     $baseRef = Get-SpecrewLocalScopeBaseRef -ProjectRoot $resolvedProjectRoot
     $usedDiffPath = $false
@@ -5223,7 +5226,7 @@ function Get-ChangedMarkdownFiles {
                     # Path.Combine and [IO.File], not Join-Path / Test-Path: off Windows those turn a backslash in a name
                     # git gave into '/' and name a different file (feature 207 round 5 sweep).
                     $absPath = [System.IO.Path]::Combine($resolvedProjectRoot, [string]$relPath)
-                    if ([System.IO.File]::Exists($absPath)) {
+                    if ([System.IO.File]::Exists($absPath) -and $seenMarkdownFiles.Add($absPath)) {
                         $null = $markdownFiles.Add($absPath)
                     }
                 }
@@ -5241,8 +5244,8 @@ function Get-ChangedMarkdownFiles {
                 if ([string]::IsNullOrEmpty([string]$relPath)) { continue }
                 $absPath = [System.IO.Path]::Combine($resolvedProjectRoot, [string]$relPath)
                 if ([System.IO.File]::Exists($absPath)) {
-                    # Dedupe against anything already collected from the diff path.
-                    if ($markdownFiles -notcontains $absPath) {
+                    # Dedupe against anything already collected, from the diff path or earlier in this list.
+                    if ($seenMarkdownFiles.Add($absPath)) {
                         $null = $markdownFiles.Add($absPath)
                     }
                 }
