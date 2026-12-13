@@ -103,6 +103,7 @@ $repoRoot = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..')).Pa
 $entryScript = Join-Path -Path $repoRoot -ChildPath 'scripts\specrew.ps1'
 $startScript = Join-Path -Path $repoRoot -ChildPath 'scripts\specrew-start.ps1'
 $initScript = Join-Path -Path $repoRoot -ChildPath 'scripts\specrew-init.ps1'
+. (Join-Path -Path $repoRoot -ChildPath 'tests/support/reviewer-stub.ps1')
 
 foreach ($requiredScript in @($entryScript, $startScript, $initScript)) {
     if (-not (Test-Path -LiteralPath $requiredScript -PathType Leaf)) {
@@ -655,39 +656,39 @@ Write-Pass 'Boundary enforcement bypass with a reason is recorded and surfaced'
 
 Write-Host "`nTest 2b: default launch reuses the current terminal and passes the bootstrap handoff"
 $fakeBinRoot = Join-Path -Path $scratchRoot -ChildPath 'fake-bin'
-$null = New-Item -Path $fakeBinRoot -ItemType Directory -Force
 $fakeCopilotLog = Join-Path -Path $scratchRoot -ChildPath 'fake-copilot.log'
-$fakeCopilotPath = Join-Path -Path $fakeBinRoot -ChildPath $(if ($IsWindows) { 'copilot.cmd' } else { 'copilot' })
-$fakeCopilotScript = if ($IsWindows) {
-@"
-@echo off
-setlocal
-echo %*>>"$fakeCopilotLog"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Seconds 2"
-exit /b 0
-"@
+# Feature 207 E87 (the reviewer session's ruling, 13 Dec): this launch starts a host session, so the host is pinned
+# (--host copilot) and the child gets a PATH on which only the stub can be found, proven with the runtime's resolver before
+# it runs. Before, the stub went first on the full PATH and the host came from host history, so a different history order
+# could have started a real interactive claude or codex session.
+$null = New-SpecrewTestReviewerStub -Directory $fakeBinRoot -Marker (Join-Path -Path $scratchRoot -ChildPath 'fake-host-started.txt') -CommandName @('copilot')
+# The stub records the arguments it was given, one per line, and waits two seconds, so a launch that detaches returns early.
+if ($IsWindows) {
+    [System.IO.File]::WriteAllText((Join-Path -Path $fakeBinRoot -ChildPath 'copilot.ps1'),
+        ("Add-Content -LiteralPath '{0}' -Value (`$args -join [Environment]::NewLine)`nStart-Sleep -Seconds 2`nexit 0`n" -f ($fakeCopilotLog -replace "'", "''")),
+        [System.Text.UTF8Encoding]::new($false))
 }
 else {
-@"
-#!/usr/bin/env bash
-printf '%s\n' "`$@" >> '$fakeCopilotLog'
-sleep 2
-exit 0
-"@
+    [System.IO.File]::WriteAllText((Join-Path -Path $fakeBinRoot -ChildPath 'copilot'),
+        ("#!/usr/bin/env bash`nprintf '%s\n' `"`$@`" >> '{0}'`nsleep 2`nexit 0`n" -f ($fakeCopilotLog -replace "'", "'\''")),
+        [System.Text.UTF8Encoding]::new($false))
+    & chmod +x (Join-Path -Path $fakeBinRoot -ChildPath 'copilot')
 }
-[System.IO.File]::WriteAllText($fakeCopilotPath, $fakeCopilotScript, [System.Text.UTF8Encoding]::new($false))
-if (-not $IsWindows) {
-    & chmod +x $fakeCopilotPath
-}
+$hostSafePath = Get-SpecrewTestReviewerSafePath -StubDirectory $fakeBinRoot
+Assert-SpecrewTestReviewerStubResolves -StubDirectory $fakeBinRoot -Path $hostSafePath -CommandName @('copilot') -RepoRoot $repoRoot
 
 $launchCommand = @'
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-$env:PATH = "{0}" + [System.IO.Path]::PathSeparator + $env:PATH
-& "{1}" start "Launch a tiny clipboard utility" --project-path "{2}"
+& "{0}" start "Launch a tiny clipboard utility" --project-path "{1}" --host copilot
 $sw.Stop()
 Write-Output ("__ELAPSED__=" + [math]::Round($sw.Elapsed.TotalSeconds, 2))
-'@ -f $fakeBinRoot, $entryScript, $projectRoot
-$liveLaunchResult = Invoke-TestCommand -Command $launchCommand
+'@ -f $entryScript, $projectRoot
+$hostPathBefore = $env:PATH
+try {
+    $env:PATH = $hostSafePath
+    $liveLaunchResult = Invoke-TestCommand -Command $launchCommand
+}
+finally { $env:PATH = $hostPathBefore }
 if ($liveLaunchResult.ExitCode -ne 0) {
     Write-Fail 'specrew start failed while testing same-window launch behavior'
     foreach ($line in $liveLaunchResult.Output) {

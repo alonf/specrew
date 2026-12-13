@@ -6,6 +6,7 @@ BeforeAll {
     $script:RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     . (Join-Path $script:RepoRoot 'scripts/internal/review-engine-resolution.ps1')
     . (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/live-engine-resolution.ps1')
+    . (Join-Path $script:RepoRoot 'tests/support/reviewer-stub.ps1')
     $script:ReviewCli = Join-Path $script:RepoRoot 'scripts/specrew-review.ps1'
     $script:PinRequiredFiles = @(
         'scripts/internal/bootstrap/HandoverStore.ps1',
@@ -51,9 +52,22 @@ BeforeAll {
         $stderr = Join-Path $ProjectRoot '..\cli-err.txt'
         $stdin = Join-Path $ProjectRoot '..\cli-in.txt'
         [IO.File]::WriteAllText($stdin, '')
-        $process = Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $script:ReviewCli, '-ProjectPath', $ProjectRoot, '-Live') `
-            -RedirectStandardInput $stdin `
-            -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru -Wait
+        # Feature 207 E87: the child can find only stubs, proven with the runtime's resolver before it runs.
+        $stubDir = Join-Path $ProjectRoot '..\reviewer-stub'
+        $marker = Join-Path $ProjectRoot '..\reviewer-started.txt'
+        $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+        $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
+        $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+        Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $script:RepoRoot
+        $pathBefore = $env:PATH
+        try {
+            $env:PATH = $safePath
+            $process = Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $script:ReviewCli, '-ProjectPath', $ProjectRoot, '-Live') `
+                -RedirectStandardInput $stdin `
+                -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru -Wait
+        }
+        finally { $env:PATH = $pathBefore }
+        if (Test-Path -LiteralPath $marker) { throw ('the launch started a reviewer stub: ' + (Get-Content -LiteralPath $marker -Raw)) }
         # The child's error view wraps the message over boxed, coloured lines; read it back as one line of words.
         $text = (Get-Content -LiteralPath $stdout -Raw -ErrorAction SilentlyContinue) + (Get-Content -LiteralPath $stderr -Raw -ErrorAction SilentlyContinue)
         $text = (($text -replace "`e\[[0-9;]*m", '') -replace '\s*\|\s+', ' ') -replace '\s+', ' '

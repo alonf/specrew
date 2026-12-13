@@ -17,6 +17,7 @@ BeforeAll {
         . (Join-Path $script:RepoRoot ('scripts/internal/bootstrap/' + $dependency + '.ps1'))
     }
     . (Join-Path $script:RepoRoot 'tests/support/cited-typed-turn.ps1')
+    . (Join-Path $script:RepoRoot 'tests/support/reviewer-stub.ps1')
     $script:CampaignId = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '001'
     $script:Utf8 = [Text.UTF8Encoding]::new($false)
     $script:SessionSignals = @(Get-SpecrewAgentSessionSignalNames)
@@ -113,15 +114,12 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
         [Environment]::SetEnvironmentVariable('HOME', $fixtureHome)
         [Environment]::SetEnvironmentVariable('USERPROFILE', $fixtureHome)
         $stubDir = Join-Path $fixtureHome 'stub-bin'
-        New-Item -ItemType Directory -Path $stubDir -Force | Out-Null
         $marker = Join-Path $fixtureHome 'reviewer-started.txt'
-        if ($IsWindows) { [IO.File]::WriteAllLines((Join-Path $stubDir 'codex.cmd'), [string[]]@(('@echo started>> "{0}"' -f $marker), '@exit /b 3'), $script:Utf8) }
-        else {
-            $stub = Join-Path $stubDir 'codex'
-            [IO.File]::WriteAllText($stub, (@('#!/bin/sh', ("echo started >> '{0}'" -f $marker), 'exit 3', '') -join "`n"), $script:Utf8)
-            $null = & chmod +x $stub
-        }
-        [Environment]::SetEnvironmentVariable('PATH', ($stubDir + [IO.Path]::PathSeparator + $saved['PATH']))
+        # Feature 207 E87: the stub is the only reviewer this child can find, proven before the launch.
+        $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName @('codex')
+        $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir -BasePath $saved['PATH']
+        Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName @('codex') -RepoRoot $script:RepoRoot
+        [Environment]::SetEnvironmentVariable('PATH', $safePath)
         try {
             $out = Join-Path $TestDrive ('cli-' + [guid]::NewGuid().ToString('N'))
             [IO.File]::WriteAllText("$out.in", '')

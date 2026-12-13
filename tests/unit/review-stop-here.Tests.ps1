@@ -13,9 +13,21 @@ BeforeAll {
         . (Join-Path $script:RepoRoot ('scripts/internal/bootstrap/' + $dependency + '.ps1'))
     }
     . (Join-Path $script:RepoRoot 'tests/support/cited-typed-turn.ps1')
+    . (Join-Path $script:RepoRoot 'tests/support/reviewer-stub.ps1')
     $script:CampaignId = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '001'
     $script:Utf8 = [Text.UTF8Encoding]::new($false)
     $script:SessionSignals = @(Get-SpecrewAgentSessionSignalNames)
+
+    # Feature 207 E87 (the reviewer session's ruling, 13 Dec): this suite ran its children with the real home. Every process
+    # it starts now gets a private one (HOME, USERPROFILE and SPECREW_USER_HOME_OVERRIDE), given back in AfterAll.
+    $script:HomeNames = @('HOME', 'USERPROFILE', 'SPECREW_USER_HOME_OVERRIDE')
+    $script:SavedHome = @{}
+    foreach ($name in $script:HomeNames) { $script:SavedHome[$name] = [Environment]::GetEnvironmentVariable($name) }
+    $script:PrivateHome = Join-Path $TestDrive 'private-home'
+    [IO.Directory]::CreateDirectory($script:PrivateHome) | Out-Null
+    [Environment]::SetEnvironmentVariable('HOME', $script:PrivateHome)
+    [Environment]::SetEnvironmentVariable('USERPROFILE', $script:PrivateHome)
+    [Environment]::SetEnvironmentVariable('SPECREW_USER_HOME_OVERRIDE', $script:PrivateHome)
 
     $script:CaptureRunner = Join-Path $TestDrive 'capture-runner.ps1'
     [IO.File]::WriteAllText($script:CaptureRunner, @'
@@ -94,7 +106,20 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
             $out = Join-Path $TestDrive ('cli-' + [guid]::NewGuid().ToString('N'))
             [IO.File]::WriteAllText("$out.in", '')
             $argumentList = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $script:RepoRoot 'scripts/specrew-review.ps1'), '-ProjectPath', $Project.root) + $Arguments
-            $process = Start-Process -FilePath 'pwsh' -ArgumentList $argumentList -RedirectStandardInput "$out.in" -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err" -NoNewWindow -PassThru -Wait
+            # Feature 207 E87: the child can find only stubs, proven with the runtime's resolver before it runs.
+            $stubDir = "$out-stub"
+            $marker = "$out-reviewer-started.txt"
+            $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+            $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
+            $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+            Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $script:RepoRoot
+            $pathBefore = $env:PATH
+            try {
+                $env:PATH = $safePath
+                $process = Start-Process -FilePath 'pwsh' -ArgumentList $argumentList -RedirectStandardInput "$out.in" -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err" -NoNewWindow -PassThru -Wait
+            }
+            finally { $env:PATH = $pathBefore }
+            if (Test-Path -LiteralPath $marker) { throw ('the launch started a reviewer stub: ' + (Get-Content -LiteralPath $marker -Raw)) }
             $text = (Get-Content -LiteralPath "$out.out" -Raw -ErrorAction SilentlyContinue) + (Get-Content -LiteralPath "$out.err" -Raw -ErrorAction SilentlyContinue)
             return [pscustomobject]@{ ExitCode = $process.ExitCode; Text = ((($text -replace "`e\[[0-9;]*m", '') -replace '\s*\|\s+', ' ') -replace '\s+', ' ') }
         }
@@ -104,6 +129,10 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     function script:Get-HereDecisionFacts([pscustomobject]$Project) {
         return @(Get-ReviewCampaignPauseRecords -StoreRoot $Project.store -CampaignId $script:CampaignId | Where-Object { $_.answered })
     }
+}
+
+AfterAll {
+    foreach ($name in $script:HomeNames) { [Environment]::SetEnvironmentVariable($name, $script:SavedHome[$name]) }
 }
 
 Describe '--pause-choice stop-here only relays a captured, unspent typed line (FR-025)' {

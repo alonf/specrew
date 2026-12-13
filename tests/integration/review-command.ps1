@@ -61,6 +61,7 @@ function Invoke-Git {
 
 $repoRoot = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..')).Path
 $entryScript = Join-Path $repoRoot 'scripts\specrew.ps1'
+. (Join-Path $repoRoot 'tests/support/reviewer-stub.ps1')
 $reviewScript = Join-Path $repoRoot 'scripts\specrew-review.ps1'
 $sharedGovernancePath = Join-Path $repoRoot 'extensions\specrew-speckit\scripts\shared-governance.ps1'
 $manifestPath = Join-Path $repoRoot 'Specrew.psd1'
@@ -220,17 +221,34 @@ $liveRunId = 'run-test-live-unregistered'
 # this test is about. The contract lane never ran on beta4 (B4F-079), so this was first seen on its first run.
 # A scripted run supplies its own label and says where it came from, the product's documented path; the
 # refusal under test is then the unregistered host.
-$liveResult = Invoke-TestScript -ScriptPath $entryScript -ArgumentList @(
-    'review', '--project-path', $liveProjectRoot,
-    '--live',
-    '--host', 'fixture',
-    '--code-writer-host', 'claude',
-    '--feature', '001-live',
-    '--iteration', '001',
-    '--run-id', $liveRunId,
-    '--authorization-ref', 'contract-lane-test-5-unregistered-host',
-    '--ack-reason', 'contract-lane fixture: the refusal under test is the unregistered host, not the round'
-)
+# Feature 207 E87: the live run gets a PATH on which only stubs can be found, proven with the runtime's resolver before it
+# runs, so a refusal that moved later could never start a real reviewer.
+$liveStubDir = Join-Path $scratchRoot 'reviewer-stub'
+$liveStubMarker = Join-Path $scratchRoot 'reviewer-started.txt'
+$liveStubCommands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+$null = New-SpecrewTestReviewerStub -Directory $liveStubDir -Marker $liveStubMarker -CommandName $liveStubCommands
+$liveSafePath = Get-SpecrewTestReviewerSafePath -StubDirectory $liveStubDir
+Assert-SpecrewTestReviewerStubResolves -StubDirectory $liveStubDir -Path $liveSafePath -CommandName $liveStubCommands -RepoRoot $repoRoot
+$livePathBefore = $env:PATH
+try {
+    $env:PATH = $liveSafePath
+    $liveResult = Invoke-TestScript -ScriptPath $entryScript -ArgumentList @(
+        'review', '--project-path', $liveProjectRoot,
+        '--live',
+        '--host', 'fixture',
+        '--code-writer-host', 'claude',
+        '--feature', '001-live',
+        '--iteration', '001',
+        '--run-id', $liveRunId,
+        '--authorization-ref', 'contract-lane-test-5-unregistered-host',
+        '--ack-reason', 'contract-lane fixture: the refusal under test is the unregistered host, not the round'
+    )
+}
+finally { $env:PATH = $livePathBefore }
+if (Test-Path -LiteralPath $liveStubMarker) {
+    Write-Fail ('the live run started a reviewer stub: ' + (Get-Content -LiteralPath $liveStubMarker -Raw))
+    exit 1
+}
 if ($liveResult.ExitCode -eq 0) {
     Write-Fail 'specrew review --live with an unregistered --host must exit non-zero (loud refusal)'
     Write-Host ($liveResult.Output -join "`n") -ForegroundColor Yellow

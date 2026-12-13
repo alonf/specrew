@@ -21,6 +21,31 @@ BeforeAll {
     . (Join-Path $script:RepoRoot 'scripts/internal/bootstrap/HumanAuthorityStore.ps1')
     . (Join-Path $script:RepoRoot 'tests/support/cited-typed-turn.ps1')
     $script:ReviewCli = Join-Path $script:RepoRoot 'scripts/specrew-review.ps1'
+    . (Join-Path $script:RepoRoot 'tests/support/reviewer-stub.ps1')
+
+    # Feature 207 E87: every review-command launch in this suite runs its child with a PATH on which only stubs can be found,
+    # proven with the runtime's resolver before it runs; a launch that starts a stub fails the case.
+    function script:Invoke-StubGuardedCliCommand {
+        param([Parameter(Mandatory)][string]$Command)
+        $stubDir = Join-Path ([IO.Path]::GetTempPath()) ('f207-tac-stub-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $marker = $stubDir + '-started.txt'
+        $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+        try {
+            $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
+            $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+            Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $script:RepoRoot
+            $pathBefore = $env:PATH
+            try {
+                $env:PATH = $safePath
+                $output = @(& pwsh -NoProfile -Command $Command 2>&1 | ForEach-Object { [string]$_ })
+                $exitCode = $LASTEXITCODE
+            }
+            finally { $env:PATH = $pathBefore }
+            if (Test-Path -LiteralPath $marker) { throw ('the launch started a reviewer stub: ' + (Get-Content -LiteralPath $marker -Raw)) }
+            return [pscustomobject]@{ ExitCode = $exitCode; Text = ($output -join "`n") }
+        }
+        finally { foreach ($leftover in @($stubDir, $marker)) { Remove-Item -LiteralPath $leftover -Recurse -Force -ErrorAction SilentlyContinue } }
+    }
 
     # Feature 203 T013 (B5F-066): a capture is used only when the transcript record of its message says the human typed it.
     # The project's fixture transcript holds Claude's typed record of each message a case captures (promptId = the message
@@ -68,8 +93,7 @@ BeforeAll {
         }
         $featureArg = if ($OmitFeature) { '' } else { ' -FeatureId 001-fixture' }
         $command = $envPrelude + "pwsh -NoProfile -File '" + $script:ReviewCli + "' -ProjectPath '" + $Root + "'" + $featureArg + " --live " + ($CliArgs -join ' ') + "; exit `$LASTEXITCODE"
-        $output = @(& pwsh -NoProfile -Command $command 2>&1 | ForEach-Object { [string]$_ })
-        return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = ($output -join "`n") }
+        return script:Invoke-StubGuardedCliCommand -Command $command
     }
 
     function script:Get-PendingFactPath {
@@ -783,8 +807,7 @@ Describe 'W64 round 22: authority machinery fails CLOSED, proven on a damaged in
         function script:Invoke-DamagedCli {
             param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string[]]$CliArgs)
             $command = "`$env:CLAUDECODE = '1'; pwsh -NoProfile -File '" + $script:DamagedCli + "' -ProjectPath '" + $Root + "' -FeatureId 001-fixture --live " + ($CliArgs -join ' ') + "; exit `$LASTEXITCODE"
-            $output = @(& pwsh -NoProfile -Command $command 2>&1 | ForEach-Object { [string]$_ })
-            return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = ($output -join "`n") }
+            return script:Invoke-StubGuardedCliCommand -Command $command
         }
     }
     AfterAll { Remove-Item -LiteralPath $script:DamagedRoot -Recurse -Force -ErrorAction SilentlyContinue }
@@ -873,8 +896,7 @@ Describe 'W65 round 23: a PARTIAL authority store is a damaged one, and every fa
             param([Parameter(Mandatory)][string]$InstallRoot, [Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string[]]$CliArgs)
             $cli = Join-Path $InstallRoot 'scripts/specrew-review.ps1'
             $command = "`$env:CLAUDECODE = '1'; pwsh -NoProfile -File '" + $cli + "' -ProjectPath '" + $Root + "' -FeatureId 001-fixture --live " + ($CliArgs -join ' ') + "; exit `$LASTEXITCODE"
-            $output = @(& pwsh -NoProfile -Command $command 2>&1 | ForEach-Object { [string]$_ })
-            return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = ($output -join "`n") }
+            return script:Invoke-StubGuardedCliCommand -Command $command
         }
     }
 

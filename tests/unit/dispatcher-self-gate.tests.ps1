@@ -22,6 +22,7 @@ param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Pare
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:failures = 0
+. (Join-Path $ModuleRoot 'tests/support/reviewer-stub.ps1')
 function Check([bool]$Condition, [string]$Label) {
     if ($Condition) { Write-Host "PASS: $Label" }
     else { $script:failures++; Write-Host "FAIL: $Label" }
@@ -80,16 +81,13 @@ function Invoke-Dispatcher {
         if ($key -match '^(CLAUDE|CODEX|COPILOT|CURSOR|GEMINI|ANTIGRAVITY|SPECREW_)') { [void]$psi.Environment.Remove($key) }
     }
     # No real host CLI can run: a SessionStart in a resolved project probes the host's version by its bare name, so every
-    # PATH directory that holds a host executable of its own is left out (the probe then records 'unknown').
-    $hostNames = @('claude', 'codex', 'copilot', 'cursor-agent', 'cursor', 'agy', 'antigravity', 'gemini')
-    $extensions = @('', '.exe', '.com', '.cmd', '.bat', '.ps1')
-    $kept = foreach ($dir in @(([string]$psi.Environment['PATH']) -split [regex]::Escape([string][IO.Path]::PathSeparator))) {
-        if ([string]::IsNullOrWhiteSpace($dir)) { continue }
-        $holdsHost = $false
-        foreach ($n in $hostNames) { foreach ($e in $extensions) { if ([IO.File]::Exists([IO.Path]::Combine($dir, $n + $e))) { $holdsHost = $true } } }
-        if (-not $holdsHost) { $dir }
-    }
-    $psi.Environment['PATH'] = (@($kept) -join [IO.Path]::PathSeparator)
+    # PATH directory that holds a host executable of its own is left out (the probe then records 'unknown'). Feature 207 E87:
+    # the shared helper builds that PATH, led by an empty folder, and proves before the run that no host command resolves.
+    $noHostBin = $HomeDir + '-no-host-bin'
+    [IO.Directory]::CreateDirectory($noHostBin) | Out-Null
+    $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $noHostBin -BasePath ([string]$psi.Environment['PATH'])
+    Assert-SpecrewTestReviewerStubResolves -StubDirectory $noHostBin -Path $safePath -CommandName @() -RepoRoot $ModuleRoot
+    $psi.Environment['PATH'] = $safePath
     $psi.Environment['SPECREW_USER_HOME_OVERRIDE'] = $HomeDir
     # The receipt helper is found in this checkout, the same way on every platform (not in an installed module).
     $psi.Environment['SPECREW_MODULE_PATH'] = $ModuleRoot
