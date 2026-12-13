@@ -383,6 +383,21 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File ./tests/continuous-co-review/governance/deployed-mirror-parity.Tests.ps1
 
+      # Feature 207 E92: the user's word, relayed by the reviewer session: "Add all three (Recommended)" (17:32, 13 Dec).
+      # Each was run alone, green, on Windows and in a Linux git clone before it was added here; this job checks out
+      # with full history, which the two git-reading suites need. Each exits non-zero on a failure.
+      - name: Structural - deployed extension runtime hashes are the committed bytes (E92)
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/unit/runtime-hash-file-blobs.tests.ps1
+
+      - name: Integration - a project built from this repository validates as installed (self-repo review integrity)
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/integration/self-repo-review-integrity.tests.ps1
+
+      - name: Integration - a dispatcher without the git status reader still runs its Stop
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/integration/hook-run-status-reader-missing.tests.ps1
+
       - name: Integration - bootstrap resolver guard (F-174 P1)
         shell: pwsh
         run: ./tests/integration/bootstrap-resolver-guard.tests.ps1
