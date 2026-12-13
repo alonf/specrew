@@ -351,6 +351,12 @@ jobs:
         shell: pwsh
         run: ./tests/integration/filelist-completeness.tests.ps1
 
+      - name: Structural - no shipped script assigns to a PowerShell automatic variable (W42)
+        shell: pwsh
+        # Feature 207 E89: this repo-wide guard was run by no CI lane, so an assignment to $matches shipped in December
+        # and CI stayed green. A failing Pester file exits non-zero under pwsh -File.
+        run: pwsh -NoProfile -File ./tests/unit/no-automatic-variable-collisions.tests.ps1
+
       - name: Integration - bootstrap resolver guard (F-174 P1)
         shell: pwsh
         run: ./tests/integration/bootstrap-resolver-guard.tests.ps1
