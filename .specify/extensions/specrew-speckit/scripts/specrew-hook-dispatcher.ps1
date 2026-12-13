@@ -146,8 +146,37 @@ function Clear-DispatcherSkippedProviderMarker {
     catch { Write-DispatcherWarn -Code 'SKIP_MARKER' -Message ("the record that provider '{0}' was skipped could not be removed: {1}" -f $ProviderId, $_.Exception.Message) }
 }
 
-function ConvertTo-DispatcherInstant {
-    # A STORED TIME IS AN INSTANT, NOT A RENDERED STRING (202 iteration 002, after review sign-off). ConvertFrom-Json
+function Write-DispatcherHandoffFallbackRecord {
+    # Feature 207 E91 (the reviewer session's ruling, 13 Dec): A HAND-OFF A PROVIDER DID NOT USE IS RECORDED, so it can be
+    # read after the fact the way a skipped provider can. The readers (Get-SpecrewHookTranscriptTailLines,
+    # Get-SpecrewHookGitSnapshot) say "WARN HOOK_HANDOFF_UNVERIFIED kind=<kind> reason=<reason>" on standard error when the
+    # bytes they found are not the bytes this dispatcher hashed (hash-mismatch, meta-mismatch), when the hash is missing
+    # (hash-missing) or when the file could not be read (unreadable); each such line becomes one row of
+    # .specrew/runtime/hook-handoff-fallbacks.jsonl, which keeps its last 200 rows.
+    param([string]$ProjectRoot, [string]$ProviderId, [string]$EventName, [AllowNull()][string]$SessionId, [AllowNull()][string]$StdErr)
+    if ([string]::IsNullOrWhiteSpace($ProjectRoot) -or [string]::IsNullOrWhiteSpace($StdErr)) { return }
+    $found = [regex]::Matches($StdErr, 'WARN HOOK_HANDOFF_UNVERIFIED kind=(?<kind>[a-z-]{1,40}) reason=(?<reason>[a-z-]{1,40})')
+    if ($found.Count -eq 0) { return }
+    $path = Join-Path $ProjectRoot '.specrew/runtime/hook-handoff-fallbacks.jsonl'
+    try {
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+        $rows = New-Object System.Collections.Generic.List[string]
+        if ([IO.File]::Exists($path)) { foreach ($line in [IO.File]::ReadAllLines($path)) { if (-not [string]::IsNullOrWhiteSpace($line)) { $rows.Add($line) } } }
+        foreach ($match in $found) {
+            $rows.Add(([ordered]@{
+                        time = [DateTimeOffset]::UtcNow.ToString('o'); event = $EventName; session_id = [string]$SessionId; provider = $ProviderId
+                        kind = $match.Groups['kind'].Value; reason = $match.Groups['reason'].Value
+                    } | ConvertTo-Json -Compress))
+        }
+        $keep = if ($rows.Count -gt 200) { $rows.GetRange($rows.Count - 200, 200) } else { $rows }
+        $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
+        [IO.File]::WriteAllLines($temp, [string[]]$keep, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temp, $path, $true)
+    }
+    catch { Write-DispatcherWarn -Code 'HANDOFF_RECORD' -Message ("the record that provider '{0}' did not use this hook run's hand-off could not be written: {1}" -f $ProviderId, $_.Exception.Message) }
+}
+
+function ConvertTo-DispatcherInstant {    # A STORED TIME IS AN INSTANT, NOT A RENDERED STRING (202 iteration 002, after review sign-off). ConvertFrom-Json
     # hands an ISO time back as a [datetime]; casting that to [string] drops the fraction and, for a `+00:00` row,
     # prints LOCAL time, which a UTC re-parse then shifts by this machine's zone. An object keeps its own instant, and
     # only a genuine string is parsed: offset-bearing round-trips exactly, a bare one is UTC, because the stores write UTC.
@@ -1269,8 +1298,10 @@ function New-DispatcherHookGitSnapshot {
     # sits beside the deployed dispatcher; this source-tree copy finds it in the extension. A dispatcher that cannot load
     # it - a project deployed before the file shipped - writes no listing and one warning that orientation shows; the
     # hook run goes on. Schema 1 readers ignore a schema 2 snapshot and ask git themselves, as for any unknown schema.
-    # Returns the snapshot file's path, or $null when no snapshot was written.
+    # Returns the snapshot file's path, or $null when no snapshot was written. Feature 207 E91: the SHA-256 of the bytes
+    # written is left in $script:DispatcherHookGitSnapshotSha256 for the caller to hand over beside the path.
     param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$StatusReaderPath)
+    $script:DispatcherHookGitSnapshotSha256 = $null
     if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
     if (-not $PSBoundParameters.ContainsKey('StatusReaderPath')) {
         $StatusReaderPath = @((Join-Path $PSScriptRoot 'git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
@@ -1333,7 +1364,12 @@ function New-DispatcherHookGitSnapshot {
             try { if (([DateTime]::UtcNow - [System.IO.File]::GetLastWriteTimeUtc($stale)).TotalMinutes -gt 30) { [System.IO.File]::Delete($stale) } } catch { $null = $_ }
         }
         $path = Join-Path $directory ('git-{0}-{1}.json' -f $PID, [guid]::NewGuid().ToString('N').Substring(0, 12))
-        [System.IO.File]::WriteAllText($path, ($snapshot | ConvertTo-Json -Depth 4 -Compress), [System.Text.UTF8Encoding]::new($false))
+        # Feature 207 E91: the bytes written are hashed here, inline because tests load this function alone; the caller hands
+        # the hash over beside the path. Lowercase hex comes from formatting each byte, not from case-folding a string: this
+        # function reads git paths, and the sweep's case-fold guard holds it to that.
+        $snapshotBytes = [System.Text.UTF8Encoding]::new($false).GetBytes(($snapshot | ConvertTo-Json -Depth 4 -Compress))
+        [System.IO.File]::WriteAllBytes($path, $snapshotBytes)
+        $script:DispatcherHookGitSnapshotSha256 = (-join ([System.Security.Cryptography.SHA256]::HashData($snapshotBytes) | ForEach-Object { $_.ToString('x2') }))
         return $path
     }
     catch { return $null }
@@ -1378,8 +1414,10 @@ function New-DispatcherHookTranscriptTail {
         $metaPath = $stem + '.json'
         [System.IO.File]::WriteAllBytes($tailPath, $bytes)
         $meta = [ordered]@{ schema = '1'; source_path = $source; source_length = $length; window_bytes = $window; tail_path = $tailPath }
-        [System.IO.File]::WriteAllText($metaPath, ($meta | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
-        return [pscustomobject]@{ meta = $metaPath; tail = $tailPath }
+        $metaBytes = [System.Text.UTF8Encoding]::new($false).GetBytes(($meta | ConvertTo-Json -Compress))
+        [System.IO.File]::WriteAllBytes($metaPath, $metaBytes)
+        # Feature 207 E91: the SHA-256 of each file as written, which the caller hands over beside the record's path.
+        return [pscustomobject]@{ meta = $metaPath; tail = $tailPath; meta_sha256 = (-join ([System.Security.Cryptography.SHA256]::HashData($metaBytes) | ForEach-Object { $_.ToString('x2') })); tail_sha256 = (-join ([System.Security.Cryptography.SHA256]::HashData($bytes) | ForEach-Object { $_.ToString('x2') })) }
     }
     catch { return $null }
 }
@@ -2250,11 +2288,19 @@ try {
     $hookTranscriptTail = $null
     if (@($providers | Where-Object { [string]$_.id -in @('handover', 'conformance', 'co-review-navigator', 'bootstrap') }).Count -gt 0) {
         $hookGitSnapshotPath = New-DispatcherHookGitSnapshot -ProjectRoot $projectRoot
-        if (-not [string]::IsNullOrWhiteSpace($hookGitSnapshotPath)) { $env:SPECREW_HOOK_GIT_SNAPSHOT = $hookGitSnapshotPath }
+        # Feature 207 E91: each hand-off travels with the SHA-256 of the bytes written, and a reader uses it only on a match.
+        if (-not [string]::IsNullOrWhiteSpace($hookGitSnapshotPath)) {
+            $env:SPECREW_HOOK_GIT_SNAPSHOT = $hookGitSnapshotPath
+            $env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256 = [string]$script:DispatcherHookGitSnapshotSha256
+        }
         # The same hand-over for the transcript's tail, for the providers that read it.
         if (@($providers | Where-Object { [string]$_.id -in @('handover', 'conformance') }).Count -gt 0) {
             $hookTranscriptTail = New-DispatcherHookTranscriptTail -TranscriptPath ([string]$turnRecord.transcript_path)
-            if ($null -ne $hookTranscriptTail) { $env:SPECREW_HOOK_TRANSCRIPT_TAIL = [string]$hookTranscriptTail.meta }
+            if ($null -ne $hookTranscriptTail) {
+                $env:SPECREW_HOOK_TRANSCRIPT_TAIL = [string]$hookTranscriptTail.meta
+                $env:SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256 = [string]$hookTranscriptTail.meta_sha256
+                $env:SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256 = [string]$hookTranscriptTail.tail_sha256
+            }
         }
     }
     foreach ($provider in $providers) {
@@ -2425,6 +2471,9 @@ try {
         $providerTimeoutForCall = [Math]::Max(1, [int][Math]::Ceiling($remainingMs / 1000.0))
         $providerTimeoutForCall = [Math]::Min($ProviderTimeoutSeconds, $providerTimeoutForCall)
         $result = Invoke-ProviderProcess -CommandPath $commandPath -CommandArgs $commandArgs -WorkingDirectory $projectRoot -TimeoutSeconds $providerTimeoutForCall
+        if ($null -ne $hookTranscriptTail -or -not [string]::IsNullOrWhiteSpace($hookGitSnapshotPath)) {
+            Write-DispatcherHandoffFallbackRecord -ProjectRoot $projectRoot -ProviderId $providerId -EventName $Event -SessionId $sessionId -StdErr ([string]$result.StdErr)
+        }
         if ($result.TimedOut -or $result.ExitCode -ne 0) {
             $why = if ($result.TimedOut) { 'timed out' }
             elseif ($result.LaunchFailed) { "failed to launch: $($result.StdErr)" }
@@ -2478,11 +2527,11 @@ try {
         }
     }
     if (-not [string]::IsNullOrWhiteSpace($hookGitSnapshotPath)) {
-        Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue
+        Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT, Env:\SPECREW_HOOK_GIT_SNAPSHOT_SHA256 -ErrorAction SilentlyContinue
         try { [System.IO.File]::Delete($hookGitSnapshotPath) } catch { $null = $_ }
     }
     if ($null -ne $hookTranscriptTail) {
-        Remove-Item Env:\SPECREW_HOOK_TRANSCRIPT_TAIL -ErrorAction SilentlyContinue
+        Remove-Item Env:\SPECREW_HOOK_TRANSCRIPT_TAIL, Env:\SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256, Env:\SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256 -ErrorAction SilentlyContinue
         foreach ($handedOverFile in @([string]$hookTranscriptTail.meta, [string]$hookTranscriptTail.tail)) { try { [System.IO.File]::Delete($handedOverFile) } catch { $null = $_ } }
     }
 

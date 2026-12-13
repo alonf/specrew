@@ -36,11 +36,13 @@ BeforeAll {
             status_ok = $true; status_entries = @([ordered]@{ status = '??'; path = $EntryPath; source = $null }); status_warning = ''
         } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $path -Encoding utf8NoBOM
         $env:SPECREW_HOOK_GIT_SNAPSHOT = $path
+        # Feature 207 E91: the dispatcher hands the snapshot's SHA-256 over beside it, and a reader uses only matching bytes.
+        $env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256 = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($path)))).ToLowerInvariant()
     }
 }
 
 AfterAll {
-    Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue
+    Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT, Env:\SPECREW_HOOK_GIT_SNAPSHOT_SHA256 -ErrorAction SilentlyContinue
     if ((Split-Path -Leaf $script:Work) -like 'hook-git-reader-*') { Remove-Item -LiteralPath $script:Work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
@@ -62,7 +64,7 @@ Describe 'T025: one reader of the hook run''s git snapshot' {
 }
 
 Describe 'T025: a snapshot answers only for the project it was taken in' {
-    AfterEach { Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue; $script:SpecrewHookGitSnapshotCache = $null }
+    AfterEach { Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT, Env:\SPECREW_HOOK_GIT_SNAPSHOT_SHA256 -ErrorAction SilentlyContinue; $script:SpecrewHookGitSnapshotCache = $null }
 
     It 'with no snapshot, the turn snapshot comes from git itself' {
         $root = script:New-SnapshotProject -Name 'none'
@@ -97,6 +99,8 @@ Describe 'T025: a snapshot answers only for the project it was taken in' {
             head_ok = $false; head = ''; head_short = ''; subject = ''; status_ok = $true; status_lines = @()
         } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $path -Encoding utf8NoBOM
         $env:SPECREW_HOOK_GIT_SNAPSHOT = $path
+        # Feature 207 E91: the dispatcher hands the snapshot's SHA-256 over beside it, and a reader uses only matching bytes.
+        $env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256 = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($path)))).ToLowerInvariant()
         @((Get-SpecrewTurnSnapshot -ProjectRoot $root).entries | ForEach-Object { $_.path }) | Should -Contain 'live.txt' -Because 'the turn snapshot reads git, not the old snapshot''s empty listing'
         . $script:BootstrapCopy
         $script:SpecrewHookGitSnapshotCache = $null

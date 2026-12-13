@@ -1411,6 +1411,7 @@ if (-not [string]::IsNullOrEmpty($SnapshotPrefixHex)) {
     $snap = [ordered]@{ schema = '2'; project_root = [IO.Path]::GetFullPath($Project).TrimEnd([char]'\', [char]'/'); rev_parse_ok = $true; inside = 'true'; prefix = $prefix; branch = 'main'; head_ok = $true; head = 'h'; head_short = 'h'; subject = 's'; status_ok = $true; status_entries = @([ordered]@{ status = '??'; path = $prefix + 'notes.md'; source = $null }); status_warning = '' }
     [IO.File]::WriteAllText($snapFile, ($snap | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
     $env:SPECREW_HOOK_GIT_SNAPSHOT = $snapFile
+    $env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256 = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($snapFile)))).ToLowerInvariant()
 }
 try {
     . $Accessor
@@ -1822,6 +1823,7 @@ $snapFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'f207-d16-snap-' + [gui
 $snap = [ordered]@{ schema = '2'; project_root = [IO.Path]::GetFullPath($Project).TrimEnd([char]'\', [char]'/'); rev_parse_ok = $true; inside = 'true'; prefix = $prefix; branch = 'main'; head_ok = $true; head = 'h'; head_short = 'h'; subject = 's'; status_ok = $true; status_entries = @([ordered]@{ status = '??'; path = $prefix + '.specrew/handover/session-handover.md'; source = $null }); status_warning = '' }
 [IO.File]::WriteAllText($snapFile, ($snap | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 $env:SPECREW_HOOK_GIT_SNAPSHOT = $snapFile
+$env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256 = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($snapFile)))).ToLowerInvariant()
 try { $second = Update-SpecrewRollingHandover -ProjectRoot $Project -HostKind claude -Source 'PostToolUse' -NowUtc '2026-12-09T10:01:00Z' }
 finally { [IO.File]::Delete($snapFile) }
 [ordered]@{ FirstWrote = [bool]$first.wrote; SecondWrote = [bool]$second.wrote; SecondReason = [string]$second.reason } | ConvertTo-Json -Compress

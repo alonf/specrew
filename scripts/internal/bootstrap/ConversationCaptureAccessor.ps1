@@ -143,22 +143,55 @@ function Get-SpecrewHookTranscriptTailLines {
     #              first line when the window starts mid-file); the lines come back as that reader returns them.
     #   -MinLines: Get-Content -Tail semantics instead - the last MinLines complete lines, answered only when the window
     #              holds that many complete lines or the whole file.
+    # Feature 207 E91 (the reviewer session's ruling, 13 Dec): the hand-off is used only when its bytes are the bytes the
+    # dispatcher wrote. The dispatcher puts the SHA-256 of the record and of the window into this process's environment
+    # (SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256, SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256); both files sit in a shared temp
+    # folder, and a same-length rewrite of the window turned a typed send-back into a captured approval. The window's
+    # path and the transcript's path come only from a record whose bytes matched. A missing hash (an older dispatcher), a
+    # mismatch or an unreadable file: the transcript is read directly, and the first such fallback in this process is said
+    # once on standard error, where the dispatcher records it in .specrew/runtime/hook-handoff-fallbacks.jsonl.
     # The same reader lives in scripts/internal/bootstrap/ConversationCaptureAccessor.ps1 for the bootstrap side; a test
     # keeps the two identical.
     [OutputType([string[]])]
     param([AllowNull()][string]$Path, [int]$MaxBytes = 2097152, [int]$MinLines = 0)
     $metaPath = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL
     if ([string]::IsNullOrWhiteSpace($metaPath) -or [string]::IsNullOrWhiteSpace($Path)) { return $null }
+    $sha256 = { param([byte[]]$Bytes) ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($Bytes))).ToLowerInvariant() }
+    $unverified = {
+        param([string]$Reason)
+        $key = 'SpecrewHookHandoffUnverified.transcript-tail'
+        if ($null -ne [System.AppDomain]::CurrentDomain.GetData($key)) { return }
+        [System.AppDomain]::CurrentDomain.SetData($key, $Reason)
+        [Console]::Error.WriteLine(('WARN HOOK_HANDOFF_UNVERIFIED kind=transcript-tail reason={0}: the transcript tail handed over for this hook run was not used; the transcript was read directly.' -f $Reason))
+    }
+    $handOver = $null
     try {
         $cached = Get-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
         $handOver = if ($null -ne $cached -and [string]$cached.meta_path -ceq $metaPath) { $cached } else { $null }
         if ($null -eq $handOver) {
-            if (-not [System.IO.File]::Exists($metaPath)) { return $null }
-            $meta = [System.IO.File]::ReadAllText($metaPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
-            if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { return $null }
-            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path) }
+            $wantMeta = ([string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256).Trim().ToLowerInvariant()
+            $wantTail = ([string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256).Trim().ToLowerInvariant()
+            $failure = $null
+            $meta = $null
+            $bytes = $null
+            if ($wantMeta -cnotmatch '^[0-9a-f]{64}$' -or $wantTail -cnotmatch '^[0-9a-f]{64}$') { $failure = 'hash-missing' }
+            elseif (-not [System.IO.File]::Exists($metaPath)) { $failure = 'unreadable' }
+            else {
+                $metaBytes = [System.IO.File]::ReadAllBytes($metaPath)
+                if ((& $sha256 $metaBytes) -cne $wantMeta) { $failure = 'meta-mismatch' }
+                else {
+                    $meta = [System.Text.UTF8Encoding]::new($false).GetString($metaBytes) | ConvertFrom-Json -ErrorAction Stop
+                    if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { $failure = 'unreadable' }
+                    else {
+                        $bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path)
+                        if ((& $sha256 $bytes) -cne $wantTail) { $failure = 'hash-mismatch' }
+                    }
+                }
+            }
+            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = $bytes; failure = $failure }
             Set-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -Value $handOver
         }
+        if ($null -ne $handOver.failure) { & $unverified ([string]$handOver.failure); return $null }
         $meta = $handOver.meta
         if ([string]$meta.source_path -cne [System.IO.Path]::GetFullPath($Path)) { return $null }
         $sourceLength = [int64]$meta.source_length
@@ -176,7 +209,11 @@ function Get-SpecrewHookTranscriptTailLines {
         if (-not $wholeFile -and $parts.Count -lt $MinLines) { return $null }
         return , @($parts | Select-Object -Last $MinLines)
     }
-    catch { return $null }
+    catch {
+        # A hand-off that could not be read is not used; a failure after it was verified is the caller's, as before.
+        if ($null -eq $handOver) { & $unverified 'unreadable' }
+        return $null
+    }
 }
 
 function Get-SpecrewTranscriptTailLines {

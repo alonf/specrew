@@ -39,6 +39,9 @@ BeforeAll {
         [ordered]@{ schema = $Schema; source_path = [IO.Path]::GetFullPath($Transcript); source_length = $source.Length; window_bytes = [Math]::Min($WindowBytes, $source.Length); tail_path = $tail } |
             ConvertTo-Json -Compress | Set-Content -LiteralPath $meta -Encoding utf8NoBOM
         $env:SPECREW_HOOK_TRANSCRIPT_TAIL = $meta
+        # Feature 207 E91: the dispatcher hands each file's SHA-256 over beside it, and a reader uses only matching bytes.
+        $env:SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256 = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($meta)))).ToLowerInvariant()
+        $env:SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256 = ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($padded))).ToLowerInvariant()
     }
 
     $script:Real = @('{"type":"user","uuid":"u1"}', '{"type":"assistant","message":{"id":"msg_real"}}')
@@ -46,12 +49,12 @@ BeforeAll {
 }
 
 AfterAll {
-    Remove-Item Env:\SPECREW_HOOK_TRANSCRIPT_TAIL -ErrorAction SilentlyContinue
+    Remove-Item Env:\SPECREW_HOOK_TRANSCRIPT_TAIL, Env:\SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256, Env:\SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256 -ErrorAction SilentlyContinue
     if ((Split-Path -Leaf $script:Work) -like 'hook-tail-*') { Remove-Item -LiteralPath $script:Work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Describe 'T025: the providers read the tail the dispatcher read once' {
-    AfterEach { Remove-Item Env:\SPECREW_HOOK_TRANSCRIPT_TAIL -ErrorAction SilentlyContinue; $script:SpecrewHookTranscriptTailCache = $null }
+    AfterEach { Remove-Item Env:\SPECREW_HOOK_TRANSCRIPT_TAIL, Env:\SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256, Env:\SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256 -ErrorAction SilentlyContinue; $script:SpecrewHookTranscriptTailCache = $null }
 
     It 'the handover''s tail reader uses the hand-over for an unchanged transcript' {
         $transcript = script:New-Transcript -Name 'same.jsonl' -Lines $script:Real

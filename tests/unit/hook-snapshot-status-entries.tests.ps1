@@ -65,11 +65,12 @@ try {
         $entries = @(if ($snapshot.PSObject.Properties['status_entries']) { @($snapshot.status_entries) })
         $renamed = @($entries | Where-Object { [string]$_.path -ceq 'docs/new name.md' })
         Assert-True ([string]$snapshot.schema -ceq '2' -and [bool]$snapshot.status_ok -and $entries.Count -eq 3 -and $renamed.Count -eq 1 -and [string]$renamed[0].source -ceq 'docs/old name.md') ("the snapshot is schema 2 and lists three entries, the rename with its source (schema {0}, {1} entries)" -f $snapshot.schema, $entries.Count)
-        $env:SPECREW_HOOK_GIT_SNAPSHOT = $snapshotPath; $script:SpecrewHookGitSnapshotCache = $null
+        # Feature 207 E91: the writer leaves the SHA-256 of what it wrote, which the dispatcher hands over beside the path.
+        $env:SPECREW_HOOK_GIT_SNAPSHOT = $snapshotPath; $env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256 = $script:DispatcherHookGitSnapshotSha256; $script:SpecrewHookGitSnapshotCache = $null
         Assert-True ($null -ne (Get-SpecrewHookGitSnapshot -ProjectRoot $repo)) 'orientation''s snapshot reader takes the schema 2 snapshot'
         Test-LiteralList -Label 'from the snapshot' -Delta (Get-SpecrewSessionDelta -ProjectRoot $repo)
     }
-    finally { Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue; $script:SpecrewHookGitSnapshotCache = $null; if ($snapshotPath -and (Test-Path -LiteralPath $snapshotPath)) { Remove-Item -LiteralPath $snapshotPath -Force } }
+    finally { Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT, Env:\SPECREW_HOOK_GIT_SNAPSHOT_SHA256 -ErrorAction SilentlyContinue; $script:SpecrewHookGitSnapshotCache = $null; if ($snapshotPath -and (Test-Path -LiteralPath $snapshotPath)) { Remove-Item -LiteralPath $snapshotPath -Force } }
 
     Write-Host 'Case 3: a dispatcher that cannot load the reader writes no listing and one warning, and orientation shows it'
     $missingReader = Join-Path $work 'absent/git-status-entries.ps1'
@@ -78,12 +79,12 @@ try {
         $snapshot = if ($snapshotPath) { Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json } else { $null }
         $warning = if ($null -ne $snapshot -and $snapshot.PSObject.Properties['status_warning']) { [string]$snapshot.status_warning } else { '' }
         Assert-True ($null -ne $snapshot -and -not [bool]$snapshot.status_ok -and @($snapshot.status_entries).Count -eq 0 -and $warning -match 'git-status-entries\.ps1') ("the snapshot is still written, with no listing and a warning naming the missing file (warning: '{0}')" -f $warning)
-        if ($snapshotPath) { $env:SPECREW_HOOK_GIT_SNAPSHOT = $snapshotPath; $script:SpecrewHookGitSnapshotCache = $null }
+        if ($snapshotPath) { $env:SPECREW_HOOK_GIT_SNAPSHOT = $snapshotPath; $env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256 = $script:DispatcherHookGitSnapshotSha256; $script:SpecrewHookGitSnapshotCache = $null }
         $delta = Get-SpecrewSessionDelta -ProjectRoot $repo
         $deltaWarning = if ($delta.PSObject.Properties['status_warning']) { [string]$delta.status_warning } else { '' }
         Assert-True ($deltaWarning -ne '' -and $deltaWarning -ceq $warning) ("orientation's delta carries the dispatcher's warning (got: '{0}')" -f $deltaWarning)
     }
-    finally { Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT -ErrorAction SilentlyContinue; $script:SpecrewHookGitSnapshotCache = $null; if ($snapshotPath -and (Test-Path -LiteralPath $snapshotPath)) { Remove-Item -LiteralPath $snapshotPath -Force } }
+    finally { Remove-Item Env:\SPECREW_HOOK_GIT_SNAPSHOT, Env:\SPECREW_HOOK_GIT_SNAPSHOT_SHA256 -ErrorAction SilentlyContinue; $script:SpecrewHookGitSnapshotCache = $null; if ($snapshotPath -and (Test-Path -LiteralPath $snapshotPath)) { Remove-Item -LiteralPath $snapshotPath -Force } }
 
     Write-Host 'Case 4: the handover''s context line shows the warning'
     $handoverText = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/internal/bootstrap/HandoverStore.ps1'))

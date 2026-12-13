@@ -785,23 +785,50 @@ function Get-SpecrewHookGitSnapshot {
     # SPECREW_HOOK_GIT_SNAPSHOT, when it describes $ProjectRoot; $null otherwise, and the caller asks git itself exactly as
     # before. A snapshot about another root, an unreadable file or an unknown schema is never used. The same reader lives
     # in scripts/internal/bootstrap/ProjectMetadataAccessor.ps1 for the bootstrap side; a test keeps the two identical.
+    # Feature 207 E91 (the reviewer session's ruling, 13 Dec): the snapshot is used only when its bytes hash to the SHA-256
+    # the dispatcher put in this process's environment (SPECREW_HOOK_GIT_SNAPSHOT_SHA256). A missing hash (an older
+    # dispatcher), a mismatch or an unreadable file: git is asked directly, and the first such fallback in this process is
+    # said once on standard error, where the dispatcher records it in .specrew/runtime/hook-handoff-fallbacks.jsonl.
     [OutputType([pscustomobject])]
     param([AllowNull()][AllowEmptyString()][string]$ProjectRoot)
     $path = [string]$env:SPECREW_HOOK_GIT_SNAPSHOT
     if ([string]::IsNullOrWhiteSpace($path) -or [string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    $unverified = {
+        param([string]$Reason)
+        $key = 'SpecrewHookHandoffUnverified.git-snapshot'
+        if ($null -ne [System.AppDomain]::CurrentDomain.GetData($key)) { return }
+        [System.AppDomain]::CurrentDomain.SetData($key, $Reason)
+        [Console]::Error.WriteLine(('WARN HOOK_HANDOFF_UNVERIFIED kind=git-snapshot reason={0}: the git snapshot handed over for this hook run was not used; git was asked directly.' -f $Reason))
+    }
+    $loaded = $null
     try {
         $cached = Get-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-        $snapshot = if ($null -ne $cached -and [string]$cached.path -ceq $path) { $cached.snapshot } else { $null }
-        if ($null -eq $snapshot) {
-            if (-not [System.IO.File]::Exists($path)) { return $null }
-            $snapshot = [System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
-            Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value ([pscustomobject]@{ path = $path; snapshot = $snapshot })
+        $loaded = if ($null -ne $cached -and [string]$cached.path -ceq $path) { $cached } else { $null }
+        if ($null -eq $loaded) {
+            $want = ([string]$env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256).Trim().ToLowerInvariant()
+            $failure = $null
+            $snapshot = $null
+            if ($want -cnotmatch '^[0-9a-f]{64}$') { $failure = 'hash-missing' }
+            elseif (-not [System.IO.File]::Exists($path)) { $failure = 'unreadable' }
+            else {
+                $bytes = [System.IO.File]::ReadAllBytes($path)
+                if (([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))).ToLowerInvariant() -cne $want) { $failure = 'hash-mismatch' }
+                else { $snapshot = [System.Text.UTF8Encoding]::new($false).GetString($bytes) | ConvertFrom-Json -ErrorAction Stop }
+            }
+            $loaded = [pscustomobject]@{ path = $path; snapshot = $snapshot; failure = $failure }
+            Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value $loaded
         }
+        if ($null -ne $loaded.failure) { & $unverified ([string]$loaded.failure); return $null }
+        $snapshot = $loaded.snapshot
         $wanted = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
         if ([string]$snapshot.schema -cne '2' -or [string]$snapshot.project_root -cne $wanted) { return $null }
         return $snapshot
     }
-    catch { return $null }
+    catch {
+        # A snapshot that could not be read is not used; a failure after it was verified is the caller's, as before.
+        if ($null -eq $loaded) { & $unverified 'unreadable' }
+        return $null
+    }
 }
 
 function Test-SpecrewIsGitRepoRoot {
