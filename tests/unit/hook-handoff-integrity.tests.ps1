@@ -29,6 +29,7 @@
 #   5  (pinned) a hand-off whose bytes match is still used, so the T025 saving stays.
 #   6  the dispatcher hands the provider each file's SHA-256, and each matches the file.
 #   7  the fallback is said once on standard error.
+#   7b the fallback is recorded for the hook run (.specrew/runtime/hook-handoff-fallbacks.jsonl), with its kind and reason.
 # Mutation: skip the hash compare in the readers and case 1 fails.
 
 BeforeAll {
@@ -185,14 +186,28 @@ Describe 'E91: the meta file cannot move the tail, and the git snapshot is held 
 }
 
 Describe 'E91: the dispatcher hands over each file''s hash, and a reader that cannot use a hand-off says so' {
+    BeforeAll {
+        # The real hook dispatcher, run on a Stop in a project of its own with one stub provider ('handover'); the stub's
+        # text names the project as PROJ and the repository as REPO.
+        function script:Invoke-StubDispatch([string]$Name, [string]$Stub) {
+            $proj = Join-Path $script:Work $Name
+            $scripts = Join-Path $proj '.specify/extensions/specrew-speckit/scripts'
+            $null = New-Item -ItemType Directory -Path (Join-Path $proj '.specrew/runtime'), $scripts -Force
+            $null = & git -C $proj init -q 2>&1
+            $catalog = @{ schema_version = '1'; providers = @(@{ id = 'handover'; kind = 'inject'; events = @('Stop'); order = 10; budget_share = 1.0; command = 'stub.ps1' }) }
+            Set-Content -LiteralPath (Join-Path $proj '.specify/extensions/specrew-speckit/refocus-scopes.json') -Value ($catalog | ConvertTo-Json -Depth 6) -Encoding utf8NoBOM
+            Set-Content -LiteralPath (Join-Path $scripts 'stub.ps1') -Value $Stub.Replace('PROJ', $proj.Replace("'", "''")).Replace('REPO', $script:RepoRoot.Replace("'", "''")) -Encoding utf8NoBOM
+            $payload = (@{ session_id = 'handoff-1'; transcript_path = $script:Transcript; hook_event_name = 'Stop'; stop_hook_active = $false } | ConvertTo-Json -Compress)
+            $payloadFile = Join-Path $proj 'event.json'
+            Set-Content -LiteralPath $payloadFile -Value $payload -Encoding utf8NoBOM -NoNewline
+            $dispatcher = Join-Path $script:RepoRoot 'scripts/internal/specrew-hook-dispatcher.ps1'
+            $null = Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dispatcher, '-Event', 'Stop', '-HostKind', 'claude') `
+                -WorkingDirectory $proj -NoNewWindow -PassThru -Wait -RedirectStandardInput $payloadFile -RedirectStandardOutput (Join-Path $proj 'd.out') -RedirectStandardError (Join-Path $proj 'd.err')
+            return $proj
+        }
+    }
+
     It '6 the provider process receives a SHA-256 beside each handed file, and each matches the file' {
-        $proj = Join-Path $script:Work 'dispatch'
-        $scripts = Join-Path $proj '.specify/extensions/specrew-speckit/scripts'
-        $null = New-Item -ItemType Directory -Path (Join-Path $proj '.specrew/runtime'), $scripts -Force
-        $null = & git -C $proj init -q 2>&1
-        $catalog = @{ schema_version = '1'; providers = @(@{ id = 'handover'; kind = 'inject'; events = @('Stop'); order = 10; budget_share = 1.0; command = 'stub.ps1' }) }
-        Set-Content -LiteralPath (Join-Path $proj '.specify/extensions/specrew-speckit/refocus-scopes.json') -Value ($catalog | ConvertTo-Json -Depth 6) -Encoding utf8NoBOM
-        $saw = Join-Path $proj 'saw.json'
         $stub = @'
 $hash = { param($p) if ($p -and [IO.File]::Exists($p)) { $s = [System.Security.Cryptography.SHA256]::Create(); try { -join ($s.ComputeHash([IO.File]::ReadAllBytes($p)) | ForEach-Object { $_.ToString('x2') }) } finally { $s.Dispose() } } else { '' } }
 $meta = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL
@@ -201,22 +216,40 @@ $tailPath = if ($meta -and [IO.File]::Exists($meta)) { [string](Get-Content -Lit
     meta_env = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256; meta_file = (& $hash $meta)
     tail_env = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256; tail_file = (& $hash $tailPath)
     git_env = [string]$env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256; git_file = (& $hash ([string]$env:SPECREW_HOOK_GIT_SNAPSHOT))
-} | ConvertTo-Json -Compress | Set-Content -LiteralPath 'SAW' -Encoding utf8NoBOM
+} | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path 'PROJ' 'saw.json') -Encoding utf8NoBOM
 exit 0
 '@
-        Set-Content -LiteralPath (Join-Path $scripts 'stub.ps1') -Value $stub.Replace('SAW', $saw.Replace("'", "''")) -Encoding utf8NoBOM
-        $payload = (@{ session_id = 'handoff-1'; transcript_path = $script:Transcript; hook_event_name = 'Stop'; stop_hook_active = $false } | ConvertTo-Json -Compress)
-        $payloadFile = Join-Path $proj 'event.json'
-        Set-Content -LiteralPath $payloadFile -Value $payload -Encoding utf8NoBOM -NoNewline
-        $dispatcher = Join-Path $script:RepoRoot 'scripts/internal/specrew-hook-dispatcher.ps1'
-        $null = Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dispatcher, '-Event', 'Stop', '-HostKind', 'claude') `
-            -WorkingDirectory $proj -NoNewWindow -PassThru -Wait -RedirectStandardInput $payloadFile -RedirectStandardOutput (Join-Path $proj 'd.out') -RedirectStandardError (Join-Path $proj 'd.err')
+        $proj = script:Invoke-StubDispatch -Name 'dispatch' -Stub $stub
+        $saw = Join-Path $proj 'saw.json'
         Test-Path -LiteralPath $saw | Should -BeTrue -Because 'the stub provider ran under the dispatcher'
         $seen = Get-Content -LiteralPath $saw -Raw | ConvertFrom-Json
         foreach ($kind in 'meta', 'tail', 'git') {
             [string]$seen.($kind + '_env') | Should -Match '^[0-9a-f]{64}$' -Because "the dispatcher hands over the $kind file's SHA-256"
             [string]$seen.($kind + '_env') | Should -BeExactly ([string]$seen.($kind + '_file')) -Because "the $kind hash describes the file the provider can read"
         }
+    }
+
+    It '7b a hand-off a provider did not use is recorded for the hook run, with its kind and reason' {
+        # The stub rewrites one byte of the handed-over window (same length), then reads it through the real reader, as the
+        # handover provider's stores do; the hook run's record must say which hand-off was not used, and why.
+        $stub = @'
+$meta = Get-Content -LiteralPath ([string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL) -Raw | ConvertFrom-Json
+$bytes = [IO.File]::ReadAllBytes([string]$meta.tail_path)
+$bytes[$bytes.Length - 3] = [byte](($bytes[$bytes.Length - 3] + 1) % 128)
+[IO.File]::WriteAllBytes([string]$meta.tail_path, $bytes)
+. (Join-Path 'REPO' 'scripts/internal/bootstrap/ConversationCaptureAccessor.ps1')
+$null = Get-SpecrewHookTranscriptTailLines -Path ([string]$meta.source_path)
+exit 0
+'@
+        $proj = script:Invoke-StubDispatch -Name 'dispatch-7b' -Stub $stub
+        $record = Join-Path $proj '.specrew/runtime/hook-handoff-fallbacks.jsonl'
+        Test-Path -LiteralPath $record | Should -BeTrue -Because ('the hook run records the hand-off it did not use (dispatcher stderr: {0})' -f ((Get-Content -LiteralPath (Join-Path $proj 'd.err') -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' '))
+        $rows = @(Get-Content -LiteralPath $record | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+        $rows.Count | Should -Be 1
+        $rows[0].kind | Should -BeExactly 'transcript-tail'
+        $rows[0].reason | Should -BeExactly 'hash-mismatch'
+        $rows[0].provider | Should -BeExactly 'handover'
+        $rows[0].event | Should -BeExactly 'Stop'
     }
 
     It '7 a reader that cannot use a hand-off says so once on its standard error, and the reply goes on' {
