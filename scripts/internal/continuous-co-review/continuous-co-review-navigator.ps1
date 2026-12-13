@@ -703,7 +703,7 @@ function Invoke-ContinuousCoReviewNavigatorReap {
                                 if ($latchMatches -and (Get-Command -Name 'Test-ContinuousCoReviewEscalationStopBlockClosed' -ErrorAction SilentlyContinue)) {
                                     $turns = @()
                                     if (-not [string]::IsNullOrWhiteSpace($TranscriptPath) -and (Get-Command -Name 'Get-ContinuousCoReviewTranscriptTurns' -ErrorAction SilentlyContinue)) {
-                                        try { $turns = @(Get-ContinuousCoReviewTranscriptTurns -TranscriptPath $TranscriptPath) } catch { $turns = @() }
+                                        try { $turns = @(Get-ContinuousCoReviewTranscriptTurns -TranscriptPath $TranscriptPath -ProjectRoot $RepoRoot) } catch { $turns = @() }
                                     }
                                     if (Test-ContinuousCoReviewEscalationStopBlockClosed -BlockingFindings $blockingF -SurfacedAtUtc ([string]$latch.surfaced_at) -ConversationTurns $turns) {
                                         # HUMAN-CLOSED: suppress the block, clear the latch, reset the sticky round-state.

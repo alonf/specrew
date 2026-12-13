@@ -46,6 +46,30 @@ if (-not (Test-Path -LiteralPath $coReviewGateWiringPath -PathType Leaf)) {
     throw "Missing continuous-co-review signoff-gate wiring helper '$coReviewGateWiringPath'."
 }
 . $coReviewGateWiringPath
+. (Join-Path $PSScriptRoot 'continuous-co-review\human-authority-store-root.ps1')
+
+function Set-SpecrewBoundaryHumanAuthorityStoreRoot {
+    # Feature 207 E86: the sign-off gate reads the human authority store; name it before the gate runs, unless the entry
+    # point that loaded this file (the review command) already did. A configured live-engine pin is the only source, as for
+    # the authorization sender check; with none, this module's own store, else the installed module's. Each candidate is
+    # taken only when its final path lies outside the project; with none, no root is set and an engine inside the project
+    # refuses as authority-store-unavailable.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    if (-not [string]::IsNullOrWhiteSpace((Get-ContinuousCoReviewHumanAuthorityStoreRoot))) { return }
+    $candidates = @()
+    $pin = $null
+    $pinReader = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'extensions/specrew-speckit/scripts/live-engine-resolution.ps1'
+    if (Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf) {
+        if (Test-Path -LiteralPath $pinReader -PathType Leaf) {
+            try { . $pinReader; $pin = Get-SpecrewLiveEnginePin -ProjectRoot $ProjectRoot } catch { $pin = $null }
+        }
+        if ($null -ne $pin -and [bool]$pin.Valid) { $candidates = @((Join-Path ([string]$pin.Root) 'scripts/internal/bootstrap')) }
+    }
+    else {
+        $candidates = @((Join-Path $PSScriptRoot 'bootstrap')) + @(Get-ContinuousCoReviewInstalledStoreRootCandidates)
+    }
+    Set-ContinuousCoReviewHumanAuthorityStoreRoot -BootstrapDirectory ([string](Select-ContinuousCoReviewHumanAuthorityStoreRoot -ProjectRoot $ProjectRoot -Candidates $candidates))
+}
 
 $scriptRoot = Split-Path -Parent $PSScriptRoot
 foreach ($helperName in @('decisions-split.ps1', 'append-only-logs.ps1', 'psd1-sort.ps1', 'auto-detection.ps1')) {
@@ -2150,6 +2174,7 @@ function Invoke-SpecrewBoundaryStateSync {
     # enabled; when ON it refuses signoff (throws) on un-reviewed/stale/uncovered state. $BoundaryType
     # is canonical here (implement/review both alias to review-signoff). Out-Null guards the
     # boundary-sync result pipeline against the gate's allow-path return value.
+    Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
     Invoke-ContinuousCoReviewSignoffGateIfEnabled `
         -ProjectRoot $paths.ProjectRoot `
         -BoundaryType $BoundaryType | Out-Null

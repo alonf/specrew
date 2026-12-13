@@ -286,6 +286,7 @@
         'scripts/internal/continuous-co-review/hook-health-receipt.ps1',
         'scripts/internal/continuous-co-review/host-support-doctor.ps1',
         'scripts/internal/continuous-co-review/host-support-tier.ps1',
+        'scripts/internal/continuous-co-review/human-authority-store-root.ps1',
         'scripts/internal/continuous-co-review/inline-review-gate-evaluator.ps1',
         'scripts/internal/continuous-co-review/path-identity.ps1',
         'scripts/internal/continuous-co-review/reparse-tag-policy.ps1',

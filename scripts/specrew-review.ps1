@@ -834,6 +834,13 @@ if (-not (Test-Path -LiteralPath $resolvedProjectPath -PathType Container)) {
 }
 $installedReviewEngineRoot = Join-Path $PSScriptRoot 'internal/continuous-co-review'
 $reviewEngineRoot = $installedReviewEngineRoot
+# Feature 207 E86: name the human authority store before any engine code reads it. A project running the deployed engine
+# has no store beside that engine, and anything there is the project tree's. The store comes from this command's own
+# module (or a pin's, which is this command when pinned), else the installed module - each candidate only when its final
+# path lies outside the project. With none, no root is set, and an engine inside the project refuses as
+# authority-store-unavailable.
+. (Join-Path $installedReviewEngineRoot 'human-authority-store-root.ps1')
+Set-ContinuousCoReviewHumanAuthorityStoreRoot -BootstrapDirectory ([string](Select-ContinuousCoReviewHumanAuthorityStoreRoot -ProjectRoot $resolvedProjectPath -Candidates (@((Join-Path $PSScriptRoot 'internal/bootstrap')) + @(Get-ContinuousCoReviewInstalledStoreRootCandidates))))
 $crewStopKinds = @(@(
         $(if ($null -ne $parsedArgs.DisputeFinding) { 'dispute' })
         $(if ($null -ne $parsedArgs.ProposeDeferFinding) { 'propose-defer' })

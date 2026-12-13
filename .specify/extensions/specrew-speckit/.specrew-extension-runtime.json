@@ -424,7 +424,7 @@
     },
     {
       "path": "scripts/specrew-co-review-navigator-provider.ps1",
-      "sha256": "d7e8a29b8d190506e999697a60e53e6dc1c6855015113e56312d4f6584b9d83f"
+      "sha256": "0ec6b35d95448df6665310c9704b3f45dc9091208c171d8103d9c15b2211c855"
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",

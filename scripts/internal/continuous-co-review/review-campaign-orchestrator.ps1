@@ -1224,43 +1224,64 @@ function Test-ReviewCampaignVerdictSender {
     # used only when the human typed it. The verdict is captured, and its budget snapshotted, at the prompt hook, before the
     # host writes the transcript record that names the sender; the launch is where the budget is used, so the launch runs
     # the same check the boundary matcher runs on that verdict. A declared out-of-band verdict has no captured turn to check.
-    # The check is the engine's own (the bootstrap store beside this folder); one that cannot be loaded refuses.
+    # The check comes from the human authority store the entry point named (Import-ReviewCampaignHumanAuthorityStore); a
+    # store that cannot be loaded throws authority-store-unavailable, for the launch to refuse under that name.
     [OutputType([bool])]
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepoRoot, [AllowNull()]$Entry)
     if ($null -eq $Entry) { return $false }
     if (([string]$Entry['evidence_source']) -notmatch '^hook-captured') { return $true }
-    if (-not (Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Test-SpecrewAuthorizationRecordSender'))) { return $false }
+    $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Test-SpecrewAuthorizationRecordSender') -ProjectRoot $RepoRoot
     return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $RepoRoot -Record $Entry -Purpose 'before-implement approval this review budget comes from')
 }
 
 function Import-ReviewCampaignHumanAuthorityStore {
     # Feature 203 iteration 002, round 4's stop (the maintainer's "land it with a preloaded launch, fix the loader in 203",
-    # 2026-11-23 22:52 local): ONE LOADER FOR THE BOOTSTRAP STORE BESIDE THIS FOLDER. The budget verdict's sender check and
-    # the landing of typed stop lines both read it, and the review command's live path does not load it: the landing found
-    # its reader missing and returned nothing, with no word, so a typed defer, drop, fix, allow reviewer or judgment answer
-    # never landed through a plain launch. Loaded as one module imported globally (the sender check's own construct, moved
-    # here). Returns whether every required function is present afterwards.
+    # 2026-11-23 22:52 local): ONE LOADER FOR THE HUMAN AUTHORITY STORE. The budget verdict's sender check, the landing of
+    # typed stop lines and the stop surface's stored lines all read it. Loaded as one module imported globally (the sender
+    # check's own construct, moved here). Returns $true once every required function is present.
+    # Feature 207 E86: loaded from the folder Resolve-ContinuousCoReviewHumanAuthorityStoreDirectory names for -ProjectRoot -
+    # the root the entry point set, never the project tree - and a store that cannot be loaded throws, starting
+    # 'authority-store-unavailable:' with the load error, instead of returning nothing (which the sender check reported as
+    # "not typed by you" and the landing as an unexplained missing reader).
     [OutputType([bool])]
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string[]]$RequiredFunctions)
+    param([Parameter(Mandatory)][string[]]$RequiredFunctions, [AllowNull()][AllowEmptyString()][string]$ProjectRoot)
     $missing = { @($RequiredFunctions | Where-Object { -not (Get-Command -Name $_ -ErrorAction SilentlyContinue) }) }
     if (@(& $missing).Count -eq 0) { return $true }
-    $dir = Join-Path (Split-Path -Parent $PSScriptRoot) 'bootstrap'
+    if (-not (Get-Command -Name 'Resolve-ContinuousCoReviewHumanAuthorityStoreDirectory' -ErrorAction SilentlyContinue)) {
+        . (Join-Path $PSScriptRoot 'human-authority-store-root.ps1')
+    }
+    $dir = Resolve-ContinuousCoReviewHumanAuthorityStoreDirectory -ProjectRoot $ProjectRoot
     $store = Join-Path $dir 'HumanAuthorityStore.ps1'
     $accessor = Join-Path $dir 'ConversationCaptureAccessor.ps1'
-    if ((Test-Path -LiteralPath $store -PathType Leaf) -and (Test-Path -LiteralPath $accessor -PathType Leaf)) {
-        try {
-            $null = New-Module -Name 'SpecrewAuthorizationSenderCheck' -ArgumentList $accessor, $store -ScriptBlock {
-                param($AccessorPath, $StorePath)
-                . $AccessorPath
-                . $StorePath
-                Export-ModuleMember -Function *
-            } | Import-Module -Global -Force -DisableNameChecking -PassThru
-        }
-        catch { $null = $_ }
+    if (-not ((Test-Path -LiteralPath $store -PathType Leaf) -and (Test-Path -LiteralPath $accessor -PathType Leaf))) {
+        throw ("authority-store-unavailable: the human authority store is not at '{0}'" -f $dir)
     }
-    return (@(& $missing).Count -eq 0)
+    try {
+        $null = New-Module -Name 'SpecrewAuthorizationSenderCheck' -ArgumentList $accessor, $store -ScriptBlock {
+            param($AccessorPath, $StorePath)
+            . $AccessorPath
+            . $StorePath
+            Export-ModuleMember -Function *
+        } | Import-Module -Global -Force -DisableNameChecking -PassThru
+    }
+    catch { throw ("authority-store-unavailable: the human authority store at '{0}' could not be loaded: {1}" -f $dir, $_.Exception.Message) }
+    $stillMissing = @(& $missing)
+    if ($stillMissing.Count -gt 0) {
+        throw ("authority-store-unavailable: the human authority store at '{0}' loaded without {1}" -f $dir, ($stillMissing -join ', '))
+    }
+    return $true
+}
+
+function New-ReviewCampaignAuthorityStoreUnavailableRefusal {
+    # Feature 207 E86: the launch refused because the store that checks who typed the before-implement approval could not be
+    # loaded. Named for what failed - never "not typed by you", which blamed the human for a load error - with the error.
+    param([Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber, [Parameter(Mandatory)][string]$LoadError)
+    return [pscustomobject]@{
+        ok = $false; reason = 'authority-store-unavailable'; budget_grant = $null; floor_verdict = $null
+        detail = ('Specrew did not start the review for {0} iteration {1}, because it could not load the part that checks who typed the before-implement approval this review budget comes from ({2}). Your approval and your answers are unchanged, and nothing was launched, recorded or spent. Updating Specrew (specrew update) restores that part; should the crew do that?' -f $FeatureId, $IterationNumber, $LoadError)
+    }
 }
 
 function New-ReviewCampaignVerdictNotConfirmedRefusal {
@@ -1285,14 +1306,20 @@ function Resolve-ReviewCampaignLaunchAuthority {
     if ([IO.Directory]::Exists($StoreRoot)) { $grant = Get-ReviewCampaignBudgetGrant -StoreRoot $StoreRoot -CampaignId $CampaignId }
     if ($null -ne $grant) {
         $cited = [string](Get-ReviewAuthorityProperty -Object $grant -Name 'verdict_entry')
-        if (-not (Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited))) {
+        $senderConfirmed = $false
+        try { $senderConfirmed = Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited) }
+        catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
+        if (-not $senderConfirmed) {
             return New-ReviewCampaignVerdictNotConfirmedRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -AuthorizationId $cited
         }
         return [pscustomobject]@{ ok = $true; reason = 'budget-grant'; detail = ''; budget_grant = $grant; floor_verdict = $null }
     }
     $verdict = Get-ReviewCampaignBeforeImplementVerdict -RepoRoot $RepoRoot -FeatureId $FeatureId -IterationNumber $IterationNumber
     if ($null -ne $verdict) {
-        if (-not (Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)))) {
+        $senderConfirmed = $false
+        try { $senderConfirmed = Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)) }
+        catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
+        if (-not $senderConfirmed) {
             return New-ReviewCampaignVerdictNotConfirmedRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -AuthorizationId ([string]$verdict.authorization_id)
         }
         return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict }
@@ -1811,9 +1838,10 @@ function Invoke-ReviewCampaignStopAnswerLanding {
     if ($null -eq $ReadAnswers) {
         # Feature 203 iteration 002, round 4's stop: the landing loads the store it reads. A store that cannot be loaded is
         # a named failure the review command reports, never an empty result (which applied nothing and said nothing).
-        if (-not (Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerAuthorizations', 'Complete-SpecrewStopAnswerAuthorization'))) {
-            throw 'stop-answer-reader-unavailable: the store of typed stop lines (scripts/internal/bootstrap/HumanAuthorityStore.ps1) could not be loaded'
-        }
+        # Feature 207 E86: loaded from the root the entry point named; one that cannot be loaded keeps this landing's own
+        # reason code, with the loader's error after it.
+        try { $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerAuthorizations', 'Complete-SpecrewStopAnswerAuthorization') -ProjectRoot $ProjectRoot }
+        catch { throw ('stop-answer-reader-unavailable: the store of typed stop lines could not be loaded ({0})' -f $_.Exception.Message) }
         # Bound by value: a closure's own scope cannot see a function the caller dot-sourced.
         $reader = (Get-Command -Name 'Get-SpecrewStopAnswerAuthorizations').ScriptBlock
         $ReadAnswers = { param($runId) & $reader -ProjectRoot $ProjectRoot -RunId $runId -CampaignId $CampaignId }.GetNewClosure()
@@ -1939,7 +1967,8 @@ function Get-ReviewCampaignStopStoredAnswerLines {
         [Parameter(Mandatory)]$Stop, [AllowEmptyCollection()][object[]]$OpenFindings = @()
     )
     $unreadable = 'Specrew could not check whether you already typed a line for this stop; a line you typed may be waiting.'
-    if (-not (Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerAuthorizations'))) { return @($unreadable) }
+    try { $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerAuthorizations') -ProjectRoot $ProjectRoot }
+    catch { return @($unreadable) }
     $runId = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'run_id')
     $answers = @()
     try { $answers = @(Get-SpecrewStopAnswerAuthorizations -ProjectRoot $ProjectRoot -RunId $runId -CampaignId $CampaignId | Where-Object { $null -ne $_ }) }
