@@ -22,10 +22,11 @@
 
 ## Summary
 
-**Total drift events**: 41
-**Resolution rate**: 100% (41/41 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 43
+**Resolution rate**: 100% (43/43 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 and DRIFT-043, rework
+with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
@@ -1505,10 +1506,12 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
     - host-binding-match: `ConvertFrom-Json -DateKind` needs PowerShell 7.5, and WSL has 7.4.6 (E82);
     - version-label-one-resolver: there is no `gh` in WSL;
     - typed-authority-capture's two RED-FIRST cases, W66 and W70: they rely on Windows file-share locking;
-    - continuous-co-review-navigator (T019 piece 3, T025), review-public-campaign-command (T051),
-      live-engine-hook-root and live-engine-resolution (the pin cases);
+    - continuous-co-review-navigator (T019 piece 3, T025), review-public-campaign-command (T051, 8 cases: an earlier
+      report said 6 because the runner printed only its last 6 lines; clean clones of `25134098c` and `96ac256e3`
+      show the same 8), live-engine-hook-root and live-engine-resolution (the pin cases);
     - in a tar copy without `.git`, self-repo-review-integrity and hook-run-status-reader-missing; both pass in a git
-      clone at `c32a805a1`.
+      clone at `c32a805a1`. hook-run-git-snapshot too (5 of 5 in a tar copy, before and after E91); it passes in git
+      clones at `669df55c1` and `5af6b5bd0`.
 - **Recorded, not changed**:
   - E80 (reviewer session, 11:13 local, 12 Dec; a cleanup candidate): stale comments in
     `specrew-conformance-provider.ps1` (:4-5, :61, :262-263) describe a fresh-snapshot mode that has no callers.
@@ -1522,6 +1525,63 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
   bytes, under the design rule above. E89's CI steps make the structural guards fail CI. E87's meta-test makes the next
   unguarded reviewer or host launch in a test fail the lane. Each fix's red stays in its suite, named in the
   f207-i001-suites lane. E90, E84, E85 and E88 are the open halves.
+
+### DRIFT-043 — A hook hand-off file could turn a typed send-back into a captured approval (E91, high; rework, iteration 1)
+
+- **Origin**: E91, found while measuring the Stop hook for E90 (13 Dec). The reviewer session placed it ahead of E90
+  and approved the design (13 Dec). It rated E91 high and ruled that it goes out as its own push, before E90.
+- **What the user sees**: at a boundary stop the human types `changes needed: rework the plan first`. If a process on
+  the same machine rewrites one temp file while that Stop runs, Specrew records `approved for tasks` instead: the
+  plan -> tasks crossing is captured as approved, and the sender check reads the human's turn as the approval. The
+  human sees nothing wrong until the next stage starts on work they sent back. This was shown on `02284f40f`, before the
+  red, with a scratch prototype:
+  - With the rewritten file: Found=True, plan -> tasks, verdict `approved for tasks`, Reason=captured.
+  - Without it, the same transcript gives Found=False, Reason=not-approval:send-back.
+  - The cited-turn read behind the sender check returned `approved for tasks` with the file, and the typed text
+    without it.
+  - A record pointing the window at another file was honoured too, and so was a rewritten git snapshot (its branch
+    read as the forged one).
+- **Cause**: feature 203 T025 has the hook dispatcher read the transcript's last 2 MB and take a git snapshot once per
+  hook run. It writes them to files under the system temp folder (`specrew-hook-run/`) and names them to the providers
+  in `SPECREW_HOOK_TRANSCRIPT_TAIL` and `SPECREW_HOOK_GIT_SNAPSHOT`. The readers (`Get-SpecrewHookTranscriptTailLines`,
+  `Get-SpecrewHookGitSnapshot`; two copies each) checked the transcript's path and length but never the bytes, and they
+  took the window's path from the record file. Every transcript-window reader goes through them: the boundary verdict,
+  the packet, the W44 backstop, the pending-verdict report, and the cited-turn reads behind the sender checks. A
+  rewrite of the same length passed every check.
+- **Fix** (`5af6b5bd0`):
+  - The dispatcher hashes the bytes it writes. It puts each SHA-256 into the providers' environment beside the path:
+    `SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256`, `SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256` and
+    `SPECREW_HOOK_GIT_SNAPSHOT_SHA256`. The hook's own process environment is not something the agent writes.
+  - Each reader hashes what it read and uses it only on an exact match. The window's path and the transcript's path
+    come only from a record whose bytes matched.
+  - When the hash is missing (an older dispatcher with a newer provider), the bytes do not match, or the file cannot
+    be read, the reader reads the transcript or asks git itself, as it would with no hand-off.
+  - The first such fallback in a process is said once on standard error: `WARN HOOK_HANDOFF_UNVERIFIED kind=<kind>
+    reason=<reason>`. The dispatcher records each one in `.specrew/runtime/hook-handoff-fallbacks.jsonl` (time,
+    event, session, provider, kind, reason; the last 200 rows). So a downstream user's skipped hand-off can be read
+    after the fact, as part B's skipped-provider marker can (the reviewer session's addition, case 7b).
+  - The record is a diagnostic only, by the reviewer session's ruling (13 Dec): no reader takes any decision from it.
+    Like the rest of `.specrew/runtime`, an agent can write it, so it is never evidence. Only the dispatcher's
+    `Write-DispatcherHandoffFallbackRecord` writes it (in all three copies), and no shipped script reads it.
+  - All three dispatcher copies and both copies of each reader were changed together.
+  - The suites that hand over their own fixtures now hand over the hashes too: hook-transcript-tail,
+    hook-git-snapshot-reader, hook-snapshot-status-entries, and git-path-reads-sweep (D4, D16).
+  - The snapshot writer formats each byte as hex instead of case-folding a string. It reads git paths, and the sweep's
+    case-fold guard (33b) flagged a `ToLowerInvariant` on the digest.
+- **Tests**: `tests/unit/hook-handoff-integrity.tests.ps1`, named in the f207-i001-suites lane.
+  - Red `703aea950`: cases 1a to 7. Windows 8 of 9 failed, Linux (WSL) 8 of 9 failed; case 5, the pinned positive,
+    passed.
+  - Red `669df55c1`: case 7b, the record. Windows 9 of 10 failed, Linux (WSL) 9 of 10 failed.
+  - Fix: 10 of 10 on Windows and on Linux (WSL), in a tar copy and in a git clone at `5af6b5bd0`.
+  - Neighbours: green on Windows and Linux (WSL), in the fix commit's message. hook-run-git-snapshot fails 5 of 5 in a
+    Linux tar copy without `.git`, on the HEAD tar before the fix as well; in git clones it passes 5 of 5 before and
+    after the fix. It joins the tar-copy harness list in DRIFT-042.
+  - Mutation: with both tail hash compares removed from the two reader copies, cases 1a, 1b and 1c fail, and so do
+    2, 7 and 7b.
+- **Class closure**: a hand-off between hook processes is used only when its bytes match a hash that travels outside
+  the file. A hand-off that is not used is recorded where it can be read later. The suite's cases 1 to 4 fail on any
+  reader that answers from unverified bytes, and case 6 fails on a dispatcher that does not hand the hashes over.
+- **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
 <!--
   Every new ### DRIFT-... event includes:
 
