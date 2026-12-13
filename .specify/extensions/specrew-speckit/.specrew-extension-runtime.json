@@ -256,7 +256,7 @@
     },
     {
       "path": "scripts/conformance-turn-delta.ps1",
-      "sha256": "05055a0bdfe32c7b24e62d65576760c1e9a0e6137af052f0140cc5e5cb1681a2"
+      "sha256": "31e4c967246a3abcf765bb0ae55bca9b0923a261e10d1c653d72e695b3fe82f4"
     },
     {
       "path": "scripts/create-governed-feature.ps1",
@@ -436,7 +436,7 @@
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "af9b867106ef92ba9aa69ae1c50b80872167bdab80f7c525f8116ded7aafda39"
+      "sha256": "665d63b13bd4332a2ae95077d62e5310750317e57bcf8aec2a0dcbaa7f4327c4"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
