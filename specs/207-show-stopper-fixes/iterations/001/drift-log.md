@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 44
-**Resolution rate**: 100% (44/44 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 45
+**Resolution rate**: 100% (45/45 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-044, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-045, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -1637,6 +1637,45 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
 - **E95, recorded**: confirm Cursor's hook timeout unit and default, and give it a kill timeout, or per-host budgets if
   needed. Placement: iteration 4, unless the user reports using Cursor, in which case it moves up (the reviewer session's
   ruling, 13 Dec).
+- **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
+
+### DRIFT-045 — The deployed extension's runtime hash file is checked against no committed file in CI (E92; rework, iteration 1)
+
+- **Origin**: E92, named by the reviewer session (13 Dec) from the E91 push preparation. `5af6b5bd0` refreshed two
+  entries of `.specify/extensions/specrew-speckit/.specrew-extension-runtime.json` with the SHA-256 of the Windows
+  working copies, which are CRLF. The file records the SHA-256 of the committed LF bytes, the value the validator's
+  deployed-machinery check computes (`Get-SpecrewDeployedExtensionManifest` folds CRLF to LF).
+- **What the user sees**: a project installed from that tree reports its own Specrew scripts as locally modified, and
+  its validator says that everything it reports is unreliable. Nothing was edited in that project.
+- **How it got through**: deployed-extension-integrity and deployed-mirror-parity passed with the wrong hashes. Only the
+  f207-i001-suites lane's self-repo-review-integrity read the file as an installed project does, and no CI job runs
+  that suite (DRIFT-042). The lane on `5ed1bd40a` failed there (exit=1, 1,370 s), and `89870071b` recorded the committed
+  blobs' hashes. All 175 entries match their committed blobs.
+- **Correction**: in that preparation I reported about 72 entries as already out of date. They were not: comparing
+  entries with CRLF working copies shows mismatches from the line endings alone.
+- **Check** (`a829ebc2d`): `tests/unit/runtime-hash-file-blobs.tests.ps1`, named in the f207-i001-suites lane.
+  - Case 1: every entry equals the SHA-256 of its committed LF blob. With git, each file's folded bytes are first
+    proved to be the committed blob through git's blob id. Without git (a tar copy), the folded working bytes are used,
+    the validator's own rule.
+  - Case 2: the entries name exactly the files the validator's own manifest lists, with the same hashes.
+  - Case 3 (mutation): an entry recorded from a CRLF copy is caught, and only it.
+  - Red in clones of `5af6b5bd0`: Windows 2 of 3 failed, Linux (WSL) 2 of 3 failed (cases 1 and 2, naming
+    `conformance-turn-delta.ps1` and `specrew-hook-dispatcher.ps1`).
+  - Green at `89870071b` on Windows, in a Linux clone, and in a Linux tar copy without `.git`.
+  - With the checker's compare skipped, case 3 fails.
+- **CI** (`a80232fa6`): the user's word, relayed by the reviewer session: "Add all three (Recommended)" (relayed
+  17:32, 13 Dec). It answered the reviewer session's question on adding this suite, self-repo-review-integrity and
+  hook-run-status-reader-missing to the GitHub CI workflow. Each is now its own step in the deterministic gate, which
+  runs on ubuntu with a full checkout. Each was run alone first, green on Windows and in a Linux (WSL) git clone at
+  `a829ebc2d`: runtime-hash-file-blobs 3/0, self-repo-review-integrity exit 0, hook-run-status-reader-missing 2/0.
+  This closes the two entries DRIFT-042 left as run by no CI job.
+- **Lane timing**: the f207-i001-suites lane ran alone in 1,386 s on `89870071b` (timeout 1,900 s), against 977 s on
+  `02284f40f`. The honesty suite slowed by the same share, from 987 s to 1,355 to 1,371 s, and E91 added one suite of
+  about 10 s. So the reviewer session reads it as machine load, not lane growth, and ruled no change now (13 Dec). The
+  lane is re-measured alone on a quiet machine before round 8. If that reading is still above 950 s, the timeout is
+  raised by the twice rule.
+- **Class closure**: a hash entry recorded from anything but the committed bytes fails case 1, in the lane and in CI's
+  deterministic gate.
 - **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
 <!--
   Every new ### DRIFT-... event includes:
