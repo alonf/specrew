@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 45
-**Resolution rate**: 100% (45/45 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 46
+**Resolution rate**: 100% (46/46 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-045, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-046, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -1676,6 +1676,57 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
   raised by the twice rule.
 - **Class closure**: a hash entry recorded from anything but the committed bytes fails case 1, in the lane and in CI's
   deterministic gate.
+- **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
+
+### DRIFT-046 — A before-implement approval recorded before Specrew kept its sender could not pay for a review (E93; rework, iteration 1)
+
+- **Origin**: E93, measured on two downstream projects on 13 Dec and diagnosed with the reviewer session. Each project's
+  review launch was refused as "not confirmed". Their before-implement verdicts had been written by an install older
+  than feature 203's writer: hook-captured, but with no turn identity and no host. The sender check had no turn to
+  look up, so it refused them.
+- **What the user sees**: the review does not start in the middle of implementation, and the refusal names "your
+  Claude conversation" even on a Codex project. It tells the user to type the approval again, but at that point nothing
+  is waiting for it, so typing it records nothing. On one of the projects, an allowance reset the user approved on
+  iteration 4 was filed under iteration 5's campaign, because the project already had a 005 folder.
+- **Cause**: four separate gaps.
+  - The launch ran the full sender check on every hook-captured entry, legacy ones included.
+  - A review command given no `--iteration` took the highest iterations folder, not the session's iteration.
+  - The verdict writer stored the turn identity but not the host. The sender check then looked up any record without
+    a host as a Claude turn.
+  - The not-found refusal always named Claude and always asked for the line to be typed again.
+- **How it got through**: every launch-authority case built its verdict with feature 203's writer, so none held an
+  entry in the older shape. The writer's own cases were all Claude, and the refusal text was checked only on Claude
+  with a crossing pending.
+- **Fix** (`1d8bd8b44`): one red/fix pair, by the reviewer session's ruling (13 Dec). Its rulings decided each part:
+  "(b)" plus fixes 1 to 3, with fix 4 (the out-of-band hole in `Test-ReviewCampaignVerdictSender`) moved to the E84
+  brief.
+  - (b): the review launch's floor path accepts a legacy entry (hook-captured, with neither field), and only there. The
+    acceptance is journaled as unverified, with reason `legacy-record-no-sender-fields`, in
+    `.specrew/runtime/authorization-sender-unverified.jsonl`, which the status health line counts. It is the
+    iteration's last before-implement verdict, so a later verdict that carries a turn identity is checked instead. A
+    budget grant citing it, the boundary matcher and the stop lines keep the full check, which still refuses it.
+  - Fix 2: the campaign comes from the session's iteration when the session names the feature and that folder exists.
+    The highest folder is now only the fallback. The downstream reset filed under iteration 5 stays where it is, by
+    the reviewer session's ruling.
+  - Fix 3: the writer stores `host_kind` beside `turn_identity`. A record without a host is looked up on the host its
+    turn's ledger row names.
+  - Fix 1: the refusal names the host it looked on, or says "your conversation" when there is none. When nothing is
+    waiting (no pending crossing and no review stop), it gives the reviewer session's approved text: the work and
+    answers are safe, typing again would not help, and the crew should report it to Specrew's maintainers. Otherwise it
+    still asks for the line.
+- **Check** (`107c78e19`): `tests/unit/review-launch-legacy-verdict.tests.ps1`, named in the f207-i001-suites lane, with
+  named cases for each part.
+  - (b): the floor passes for a legacy entry in Claude and Codex projects, journaled once (b1, b2). A later verdict with
+    a turn identity is the one checked (b3). A budget grant citing it is refused (b4). The shared sender check still
+    refuses it (b5).
+  - Fix 2: the session's iteration is used (f2a), with the highest-folder fallback kept (f2b).
+  - Fix 3: a typed Codex verdict is stored with its host (f3a, f3b). A Codex entry without a host is accepted on Codex
+    (f3c).
+  - Fix 1: the refusal shape with nothing waiting (f1a) and with a crossing pending (f1b).
+  - Red at `c86a8f7d2`: Windows 10 failed, Linux (WSL) git clone 10 failed. Green at `1d8bd8b44` on both.
+  - Mutations: (b)'s predicate forced false fails b1 and b2 (4 assertions). Ignoring the session's iteration fails f2a.
+- **Class closure**: a launch-authority, campaign or refusal change that breaks the legacy shape, the session's
+  iteration, a non-Claude host or the nothing-waiting recovery fails a named case of this suite in the lane.
 - **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
 <!--
   Every new ### DRIFT-... event includes:
