@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 43
-**Resolution rate**: 100% (43/43 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 44
+**Resolution rate**: 100% (44/44 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 and DRIFT-043, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-044, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -1581,6 +1581,62 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
 - **Class closure**: a hand-off between hook processes is used only when its bytes match a hash that travels outside
   the file. A hand-off that is not used is recorded where it can be read later. The suite's cases 1 to 4 fail on any
   reader that answers from unverified bytes, and case 6 fails on a dispatcher that does not hand the hashes over.
+- **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
+
+### DRIFT-044 — A workshop Stop stopped at the hook budget left the open question on the closed lens (E94; rework, iteration 1)
+
+- **Origin**: E94, from the reviewer session's desktop calibration on a downstream Claude project (13 Dec). The user's
+  word, relayed by the reviewer session: "Yes, and do it quick, I am blocked" (18:03, 13 Dec). It placed E94 ahead of
+  E93 and E90.
+- **What the user sees**: mid-workshop, the crew presents lens 5 and the human types their answer. Specrew refuses it as
+  lens-already-closed, because its record of the open question still names lens 4. That record moves on only when a Stop
+  completes the conformance check, and two Stops in a row stopped it at the hook dispatcher's shared 20 s budget. The
+  first Stop of a fresh session (behind a 3.3 MB earlier one) stopped at 20,273 ms; the second, with proofs already kept,
+  at 20,872 ms. The human was blocked until a Stop got through.
+- **Cause**: two things together.
+  - The conformance provider wrote `.specrew/handover/workshop-question.json` last. The write came after the receipt
+    lookups, the presented-crossing work and the fire dedupe, so a stop anywhere in between lost a decision already made.
+  - The 20 s budget dates from `38fded70f` (7 Jun 2026), when the providers were light. The hosts' kill timeouts were set
+    at 30 s in `b79b59d80` (16 Jun, F-183), and neither number was re-measured as the workshop Stop grew. The budget that
+    binds is the home launcher's default, which it passes to the dispatcher explicitly.
+- **How it got through**: no check stopped a provider part-way, so the order of conformance's writes was never tested
+  against a kill. The budget had no measured basis and no check tied it to the hosts' kill timeouts.
+- **Fix** (`1eddaaf7b`):
+  - Conformance writes the record right after the workshop decision. The decision is unchanged and as strict as before:
+    it comes from the workshop state read, which verifies the typed receipts. It is never derived from the agent's own
+    output, which the agent can write. So the record is written as early as that decision allows, and the raised budget
+    covers the decision itself. A record that would differ only in its time is left as it is, so a duplicate delivery
+    of one Stop still rewrites nothing.
+  - The providers' shared budget is 45 s, in the dispatcher's default and in the home launcher's default, as one number.
+    Every host registration that runs the dispatcher kills the hook at least 15 s later:
+    - Claude: 90 s. Its hooks reference sets timeout in seconds; command hooks default to 600 s.
+    - Codex: 90 s. Its documentation: "If timeout is omitted, Codex uses 600 seconds for most hooks".
+    - Copilot: 60 s. Its CLI hooks reference: "Timeout in seconds. Default: 30", with no maximum stated.
+    - Antigravity: 60 s. Its documentation: "Timeout in seconds. Defaults to 30", with no maximum stated.
+    - Cursor: unchanged and not checked. Its hooks documentation no longer resolves, so neither its unit nor its default
+      is confirmed. Recorded as E95 (below).
+  - The user's target of about 90 s is met at the host kill, not at the budget. A budget above 45 s needs confirmed
+    maximums for Copilot and Antigravity, or per-host budgets.
+  - At install, the user's hook files change in two numbers only: the launcher's provider budget default and the hosts'
+    kill timeouts. The user's words: "OK, I permit changing this number" (18:07, 13 Dec, for the timeout values Specrew's
+    deployer writes in the user's hook files) and "Yes, change it too (Recommended)" (relayed 18:33, 13 Dec, for the
+    launcher's default). The hook snapshot comparison at install should show only the files carrying those numbers.
+- **Check** (`056e8d89d`, `tests/integration/hook-budget-workshop-record.tests.ps1`, in the f207-i001-suites lane):
+  - Case 1 stops the real conformance provider at its fire dedupe, with a line breakpoint whose action ends the process
+    as the dispatcher's kill does. The record must be on the lens just presented and hold the open question only, and
+    the same decision again must keep its `recorded_at`.
+  - Case 2 is structural: the launcher's and the dispatcher's budget are one number of at least 45 s, and every host
+    registration that runs the dispatcher kills at least 15 s above it.
+  - Red at `89870071b`: Windows 14 failed, Linux (WSL) 14 failed (13 structural, 1 record). Green at `1eddaaf7b` on both.
+    With the write moved back to the end, case 1 fails.
+  - Time from the provider's start to its fire dedupe on the 3.3 MB fixture, no proofs kept: 4,629 ms on Windows. At the
+    desktop factor of 2.75 that is about 12.7 s, against the 45 s budget.
+  - The existing hang test (`skipped-provider-marker`) still ends in a clean skip marker, on Windows and Linux.
+- **Class closure**: a Stop stopped after its workshop decision keeps the decision (case 1), and a budget that outgrows
+  a host's kill, or a launcher that disagrees with the dispatcher, fails case 2 in the lane.
+- **E95, recorded**: confirm Cursor's hook timeout unit and default, and give it a kill timeout, or per-host budgets if
+  needed. Placement: iteration 4, unless the user reports using Cursor, in which case it moves up (the reviewer session's
+  ruling, 13 Dec).
 - **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
 <!--
   Every new ### DRIFT-... event includes:
