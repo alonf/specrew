@@ -357,6 +357,32 @@ jobs:
         # and CI stayed green. A failing Pester file exits non-zero under pwsh -File.
         run: pwsh -NoProfile -File ./tests/unit/no-automatic-variable-collisions.tests.ps1
 
+      # Feature 207 E89 census follow-up: the six structural guards below were run by no CI lane either. Each was
+      # run alone, green, on Windows and on Linux before it was added here. Each exits non-zero on a failure.
+      - name: Structural - twin copies of the hook dispatcher and providers are byte-identical
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/unit/twin-copy-parity.tests.ps1
+
+      - name: Structural - deployed extension runtime matches its integrity hashes (W43)
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/unit/deployed-extension-integrity.tests.ps1
+
+      - name: Structural - no internal requirement ids in emitted strings (W46)
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/unit/no-internal-ids-in-emitted-strings.tests.ps1
+
+      - name: Structural - host-coupling firewall (no hardcoded host enum outside hosts/)
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/integration/host-coupling-firewall.tests.ps1
+
+      - name: Structural - every shipped machinery file is in the package FileList
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/unit/package-filelist-completeness.tests.ps1
+
+      - name: Structural - deployed .specify mirror matches the co-review source (F-197)
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/continuous-co-review/governance/deployed-mirror-parity.Tests.ps1
+
       - name: Integration - bootstrap resolver guard (F-174 P1)
         shell: pwsh
         run: ./tests/integration/bootstrap-resolver-guard.tests.ps1
