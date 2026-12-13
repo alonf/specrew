@@ -1235,6 +1235,16 @@ function Test-ReviewCampaignVerdictSender {
     return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $RepoRoot -Record $Entry -Purpose 'before-implement approval this review budget comes from')
 }
 
+function Test-ReviewCampaignLegacyVerdictEntry {
+    # Feature 207 E93 (b): a verdict entry the pre-203 writer captured - a hook-captured evidence source, and neither the turn
+    # identity nor the host that feature 203's writer records. Only the review launch's floor path accepts one.
+    [OutputType([bool])]
+    param([AllowNull()]$Entry)
+    if ($null -eq $Entry -or $Entry -isnot [System.Collections.IDictionary]) { return $false }
+    if (([string]$Entry['evidence_source']) -notmatch '^hook-captured') { return $false }
+    return ([string]::IsNullOrWhiteSpace([string]$Entry['turn_identity']) -and [string]::IsNullOrWhiteSpace([string]$Entry['host_kind']))
+}
+
 function Import-ReviewCampaignHumanAuthorityStore {
     # Feature 203 iteration 002, round 4's stop (the maintainer's "land it with a preloaded launch, fix the loader in 203",
     # 2026-11-23 22:52 local): ONE LOADER FOR THE HUMAN AUTHORITY STORE. The budget verdict's sender check, the landing of
@@ -1316,6 +1326,23 @@ function Resolve-ReviewCampaignLaunchAuthority {
     }
     $verdict = Get-ReviewCampaignBeforeImplementVerdict -RepoRoot $RepoRoot -FeatureId $FeatureId -IterationNumber $IterationNumber
     if ($null -ne $verdict) {
+        # Feature 207 E93 (b) (the reviewer session's ruling, 13 Dec): A BEFORE-IMPLEMENT APPROVAL RECORDED BEFORE SPECREW KEPT
+        # ITS SENDER STILL PAYS FOR THE REVIEW FLOOR. An entry the pre-203 writer captured carries no turn identity and no host,
+        # so the sender check has no turn to look up and refused it, and two downstream projects could not start a review mid-
+        # implementation, where typing the approval again records nothing. Such an entry - captured, with neither field - is
+        # accepted here, on the floor path only, and journaled as unverified (legacy-record-no-sender-fields) so the status
+        # health line shows it. It is the iteration's last before-implement verdict (Get-ReviewCampaignBeforeImplementVerdict),
+        # so a later verdict that carries a turn identity is checked instead; a budget grant citing it, the boundary matcher
+        # and the stop lines keep the full check (Test-SpecrewAuthorizationRecordSender), which still refuses it.
+        $floorEntry = Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)
+        if (Test-ReviewCampaignLegacyVerdictEntry -Entry $floorEntry) {
+            try {
+                $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Add-SpecrewLegacyAuthorizationAcceptance') -ProjectRoot $RepoRoot
+                $null = Add-SpecrewLegacyAuthorizationAcceptance -ProjectRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id) -Purpose 'before-implement approval this review budget comes from'
+            }
+            catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
+            return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict; sender = 'legacy-record-no-sender-fields' }
+        }
         $senderConfirmed = $false
         try { $senderConfirmed = Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)) }
         catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
@@ -2807,6 +2834,27 @@ function Resolve-ReviewCampaignPublicIdentity {
     if (-not (Test-Path -LiteralPath $featureDirectory -PathType Container)) { throw "review-campaign-feature-missing:$feature" }
 
     $iteration = $IterationNumber
+    # Feature 207 E93 fix 2 (the reviewer session's ruling, 13 Dec): THE ITERATION A REVIEW COMMAND NAMES WITHOUT --iteration
+    # IS THE SESSION'S. The highest iterations folder was taken, so an allowance reset approved on iteration 004 was filed under
+    # iteration 005's campaign on a project that had already created the next folder. When the lifecycle session names this
+    # feature, its iteration (when that folder exists) is the campaign's; the highest folder is the fallback for a project
+    # with no session naming the feature.
+    if ([string]::IsNullOrWhiteSpace($iteration)) {
+        $sessionPath = Join-Path $root '.specrew/start-context.json'
+        if (Test-Path -LiteralPath $sessionPath -PathType Leaf) {
+            try {
+                $sessionState = (Get-Content -LiteralPath $sessionPath -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 32 -ErrorAction Stop).session_state
+                $sessionFeature = if ($null -ne $sessionState -and $sessionState.PSObject.Properties['feature_ref']) { [string]$sessionState.feature_ref } else { '' }
+                $sessionIteration = if ($null -ne $sessionState -and $sessionState.PSObject.Properties['iteration_number']) { ([string]$sessionState.iteration_number).Trim() } else { '' }
+                if ($sessionIteration -match '^\d+$') { $sessionIteration = '{0:000}' -f [int]$sessionIteration }
+                if (-not [string]::IsNullOrWhiteSpace($sessionFeature) -and (Split-Path -Leaf $sessionFeature.Trim()) -ceq $feature -and
+                    (Test-ReviewCampaignIterationIdentity -Value $sessionIteration) -and (Test-Path -LiteralPath (Join-Path $featureDirectory "iterations/$sessionIteration") -PathType Container)) {
+                    $iteration = $sessionIteration
+                }
+            }
+            catch { $null = $_ }
+        }
+    }
     if ([string]::IsNullOrWhiteSpace($iteration)) {
         $iterationsRoot = Join-Path $featureDirectory 'iterations'
         if (Test-Path -LiteralPath $iterationsRoot -PathType Container) {

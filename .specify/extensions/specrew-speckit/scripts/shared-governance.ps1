@@ -4846,6 +4846,9 @@ function Add-SpecrewBoundaryAuthorization {
     if (-not [string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { $newAuthorization['feature_ref'] = $authorizationFeatureRef }
     # Feature 203 T004 (FR-022, FR-023): a captured entry names the act identity it was re-derived from, never the text.
     if (-not [string]::IsNullOrWhiteSpace($citedTurnIdentity)) { $newAuthorization['turn_identity'] = $citedTurnIdentity }
+    # Feature 207 E93 fix 3 (the reviewer session's ruling, 13 Dec): and the host that turn was typed on, so the sender check
+    # looks for it on that host's record. An entry without it was looked up as a Claude turn: a Codex verdict was not found.
+    if (-not [string]::IsNullOrWhiteSpace($citedTurnIdentity) -and -not [string]::IsNullOrWhiteSpace($HostKind)) { $newAuthorization['host_kind'] = $HostKind.Trim().ToLowerInvariant() }
     # Feature 203 T007 (FR-003): the before-implement verdict snapshots the review budget before it is saved, so a refused
     # budget records neither (Invoke-SpecrewReviewBudgetSnapshot).
     if ($authorizedCanonical -ceq 'before-implement') {

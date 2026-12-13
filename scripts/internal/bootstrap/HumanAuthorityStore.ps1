@@ -2780,10 +2780,19 @@ function Get-SpecrewAuthorizationSenderRefusal {
     # The sentence the human reads when an authorization is not used because of who sent it (maintainer ruling 2026-11-12:
     # it says what to do next).
     [OutputType([string])]
-    param([Parameter(Mandatory)][string]$Sender, [AllowNull()][AllowEmptyString()][string]$Purpose, [AllowNull()][AllowEmptyString()][string]$PeerName)
+    param([Parameter(Mandatory)][string]$Sender, [AllowNull()][AllowEmptyString()][string]$Purpose, [AllowNull()][AllowEmptyString()][string]$PeerName,
+        # Feature 207 E93 fix 1 (the reviewer session's ruling, 13 Dec): the host the message was looked for on, named in the
+        # sentence ('' says "your conversation"), and whether anything waits for a typed reply. With nothing waiting, asking
+        # the human to type the line again sends them to type a line that records nothing.
+        [AllowNull()][AllowEmptyString()][string]$HostKind = 'claude', [switch]$NothingWaiting)
     $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose.Trim() }
     if ($Sender -ceq 'not-found') {
-        return ("Specrew: this {0} was not used, because Specrew could not find the message it came from in your Claude conversation, so it cannot confirm you typed it. Nothing else changed. Type the line again yourself in the terminal session where the crew is working." -f $what)
+        $hostName = ([string]$HostKind).Trim()
+        $conversation = if ($hostName) { 'your {0}{1} conversation' -f $hostName.Substring(0, 1).ToUpperInvariant(), $hostName.Substring(1).ToLowerInvariant() } else { 'your conversation' }
+        if ($NothingWaiting) {
+            return ("Specrew: this {0} was not used, because Specrew could not find the message it came from in {1}, so it cannot confirm you typed it. Your work and answers are safe. Typing the approval again would not help, because nothing is waiting for it. Ask your crew to report this to Specrew's maintainers." -f $what, $conversation)
+        }
+        return ("Specrew: this {0} was not used, because Specrew could not find the message it came from in {1}, so it cannot confirm you typed it. Nothing else changed. Type the line again yourself in the terminal session where the crew is working." -f $what, $conversation)
     }
     $from = switch -CaseSensitive ($Sender) {
         'peer' { if ([string]::IsNullOrWhiteSpace($PeerName)) { 'another Claude session' } else { "another Claude session ('$PeerName')" } }
@@ -3254,6 +3263,12 @@ function Resolve-SpecrewAuthorizationSender {
                 Add-SpecrewSenderLookupMemo -Key ('ledger|' + $ledgerKey) -Value ([pscustomobject]@{ AnyRow = $anyRow; Row = $row })
             }
         }
+        # Feature 207 E93 fix 3 (the reviewer session's ruling, 13 Dec): a caller that names no host (a verdict entry written
+        # before the writer stored it) is looked up on the host the turn's ledger row names, never on Claude by default: a
+        # Codex verdict was read as a Claude turn, not found, and refused.
+        if ([string]::IsNullOrWhiteSpace($HostKind)) {
+            $HostKind = if ($null -ne $anyRow -and $anyRow.PSObject.Properties['host_kind'] -and -not [string]::IsNullOrWhiteSpace([string]$anyRow.host_kind)) { ([string]$anyRow.host_kind).Trim().ToLowerInvariant() } else { 'claude' }
+        }
         $turnKey = $null
         if ($null -ne $row -and [IO.File]::Exists([string]$row.transcript_path)) {
             $transcriptInfo = [IO.FileInfo]::new([string]$row.transcript_path)
@@ -3319,7 +3334,10 @@ function Resolve-SpecrewAuthorizationSender {
         $result.accepted = $true; $result.sender = 'unverified'; $result.reason = 'host-has-no-transcript'
     }
     elseif ($null -eq $turn) {
-        $result.message = Get-SpecrewAuthorizationSenderRefusal -Sender 'not-found' -Purpose $Purpose
+        # Feature 207 E93 fix 1: the refusal names the host the turn was looked for on (or none), and says whether typing the
+        # line again could help: only when something is waiting for it (Get-SpecrewTypedActPendingState).
+        $refusalHost = if (-not [string]::IsNullOrWhiteSpace($rowHost)) { $rowHost } elseif (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { ([string]$HostKind).Trim().ToLowerInvariant() } else { '' }
+        $result.message = Get-SpecrewAuthorizationSenderRefusal -Sender 'not-found' -Purpose $Purpose -HostKind $refusalHost -NothingWaiting:(Test-SpecrewNothingWaitingForReply -ProjectRoot $root)
     }
     else {
         # Round 3 of 203 iteration 002's review (finding-be18f96e95952c83; the reviewer session's ruling): the text rules
@@ -3353,6 +3371,48 @@ function Resolve-SpecrewAuthorizationSender {
     return $result
 }
 
+function Test-SpecrewNothingWaitingForReply {
+    # Feature 207 E93 fix 1: $true only when the stores say nothing waits for a typed reply - no pending boundary crossing and
+    # no published review stop (Get-SpecrewTypedActPendingState). $false when the crossing reader is not loaded or a read
+    # fails: the refusal then keeps asking for the line, as before.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    if (-not (Get-Command Get-SpecrewPendingVerdictState -ErrorAction SilentlyContinue)) { return $false }
+    try {
+        $pending = Get-SpecrewTypedActPendingState -ProjectRoot $ProjectRoot
+        return ($null -eq $pending.Crossing -and $null -eq $pending.Pause)
+    }
+    catch { return $false }
+}
+
+function Add-SpecrewLegacyAuthorizationAcceptance {
+    # Feature 207 E93 (b) (the reviewer session's ruling, 13 Dec): the review launch's floor path accepted a before-implement
+    # verdict the pre-203 writer captured, which carries no turn identity and no host, so no sender could be checked. That
+    # is the unprotected path: journaled with the unverified approvals (.specrew/runtime/authorization-sender-unverified.jsonl),
+    # which the status health line shows, under the host the project's turn ledger last names.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$AuthorizationId, [AllowNull()][AllowEmptyString()][string]$Purpose,
+        [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')))
+    $root = [IO.Path]::GetFullPath($ProjectRoot)
+    $hostKind = ''
+    try {
+        $ledger = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $root
+        if ([IO.File]::Exists($ledger)) {
+            foreach ($line in [IO.File]::ReadAllLines($ledger)) {
+                if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
+                if ($null -ne $entry -and $entry.PSObject.Properties['host_kind'] -and -not [string]::IsNullOrWhiteSpace([string]$entry.host_kind)) { $hostKind = ([string]$entry.host_kind).Trim().ToLowerInvariant() }
+            }
+        }
+    }
+    catch { $hostKind = '' }
+    $row = [pscustomobject][ordered]@{ turn_identity = ''; sender = 'unverified'; accepted = $true; reason = 'legacy-record-no-sender-fields'
+        authorization_id = $AuthorizationId; peer_name = ''; peer_address = ''; record_uuid = ''; purpose = [string]$Purpose; host_kind = $hostKind; checked_at = $NowUtc }
+    $runtime = Join-Path $root '.specrew/runtime'
+    [IO.Directory]::CreateDirectory($runtime) | Out-Null
+    Add-Content -LiteralPath (Join-Path $runtime 'authorization-sender-unverified.jsonl') -Value ($row | ConvertTo-Json -Compress) -Encoding UTF8 -ErrorAction Stop
+    return $row
+}
+
 function Test-SpecrewAuthorizationRecordSender {
     # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): the check every store reader runs before it hands an
     # authorization to the place that uses it, so no place can skip it and a new reader gets it by calling this. $true when
@@ -3363,7 +3423,8 @@ function Test-SpecrewAuthorizationRecordSender {
     if ($null -eq $Record) { return $false }
     $turnIdentity = if ($Record -is [System.Collections.IDictionary]) { [string]$Record['turn_identity'] } elseif ($Record.PSObject.Properties['turn_identity']) { [string]$Record.turn_identity } else { '' }
     $hostKind = if ($Record -is [System.Collections.IDictionary]) { [string]$Record['host_kind'] } elseif ($Record.PSObject.Properties['host_kind']) { [string]$Record.host_kind } else { '' }
-    if ([string]::IsNullOrWhiteSpace($hostKind)) { $hostKind = 'claude' }
+    # Feature 207 E93 fix 3: a record that names no host is looked up on the host its turn's ledger row names
+    # (Resolve-SpecrewAuthorizationSender), never on Claude by default.
     $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $ProjectRoot -TurnIdentity $turnIdentity -Purpose $Purpose -HostKind $hostKind
     if ([bool]$sender.accepted -and $null -ne $sender.turn) {
         # Maintainer ruling 2026-11-12: the record is bound to what its turn said. Its kind must be that turn's act, and its
