@@ -1288,6 +1288,77 @@ The gate, before and after:
 - **Class closure**: the structural guard in Case 33 makes the next case-insensitive compare of a git-read path loud in
   CI, inside functions that read git themselves; each site's red stays in its suite as its regression test.
 
+### DRIFT-042 — Stop-hook cost and honesty (E79), the fixes that came with it (E81, E86, E89), and the entries they raised (rework, iteration 1; short form)
+
+This is the short form, written for the product push the maintainer's desktop is waiting for (the reviewer session's
+order, 13 Dec). The full text (measurements, mutations, neighbour runs, observations) follows in the next push.
+
+- **Origin**: E79, recorded by the reviewer session at 02:48 local on 12 Dec from a downstream project: after an agenda
+  was confirmed, the workshop question pointer did not move, because the hook dispatcher stopped the conformance
+  provider at its shared 20 s Stop budget. Placed in iteration 1 by the maintainer's word, relayed by the reviewer
+  session: "Fix it now in iteration 1" (03:24 local, 12 Dec), under "We must fix all of these bugs..." (02:54 local,
+  12 Dec). The fixes below came out of the same work under "we will fix all finding always in 207" (01:24 local,
+  7 Dec).
+- **Fixed in this push** (each a red commit and a fix commit, Windows and Linux (WSL) counts in each subject):
+  - E79 part B, `c34fd8362` / `f6694d7e1`: a provider the dispatcher stops or skips at the budget leaves a record,
+    and a typed workshop answer after a skipped conformance check is refused and the human is told why.
+  - E79 part A8, `e92aea4ff` / `e169bb4e5`, and its follow-up `de0d97e05`: a cited turn already verified keeps a
+    proof that later Stops re-derive from the transcript and ledger bytes, instead of parsing the turn again.
+  - E79 part A9b, `81e0187ad` / `56fed11c1`: the turn end's typed-act read uses the same proof, and one provider's
+    proof serves the other. A9a was withdrawn by the reviewer session's ruling.
+  - E81, `e06d1e37f` / `859c29c0f`: a hook fired outside a Specrew project is a silent no-op, and the Specrew user
+    home is never taken as a project.
+  - E86, `741b21bf6` / `d88a32bc6`: the review engine loads the store of typed lines from the root its entry point
+    names, outside the project by final path, never from the project tree. A deployed engine that has none refuses as
+    authority-store-unavailable and leaves the approval and answers unchanged.
+  - E89, `b0be89cd8` / `e86786e4c`: a script assigned to the `$matches` automatic variable. The guard that catches
+    it was run by no CI lane, so CI stayed green. `b0be89cd8` adds it as a step in CI's deterministic gate. The
+    maintainer's word for that workflow change, relayed by the reviewer session: "All seven (Recommended)" (10:56
+    local, 13 Dec), answering the reviewer session's question on adding no-automatic-variable-collisions and the six
+    structural suites no CI lane runs. Those six (twin-copy-parity, deployed-extension-integrity,
+    no-internal-ids-in-emitted-strings, host-coupling-firewall, package-filelist-completeness,
+    deployed-mirror-parity) are green alone on Windows and Linux (WSL) at `e86786e4c`. They go into CI in the next
+    push.
+- **E entries and placements** (rulings by the reviewer session):
+  - E82, the CI and platform coverage gap (four suites never run on Linux in CI, a PowerShell 7.5-only call under a
+    7.0 manifest, a missing `gh` failing instead of skipping, two Windows-only share-mode cases not marked):
+    iteration 4, with E69 and E73.
+  - E83, the queued-command proof gap (a queued message turn gets no proof line: one turn on the desktop and one in
+    this worktree): iteration 4. Part A9b did not reach queued commands.
+  - E90 (new), the fixed start-up cost of each Stop provider: first in iteration 1 after this push, ahead of E84 and
+    E85, with a design brief before its red. See the override below.
+  - E84, the ledger re-key defect (high severity): iteration 1, after E90.
+  - E85, the Codex proof route: iteration 1, after E84. It moves up if the downstream Codex project reports
+    timeouts after the reinstall.
+  - E87, a guard that every test launching a reviewer or a host session resolves to the test stub: iteration 1, in
+    the next push (a red commit, then its adoption by the launching suites). The iteration-4 half is a DRIFT note,
+    including the `-NoAgents` question.
+  - E88, project-tree trust: the remaining sites where the engine trusts files in the project tree, and the pin
+    record gap. `.specrew/runtime/live-engine.json` is writable by the agent, and a pin pointing outside the project
+    at a checkout the agent built passes the positional check. It predates E86, which does not make it worse. Open
+    question: honour a pin only in Specrew's own repository, or only when something the agent cannot write confirms
+    it? Placement not yet ruled.
+- **The 18 s override** (E79 re-measure, reviewer session, 10:56 local, 13 Dec). The reviewer session's stop rule was
+  a desktop projection (the laptop's time doubled) of the three Stop providers above 18 s of the 20 s budget at
+  3.3 MB. On `e86786e4c` the projected totals were:
+  - 16.38 s with the proof already recorded, 19.26 s without one, and 18.09 s for the whole dispatcher (at 3.3 MB);
+  - 16.58 s, 19.66 s and 18.49 s (at 5 MB).
+
+  The reviewer session overrode its own rule: the desktop's current build times out the conformance provider at
+  almost every Stop on a 3.3 MB session, and every reading here is better, so holding the push keeps the worse build
+  in use. Conversation size is no longer the cost. It is each provider's start-up, about 3 s each for handover and
+  conformance. That is E90. Open check: after the desktop reinstall, the reviewer session reads the real Stop timings
+  from the desktop's transcripts to calibrate the factor of 2.
+- **Deviation (the crew's own)**: at 22:02 local on 12 Dec an E86 control run launched the real Codex as the reviewer
+  inside a temporary fixture project, because the test stub was first on PATH but lost to the installed `codex.exe`.
+  That was a reviewer launch without the reviewer session's confirmation, and it used Codex quota. Codex wrote a session
+  rollout, its state files and its cache into the real profile's `.codex` folder. The home hook files, including
+  `.codex/hooks.json`, were unchanged against the baseline. Nothing was restored or deleted. E87 is the guard.
+- **Effort**: rework on E79 and the entries above, outside the cap. The figure follows in the full text.
+- **Class closure**: part B makes a skipped check loud on every Stop. E89's CI step makes the next automatic-variable
+  assignment fail CI. Each fix's red stays in its suite, named in the f207-i001-suites lane. E87 and E90 are the open
+  halves.
+
 <!--
   Every new ### DRIFT-... event includes:
 
