@@ -268,7 +268,7 @@
     },
     {
       "path": "scripts/deploy-refocus-hooks.ps1",
-      "sha256": "8a6e6ae65fd2532555f09a82e189dc28e7e46ab75bfc088e69f2914920602c38"
+      "sha256": "9107bd02cb9f3d5382d41a555e2f08021dcbadf490c818e8489e1aac1f9168b9"
     },
     {
       "path": "scripts/deploy-speckit-extension.ps1",
@@ -428,7 +428,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "7fc922b31ea0ade791ea8df276c24fa29565e7b61fb5b2b81c45330a0384ce69"
+      "sha256": "8c1be5d3942d11c9e90aac2627ebdf73c8b6e6429b9cc3adfd031f12a761548f"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -436,7 +436,7 @@
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "665d63b13bd4332a2ae95077d62e5310750317e57bcf8aec2a0dcbaa7f4327c4"
+      "sha256": "fe56d6ec9fb47d5b8a4093d9ac668ff3eb59d62c78ad7fb2fa1c33a0866c3886"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",

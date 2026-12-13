@@ -805,6 +805,15 @@ function Update-SpecrewWorkshopQuestionHandover {
             $record['agenda_digest'] = [string]$Decision.agenda_digest
             $record['agenda_binding'] = $Decision.agenda_binding
         }
+        # Feature 207 E94: a record that would differ only in its time is left as it is (a duplicate delivery of one Stop).
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            try {
+                $withoutTime = { param($Map) $m = $Map | ConvertTo-Json -Depth 6 | ConvertFrom-Json -AsHashtable; $m.Remove('recorded_at'); $m | ConvertTo-Json -Depth 6 -Compress }
+                $existing = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+                if ((& $withoutTime $existing) -ceq (& $withoutTime $record)) { return }
+            }
+            catch { $null = $_ }
+        }
         $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
         try {
             [IO.File]::WriteAllText($temp, ($record | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
@@ -1444,6 +1453,14 @@ try {
     $workshopIntermediate = ($null -ne $workshopQuestion -and [bool]$workshopQuestion.valid)
     $workshopConflict = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -eq 'workshop-decision-binding-conflict')
     $workshopRepair = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -in $workshopRepairReasons)
+    # Feature 207 E94 (the user's word, relayed by the reviewer session: "Yes, and do it quick, I am blocked", 18:03, 13 Dec):
+    # THE WORKSHOP RECORD IS WRITTEN AS SOON AS THE DECISION IS MADE. It was written at the end of the Stop's work, after the
+    # receipt lookups, the presented-crossing work and the fire dedupe, so a Stop the dispatcher's budget stopped in between
+    # left it on the closed lens and the answer to the lens just shown was refused. The decision itself is unchanged and
+    # as strict as before: it comes from the workshop state read, which verifies the typed receipts, never from the agent's
+    # own text. A duplicate delivery of the same Stop reaches the same decision, and the writer leaves an identical record
+    # as it is, so a duplicate still rewrites nothing.
+    Update-SpecrewWorkshopQuestionHandover -ProjectRoot $projectRoot -Decision $(if ($workshopIntermediate) { $workshopQuestion } else { $null })
     $preScaffoldWorkshopAttempt = ($preScaffoldWorkshopCandidate -and
         -not [string]::IsNullOrWhiteSpace($lastAssistantText) -and
         $lastAssistantText -match '(?i)\bproduct[- ]domain\b' -and
@@ -1577,9 +1594,7 @@ try {
         catch { $null = $_ }
     }
 
-    # Persist/clear the non-authoritative re-entry record only for a NEW observable Stop. A duplicate hook
-    # delivery returned above, so it neither rewrites the record nor creates a second visible pause.
-    Update-SpecrewWorkshopQuestionHandover -ProjectRoot $projectRoot -Decision $(if ($workshopIntermediate) { $workshopQuestion } else { $null })
+    # (The non-authoritative re-entry record is persisted or cleared right after the workshop decision above - E94.)
 
     # --- block decision: does this stop owe the packet, and is the packet absent? ---
     # BOUNDARY stops (HasPendingVerdict) owe the packet regardless of workshop state. Material stops are intermediate

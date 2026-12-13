@@ -19,7 +19,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$Event,
     [string]$EventJson,
-    [int]$ProviderTimeoutSeconds = 20,
+    # Feature 207 E94: the providers' shared budget, raised from 20 s (set when the providers were light) on the measured
+    # cost of a workshop Stop. Every host manifest kills the hook at least 15 s later (hook-budget-workshop-record).
+    [int]$ProviderTimeoutSeconds = 45,
     [string]$HostBinding,
     # T014: per-host event/output shaping. The neutral -Event vocabulary stays
     # host-blind (SessionStart | PostToolUse | UserPromptSubmit | PreToolUse);
