@@ -1288,77 +1288,240 @@ The gate, before and after:
 - **Class closure**: the structural guard in Case 33 makes the next case-insensitive compare of a git-read path loud in
   CI, inside functions that read git themselves; each site's red stays in its suite as its regression test.
 
-### DRIFT-042 — Stop-hook cost and honesty (E79), the fixes that came with it (E81, E86, E89), and the entries they raised (rework, iteration 1; short form)
+### DRIFT-042 — Stop-hook cost and honesty (E79), the fixes that came with it (E81, E86, E87, E89), and the entries they raised (rework, iteration 1)
 
-This is the short form, written for the product push the maintainer's desktop is waiting for (the reviewer session's
-order, 13 Dec). The full text (measurements, mutations, neighbour runs, observations) follows in the next push.
+The short form of this entry went out with the product push `c32a805a1` (CI green: Specrew CI 49094533192,
+Cross-Platform Validation 49094533190, Test 49094533185). This is the full text, written for the follow-up push.
 
 - **Origin**: E79, recorded by the reviewer session at 02:48 local on 12 Dec from a downstream project: after an agenda
   was confirmed, the workshop question pointer did not move, because the hook dispatcher stopped the conformance
-  provider at its shared 20 s Stop budget. Placed in iteration 1 by the maintainer's word, relayed by the reviewer
-  session: "Fix it now in iteration 1" (03:24 local, 12 Dec), under "We must fix all of these bugs..." (02:54 local,
-  12 Dec). The fixes below came out of the same work under "we will fix all finding always in 207" (01:24 local,
-  7 Dec).
-- **Fixed in this push** (each a red commit and a fix commit, Windows and Linux (WSL) counts in each subject):
-  - E79 part B, `c34fd8362` / `f6694d7e1`: a provider the dispatcher stops or skips at the budget leaves a record,
-    and a typed workshop answer after a skipped conformance check is refused and the human is told why.
-  - E79 part A8, `e92aea4ff` / `e169bb4e5`, and its follow-up `de0d97e05`: a cited turn already verified keeps a
-    proof that later Stops re-derive from the transcript and ledger bytes, instead of parsing the turn again.
-  - E79 part A9b, `81e0187ad` / `56fed11c1`: the turn end's typed-act read uses the same proof, and one provider's
-    proof serves the other. A9a was withdrawn by the reviewer session's ruling.
-  - E81, `e06d1e37f` / `859c29c0f`: a hook fired outside a Specrew project is a silent no-op, and the Specrew user
-    home is never taken as a project.
-  - E86, `741b21bf6` / `d88a32bc6`: the review engine loads the store of typed lines from the root its entry point
-    names, outside the project by final path, never from the project tree. A deployed engine that has none refuses as
-    authority-store-unavailable and leaves the approval and answers unchanged.
-  - E89, `b0be89cd8` / `e86786e4c`: a script assigned to the `$matches` automatic variable. The guard that catches
-    it was run by no CI lane, so CI stayed green. `b0be89cd8` adds it as a step in CI's deterministic gate. The
-    maintainer's word for that workflow change, relayed by the reviewer session: "All seven (Recommended)" (10:56
-    local, 13 Dec), answering the reviewer session's question on adding no-automatic-variable-collisions and the six
-    structural suites no CI lane runs. Those six (twin-copy-parity, deployed-extension-integrity,
-    no-internal-ids-in-emitted-strings, host-coupling-firewall, package-filelist-completeness,
-    deployed-mirror-parity) are green alone on Windows and Linux (WSL) at `e86786e4c`. They go into CI in the next
-    push.
-- **E entries and placements** (rulings by the reviewer session):
-  - E82, the CI and platform coverage gap (four suites never run on Linux in CI, a PowerShell 7.5-only call under a
-    7.0 manifest, a missing `gh` failing instead of skipping, two Windows-only share-mode cases not marked):
-    iteration 4, with E69 and E73.
-  - E83, the queued-command proof gap (a queued message turn gets no proof line: one turn on the desktop and one in
-    this worktree): iteration 4. Part A9b did not reach queued commands.
-  - E90 (new), the fixed start-up cost of each Stop provider: first in iteration 1 after this push, ahead of E84 and
-    E85, with a design brief before its red. See the override below.
-  - E84, the ledger re-key defect (high severity): iteration 1, after E90.
-  - E85, the Codex proof route: iteration 1, after E84. It moves up if the downstream Codex project reports
-    timeouts after the reinstall.
-  - E87, a guard that every test launching a reviewer or a host session resolves to the test stub: iteration 1, in
-    the next push (a red commit, then its adoption by the launching suites). The iteration-4 half is a DRIFT note,
-    including the `-NoAgents` question.
-  - E88, project-tree trust: the remaining sites where the engine trusts files in the project tree, and the pin
-    record gap. `.specrew/runtime/live-engine.json` is writable by the agent, and a pin pointing outside the project
-    at a checkout the agent built passes the positional check. It predates E86, which does not make it worse. Open
-    question: honour a pin only in Specrew's own repository, or only when something the agent cannot write confirms
-    it? Placement not yet ruled.
-- **The 18 s override** (E79 re-measure, reviewer session, 10:56 local, 13 Dec). The reviewer session's stop rule was
-  a desktop projection (the laptop's time doubled) of the three Stop providers above 18 s of the 20 s budget at
-  3.3 MB. On `e86786e4c` the projected totals were:
-  - 16.38 s with the proof already recorded, 19.26 s without one, and 18.09 s for the whole dispatcher (at 3.3 MB);
-  - 16.58 s, 19.66 s and 18.49 s (at 5 MB).
+  provider at its shared 20 s Stop budget before it could record the question. Placed in iteration 1 by the
+  maintainer's word, relayed by the reviewer session: "Fix it now in iteration 1" (03:24 local, 12 Dec), under "We must
+  fix all of these bugs..." (02:54 local, 12 Dec). The fixes below came out of the same work under "we will fix all
+  finding always in 207" (01:24 local, 7 Dec).
+- **Rulings that shaped it** (reviewer session, 12 and 13 Dec):
+  - no timeout raise and no per-provider floor, and the provider order stays (handover, conformance, navigator);
+  - each cost cut is one red commit and one fix commit;
+  - the target was first handover plus conformance at most 12 s on the crew's laptop (13:22 local, 12 Dec). It was
+    then revised to at most 6 s on the laptop as the floor, with the margin to 5 s reported, in the 2.5 MB shape and the
+    cross-session shape. The reason: the slowest supported machine runs these single-threaded providers at about half
+    the laptop's per-core speed.
+- **Part A, the cost** (each pair Windows and Linux (WSL), counts in each subject):
+  - A, `7d61672e4` / `58208d190`: a transcript window is parsed once per process.
+  - A2, `2d96361dd` / `94761dee2`: a line already parsed in the process is not parsed again across windows.
+  - A3, `20b5a1440` / `bea9d3017`: a record's entry is built once per process.
+  - A4, `adfa6560a` / `422891fc4`: handover's turns are built in one step.
+  - A5, `ab650f58a` / `d56cbe348`: a record-to-turn binding answer is remembered for the process.
+  - A6, `e26a3fe8e` / `6ce38513d`: the approval form of one typed text is read once a process (the memo key lists
+    every input the reader reads, and a copy is returned).
+  - A7, `abd450159` / `c8af0de0c`: the role/parts reader reads its properties directly.
+  - A8, `e92aea4ff` / `e169bb4e5`, with the follow-up `de0d97e05`: a cited turn already verified keeps a proof row,
+    and later Stops re-derive every claim in it from the transcript and ledger bytes instead of parsing the turn
+    again. Any difference fails the proof: an escaped character the scans read, a competitor, or a foreign-event
+    ledger row. The follow-up dedups the escape-guard character sets by ordinal char equality: path-identity's
+    structural check had been red since `e169bb4e5`.
+  - A9b, `81e0187ad` / `56fed11c1`: the turn end's typed-act read goes through the same proof, and one provider's proof
+    serves the other's citation of the same record. The stop exception of A8 is dropped. On real data this cost no
+    proofs: the desktop kept 18, the worktree 28 plus 1 queued. The live competitor refusal stays as defence in depth;
+    in the tested shapes it changes no outcome, because the exact and entry branches win first.
+  - A9a, a lazy window parse, withdrawn by the reviewer session's ruling. The five consumers of the window parse,
+    file:line on `56fed11c1`:
+    - the boundary verdict (`ConversationCaptureAccessor.ps1:752`, parse `:781`) must see the whole window to know
+      there is no marker (`:812-823`, `:829-837`, `:843` on);
+    - the boundary packet (`:955`, parse `:979`) takes the last marker by a forward scan (`:987-995`);
+    - the conversation tail (`:1305`) is suffix-only in principle;
+    - the W44 Stop backstop (`HandoverStore.ps1:2377`) runs on every Stop (`:2341-2345`) and passes the turn's index from
+      the window start as `-LegacyTurnPosition` (`:2455`), which keys the pre-202 duplicate check
+      (`HumanAuthorityStore.ps1:2240-2242`);
+    - the pending-verdict report (`HandoverStore.ps1:1128`, parse `:1143`) counts same-text turns over the window
+      (`:1155` on).
 
-  The reviewer session overrode its own rule: the desktop's current build times out the conformance provider at
-  almost every Stop on a 3.3 MB session, and every reading here is better, so holding the push keeps the worse build
-  in use. Conversation size is no longer the cost. It is each provider's start-up, about 3 s each for handover and
-  conformance. That is E90. Open check: after the desktop reinstall, the reviewer session reads the real Stop timings
-  from the desktop's transcripts to calibrate the factor of 2.
+    The handover process runs the verdict, the packet and the backstop on every Stop, and the conformance provider runs
+    the verdict, so a lazy parse would change no process's parse count. Measured in-process: one 500-line window parse
+    costs 385-475 ms on Claude (499 turns) and 253-273 ms on Codex (250 turns); a tail read with a byte scan for the
+    marker, 11-15 ms. Recorded option, not an E entry: (b') drop the backstop's position input when the host declares
+    message ids (a deferred legacy position keeps the output equal by construction), with (c) a byte-level "no marker in
+    the window" test, re-derived from the bytes every time.
+- **Part B, the honesty** (`c34fd8362` / `f6694d7e1`): the dispatcher leaves
+  `.specrew/runtime/skipped-providers/<provider>.json` (event, session, time, reason, budget and elapsed ms) for each
+  provider it stops or skips at the budget, removed only by a completed Stop of that provider. A typed workshop answer
+  after a skipped conformance check, in the same session and after the open question was recorded, is not used, and the
+  human is told so in the refusal standard's form (wording approved by the reviewer session, 12 Dec).
+- **Measurements** (laptop; medians of 3 direct provider runs on a confirmed Stop; private home; home hook files
+  unchanged against the baseline before and after each):
+  - after A8: Claude in one session 6.07 s handover plus conformance, across sessions 4.60 s;
+  - after A9b, on `56fed11c1`:
+
+    | Probe | Handover | Conformance | Together | Navigator |
+    |---|---|---|---|---|
+    | Claude, one session (2.5 MB) | 2.90 s | 3.05 s | 5.94 s | 1.73 s |
+    | Claude, across sessions | 2.16 s | 2.94 s | 5.09 s | 1.71 s |
+    | Codex, one session (2.6 MB) | 2.94 s | 3.21 s | 6.15 s | 1.54 s |
+    | Codex, across sessions | 1.93 s | 3.11 s | 5.04 s | 1.56 s |
+
+    Claude in one session with proofs off: 3.54 + 3.61 = 7.15 s. Codex has no proof route, so both of its providers pay
+    on every Stop (6.20 s proofs off). Codex in one session missed the 6 s floor by 0.15 s. The reviewer session ruled
+    to push with it (the desktop's timeouts were on Claude) and placed E85, the Codex proof route, in iteration 1.
+  - the re-measure at 3.3 MB and 5 MB on `e86786e4c` is under the 18 s override below.
+  - Before the isolation correction below, the reported figures were: after A5, handover 5.8 s and conformance 6.6 s;
+    after A7, 9.0 s together (accepted at the time); the 11.5 MB walk 12.05 s together, with the real dispatcher Stop
+    completing in about 15.9 s; the three-lens walk at normal speed completed (direct 4.4 / 5.6 / 2.7 s).
+  - Field evidence, the maintainer's desktop on `2784b8716` (13:33:24Z and 13:38:44Z, 15:33 and 15:38 local). The
+    current transcript was a fresh 0.8 MB one, and the earlier answers were in two older sessions' transcripts. The
+    first Stop stopped conformance at the budget and skipped the navigator. The second completed conformance (the
+    pointer moved) and stopped only the navigator.
+- **Why the old sessions cost**: every handover and conformance process re-verifies each answer that binds the workshop
+  state against the transcript it was typed in. The path is `Get-SpecrewWorkshopLifecycleState` →
+  `Test-SpecrewWorkshopRecordSender` → `Resolve-SpecrewAuthorizationSender` → `Read-SpecrewCitedTypedTurn` on the ledger
+  row's transcript: a 2 MiB tail, then the whole file. The per-process memo does not carry across processes. In the
+  cross-session shape that was 1.55 s of a 1.86 s state read for two cited turns. The file read itself is 2 ms; the rest
+  is processing about 1,300 records per transcript, so it scales with per-core speed, not with a cold disk cache. A8's
+  proof is the cross-process answer.
+- **The 18 s override** (E79 re-measure; reviewer session, 10:56 local, 13 Dec). The reviewer session's stop rule was a
+  desktop projection (the laptop's time doubled) of the three Stop providers above 18 s of the 20 s budget at 3.3 MB.
+  Projected totals on `e86786e4c`:
+
+  | Shape | Proof already recorded | No proof recorded | Whole dispatcher |
+  |---|---|---|---|
+  | 2.5 MB | 15.28 s | 17.62 s | 17.42 s |
+  | 3.3 MB (3,310,420 bytes) | 16.38 s | 19.26 s | 18.09 s |
+  | 5 MB (5,025,090 bytes) | 16.58 s | 19.66 s | 18.49 s |
+
+  Conformance used 43 % to 62 % of the time left to it. The reviewer session overrode its own rule. The desktop's build
+  of the time (`2784b8716`) timed out the conformance provider at almost every Stop on a 3.3 MB session: 00:47Z, 00:57Z,
+  01:06Z and 01:11Z, with the navigator skipped at 01:17Z. A stale workshop question then caused a lens-already-closed
+  refusal of a typed reply. Every reading here is better, so holding the push would keep the worse build in use.
+  Conversation size is no longer the cost: going from 3.3 to 5 MB adds about 0.2 s. The cost is each provider's
+  start-up, about 3 s each for handover and conformance with proofs on. That is E90. Open check: after the desktop
+  reinstall, the reviewer session reads the real Stop timings from the desktop's transcripts to calibrate the factor
+  of 2.
+- **Fixed with it in this iteration** (each a red commit and a fix commit):
+  - E81, `e06d1e37f` / `859c29c0f`: a hook fired outside a Specrew project is a silent no-op, and the Specrew user home
+    is never taken as a project. The dispatcher stored its resolved root in its `[string]$ProjectRoot` parameter, so a
+    missing root became an empty string the self-gate never saw. The walk for `.specrew` now ends at the Specrew user home
+    and the OS profile folder, taking neither, and an explicit root that is either folder is declined the same way. A home
+    folder governed as a project is not supported after this; no test or document relied on it.
+  - E86, `741b21bf6` / `d88a32bc6`: the review engine loads the store of typed lines from the root its entry point names,
+    outside the project by final path (8.3 short names expanded; an unresolvable path counts as inside), never from the
+    project tree. The review command, the boundary sync and the hook-side navigator provider each choose a store outside
+    the project, and each candidate is checked by position. A deployed engine with none refuses as
+    authority-store-unavailable and leaves the approval and answers unchanged, instead of saying the human did not type
+    them. The in-repository `scripts/internal/continuous-co-review/.specrew-runtime.json` is stale (it is not refreshed
+    per commit); it is left for the self-host refresh chore, due before round 8. `specrew-review.ps1` `:982` and `:1284`
+    keep the review command's own store, by the reviewer session's ruling.
+  - E89, `b0be89cd8` / `e86786e4c`: `Test-SpecrewHookBindingPeerRule` assigned to the `$matches` automatic variable that
+    its own `-match` repopulates. The guard that catches it (no-automatic-variable-collisions, in the repository since
+    `efb5d0442`) was run by no CI lane, so CI was green at `2784b8716` with the offender (from `f7535b7eb`) in the tree.
+    CI selects suites from explicit lists in the workflows plus every `tests/bootstrap/*.Tests.ps1`; the
+    verification-plan lanes are run by the review round's preflight, not by CI. The maintainer's word, relayed by the
+    reviewer session: "All seven (Recommended)" (10:56 local, 13 Dec), answering the reviewer session's question on
+    adding that guard and the six structural suites no CI lane ran. `b0be89cd8` added the guard to CI's deterministic
+    gate (green in run 49094533192). The follow-up commit `73b1757c2` added the six: twin-copy-parity,
+    deployed-extension-integrity, no-internal-ids-in-emitted-strings, host-coupling-firewall,
+    package-filelist-completeness and deployed-mirror-parity, each green alone on Windows and Linux (WSL) first. Still
+    run by no CI job, for the maintainer's next CI decision: self-repo-review-integrity and
+    hook-run-status-reader-missing (both run only by the f207-i001-suites lane).
+  - E87, `25134098c` / `96ac256e3`: a test that can start a reviewer or a host session proves first that only
+    its stub can start (below).
+- **E87, the stub guard** (the reviewer session's rulings, 13 Dec). The deviation below happened because the review
+  runtime takes a native `.exe` on PATH before a `.cmd` shim whatever the PATH order, so a stub first on PATH lost to
+  the installed reviewer. `tests/support/reviewer-stub.ps1` writes the stub and gives the child a PATH with no other
+  reviewer on it. `Assert-SpecrewTestReviewerStubResolves` proves with the runtime's own resolver, before anything
+  launches, that every reviewer command resolves to the stub.
+  - `tests/unit/reviewer-launch-stub-guard.tests.ps1` reads every census test with the PowerShell parser. It fails on
+    any test that passes the review command's live flag as an argument, or starts the entry point without
+    `--no-launch`, without using the guard.
+  - This iteration: the nine suites it named. They are review-stop-answers-launcher, slash-command-arg-whitelist,
+    review-public-campaign-command, review-command, review-stop-here, review-budget-loop, the CLI cases of
+    typed-authority-capture, pinned-review-launch, and start-command's Test 2b. Test 2b now pins its host to the
+    stubbed copilot; a different host-history order could have started a real interactive session. review-stop-here
+    also gets a private home: it ran its children with the real one, against the 9 Dec home rule. dispatcher-self-gate
+    builds its probe PATH with the helper.
+  - Iteration 4: the quota-free `--version` and help probes. These are bootstrap-asset-blocker-recovery, the f198 hooks
+    doctor, start-command's init probe, start-recovery-flow, and the SessionStart dispatcher probe suites, among them
+    DispatcherSessionStartPolicy, DispatcherSessionIdFallback, refocus-dispatcher, turn-end-session-identity,
+    specrew-hooks-command and live-engine-hook-root, not checked one by one. The meta-test is then extended to init
+    detection and SessionStart probes. A product question for the same entry: `-NoAgents` still probes, because
+    `specrew-init.ps1:655` skips detection only on `-SpecKitExtensionOnly`. Should `-NoAgents` mean no probes?
+- **E entries and placements** (rulings by the reviewer session):
+  - E82, the CI and platform coverage gap: four suites never run on Linux in CI; a PowerShell 7.5-only call
+    (`ConvertFrom-Json -DateKind`) under a 7.0 manifest; a missing `gh` failing instead of skipping; two Windows-only
+    share-mode cases not marked. The product code is to be checked for 7.5-only features as part of it. Iteration 4,
+    with E69 and E73.
+  - E83, the queued-command proof gap: a queued message turn gets no proof line (one turn on the desktop, one in this
+    worktree). Iteration 4; part A9b did not reach queued commands.
+  - E90 (new), the fixed start-up cost of each Stop provider. Handover and conformance each take about 3 s with proofs
+    on, the bootstrap store is loaded twice, and each provider is its own process chain. Figures at 2.5, 3.3 and 5 MB:
+    the override table above. Ideas: one process for handover and conformance, or a cached proof read that still
+    re-derives from the bytes. First in iteration 1 after the product push, ahead of E84 and E85, with a design brief
+    before its red.
+  - E84, the ledger re-key defect (high severity): the spent set and the binding live in the store the agent can write,
+    so a rewritten ledger can re-key a spent turn. Iteration 1, after E90, with a brief before its red. A lost or
+    truncated ledger that alone re-keys a spent turn into an acceptance would move it up.
+  - E85, the Codex proof route: a Codex turn proves itself from host bytes under the same strictness as A8. Iteration 1,
+    after E84; it moves up if the downstream Codex project reports timeouts after the reinstall.
+  - E88, project-tree trust: the remaining sites where the engine trusts files in the project tree, and the pin record
+    gap. `.specrew/runtime/live-engine.json` is writable by the agent, and a pin pointing outside the project at a
+    checkout the agent built passes the positional check, so the provider would load that pin's store and, on the hook
+    path, its engine. It predates E86, which does not make it worse. Open question: honour a pin only in Specrew's own
+    repository, or only when something the agent cannot write confirms it? Placement not yet ruled.
+- **Design rule** (reviewer session, 18:3x local, 12 Dec, for 207 and later): nothing under `.specrew/runtime` may
+  hold a value an authority decision reads unless the reader re-derives it from the bytes. A8's proof meets it; a
+  parse cache cannot, so A9a's cache was withdrawn. E84 is the same rule applied to `.specrew/authority`.
 - **Deviation (the crew's own)**: at 22:02 local on 12 Dec an E86 control run launched the real Codex as the reviewer
   inside a temporary fixture project, because the test stub was first on PATH but lost to the installed `codex.exe`.
   That was a reviewer launch without the reviewer session's confirmation, and it used Codex quota. Codex wrote a session
   rollout, its state files and its cache into the real profile's `.codex` folder. The home hook files, including
   `.codex/hooks.json`, were unchanged against the baseline. Nothing was restored or deleted. E87 is the guard.
-- **Effort**: rework on E79 and the entries above, outside the cap. The figure follows in the full text.
-- **Class closure**: part B makes a skipped check loud on every Stop. E89's CI step makes the next automatic-variable
-  assignment fail CI. Each fix's red stays in its suite, named in the f207-i001-suites lane. E87 and E90 are the open
-  halves.
-
+- **Measurement and isolation correction (the crew's own)**: the crew's Windows probes and suite runner set HOME and
+  USERPROFILE to a temp folder. On Windows Specrew resolves its home through `SPECREW_USER_HOME_OVERRIDE`, else
+  `GetFolderPath('UserProfile')`, which ignores both, so those runs were not home-isolated in Specrew's sense (suites
+  that load `tests/support/private-test-home.ps1` still were). Every home hash stayed unchanged against the baseline,
+  so nothing was written, but the "private home" claim in the reports was false.
+  - The moved USERPROFILE also left PowerShell without its module-analysis cache. The first lookup of a missing command
+    in each process then scanned every module path: 1,257 ms against 85 ms (in the handover provider, the `Get-Command`
+    guard in `turn-end-store.ps1` line 32: 1,117 ms). Every E79 figure up to the correction carried about 1.2 s per
+    provider.
+  - The runners now set only `SPECREW_USER_HOME_OVERRIDE`. With them, the honesty suite ran 135 of 135 green alone on
+    `c32a805a1` (930.5 s). The f207-i001-suites lane ran 940 s alone, so its limit went from 1,350 s to 1,900 s
+    (`62279746b`, the reviewer session's ruling). deployed-engine-launch is 323 s of the 468 s growth; moving it to its
+    own lane is a round-8 scope proposal.
+- **Lane rule miss**: six new E79 suites were committed named by no lane, caught by the census gate before the push
+  (`UNNAMED (6)`). They were fixed by the records-only lane commit `2784b8716`. Practice since: every red commit names
+  its suite in the lane in the same commit.
+- **Observations**:
+  - E13 sighting at 08:27:54Z (10:27 local), 12 Dec: state.md and tasks-progress.yml reappeared modified before a
+    commit; restored by exact path under the standing E13 ruling.
+  - One conformance timeout while three heavy runs shared the laptop. The reviewer session ruled it an observation
+    (13:22 local); no parallel heavy runs for measurements since.
+  - The laptop slowed down for part of the afternoon of 12 Dec (bootstrap dot-sources 520-570 ms against 300-350 ms,
+    CPU 0-5 %, on AC). The three-lens walk then had the dispatcher stop conformance on its first run and complete it on
+    the second; at normal speed it completed.
+  - message-identity.tests.ps1 failed 29 of 41 once with empty failure messages, in a fast run (114 s). It then passed
+    41 of 41 six times (direct; runner 491 s; 464 s; 462 s; 232 s; 237 s). Unexplained, and on no rerun list; recorded
+    as a sighting, not a pass.
+  - Harness failures on Linux (WSL), the same before and after each fix. No Linux CI job runs them, and CI's Linux lane
+    is the reference:
+    - host-binding-match: `ConvertFrom-Json -DateKind` needs PowerShell 7.5, and WSL has 7.4.6 (E82);
+    - version-label-one-resolver: there is no `gh` in WSL;
+    - typed-authority-capture's two RED-FIRST cases, W66 and W70: they rely on Windows file-share locking;
+    - continuous-co-review-navigator (T019 piece 3, T025), review-public-campaign-command (T051),
+      live-engine-hook-root and live-engine-resolution (the pin cases);
+    - in a tar copy without `.git`, self-repo-review-integrity and hook-run-status-reader-missing; both pass in a git
+      clone at `c32a805a1`.
+- **Recorded, not changed**:
+  - E80 (reviewer session, 11:13 local, 12 Dec; a cleanup candidate): stale comments in
+    `specrew-conformance-provider.ps1` (:4-5, :61, :262-263) describe a fresh-snapshot mode that has no callers.
+  - E-note for iteration 2 (reviewer session, 04:17 local, 12 Dec): a per-provider floor in the shared Stop budget,
+    with each host's outer hook timeout as the open question.
+  - `sync-boundary-state.ps1:1996` null-tests a `[string]` `$BoundaryType`, a dead test because an empty string takes
+    the same path. It is harmless; scheduled with E73's dead-code clean-up in iteration 4.
+- **Effort**: rework on E79 and the fixes above, outside the cap; not yet rated. The rating is the reviewer session's
+  ruling at the round-8 scope.
+- **Class closure**: part B makes a skipped check loud on every Stop. A8 and A9b keep each proof re-derived from the
+  bytes, under the design rule above. E89's CI steps make the structural guards fail CI. E87's meta-test makes the next
+  unguarded reviewer or host launch in a test fail the lane. Each fix's red stays in its suite, named in the
+  f207-i001-suites lane. E90, E84, E85 and E88 are the open halves.
 <!--
   Every new ### DRIFT-... event includes:
 
