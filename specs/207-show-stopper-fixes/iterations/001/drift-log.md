@@ -1727,6 +1727,20 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
   - Mutations: (b)'s predicate forced false fails b1 and b2 (4 assertions). Ignoring the session's iteration fails f2a.
 - **Class closure**: a launch-authority, campaign or refusal change that breaks the legacy shape, the session's
   iteration, a non-Claude host or the nothing-waiting recovery fails a named case of this suite in the lane.
+- **Honesty runs** (both kept, by the reviewer session's ruling, 13 Dec).
+  - First run, alone on `aab47add3`: 134 of 135 in 1,800.6 s. `conformance-detection.tests.ps1` timed out at 600 s,
+    against 419 s on `c86a8f7d2` and 407 s on `6c761f4f3`. The whole run was slower, median 1.33 times over the 30
+    suites above 30 s, including suites E93 does not touch: self-leak-lint 1.70, bounded-suite-runner 1.49 and
+    workshop-agenda-confirmation 1.71 times. conformance-detection, at 1.43, was in the same band. Afterwards the CPU
+    load was 9%, with 8 Claude and 2 Codex processes running.
+  - That suite alone, back to back: 713.5 s on `aab47add3`, then 554.2 s on `c86a8f7d2` in a temporary clone. The
+    machine's speed swung by about 1.4 times that evening, so runs 12 minutes apart cannot tell load from code. A
+    refused legacy sender check costs 11.3 ms on the E93 head against 9.5 ms before.
+  - Both heads at the same time: 513.0 s each, 90 passes each. They finished within 0.1 s of each other, so they may
+    share a lock that keeps them in step; that weakens this comparison.
+  - Rerun alone on `aab47add3`: 135 of 135 in 1,392.3 s, home hook files unchanged. conformance-detection took 457.7 s.
+    Against the `c86a8f7d2` run, every suite was slower by a median of 1.15 times; conformance-detection was slower by
+    1.09 times, below that median. So the timeout was machine load, and E93 adds no measurable cost.
 - **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
 <!--
   Every new ### DRIFT-... event includes:
