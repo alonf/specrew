@@ -2022,6 +2022,25 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   - The fix, by the reviewer session's ruling: the line now begins "NONE —", amended into this unpushed records commit
     and pushed at once as the fix of the red. Governance with the push base `b49ba4fb3`: PASS. The tag goes on this new
     head, where every CI job runs; the dry run on `b49ba4fb3` continues as an early warning.
+  - CI on `202d7ccf9` was green in every job (Test 49269883937, Specrew CI 49269884037 with the Deterministic gate and
+    Contract lane, Cross-Platform Validation 49269883936). The maintainer pushed tag `v0.40.0-beta42` at `202d7ccf9`;
+    its publish run 49283073838 publishes only if its census is green.
+- **Addendum, 14 Dec: the second dry run**. Dry run 49267989980 on `b49ba4fb3`: the census ran 603 files in 86.6
+  minutes and failed 3; nothing was published.
+  - `advisory-names-the-humans-act.Tests.ps1` W54 failed on `review-campaign-orchestrator.ps1:1281`, E99's
+    allowance-reset record: its `verdict_text = 'approved for allowance reset'` is data the sender check binds the
+    record by, not an advisory. W54's comment already sets aside recognizers and parsers as data; record writers were
+    missing. The test now strips only a `verdict_text = '<...>'` field, accepted by the reviewer session (`5b8bb585d`):
+    red at `202d7ccf9` 17 passed, 1 failed; green 18 passed; three mutations each fail W54. The suite was in no lane,
+    no honesty registry and no workflow, so only the release census ran it (E102); it joins `f207-i001-suites`.
+  - `validator-hardening-iteration2.ps1` timed out at its new 600 s and `overclaim-dirty-check-separator.tests.ps1` at
+    420 s. Alone at `202d7ccf9`: 1,453.6 s and 380.3 s, both passing, on a machine about half the runner's speed. Their
+    fixture (feature 013 and about 550 files under `.specrew`, `.squad` and `.github`) is the same size as at beta41,
+    so validate-governance itself is several times slower on the same input. New finding **E107**, accepted by the
+    reviewer session: likely user-facing, since every boundary sync runs the validator; measured per check after the
+    beta with E101 and placed before round 8.
+  - The maintainer's words on the limits (14:52 local, relayed): "Yes, 1,800 s and 900 s (Recommended)"
+    (`cd2f7333b`).
 <!--
   Every new ### DRIFT-... event includes:
 
