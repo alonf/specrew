@@ -1421,7 +1421,10 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
     deployed-extension-integrity, no-internal-ids-in-emitted-strings, host-coupling-firewall,
     package-filelist-completeness and deployed-mirror-parity, each green alone on Windows and Linux (WSL) first. Still
     run by no CI job, for the maintainer's next CI decision: self-repo-review-integrity and
-    hook-run-status-reader-missing (both run only by the f207-i001-suites lane).
+    hook-run-status-reader-missing (both run only by the f207-i001-suites lane), and typed-authority-capture: runs
+    only in a local lane; never ran on Linux (E102, added 14 Dec). Counted on 14 Dec at `d346fb839`, 114 suites named
+    in the verification plan are in no workflow and not in the honesty registry: 91 in tests/unit, 20 in
+    tests/integration, 3 in tests/continuous-co-review.
   - E87, `25134098c` / `96ac256e3`: a test that can start a reviewer or a host session proves first that only
     its stub can start (below).
 - **E87, the stub guard** (the reviewer session's rulings, 13 Dec). The deviation below happened because the review
@@ -1800,6 +1803,36 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
   than the floor and the newest typed reset, or asks for a retype while only a review stop waits, fails a named case of
   this suite in the lane.
 - **Effort**: rework, outside the cap; not yet rated.
+- **Addendum, 14 Dec: the honesty runs, the slowdown, the push**.
+  - Two honesty runs on `450277896` (13-14 Dec) each ended 134/135. conformance-detection timed out at its 600 s limit
+    (600.162 s, then 600.094 s, on a CPU at 1-4% around the rerun). The totals were 2,057.5 s and 2,072.6 s. The rerun
+    was the reviewer session's ruling; E99 was not pushed on either.
+  - Against `c86a8f7d2` (1,256.6 s, conformance-detection 419.3 s), the suites above 30 s ran a median 1.71 times
+    slower. conformance-detection alone took 783.9 s on `c86a8f7d2`, 817.7 s on `450277896`, and 789.4 s on
+    `450277896` with a fresh, empty TEMP. So the slowdown was in the machine, not in the code, and not in TEMP's
+    42,213 entries.
+  - Probable cause, not proven: two third-party background processes each held about one core from 12 Dec 10:23 until
+    a reboot on 14 Dec (for a Windows update). git and pwsh versions were unchanged. After the reboot one of them was
+    quiet, and the other used 0.29 core at the start of the run and 0.02 at its end.
+  - After the reboot: conformance-detection alone took 495.2 s on `450277896`, and honesty took 846.3 s, 135/135,
+    home hook files matching before and after. E99 was pushed (`49f6425cb..450277896`). CI was green: Specrew CI
+    49238631259, Cross-Platform Validation 49238631268, Test 49238631281. E100's honesty on `d346fb839` took 1,006.6 s,
+    135/135.
+  - Raised by these runs, placed by the reviewer session:
+    - E101 (iteration 4): conformance-detection's margin, 419 to 495 s against a 600 s limit and the publish census's
+      420 s per-file limit. Measure per case, then split; raising a limit is the last option. It comes forward into
+      the beta42 path if the publish dry run times it out. The f207-i001-suites lane's margin joins it: 1,738.6 s of
+      its 1,900 s on 14 Dec 07:00-07:29 local (CPU 4% at the start, 2% at the end, under the slowdown). Its two largest
+      suites, deployed-engine-launch (469.6 s) and git-path-reads-sweep (389.6 s), are where to start.
+    - E102 (iteration 4): two typed-authority-capture cases fail on Linux. They fake a failed write by holding the file
+      with FileShare.Read, which .NET on Linux maps to an advisory lock that writers ignore. The product's own locks use
+      FileShare.None, which does block on Linux (measured in WSL). This is not a product bug. The fix fakes the failure
+      by shadowing the writer under the probe rule. The suite runs in no CI job (the census line in DRIFT-042). It
+      likely overlaps E82's "two Windows-only share-mode cases not marked".
+    - E104 (no red/fix pair): a session resume rewrote state.md's Updated line and tasks-progress.yml's updated_at
+      with only a timestamp. The writer is the session-start hook running the pinned engine `52d8c3ef1`, which
+      predates T004 (`984704606`, the sync writes only when a task changes). Seen again through the pin; closes at
+      the pin advance or install. The check is a session resume that leaves `git status` clean.
 
 ### DRIFT-048 — A review stop that ended days earlier still read as waiting for an answer (E100; rework, iteration 1)
 
