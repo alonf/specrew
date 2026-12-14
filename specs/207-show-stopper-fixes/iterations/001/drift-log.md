@@ -1987,10 +1987,41 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
     parameter, its output equal to the real function's, 60 lines) fails at 2,262 ms. No committed red is possible: the
     failure needs load.
   - The beta42 release notes list both start issues as known, with E67 and E105.
-- **Class closure**: NONE for beta42 — the exception is one-time by the maintainer's word; E67 and E105 are fixed in
+- **Class closure**: NONE — for beta42 the exception is one-time by the maintainer's word; E67 and E105 are fixed in
   207 afterwards and both files return to the census, and E101 splits the slow suites. The census job ran 78.5 of its
   90 minutes on this run; the margin is recorded with E101.
 - **Effort**: rework, outside the cap; not yet rated.
+- **Addendum, 14 Dec: the push**.
+  - Honesty on `d42e5c481`, run alone: 135/135 in 820.9 s, home hook files matching before and after. All gates and
+    the 16 structural suites plus `full-sweep-direct-exit`, `regression-harness-isolation`, the banner test and the
+    render budget passed.
+  - The records push before it (`64a3e6b3b`) was red in Specrew CI 49250922066: Lint's "Setup PowerShell" step could
+    not fetch the PowerShell package from packages.microsoft.com ("403 Forbidden"), so no lint ran, and the
+    Deterministic gate and Contract lane were skipped. The crew stopped: nothing was pushed on top and nothing was
+    rerun.
+  - The maintainer's words, answering the reviewer session's question whether to rerun the failed jobs: "Rerun failed
+    jobs (Recommended)" (11:58 local, relayed). The reviewer session started attempt 2, which succeeded in all six
+    jobs. Recorded as a package-server fault outside the repository.
+  - The maintainer's words on the census limits (11:58 local, relayed): "Yes, 900 s and 120 min (Recommended)": 900 s
+    for deployed-engine-launch, 600 s for the other two, and the census job's limit raised from 90 to 120 minutes.
+    The 120 was amended into the unpushed first commit, so the three commits were replayed: `843776e1d` (the release
+    check), `630a41f1b` (this entry), `b49ba4fb3` (the release). The only difference from the honesty-tested
+    `d42e5c481` is the workflow's limit, four lines; the gates and the 20 suites passed again on `b49ba4fb3`.
+  - Pushed `64a3e6b3b..b49ba4fb3`. CI: Test 49267921830, Specrew CI 49267921821, Cross-Platform Validation
+    49267921820. The publish dry run 49267989980 on `b49ba4fb3` was started by the reviewer session.
+  - Specrew CI 49267921821 on `b49ba4fb3` was red in Lint's governance step: this entry's Class closure line read
+    "NONE for beta42 — ...", and the validator requires a line that begins "NONE — <why>". The Deterministic gate and
+    Contract lane were skipped behind it. Test and Cross-Platform Validation succeeded. The crew stopped and reported.
+  - The local gate missed it: the gate script cloned the worktree, so the clone's `origin/207-show-stopper-fixes` was
+    the head itself, and the changed-only validator checked 0 files and printed PASS. The gate script now sets
+    `SPECREW_SCOPE_BASE_REF` to the push base by default; added to E101's list: a gate script that clones the worktree
+    must scope the validator to the push base.
+  - A slip while probing the fix: a relative path given to `[IO.File]` resolved against the process directory, the
+    real worktree, so the one-line change was written there instead of into the temp clone. It was restored at once
+    (`git diff` empty) before anything was committed. Probes now set the process directory with the location.
+  - The fix, by the reviewer session's ruling: the line now begins "NONE —", amended into this unpushed records commit
+    and pushed at once as the fix of the red. Governance with the push base `b49ba4fb3`: PASS. The tag goes on this new
+    head, where every CI job runs; the dry run on `b49ba4fb3` continues as an early warning.
 <!--
   Every new ### DRIFT-... event includes:
 
