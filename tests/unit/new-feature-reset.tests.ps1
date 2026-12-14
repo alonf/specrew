@@ -96,10 +96,12 @@ try {
     $packet = "## What I Just Did`n`nWrote the spec for 002-new.`n`n## Why I Stopped`n`nThe specify boundary needs your verdict. My recommendation: approve.`n`n## What Needs Your Review`n`nThe spec: file:///$($root.Replace('\','/'))/specs/002-new/spec.md`n`n## What Happens Next`n`nClarify starts on approval.`n`n## Discussion Prompts`n`n1. Is the scope right?`n`n## What I Need From You`n`nWhat would you like to do? Type one of these:`n`n  approved for specify`n  changes needed: <what to change>`n`n$marker"
     $transcript = Join-Path $root '.specrew\runtime\capture.jsonl'
     $lines = @(
-        ([pscustomobject]@{ type = 'assistant'; message = [pscustomobject]@{ role = 'assistant'; content = @([pscustomobject]@{ type = 'text'; text = $packet }) } } | ConvertTo-Json -Depth 8 -Compress),
+        ([pscustomobject]@{ type = 'assistant'; uuid = [guid]::NewGuid().ToString(); timestamp = [DateTimeOffset]::UtcNow.AddSeconds(-1).ToString('o'); message = [pscustomobject]@{ role = 'assistant'; content = @([pscustomobject]@{ type = 'text'; text = $packet }) } } | ConvertTo-Json -Depth 8 -Compress),
+        # Feature 207 E84a C: each record carries the uuid and timestamp a real Claude record always has (the host-order check
+        # finds the cited record by its uuid); the packet is written before the reply.
         # Feature 203 T004: the human entry in Claude's recorded shape (promptId, origin), so the writer can cite and re-read it.
         # Feature 203 T013 (B5F-066): with the typed-message fields Claude writes (turnOrigin human, promptSource typed).
-        ([pscustomobject]@{ type = 'user'; promptId = 'prompt-t011'; origin = [pscustomobject]@{ kind = 'human' }; turnOrigin = 'human'; promptSource = 'typed'; message = [pscustomobject]@{ role = 'user'; content = @([pscustomobject]@{ type = 'text'; text = 'approved for specify' }) } } | ConvertTo-Json -Depth 8 -Compress)
+        ([pscustomobject]@{ type = 'user'; uuid = [guid]::NewGuid().ToString(); timestamp = [DateTimeOffset]::UtcNow.ToString('o'); promptId = 'prompt-t011'; origin = [pscustomobject]@{ kind = 'human' }; turnOrigin = 'human'; promptSource = 'typed'; message = [pscustomobject]@{ role = 'user'; content = @([pscustomobject]@{ type = 'text'; text = 'approved for specify' }) } } | ConvertTo-Json -Depth 8 -Compress)
     )
     Write-Utf8 $transcript (($lines -join "`n") + "`n")
     $null = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $handover --project-root $root --host-kind claude --source-event UserPromptSubmit --session-id t011 --transcript-path $transcript --last-user-message 'approved for specify' --turn-origin typed-user 2>&1)

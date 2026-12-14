@@ -4760,7 +4760,11 @@ function Add-SpecrewBoundaryAuthorization {
             }
         }
         if ([string]$cited.Kind -cne 'boundary-verdict') {
-            throw ("The cited turn is not a boundary verdict ({0}: {1}); nothing was recorded." -f [string]$cited.Kind, [string]$cited.Reason)
+            # Feature 207 E84a P1: the act's reason travels with the refusal, so the capture can say the two order refusals a
+            # real approval can meet in plain words (ConvertTo-SpecrewVerdictOrderCaptureRefusal). Same message, same type.
+            $notVerdict = [System.Management.Automation.RuntimeException]::new(("The cited turn is not a boundary verdict ({0}: {1}); nothing was recorded." -f [string]$cited.Kind, [string]$cited.Reason))
+            $notVerdict.Data['specrew_reason'] = [string]$cited.Reason
+            throw $notVerdict
         }
         $expectedTarget = '{0}->{1}' -f [string]$currentCanonical, $authorizedCanonical
         if ([string]$cited.Target -cne $expectedTarget) {
@@ -4797,12 +4801,27 @@ function Add-SpecrewBoundaryAuthorization {
     # NEWEST-ENTRY-ONLY is what keeps it from eating a legitimate repeat: a later iteration cycle
     # re-approving the same boundary with byte-identical text has other entries appended in between,
     # so it appends normally. Only a verdict that is its own immediate predecessor is a duplicate.
+    #
+    # Feature 207 E84a (the reviewer session's ruling, 13 Dec): KEYED ON THE CROSSING where both sides name one. An entry
+    # carries the crossing it answered (crossing_id). The same crossing and the same boundary is one verdict, whatever the
+    # turns (a queued retype gives no second entry, allowance or budget effect); a different crossing is never a duplicate
+    # (a fresh approval with the same words as the last one was swallowed). An entry or a write with no crossing id keeps
+    # the text rule above.
+    $waitingCrossingId = ''
+    try {
+        $waitingForDuplicate = Get-SpecrewPendingVerdictState -ProjectRoot $ProjectRoot
+        if ($null -ne $waitingForDuplicate -and [bool]$waitingForDuplicate.HasPendingVerdict) { $waitingCrossingId = ([string]$waitingForDuplicate.CrossingId).Trim() }
+    }
+    catch { $waitingCrossingId = '' }
     $existingHistory = @($enforcementState.EffectiveState['verdict_history'])
     if ($existingHistory.Count -gt 0) {
         $newestEntry = $existingHistory[-1]
         $newestMap = if ($newestEntry -is [System.Collections.IDictionary]) { $newestEntry } else { $newestEntry | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 }
-        if ((Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$newestMap['to_boundary'])) -eq $authorizedCanonical -and
-            [string]$newestMap['verdict_text'] -ceq [string]$VerdictText) {
+        $newestCrossingId = if ($newestMap.Contains('crossing_id')) { ([string]$newestMap['crossing_id']).Trim() } else { '' }
+        $sameBoundary = ((Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$newestMap['to_boundary'])) -eq $authorizedCanonical)
+        $isDuplicate = if (-not [string]::IsNullOrWhiteSpace($newestCrossingId) -and -not [string]::IsNullOrWhiteSpace($waitingCrossingId)) { $sameBoundary -and $newestCrossingId -ceq $waitingCrossingId }
+        else { $sameBoundary -and [string]$newestMap['verdict_text'] -ceq [string]$VerdictText }
+        if ($isDuplicate) {
             return [pscustomobject]@{
                 AuthorizedBoundary = $authorizedCanonical
                 StoredVerdict      = [string]$newestMap['verdict_text']
@@ -4844,6 +4863,8 @@ function Add-SpecrewBoundaryAuthorization {
     # 202 T011 (FR-026): new entries name their feature. Added after the id, which hashes a fixed field list, so the
     # id derivation is unchanged; legacy entries are never rewritten.
     if (-not [string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { $newAuthorization['feature_ref'] = $authorizationFeatureRef }
+    # Feature 207 E84a: the crossing this verdict answered, for the duplicate rule (added after the id, as feature_ref is).
+    if (-not [string]::IsNullOrWhiteSpace($waitingCrossingId)) { $newAuthorization['crossing_id'] = $waitingCrossingId }
     # Feature 203 T004 (FR-022, FR-023): a captured entry names the act identity it was re-derived from, never the text.
     if (-not [string]::IsNullOrWhiteSpace($citedTurnIdentity)) { $newAuthorization['turn_identity'] = $citedTurnIdentity }
     # Feature 207 E93 fix 3 (the reviewer session's ruling, 13 Dec): and the host that turn was typed on, so the sender check

@@ -891,6 +891,11 @@ function Get-SpecrewVerdictCaptureDisclosure {
         Write-SpecrewVerdictDisclosureJournal -ProjectRoot $ProjectRoot -Action 'review-budget-refused' -From ([string]$pending.LastAuthorizedBoundary) -To 'before-implement' -LeadingText '' -NowUtc $NowUtc -Source $Source
         return [string]$CaptureDetail
     }
+    # Feature 207 E84a P1: an order refusal is complete as written (what was not recorded, why, the way on).
+    if ([string]$CaptureReason -cin @('verdict-typed-before-crossing', 'verdict-crossing-time-unknown') -and -not [string]::IsNullOrWhiteSpace($CaptureDetail)) {
+        Write-SpecrewVerdictDisclosureJournal -ProjectRoot $ProjectRoot -Action ([string]$CaptureReason) -From ([string]$pending.PendingFromMarkerBoundary) -To ([string]$pending.PendingToMarkerBoundary) -LeadingText '' -NowUtc $NowUtc -Source $Source
+        return [string]$CaptureDetail
+    }
     # Feature 203 T006 (DRIFT-039 item a): A BOUNDARY ALREADY APPROVED IS SAID TO BE APPROVED. `approved for tasks` typed after
     # tasks was authorized was told that no crossing was pending and to send the phrase again when the crossing is presented,
     # a crossing that will never come back.
@@ -1481,6 +1486,23 @@ function Invoke-SpecrewBoundaryVerdictCapture {
             $result.reason = 'review-budget-refused'
             $result | Add-Member -NotePropertyName 'reason_detail' -NotePropertyValue ([string]$failure.Message) -Force
             return $result
+        }
+        # Feature 207 E84a P1: a verdict typed before its crossing was waiting, or one whose order cannot be told, is not
+        # recorded, and the human is told so in one plain sentence with the way on.
+        if (Get-Command ConvertTo-SpecrewVerdictOrderCaptureRefusal -ErrorAction SilentlyContinue) {
+            $orderTo = ''
+            try {
+                $orderPending = Get-Variable -Name pendingCrossing -Scope Local -ValueOnly -ErrorAction SilentlyContinue
+                if ($null -ne $orderPending -and $orderPending.PSObject.Properties['PendingToMarkerBoundary']) { $orderTo = [string]$orderPending.PendingToMarkerBoundary }
+            }
+            catch { $orderTo = '' }
+            $orderRefusal = ConvertTo-SpecrewVerdictOrderCaptureRefusal -Exception $_.Exception -ToBoundary $orderTo
+            if ($null -ne $orderRefusal) {
+                [Console]::Error.WriteLine("[specrew-handover] WARN VERDICT_NOT_RECORDED_ORDER $($orderRefusal.Reason)")
+                $result.reason = [string]$orderRefusal.Reason
+                $result | Add-Member -NotePropertyName 'reason_detail' -NotePropertyValue ([string]$orderRefusal.Detail) -Force
+                return $result
+            }
         }
         [Console]::Error.WriteLine("[specrew-handover] WARN VERDICT_CAPTURE_FAILED $($_.Exception.Message)")
         $result.reason = 'capture-failed'

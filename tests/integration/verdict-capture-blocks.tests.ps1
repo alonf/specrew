@@ -487,10 +487,13 @@ No open prompts.
     # writer can cite the turn and read it back; a capture with no citation records nothing.
     function New-CaptureTranscript {
         param([string]$Path, [string]$HumanText, [string]$MessageId = ('prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12)))
+        # Feature 207 E84a C: each record carries the uuid and timestamp a real Claude record always has (the host-order check
+        # finds the cited record by its uuid); the packet is written before the reply.
+        $packetAt = ([DateTimeOffset]::UtcNow.AddSeconds(-1).ToString('o') | ConvertTo-Json); $replyAt = ([DateTimeOffset]::UtcNow.ToString('o') | ConvertTo-Json)
         $lines = @(
-            ('{"role":"assistant","message":{"content":[{"type":"text","text":' + (("Packet body.`n`n<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement -->") | ConvertTo-Json) + '}]}}')
+            ('{"role":"assistant","uuid":' + ([guid]::NewGuid().ToString() | ConvertTo-Json) + ',"timestamp":' + $packetAt + ',"message":{"content":[{"type":"text","text":' + (("Packet body.`n`n<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement -->") | ConvertTo-Json) + '}]}}')
             # Feature 203 T013: the shape Claude Code writes for a typed message (turnOrigin human, promptSource typed).
-            ('{"role":"user","promptId":' + ($MessageId | ConvertTo-Json) + ',"turnOrigin":"human","promptSource":"typed","origin":{"kind":"human"},"message":{"content":[{"type":"text","text":' + ($HumanText | ConvertTo-Json) + '}]}}')
+            ('{"role":"user","uuid":' + ([guid]::NewGuid().ToString() | ConvertTo-Json) + ',"timestamp":' + $replyAt + ',"promptId":' + ($MessageId | ConvertTo-Json) + ',"turnOrigin":"human","promptSource":"typed","origin":{"kind":"human"},"message":{"content":[{"type":"text","text":' + ($HumanText | ConvertTo-Json) + '}]}}')
         )
         Set-Content -LiteralPath $Path -Value $lines -Encoding UTF8
         return $Path

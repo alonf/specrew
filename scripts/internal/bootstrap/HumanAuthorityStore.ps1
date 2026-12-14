@@ -1390,6 +1390,10 @@ function Get-SpecrewTypedAuthorityShape {
 #   boundary-mismatch    a verdict naming another boundary than the waiting one (FR-020)       reported
 #   stage-evidence-absent the waiting crossing's stage owes its artifacts                       reported
 #   missing-destination  `defer finding <id>` without `to <destination>` (FR-011)              reported
+# Set after the classifier, by Resolve-SpecrewCitedTypedAct (207 E84a), for a cited boundary verdict:
+#   verdict-not-after-packet:<why>  not this crossing's answer by host order                  not reported (a replay)
+#   ...:typed-before-crossing        no packet readable; typed before the crossing was recorded  reported (E84a P1)
+#   ...:crossing-time-unknown        no packet readable; the order cannot be told                reported (E84a P1)
 #
 # Kinds: the four FR-018 names, plus the acts today's router writes that FR-018 does not name, routed here so T004's
 # rewiring loses none of them: partial-signoff, workshop-repair and coverage-deferral. T008 removed the per-round
@@ -1768,7 +1772,9 @@ function Get-SpecrewTypedActPendingState {
         if ($null -ne $pv -and [bool]$pv.HasPendingVerdict -and -not [string]::IsNullOrWhiteSpace([string]$pv.PendingToBoundary)) {
             # Checked and absent only: an unverifiable read is not a refusal, as at the capture.
             $absent = ([bool]$pv.StageEvidenceAbsent -and -not [bool]$pv.StageEvidenceUnverifiable)
-            $crossing = [pscustomobject]@{ From = [string]$pv.PendingFromBoundary; To = [string]$pv.PendingToBoundary; StageEvidenceAbsent = $absent }
+            # Feature 207 E84a: with the crossing's id and the boundaries its packet marker names, for the host-order check.
+            $crossing = [pscustomobject]@{ From = [string]$pv.PendingFromBoundary; To = [string]$pv.PendingToBoundary; StageEvidenceAbsent = $absent
+                CrossingId = [string]$pv.CrossingId; FromMarker = [string]$pv.PendingFromMarkerBoundary; ToMarker = [string]$pv.PendingToMarkerBoundary }
         }
     }
     return [pscustomobject]@{ Crossing = $crossing; Pause = $pause; WorkshopQuestion = $null; PreBudgetReviewActs = $true }
@@ -2189,6 +2195,251 @@ function Read-SpecrewCitedTypedTurnThroughProof {
     return $read
 }
 
+function Get-SpecrewTypedTurnNames {
+    # Feature 207 E84a (ii) (the reviewer session's ruling, 13 Dec): EVERY NAME A TYPED TURN HAS HAD, from the host's record
+    # alone: the key of its message id and text, the key of its own record ('record:<uuid>'), its record ('entry:<uuid>'),
+    # and the identity the reader resolved. A ledger row can rename a turn; it can never make a spent turn look unspent,
+    # because "spent" is checked under each of these names.
+    [OutputType([string[]])]
+    param([AllowNull()]$Turn, [AllowNull()][AllowEmptyString()][string]$ResolvedIdentity)
+    $names = [System.Collections.Generic.List[string]]::new()
+    if (-not [string]::IsNullOrWhiteSpace($ResolvedIdentity)) { $names.Add($ResolvedIdentity.Trim()) | Out-Null }
+    if ($null -eq $Turn) { return [string[]]@($names) }
+    $get = { param($n) if ($Turn.PSObject.Properties[$n]) { [string]$Turn.$n } else { '' } }
+    $plain = [pscustomobject]@{ host = (& $get 'host'); message_id = (& $get 'message_id'); message_identity = (& $get 'message_identity'); text = (& $get 'text') }
+    $base = [string](Get-SpecrewTypedActIdentity -Turn $plain).Identity
+    if (-not [string]::IsNullOrWhiteSpace($base)) { $names.Add($base) | Out-Null }
+    $uuid = (& $get 'record_uuid').Trim()
+    if (-not [string]::IsNullOrWhiteSpace($uuid)) {
+        $own = [pscustomobject]@{ host = $plain.host; message_id = $plain.message_id; message_identity = $plain.message_identity; text = $plain.text; occurrence = ('record:' + $uuid) }
+        $missed = [string](Get-SpecrewTypedActIdentity -Turn $own).Identity
+        if (-not [string]::IsNullOrWhiteSpace($missed)) { $names.Add($missed) | Out-Null }
+        $names.Add('entry:' + $uuid) | Out-Null
+    }
+    return [string[]]@($names | Select-Object -Unique)
+}
+
+function Test-SpecrewCitedVerdictAfterPacket {
+    # Feature 207 E84a (i) (the reviewer session's rulings C1 and C2, 13 Dec): HOST ORDER IS THE MAIN GUARD FOR A CITED
+    # BOUNDARY VERDICT. It counts only when the newest packet marker for its boundary - searched by the host's own record
+    # time across the cited turn's transcript, the session files beside it, and the current transcript - names the
+    # crossing waiting now (the marker carries the crossing id), and the cited record comes after that marker in the same
+    # file. Everything is read from the host's transcripts; nothing under .specrew is consulted, so a lost or rewritten
+    # ledger or history cannot make an old verdict answer a new crossing: a later crossing is only ever presented through a
+    # packet whose marker comes after the old verdict, and it names another crossing. Claude and Codex, whose transcripts
+    # carry the assistant records; other hosts are not judged here (Applies = $false). A turn read from the prompt at prompt
+    # time has no record yet: it is placed at the end of the current transcript. Returns { Ok; Applies; Reason }.
+    [OutputType([pscustomobject])]
+    param(
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [AllowNull()][AllowEmptyString()][string]$TranscriptPath,
+        [AllowNull()]$Turn,
+        [AllowNull()][AllowEmptyString()][string]$ToBoundary,
+        [AllowNull()][AllowEmptyString()][string]$CrossingId,
+        [AllowNull()][AllowEmptyString()][string]$CurrentTranscriptPath,
+        # Feature 207 E84a P1: where the waiting crossing's recorded time is read, when no packet can be.
+        [AllowNull()][AllowEmptyString()][string]$ProjectRoot,
+        [switch]$PromptTime
+    )
+    $result = { param([bool]$Ok, [bool]$Applies, [string]$Reason) [pscustomobject]@{ Ok = $Ok; Applies = $Applies; Reason = $Reason } }
+    $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
+    if ($hostKey -cnotin @('claude', 'codex')) { return (& $result $true $false 'host-order-not-applicable') }
+    if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not [IO.File]::Exists($TranscriptPath)) {
+        # A prompt-time read with no transcript names no record to place; a cited record must be in its transcript.
+        if ($PromptTime) { return (& $result $true $false 'no-transcript-at-prompt') }
+        return (& $result $false $true 'no-transcript')
+    }
+    $to = ([string]$ToBoundary).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($to)) { return (& $result $false $true 'no-crossing') }
+    $citedFile = [IO.Path]::GetFullPath($TranscriptPath)
+    # Ordinal: a file named twice in different case is read twice, and a tie keeps the cited file's marker.
+    $samePath = { param([string]$Left, [string]$Right) [string]::Equals($Left, $Right, [StringComparison]::Ordinal) }
+    $markerRx = [regex]::new('SPECREW-VERDICT-BOUNDARY:\s*([a-z-]+)\s*(?:->|→|to)\s*([a-z-]+)(?:\s*@\s*(crossing-[0-9a-f]{8,}))?', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $readTime = {
+        param($o)
+        $value = if ($null -ne $o -and $o.PSObject.Properties['timestamp']) { $o.timestamp } else { $null }
+        # ConvertFrom-Json hands an ISO time back as a [datetime]; its instant is kept to the tick.
+        if ($value -is [DateTimeOffset]) { return $value }
+        if ($value -is [DateTime]) { return [DateTimeOffset]::new($value.ToUniversalTime()) }
+        $raw = [string]$value
+        $parsed = [DateTimeOffset]::MinValue
+        if (-not [string]::IsNullOrWhiteSpace($raw) -and [DateTimeOffset]::TryParse($raw, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { return $parsed }
+        return $null
+    }
+    $get = { param($n) if ($null -ne $Turn -and $Turn.PSObject.Properties[$n]) { [string]$Turn.$n } else { '' } }
+    $recordUuid = (& $get 'record_uuid').Trim()
+    $messageId = (& $get 'message_id').Trim()
+
+    # Where the cited record sits in its file: its line and its host time.
+    $citedLine = -1; $citedTime = $null; $lineCount = 0
+    $index = 0
+    foreach ($line in [IO.File]::ReadLines($citedFile)) {
+        $index++
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $hit = $false
+        if ($hostKey -ceq 'claude' -and -not [string]::IsNullOrWhiteSpace($recordUuid) -and $line.Contains($recordUuid)) { $hit = $true }
+        elseif ($hostKey -ceq 'codex' -and -not [string]::IsNullOrWhiteSpace($messageId) -and $line.Contains($messageId) -and $line.Contains('turn_context')) { $hit = $true }
+        if (-not $hit -or $citedLine -ge 0) { continue }
+        $o = $null
+        try { $o = $line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
+        $match = if ($hostKey -ceq 'claude') { $o.PSObject.Properties['uuid'] -and [string]$o.uuid -ceq $recordUuid }
+        else { [string](Get-SpecrewConversationProp $o 'type') -ceq 'turn_context' -and $o.PSObject.Properties['payload'] -and $null -ne $o.payload -and $o.payload.PSObject.Properties['turn_id'] -and [string]$o.payload.turn_id -ceq $messageId }
+        if ($match) { $citedLine = $index; $citedTime = & $readTime $o }
+    }
+    $lineCount = $index
+    if ($citedLine -lt 0) {
+        # At prompt time the host has not yet written the record: the turn is the newest thing in the current transcript.
+        if (-not $PromptTime) { return (& $result $false $true 'turn-not-in-transcript') }
+        $citedLine = $lineCount + 1
+        $citedTime = [DateTimeOffset]::UtcNow
+    }
+
+    # Every packet marker for this boundary, in the cited file, the session files beside it written since the turn, and the
+    # current transcript.
+    $files = [System.Collections.Generic.List[string]]::new()
+    $files.Add($citedFile) | Out-Null
+    if (-not [string]::IsNullOrWhiteSpace($CurrentTranscriptPath) -and [IO.File]::Exists($CurrentTranscriptPath)) {
+        $current = [IO.Path]::GetFullPath($CurrentTranscriptPath)
+        if (-not (& $samePath $current $citedFile)) { $files.Add($current) | Out-Null }
+    }
+    if ($hostKey -ceq 'claude' -and $null -ne $citedTime) {
+        try {
+            foreach ($sibling in [IO.Directory]::EnumerateFiles([IO.Path]::GetDirectoryName($citedFile), '*.jsonl')) {
+                $full = [IO.Path]::GetFullPath($sibling)
+                if (@($files | Where-Object { & $samePath $_ $full }).Count -gt 0) { continue }
+                if ([IO.File]::GetLastWriteTimeUtc($full) -lt $citedTime.UtcDateTime.AddMinutes(-1)) { continue }
+                $files.Add($full) | Out-Null
+            }
+        }
+        catch { $null = $_ }
+    }
+    $newest = $null
+    foreach ($file in $files) {
+        $isCited = & $samePath $file $citedFile
+        $index = 0
+        foreach ($line in [IO.File]::ReadLines($file)) {
+            $index++
+            if ([string]::IsNullOrWhiteSpace($line) -or -not $line.Contains('SPECREW-VERDICT-BOUNDARY')) { continue }
+            $o = $null
+            try { $o = $line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
+            # An assistant record only: a typed message quoting a marker presents nothing.
+            $content = $null
+            if ($hostKey -ceq 'claude') {
+                if ([string](Get-SpecrewConversationProp $o 'type') -cne 'assistant' -or -not $o.PSObject.Properties['message'] -or $null -eq $o.message) { continue }
+                $content = Get-SpecrewConversationProp $o.message 'content'
+            }
+            else {
+                $payload = Get-SpecrewConversationProp $o 'payload'
+                if ([string](Get-SpecrewConversationProp $o 'type') -cne 'response_item' -or $null -eq $payload -or [string](Get-SpecrewConversationProp $payload 'role') -cne 'assistant') { continue }
+                $content = Get-SpecrewConversationProp $payload 'content'
+            }
+            $parts = Get-SpecrewConversationContentText -Content $content
+            $text = $parts -join "`n"
+            $found = $markerRx.Matches($text)
+            if ($found.Count -eq 0) { continue }
+            $marker = $found[$found.Count - 1]
+            if ($marker.Groups[2].Value.Trim().ToLowerInvariant() -cne $to) { continue }
+            $time = & $readTime $o
+            # A marker with no host time is placed by its line in the cited file; in another file it cannot be placed.
+            if ($null -eq $time -and -not $isCited) { continue }
+            $candidate = [pscustomobject]@{ File = $file; Line = $index; Time = $time; Crossing = $marker.Groups[3].Value.Trim().ToLowerInvariant(); IsCited = $isCited }
+            if ($null -eq $newest) { $newest = $candidate; continue }
+            $later = if ($null -ne $candidate.Time -and $null -ne $newest.Time -and $candidate.Time -ne $newest.Time) { $candidate.Time -gt $newest.Time }
+            elseif ((& $samePath $candidate.File $newest.File)) { $candidate.Line -gt $newest.Line }
+            else { $false }
+            if ($later) { $newest = $candidate }
+        }
+    }
+    $waitingId = ([string]$CrossingId).Trim().ToLowerInvariant()
+    # Feature 207 E84a P1 (the reviewer session's ruling, 14 Dec): WHERE NO HOST PACKET IS READABLE, THE ORDER RULE FALLS BACK
+    # TO "TYPED AFTER THE CROSSING WAS RECORDED". A verdict typed in a genuinely new session (the packet sits in an older
+    # session file, which the scan above does not read), or in a new Codex rollout, has no packet here; refusing it refused
+    # the human's real approval. The waiting crossing's recorded_at is written by the sync when the crossing is recorded,
+    # before any packet for it, so a turn typed before it cannot answer it: a cycle-1 turn cited for a later crossing is
+    # still refused. That is no weaker than before E84a, which had no order rule at all. recorded_at is a Specrew-written
+    # field, so a rewrite of start-context could move it: the same trust class as the ledger, and used only where no host
+    # packet exists. With no recorded time, or no host time on the cited record, the order cannot be told: refused, named.
+    $timeRule = {
+        if ($null -eq $citedTime) { return (& $result $false $true 'crossing-time-unknown') }
+        $recordedAt = $null
+        try {
+            if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
+                $contextFile = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/start-context.json'
+                if ([IO.File]::Exists($contextFile)) {
+                    $context = [IO.File]::ReadAllText($contextFile) | ConvertFrom-Json -Depth 32 -ErrorAction Stop
+                    $enforcement = if ($context.PSObject.Properties['boundary_enforcement']) { $context.boundary_enforcement } else { $null }
+                    $pendingCrossing = if ($null -ne $enforcement -and $enforcement.PSObject.Properties['pending_crossing']) { $enforcement.pending_crossing } else { $null }
+                    if ($null -ne $pendingCrossing -and $pendingCrossing.PSObject.Properties['recorded_at']) {
+                        $pendingId = if ($pendingCrossing.PSObject.Properties['crossing_id']) { ([string]$pendingCrossing.crossing_id).Trim().ToLowerInvariant() } else { '' }
+                        if ([string]::IsNullOrWhiteSpace($waitingId) -or $pendingId -ceq $waitingId) {
+                            $recordedAt = & $readTime ([pscustomobject]@{ timestamp = $pendingCrossing.recorded_at })
+                        }
+                    }
+                    elseif ([string]::IsNullOrWhiteSpace($waitingId) -and $null -ne $enforcement -and -not $enforcement.PSObject.Properties['pending_crossing'] -and
+                        $context.PSObject.Properties['session_state'] -and $null -ne $context.session_state -and $context.session_state.PSObject.Properties['recorded_at']) {
+                        # LEGACY PENDING SHAPE (decided once, as WL1): a project whose state predates crossing-scoped pending
+                        # has no pending_crossing field at all - only new code writes it - and its waiting crossing is the
+                        # session_state's, whose recorded_at is that arrival's time. Used only when the field is absent.
+                        $recordedAt = & $readTime ([pscustomobject]@{ timestamp = $context.session_state.recorded_at })
+                    }
+                }
+            }
+        }
+        catch { $recordedAt = $null }
+        if ($null -eq $recordedAt) { return (& $result $false $true 'crossing-time-unknown') }
+        if ($citedTime -lt $recordedAt) { return (& $result $false $true 'typed-before-crossing') }
+        return (& $result $true $true 'typed-after-crossing')
+    }
+    if ($null -eq $newest) { return (& $timeRule) }
+    # Feature 207 E84a P2: a marker with no "@ crossing-" suffix was written before markers carried the crossing (FR-024),
+    # or by a pending state with no crossing id. It names no crossing, so it is not "another crossing": a cited record
+    # before it in the same file is still not after it, and otherwise the recorded time decides, as with no packet.
+    if ([string]::IsNullOrWhiteSpace($newest.Crossing)) {
+        if ($newest.IsCited -and $citedLine -le $newest.Line) { return (& $result $false $true 'not-after-packet') }
+        return (& $timeRule)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($waitingId) -and $newest.Crossing -cne $waitingId) { return (& $result $false $true 'packet-of-another-crossing') }
+    if (-not $newest.IsCited) { return (& $result $false $true 'newer-packet-elsewhere') }
+    if ($citedLine -le $newest.Line) { return (& $result $false $true 'not-after-packet') }
+    return (& $result $true $true 'after-packet')
+}
+
+function Get-SpecrewVerdictOrderRefusalText {
+    # Feature 207 E84a P1 (the reviewer session's ruling, 14 Dec): THE TWO ORDER REFUSALS A REAL APPROVAL CAN MEET, SAID
+    # PLAINLY. Each says what was not recorded, why, that nothing is lost, and the one way on. Empty for any other reason.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Reason, [AllowNull()][AllowEmptyString()][string]$ToBoundary)
+    $short = ([string]$Reason).Trim()
+    if ($short.StartsWith('verdict-not-after-packet:', [StringComparison]::Ordinal)) { $short = $short.Substring('verdict-not-after-packet:'.Length) }
+    $to = ([string]$ToBoundary).Trim()
+    $phrase = if ([string]::IsNullOrWhiteSpace($to)) { 'the approval line' } else { "'approved for $to'" }
+    if ($short -ceq 'typed-before-crossing') {
+        return ("Specrew did not record this approval: it was typed before this boundary was waiting. Nothing you wrote is lost. Type {0} again now, as a normal chat message." -f $phrase)
+    }
+    if ($short -ceq 'crossing-time-unknown') {
+        return ("Specrew did not record this approval: it could not tell whether it was typed after this boundary started waiting. Nothing you wrote is lost. Ask the crew to show the decision again, then type {0} as a normal chat message." -f $phrase)
+    }
+    return ''
+}
+
+function ConvertTo-SpecrewVerdictOrderCaptureRefusal {
+    # Feature 207 E84a P1: the boundary writer refuses a cited turn by throwing, with the act's reason in the exception's
+    # Data['specrew_reason']. The capture turns the two reported order refusals into its outcome: a reason of its own and
+    # the sentence to show (Get-SpecrewVerdictCaptureDisclosure says it as written). $null for anything else.
+    [OutputType([pscustomobject])]
+    param([AllowNull()]$Exception, [AllowNull()][AllowEmptyString()][string]$ToBoundary)
+    $failure = $Exception
+    while ($null -ne $failure) {
+        $reason = if ($null -ne $failure.Data) { [string]$failure.Data['specrew_reason'] } else { '' }
+        $text = Get-SpecrewVerdictOrderRefusalText -Reason $reason -ToBoundary $ToBoundary
+        if (-not [string]::IsNullOrWhiteSpace($text)) {
+            return [pscustomobject]@{ Reason = ('verdict-' + $reason.Substring($reason.LastIndexOf(':') + 1)); Detail = $text }
+        }
+        $failure = $failure.InnerException
+    }
+    return $null
+}
+
 function Resolve-SpecrewCitedTypedAct {
     # The act a cited turn IS: re-read from the host's record and classified against what waits now. Pure apart from
     # reading the stores. Text is the human's own line (outside any paste the host marks), for the act's writer; a
@@ -2214,7 +2465,29 @@ function Resolve-SpecrewCitedTypedAct {
         return $act
     }
     if ($null -eq $Pending) { $Pending = Get-SpecrewTypedActPendingState -ProjectRoot $ProjectRoot }
-    $act = Resolve-SpecrewTypedAct -Turn $read.Turn -Pending $Pending -RecordedIdentities (Get-SpecrewTypedActRecordedIdentities -ProjectRoot $ProjectRoot)
+    $recordedIdentities = @(Get-SpecrewTypedActRecordedIdentities -ProjectRoot $ProjectRoot)
+    $act = Resolve-SpecrewTypedAct -Turn $read.Turn -Pending $Pending -RecordedIdentities $recordedIdentities
+    # Feature 207 E84a (ii): spent under every name the turn's record gives it, so a renamed turn is still spent.
+    if ([string]$act.Kind -cne 'none') {
+        foreach ($name in @(Get-SpecrewTypedTurnNames -Turn $read.Turn -ResolvedIdentity ([string]$act.TurnIdentity))) {
+            if ($recordedIdentities -ccontains $name) { $act.Kind = 'none'; $act.Reason = 'already-recorded'; $act.Report = $false; break }
+        }
+    }
+    # Feature 207 E84a (i): a cited boundary verdict answers the waiting crossing's packet, by host order, or nothing.
+    if ([string]$act.Kind -ceq 'boundary-verdict' -and $null -ne $Pending -and $Pending.PSObject.Properties['Crossing'] -and $null -ne $Pending.Crossing) {
+        $crossing = $Pending.Crossing
+        $toMarker = if ($crossing.PSObject.Properties['ToMarker'] -and -not [string]::IsNullOrWhiteSpace([string]$crossing.ToMarker)) { [string]$crossing.ToMarker } else { [string]$crossing.To }
+        $crossingId = if ($crossing.PSObject.Properties['CrossingId']) { [string]$crossing.CrossingId } else { '' }
+        $turnHost = if ($read.Turn.PSObject.Properties['host'] -and -not [string]::IsNullOrWhiteSpace([string]$read.Turn.host)) { [string]$read.Turn.host } else { [string]$HostKind }
+        $order = Test-SpecrewCitedVerdictAfterPacket -HostKind $turnHost -TranscriptPath $TranscriptPath -Turn $read.Turn -ToBoundary $toMarker -CrossingId $crossingId `
+            -ProjectRoot $ProjectRoot -PromptTime:(-not [string]::IsNullOrWhiteSpace($PromptText))
+        if ([bool]$order.Applies -and -not [bool]$order.Ok) {
+            # E84a P1: the two refusals a human can meet with a real approval are reported, each in one plain sentence
+            # (Get-SpecrewVerdictOrderRefusalText); a replayed old turn is not a loss and stays unreported.
+            $act.Kind = 'none'; $act.Reason = 'verdict-not-after-packet:' + [string]$order.Reason
+            $act.Report = ([string]$order.Reason -cin @('typed-before-crossing', 'crossing-time-unknown'))
+        }
+    }
     $own = [string]$read.Turn.text
     try {
         $form = Resolve-SpecrewApprovalForm -Text $own -HostKind ([string]$read.Turn.host)
@@ -2288,12 +2561,25 @@ function Write-SpecrewTypedAct {
             $pv = Get-SpecrewPendingVerdictState -ProjectRoot $ProjectRoot
             # F-198 FR-005: an authorization behind the working crossing is a reconciliation, recorded as retroactive.
             $kind = if ((Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$pv.PendingToBoundary)) -ne (Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$pv.WorkingBoundary))) { 'retroactive' } else { 'standard' }
+            # Feature 207 E84a FW1: the writer reports what happened. The authorization writer returns the same shape for an
+            # entry it added and for a duplicate it left alone, so the entries are counted before and after.
+            $countEntries = {
+                $contextFile = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/start-context.json'
+                try { return @((([IO.File]::ReadAllText($contextFile)) | ConvertFrom-Json -Depth 20 -ErrorAction Stop).boundary_enforcement.verdict_history | Where-Object { $null -ne $_ }).Count }
+                catch { return -1 }
+            }
+            $entriesBefore = & $countEntries
             $evidence = if (-not [string]::IsNullOrWhiteSpace($TranscriptPath) -and [IO.File]::Exists($TranscriptPath)) { 'hook-captured-from-transcript' } else { 'hook-captured-user-prompt' }
             $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $ProjectRoot -CurrentBoundary ([string]$pv.PendingFromBoundary) -AuthorizedBoundary ([string]$pv.PendingToBoundary) `
                 -AuthorizingHuman 'unattributed' -VerdictText ([string]$act.VerdictText) -EvidenceSource $evidence -Kind $kind `
                 -TurnIdentity $TurnIdentity -TranscriptPath $TranscriptPath -PromptText $PromptText -HostKind $HostKind -MessageIdentity $MessageIdentity
             if (Get-Command Sync-SpecrewPendingVerdictArtifactAfterAuthorization -ErrorAction SilentlyContinue) {
                 try { Sync-SpecrewPendingVerdictArtifactAfterAuthorization -ProjectRoot $ProjectRoot -NowUtc $NowUtc } catch { $null = $_ }
+            }
+            $entriesAfter = & $countEntries
+            if ($entriesBefore -ge 0 -and $entriesAfter -ge 0 -and $entriesAfter -le $entriesBefore) {
+                $act.Kind = 'none'; $act.Reason = 'already-recorded-same-verdict'; $act.Report = $false
+                return $result
             }
             $result.Written = $true
         }
