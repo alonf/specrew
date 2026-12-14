@@ -1451,7 +1451,8 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
   - E82, the CI and platform coverage gap: four suites never run on Linux in CI; a PowerShell 7.5-only call
     (`ConvertFrom-Json -DateKind`) under a 7.0 manifest; a missing `gh` failing instead of skipping; two Windows-only
     share-mode cases not marked. The product code is to be checked for 7.5-only features as part of it. Iteration 4,
-    with E69 and E73.
+    with E69 and E73. The share-mode cases are one fix with E102 (the reviewer session's ruling, 14 Dec): E102 carries
+    the measurement and the fix plan, in DRIFT-047's addendum.
   - E83, the queued-command proof gap: a queued message turn gets no proof line (one turn on the desktop, one in this
     worktree). Iteration 4; part A9b did not reach queued commands.
   - E90 (new), the fixed start-up cost of each Stop provider. Handover and conformance each take about 3 s with proofs
@@ -1908,11 +1909,35 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
 - **Class closure**: a change to which review stop waits that reads an older iteration, ignores a later run or reset,
   falls back feature-wide, binds a stop line or `stop the review here` to a closed stop, or lets a closed stop move a
   typed line to or from the waiting crossing fails a named case of this suite in the lane.
-- **Seen on the way, not this change**: on the Linux (WSL) clone, `typed-authority-capture.tests.ps1` fails the same two
+- **Finding E102, not this change**: on the Linux (WSL) clone, `typed-authority-capture.tests.ps1` fails the same two
   cases at `450277896` and at `9971d9b4d` (W66 `allowance-reset consumption reports its outcome and verifies its own
-  stamp`, W70 `a turn that cannot be RECORDED as exhausted does not mint at all`); both pass on Windows. Recorded for
-  the round-8 lane re-measure, not fixed here.
+  stamp`, W70 `a turn that cannot be RECORDED as exhausted does not mint at all`); both pass on Windows. The reviewer
+  session ruled it a finding (E102), with its cause and placement in DRIFT-047's addendum: iteration 4, as one fix with
+  E82.
 - **Effort**: rework, outside the cap; not yet rated.
+- **Addendum, 14 Dec: the push and a CI red that was the runner**.
+  - E100's honesty on `d346fb839` passed: 135/135 in 1,006.6 s, home hook files matching before and after. It was
+    pushed (`450277896..d346fb839`) after E99's three CI runs were green.
+  - CI on `d346fb839`: Test 49245161284 succeeded. Cross-Platform Validation 49245161328 failed in one job,
+    "Deterministic fake-provider review runtime (windows-latest)". In `review-cross-platform-fault-matrix.Tests.ps1`,
+    6 passed and 7 failed. The claude, codex, copilot and cursor-agent fake launches passed. From the 5th launch on,
+    every fake provider child died at start-up with exit code -1073741502 (0xC0000142, STATUS_DLL_INIT_FAILED), and the
+    timeout case did not reach `timed-out`. The same job passed on `450277896` an hour earlier, on the same runner
+    image (windows-2025-vs2026, 20261207.335.1). It was the only non-green Cross-Platform Validation run in the last
+    40 (the reviewer session's count).
+  - The crew stopped: nothing was pushed on top and nothing was rerun.
+  - The maintainer's words, answering the reviewer session's question whether to rerun only the failed job: "Rerun
+    failed job (Recommended)" (10:42 local, 14 Dec, relayed). The reviewer session started attempt 2, failed jobs
+    only. It succeeded.
+  - Local diagnostic, by the reviewer session's ruling: the suite alone, three times on each of `d346fb839` and
+    `450277896`, run alternately, each in a temp clone with a private home. All six runs passed 13 of 13 in about 30 s.
+    There was no 0xC0000142, no fake-provider or sleeper process was left after any run, and the machine's process
+    count did not grow. Home hook files matched before and after.
+  - Cleanup, read: each Windows invoke closes its job object in a `finally` and disposes the process. The job is
+    configured to kill its tree when the handle closes. No leak between cases was found.
+  - Recorded as a runner fault, with the 0xC0000142 evidence above. A probable mechanism, not proven: each Windows case
+    starts cmd.exe and Windows PowerShell 5.1 with a console, and a small runner's session can run out of desktop heap
+    after a few consoles.
 <!--
   Every new ### DRIFT-... event includes:
 
