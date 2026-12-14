@@ -22,12 +22,12 @@
 
 ## Summary
 
-**Total drift events**: 49
-**Resolution rate**: 98% (48/49 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 51
+**Resolution rate**: 98% (50/51 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048 and DRIFT-050, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
-DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
+DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
@@ -2041,6 +2041,117 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
     beta with E101 and placed before round 8.
   - The maintainer's words on the limits (14:52 local, relayed): "Yes, 1,800 s and 900 s (Recommended)"
     (`cd2f7333b`).
+
+### DRIFT-050 — A boundary verdict already spent could be spent again for a later crossing (E84a, E108; rework, iteration 1)
+
+- **Origin**: the Q4 scenario test (ruled 18:31, 12 Dec; run 13 Dec). A cited cycle-1 "approved for before-implement"
+  was recorded again for a later crossing to the same boundary, and cleared it, after ledger rewrites, a truncated or
+  deleted ledger with its used marks removed, or from an old session.
+- **What the user sees**: a boundary the human never approved advances on an approval they typed for an earlier
+  crossing. Nothing tells them.
+- **Cause**: the writer re-derived the cited turn and checked it against the ledger and the used marks only. Once those
+  were rewritten or lost, nothing tied the turn to the crossing it answered. The duplicate rule compared boundary pairs
+  and words, not crossings. The writer also reported a write when it had left an entry alone.
+- **How it got through**: every capture case had one crossing per boundary, an intact ledger and one session.
+- **Fix** (red `1d0b83142`, fix `13044602f`), by the reviewer session's rulings (13 to 15 Dec):
+  - Host order (Claude and Codex; Copilot and Cursor not applicable, no ordered record to read): the cited record must
+    come after the newest packet marker for the waiting crossing, in the cited file, the session files beside it
+    written since the turn, and the current transcript. At the prompt event the host has not written the user record
+    yet (a downstream Claude transcript, 13 Dec: the hook's output at 22:17:27.0Z, the record at 22:17:30.4Z); the
+    capture passes the prompt text, and the turn is placed as the newest line (R7).
+  - P1, accepted 14 Dec: where no packet is readable, the crossing's recorded time decides: the start context's
+    `pending_crossing.recorded_at`, when its crossing id is the waiting one. Stated plainly: this is the time Specrew's
+    own boundary sync wrote into `.specrew/start-context.json`. It is in the same trust class as the pending crossing
+    itself, which the same file already holds and which already decides what is waiting, so it adds no new place an
+    agent could forge. The reviewer session measured that `claude --resume` appends to the same transcript, so the
+    packet rule alone fails only in a new session; P1 covers the new session (R1 Claude, R2 Codex).
+  - The legacy pending shape (ruling A, 15 Dec): with no `pending_crossing` field and no crossing id, the session
+    state's `recorded_at` is the crossing's time (R6a, R6b). With no time at all the verdict is refused as order
+    unknown.
+  - P2: a marker with no `@ crossing-` suffix names no crossing, so the time rule decides (R4a, R4b).
+  - Every name a turn was spent under is checked. The duplicate rule keys on the stored `crossing_id`. `Written` means
+    an entry was added.
+  - The two order refusals reach the human as one sentence each, through the capture's not-recorded report: "Specrew
+    did not record this approval: it was typed before this boundary was waiting. Nothing you wrote is lost. Type
+    {phrase} again now, as a normal chat message." The other says it could not tell the order, and asks the human to
+    have the decision shown again.
+- **Deviation from the ruling, R5**: the ruled R5 (blank `recorded_at`) cannot reach the order rule. The validator drops
+  a crossing with no recorded time ("no-pending-crossing"), so nothing waits. R5 tests a cited record with no host
+  time, which is refused as order unknown. R5b keeps the blank `recorded_at`: nothing is recorded.
+- **Correction on B**: I first reported the prompt-event refusals as a product gap and threaded a new parameter through
+  the writer. The parked fix already placed a prompt-time turn: the prompt event always cites by message id with the
+  prompt text, which switches the placement. My mutation of the new parameter survived, which showed it. The parameter
+  is removed. MP8 now drops the existing switch, and R7 catches it.
+- **Fixtures** (ruling C, expectations unchanged): eight suites wrote Claude records without the `uuid` and
+  `timestamp` every real Claude record carries. The host-order check finds the cited record by its uuid, so these
+  fixtures could not be placed. They now write both, the packet before the reply. Five came from the neighbour run
+  (verdict-capture-blocks, crossing-mint-gate, new-feature-reset, review-budget-snapshot, verdict-pairing). The honesty
+  suite found `HookVerdictCapture.Tests.ps1`. A search for test files writing typed Claude records without a uuid found
+  seven; two of them were red on the fix and green at `667ab10bc`: `agent-led-workshop-replay.tests.ps1` (its user
+  record is written before the prompt hook, so the capture cites it by its uuid) and `crossing-presentation.tests.ps1`.
+  The other four (hook-budget-workshop-record, workshop-stop-sender-check-cost, mint-path-fixtures,
+  typed-authority-capture) do not reach the boundary capture and stay as they are.
+- **E108**, found inside this fix before it shipped: the packet scan read `$o.type` directly. Under strict mode that
+  throws on a record with no type field, and the capture failed outright (`VERDICT_CAPTURE_FAILED`) instead of
+  recording or refusing. All three reads go through `Get-SpecrewConversationProp`. Not a released defect: `667ab10bc`
+  (beta42) has neither the check nor the reads. Real Claude and Codex records carry a type, so only a foreign or damaged
+  line reaches it. R8 and mutation MP9 guard it.
+- **Release notes**: beta42's E84a line (`docs/release-notes-v0.40.0-beta42.md:104`) stays true. Its clause "no
+  automatic path cites an old turn" holds: the Stop recovery in `HandoverStore.ps1` passes `-ExceptBoundaryVerdict`
+  to the writer, which returns before recording a boundary verdict. That has been true since `c0e3df139` (203 T004,
+  4 Nov) and was true at `667ab10bc`.
+- **Checks**: the red, 39 cases on `667ab10bc`, the product unchanged: Windows 19 failed, Linux (WSL) 19 failed, the
+  same cases. On the fix: 0 failed on both. 13 mutations, each caught: M1 to M4, MP1 to MP9. The 35 neighbour suites,
+  the three fixture suites the honesty run and the search found, and the structural set (16) green. Linux, on a full copy: the five fixture suites green. The home hook files were
+  unchanged (19) before and after each run.
+- **Still open for the push**: the `f207-i001-suites` lane gains this suite (about 95 s alone). Its 1,900 s limit was
+  set on 940 s measured; it is re-timed before the next push or round.
+- **Class closure**: the host-order check in the writer itself. Every writer path that records a boundary verdict from a
+  cited turn goes through `Resolve-SpecrewCitedTypedAct`. A turn that does not follow the waiting crossing's packet, or
+  its recorded time, is refused there whatever the ledger says, and the 13 mutations show each part is load-bearing.
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-051 — Scope records: the CI work item takes the census and the slow-suite splits; E109 found (E82, E101, E102, E109, E110; records, iteration 1)
+
+- **The CI work item** (the maintainer's "Yes", about 00:24 local on 15 Dec, relayed by the reviewer session): a separate
+  `devops` work item speeds up CI without losing coverage, in its own worktree and branch with its own crew, starting
+  after beta42 publishes. From then on it owns `.github/workflows/*`, `tests/full-powershell-test-sweep.ps1`,
+  `tests/f198-regression-suite.ps1`, and the slow-suite splits. So **E101** and **E102** leave 207's iteration 4, and
+  **E82**'s share-mode cases go with E102 (one fix, DRIFT-047's addendum). 207 keeps **E107** (the validator's slowness
+  is product code) and every product fix. `.specrew/verification-plan.json` lanes stay 207's; a 207 fix that needs one
+  of the CI work item's files is raised with the reviewer session first.
+- **E109**, found on a downstream project (read-only, 15 Dec): the validator warns `handoff-block-missing` at every
+  boundary, although each packet was shown. The sync writes a `.specrew/handoff-evidence.json` event before the packet
+  exists (`sync-boundary-state.ps1`, `Add-SpecrewHandoffEvidence -HandoffText $HandoffText`). Nothing in the product
+  passes the packet text, so every event has empty `response_text` and `handoff_present: false`, and nothing updates
+  it afterwards. The producer dates from `b93581696` (29 May, F-049 T006). It assumed the handoff came before the sync;
+  today the sync comes first. This checkout's own file shows the same: 6 events, none with text.
+  - The per-session presentation record (`.specrew/runtime/turn-end/<session>/presented-crossings.json`) is not a
+    durable substitute. It is cleared at a new, resumed or compacted session and after the 8-hour gap, and it is
+    runtime state. The live packet check already runs at Stop.
+  - Accepted fix, iteration 2 (texts and warnings): the sync writes an event only when it carries packet text, and the
+    validator treats an empty event with no commit message as no claim, so existing files go quiet without a migration.
+    A carried text is still validated. Rejected: completing the event at Stop, which would join two stores keyed
+    differently to repeat a check Stop already enforces. A red: a real sync with no packet text, then validate, gives no
+    warning, while a carried non-packet text still warns; and a mutation that writes empty events again. The
+    `non-specrew-session-bypass` fixture at line 144 is read before its pin changes; this record will say whether that
+    pin changes on purpose.
+  - For the next beta's release notes: "a boundary 'handoff-block-missing' warning on every boundary is noise; fixed in
+    E109".
+- **E110**, found while checking a wide-scope governance run for the reviewer session (15 Dec): the plan-status check
+  (`validate-governance.ps1`, the review.md rule) asks `Get-SpecrewRecordApprovalState` whether review-signoff is still
+  pending, and that function reads a start context naming another feature as "decided". So on any checkout working on
+  feature B, every earlier feature's iteration in review fails wide-scope governance with "plan.md status 'executing'
+  is stale". Two parallel worktrees hit it. Reproduced on a temp clone of this branch, scoped to `origin/main`: no
+  start context gives exit 0 with a warning; this worktree's start context gives exit 0; the same file naming another
+  feature gives exit 1 with that message. Iteration 001's status stays `executing`, which is what the before-implement
+  sync writes; `reviewing` comes with the review-signoff sync. The reviewer session's lean: read another feature's start
+  context as "unknown" (warn and pass) and keep "decided" for the same feature and iteration. A red and a mutation come
+  with the fix, placed in iteration 2. Not urgent: GitHub CI has no start context.
+- **Class closure**: NONE — scope and placement records; E109's and E110's class closure comes with their fixes in
+  iteration 2.
+- **Effort**: records; none.
+
 <!--
   Every new ### DRIFT-... event includes:
 
