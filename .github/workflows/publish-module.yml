@@ -95,6 +95,19 @@ jobs:
     # windows-latest deliberately: it is the platform the publish job runs on, so the census
     # measures the same environment the package is built in. NEVER add continue-on-error or an `if`
     # that can skip this - a gate that can be waved through is not a gate.
+    #
+    # SHARDED (devops/ci-speed, the maintainer's "Yes" of about 00:24 on 15 Dec 2026). One runner took 117 of its 120
+    # minutes on the beta42 census (run 49391027630), and each of four runs timed out a different set of slow files
+    # under the four-way overlap. The census is split into a deterministic partition over several standard runners
+    # (free for this public repository; larger runners are billed and are not used). The union of the shards is the
+    # whole census and no file is in two shards (tests/unit/full-sweep-shard-partition.tests.ps1), so this is the same
+    # gate, not a sample. fail-fast is off so every shard reports, and publish-module needs every shard green.
+    # Rollback: revert this job and the sweep's -ShardIndex/-ShardCount commit.
+    name: full-test-census (shard ${{ matrix.shard }} of 4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: windows-latest
     # 207 (E101): 90 to 120 minutes for beta42, the maintainer's words of 14 Dec 2026: "Yes, 900 s and 120 min
     # (Recommended)". The census ran 78.5 of its 90 minutes in dry run 49237799938, and three suites now run to 600 or
@@ -178,24 +191,36 @@ jobs:
             'tests/integration/start-recovery-flow.tests.ps1'
             'tests/integration/start-command-non-interactive-first-run.tests.ps1'
           )
-          ./tests/full-powershell-test-sweep.ps1 -MaxParallel 4 -PerFileTimeoutSeconds 420 -ExcludeRelativePath $betaException
+          ./tests/full-powershell-test-sweep.ps1 -MaxParallel 4 -PerFileTimeoutSeconds 420 -ExcludeRelativePath $betaException -ShardIndex ${{ matrix.shard }} -ShardCount 4
           if ($LASTEXITCODE -ne 0) {
-            Write-Host 'Release gate FAILED: at least one test file on disk did not pass.' -ForegroundColor Red
+            Write-Host 'Release gate FAILED: at least one test file in shard ${{ matrix.shard }} of 4 did not pass.' -ForegroundColor Red
             Write-Host 'The verification lanes are a curated subset; this gate is the whole tree.' -ForegroundColor Yellow
             exit 1
           }
-          Write-Host 'Release gate PASSED: every named test file on disk is green.' -ForegroundColor Green
+          Write-Host 'Release gate shard ${{ matrix.shard }} of 4 PASSED: every named test file in this shard is green; publish needs all four.' -ForegroundColor Green
 
       # WHY always(): the artifact is only interesting when the gate FAILED, and a failing step would
       # otherwise skip it - which is exactly how the 2026-08-31 census failure ended up with 23
       # filenames and no reasons, costing a full local reproduction to triage. if-no-files-found:
       # ignore keeps a green run from failing on a file the passing path never writes.
+      # One artifact per shard: an artifact name can be uploaded once per run.
       - name: Upload census failure diagnostics
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: full-test-census-failures
+          name: full-test-census-failures-shard-${{ matrix.shard }}
           path: ${{ runner.temp }}/specrew-full-sweep-failures.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # The measured per-file durations, green or red: the input for rebalancing the shards and for splitting slow
+      # suites. The sweep writes it on every run that reaches its end; a timed-out job leaves none.
+      - name: Upload census per-file timings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-test-census-timings-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/specrew-full-sweep-timings.json
           if-no-files-found: ignore
           retention-days: 30
 
