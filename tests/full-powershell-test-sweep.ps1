@@ -14,14 +14,29 @@ FailedCount=0. Direct assertion scripts run with -File semantics.
 
 -ListOnly prints the files the sweep would run, one "LIST <kind> <path>" line each, and exits 0
 before running any of them.
+
+-ShardIndex/-ShardCount run one deterministic part of the census, so the release gate can spread it over
+several runners (devops/ci-speed). The default 1 of 1 is the whole census, unchanged. The partition is
+taken before -ExcludeRelativePath, so excluding a file never moves another file to a different shard; the
+union of all shards is the unsharded list and no file is in two shards
+(tests/unit/full-sweep-shard-partition.tests.ps1). Held files are listed by shard 1 only.
+
+Every run writes a per-file timing record (path, kind, status, seconds, shard): under Actions to
+RUNNER_TEMP/specrew-full-sweep-timings.json, so the workflow can upload it, and elsewhere to a unique
+temp file. It is the measured input for rebalancing the shards.
 #>
 [CmdletBinding()]
 param(
     [ValidateRange(1, 16)][int]$MaxParallel = 4,
     [ValidateRange(1, 3600)][int]$PerFileTimeoutSeconds = 300,
     [string[]]$ExcludeRelativePath = @(),
+    [ValidateRange(1, 64)][int]$ShardIndex = 1,
+    [ValidateRange(1, 64)][int]$ShardCount = 1,
     [switch]$ListOnly
 )
+if ($ShardIndex -gt $ShardCount) {
+    throw ("-ShardIndex {0} is outside -ShardCount {1}: shards are numbered 1 to {1}." -f $ShardIndex, $ShardCount)
+}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -34,26 +49,16 @@ $census = @(Get-SpecrewTestCensus -RepoRoot $repoRoot)
 # Held tests are listed, never run: a script nothing ran before the census counted it is read for home
 # writes first (tests/support/test-census.ps1).
 $heldTests = @($census | Where-Object { $_.Included -and $_.Held })
-$files = @($census |
-        Where-Object { $_.Included -and -not $_.Held -and $excludedHere -notcontains $_.Path } |
+# Every included, non-held file, BEFORE -ExcludeRelativePath: the shard partition below is taken over this
+# list, so an exclusion removes a file from its own shard and moves nothing else.
+$candidates = @($census |
+        Where-Object { $_.Included -and -not $_.Held } |
         ForEach-Object {
             $item = Get-Item -LiteralPath (Join-Path $repoRoot $_.Path)
             $kindByPath[$item.FullName] = $_.Kind
             $item
         } |
         Sort-Object FullName)
-
-if ($ListOnly) {
-    foreach ($file in $files) {
-        Write-Output ('LIST {0} {1}' -f $kindByPath[$file.FullName], ($file.FullName.Substring($repoRoot.Length + 1) -replace '\\', '/'))
-    }
-    foreach ($entry in $heldTests) { Write-Output ('HELD {0} {1}' -f $entry.Kind, $entry.Path) }
-    Write-Output ('LIST-TOTAL {0}' -f $files.Count)
-    Write-Output ('HELD-TOTAL {0}' -f $heldTests.Count)
-    exit 0
-}
-
-$baseline = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all)
 
 # A file-level bound prevents wedges, but the default must not misclassify known, intentionally broad integration
 # matrices. The changed-only suite creates fourteen isolated repositories and runs the full validator in each one;
@@ -122,6 +127,55 @@ foreach ($relativePath in @(
         'tests\integration\feature-018-render-budget.ps1')) {
     [void]$serialRelativePaths.Add($relativePath)
 }
+
+# THE SHARD PARTITION (devops/ci-speed). One runner took 117 of its 120 minutes on the beta42 census, and each run
+# timed out a different set of slow files under the four-way overlap; the census is split over several runners
+# instead. The split is deterministic and depends only on the census and the two tables above, never on
+# -MaxParallel, -PerFileTimeoutSeconds or -ExcludeRelativePath, so every shard of one commit computes the same
+# partition.
+#
+# Greedy, longest first: each file gets an estimated cost in wall-clock seconds of its shard, the files are taken in
+# descending cost (then path), and each goes to the shard with the lowest total so far (ties to the lowest index).
+# No per-file durations were recorded before this change, so the cost is a model: a file with a timeout override is
+# a known-slow file and is estimated at half its ceiling, any other file at 45 seconds (603 files in about 113
+# minutes at four-way overlap). A parallel file shares the runner with three others, so it costs a quarter of its
+# duration; a serial file drains the window and costs its whole duration. The timing records each run writes are the
+# measured input for replacing this model.
+$shardPartitionWidth = 4
+$shardDefaultSeconds = 45
+$shardTotals = [double[]]::new($ShardCount)
+$shardByRelativePath = @{}
+$costed = @($candidates | ForEach-Object {
+        $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
+        $seconds = if ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 } else { [double]$shardDefaultSeconds }
+        $cost = if ($serialRelativePaths.Contains($relativePath)) { $seconds } else { $seconds / $shardPartitionWidth }
+        [pscustomobject]@{ RelativePath = $relativePath; Key = ($relativePath -replace '\\', '/'); Cost = $cost }
+    })
+foreach ($entry in @($costed | Sort-Object -Property @{ Expression = 'Cost'; Descending = $true }, @{ Expression = 'Key'; Descending = $false })) {
+    $target = 0
+    for ($shard = 1; $shard -lt $ShardCount; $shard++) { if ($shardTotals[$shard] -lt $shardTotals[$target]) { $target = $shard } }
+    $shardTotals[$target] += $entry.Cost
+    $shardByRelativePath[$entry.RelativePath] = $target + 1
+}
+
+$files = @($candidates | Where-Object {
+        $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
+        $shardByRelativePath[$relativePath] -eq $ShardIndex -and $excludedHere -notcontains ($relativePath -replace '\\', '/')
+    })
+$shardHeldTests = if ($ShardIndex -eq 1) { $heldTests } else { @() }
+
+if ($ListOnly) {
+    if ($ShardCount -gt 1) { Write-Output ('SHARD {0}/{1}' -f $ShardIndex, $ShardCount) }
+    foreach ($file in $files) {
+        Write-Output ('LIST {0} {1}' -f $kindByPath[$file.FullName], ($file.FullName.Substring($repoRoot.Length + 1) -replace '\\', '/'))
+    }
+    foreach ($entry in $shardHeldTests) { Write-Output ('HELD {0} {1}' -f $entry.Kind, $entry.Path) }
+    Write-Output ('LIST-TOTAL {0}' -f $files.Count)
+    Write-Output ('HELD-TOTAL {0}' -f @($shardHeldTests).Count)
+    exit 0
+}
+
+$baseline = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all)
 
 function Start-SweepFile {
     param([Parameter(Mandatory)]$File, [int]$Index)
@@ -233,14 +287,35 @@ while ($next -lt $files.Count -or $active.Count -gt 0) {
     if (-not $progress -and $active.Count -gt 0) { Start-Sleep -Milliseconds 100 }
 }
 
+# THE TIMING RECORD, written on every run, green or red: the measured per-file durations the shard partition above
+# only models. Under Actions it goes to RUNNER_TEMP under a fixed name for the workflow to upload; elsewhere to a
+# unique temp name, so concurrent local sweeps cannot overwrite each other.
+$timingPath = if (-not [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
+    Join-Path $env:RUNNER_TEMP 'specrew-full-sweep-timings.json'
+}
+else {
+    Join-Path ([IO.Path]::GetTempPath()) ("specrew-full-sweep-timings-{0}.json" -f ([guid]::NewGuid().ToString('N')))
+}
+$timingRecord = [ordered]@{
+    shard_index = $ShardIndex; shard_count = $ShardCount; max_parallel = $MaxParallel
+    files = @($results | Sort-Object -Property @{ Expression = 'duration_seconds'; Descending = $true } | ForEach-Object {
+            [ordered]@{
+                path = ($_.path -replace '\\', '/'); kind = $_.kind; status = $_.status
+                seconds = [math]::Round($_.duration_seconds, 1); serial = $serialRelativePaths.Contains($_.path)
+            }
+        })
+}
+[IO.File]::WriteAllText($timingPath, ($timingRecord | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+Write-Host ("Per-file timings: {0}" -f $timingPath)
+
 $after = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all)
 $contaminated = ($baseline -join "`n") -cne ($after -join "`n")
 $failed = @($results | Where-Object status -cne 'passed')
 $pesterCount = @($results | Where-Object kind -ceq 'pester').Count
 $scriptCount = @($results | Where-Object kind -ceq 'script').Count
 Write-Host ''
-Write-Host ("Full PowerShell test sweep: files={0}, pester={1}, scripts={2}, failed={3}, caller_contaminated={4}" -f
-        $files.Count, $pesterCount, $scriptCount, $failed.Count, $contaminated)
+Write-Host ("Full PowerShell test sweep{5}: files={0}, pester={1}, scripts={2}, failed={3}, caller_contaminated={4}" -f
+        $files.Count, $pesterCount, $scriptCount, $failed.Count, $contaminated, $(if ($ShardCount -gt 1) { " (shard $ShardIndex of $ShardCount)" } else { '' }))
 if ($heldTests.Count -gt 0) {
     Write-Host ("Held, not run ({0}; tests/support/test-census.ps1): {1}" -f $heldTests.Count, (@($heldTests | ForEach-Object { $_.Path }) -join ', '))
 }

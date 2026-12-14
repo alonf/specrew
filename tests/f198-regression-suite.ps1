@@ -101,6 +101,7 @@ $registry = @(
     @{ area = 'current commit/tree pending-crossing binding (FR-041/FR-042/FR-044/FR-045)'; path = 'tests/integration/pending-verdict-stop-artifact.tests.ps1'; kind = 'script' }
     @{ area = 'DRIFT-198-I008-056–058 caller isolation, Pester container honesty, and closed automation stdin'; path = 'tests/unit/regression-harness-isolation.tests.ps1'; kind = 'script' }
     @{ area = 'Beta3 disk-census honesty - direct assertion exit 1 remains a failed file'; path = 'tests/unit/full-sweep-direct-exit.tests.ps1'; kind = 'script' }
+    @{ area = 'devops/ci-speed sharded release census - the union of the shards is the census, no file in two shards, exclusions move nothing'; path = 'tests/unit/full-sweep-shard-partition.tests.ps1'; kind = 'script' }
     @{ area = 'F6 review-engine version handshake - project/runtime identity, drift refusal, deployed marker'; path = 'tests/unit/review-engine-resolution.tests.ps1'; kind = 'script' }
     @{ area = 'F6/F197 deployed review-engine identity and complete fire path'; path = 'tests/continuous-co-review/integration/co-review-deploy-completeness.Tests.ps1'; kind = 'pester' }
     @{ area = 'F15 consumer runtime file classification - ignore evidence, preserve contracts'; path = 'tests/unit/feature-051-file-classification.tests.ps1'; kind = 'script' }
