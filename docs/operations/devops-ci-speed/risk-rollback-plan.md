@@ -20,6 +20,12 @@ software-feature project has nowhere to declare its kind. No workflow runs the w
 `create-governed-feature.ps1` creates only a software-feature. It is the B4F-006 shape that feature 201
 (beta4's bug-bash conduct) hit, now met by a devops item.
 
+**CI finding:** the first push of a new branch carries an all-zero push base, so Specrew CI's governance
+step falls back to `origin/main` and validates every iteration the branch inherited, not only its own
+changes. A branch cut from another feature's tip therefore reports that feature's record failures as its
+own. This branch's first push meets it: a 207 iteration record outside this item's scope (see
+`ci-evidence.md`).
+
 ## Change 1: the sharded release census
 
 What changes:
