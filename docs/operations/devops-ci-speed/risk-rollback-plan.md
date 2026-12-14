@@ -1,0 +1,62 @@
+# devops/ci-speed: risk and rollback plan
+
+Work kind: `devops` (operational weight). Branch: `devops/ci-speed`. Goal: make Specrew's CI and release
+check faster and more reliable with no loss of coverage. The maintainer's words: "is there a way to stay
+in a high quality and speed it up?"; the plan agreed with "Yes" (about 00:24, 15 Dec 2026) and this
+worktree with "yes" (about 01:00, 15 Dec 2026).
+
+## Recorded deviation: the work kind is declared by branch and records, not by `.specrew/work-kind.yml`
+
+The devops lifecycle template says to declare the kind in `.specrew/work-kind.yml`. That file is
+project-level and holds `software-feature` on purpose, by the maintainer's ruling of 2026-09-09
+(docs/beta4-findings.md B4F-006 and B4F-020): it states what Specrew is, and the work-kind-runtime
+self-consistency check reads it as such. Writing `devops` there to describe one work item would make the
+project misdescribe itself. This item therefore follows the devops contract through its `devops/`
+branch prefix and the five evidence records in this folder, and leaves `.specrew/work-kind.yml`
+unchanged.
+
+**Finding for the product:** there is still no per-work-item work-kind mechanism. A devops item in a
+software-feature project has nowhere to declare its kind. No workflow runs the work-kind validator, and
+`create-governed-feature.ps1` creates only a software-feature. It is the B4F-006 shape that feature 201
+(beta4's bug-bash conduct) hit, now met by a devops item.
+
+## Change 1: the sharded release census
+
+What changes:
+
+- `tests/full-powershell-test-sweep.ps1` gains `-ShardIndex` and `-ShardCount` (default 1 of 1, the
+  whole census, unchanged). The partition is deterministic: greedy, longest first, over the included
+  non-held census, taken before `-ExcludeRelativePath`. The cost model gives known-slow files (those
+  with a timeout override) half their ceiling and every other file 45 seconds; a serial file costs its
+  whole duration and a parallel file a quarter. The sweep also writes a per-file timing record on every
+  run.
+- `.github/workflows/publish-module.yml`: `full-test-census` becomes a matrix of 4 shards, `fail-fast:
+  false`. Each shard has its own failure and timing artifacts, and `publish-module` needs all four. The
+  beta42 exception, the timeout overrides, `-MaxParallel 4` and `-PerFileTimeoutSeconds 420` are
+  unchanged.
+- `tests/unit/full-sweep-shard-partition.tests.ps1` (registered in `tests/f198-regression-suite.ps1`)
+  proves, for 1, 2, 4 and 6 shards, that the union of the shards' `-ListOnly` equals the unsharded list,
+  that no file is in two shards, that the partition is deterministic and that an exclusion moves no
+  other file. A fixture real run of one shard checks that it runs exactly what it lists and writes the
+  timing record.
+
+### Risks and blast radius
+
+| Risk | Effect | Guard |
+| --- | --- | --- |
+| A file is dropped from every shard | The gate silently becomes a sample | Union test over 1, 2, 4 and 6 shards; mutation-checked (an overlapping partition turns it red) |
+| Shards compute different partitions | A file runs twice or never | The partition depends only on the census and the two tables in the sweep, never on runner parameters; determinism check |
+| A shard is skipped or cancelled and publish runs anyway | Publish without the whole gate | `needs: full-test-census` waits for every matrix job and requires each to succeed; no `continue-on-error`, no `if` |
+| Four runners exhaust the concurrency limit | Other workflows queue | Free plan: 20 concurrent jobs; the census runs at release or on dispatch only |
+| The cost model balances poorly | One long shard, little gain | The per-file timing record replaces the model with measurements; the reviewer is told before shard count or parallelism changes |
+| Cost | Billing | Standard hosted runners are free for public repositories; larger runners are not used |
+
+The blast radius is the release gate only. No product code, lane or verification plan changes. The
+default sweep call (no shard parameters) is byte-identical in output to the previous version (checked:
+the unsharded `-ListOnly` matched line for line).
+
+### Rollback
+
+Revert the two commits (the sweep with its test and registry entry, and the workflow). The previous
+single-runner census then returns unchanged. Nothing outside the repository is changed by this item, so
+no other restore is needed. A tag already pushed to a sharded commit is the maintainer's to move.
