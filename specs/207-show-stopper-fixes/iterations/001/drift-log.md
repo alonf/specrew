@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 48
-**Resolution rate**: 100% (48/48 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 49
+**Resolution rate**: 98% (48/49 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
 DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
@@ -1938,6 +1938,59 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   - Recorded as a runner fault, with the 0xC0000142 evidence above. A probable mechanism, not proven: each Windows case
     starts cmd.exe and Windows PowerShell 5.1 with a console, and a small runner's session can run out of desktop heap
     after a few consoles.
+
+### DRIFT-049 — The beta42 release check was red in six files; two excluded once by the maintainer's exception (E67, E101, E105, E106; release, iteration 1)
+
+- **Origin**: the publish dry run 49237799938 on `49f6425cb`, triggered by the reviewer session for beta42. Its
+  full-test-census job ran 603 files and failed 6; the Linux prepublish harness passed and publish was skipped.
+  conformance-detection passed. The census had last run on `8d477f8c6` (beta41, run 40320839565, green), 1,412
+  commits earlier.
+- **The six, triaged** (each run alone in a temp clone with a private home and stdin redirected, the home hook files
+  matching before and after every run):
+  - `start-command-non-interactive-first-run.tests.ps1`, failed at 300.9 s. Its Test 2 runs the whole
+    `tests/integration/start-command.ps1` in a child under the test's own 300-second limit. In the census the child
+    printed Tests 1 to 6 PASS and was killed during Test 7. The same file passed today in Specrew CI 49245161347's
+    "Contract lane" job, where it runs alone, in about 75 s; locally alone it took 159.7 s and passed. Not a hang and
+    not a prompt: a first run with redirected stdin skips the first-run questions by design
+    (`-NonInteractive:([Console]::IsInputRedirected)`). New finding **E105**: a fixed 300-second limit around a whole
+    `start-command.ps1` run fails under the census's four-way overlap.
+  - `start-recovery-flow.tests.ps1`, failed at 129.6 s in stale-cleanup-e2e. That is **E67** (DRIFT-042's held
+    suites): red since `837b4f09a` (206 T001), after beta41, because the FR-024 stale-cleanup confirmation has no path
+    without a console. Placed in iteration 2 by the maintainer's word of 16:20 on 9 Dec.
+  - `feature-018-render-budget.ps1`, failed at 6.0 s: 2,357 ms against a 1,500 ms wall-clock budget. Alone: 838 ms.
+    Under 12 local CPU burners the one-run form measured 1,803 ms and the fastest of five 1,574 ms, so a minimum
+    does not survive sustained load. New finding **E106**: a wall-clock budget measured while three other files
+    share the machine.
+  - `validation-contract-lane.ps1`, `validator-hardening-iteration2.ps1` and `deployed-engine-launch.tests.ps1` timed
+    out at 420 s. The contract lane runs alone in about 123 s in CI's Contract lane job; deployed-engine-launch measured
+    469.6 s alone this morning. **E101** (the slow suites and the lane margin, DRIFT-047's addendum).
+- **Confinement, traced for the exception**: the recovery choice (`session-recovery.ps1` `Read-SpecrewRecoveryChoice`),
+  the y/N cleanup confirmation (`specrew-start.ps1` `Read-SpecrewYesNo` and the FR-024 block), the host menu
+  (`host-history.ps1` `Invoke-SpecrewFirstRunHostProbe`) and the first-run expertise questions
+  (`user-profile.ps1` `Invoke-FirstRunExpertisePrompt`, reached from `specrew start`, from `specrew init` only when
+  interactive, and from the profile editor) are reached only through `specrew start` and those commands. The
+  SessionStart provider loads `user-profile.ps1` and calls only `Get-UserProfile`; nothing under `hosts/`,
+  `scripts/internal` or the extension scripts runs `specrew-start.ps1`.
+- **The maintainer's words** (relayed by the reviewer session, 14 Dec): "I have a meetup today, can we have a beta for
+  this meetup?", "And I do not use Specrew start anymore", and, answering whether beta42 may ship with the two failing
+  start files excluded from the release check as a recorded one-time exception, listed in the release notes as a
+  known issue and fixed in 207 afterwards: "Yes, exception for beta42 (Recommended)" (11:07 local).
+- **Changes**:
+  - `.github/workflows/publish-module.yml`: the census step passes `-ExcludeRelativePath` with exactly the two start
+    files, under a comment citing the exception and "remove after beta42". Listing in-process (as the step calls it):
+    605 files without it, 603 with it, the difference exactly those two.
+  - `tests/full-powershell-test-sweep.ps1`: per-file limits of 600 s for the contract lane and validator-hardening,
+    and 900 s for deployed-engine-launch, measured at 469.6 s alone (conformance-detection, 427 s alone, already has
+    900 there), naming E101; and feature-018-render-budget joins the serial list, so the census runs it alone.
+  - `tests/integration/feature-018-render-budget.ps1`: the measure is the fastest of five runs against the same budget.
+    Alone it passes at about 800 ms. A mutant renderer that sleeps 1.6 s per render (wrapper forwarding the one
+    parameter, its output equal to the real function's, 60 lines) fails at 2,262 ms. No committed red is possible: the
+    failure needs load.
+  - The beta42 release notes list both start issues as known, with E67 and E105.
+- **Class closure**: NONE for beta42 — the exception is one-time by the maintainer's word; E67 and E105 are fixed in
+  207 afterwards and both files return to the census, and E101 splits the slow suites. The census job ran 78.5 of its
+  90 minutes on this run; the margin is recorded with E101.
+- **Effort**: rework, outside the cap; not yet rated.
 <!--
   Every new ### DRIFT-... event includes:
 
