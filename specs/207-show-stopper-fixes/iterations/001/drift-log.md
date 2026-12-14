@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 47
-**Resolution rate**: 100% (47/47 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 48
+**Resolution rate**: 100% (48/48 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-047, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -1799,6 +1799,86 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
 - **Class closure**: a launch-authority change that refuses a legacy verdict on a later launch, lets it pay for more
   than the floor and the newest typed reset, or asks for a retype while only a review stop waits, fails a named case of
   this suite in the lane.
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-048 — A review stop that ended days earlier still read as waiting for an answer (E100; rework, iteration 1)
+
+- **Origin**: E100, found while writing E99 (DRIFT-047): on a downstream project, 31 published review stops written
+  before stops carried a kind, and one from 7 Dec after which the budget was spent, two resets were typed and two
+  launches did not start, all read as waiting. E99's refusal therefore told the human a review stop was open.
+- **What the user sees**: a typed stop line (`drop finding ...`, `fix finding ...`) is bound to a review run that ended
+  days earlier and changes nothing the human can see; `stop the review here` is bound to that old run instead of halting
+  the review in front of them; and a refusal says a review stop is waiting when none is.
+- **Cause**: two readers of one question. The engine's reader (`Get-ReviewCampaignOpenStop`) ignores a stop with no
+  kind. The bootstrap reader (`Get-SpecrewPendingPauseIdentity`) took the newest unanswered pause across every campaign
+  of the branch's feature, older iterations included, and counted a pause answered only by a decision beside it, or for
+  kinds a and d by a later reset or allowed reviewer. A later run, or a reset after a stop of any other kind, did not
+  close it.
+- **How it got through**: every stop case wrote one campaign with one live pause. None had a later run, a reset after a
+  stop of kind b, c or none, an older iteration's campaign, or a session iteration written another way.
+- **Fix** (`9971d9b4d`): one red/fix pair, by the reviewer session's rulings (14 Dec).
+  - The bootstrap reader reads only the active campaign: the session's feature and iteration, the iteration matched by
+    number (`004`, `4` and `i004` find `-i004`; `4` never finds `-i014`). With no session iteration it reads the
+    feature's highest-iteration campaign; with no campaign folder for the feature, nothing waits. It never falls back to
+    a search across the feature's campaigns. An explicit campaign still wins.
+  - With no feature at all (no session feature and no branch feature), one campaign per feature group is read the same
+    way, and a stop waits only when exactly one stop is in play across the groups. A stop closed only by a reset, an
+    allowed reviewer or a later run is never the target but still counts, so none of those files can turn "two features
+    each have a stop" into a binding to the other feature's stop; only a pause decision beside a stop takes it out. A
+    campaign folder not shaped cmp-<slug>-i<n> (older fixtures only) is its own group (the reviewer session's rulings,
+    14 Dec).
+  - In that campaign only the newest pause can wait, and only when no later run exists (a run folder whose earliest
+    fact is after the pause). It is closed by a decision beside it, by any reset in the campaign observed after it (for
+    every kind, and for a pause with no kind), or for kind d by a later allowed reviewer. A reset counts by existing:
+    the CLI writes one only after its capture's sender check.
+  - The engine and bootstrap readers now agree on stops with no kind and on the active campaign. The engine's
+    per-campaign `Get-ReviewCampaignPendingPause` is unchanged (out of scope by the ruling).
+  - "Not waiting" only narrows. A stop line with no stop waiting records nothing and is reported as `no-stop-waiting`:
+    "Specrew: your '<line>' was not recorded: no review stop is waiting for an answer now. Nothing you wrote is lost."
+    When a boundary crossing waits, the line names it before the last sentence ("...now; what is waiting is the
+    boundary crossing for tasks -> before-implement."). Nothing is bound to the crossing. A boundary verdict never reads
+    the pause, so a closed stop never blocks a crossing approval. Free text stays not-an-act and silent.
+  - `stop the review here` keeps the maintainer's 2026-11-09 halt: with no stop waiting it is recorded unbound and lands
+    on the active campaign. The bug was the binding to the stale run; the halt behaviour is unchanged. (The reviewer's
+    first note asked for a plain refusal here; it was withdrawn as conflicting with that ruling.)
+  - One existing fixture changed, not its expectations:
+eview-stop-answers.Tests.ps1 case "a line typed for one
+    campaign's stop does not land on another campaign's stop with the same run ID" now has a session naming iteration
+    001. With no session the rule reads the highest iteration's campaign (pinned by P5b), which there is the other one.
+  - One existing expectation changed, by the ruling: `typed-act-classifier.Tests.ps1` now expects `no-stop-waiting`,
+    not `no-pending-crossing`, for `drop finding F1` with nothing waiting.
+- **Measured before the red**: the classifier on 10 typed lines against 8 pending states (a crossing with a stale stop
+  of kind a, b or c, the stop alone, the crossing alone, nothing). Boundary verdicts bind the crossing in every state
+  with one and are refused in every state without; stop lines and free text only lose their binding when the stop
+  closes. So no closed-stop marker was needed.
+- **Check** (`09625334d`): `tests/unit/review-stale-pause.tests.ps1`, named in the f207-i001-suites lane.
+  - Fail before the fix: P1 (the 7 Dec shape), P2 (kinds b, c and none), P3 (a later run), P4 (an older iteration),
+    P4c-14 (`4` against `-i014`), P5b (no session iteration), P6r (four stop lines get `no-stop-waiting`), P6 (the plain
+    line), P7 (the halt unbound, not on the stale run), P9 (a reset with no turn closes the stop) and P9b (the crossing
+    named, nothing bound to it).
+  - Added with the fix, at the reviewer session's request, failing before it: P4d (no session, two campaigns of the
+    feature: only the highest iteration's), P4e (two features' open stops: nothing), P4f (one feature's stop closed only
+    by a turn-less reset: still nothing), P4g (the same with a later run).
+  - Pass before and after: P4b (a newer iteration holding only a reset), P4c (`4`, `i004`, `004`, and `14`), P5 (a
+    live stop waits, with its kind), free text, P8 (a live stop binds as today), P9c (a
+    verdict binds the waiting crossing, with or without a live stop beside it).
+  - Red at `450277896`: the suite as first committed (`09625334d`) failed 22 on Windows and on a Linux (WSL) git clone,
+    the same 22; the suite as committed with the fix fails 29 there (the 22 and P4d to P4g), on both, identical lists.
+    Green at `9971d9b4d` on both (Linux 47 of 47).
+  - Mutations, each restored byte-identical: reset-closes off fails P1, P2, P6, P7, P9 and P9b; the later-run check
+    off fails P3; the iteration scope off fails P4b and P4c-14; the iteration as a substring fails P4c-14; newest
+    instead of highest iteration fails P5b; a feature-wide fallback fails P4d, P4e, P4f, P4g and P5b; the newest pause
+    across features fails P4e, P4f and P4g; a reset dropping out across groups fails P4f; a later run dropping out across
+    groups fails P4g; the stop-line reason back fails
+    P4e, P4f, P4g, P6r, P6, P9 and P9b; the waiting clause dropped fails P9b; a stop line routed to the crossing fails P9b; a closed
+    stop blocking the verdict fails P9c.
+- **Class closure**: a change to which review stop waits that reads an older iteration, ignores a later run or reset,
+  falls back feature-wide, binds a stop line or `stop the review here` to a closed stop, or lets a closed stop move a
+  typed line to or from the waiting crossing fails a named case of this suite in the lane.
+- **Seen on the way, not this change**: on the Linux (WSL) clone, `typed-authority-capture.tests.ps1` fails the same two
+  cases at `450277896` and at `9971d9b4d` (W66 `allowance-reset consumption reports its outcome and verifies its own
+  stamp`, W70 `a turn that cannot be RECORDED as exhausted does not mint at all`); both pass on Windows. Recorded for
+  the round-8 lane re-measure, not fixed here.
 - **Effort**: rework, outside the cap; not yet rated.
 <!--
   Every new ### DRIFT-... event includes:
