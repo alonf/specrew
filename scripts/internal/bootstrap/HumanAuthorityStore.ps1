@@ -2784,11 +2784,17 @@ function Get-SpecrewAuthorizationSenderRefusal {
         # Feature 207 E93 fix 1 (the reviewer session's ruling, 13 Dec): the host the message was looked for on, named in the
         # sentence ('' says "your conversation"), and whether anything waits for a typed reply. With nothing waiting, asking
         # the human to type the line again sends them to type a line that records nothing.
-        [AllowNull()][AllowEmptyString()][string]$HostKind = 'claude', [switch]$NothingWaiting)
+        [AllowNull()][AllowEmptyString()][string]$HostKind = 'claude', [switch]$NothingWaiting,
+        # Feature 207 E99 (the reviewer session's ruling, 14 Dec): only a review stop waits (no crossing). Typing the approval
+        # again records nothing there either; the reply the project waits for is the stop's answer.
+        [switch]$StopWaiting)
     $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose.Trim() }
     if ($Sender -ceq 'not-found') {
         $hostName = ([string]$HostKind).Trim()
         $conversation = if ($hostName) { 'your {0}{1} conversation' -f $hostName.Substring(0, 1).ToUpperInvariant(), $hostName.Substring(1).ToLowerInvariant() } else { 'your conversation' }
+        if ($StopWaiting -and -not $NothingWaiting) {
+            return ("Specrew: this {0} was not used, because Specrew could not find the message it came from in {1}, so it cannot confirm you typed it. Your work and answers are safe. Typing the approval again would not help, because what is waiting now is the open review stop, not this approval. Answer that review stop instead." -f $what, $conversation)
+        }
         if ($NothingWaiting) {
             return ("Specrew: this {0} was not used, because Specrew could not find the message it came from in {1}, so it cannot confirm you typed it. Your work and answers are safe. Typing the approval again would not help, because nothing is waiting for it. Ask your crew to report this to Specrew's maintainers." -f $what, $conversation)
         }
@@ -3336,8 +3342,9 @@ function Resolve-SpecrewAuthorizationSender {
     elseif ($null -eq $turn) {
         # Feature 207 E93 fix 1: the refusal names the host the turn was looked for on (or none), and says whether typing the
         # line again could help: only when something is waiting for it (Get-SpecrewTypedActPendingState).
+        $waitingNow = Get-SpecrewReplyWaitingState -ProjectRoot $root
         $refusalHost = if (-not [string]::IsNullOrWhiteSpace($rowHost)) { $rowHost } elseif (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { ([string]$HostKind).Trim().ToLowerInvariant() } else { '' }
-        $result.message = Get-SpecrewAuthorizationSenderRefusal -Sender 'not-found' -Purpose $Purpose -HostKind $refusalHost -NothingWaiting:(Test-SpecrewNothingWaitingForReply -ProjectRoot $root)
+        $result.message = Get-SpecrewAuthorizationSenderRefusal -Sender 'not-found' -Purpose $Purpose -HostKind $refusalHost -NothingWaiting:($waitingNow -ceq 'nothing') -StopWaiting:($waitingNow -ceq 'stop')
     }
     else {
         # Round 3 of 203 iteration 002's review (finding-be18f96e95952c83; the reviewer session's ruling): the text rules
@@ -3371,18 +3378,20 @@ function Resolve-SpecrewAuthorizationSender {
     return $result
 }
 
-function Test-SpecrewNothingWaitingForReply {
-    # Feature 207 E93 fix 1: $true only when the stores say nothing waits for a typed reply - no pending boundary crossing and
-    # no published review stop (Get-SpecrewTypedActPendingState). $false when the crossing reader is not loaded or a read
-    # fails: the refusal then keeps asking for the line, as before.
-    [OutputType([bool])]
+function Get-SpecrewReplyWaitingState {
+    # Feature 207 E99: what waits for a typed reply, for the refusal's wording: 'crossing' (a pending boundary crossing),
+    # 'stop' (only a published review stop), 'nothing', or 'unknown' when the crossing reader is not loaded or a read fails
+    # (the refusal then keeps asking for the line, as before).
+    [OutputType([string])]
     param([Parameter(Mandatory)][string]$ProjectRoot)
-    if (-not (Get-Command Get-SpecrewPendingVerdictState -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Get-Command Get-SpecrewPendingVerdictState -ErrorAction SilentlyContinue)) { return 'unknown' }
     try {
         $pending = Get-SpecrewTypedActPendingState -ProjectRoot $ProjectRoot
-        return ($null -eq $pending.Crossing -and $null -eq $pending.Pause)
+        if ($null -ne $pending.Crossing) { return 'crossing' }
+        if ($null -ne $pending.Pause) { return 'stop' }
+        return 'nothing'
     }
-    catch { return $false }
+    catch { return 'unknown' }
 }
 
 function Add-SpecrewLegacyAuthorizationAcceptance {

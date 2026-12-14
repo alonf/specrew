@@ -1245,6 +1245,48 @@ function Test-ReviewCampaignLegacyVerdictEntry {
     return ([string]::IsNullOrWhiteSpace([string]$Entry['turn_identity']) -and [string]::IsNullOrWhiteSpace([string]$Entry['host_kind']))
 }
 
+
+function Test-ReviewCampaignLegacyBudgetSource {
+    # Feature 207 E99 (the reviewer session's rulings, 14 Dec): ONE RULE FOR A LEGACY BEFORE-IMPLEMENT VERDICT AS A REVIEW
+    # BUDGET'S SOURCE, on every path that checks that source - the floor path (no grant yet) and the grant path. E93 (b)
+    # accepted it on the floor path only, and that launch wrote the campaign's floor grant citing it, so every later launch
+    # took the grant path and was refused. A legacy entry (Test-ReviewCampaignLegacyVerdictEntry) is accepted while it pays
+    # for no more than the floor and the human's own typed resets:
+    #   - with a grant, only the floor grant (budget_source floor-no-grant) whose allowance is exactly the floor; a planned
+    #     (snapshotted) grant, or a floor grant with any other allowance, is an edited store and is refused. A reset never
+    #     raises a grant: it opens a new window of the floor (Get-ReviewCampaignRoundBudgetState), so floor plus the typed
+    #     resets is exactly this;
+    #   - the reset that opens the current window - the campaign's newest reset - passes its own sender rule (an `approved
+    #     for allowance reset` the human typed), or the campaign has no reset (the floor window). Older resets opened windows
+    #     that are spent and grant nothing now, so they neither help nor block (the reviewer session's ruling, 14 Dec: a
+    #     downstream campaign holds two resets recorded before resets kept their turn).
+    # An accepted entry is journaled as unverified (legacy-record-no-sender-fields), one row per launch check. Returns $false
+    # when the entry is not legacy or is refused; the caller then runs the strict sender check, which refuses it.
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
+        [AllowNull()]$Entry, [AllowNull()]$Grant
+    )
+    if (-not (Test-ReviewCampaignLegacyVerdictEntry -Entry $Entry)) { return $false }
+    if ($null -ne $Grant) {
+        if ([string](Get-ReviewAuthorityProperty -Object $Grant -Name 'budget_source') -cne 'floor-no-grant') { return $false }
+        $total = 0
+        if (-not [int]::TryParse([string](Get-ReviewAuthorityProperty -Object $Grant -Name 'budget_total'), [ref]$total) -or $total -ne [int]$script:ReviewBudgetFloor) { return $false }
+    }
+    $windowReset = if ([IO.Directory]::Exists($StoreRoot)) { Get-ReviewCampaignLatestBudgetReset -StoreRoot $StoreRoot -CampaignId $CampaignId } else { $null }
+    if ($null -ne $windowReset) {
+        $turn = [string](Get-ReviewAuthorityProperty -Object $windowReset -Name 'turn_identity')
+        if ([string]::IsNullOrWhiteSpace($turn)) { return $false }
+        $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Test-SpecrewAuthorizationRecordSender') -ProjectRoot $RepoRoot
+        $record = [ordered]@{ fact_type = 'allowance-reset-approval'; authority_kind = 'human'; verdict_text = 'approved for allowance reset'
+            evidence_source = 'hook-captured-from-transcript'; turn_identity = $turn.Trim() }
+        if (-not [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $RepoRoot -Record $record -Purpose 'allowance reset')) { return $false }
+    }
+    $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Add-SpecrewLegacyAuthorizationAcceptance') -ProjectRoot $RepoRoot
+    $null = Add-SpecrewLegacyAuthorizationAcceptance -ProjectRoot $RepoRoot -AuthorizationId ([string]$Entry['authorization_id']) -Purpose 'before-implement approval this review budget comes from'
+    return $true
+}
+
 function Import-ReviewCampaignHumanAuthorityStore {
     # Feature 203 iteration 002, round 4's stop (the maintainer's "land it with a preloaded launch, fix the loader in 203",
     # 2026-11-23 22:52 local): ONE LOADER FOR THE HUMAN AUTHORITY STORE. The budget verdict's sender check, the landing of
@@ -1316,6 +1358,11 @@ function Resolve-ReviewCampaignLaunchAuthority {
     if ([IO.Directory]::Exists($StoreRoot)) { $grant = Get-ReviewCampaignBudgetGrant -StoreRoot $StoreRoot -CampaignId $CampaignId }
     if ($null -ne $grant) {
         $cited = [string](Get-ReviewAuthorityProperty -Object $grant -Name 'verdict_entry')
+        # Feature 207 E99: a legacy verdict under the floor grant its own floor launch wrote, by the one shared rule.
+        $legacyAccepted = $false
+        try { $legacyAccepted = Test-ReviewCampaignLegacyBudgetSource -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited) -Grant $grant }
+        catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
+        if ($legacyAccepted) { return [pscustomobject]@{ ok = $true; reason = 'budget-grant'; detail = ''; budget_grant = $grant; floor_verdict = $null; sender = 'legacy-record-no-sender-fields' } }
         $senderConfirmed = $false
         try { $senderConfirmed = Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited) }
         catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
@@ -1334,14 +1381,13 @@ function Resolve-ReviewCampaignLaunchAuthority {
         # health line shows it. It is the iteration's last before-implement verdict (Get-ReviewCampaignBeforeImplementVerdict),
         # so a later verdict that carries a turn identity is checked instead; a budget grant citing it, the boundary matcher
         # and the stop lines keep the full check (Test-SpecrewAuthorizationRecordSender), which still refuses it.
+        # Feature 207 E99: by the one shared rule (Test-ReviewCampaignLegacyBudgetSource), no grant yet.
         $floorEntry = Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)
+        $floorLegacy = $false
         if (Test-ReviewCampaignLegacyVerdictEntry -Entry $floorEntry) {
-            try {
-                $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Add-SpecrewLegacyAuthorizationAcceptance') -ProjectRoot $RepoRoot
-                $null = Add-SpecrewLegacyAuthorizationAcceptance -ProjectRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id) -Purpose 'before-implement approval this review budget comes from'
-            }
+            try { $floorLegacy = Test-ReviewCampaignLegacyBudgetSource -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -Entry $floorEntry -Grant $null }
             catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
-            return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict; sender = 'legacy-record-no-sender-fields' }
+            if ($floorLegacy) { return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict; sender = 'legacy-record-no-sender-fields' } }
         }
         $senderConfirmed = $false
         try { $senderConfirmed = Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)) }
