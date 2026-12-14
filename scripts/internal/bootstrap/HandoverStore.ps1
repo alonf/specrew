@@ -1747,7 +1747,8 @@ function Invoke-SpecrewTypedAuthorityCapture {
         # text is keyed by its own prompt event).
         if ($identityKind -ceq 'typed-act' -and -not [string]::IsNullOrWhiteSpace($turnId)) { $turnRecord | Add-Member -NotePropertyName act_identity -NotePropertyValue $turnId }
         try {
-            $act = Resolve-SpecrewTypedAct -Turn $turnRecord -Pending (Get-SpecrewTypedActPendingState -ProjectRoot $ProjectRoot) -RecordedIdentities (Get-SpecrewTypedActRecordedIdentities -ProjectRoot $ProjectRoot)
+            $typedPending = Get-SpecrewTypedActPendingState -ProjectRoot $ProjectRoot
+            $act = Resolve-SpecrewTypedAct -Turn $turnRecord -Pending $typedPending -RecordedIdentities (Get-SpecrewTypedActRecordedIdentities -ProjectRoot $ProjectRoot)
             if ([string]$act.Kind -cnotin @('none', 'boundary-verdict', 'workshop-reply')) {
                 $writerName = Get-SpecrewTypedActWriterName -Act $act
                 $written = Invoke-SpecrewTypedActSink -ProjectRoot $ProjectRoot -Act $act -Text $Response -HostKind $HostKind -SourceEvent $SourceEvent -NowUtc $NowUtc
@@ -1787,11 +1788,19 @@ function Invoke-SpecrewTypedAuthorityCapture {
             elseif ($null -ne $act -and [string]$act.Kind -ceq 'stop-answer' -and [string]$act.Answer -cne 'judgment') {
                 # Feature 203 T008 step (iii): routed to a stop, its writer exists, and it bound nothing (the stop closed or
                 # could not be read when the line arrived). Received is not recorded, and the human is told so.
-                $nrReason = 'no-pending-crossing'; $nrShape = [pscustomobject]@{ Kind = 'stop-answer'; Retype = $typedLine }
+                # Feature 207 E100: said as no review stop waiting, in the stop line's own words.
+                $nrReason = 'no-stop-waiting'; $nrShape = [pscustomobject]@{ Kind = 'stop-answer'; Retype = $typedLine }
             }
             if (-not [string]::IsNullOrWhiteSpace($nrReason)) {
+                # Feature 207 E100: a stop line with no stop waiting names what does wait - the boundary crossing - so the human
+                # knows where an answer is wanted. Read from the same pending state the classifier was given; nothing is bound.
+                $waitingNow = ''
+                if ($nrReason -ceq 'no-stop-waiting' -and (Get-Variable -Name typedPending -Scope Local -ErrorAction SilentlyContinue) -and $null -ne $typedPending -and
+                    $typedPending.PSObject.Properties['Crossing'] -and $null -ne $typedPending.Crossing -and -not [string]::IsNullOrWhiteSpace([string]$typedPending.Crossing.To)) {
+                    $waitingNow = ('the boundary crossing for {0} -> {1}' -f [string]$typedPending.Crossing.From, [string]$typedPending.Crossing.To)
+                }
                 $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $ProjectRoot -Shape $nrShape -EntryKey $turnId -HostKind $HostKind -SessionId $SessionId `
-                    -Reason $nrReason -Typed $(if ($nrReason -ceq 'missing-destination') { $typedLine } else { '' }) -NowUtc $NowUtc
+                    -Reason $nrReason -Typed $(if ($nrReason -ceq 'missing-destination') { $typedLine } else { '' }) -Waiting $waitingNow -NowUtc $NowUtc
             }
         }
         catch { $null = $_ }

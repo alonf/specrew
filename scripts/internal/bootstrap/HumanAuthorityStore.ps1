@@ -1386,6 +1386,7 @@ function Get-SpecrewTypedAuthorityShape {
 #   already-recorded     this identity has an act already (FR-015, FR-022)                     not reported
 #   form-unreadable      the form or verdict reader failed or is missing                       reported
 #   no-pending-crossing  an act with nothing waiting for it                                    reported
+#   no-stop-waiting      a review stop line with no review stop waiting (207 E100)             reported
 #   boundary-mismatch    a verdict naming another boundary than the waiting one (FR-020)       reported
 #   stage-evidence-absent the waiting crossing's stage owes its artifacts                       reported
 #   missing-destination  `defer finding <id>` without `to <destination>` (FR-011)              reported
@@ -1581,7 +1582,9 @@ function Resolve-SpecrewTypedAct {
         return (& $none 'not-an-act' $false)
     }
     if ($null -ne $stop) {
-        if ($null -eq $pause) { return (& $none 'no-pending-crossing' $true) }
+        # Feature 207 E100: a stop line with no review stop waiting says so in its own words (no-stop-waiting), not as a
+        # boundary crossing nobody asked about.
+        if ($null -eq $pause) { return (& $none 'no-stop-waiting' $true) }
         if ([string]$stop.Answer -ceq 'defer' -and [string]::IsNullOrWhiteSpace([string]$stop.Argument)) { return (& $none 'missing-destination' $true) }
         $routed = & $route 'stop-answer' $pauseId ([string]$stop.Answer) ([string]$stop.Argument)
         if (-not [string]::IsNullOrWhiteSpace([string]$stop.Finding)) { $routed.Target = ('{0}#{1}' -f $pauseId, [string]$stop.Finding) }
@@ -2534,6 +2537,9 @@ function Write-SpecrewAuthorityNotRecordedReport {
         # Feature 203 T006: what the human typed, when it is not the phrase to type again (`defer finding F1` is retyped with
         # its destination). Empty means the retype phrase is what they typed.
         [AllowEmptyString()][string]$Typed = '',
+        # Feature 207 E100: what IS waiting for a reply when the act found nothing of its own kind waiting (the boundary
+        # crossing, named), so the line can say where the human's answer is wanted. Empty when nothing waits.
+        [AllowEmptyString()][string]$Waiting = '',
         [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
     )
     $journal = Get-SpecrewAuthorityNotRecordedJournalPath -ProjectRoot $ProjectRoot
@@ -2551,9 +2557,12 @@ function Write-SpecrewAuthorityNotRecordedReport {
         (([pscustomobject][ordered]@{
                 event = 'authority-phrase-not-recorded'; phrase = [string]$Shape.Kind; reason = $Reason
                 retype = [string]$Shape.Retype; typed = [string]$Typed; choice = $shapeChoice; entry_key = $EntryKey; host_kind = [string]$HostKind
-                session_id = [string]$SessionId; recorded_at = $NowUtc
+                session_id = [string]$SessionId; waiting = [string]$Waiting; recorded_at = $NowUtc
             }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
-        if ($Reason -ceq 'retired-act' -and $shapeChoice -ceq 'abandon') {
+        if ($Reason -ceq 'no-stop-waiting') {
+            [Console]::Error.WriteLine(("[specrew-authority] '{0}' WAS NOT RECORDED: no review stop is waiting for an answer now." -f [string]$Shape.Retype))
+        }
+        elseif ($Reason -ceq 'retired-act' -and $shapeChoice -ceq 'abandon') {
             [Console]::Error.WriteLine("[specrew-authority] 'abandon this review campaign' CHANGED NOTHING: abandoning a review campaign was retired. To end the review, type: 'stop the review here'.")
         }
         elseif ($Reason -ceq 'retired-act') {
@@ -2644,6 +2653,13 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
             $readsAs = if ([string]$row.phrase -ceq 'allowance-reset') { 'a reset of a spent review allowance, and no review is paused waiting for one' } else { 'an answer to a review stop, and no review stop is waiting for one' }
             if ($reason -ceq 'form-unreadable') {
                 ("Specrew: your '{0}' was received but not recorded - Specrew could not read the message to tell what it approves, so it approved nothing. Nothing you wrote is lost. To record it, type it again on its own: '{0}'." -f $typed)
+            }
+            elseif ($reason -ceq 'no-stop-waiting') {
+                # Feature 207 E100 (the reviewer session's wording, 14 Dec): the stop line found no review stop waiting; when a
+                # boundary crossing is what waits, the line names it, so the human knows where an answer is wanted.
+                $waitingNow = if ($row.PSObject.Properties['waiting']) { ([string]$row.waiting).Trim() } else { '' }
+                $clause = if ([string]::IsNullOrWhiteSpace($waitingNow)) { '' } else { '; what is waiting is ' + $waitingNow }
+                ("Specrew: your '{0}' was not recorded: no review stop is waiting for an answer now{1}. Nothing you wrote is lost." -f $typed, $clause)
             }
             elseif ($reason -ceq 'no-pending-crossing') {
                 ("Specrew: your '{0}' was received but not recorded - it reads as {1} now, so it changed nothing. Nothing you wrote is lost. Send it again when Specrew asks for it." -f $typed, $readsAs)
@@ -3653,61 +3669,150 @@ function Get-SpecrewPendingPauseIdentity {
     )
     $campaignsRoot = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/review/authority/campaigns'
     if (-not (Test-Path -LiteralPath $campaignsRoot -PathType Container)) { return $null }
-    # W71 / round-28 finding: SELF-SCOPE, because the production writer has no campaign to pass.
+    # Feature 207 E100 (the reviewer session's rulings, 14 Dec): A REVIEW STOP THAT IS HISTORY DOES NOT WAIT.
     #
-    # W70 added -CampaignId and the test exercised the helper with it. The writer calls this with
-    # ProjectRoot alone, so the fix never reached the path that uses it - the tenth instance of a test
-    # proving the thing added rather than the path that reaches it. Rather than plumb a campaign
-    # through a router that has no idea what one is, the helper resolves the active feature itself and
-    # prefers campaigns belonging to it. Explicit -CampaignId still wins.
+    # This took the newest unanswered pause across every campaign of the branch's feature, and counted a pause answered only
+    # by a decision beside it, or for kinds a and d by a later reset or allowed reviewer. A downstream project held 31 pauses
+    # written before Specrew kept a stop_kind, and all of them read as waiting: a typed stop line bound to a run that ended a
+    # week before, and the refusal for a not-found approval told the human a review stop was open. The engine's own reader
+    # (Get-ReviewCampaignOpenStop) never treated them as open; now the two agree.
     #
-    # Fail-open on SCOPE ALONE: if no feature resolves, every campaign stays eligible, which is the
-    # pre-W70 behaviour minus answered pauses.
-    if ([string]::IsNullOrWhiteSpace($CampaignId) -and (Get-Command Resolve-SpecrewBranchFeatureRef -ErrorAction SilentlyContinue)) {
-        $activeFeature = ''
-        try { $activeFeature = [string](Resolve-SpecrewBranchFeatureRef -ProjectRoot $ProjectRoot) } catch { $activeFeature = '' }
-        if (-not [string]::IsNullOrWhiteSpace($activeFeature)) { $script:SpecrewPauseScopeFeature = $activeFeature }
-        else { $script:SpecrewPauseScopeFeature = '' }
-    }
-    else { $script:SpecrewPauseScopeFeature = '' }
-    $newest = $null
-    $newestAt = [DateTimeOffset]::MinValue
+    #   1. Only the active campaign: start-context session_state feature_ref plus iteration_number, the iteration matched by
+    #      number ("004", "4" and "i004" find -i004; "4" never finds -i014). With no session iteration, the feature's highest-
+    #      iteration campaign; with no campaign folder for the feature, nothing waits, and there is no feature-wide fallback.
+    #      With no feature at all, one campaign per feature group is read the same way, and a stop waits only when exactly
+    #      one stop is in play across the groups (a stop closed only by a reset or a later run still counts, so neither redirects a
+    #      binding to another feature's stop). An explicit -CampaignId still wins. The campaign folder is matched by name:
+    #      the bootstrap does not load the engine's slug.
+    #   2. Only the newest pause in that campaign, and only when no later run exists in it (a run folder whose earliest fact
+    #      is after the pause).
+    #   3. Closed, for every stop kind and for a pause with no kind, by a pause-decision.json beside it or by any reset in the
+    #      campaign observed after it; kind d also by a later allowed reviewer (Test-SpecrewStopClosedBySibling).
+    # A reset counts by existing (the CLI writes one only after its capture's sender check). "Not waiting" only narrows what a
+    # typed line can do: a stop line is refused, `stop the review here` keeps the 2026-11-09 halt with no stop open, and a
+    # boundary verdict never reads the pause.
+    $script:SpecrewPauseScopeFeature = ''
+    $readInstant = { param($Fact) if ($null -ne $Fact -and $Fact.PSObject.Properties['observed_at']) { ConvertTo-SpecrewAuthorityInstant -Value $Fact.observed_at } else { $null } }
+    $readJson = { param([string]$Path) try { Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 12 -ErrorAction Stop } catch { $null } }
+    $campaignDirectories = @()
+    $acrossFeatures = $false
     try {
-        foreach ($pauseFile in @(Get-ChildItem -LiteralPath $campaignsRoot -Filter 'pending-pause.json' -File -Recurse -ErrorAction SilentlyContinue)) {
-            $pause = $null
-            try { $pause = Get-Content -LiteralPath $pauseFile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 12 -ErrorAction Stop } catch { continue }
-            if ($null -eq $pause -or -not $pause.PSObject.Properties['run_id']) { continue }
-            # W68 / round-25 finding (DRIFT-199-I001-141): AN ANSWERED PAUSE IS HISTORY.
-            #
-            # This took the newest pause in the whole project without excluding ones that already carry
-            # a sibling decision - which the canonical Get-ReviewCampaignPendingPause reader DOES
-            # exclude. Two readers of one question, for the fourth time in this feature. With an older
-            # unanswered campaign and a newer answered one, a typed `stop the review here` bound to the
-            # closed run, the CLI rejected it for the run actually waiting, and retyping repeated the
-            # same wrong binding - the human answering forever while nothing moved.
-            #
-            # Scoped by DIRECTORY rather than by re-reading the store, because this is the bootstrap
-            # module and it must not take a dependency on the review-authority reader to answer a
-            # question about a file sitting next to the one it already opened.
-            if ([IO.File]::Exists([IO.Path]::Combine($pauseFile.DirectoryName, 'pause-decision.json'))) { continue }
-            # Feature 203 T008 step (iii): a stop the engine reads as closed is not waiting either - (a) after an allowance
-            # reset, (d) after a reviewer was allowed (Get-ReviewCampaignOpenStop, read here from the files beside it).
-            if ($pause.PSObject.Properties['stop_kind'] -and (Test-SpecrewStopClosedBySibling -Pause $pause -RunDirectory $pauseFile.DirectoryName)) { continue }
-            $pauseCampaign = if ($pause.PSObject.Properties['campaign_id']) { [string]$pause.campaign_id } else { '' }
-            if (-not [string]::IsNullOrWhiteSpace($CampaignId)) {
-                if ($pauseCampaign -cne [string]$CampaignId) { continue }
+        if (-not [string]::IsNullOrWhiteSpace($CampaignId)) {
+            $explicit = Join-Path $campaignsRoot $CampaignId
+            if ([IO.Directory]::Exists($explicit)) { $campaignDirectories = @($explicit) }
+        }
+        else {
+            $feature = ''; $iterationText = ''
+            $contextPath = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/start-context.json'
+            if ([IO.File]::Exists($contextPath)) {
+                $context = & $readJson $contextPath
+                $session = if ($null -ne $context -and $context.PSObject.Properties['session_state']) { $context.session_state } else { $null }
+                if ($null -ne $session) {
+                    if ($session.PSObject.Properties['feature_ref']) { $feature = Split-Path -Leaf ([string]$session.feature_ref).Trim() }
+                    if ($session.PSObject.Properties['iteration_number']) { $iterationText = ([string]$session.iteration_number).Trim() }
+                }
             }
-            elseif (-not [string]::IsNullOrWhiteSpace($script:SpecrewPauseScopeFeature)) {
-                if ($pauseCampaign -notmatch [regex]::Escape([string]$script:SpecrewPauseScopeFeature)) { continue }
+            if ([string]::IsNullOrWhiteSpace($feature) -and (Get-Command Resolve-SpecrewBranchFeatureRef -ErrorAction SilentlyContinue)) {
+                try { $feature = [string](Resolve-SpecrewBranchFeatureRef -ProjectRoot $ProjectRoot) } catch { $feature = '' }
             }
-            $observed = $null
-            if ($pause.PSObject.Properties['observed_at']) { $observed = ConvertTo-SpecrewAuthorityInstant -Value $pause.observed_at }
-            if ($null -eq $observed) { $observed = [DateTimeOffset]::MinValue }
-            if ($null -eq $newest -or $observed -gt $newestAt) { $newest = $pause; $newestAt = $observed }
+            $script:SpecrewPauseScopeFeature = $feature
+            # The engine's slug (ConvertTo-ReviewCampaignSlug, 44 characters): lower case, runs of anything else one dash; a
+            # longer slug is cut and given a hash, so only its cut prefix can be matched here.
+            $slug = (([string]$feature).ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+            $wanted = $null
+            if ($iterationText -match '^(?i)i?(\d+)$') { $wanted = [int]$Matches[1] }
+            # A campaign folder is cmp-<slug>-i<n>; a name of any other shape (older fixtures only) is its own group with no
+            # iteration. With a feature, only that feature's folders; with none, every group (fail-open on scope), and the
+            # ambiguity rule below decides.
+            $acrossFeatures = [string]::IsNullOrWhiteSpace($slug)
+            $candidates = foreach ($directory in [IO.Directory]::EnumerateDirectories($campaignsRoot)) {
+                $name = [IO.Path]::GetFileName($directory)
+                $nameSlug = $name; $number = $null
+                if ($name -match '^cmp-(.+)-i(\d+)$') { $nameSlug = $Matches[1]; $number = [int]$Matches[2] }
+                if (-not $acrossFeatures) {
+                    if ($null -eq $number) { continue }
+                    $sameFeature = ($nameSlug -ceq $slug) -or ($slug.Length -gt 44 -and $nameSlug.StartsWith($slug.Substring(0, 31).TrimEnd('-') + '-', [StringComparison]::Ordinal))
+                    if (-not $sameFeature) { continue }
+                }
+                [pscustomobject]@{ Path = $directory; Group = $nameSlug; Number = $number }
+            }
+            # One campaign per group: the session's iteration, or the group's highest. A group with no iteration keeps its
+            # one folder only when the session names no iteration.
+            $campaignDirectories = @(foreach ($group in @(@($candidates) | Group-Object -Property Group)) {
+                    $members = @($group.Group)
+                    $numbered = @($members | Where-Object { $null -ne $_.Number })
+                    if ($null -ne $wanted) { $numbered | Where-Object { $_.Number -eq $wanted } | ForEach-Object { $_.Path } }
+                    elseif ($numbered.Count -gt 0) {
+                        $highest = ($numbered | Measure-Object -Property Number -Maximum).Maximum
+                        $numbered | Where-Object { $_.Number -eq $highest } | ForEach-Object { $_.Path }
+                    }
+                    else { $members | ForEach-Object { $_.Path } }
+                })
         }
     }
     catch { return $null }
-    if ($null -eq $newest) { return $null }
+    $open = [Collections.Generic.List[object]]::new()
+    $closedInPlay = 0
+    try {
+        foreach ($campaignDirectory in $campaignDirectories) {
+            $runsRoot = Join-Path $campaignDirectory 'runs'
+            if (-not [IO.Directory]::Exists($runsRoot)) { continue }
+            # The campaign's newest pause; an older pause behind it is history whatever it says.
+            $last = $null; $lastAt = [DateTimeOffset]::MinValue; $lastDirectory = ''
+            foreach ($runDirectory in [IO.Directory]::EnumerateDirectories($runsRoot)) {
+                $pausePath = [IO.Path]::Combine($runDirectory, 'pending-pause.json')
+                if (-not [IO.File]::Exists($pausePath)) { continue }
+                $pause = & $readJson $pausePath
+                if ($null -eq $pause -or -not $pause.PSObject.Properties['run_id']) { continue }
+                $observed = & $readInstant $pause
+                if ($null -eq $observed) { $observed = [DateTimeOffset]::MinValue }
+                if ($null -eq $last -or $observed -gt $lastAt) { $last = $pause; $lastAt = $observed; $lastDirectory = $runDirectory }
+            }
+            if ($null -eq $last) { continue }
+            # W68 / round-25 (DRIFT-199-I001-141): an answered pause is history.
+            if ([IO.File]::Exists([IO.Path]::Combine($lastDirectory, 'pause-decision.json'))) { continue }
+            $pausedAt = & $readInstant $last
+            $resetClosed = $false
+            if ($null -ne $pausedAt) {
+                # A later run supersedes it: a run folder whose earliest fact is after the pause.
+                $superseded = $false
+                foreach ($runDirectory in [IO.Directory]::EnumerateDirectories($runsRoot)) {
+                    if ([string]::Equals($runDirectory, $lastDirectory, [StringComparison]::Ordinal)) { continue }
+                    $earliest = $null
+                    foreach ($file in [IO.Directory]::EnumerateFiles($runDirectory, '*.json')) {
+                        $at = & $readInstant (& $readJson $file)
+                        if ($null -ne $at -and ($null -eq $earliest -or $at -lt $earliest)) { $earliest = $at }
+                    }
+                    if ($null -ne $earliest -and $earliest -gt $pausedAt) { $superseded = $true; break }
+                }
+                # The reviewer session's ruling (14 Dec): across features a later run is a file under .specrew like a reset, so it
+                # never redirects a binding either - the superseded stop is never the target, but it is counted.
+                if ($superseded) { $closedInPlay++; continue }
+                # Any reset in the campaign after it closes it, for every stop kind and for a pause with no kind.
+                $resetsRoot = Join-Path $campaignDirectory 'budget-resets'
+                if ([IO.Directory]::Exists($resetsRoot)) {
+                    foreach ($file in [IO.Directory]::EnumerateFiles($resetsRoot, '*.json')) {
+                        $at = & $readInstant (& $readJson $file)
+                        if ($null -ne $at -and $at -gt $pausedAt) { $resetClosed = $true; break }
+                    }
+                }
+            }
+            # Feature 203 T008 step (iii): kind d, after a reviewer was allowed (and kind a, already covered above).
+            if (-not $resetClosed -and $last.PSObject.Properties['stop_kind'] -and (Test-SpecrewStopClosedBySibling -Pause $last -RunDirectory $lastDirectory)) { $resetClosed = $true }
+            # The reviewer session's ruling (14 Dec): a stop closed only by a reset, an allowed reviewer or a later run is never the
+            # target, but across features it still counts toward the ambiguity below - a reset alone must not turn
+            # "two features each have a stop" into a binding to the other feature's stop.
+            if ($resetClosed) { $closedInPlay++; continue }
+            $open.Add([pscustomobject]@{ Pause = $last; At = $lastAt })
+        }
+    }
+    catch { return $null }
+    if ($open.Count -eq 0) { return $null }
+    # With no feature to scope by, a binding is made only when exactly one stop is in play across the groups; two open
+    # stops, or an open stop beside one a reset or a later run closed, is ambiguous and nothing waits
+    # (a refusal beats a wrong target).
+    if ($acrossFeatures -and ($open.Count + $closedInPlay) -gt 1) { return $null }
+    $newest = @($open | Sort-Object -Property At -Descending)[0].Pause
     return [pscustomobject]@{
         campaign_id = $(if ($newest.PSObject.Properties['campaign_id']) { [string]$newest.campaign_id } else { '' })
         run_id = [string]$newest.run_id

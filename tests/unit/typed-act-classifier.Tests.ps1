@@ -137,7 +137,7 @@ $dr = Resolve-SpecrewTypedAct -Turn (New-Turn -Text 'drop finding F1') -Pending 
 Assert-True ([string]$dr.Kind -ceq 'stop-answer' -and [string]$dr.Answer -ceq 'drop') 'drop finding F1'
 $al = Resolve-SpecrewTypedAct -Turn (New-Turn -Text 'allow reviewer Claude') -Pending (New-Pending -PauseKind 'd-host-outside-order')
 Assert-True ([string]$al.Kind -ceq 'stop-answer' -and [string]$al.Answer -ceq 'allow-reviewer' -and [string]$al.Argument -ceq 'claude') 'allow reviewer names the host'
-Assert-Act (Resolve-SpecrewTypedAct -Turn (New-Turn -Text 'drop finding F1') -Pending $nothing) 'none' 'no-pending-crossing' $true 'a stop answer with no stop waiting is reported'
+Assert-Act (Resolve-SpecrewTypedAct -Turn (New-Turn -Text 'drop finding F1') -Pending $nothing) 'none' 'no-stop-waiting' $true 'a stop answer with no stop waiting is reported, as no review stop waiting (207 E100)'
 $j = Resolve-SpecrewTypedAct -Turn (New-Turn -Text 'keep the stricter check; the reviewer is right') -Pending (New-Pending -PauseKind 'c-judgment')
 Assert-True ([string]$j.Kind -ceq 'stop-answer' -and [string]$j.Answer -ceq 'judgment' -and [string]::IsNullOrEmpty([string]$j.Argument)) 'free text at a judgment stop is the answer, and its text is not kept (FR-023)'
 

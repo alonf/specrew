@@ -151,6 +151,13 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     # answer: the other campaign's launch does not land it, and it stays unspent for its own.
     It 'a line typed for one campaign''s stop does not land on another campaign''s stop with the same run ID' {
         $project = script:New-AnswerProject -Name 'two-campaigns' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
+        # Feature 207 E100 (the reviewer session's ruling, 14 Dec): a fixture change, not an expectation change. Which stop
+        # waits is now read from the session's iteration; with no session the highest iteration's campaign is read (pinned by
+        # review-stale-pause P5b), which here would be the other campaign. The session names iteration 001, the campaign
+        # this line is typed for.
+        [IO.File]::WriteAllText((Join-Path $project.root '.specrew/start-context.json'),
+            (([ordered]@{ schema = 'v2'; session_state = [ordered]@{ active = $true; feature_ref = '001-fixture'; iteration_number = '001' } }) | ConvertTo-Json -Depth 4),
+            [Text.UTF8Encoding]::new($false))
         $other = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '002'
         $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
         $older = New-ReviewCampaignPendingPauseFact -CampaignId $other -RunId 'run-answer-stop-1' -TargetDigest ('b' * 40) -Decision $decision `

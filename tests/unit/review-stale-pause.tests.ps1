@@ -20,7 +20,7 @@
 # boundary verdict reaches the waiting crossing exactly as before; free text stays not-an-act and silent.
 #
 # Mutations that turn this file red: drop the reset-closes rule (P1, P2, P6, P7, P9, P9b); drop the later-run check (P3);
-# drop the iteration scope (P4, P4c-14); match the iteration as a substring (P4c-14); take the newest pause instead of the
+# drop the iteration scope (P4, P4c-14); fall back feature-wide (P4d, P5b); bind across features (P4e); let a reset resolve the ambiguity across features (P4f); let a later run resolve it (P4g); match the iteration as a substring (P4c-14); take the newest pause instead of the
 # highest iteration with no session iteration (P5b); keep no-pending-crossing for a stop line (P6r, P6, P9); drop the
 # "what is waiting" clause (P9b).
 Set-StrictMode -Version Latest
@@ -42,7 +42,7 @@ function At { param([double]$Hours) return $script:T0.AddHours($Hours).ToString(
 
 function New-StaleFixture {
     # A governed project at tasks on branch main (so the branch names no feature), feature 001-feat.
-    param([AllowEmptyString()][string]$Iteration = '001')
+    param([AllowEmptyString()][string]$Iteration = '001', [switch]$NoSession)
     $root = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ("rsp-{0}" -f [guid]::NewGuid().ToString('N').Substring(0, 10))))
     $script:roots += $root
     $feature = Join-Path $root 'specs\001-feat'
@@ -75,25 +75,26 @@ function New-StaleFixture {
         }
         generated_at_utc = '2026-08-29T00:00:00Z'
     }
+    if ($NoSession) { $ctx.Remove('session_state') }
     [IO.File]::WriteAllText((Join-Path $root '.specrew\start-context.json'), ($ctx | ConvertTo-Json -Depth 12), $script:Utf8)
     return [pscustomobject]@{ Root = $root; Head = $head }
 }
-function Get-CampaignDir { param([string]$Root, [string]$Suffix) return (Join-Path $Root ('.specrew\review\authority\campaigns\cmp-001-feat-i' + $Suffix)) }
+function Get-CampaignDir { param([string]$Root, [string]$Suffix, [string]$Feature = '001-feat') return (Join-Path $Root ('.specrew\review\authority\campaigns\cmp-' + $Feature + '-i' + $Suffix)) }
 function Write-Json { param([string]$Path, $Object) [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)) | Out-Null; [IO.File]::WriteAllText($Path, ($Object | ConvertTo-Json -Depth 8), $script:Utf8) }
 function Add-Pause {
-    param([string]$Root, [string]$Suffix = '001', [string]$Run, [string]$At, [AllowEmptyString()][string]$Kind = 'b-dispute-or-defer')
-    $fact = [ordered]@{ schema_version = '1.0'; fact_type = 'review-pending-pause'; campaign_id = ('cmp-001-feat-i' + $Suffix); run_id = $Run; target_digest = ('sha256:' + ('a' * 64)); observed_at = $At }
+    param([string]$Root, [string]$Suffix = '001', [string]$Run, [string]$At, [AllowEmptyString()][string]$Kind = 'b-dispute-or-defer', [string]$Feature = '001-feat')
+    $fact = [ordered]@{ schema_version = '1.0'; fact_type = 'review-pending-pause'; campaign_id = ('cmp-' + $Feature + '-i' + $Suffix); run_id = $Run; target_digest = ('sha256:' + ('a' * 64)); observed_at = $At }
     if (-not [string]::IsNullOrWhiteSpace($Kind)) { $fact['stop_kind'] = $Kind }
-    Write-Json (Join-Path (Get-CampaignDir $Root $Suffix) ('runs\' + $Run + '\pending-pause.json')) $fact
+    Write-Json (Join-Path (Get-CampaignDir $Root $Suffix $Feature) ('runs\' + $Run + '\pending-pause.json')) $fact
 }
-function Add-RunFact { param([string]$Root, [string]$Suffix = '001', [string]$Run, [string]$At)
-    Write-Json (Join-Path (Get-CampaignDir $Root $Suffix) ('runs\' + $Run + '\requested.json')) ([ordered]@{ schema_version = '1.0'; fact_type = 'review-run-requested'; run_id = $Run; observed_at = $At })
+function Add-RunFact { param([string]$Root, [string]$Suffix = '001', [string]$Run, [string]$At, [string]$Feature = '001-feat')
+    Write-Json (Join-Path (Get-CampaignDir $Root $Suffix $Feature) ('runs\' + $Run + '\requested.json')) ([ordered]@{ schema_version = '1.0'; fact_type = 'review-run-requested'; run_id = $Run; observed_at = $At })
 }
-function Add-Reset { param([string]$Root, [string]$Suffix = '001', [string]$At, [switch]$NoTurn)
+function Add-Reset { param([string]$Root, [string]$Suffix = '001', [string]$At, [switch]$NoTurn, [string]$Feature = '001-feat')
     $id = 'reset-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-    $fact = [ordered]@{ schema_version = '1.0'; fact_type = 'round-budget-reset'; campaign_id = ('cmp-001-feat-i' + $Suffix); reset_id = $id; authority_kind = 'human'; authorized_by = 'maintainer'; reason = ''; observed_at = $At }
+    $fact = [ordered]@{ schema_version = '1.0'; fact_type = 'round-budget-reset'; campaign_id = ('cmp-' + $Feature + '-i' + $Suffix); reset_id = $id; authority_kind = 'human'; authorized_by = 'maintainer'; reason = ''; observed_at = $At }
     if (-not $NoTurn) { $fact['turn_identity'] = 'turn-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
-    Write-Json (Join-Path (Get-CampaignDir $Root $Suffix) ('budget-resets\' + $id + '.json')) $fact
+    Write-Json (Join-Path (Get-CampaignDir $Root $Suffix $Feature) ('budget-resets\' + $id + '.json')) $fact
 }
 function Get-Waiting { param([string]$Root) return (Get-SpecrewPendingPauseIdentity -ProjectRoot $Root) }
 function Send-Prompt { param([string]$Root, [string]$Text)
@@ -170,6 +171,40 @@ try {
     $w4e = Get-Waiting $p4e.Root
     Assert-True ($null -ne $w4e -and [string]$w4e.run_id -ceq 'run-p4e') 'and "14" does'
 
+    Write-Host 'P4d (guard): no session, two campaigns of the feature each with an unanswered pause: only the highest iteration''s'
+    $p4f = New-StaleFixture -NoSession
+    Add-Pause $p4f.Root -Suffix '002' -Run 'run-p4d-i002' -At (At 0)
+    Add-Pause $p4f.Root -Suffix '001' -Run 'run-p4d-i001' -At (At 1)
+    $w4f = Get-Waiting $p4f.Root
+    Assert-True ($null -eq $w4f -or [string]$w4f.run_id -ceq 'run-p4d-i002') "never the older campaign's pause (got '$(if ($w4f) { $w4f.run_id })')"
+
+    Write-Host 'P4e: no feature resolves, two features'' campaigns at one iteration each hold an unanswered pause: nothing waits'
+    $p4g = New-StaleFixture -NoSession
+    Add-Pause $p4g.Root -Suffix '001' -Run 'run-p4e-x' -At (At 0)
+    Add-Pause $p4g.Root -Suffix '001' -Run 'run-p4e-y' -At (At 1) -Feature '002-other'
+    Assert-True ($null -eq (Get-Waiting $p4g.Root)) 'two features'' stops are ambiguous: nothing waits'
+    $null = Send-Prompt $p4g.Root "drop finding $script:Finding"
+    $r4g = @(Get-DropRows $p4g.Root)
+    Assert-True (@(Get-StopAnswerFiles $p4g.Root).Count -eq 0 -and $r4g.Count -eq 1 -and [string]$r4g[0].reason -ceq 'no-stop-waiting') "a stop line binds to neither and is refused with no-stop-waiting (got $(@($r4g | ForEach-Object { $_.reason }) -join ','))"
+
+    Write-Host 'P4f: no feature, X has an open stop, Y''s newer stop is closed only by a turn-less reset: nothing waits'
+    $p4h = New-StaleFixture -NoSession
+    Add-Pause $p4h.Root -Suffix '001' -Run 'run-p4f-x' -At (At 0)
+    Add-Pause $p4h.Root -Suffix '001' -Run 'run-p4f-y' -At (At 1) -Feature '002-other'
+    Add-Reset $p4h.Root -Suffix '001' -At (At 2) -NoTurn -Feature '002-other'
+    Assert-True ($null -eq (Get-Waiting $p4h.Root)) 'a reset alone does not resolve the ambiguity across features'
+    $null = Send-Prompt $p4h.Root "drop finding $script:Finding"
+    $r4h = @(Get-DropRows $p4h.Root)
+    Assert-True (@(Get-StopAnswerFiles $p4h.Root).Count -eq 0 -and $r4h.Count -eq 1 -and [string]$r4h[0].reason -ceq 'no-stop-waiting') "a stop line is refused with no-stop-waiting, never bound to X (got $(@($r4h | ForEach-Object { $_.reason }) -join ','))"
+    Write-Host 'P4g: no feature, X has an open stop, Y''s stop is superseded only by a later run folder: nothing waits'
+    $p4i = New-StaleFixture -NoSession
+    Add-Pause $p4i.Root -Suffix '001' -Run 'run-p4g-x' -At (At 0)
+    Add-Pause $p4i.Root -Suffix '001' -Run 'run-p4g-y' -At (At 1) -Feature '002-other'
+    Add-RunFact $p4i.Root -Suffix '001' -Run 'run-p4g-y2' -At (At 2) -Feature '002-other'
+    Assert-True ($null -eq (Get-Waiting $p4i.Root)) 'a later run alone does not resolve the ambiguity across features'
+    $null = Send-Prompt $p4i.Root "drop finding $script:Finding"
+    $r4i = @(Get-DropRows $p4i.Root)
+    Assert-True (@(Get-StopAnswerFiles $p4i.Root).Count -eq 0 -and $r4i.Count -eq 1 -and [string]$r4i[0].reason -ceq 'no-stop-waiting') "a stop line is refused with no-stop-waiting, never bound to X (got $(@($r4i | ForEach-Object { $_.reason }) -join ','))"
     Write-Host 'P5 (guard): a genuinely waiting pause - newest run, active campaign, nothing later - waits, with its kind'
     $p5 = New-StaleFixture
     Add-Reset $p5.Root -At (At -2)
