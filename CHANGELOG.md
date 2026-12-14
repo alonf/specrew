@@ -4,10 +4,11 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
-## [Unreleased] - the next beta
+## [0.40.0-beta42] - 2026-12-14
 
-Feature 207, the show-stopper fixes. These notes are written as the work lands; the version number is set when the
-beta is cut.
+Feature 207, the show-stopper fixes, iteration 1, with features 206, 205 and 203. **BETA** - this prerelease is not a
+stable promotion. The full notes, including the known open issues, are in
+[docs/release-notes-v0.40.0-beta42.md](https://github.com/alonf/specrew/blob/v0.40.0-beta42/docs/release-notes-v0.40.0-beta42.md).
 
 ### Windows projects on Claude Code: update this project
 

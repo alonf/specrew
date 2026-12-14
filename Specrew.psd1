@@ -458,22 +458,22 @@
     )
     PrivateData = @{
         PSData = @{
-            # Source prerelease state for the 0.40.0 Beta4.1 candidate, published as 'beta41' because a label may
-            # not contain a dot (ruled 2026-10-25). The tag stamps the staged manifest; this line is the dev loop's
+            # Source prerelease state for the 0.40.0 beta42 candidate (feature 207 iteration 1 on 206, 205 and 203; the user's
+            # plan of 2026-12-14). Labels stay dotless: a label may not contain a dot (ruled 2026-10-25). The tag stamps the staged manifest; this line is the dev loop's
             # word (ruled 2026-09-11, when a branch-built module oriented as the previous beta). Prerelease is empty
             # for stable; publish-stable stamps it clear from a stable v0.40.0 tag only after a separate promotion gate.
             # The publish-module.yml workflow stamps the actual published version from the git tag at release
             # time. The NEXT feature bumps ModuleVersion + sets a new prerelease label here.
             # NOTE: PowerShell/PSGallery prerelease labels may NOT contain a dot — only [a-zA-Z0-9] and a
             # leading hyphen. Use dotless forms (beta1, rc1); a dotted 'beta.1' normalizes to 'beta1'.
-            Prerelease = 'beta41'
+            Prerelease = 'beta42'
             Tags = @('specrew', 'specification', 'squad', 'ai-workflow', 'governance')
             ProjectUri = 'https://github.com/alonf/specrew'
             LicenseUri = 'https://github.com/alonf/specrew/blob/main/LICENSE'
             # Kept in step with Prerelease above. These notes are what a consumer reads on the gallery
             # page before installing, so a stale label here points them at the wrong release's known
             # limitations - which is the one thing they are reading it for.
-            ReleaseNotes = 'Specrew 0.40.0-beta41 is Beta4.1, the UX stabilization of Beta4: it changes what you see and how often you are stopped, not what governance requires. Your approval is recorded once, keyed by the host''s own message ID; Copilot no longer records everything twice by also running Claude Code''s hooks; a sub-agent''s task text is never taken as your approval. Codex workshop answers are recorded, and a lasting failure is reported in the same turn. The packet is shown once per session, the Stop hook no longer blocks a turn over wording, and the orientation comes before the first question. Status, orientation, resume and specrew start name the same feature; refusals name the step that fixes them; specrew init no longer writes into an enclosing repository. Validated on Claude Code, Codex and Copilot CLI; Cursor and Antigravity are experimental. Seven known limitations (a rare typed approval that records nothing without saying so; three on Copilot: two on its question box and one on packet rendering; a workshop turn that can end without saying what to type; stale guidance after specrew init; a review-coverage block in retro and closeout) are documented at https://github.com/alonf/specrew/releases/tag/v0.40.0-beta41 and the full changelog at https://github.com/alonf/specrew/blob/main/CHANGELOG.md'
+            ReleaseNotes = 'Specrew 0.40.0-beta42 fixes what the previous beta got wrong at every turn. Windows projects on Claude Code must run specrew update after installing: the previous beta wrote hook commands longer than Claude Code runs on Windows, so no approval was recorded; the update writes short ones and leaves your own hooks alone. Your typed answers are recorded once and for the right thing: a send-back can no longer become an approval, a review refused because an older Specrew recorded your approval now runs, and a review stop that ended long ago no longer waits for an answer. Opening a session writes no tracked file. Syncs no longer refuse over long file lists, their own lint repairs, or file names git quotes. The design workshop asks its lenses in one order, problem space first. Known limitations (a turn that can end with no record after a quick reply, answers bound to the stored workshop question rather than the one on screen, and others) are documented at https://github.com/alonf/specrew/releases/tag/v0.40.0-beta42 and the full changelog at https://github.com/alonf/specrew/blob/main/CHANGELOG.md'
         }
     }
 }
