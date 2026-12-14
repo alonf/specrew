@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 46
-**Resolution rate**: 100% (46/46 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 47
+**Resolution rate**: 100% (47/47 resolved: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-046, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-047, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -1742,6 +1742,64 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
     Against the `c86a8f7d2` run, every suite was slower by a median of 1.15 times; conformance-detection was slower by
     1.09 times, below that median. So the timeout was machine load, and E93 adds no measurable cost.
 - **Effort**: rework, outside the cap; not yet rated. The rating is the reviewer session's ruling at the round-8 scope.
+
+### DRIFT-047 — A legacy before-implement approval paid for the first review launch only (E99; rework, iteration 1)
+
+- **Origin**: E99, found on a downstream project on 13 Dec by the reviewer session, from read-only records, after the
+  E93 install. The first launch took the floor for the legacy verdict at 22:26Z and stopped on the round budget. The
+  human typed an allowance reset at 22:40Z; it was accepted and filed under the right iteration (E93 fix 2). The next
+  launch, at 22:41Z, was refused as `review-budget-verdict-not-confirmed` for the same verdict, and the refusal asked
+  the human to type the line again.
+- **What the user sees**: the review starts once and then never again. After the reset they typed, Specrew says it
+  cannot confirm the before-implement approval and asks them to type it again; typing it records nothing. A second
+  round within budget would be refused the same way, with no reset involved.
+- **Cause**: two separate gaps.
+  - The launch writes the campaign's floor grant, citing the verdict, before the budget gate. Every later launch then
+    takes the grant path, which checks the cited verdict with the strict sender check and has no legacy branch. E93 (b)
+    covered the floor path only. Its ruling kept the full check for "a budget grant citing it"; that sentence was meant
+    for planned grants, and it also covered the floor grant the floor path itself writes. E99 replaces that part of the
+    E93 ruling (the reviewer session's ruling, 14 Dec).
+  - The refusal's "anything waiting?" check counts any published review stop with no pause decision beside it as
+    waiting. The project holds 31 such stops from before stops carried a kind, so a reply always looked waited-for, and
+    the refusal asked for the line again. E100 fixes that reader; E99 fixes the wording.
+- **How it got through**: every E93 case launched once. None ran a second launch after the floor grant existed, and
+  the refusal text was checked with nothing waiting or with a crossing pending, never with only a review stop.
+- **Fix** (`e07775e18`): one red/fix pair, by the reviewer session's rulings (14 Dec).
+  - One shared rule, `Test-ReviewCampaignLegacyBudgetSource`, called by the floor path and the grant path. A legacy
+    entry (hook-captured, with neither a turn identity nor a host) pays only for the floor and the human's own typed
+    resets:
+    - with a grant, only the floor grant (`floor-no-grant`) whose allowance is exactly the floor. A planned grant, or a
+      floor grant with any other allowance, is an edited store and is refused. A reset opens a new window of the floor
+      and never raises a grant, so "the floor plus the typed resets" is exactly this;
+    - the reset that opens the current window, the campaign's newest, passes its own sender rule, or there is no reset.
+      Older resets opened windows that are spent; they neither help nor block. The downstream campaign holds two resets
+      recorded before resets kept their turn.
+    - An accepted entry is journaled as unverified, `legacy-record-no-sender-fields`, one row per launch check. A
+      refused one falls through to the strict check, which refuses it as before.
+  - The not-found refusal reads what is waiting (`Get-SpecrewReplyWaitingState`: crossing, stop, nothing, unknown).
+    When only a review stop waits, it says typing the approval again would not help and points to the open stop.
+- **Check** (`b96d0d15f`): `tests/unit/review-launch-legacy-grant.tests.ps1`, named in the f207-i001-suites lane. Each
+  launch runs in a child process shaped like `specrew review`: shared-governance and the engine at script scope, the
+  authority store loaded as the engine's module.
+  - Fail before the fix: G1 (floor grant from an earlier launch, then a typed reset: launches, journaled once), G4 (the
+    second launch within budget, no reset), G10 (the downstream shape: two old resets without a turn, then a typed
+    newest reset), G7 (only a review stop waiting).
+  - Pass before and after: G0 (the first launch), G2 (a reset whose message is missing), G3 (a non-legacy verdict
+    failing the check), G5 (a floor grant raised above the floor), G5b (a planned grant of exactly the floor), G10b (the
+    newest reset has no turn), G6 (nothing waiting).
+  - Red at `49f6425cb`: Windows 5 failed, Linux (WSL) git clone 5 failed. Green at `e07775e18` on both.
+  - Mutations, each restored byte-identical: the grant path's call off fails G1, G4 and G10; the cap off fails G5; the
+    window reset's sender check off fails G2; the stop wording off fails G7; the planned-grant check off fails G5b; a
+    newest reset with no turn accepted fails G10b.
+  - G5b was added after the planned-grant mutation survived E93's b4: b4's grant has 4 rounds, so the cap alone
+    refused it.
+- **Correction on the record**: my first brief said the refusal kept the old text because the crossing reader was not
+  loaded in the launch. That was wrong. G6 passed before the fix in a launch-shaped process; the reader is reachable,
+  and the old text came from the stale review stops above.
+- **Class closure**: a launch-authority change that refuses a legacy verdict on a later launch, lets it pay for more
+  than the floor and the newest typed reset, or asks for a retype while only a review stop waits, fails a named case of
+  this suite in the lane.
+- **Effort**: rework, outside the cap; not yet rated.
 <!--
   Every new ### DRIFT-... event includes:
 
