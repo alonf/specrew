@@ -231,7 +231,10 @@ Describe 'W44 THE GENERAL PROPERTY - no advisory names the flag without naming t
                 if ($trimmed.StartsWith('#')) { continue }
                 # Recognizer patterns, writers and parser lines carry the phrase as DATA, not advisory.
                 if ($line.Contains('-cmatch') -or $line.Contains('-match') -or $line.Contains('[regex]') -or $trimmed.StartsWith("'^")) { continue }
-                $lower = $line.ToLowerInvariant()
+                # A record writer's verdict_text field is DATA too: it must hold the exact phrase, because the sender
+                # check binds the record by it (207, E99's allowance-reset record). Only that field is set aside; any
+                # other text on the same line that names a phrase is still checked.
+                $lower = ($line -replace "verdict_text\s*=\s*'[^']*'", '').ToLowerInvariant()
                 $named = $false
                 foreach ($phrase in $capturedPhrases) { if ($lower.Contains($phrase)) { $named = $true; break } }
                 if (-not $named) { continue }
