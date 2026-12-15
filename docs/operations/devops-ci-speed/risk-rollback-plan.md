@@ -24,7 +24,15 @@ software-feature project has nowhere to declare its kind. No workflow runs the w
 step falls back to `origin/main` and validates every iteration the branch inherited, not only its own
 changes. A branch cut from another feature's tip therefore reports that feature's record failures as its
 own. This branch's first push meets it: a 207 iteration record outside this item's scope (see
-`ci-evidence.md`).
+`ci-evidence.md`). On GitHub that inherited 207 record passed; the local red was a local-context
+artefact (product finding E110 for 207), recorded in `ci-evidence.md`.
+
+**CI finding (202 DRIFT-018 class):** Cross-Platform Validation's push filter names `main`,
+`feature/**` and the numbered feature branches only, so a branch with a work-kind prefix (`devops/**`,
+`docs/**`, `fix/**`) never runs it on push. DRIFT-018 was the same gap for branches numbered 200 and up.
+Test and Specrew CI run on every branch, and Lint is a job of Specrew CI, so the gap is in this one
+workflow. The fix adds the three prefixes to that filter, branch filters only, in its own commit after
+the dry run.
 
 ## Change 1: the sharded release census
 
