@@ -222,4 +222,14 @@ together in a different way. `isolated-task-containment` and `review-windows-run
 shard 1 to shard 4. `inline-reviewer-containment` and `worktree-containment` share shard 2. In dry
 runs 1 and 2 they were split between shards 1 and 3, both green. This is a lead, not a cause. The
 cause cannot be read from this run, because the two shards that broke left no artifact. Recorded as
-**E112**, cause pending.
+**E114**, cause pending.
+
+### Diagnosing E114 (the reviewer's ruling)
+
+Diagnose first; no placement rule for the containment suites yet. Commit 0c122c9c7 gives the census
+job `-TraceFiles`: a line as each file starts and ends, with UTC time, whether `RUNNER_TEMP`, the
+temp folder and the checkout still exist, and the count of live pwsh processes, plus the last 40
+lines of output of each file that does not pass. The lines stream into the job log, so they survive
+even a runner that dies before its artifacts upload. Coverage, order and placement are unchanged.
+The hypothesis to test: a containment suite kills processes beyond its own tree. The W7 dry run is
+dispatched again on that commit, which is a new run, not a rerun.
