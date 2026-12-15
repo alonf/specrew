@@ -155,3 +155,71 @@ because the fixture writes it during the run. The fix belongs in the sweep, whic
 fixture suites point `RUNNER_TEMP` at their own temp folder, as the partition suite already does, or
 a green outer sweep removes the fixed-name file at its end. It comes in its own commit after the
 publish run.
+
+## Dry run 3: run 49451103262 (W7 measured partition, 6e331ed73)
+
+Result: **failure**. Shards 1 and 3 green; shard 2 red with 25 files; shard 4 lost its runner. Not
+rerun: a rerun needs the maintainer's word. Publish was skipped, as the gate requires.
+
+| Shard | Test step | Wall time | Result |
+| --- | --- | --- | --- |
+| 1 of 4 | 03:01:01 to 03:42:19 UTC | 41.3 min | green, 152 files |
+| 2 of 4 | 03:01:08 to 03:15:37 UTC | 14.5 min | red, 25 of 150 files |
+| 3 of 4 | 03:01:01 to 03:19:19 UTC | 18.3 min | green, 151 files |
+| 4 of 4 | from 03:01:29 UTC | lost at 03:48:55 | runner lost communication |
+
+The model predicted about 24 minutes a shard. The two green shards came in at 41.3 and 18.3.
+
+### The five slowest files per shard (seconds)
+
+Shard 1: `tests/integration/validator-hardening-iteration2.ps1` 1,457.4;
+`tests/bootstrap/Sc012to015Acceptance.Tests.ps1` 335.1;
+`tests/integration/project-path-resolution-regression.ps1` 258.5;
+`tests/unit/host-binding-match.tests.ps1` 228.3; `tests/unit/approval-form.tests.ps1` 226.6.
+
+Shard 3: `tests/unit/overclaim-dirty-check-separator.tests.ps1` 274.5;
+`tests/unit/review-budget-loop.Tests.ps1` 171.2; `tests/integration/start-command.ps1` 157.1;
+`tests/unit/crossing-presentation.tests.ps1` 142.2;
+`tests/integration/validate-governance-changed-only.tests.ps1` 100.1 (serial).
+
+Shards 2 and 4 left no timing artifact (below).
+
+### Near its timeout: validator-hardening-iteration2
+
+It took 1,457.4 s against its 1,800 s override: 81 %, inside the 20 % margin the reviewer set for a
+report. It took 882.3 s in dry run 1 and 815.8 s in dry run 2, so this run was 1.8 times its
+measured value. It alone made shard 1 the long pole.
+
+### Shard 2: 23 files failed in 0.03 s, and the sweep's own files were gone
+
+Progress reached 125 of 150 at 03:15:27. At 03:15:34 every file still queued failed within about
+0.03 s, `tests/unit/receipt-disclosure.tests.ps1` through
+`tests/unit/wrapper-registry-parity.tests.ps1`. A file that fails that fast never started its own
+work. The two long files still running failed at the same moment:
+`tests/unit/git-path-reads-sweep.tests.ps1` (164.65 s) and
+`tests/unit/deployed-engine-launch.tests.ps1` (206.04 s). So did the two just before the queue,
+`tests/unit/plan-crossing-pending.tests.ps1` (11.65 s) and
+`tests/unit/pretag-slice4-capture-containment.tests.ps1` (7.66 s).
+
+The sweep then printed both of its records under `RUNNER_TEMP`, the failures file and the timing
+file. Both upload steps ran 0.1 s later and found neither file (`if-no-files-found: ignore`), so the
+run has no shard 2 artifact. Something removed files the sweep had just written there, or the
+folder itself. No file in this shard reads `RUNNER_TEMP` or runs a nested sweep, so this is not the
+finding-4 path.
+
+### Shard 4: the hosted runner lost communication
+
+The test step never ended and the job failed at 03:48:55, 47 minutes in, with GitHub's annotation:
+"The hosted runner lost communication with the server. Anything in your workflow that terminates
+the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+The log stops before the first progress line could be read.
+
+### What changed against dry run 2
+
+The code under test is the same apart from 72c178973 (the fixture `RUNNER_TEMP` and the belt) and
+the W7 partition, which moves files between shards. The process-killing containment suites now sit
+together in a different way. `isolated-task-containment` and `review-windows-runtime` moved from
+shard 1 to shard 4. `inline-reviewer-containment` and `worktree-containment` share shard 2. In dry
+runs 1 and 2 they were split between shards 1 and 3, both green. This is a lead, not a cause. The
+cause cannot be read from this run, because the two shards that broke left no artifact. Recorded as
+**E112**, cause pending.
