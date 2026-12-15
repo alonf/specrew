@@ -1,0 +1,352 @@
+#requires -Version 7.0
+$ErrorActionPreference = 'Stop'
+
+# E114 (feature 207): Specrew kills only processes it can prove are its own.
+#
+# Windows never updates a process's ParentProcessId when its parent exits, and it hands a freed PID to the next
+# process that starts. A walk that trusts ParentProcessId alone therefore counts, as "descendants" of a new root,
+# processes that were children of an earlier holder of the root's number: in the field, any user program whose
+# launcher has exited (explorer.exe among them). A kill by bare number reaches whoever holds it now.
+#
+# R1 - the reaper (Stop-SpecrewIsolatedTask) kills a recorded supervisor or child only when the live process's start
+#      time matches the start recorded for it; with no recorded start, or a different one, it kills nothing and the
+#      run's journal says why.
+# R2 - the walk: a process older than the root, whose recorded parent PID is the root's PID, is not a descendant; a
+#      root that is dead, or whose PID now belongs to a younger process, names no descendants.
+# R3 - the containment stop, job and tree-kill descriptors alike, spares such a process and journals what it killed
+#      and what it spared.
+# R4 - product level: the real Windows runtime port runs a real reviewer process; after the round's cleanup, a real
+#      process of ours whose recorded parent PID is the reviewer's PID is still alive, and the runtime result's
+#      process_kills names it as spared. Windows cannot be made to give a new process a chosen PID, so the one thing
+#      this test supplies is the coincidence itself: the snapshot reports the victim's parent PID as the reviewer's.
+#      The processes, the port, the cleanup and the kill calls are all real.
+# Source guard - no kill path asks taskkill for a whole tree (/T): taskkill builds its own tree, and nothing here
+#      proves that it checks creation times.
+#
+# Every process this suite starts is held by its Process object and killed through that object at the end.
+
+BeforeAll {
+    $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+    . (Join-Path $script:RepoRoot 'scripts/internal/agent-tasks/isolated-task-launcher.ps1')
+    . (Join-Path $script:RepoRoot 'scripts/internal/agent-tasks/process-tree.ps1')
+    if ($IsWindows) {
+        Import-Module CimCmdlets
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-authority-core.ps1')
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-authority-store.ps1')
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-result-ingestor.ps1')
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-windows-runtime-port.ps1')
+    }
+    $script:Pwsh = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
+    $script:Started = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+
+    function script:Start-HarmlessProcess {
+        param([int]$Seconds = 120)
+        $spArgs = @{ FilePath = $script:Pwsh; ArgumentList = @('-NoProfile', '-NonInteractive', '-Command', "Start-Sleep -Seconds $Seconds"); PassThru = $true }
+        if ($IsWindows) { $spArgs.WindowStyle = 'Hidden' }
+        $p = Start-Process @spArgs
+        $script:Started.Add($p)
+        $null = $p.StartTime   # opens the handle now, so this PID cannot be handed to anyone else while we hold it
+        return $p
+    }
+
+    function script:Test-ProcessAlive {
+        param([int]$ProcId, [Parameter(Mandatory)][datetime]$StartedAt)
+        $p = Get-Process -Id $ProcId -ErrorAction SilentlyContinue
+        if ($null -eq $p) { return $false }
+        try { return [Math]::Abs(($p.StartTime.ToUniversalTime() - $StartedAt.ToUniversalTime()).TotalMilliseconds) -lt 50 } finally { $p.Dispose() }
+    }
+
+    function script:Wait-ProcessGone {
+        param([Parameter(Mandatory)][System.Diagnostics.Process]$Process, [int]$Seconds = 10)
+        try { return $Process.WaitForExit($Seconds * 1000) } catch { return $true }
+    }
+
+    # The real process table, read through the cmdlet's own CommandInfo object: a Get-CimInstance mock is resolved by
+    # name, so invoking the object itself cannot reach the mock.
+    $script:RealGetCimInstance = if ($IsWindows) { Get-Command -Name Get-CimInstance -CommandType Cmdlet } else { $null }
+    function script:Get-RealProcessRows {
+        foreach ($i in (& $script:RealGetCimInstance -ClassName Win32_Process -ErrorAction Stop)) {
+            [pscustomobject]@{
+                ProcessId       = [uint32]$i.ProcessId
+                ParentProcessId = [uint32]$i.ParentProcessId
+                CreationDate    = $i.CreationDate
+                Name            = [string]$i.Name
+            }
+        }
+    }
+
+    function script:New-Row {
+        param([int]$ProcId, [int]$ParentId, [datetime]$Created, [string]$Name)
+        return [pscustomobject]@{ ProcessId = [uint32]$ProcId; ParentProcessId = [uint32]$ParentId; CreationDate = $Created; Name = $Name }
+    }
+
+    # The snapshot as the product will see it: the real table, with one row's parent PID replaced. Nothing is
+    # replaced while $script:InjectVictim is 0, which is how the pass-through is checked before a test relies on it.
+    $script:InjectVictim = 0
+    $script:InjectParent = 0
+    $script:InjectParentFile = $null
+    function script:Get-InjectedProcessRows {
+        $parent = $script:InjectParent
+        if ($script:InjectParentFile -and (Test-Path -LiteralPath $script:InjectParentFile)) {
+            $parent = [int]((Get-Content -LiteralPath $script:InjectParentFile -Raw).Trim())
+        }
+        foreach ($row in (Get-RealProcessRows)) {
+            if ($script:InjectVictim -ne 0 -and $parent -ne 0 -and $row.ProcessId -eq [uint32]$script:InjectVictim) { $row.ParentProcessId = [uint32]$parent }
+            $row
+        }
+    }
+
+    # The walk returns its PID array whole (`return , ...`, the helper's long-standing convention); this unrolls it.
+    function script:Get-DescendantIds {
+        param([Parameter(Mandatory)][int]$RootPid, $RootStartedAt)
+        $splat = @{ RootPid = $RootPid }
+        if ($PSBoundParameters.ContainsKey('RootStartedAt')) { $splat.RootStartedAt = $RootStartedAt }
+        $ids = [System.Collections.Generic.List[int]]::new()
+        foreach ($item in @(Get-SpecrewProcessTreeDescendants @splat)) { foreach ($id in @($item)) { $ids.Add([int]$id) } }
+        return , ($ids.ToArray())
+    }
+
+    function script:Read-JournalLines {
+        param([Parameter(Mandatory)][string]$Path)
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+        return @(Get-Content -LiteralPath $Path | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+    }
+}
+
+AfterAll {
+    foreach ($p in $script:Started) {
+        try { if (-not $p.HasExited) { $p.Kill($true) } } catch { $null = $_ }
+        try { $p.Dispose() } catch { $null = $_ }
+    }
+}
+
+Describe 'E114 R1: the reaper kills nothing it cannot prove belongs to the run' {
+    It 'leaves alive a process named as supervisor and child with <Case>' -TestCases @(
+        @{ Case = 'no recorded start time'; Shift = $null; Reason = 'identity-unproven' }
+        @{ Case = 'a different recorded start time'; Shift = -7; Reason = 'identity-mismatch' }
+    ) {
+        param($Case, $Shift, $Reason)
+        $h = Start-HarmlessProcess
+        $start = $h.StartTime.ToUniversalTime()
+        $runDir = Join-Path $TestDrive ('run-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+        $reg = [ordered]@{ run_id = 'e114-r1'; status = 'running'; supervisor_pid = $h.Id; child_pid = $h.Id; run_dir = $runDir; worktree_path = (Join-Path $runDir 'no-such-worktree') }
+        if ($null -ne $Shift) {
+            $reg.supervisor_started_at = $start.AddMinutes($Shift).ToString('o')
+            $reg.child_started_at = $start.AddMinutes($Shift).ToString('o')
+        }
+        $regPath = Join-Path $runDir 'registry.json'
+        [IO.File]::WriteAllText($regPath, ($reg | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+
+        $null = Stop-SpecrewIsolatedTask -RegistryPath $regPath -Reason 'crashed'
+        Start-Sleep -Milliseconds 1500
+
+        Test-ProcessAlive -ProcId $h.Id -StartedAt $start | Should -BeTrue -Because "the reaper must not kill a process it cannot prove is the run's own ($Case)"
+        $records = @(Read-JournalLines -Path (Join-Path $runDir 'process-kills.jsonl'))
+        @($records | Where-Object { $_.event -eq 'process-spared' -and [int]$_.pid -eq $h.Id -and $_.reason -eq $Reason }).Count | Should -BeGreaterThan 0 -Because 'a spared process is journaled with the reason, so a skipped reap is visible'
+        @($records | Where-Object { $_.event -eq 'process-kill' -and [int]$_.pid -eq $h.Id }).Count | Should -Be 0
+    }
+
+    It 'still kills the run''s own process when its recorded start time matches (control)' {
+        $h = Start-HarmlessProcess
+        $start = $h.StartTime.ToUniversalTime()
+        $runDir = Join-Path $TestDrive ('run-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+        $reg = [ordered]@{
+            run_id = 'e114-r1-control'; status = 'running'; supervisor_pid = $h.Id; child_pid = $h.Id; run_dir = $runDir
+            worktree_path = (Join-Path $runDir 'no-such-worktree'); supervisor_started_at = $start.ToString('o'); child_started_at = $start.ToString('o')
+        }
+        $regPath = Join-Path $runDir 'registry.json'
+        [IO.File]::WriteAllText($regPath, ($reg | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+
+        $null = Stop-SpecrewIsolatedTask -RegistryPath $regPath -Reason 'crashed'
+
+        Wait-ProcessGone -Process $h | Should -BeTrue -Because 'a proven orphan is still reaped'
+    }
+}
+
+Describe 'E114 R2: the walk counts only real descendants' -Skip:(-not $IsWindows) {
+    BeforeAll {
+        $script:T0 = [datetime]::Now.AddHours(-1)
+        $script:Rows = @(
+            New-Row -ProcId 4 -ParentId 0 -Created $script:T0.AddDays(-1) -Name 'System'
+            New-Row -ProcId 61000 -ParentId 4 -Created $script:T0 -Name 'root.exe'
+            New-Row -ProcId 61004 -ParentId 61000 -Created $script:T0.AddSeconds(5) -Name 'child.exe'
+            New-Row -ProcId 61008 -ParentId 61004 -Created $script:T0.AddSeconds(6) -Name 'grandchild.exe'
+            New-Row -ProcId 62000 -ParentId 61000 -Created $script:T0.AddSeconds(-30) -Name 'stranger.exe'
+            New-Row -ProcId 62004 -ParentId 62000 -Created $script:T0.AddSeconds(-20) -Name 'stranger-child.exe'
+        )
+    }
+
+    It 'does not count a process older than the root whose recorded parent PID is the root''s PID' {
+        Mock -CommandName Get-CimInstance -MockWith { $script:Rows }
+        $found = @((Get-DescendantIds -RootPid 61000) | Sort-Object)
+        ($found -join ',') | Should -Be '61004,61008' -Because 'stranger.exe was the child of an earlier holder of PID 61000, and its own child goes with it'
+    }
+
+    It 'names no descendants for a root that is no longer running' {
+        $rows = @($script:Rows | Where-Object { $_.ProcessId -ne 61000 })
+        Mock -CommandName Get-CimInstance -MockWith { $rows }.GetNewClosure()
+        (Get-DescendantIds -RootPid 61000).Count | Should -Be 0 -Because 'once the root has exited, nothing proves which processes it started'
+    }
+
+    It 'names no descendants when the root''s PID now belongs to a younger process' {
+        Mock -CommandName Get-CimInstance -MockWith { $script:Rows }
+        # The caller recorded the root as started 10 minutes before the process that now holds PID 61000.
+        $recorded = $script:T0.AddMinutes(-10).ToUniversalTime()
+        (Get-DescendantIds -RootPid 61000 -RootStartedAt $recorded).Count | Should -Be 0
+    }
+}
+
+Describe 'E114 R2 (both platforms): the walk refuses a root whose start time does not match' {
+    It 'returns nothing for a live root recorded with a different start time' {
+        $h = Start-HarmlessProcess
+        $wrong = $h.StartTime.ToUniversalTime().AddMinutes(-5)
+        (Get-DescendantIds -RootPid $h.Id -RootStartedAt $wrong).Count | Should -Be 0
+        $refused = Get-SpecrewProcessTreeMembers -RootPid $h.Id -RootStartedAt $wrong
+        $refused.root | Should -BeNullOrEmpty
+        $refused.reason | Should -Be 'identity-mismatch'
+        # Control: the same live root with its real start time is accepted.
+        $accepted = Get-SpecrewProcessTreeMembers -RootPid $h.Id -RootStartedAt $h.StartTime.ToUniversalTime()
+        [int]$accepted.root.pid | Should -Be $h.Id
+    }
+}
+
+Describe 'E114 R3: the containment stop spares a process whose recorded parent PID is the root''s' -Skip:(-not $IsWindows) {
+    BeforeEach {
+        $script:InjectVictim = 0; $script:InjectParent = 0; $script:InjectParentFile = $null
+        Mock -CommandName Get-CimInstance -MockWith { Get-InjectedProcessRows }
+    }
+
+    It 'passes the real process table through unchanged when nothing is injected (probe check)' {
+        $real = @(Get-RealProcessRows | Where-Object { $_.ProcessId -eq [uint32]$PID })
+        $wrapped = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq [uint32]$PID })
+        $wrapped.Count | Should -Be 1
+        $wrapped[0].ParentProcessId | Should -Be $real[0].ParentProcessId
+        $wrapped[0].CreationDate | Should -Be $real[0].CreationDate
+    }
+
+    It 'with a <Kind> descriptor: the root dies, the older process survives' -TestCases @(
+        @{ Kind = 'tree-kill' }
+        @{ Kind = 'job-object' }
+    ) {
+        param($Kind)
+        $victim = Start-HarmlessProcess
+        $victimStart = $victim.StartTime.ToUniversalTime()
+        Start-Sleep -Milliseconds 300
+        $root = Start-HarmlessProcess
+        if ($Kind -eq 'job-object') {
+            Initialize-SpecrewProcessContainmentRuntime
+            $desc = New-SpecrewProcessContainment -ChildPid $root.Id
+            $desc.mode | Should -Be 'job-object'
+        }
+        else {
+            $desc = [pscustomobject]@{ mode = 'tree-kill'; child_pid = $root.Id; child_pgid = $null; job_handle = $null; degraded_reason = 'e114-test'; child_started_at = $root.StartTime.ToUniversalTime() }
+        }
+        $script:InjectVictim = $victim.Id; $script:InjectParent = $root.Id
+        $seen = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq [uint32]$victim.Id })
+        [int]$seen[0].ParentProcessId | Should -Be $root.Id -Because 'the snapshot the product reads must carry the injected parent, or this test proves nothing'
+        try { Stop-SpecrewProcessContainment -Containment $desc -GraceSeconds 0 }
+        finally { if ($Kind -eq 'job-object') { Close-SpecrewProcessContainment -Containment $desc } }
+
+        Wait-ProcessGone -Process $root | Should -BeTrue -Because 'the root is ours and proven, so it is killed'
+        Start-Sleep -Milliseconds 500
+        Test-ProcessAlive -ProcId $victim.Id -StartedAt $victimStart | Should -BeTrue -Because 'a process older than the root is not its child, whatever its recorded parent PID says'
+    }
+
+    It 'journals what it killed and what it spared, in the list and in the file' {
+        $victim = Start-HarmlessProcess
+        Start-Sleep -Milliseconds 300
+        $root = Start-HarmlessProcess
+        $desc = [pscustomobject]@{ mode = 'tree-kill'; child_pid = $root.Id; child_pgid = $null; job_handle = $null; degraded_reason = 'e114-test'; child_started_at = $root.StartTime.ToUniversalTime() }
+        $script:InjectVictim = $victim.Id; $script:InjectParent = $root.Id
+        $journal = [System.Collections.Generic.List[object]]::new()
+        $journalPath = Join-Path $TestDrive ('kills-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+
+        Stop-SpecrewProcessContainment -Containment $desc -GraceSeconds 0 -Journal $journal -JournalPath $journalPath
+
+        $spared = @($journal | Where-Object { $_.event -eq 'process-spared' -and [int]$_.pid -eq $victim.Id })
+        $spared.Count | Should -Be 1
+        $spared[0].reason | Should -Be 'parent-pid-reused'
+        [int]$spared[0].root_pid | Should -Be $root.Id
+        $spared[0].image | Should -Not -BeNullOrEmpty
+        $spared[0].started_at | Should -Not -BeNullOrEmpty
+        $killed = @($journal | Where-Object { $_.event -eq 'process-kill' -and [int]$_.pid -eq $root.Id })
+        $killed.Count | Should -Be 1
+        $killed[0].image | Should -Not -BeNullOrEmpty
+        $killed[0].reason | Should -Not -BeNullOrEmpty
+        $fileRecords = @(Read-JournalLines -Path $journalPath)
+        $fileRecords.Count | Should -Be $journal.Count -Because 'the file holds the same records as the list'
+        @($fileRecords | Where-Object { $_.event -eq 'process-spared' -and [int]$_.pid -eq $victim.Id }).Count | Should -Be 1
+    }
+}
+
+Describe 'E114 R4: a review round''s cleanup leaves an unrelated process alive' -Skip:(-not $IsWindows) {
+    BeforeAll {
+        $script:R4Runner = Join-Path $TestDrive 'r4-runner.ps1'
+        [IO.File]::WriteAllText($script:R4Runner, @'
+param([string]$RootPidPath, [string]$CandidatePath, [string]$Mode)
+[IO.File]::WriteAllText($RootPidPath, [string]$PID)
+$candidate = [ordered]@{ schema_version = '1.0'; run_id = 'run-one'; target_digest = 'digest-one'; completion = 'complete'; verdict = 'pass'; summary = 'e114 r4'; findings = @() }
+[IO.File]::WriteAllText($CandidatePath, ($candidate | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 } else { Start-Sleep -Milliseconds 800 }
+'@, [Text.UTF8Encoding]::new($false))
+    }
+
+    BeforeEach {
+        $script:InjectVictim = 0; $script:InjectParent = 0; $script:InjectParentFile = $null
+        Mock -CommandName Get-CimInstance -MockWith { Get-InjectedProcessRows }
+    }
+
+    It 'after a round that <Mode>: the process survives and the result journals it' -TestCases @(
+        @{ Mode = 'timeout'; Outcome = 'timed-out'; Timeout = 2; ExpectSpared = $true }
+        @{ Mode = 'complete'; Outcome = 'completed'; Timeout = 20; ExpectSpared = $false }
+    ) {
+        param($Mode, $Outcome, $Timeout, $ExpectSpared)
+        $root = Join-Path $TestDrive ('r4-' + $Mode)
+        $snapshot = Join-Path $root 'snapshot'; $stage = Join-Path $root 'stage'
+        New-Item -ItemType Directory -Path $snapshot, $stage -Force | Out-Null
+        $invocation = [pscustomobject][ordered]@{
+            schema_version = '1.0'; campaign_id = 'cmp-demo'; run_id = 'run-one'; target_digest = 'digest-one'
+            snapshot_path = $snapshot; review_scope = 'fixture'; prompt_path = (Join-Path $root 'prompt.md')
+            candidate_result_path = (Join-Path $stage 'candidate.json'); candidate_report_path = (Join-Path $stage 'candidate.md')
+            deadline = '2026-12-31T00:00:00Z'
+        }
+        $rootPidPath = Join-Path $stage 'root.pid'
+        $spec = [pscustomobject][ordered]@{
+            schema_version = '1.0'; harness_id = 'fixture-process'; command = $script:Pwsh
+            argument_list = @('-NoProfile', '-File', $script:R4Runner, $rootPidPath, $invocation.candidate_result_path, $Mode)
+            prompt_transport = 'argument'; stdin_text = $null; working_directory = $snapshot
+            environment_delta = [ordered]@{ SPECREW_REFOCUS_DISABLE = '1' }
+            candidate_result_path = $invocation.candidate_result_path; deadline = $invocation.deadline
+            timeout_seconds = $Timeout; result_transport = 'file-primary'; stdout_authority = $false
+        }
+        $harness = [pscustomobject]@{ id = 'fixture-process'; build_process = { param($i, $e) $spec }.GetNewClosure() }
+
+        $victim = Start-HarmlessProcess
+        $victimStart = $victim.StartTime.ToUniversalTime()
+        Start-Sleep -Milliseconds 300
+        $script:InjectVictim = $victim.Id; $script:InjectParentFile = $rootPidPath
+
+        $result = & (New-ReviewWindowsRuntimePort -TimeoutSeconds $Timeout -TerminationGraceSeconds 0).invoke $harness $invocation {} @{}
+
+        $result.runtime_outcome | Should -Be $Outcome -Because ([string]$result.failure_reason)
+        Test-Path -LiteralPath $rootPidPath | Should -BeTrue -Because 'the reviewer ran, so its PID was the recorded parent'
+        Start-Sleep -Milliseconds 500
+        Test-ProcessAlive -ProcId $victim.Id -StartedAt $victimStart | Should -BeTrue -Because 'the round''s cleanup must not kill a process older than its reviewer'
+        $seen = @(Get-InjectedProcessRows | Where-Object { $_.ProcessId -eq [uint32]$victim.Id })
+        [int]$seen[0].ParentProcessId | Should -Be ([int]((Get-Content -LiteralPath $rootPidPath -Raw).Trim())) -Because 'the snapshot the product read must carry the injected parent, or this test proves nothing'
+        $result.PSObject.Properties.Name | Should -Contain 'process_kills'
+        if ($ExpectSpared) {
+            @($result.process_kills | Where-Object { $_.event -eq 'process-spared' -and [int]$_.pid -eq $victim.Id -and $_.reason -eq 'parent-pid-reused' }).Count | Should -Be 1
+        }
+        @($result.process_kills | Where-Object { $_.event -eq 'process-kill' -and [int]$_.pid -eq $victim.Id }).Count | Should -Be 0
+    }
+}
+
+Describe 'E114 source guard: no kill path asks taskkill for a whole tree' {
+    It 'process-tree.ps1 never passes /T to taskkill' {
+        $source = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'scripts/internal/agent-tasks/process-tree.ps1') -Raw
+        $source | Should -Not -Match '(?im)^[^#\r\n]*taskkill[^\r\n#]*\s/T\b' -Because 'taskkill /T builds its own tree, and nothing proves it checks creation times'
+    }
+}

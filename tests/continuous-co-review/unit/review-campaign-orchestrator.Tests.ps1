@@ -447,4 +447,42 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         $executableSource = $source -replace '(?m)^\s*#.*$', ''
         $executableSource | Should -Not -Match 'Start-Job|Start-ThreadJob|Register-ObjectEvent|Start-Process|while\s*\('
     }
+
+    It 'E114: appends the runtime''s process_kills to the project''s runtime journal with the campaign and run' {
+        # The runtime's cleanup reports every kill and every process it spared (E114); the orchestrator writes them to
+        # .specrew/runtime/review-process-kills.jsonl so a wrong kill is never silent.
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e114-kill-journal')
+        $repo = Join-Path $TestDrive 'e114-repo'; New-Item -ItemType Directory -Path $repo -Force | Out-Null
+        $kills = @(
+            [pscustomobject][ordered]@{ event = 'process-spared'; at = '2026-07-16T00:00:01Z'; pid = 4242; image = 'stranger.exe'; started_at = '2026-07-15T23:00:00Z'; reason = 'parent-pid-reused'; root_pid = 4040; mode = 'job-object' }
+            [pscustomobject][ordered]@{ event = 'job-terminated'; at = '2026-07-16T00:00:01Z'; pid = 4040; image = 'pwsh.exe'; started_at = '2026-07-16T00:00:00Z'; reason = 'review runtime: run ended'; root_pid = 4040; mode = 'job-object' }
+        )
+        $inner = New-ReviewFixtureRuntimePort
+        $innerInvoke = $inner.invoke
+        $runtime = $inner.PSObject.Copy()
+        $runtime.invoke = {
+            param($harness, $invocation, $onStarted, $environment, $progress)
+            $r = & $innerInvoke $harness $invocation $onStarted $environment $progress
+            $r | Add-Member -NotePropertyName process_kills -NotePropertyValue $kills -Force
+            $r
+        }.GetNewClosure()
+
+        $result = Invoke-ReviewCampaignRun -StoreRoot $context.store -StagingRoot $context.staging -CampaignId cmp-demo -RunId run-one -ReservationId res-one -TargetLineage lin-code `
+            -TargetPort (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -HarnessPort (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) `
+            -RuntimePort $runtime -VerificationPort (New-ReviewFixtureVerificationPort) -ClockPort (New-OrchestratorClock) -PromptPath $context.prompt -TimeoutSeconds 900 `
+            -AuthorityConfigPath $context.config -RepoRoot $repo
+
+        $result.status | Should -Be 'terminal' -Because $result.reason
+        $journal = Join-Path $repo '.specrew/runtime/review-process-kills.jsonl'
+        Test-Path -LiteralPath $journal -PathType Leaf | Should -BeTrue
+        $lines = @(Get-Content -LiteralPath $journal | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+        $lines.Count | Should -Be 2
+        @($lines | Where-Object { $_.campaign_id -ne 'cmp-demo' -or $_.run_id -ne 'run-one' }).Count | Should -Be 0 -Because 'each line names the campaign and the run'
+        $spared = @($lines | Where-Object { $_.event -eq 'process-spared' })
+        $spared.Count | Should -Be 1
+        [int]$spared[0].pid | Should -Be 4242
+        $spared[0].image | Should -Be 'stranger.exe'
+        $spared[0].reason | Should -Be 'parent-pid-reused'
+        [int]$spared[0].root_pid | Should -Be 4040
+    }
 }
