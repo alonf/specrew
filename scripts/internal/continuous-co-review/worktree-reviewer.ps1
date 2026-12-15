@@ -1520,6 +1520,8 @@ function New-ContinuousCoReviewReviewerInvocationTelemetry {
         containment                 = if ($null -ne $Containment) { [string]$Containment.mode } else { $null }
         child_pid                   = if ($null -ne $Containment) { $Containment.child_pid } else { $null }
         child_pgid                  = if ($null -ne $Containment) { $Containment.child_pgid } else { $null }
+        # E114: the child's start time, so the reaper can prove a recorded child_pid is still the reviewer's.
+        child_started_at            = if ($null -ne $Containment -and $Containment.PSObject.Properties['child_started_at'] -and $null -ne $Containment.child_started_at) { ([datetime]$Containment.child_started_at).ToUniversalTime().ToString('o') } else { $null }
         containment_degraded_reason = if ($null -ne $Containment) { $Containment.degraded_reason } else { $null }
     }
 }
@@ -1639,7 +1641,9 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
         if (-not $exited) {
             # THE one kill (T091/N1): graceful TERM (flush window for the in-flight finding, R1) ->
             # atomic OS kill (job / group) -> snapshot-walk sweep, all inside the shared helper.
-            Stop-SpecrewProcessContainment -Containment $containment -GraceSeconds 5
+            # E114: every kill and every process spared is journaled and returned with the result (process_kills).
+            $killLog = [System.Collections.Generic.List[object]]::new()
+            Stop-SpecrewProcessContainment -Containment $containment -GraceSeconds 5 -Journal $killLog -Reason 'reviewer: timeout'
             $sw.Stop()
             # BLOCKING co-review finding (T090/R1): the reviewer's stdout captured BEFORE the kill (including anything
             # flushed during the graceful window) lives in $outTask. Return it as the partial result so prose-salvage
@@ -1652,6 +1656,7 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
                 exit_code        = $null
                 stdout           = $partialOut
                 stderr           = 'timeout'
+                process_kills    = $killLog.ToArray()
                 telemetry        = (New-ContinuousCoReviewReviewerInvocationTelemetry -HostName $HostName -Command $cmd -StartedAt $startedAt -Stopwatch $sw -TimeoutSeconds $TimeoutSeconds -TimedOut $true -Containment $containment)
             }
         }
