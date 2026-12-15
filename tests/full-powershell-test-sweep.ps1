@@ -124,7 +124,11 @@ foreach ($relativePath in @(
         'tests\integration\product-domain-multihost.tests.ps1',
         # 207 (E106): a wall-clock budget measures the machine when three other files share it - 838 ms alone,
         # 2,357 ms in the beta42 census on the same code; the fastest of five runs still fails under sustained load.
-        'tests\integration\feature-018-render-budget.ps1')) {
+        'tests\integration\feature-018-render-budget.ps1',
+        # E111: the sequential double-fire case races the product's 5 s repeat window under runner load; serial until
+        # the 207 fix measures the window from the run's end. Seen in dry run 49425946918 (antigravity, one after the
+        # other: 2 keys, not 1). A placement change only; the suite keeps every assertion.
+        'tests\unit\position-key-identity.Tests.ps1')) {
     [void]$serialRelativePaths.Add($relativePath)
 }
 
