@@ -25,8 +25,32 @@ function New-ScratchProject {
     New-Item -ItemType Directory -Path (Join-Path $projectRoot '.specrew') -Force | Out-Null
 }
 
+# Feature 207 E112: THIS SUITE RUNS THE REAL DEPLOYER, AND THE DEPLOYER WRITES UNDER THE HOME IT RESOLVES: -UserHomeOverride,
+# else SPECREW_USER_HOME_OVERRIDE, else the real profile (GetFolderPath, which ignores USERPROFILE). The claude calls passed
+# neither, so on a machine they resolved the real profile; today's claude manifest writes nothing there, but a manifest
+# change would have. Every deployer call goes through this guard, which stops the suite before the deployer runs if the
+# home it would resolve is the real profile. The real profile is read once, here, before anything can change it.
+. (Join-Path $repoRoot 'scripts/internal/continuous-co-review/path-identity.ps1')
+$script:RealProfile = [Environment]::GetFolderPath('UserProfile')
+function Assert-DeployHomeIsPrivate {
+    param([string[]]$DeployArgs = @())
+    $override = ''
+    for ($i = 0; $i -lt $DeployArgs.Count - 1; $i++) { if ($DeployArgs[$i] -ceq '-UserHomeOverride') { $override = [string]$DeployArgs[$i + 1] } }
+    if ([string]::IsNullOrWhiteSpace($override)) { $override = [string]$env:SPECREW_USER_HOME_OVERRIDE }
+    $resolved = if ([string]::IsNullOrWhiteSpace($override)) { $script:RealProfile } else { $override }
+    $comparison = Get-ContinuousCoReviewPathComparison -Path $script:RealProfile -WhenUndetermined 'same'
+    $real = [IO.Path]::GetFullPath($script:RealProfile).TrimEnd('\', '/')
+    $mine = [IO.Path]::GetFullPath($resolved).TrimEnd('\', '/')
+    if ([string]::Equals($real, $mine, $comparison)) {
+        Write-Fail ("hermetic home: the deployer would resolve the real user profile '{0}'; the suite stops before running it" -f $real)
+        Write-Host "refocus-deploy tests: $script:Failures failure(s)" -ForegroundColor Red
+        exit 1
+    }
+}
+
 function Invoke-Deploy {
     param([string[]]$DeployArgs = @())
+    Assert-DeployHomeIsPrivate -DeployArgs $DeployArgs
     return @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $deployScript -ProjectPath $projectRoot @DeployArgs 2>&1 | ForEach-Object { [string]$_ })
 }
 
@@ -162,7 +186,7 @@ Assert-True (-not (Test-Path -LiteralPath $optOutMarker -PathType Leaf)) '-Force
 New-ScratchProject
 New-Item -ItemType Directory -Path (Split-Path -Parent $settingsPath) -Force | Out-Null
 [System.IO.File]::WriteAllText($settingsPath, '{user content, not json', [System.Text.UTF8Encoding]::new($false))
-$out = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $deployScript -ProjectPath $projectRoot 2>&1 | ForEach-Object { [string]$_ })
+$out = Invoke-Deploy
 Assert-True ($LASTEXITCODE -ne 0) 'unparsable settings: deploy refuses'
 Assert-True ((Get-Content -LiteralPath $settingsPath -Raw) -eq '{user content, not json') 'unparsable settings: file untouched'
 
