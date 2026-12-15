@@ -10,6 +10,43 @@ discussion: maintainer question 2026-07-16 during F-198 Iteration 007 - "Can you
 
 # Regression-Registry Performance
 
+**Amendment 2026-12-15 - from the registry to the whole census, and across runners (devops/ci-speed).**
+The maintainer asked "is there a way to stay in a high quality and speed it up?" and agreed the plan
+("Yes", about 00:24, 15 Dec 2026). The evidence widens this proposal from the F-198 registry to the
+disk-wide release census (`tests/full-powershell-test-sweep.ps1`, 606 files). It also brings in the
+step the original listed as out of scope: sharding across runners.
+
+- **Where W1 and W2 stand now.** The registry runner already has `-MaxParallel 4`, `-Serial` and
+  `-TimingOutputPath`, and it has grown to 136 suites. In Specrew CI's Deterministic gate it ran for
+  13.5 min on 60447671e (run 49431679955).
+- **The release census was the bottleneck.** It ran on one windows-latest runner at four-way
+  overlap. Four runs in 24 h on the 207 branch (49237799938, 49267989980, 49283073838 and 49391027630)
+  each timed out a different set of slow files. The last took 117 of its 120 minutes. beta42 went
+  unpublished.
+- **W6 - cross-runner sharding (new, done for the release census).** The sweep takes
+  `-ShardIndex`/`-ShardCount` with a deterministic partition, and publish-module.yml runs 4 shards on
+  standard runners, which are free for this public repository. A structural suite proves the union of
+  the shards is the census and that no file is in two shards. Dry run 49431700282 was green: the shards
+  took 20.6, 30.4, 26.0 and 31.7 min, and the whole gate took 32.2 min. The evidence is in
+  `docs/operations/devops-ci-speed/`.
+- **W1 extended to the census.** Every sweep run now writes a per-file timing record, uploaded per
+  shard. These are the first measured durations for the whole tree.
+- **W7 - measured partition (new).** The first partition priced files by their timeout overrides. The
+  measurements show that model overestimates the known-slow files: validate-governance-changed-only
+  took 153 to 155 s against a 900 s estimate. They also show several files with no override among the
+  slowest. Across the two dry runs the shard sums spread from 3,535 to 6,019 s. A partition built from
+  the committed timing records balances the shards. Whether 6 shards or less overlap per runner pays
+  is decided from those numbers, one variable at a time.
+- **W4 now has its measured hotspots.** From the two dry runs, the slowest files are:
+  validator-hardening-iteration2 (816 to 882 s), deployed-engine-launch (557 to 628 s),
+  validation-contract-lane (492 to 548 s), overclaim-dirty-check-separator (448 to 541 s),
+  git-path-reads-sweep (298 to 378 s) and host-binding-match (258 to 351 s). host-binding-match ran 351
+  s against its 420 s limit, the nearest file to a timeout. The validator suites are E101's splits,
+  and E107 records the validator itself as several times slower on the same fixture. Splitting a slow
+  suite keeps every assertion; it only changes how the work is placed.
+- **Unchanged.** No suite is removed or weakened for speed. A sharded census is the same gate, not a
+  sample: publish needs every shard green.
+
 ## Why
 
 The F-198 honesty regression registry (`tests/f198-regression-suite.ps1`, ~46 explicit suites) takes
@@ -90,6 +127,8 @@ High-level capabilities (candidate form):
 - Changing the digest-bound evidence schema or letting selected-subset runs produce evidence.
 - Parallelizing inside suites (Pester `-Parallel` blocks) or rewriting fixtures speculatively.
 - CI topology changes (job sharding across runners) - a later step if local wins are insufficient.
+  *Amended 2026-12-15: brought into scope for the release census (W6); the local wins were not
+  enough for a 606-file tree on one runner.*
 
 ## Effort
 
@@ -140,3 +179,5 @@ release blocker.
 
 - 2026-07-16: created as candidate. Maintainer performance question during F-198 Iteration 007,
   answered with a profiling pass whose numbers are recorded above.
+- 2026-12-15: amended with the release-census evidence, W6 (cross-runner sharding, done for the release
+  census in devops/ci-speed), W7 (measured partition) and the measured W4 hotspots.

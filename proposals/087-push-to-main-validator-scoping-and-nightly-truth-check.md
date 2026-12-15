@@ -9,6 +9,34 @@ discussion: tbd
 
 # Push-to-Main Validator Scoping + Nightly Truth-Check (Stop O(corpus) Cost on Every Push)
 
+**Amendment 2026-12-15 - the nightly truth check covers the tests, not only governance
+(devops/ci-speed).** The maintainer asked "is there a way to stay in a high quality and speed it up?"
+and agreed the plan ("Yes", about 00:24, 15 Dec 2026).
+
+- **Where Pillars 1 and 2 stand now.** Specrew CI's push step scopes governance to the push base
+  (`SPECREW_SCOPE_BASE_REF` from `github.event.before`). `specrew-nightly-truth-check.yml` runs the
+  full-repo governance validator at 06:00 UTC on ubuntu-latest, uploads a findings file and keeps a
+  tracking issue.
+- **The gap is the tests.** The full test census (every test file on disk) runs only in the release
+  gate, so its failures surface on release day. For beta42 the census ran four times in 24 hours. Each
+  run failed on a different set of slow files timing out, and the tag went unpublished.
+- **Pillar 4 - a nightly full test census on the active branch (new).** It runs the same sharded census
+  as the release gate (4 standard runners, about 32 min; dry run 49431700282). It uploads per-shard
+  failure and timing artifacts and reports through the existing tracking-issue step. It runs only when
+  the branch head changed since the last nightly (the change gate of Proposal 181). A census failure
+  then reaches the crew the morning after the commit that caused it, not on release day.
+  - Open question: a scheduled workflow runs on the default branch. "The active branch" therefore needs
+    either a named branch input that the scheduled job checks out, or a dispatch per active feature.
+- **Finding - a new branch's first push validates all of origin/main.** On a new branch the push base
+  is all zeros, so the scoped push step falls back to `origin/main` and validates every iteration the
+  branch inherited (AC5's fallback, as designed). A branch cut from another feature's tip can then
+  report that feature's records as its own. On devops/ci-speed the inherited 207 iteration passed on
+  GitHub; locally it failed only because this worktree's own start context named another feature
+  (E110). Whether the first push should scope to the merge base with its parent branch instead of
+  origin/main is open.
+- **Out of scope, amended.** "GitHub Actions matrix splitting" was deferred here for the validator. The
+  test census is now split across a matrix (Proposal 209 W6). The validator stays one job.
+
 ## Why
 
 The PR-CI `validate-governance.ps1` invocation is scoped to changed files via `-ChangedOnly` (per the `ci(lint-scoping)` chore). The push-to-main invocation, however, runs **full-repo** with no scoping flag — meaning every push to main re-validates every iteration in `specs/<feature>/iterations/<NNN>/`. The current workflow even has a `timeout-minutes: 25` budget on this step, which is itself the smoking gun that the original author anticipated this would scale up.
@@ -172,3 +200,10 @@ This is a small-fix slice per [Proposal 067](067-small-fix-slice-type.md). Requi
 - [Proposal 085 refined](085-skip-closed-iterations-in-validator.md): file:///C:/Dev/Specrew/proposals/085-skip-closed-iterations-in-validator.md
 - [Proposal 086](086-validation-pipeline-performance-bundle.md): file:///C:/Dev/Specrew/proposals/086-validation-pipeline-performance-bundle.md
 - INDEX: file:///C:/Dev/Specrew/proposals/INDEX.md
+
+## Status history
+
+- 2026-12-15: amended with Pillar 4 (a nightly full test census on the active branch, sharded as the
+  release gate), the new-branch first-push finding, and the matrix-splitting out-of-scope line amended.
+  The front matter still says candidate although Pillars 1 and 2 are live; the maintainer decides the
+  status.
