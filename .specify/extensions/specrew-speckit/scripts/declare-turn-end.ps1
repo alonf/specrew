@@ -59,6 +59,20 @@ $root = [System.IO.Path]::GetFullPath($root)
 # four outcomes below are the ruling, and the two refusals each say exactly what would resolve them.
 $holder = Resolve-SpecrewTurnTokenHolder -ProjectRoot $root -Token $Token
 $scriptRelativePath = '.specify/extensions/specrew-speckit/scripts/declare-turn-end.ps1'
+# Feature 207 E98 (R-d): A TOKEN THAT ALREADY ENDED A TURN is refused as what it is, live file or not. The history that says
+# so is agent-writable, so it can only ever refuse here, never accept.
+if ([string]$holder.outcome -in @('matched', 'unknown-token')) {
+    $used = Find-SpecrewUsedTurnToken -ProjectRoot $root -Token $Token
+    if ($null -ne $used) {
+        $when = if ($null -ne $used.used_at) { ([DateTimeOffset]$used.used_at).ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) + ' UTC' } else { 'an unknown time' }
+        $lines = @(
+            ("Turn-end declaration refused: the token '{0}' was used: it ended an earlier turn at {1}; the token for this turn is in the newest [specrew-turn] line." -f $Token.Trim(), $when),
+            ("Then run again: pwsh -File {0} -Kind {1} -Token <that token>" -f $scriptRelativePath, $Kind)
+        )
+        [Console]::Error.WriteLine(($lines -join [Environment]::NewLine))
+        exit 2
+    }
+}
 switch ([string]$holder.outcome) {
     'unknown-token' {
         # FAILS CLOSED, NAMING THE VALUE. A token no live session holds is either a stale line from an

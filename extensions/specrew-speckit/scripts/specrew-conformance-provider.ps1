@@ -946,7 +946,11 @@ try {
         # forever. It carries the token and the script's path; the kinds are in the skill and the contract.
         try {
             if ($null -ne $turnEndPaths -and (Get-Command Write-SpecrewTurnToken -ErrorAction SilentlyContinue)) {
-                $issuedToken = [string](Write-SpecrewTurnToken -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -ReuseUnconsumed)
+                # Feature 207 E98 (R-a): a prompt event names its prompt, so the store can tell a second delivery of this
+                # prompt (keep the token) from the next prompt (a new token, even while the last turn's Stop still runs).
+                $tokenPromptEvent = ($eventLower -ne 'sessionstart')
+                $tokenPromptKey = if ($tokenPromptEvent -and (Get-Command Get-SpecrewTurnPromptKey -ErrorAction SilentlyContinue)) { [string](Get-SpecrewTurnPromptKey -PromptText $lastUserMessageArg) } else { '' }
+                $issuedToken = [string](Write-SpecrewTurnToken -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -ReuseUnconsumed -PromptEvent:$tokenPromptEvent -PromptKey $tokenPromptKey)
                 if (-not [string]::IsNullOrWhiteSpace($issuedToken)) {
                     Write-Output ("[specrew-turn] Last tool call; return is for you, author the reply: pwsh -File .specify/extensions/specrew-speckit/scripts/declare-turn-end.ps1 -Kind <boundary|in-flight|conversational> -Token {0}" -f $issuedToken)
                 }
@@ -2501,7 +2505,10 @@ try {
     # any check, before or after this one, keeps the turn and its token, so the reply to the block can be declared.
     if ($null -ne $turnEndPaths -and (Get-Command Write-SpecrewTurnCommitPending -ErrorAction SilentlyContinue)) {
         $pendingWritten = $false
-        try { $pendingWritten = [bool](Write-SpecrewTurnCommitPending -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -DeclarationKind $turnEndKind -Passed ([string]::IsNullOrWhiteSpace($blockReason))) } catch { $pendingWritten = $false }
+        # Feature 207 E98 (R-b): the token this judgment was made under - the one this hook read at the start of this Stop,
+        # unless the declaration carried another, in which case this Stop judged under none and removes nothing.
+        $judgedToken = if ($turnEndTokenMismatch) { '' } else { [string]$turnEndOwnToken }
+        try { $pendingWritten = [bool](Write-SpecrewTurnCommitPending -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -DeclarationKind $turnEndKind -Passed ([string]::IsNullOrWhiteSpace($blockReason)) -Token $judgedToken) } catch { $pendingWritten = $false }
         if (-not $pendingWritten) {
             [Console]::Error.WriteLine(("[specrew-conformance] WARN TURN_COMMIT_UNRECORDED cannot record this Stop's judgment at '{0}'; the turn stays open until a Stop can record it." -f ([string]$turnEndPaths.StateRoot)))
         }

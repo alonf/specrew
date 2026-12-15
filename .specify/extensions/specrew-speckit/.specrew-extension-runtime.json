@@ -264,7 +264,7 @@
     },
     {
       "path": "scripts/declare-turn-end.ps1",
-      "sha256": "fdc37369766ed1e76521bb75646775fc95580882fa82f761bf547c223678ab5d"
+      "sha256": "b2ff48a908f7923c658c04e3a2b5f1bbf90dcaf5b6b8de506dc47f0df9338efb"
     },
     {
       "path": "scripts/deploy-refocus-hooks.ps1",
@@ -428,7 +428,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "8c1be5d3942d11c9e90aac2627ebdf73c8b6e6429b9cc3adfd031f12a761548f"
+      "sha256": "ceb9070b75c29d009e440d1a5e0aa244939dff45486dce1e9f5ca8a9fd9502a3"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -460,7 +460,7 @@
     },
     {
       "path": "scripts/turn-end-store.ps1",
-      "sha256": "1cf4db711f154b0721e3a1e377a790f1e3d70c368afa24a728c3c3883efb05fa"
+      "sha256": "17d84f76c7407bf4c32ec97c542f8e60c4845affcbee4ebf4ad39c2f5314d43f"
     },
     {
       "path": "scripts/validate-governance.ps1",
