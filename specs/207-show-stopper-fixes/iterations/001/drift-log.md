@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 51
-**Resolution rate**: 98% (50/51 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 52
+**Resolution rate**: 98% (51/52 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048 and DRIFT-050, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050 and DRIFT-052, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -2177,6 +2177,66 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
     sequence over the window, measured on the code before the fix as the red's base. Plus a mutation that drops the end
     stamp. Until then the CI work item runs the suite in its serial list with an E111 note, as a placement change, not
     a fix.
+
+### DRIFT-052 — E98, a turn token handed out again, and E112, the deploy suite's home (rework, iteration 1)
+
+- **E98** (F3, D-005 downstream), proven by the reviewer session on a desktop session from the hook timings: turn 2's
+  prompt at 22:15:55.2Z; the next prompt's `[specrew-turn]` line at 22:17:27.0Z, 3.2 s before turn 2's Stop used up
+  its token at 22:17:30.2Z; the same token (SHA-256 prefix 684ea870) printed both times; the declaration at 22:18:01Z
+  refused as matching no live session; turn 3 held by a Stop block from 22:19:09.8Z to 22:19:37.7Z. The prompt hook
+  reused any token still on disk, and the Stop deleted whatever token was on disk.
+  - The fix, `b8563779e` (the red `2b122aff9`):
+    - R-a: a prompt reuses a token on disk only for the same prompt delivered twice (a `prompt_key` on the token)
+      or a token no prompt has taken yet (the session's opening); a SessionStart in the middle of a turn still
+      reuses.
+    - R-b: the pending judgment records the token it was made under, and the Stop removes the file only while it
+      holds that token; a newer token stays, and the history line says `superseded`.
+    - R-c: the history line names the used token (`used_token`), and no hook hands it out again.
+    - R-d: a declaration with a used token is refused as used, with the time and where the current token is; a
+      token never issued keeps the old refusal.
+  - The history file is agent-writable, so R-c and R-d use it only to issue a fresh token or to refuse, never to
+    accept.
+  - The history line's `token` field gains the value `superseded`. Its readers were listed: the writer,
+    `turn-end-after-stop-block.tests.ps1` (asserts `kept` and `consumed`, unchanged in its flow) and the new suite.
+    No validator, audit, schema or status output reads it.
+  - T6 (which turn id the next turn declared under) was measured first: the counter has stepped when the next turn
+    declares and its Stop reads the same id, so it is asserted inside T1, not a case of its own. One test change
+    was re-measured: each Stop carries a transcript with its own reply, because without one the next Stop is the
+    same observable state and the provider skips it as a repeat.
+  - Red on `2e173711f`: Windows 10 failed of 20, Linux (WSL) the same 10. Fix: 20 of 20 on both; the 7 mutations
+    each caught by the cases the brief named (M1 T1, M2 T2 and T1, M3 T3, M4 T3 and T5, M5 T4, M6 T5, M7 T2); the
+    23 neighbours and the structural set 39 of 39.
+  - Residuals, accepted:
+    1. A host that passes no prompt text cannot tell a second delivery from the next prompt, so it keeps the old
+       reuse.
+    2. A prompt that lands between a Stop's start and the provider's token read is still judged under the newer
+       token (a sub-second window).
+    3. If the person sends exactly the same words twice in a row while the previous reply's Stop is still running,
+       the agent's turn-end declaration is refused once and the turn is held by one Stop block: the person sees one
+       extra round of agent text before the reply ends, about 30 s in the desktop measurement, and nothing is lost.
+  - B5F-057's second point (the refusal cannot tell a used token from one never issued) is closed by R-d; its
+    first point (a token the issuing hook failed to print is swallowed silently) stays open.
+- **E112**, found by the CI work item's registry check: `tests/integration/refocus-deploy.tests.ps1` runs the real
+  `scripts/internal/deploy-refocus-hooks.ps1`, and its claude calls passed no `-UserHomeOverride` with no
+  `SPECREW_USER_HOME_OVERRIDE` set, so the deployer resolved the real profile.
+  - The trace: claude's `CommandMode` is `guarded-project-encoded`, so the deployer writes the project launcher and
+    the project settings and nothing under the home with today's manifest. The exposure is latent: a manifest change
+    to a launcher mode, or a `~/` path, would have written the real home's hook store.
+  - No damage: the honesty runs here always set `SPECREW_USER_HOME_OVERRIDE` to a private home for the whole process
+    tree, which the deployer honours, and the reviewer session's read-only check of the real hook store found its
+    newest write on 8 Nov. Until the fix landed, honesty also ran with `HOME` and `USERPROFILE` private.
+  - The fix, `786777b91` (the red `ed86a194d`): every deployer call is guarded and stops the suite before the
+    deployer runs if the home it would resolve is the real profile; the suite runs in one private home, restored
+    and removed before it exits. Red: 1 failed (the guard), the deployer never run. Fix: 114 passed, 0 failed; the
+    mutation that drops the override trips the guard; Linux green.
+- **A process slip, and E113**: the first honesty run on `786777b91` was started from the Bash tool, so Git Bash's
+  `/usr/bin` came first on PATH; `distribution-module-update.ps1` ran GNU tar, which reads `C:` as a remote host
+  ("/usr/bin/tar: Cannot connect to C: resolve failed"), and failed (1 of 135, 1,170.290 s; home hook files
+  unchanged). The standing practice is to start sweeps from PowerShell, where tar is the system tar; the run was
+  repeated alone from PowerShell, and the red run's output and timing file are kept beside the green ones. **E113**,
+  filed for test hygiene (iteration 4): that suite depends on which tar is first on PATH; it should call the system
+  tar by its full path, or refuse in plain words when the tar it found would misread a drive path.
+- **Effort**: rework, outside the cap; not yet rated.
 
 <!--
   Every new ### DRIFT-... event includes:
