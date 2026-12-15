@@ -18,6 +18,11 @@ on:
       - '0*-*'  # Feature branches like 019-specrew-distribution-module
       - '1*-*'  # Feature branches like 140-unix-native-install
       - '2*-*'  # Feature branches like 202-beta4-1-ux-stabilization (202 DRIFT-018: 200+ never ran on push)
+      # Work-kind branches (docs/methodology/work-kinds.md). devops/ci-speed found these never ran on push, the same
+      # gap as DRIFT-018; the lane guard counts this workflow as one every push runs.
+      - 'devops/**'
+      - 'docs/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
