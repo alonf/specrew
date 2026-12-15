@@ -32,6 +32,19 @@ function New-ScratchProject {
 # home it would resolve is the real profile. The real profile is read once, here, before anything can change it.
 . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/path-identity.ps1')
 $script:RealProfile = [Environment]::GetFolderPath('UserProfile')
+# ONE PRIVATE HOME FOR THE WHOLE SUITE, every deployer call and every hook it runs: the deployer's own seam
+# (SPECREW_USER_HOME_OVERRIDE) and HOME/USERPROFILE for everything else. Restored, and the home removed, before the suite exits.
+$script:PriorHomeEnv = @{ HOME = $env:HOME; USERPROFILE = $env:USERPROFILE; SPECREW_USER_HOME_OVERRIDE = $env:SPECREW_USER_HOME_OVERRIDE }
+$script:PrivateHome = Join-Path ([IO.Path]::GetTempPath()) ('refocus-deploy-home-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+New-Item -ItemType Directory -Path $script:PrivateHome -Force | Out-Null
+$env:SPECREW_USER_HOME_OVERRIDE = $script:PrivateHome; $env:HOME = $script:PrivateHome; $env:USERPROFILE = $script:PrivateHome
+function Restore-SuiteHome {
+    foreach ($name in @($script:PriorHomeEnv.Keys)) {
+        $value = $script:PriorHomeEnv[$name]
+        if ($null -eq $value) { Remove-Item -LiteralPath ('Env:\' + $name) -ErrorAction SilentlyContinue } else { Set-Item -LiteralPath ('Env:\' + $name) -Value $value }
+    }
+    if (Test-Path -LiteralPath $script:PrivateHome) { Remove-Item -LiteralPath $script:PrivateHome -Recurse -Force -ErrorAction SilentlyContinue }
+}
 function Assert-DeployHomeIsPrivate {
     param([string[]]$DeployArgs = @())
     $override = ''
@@ -44,6 +57,7 @@ function Assert-DeployHomeIsPrivate {
     if ([string]::Equals($real, $mine, $comparison)) {
         Write-Fail ("hermetic home: the deployer would resolve the real user profile '{0}'; the suite stops before running it" -f $real)
         Write-Host "refocus-deploy tests: $script:Failures failure(s)" -ForegroundColor Red
+        Restore-SuiteHome
         exit 1
     }
 }
@@ -515,6 +529,7 @@ Assert-True (Test-Path -LiteralPath (Join-Path $optHome '.cursor\hooks.json')) '
 
 # --- summary ------------------------------------------------------------------------------
 if (Test-Path -LiteralPath $scratchRoot) { Remove-Item -LiteralPath $scratchRoot -Recurse -Force }
+Restore-SuiteHome
 if ($script:Failures -gt 0) {
     Write-Host "refocus-deploy tests: $script:Failures failure(s)" -ForegroundColor Red
     exit 1
