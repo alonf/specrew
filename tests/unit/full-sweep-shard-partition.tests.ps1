@@ -137,6 +137,55 @@ finally {
     Remove-Item -LiteralPath $fixtureBase -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# A CENSUS ARTIFACT NAMES ONLY THE CENSUS (devops/ci-speed, dry run 49431700282). Green shard 3 uploaded a failures
+# file that was the deliberate red of full-sweep-direct-exit's fixture sweep: under Actions a sweep writes its
+# reports to RUNNER_TEMP under fixed names, and a nested fixture sweep inherited the census's RUNNER_TEMP.
+# (a) Every suite that runs the sweep for real leaves nothing at those names in its caller's RUNNER_TEMP.
+$reportNames = @('specrew-full-sweep-failures.json', 'specrew-full-sweep-timings.json')
+$callerTemp = Join-Path ([IO.Path]::GetTempPath()) ('sweep-caller-temp-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+try {
+    $null = New-Item -ItemType Directory -Path $callerTemp -Force
+    $env:RUNNER_TEMP = $callerTemp
+    foreach ($sweepRunner in @('tests/unit/full-sweep-direct-exit.tests.ps1', 'tests/unit/every-suite-is-named-by-a-lane.tests.ps1')) {
+        $null = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot $sweepRunner) 2>&1)
+        $runnerExit = $LASTEXITCODE
+        $left = @($reportNames | Where-Object { Test-Path -LiteralPath (Join-Path $callerTemp $_) -PathType Leaf })
+        Assert-True ($runnerExit -eq 0 -and $left.Count -eq 0) ("{0} runs green and leaves no sweep report in its caller's RUNNER_TEMP (exit {1}; left: {2})" -f $sweepRunner, $runnerExit, $(if ($left.Count) { $left -join ', ' } else { 'none' }))
+        foreach ($name in $left) { Remove-Item -LiteralPath (Join-Path $callerTemp $name) -Force }
+    }
+}
+finally {
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    Remove-Item -LiteralPath $callerTemp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# (b) The belt: a green sweep removes a failures file it finds at the fixed name when it ends, so a report a nested
+# run left behind can never be uploaded as the census's (fixture).
+$beltBase = Join-Path ([IO.Path]::GetTempPath()) ('sweep-belt-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+$beltRepo = Join-Path $beltBase 'repo'
+$beltTemp = Join-Path $beltBase 'runner-temp'
+try {
+    foreach ($dir in @((Join-Path $beltRepo 'tests/unit'), (Join-Path $beltRepo 'tests/support'), $beltTemp)) { $null = New-Item -ItemType Directory -Path $dir -Force }
+    Copy-Item -LiteralPath $sweep -Destination (Join-Path $beltRepo 'tests/full-powershell-test-sweep.ps1')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/support/test-census.ps1') -Destination (Join-Path $beltRepo 'tests/support/test-census.ps1')
+    [IO.File]::WriteAllText((Join-Path $beltRepo 'tests/unit/ok.tests.ps1'), "exit 0`n")
+    & git -C $beltRepo init --quiet
+    & git -C $beltRepo add -- tests
+    & git -C $beltRepo -c user.name='Belt Fixture' -c user.email='belt-fixture@example.invalid' commit --quiet -m 'fixture: belt'
+    $stale = Join-Path $beltTemp 'specrew-full-sweep-failures.json'
+    [IO.File]::WriteAllText($stale, '[{"path":"tests\\nested-fixture.tests.ps1","status":"failed"}]')
+    $env:RUNNER_TEMP = $beltTemp
+    $beltRun = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $beltRepo 'tests/full-powershell-test-sweep.ps1') -MaxParallel 1 -PerFileTimeoutSeconds 120 2>&1 | ForEach-Object { [string]$_ })
+    $beltExit = $LASTEXITCODE
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    Assert-True ($beltExit -eq 0 -and -not (Test-Path -LiteralPath $stale -PathType Leaf)) ("fixture: a green sweep removes a failures file left at the fixed name (exit {0}; stale file still there: {1}; output: {2})" -f
+        $beltExit, (Test-Path -LiteralPath $stale -PathType Leaf), (@($beltRun | Select-Object -Last 2) -join ' | '))
+}
+finally {
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    Remove-Item -LiteralPath $beltBase -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 if ($script:Failures.Count -gt 0) {
     Write-Host ("full-sweep-shard-partition: {0} check(s) failed." -f $script:Failures.Count) -ForegroundColor Red
     exit 1
