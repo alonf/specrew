@@ -121,12 +121,19 @@ try {
     $listed = @(& pwsh -NoProfile -NonInteractive -File $fixtureSweep -ListOnly -ShardIndex 2 -ShardCount 2 2>&1 |
             ForEach-Object { [string]$_ } | Where-Object { $_ -match '^LIST script tests/unit/(\w)\.tests\.ps1$' } | ForEach-Object { $Matches[1] })
     $env:RUNNER_TEMP = $runnerTemp
-    $run = @(& pwsh -NoProfile -NonInteractive -File $fixtureSweep -ShardIndex 2 -ShardCount 2 -MaxParallel 1 -PerFileTimeoutSeconds 120 2>&1 | ForEach-Object { [string]$_ })
+    $run = @(& pwsh -NoProfile -NonInteractive -File $fixtureSweep -ShardIndex 2 -ShardCount 2 -MaxParallel 1 -PerFileTimeoutSeconds 120 -TraceFiles 2>&1 | ForEach-Object { [string]$_ })
     $runExit = $LASTEXITCODE
     $env:RUNNER_TEMP = $savedRunnerTemp
     $ran = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $markers $_) -PathType Leaf })
     Assert-True ($runExit -eq 0 -and $listed.Count -gt 0 -and $listed.Count -lt $names.Count -and (($ran -join ',') -ceq ((@($listed | Sort-Object)) -join ','))) ("fixture: a real run of shard 2 of 2 runs exactly the files it lists (exit {0}; listed {1}; ran {2}; output: {3})" -f
         $runExit, ($listed -join ','), ($ran -join ','), (@($run | Select-Object -Last 3) -join ' | '))
+    # E114 diagnostics: -TraceFiles prints a start and an end line per file, with the state of RUNNER_TEMP, the temp
+    # folder and the checkout, and the count of live pwsh processes.
+    $traceState = 'runner_temp=True temp=True checkout=True pwsh=[1-9]\d*$'
+    $traceStarts = @($listed | Where-Object { $name = $_; @($run | Where-Object { $_ -match ('^TRACE start \d{{4}}-\d\d-\d\dT\S+Z tests/unit/{0}\.tests\.ps1 {1}' -f $name, $traceState) }).Count -eq 1 })
+    $traceEnds = @($listed | Where-Object { $name = $_; @($run | Where-Object { $_ -match ('^TRACE end \d{{4}}-\d\d-\d\dT\S+Z tests/unit/{0}\.tests\.ps1 passed [\d.]+s exit=0 {1}' -f $name, $traceState) }).Count -eq 1 })
+    Assert-True ($traceStarts.Count -eq $listed.Count -and $traceEnds.Count -eq $listed.Count) ("fixture: -TraceFiles prints one start and one end line per file, with the temp folders, checkout and pwsh count ({0} files; {1} starts, {2} ends; trace lines: {3})" -f
+        $listed.Count, $traceStarts.Count, $traceEnds.Count, (@($run | Where-Object { $_ -like 'TRACE *' } | Select-Object -First 2) -join ' | '))
     $timingFile = Join-Path $runnerTemp 'specrew-full-sweep-timings.json'
     $timing = if (Test-Path -LiteralPath $timingFile -PathType Leaf) { Get-Content -LiteralPath $timingFile -Raw | ConvertFrom-Json } else { $null }
     Assert-True ($null -ne $timing -and $timing.shard_index -eq 2 -and $timing.shard_count -eq 2 -and @($timing.files).Count -eq $listed.Count -and
@@ -196,6 +203,7 @@ try {
     $env:RUNNER_TEMP = $savedRunnerTemp
     Assert-True ($beltExit -eq 0 -and -not (Test-Path -LiteralPath $stale -PathType Leaf)) ("fixture: a green sweep removes a failures file left at the fixed name (exit {0}; stale file still there: {1}; output: {2})" -f
         $beltExit, (Test-Path -LiteralPath $stale -PathType Leaf), (@($beltRun | Select-Object -Last 2) -join ' | '))
+    Assert-True (@($beltRun | Where-Object { $_ -like 'TRACE *' }).Count -eq 0) 'fixture: without -TraceFiles the sweep prints no TRACE line, so every existing caller reads the output it read before'
 }
 finally {
     $env:RUNNER_TEMP = $savedRunnerTemp

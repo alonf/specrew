@@ -32,6 +32,10 @@ param(
     [string[]]$ExcludeRelativePath = @(),
     [ValidateRange(1, 64)][int]$ShardIndex = 1,
     [ValidateRange(1, 64)][int]$ShardCount = 1,
+    # Diagnostic trace (devops/ci-speed, E114): a TRACE line when each file starts and ends, with UTC time, whether
+    # RUNNER_TEMP, the temp folder and the checkout still exist, and the count of live pwsh processes; and the last 40
+    # lines of output of every file that does not pass. Changes no file, order or outcome.
+    [switch]$TraceFiles,
     [switch]$ListOnly
 )
 if ($ShardIndex -gt $ShardCount) {
@@ -200,6 +204,14 @@ if ($ListOnly) {
 
 $baseline = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all)
 
+function Get-SweepTraceState {
+    $runnerTempState = if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) { 'unset' } else { [string](Test-Path -LiteralPath $env:RUNNER_TEMP -PathType Container) }
+    $pwshCount = @(Get-Process -Name pwsh -ErrorAction SilentlyContinue).Count
+    'runner_temp={0} temp={1} checkout={2} pwsh={3}' -f $runnerTempState,
+        (Test-Path -LiteralPath ([IO.Path]::GetTempPath()) -PathType Container),
+        (Test-Path -LiteralPath (Join-Path $repoRoot 'tests') -PathType Container), $pwshCount
+}
+
 function Start-SweepFile {
     param([Parameter(Mandatory)]$File, [int]$Index)
     $kind = [string]$kindByPath[$File.FullName]
@@ -251,6 +263,9 @@ function Start-SweepFile {
         [int]$fileTimeoutOverrides[$relativePath]
     }
     else { $PerFileTimeoutSeconds }
+    if ($TraceFiles) {
+        Write-Host ('TRACE start {0:yyyy-MM-ddTHH:mm:ss.fffZ} {1} {2}' -f [DateTime]::UtcNow, ($relativePath -replace '\\', '/'), (Get-SweepTraceState))
+    }
     $process = Start-Process pwsh -ArgumentList $processArguments `
         -WorkingDirectory $repoRoot -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     return [pscustomobject]@{
@@ -299,6 +314,15 @@ while ($next -lt $files.Count -or $active.Count -gt 0) {
             $results.Add($result) | Out-Null
             $active.Remove($running) | Out-Null
             $progress = $true
+            if ($TraceFiles) {
+                Write-Host ('TRACE end {0:yyyy-MM-ddTHH:mm:ss.fffZ} {1} {2} {3:N2}s exit={4} {5}' -f [DateTime]::UtcNow, ($result.path -replace '\\', '/'),
+                    $result.status, $result.duration_seconds, $(if ($null -eq $result.exit_code) { 'none' } else { $result.exit_code }), (Get-SweepTraceState))
+                if ($result.status -cne 'passed') {
+                    Write-Host ('----- {0}: last 40 lines -----' -f ($result.path -replace '\\', '/'))
+                    @([string]$result.output -split "`r?`n") | Select-Object -Last 40 | ForEach-Object { Write-Host "  $_" }
+                    Write-Host '-------------------------'
+                }
+            }
             if ($result.status -cne 'passed') {
                 Write-Host ("{0}: {1} ({2}, {3:N2}s)" -f $result.status.ToUpperInvariant(), $result.path, $result.kind, $result.duration_seconds) -ForegroundColor Red
             }

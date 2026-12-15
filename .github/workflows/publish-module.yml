@@ -191,7 +191,10 @@ jobs:
             'tests/integration/start-recovery-flow.tests.ps1'
             'tests/integration/start-command-non-interactive-first-run.tests.ps1'
           )
-          ./tests/full-powershell-test-sweep.ps1 -MaxParallel 4 -PerFileTimeoutSeconds 420 -ExcludeRelativePath $betaException -ShardIndex ${{ matrix.shard }} -ShardCount 4
+          # -TraceFiles (devops/ci-speed, E114): one line as each file starts and ends, with RUNNER_TEMP, temp and
+          # checkout state and the live pwsh count, and the output tail of each file that fails. It names the file
+          # that was running when a shard broke, even when the runner dies before any artifact is uploaded.
+          ./tests/full-powershell-test-sweep.ps1 -MaxParallel 4 -PerFileTimeoutSeconds 420 -ExcludeRelativePath $betaException -ShardIndex ${{ matrix.shard }} -ShardCount 4 -TraceFiles
           if ($LASTEXITCODE -ne 0) {
             Write-Host 'Release gate FAILED: at least one test file in shard ${{ matrix.shard }} of 4 did not pass.' -ForegroundColor Red
             Write-Host 'The verification lanes are a curated subset; this gate is the whole tree.' -ForegroundColor Yellow
