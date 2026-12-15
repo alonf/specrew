@@ -2111,7 +2111,7 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   its recorded time, is refused there whatever the ledger says, and the 13 mutations show each part is load-bearing.
 - **Effort**: rework, outside the cap; not yet rated.
 
-### DRIFT-051 — Scope records: the CI work item takes the census and the slow-suite splits; E109 found (E82, E101, E102, E109, E110; records, iteration 1)
+### DRIFT-051 — Scope records: the CI work item takes the census and the slow-suite splits; E109 found (E82, E101, E102, E109, E110, E111; records, iteration 1)
 
 - **The CI work item** (the maintainer's "Yes", about 00:24 local on 15 Dec, relayed by the reviewer session): a separate
   `devops` work item speeds up CI without losing coverage, in its own worktree and branch with its own crew, starting
@@ -2151,6 +2151,32 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
 - **Class closure**: NONE — scope and placement records; E109's and E110's class closure comes with their fixes in
   iteration 2.
 - **Effort**: records; none.
+- **Addendum, 15 Dec: E111**, found by the CI work item's sharded census dry run (run 49425946918, at 667ab10bc plus
+  CI-only changes): `position-key-identity.Tests.ps1` failed one case of 31 on a loaded runner, "[antigravity, one
+  after the other] the message is reserved under one key, not one per fire (got 2 ...)". It passed in the four earlier
+  census runs.
+  - Cause, read from the code: Cursor and Antigravity send no message id, so the prompt event builds a position key
+    that carries its time. `Request-SpecrewPromptRepeatClaim` (`HumanAuthorityStore.ps1`, from `0ddef94f9`, 203 T004)
+    merges a second event with the same session and text when it comes within 5 s of the first claim. Both times are
+    taken near the start of each run. A host that fires two registrations one after the other, waiting for the first
+    to finish, puts the whole first run between the claims, so a slow run gives the message a second key. The test's
+    sequential case has that shape; on a loaded runner its gap passed 5 s.
+  - Measured locally (temp clone at `e499ddc74`, private home, home hook files unchanged), firing
+    `approved for review round` twice in sequence with the suite's own helpers:
+    - Cursor, no extra gap: first fire 3.4 s; 1 key; nothing minted.
+    - Cursor, 6 s extra gap: first fire 2.9 s; 2 keys; nothing minted.
+    - Antigravity, no extra gap: first fire 1.5 s; 1 key; nothing minted.
+    - Antigravity, 6 s extra gap: first fire 1.5 s; 2 keys; nothing minted.
+    So past the window the second key is deterministic. Nothing is minted because the per-round approval is a retired
+    act and records nothing on any path. Boundary approvals are still recorded once (the suite's own verdict case).
+  - Not a beta42 issue (the reviewer session's ruling): no known-issue line, because boundary approvals are recorded
+    once, the round approval is retired, and a double allowance reset is not measured.
+  - Accepted fix, iteration 2's capture group: measure the window from the end of the claiming run (a second stamp when
+    the first run's prompt handling ends), keeping 5 s and failing open to "first". The red has two parts: the
+    sequential case with a slow first fire (2 keys before the fix, 1 after), and an allowance reset fired twice in
+    sequence over the window, measured on the code before the fix as the red's base. Plus a mutation that drops the end
+    stamp. Until then the CI work item runs the suite in its serial list with an E111 note, as a placement change, not
+    a fix.
 
 <!--
   Every new ### DRIFT-... event includes:
