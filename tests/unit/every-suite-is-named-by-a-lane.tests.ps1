@@ -610,7 +610,14 @@ try {
     $fixtureListExit = $LASTEXITCODE
     Assert-True ($fixtureListExit -eq 0 -and $fixtureList -contains 'HELD script tests/integration/zz-held.tests.ps1' -and
         $fixtureList -notcontains 'LIST script tests/integration/zz-held.tests.ps1' -and $fixtureList -contains 'LIST script tests/unit/ok.tests.ps1') ("fixture: -ListOnly marks a held script as held, not as to be run (exit {0}: {1})" -f $fixtureListExit, ($fixtureList -join ' | '))
-    $fixtureRun = @(& pwsh -NoProfile -NonInteractive -File $fixtureSweep -MaxParallel 1 -PerFileTimeoutSeconds 120 2>&1 | ForEach-Object { [string]$_ })
+    # The fixture sweep writes its reports to RUNNER_TEMP under the census's fixed names; under the release census that
+    # would be the census's own, so it gets one of its own outside the fixture repository (devops/ci-speed).
+    $savedRunnerTemp = $env:RUNNER_TEMP
+    $fixtureRunnerTemp = Join-Path $sweepBase 'runner-temp'
+    $null = New-Item -ItemType Directory -Path $fixtureRunnerTemp -Force
+    $env:RUNNER_TEMP = $fixtureRunnerTemp
+    try { $fixtureRun = @(& pwsh -NoProfile -NonInteractive -File $fixtureSweep -MaxParallel 1 -PerFileTimeoutSeconds 120 2>&1 | ForEach-Object { [string]$_ }) }
+    finally { $env:RUNNER_TEMP = $savedRunnerTemp }
     $fixtureRunExit = $LASTEXITCODE
     $okRan = Test-Path -LiteralPath (Join-Path $markers 'ok-ran') -PathType Leaf
     $heldRan = Test-Path -LiteralPath (Join-Path $markers 'held-ran') -PathType Leaf

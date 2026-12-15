@@ -355,4 +355,10 @@ if ($failed.Count -gt 0) {
     Write-Host ("Full diagnostics: {0}" -f $reportPath) -ForegroundColor Red
     exit 1
 }
+# A green run writes no failures file, so one at the fixed CI name was left by something else - a nested fixture sweep
+# that inherited this RUNNER_TEMP - and would be uploaded as this run's. Remove it (devops/ci-speed, dry run
+# 49431700282). The suites that run the sweep give their fixtures a RUNNER_TEMP of their own; this is the belt.
+if (-not [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
+    Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'specrew-full-sweep-failures.json') -Force -ErrorAction SilentlyContinue
+}
 Write-Host 'Full PowerShell test sweep: all named test files green.' -ForegroundColor Green
