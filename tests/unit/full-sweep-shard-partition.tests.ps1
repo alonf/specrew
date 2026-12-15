@@ -137,6 +137,22 @@ finally {
     Remove-Item -LiteralPath $fixtureBase -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# THE DURATIONS FILE IS HONEST ABOUT ITS SOURCE (W7). The partition prices files by tests/support/census-durations.json;
+# it names the runs it was built from, each a green run of the publish workflow, and gives no negative duration.
+$durationsPath = Join-Path $repoRoot 'tests/support/census-durations.json'
+if (Test-Path -LiteralPath $durationsPath -PathType Leaf) {
+    $durations = Get-Content -LiteralPath $durationsPath -Raw | ConvertFrom-Json
+    $runs = @($durations.built_from)
+    $badRuns = @($runs | Where-Object { $_.conclusion -cne 'success' -or [string]::IsNullOrWhiteSpace([string]$_.head_sha) -or [long]$_.run_id -le 0 })
+    Assert-True ($runs.Count -gt 0 -and $badRuns.Count -eq 0) ("census-durations.json names the green runs it was built from ({0} run(s): {1})" -f $runs.Count, (@($runs | ForEach-Object { '{0} {1}' -f $_.run_id, $_.conclusion }) -join ', '))
+    $entries = @($durations.files.PSObject.Properties)
+    $negative = @($entries | Where-Object { [double]$_.Value -lt 0 })
+    Assert-True ($entries.Count -ge 400 -and $negative.Count -eq 0) ("census-durations.json gives every file a non-negative duration ({0} files; negative: {1})" -f $entries.Count, $negative.Count)
+}
+else {
+    Assert-True $false 'tests/support/census-durations.json exists: the release census partition is priced by measurement (W7)'
+}
+
 # A CENSUS ARTIFACT NAMES ONLY THE CENSUS (devops/ci-speed, dry run 49431700282). Green shard 3 uploaded a failures
 # file that was the deliberate red of full-sweep-direct-exit's fixture sweep: under Actions a sweep writes its
 # reports to RUNNER_TEMP under fixed names, and a nested fixture sweep inherited the census's RUNNER_TEMP.
