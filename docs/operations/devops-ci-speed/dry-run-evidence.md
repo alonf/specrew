@@ -233,3 +233,64 @@ lines of output of each file that does not pass. The lines stream into the job l
 even a runner that dies before its artifacts upload. Coverage, order and placement are unchanged.
 The hypothesis to test: a containment suite kills processes beyond its own tree. The W7 dry run is
 dispatched again on that commit, which is a new run, not a rerun.
+
+## Dry run 4: run 49460597849 (W7 partition with the E114 trace, 75b5d91ee)
+
+Result: **success**. All four shards green; the dry-run publish job green. Same partition as dry run
+3, so E114 did not repeat on the same placement: it is intermittent, not a function of which suites
+share a shard. Its cause stays open.
+
+| Shard | Test step | Wall time | Files |
+| --- | --- | --- | --- |
+| 1 of 4 | 04:11:13 to 04:53:03 UTC | 41.8 min | 152 |
+| 2 of 4 | 04:11:01 to 04:28:13 UTC | 17.2 min | 150 |
+| 3 of 4 | 04:11:55 to 04:35:05 UTC | 23.2 min | 151 |
+| 4 of 4 | 04:11:16 to 04:28:30 UTC | 17.2 min | 151 |
+
+The whole run took 45.3 minutes (04:08:19 to 04:53:39), against 32.2 for dry run 2.
+
+### The five slowest files per shard (seconds)
+
+Shard 1: `tests/integration/validator-hardening-iteration2.ps1` 1,452.1;
+`tests/bootstrap/Sc012to015Acceptance.Tests.ps1` 351.5;
+`tests/integration/project-path-resolution-regression.ps1` 262.1;
+`tests/unit/approval-form.tests.ps1` 233.5; `tests/unit/host-binding-match.tests.ps1` 231.2.
+
+Shard 2: `tests/unit/deployed-engine-launch.tests.ps1` 371.7;
+`tests/unit/git-path-reads-sweep.tests.ps1` 248.6;
+`tests/integration/stale-state-detection.tests.ps1` 210.8; `tests/unit/verdict-pairing.Tests.ps1`
+182.0; `tests/integration/codex-capture-line-agrees-with-record.tests.ps1` 178.3.
+
+Shard 3: `tests/unit/overclaim-dirty-check-separator.tests.ps1` 371.5;
+`tests/unit/review-budget-loop.Tests.ps1` 225.9; `tests/unit/crossing-presentation.tests.ps1`
+191.0; `tests/integration/start-command.ps1` 185.2;
+`tests/integration/validate-governance-changed-only.tests.ps1` 142.3 (serial).
+
+Shard 4: `tests/integration/conformance-detection.tests.ps1` 355.1;
+`tests/unit/message-identity.tests.ps1` 327.1; `tests/integration/validation-contract-lane.ps1`
+196.2; `tests/unit/presented-check.tests.ps1` 155.1; `tests/unit/review-loop-stops.Tests.ps1`
+153.6.
+
+### What the trace shows
+
+Every shard printed one start and one end line per file (300 to 304 lines). No line reports
+`RUNNER_TEMP`, the temp folder or the checkout missing. The live pwsh count peaked at 9 to 12. The
+containment suites ran without a drop in other files' processes. The one fall, from 5 to 2 across
+`isolated-task-containment`, is the pool draining before the serial
+`isolated-task-launcher`: no file started from 04:12:21 to 04:12:44, and the files that ended in
+that window ended green. The trace is in place for the next red.
+
+### Why W7 made the run slower: the long file starts late
+
+`validator-hardening-iteration2` took 1,452 s again, 81 % of its 1,800 s timeout, as in dry run 3. In
+dry runs 1 and 2 it took 882 and 816 s. The partition priced it at 816 s. It also started
+13 minutes into its shard (04:24:33), because the sweep starts files in path order and this one
+sorts late. The rest of shard 1 is about 4,900 s of parallel work, roughly 20 minutes at width 4.
+So the pool drained around 04:31, and the file then ran on alone for about 17 more minutes. Shard 1
+was 41.8 minutes against 17 to 23 for the others.
+
+The partition decides which files share a shard. It does not decide the order they start in. Two
+things are open: why the file is now 1.8 times its measured time, and the start order. Starting a
+shard's files longest first, as the registry change does for the F-198 runner, would start this
+file at minute 0. Shard 1 would then end near the larger of the file's own time and the rest's
+share.
