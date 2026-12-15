@@ -78,4 +78,80 @@ FAIL: [antigravity, one after the other] the message is reserved under one key, 
 
 The same case passed for cursor, and both hosts passed the "together" (concurrent) form. This is
 product behaviour, not the census harness. The reviewer sent it to the 207 crew as E111. Per the
-standing rule, it was not rerun. Its cause is pending with them.
+standing rule, it was not rerun.
+
+Cause, from the 207 crew's analysis: a real timing window. The product treats a repeat fire as the
+same message for 5 s, measured from each hook run's start. On a loaded runner the sequential case
+overruns it. The product fix is in 207's iteration 2. Until then the suite runs serial in the census
+(commit 60447671e, on the reviewer's ruling): a placement change, with every assertion kept.
+
+## Dry run 2: run 49431700282 (60447671e, with position-key-identity serial)
+
+A fresh `workflow_dispatch` dry run on the new head, not a rerun. It includes the Cross-Platform filter
+fix (7e57779e5) and the serial placement (60447671e). The new serial entry moved files between shards.
+
+Result: **success**. All four shards, prepublish-validation and the dry-run publish-module job are
+green. The run took 32.2 min from start to the end of publish-module.
+
+| Shard | Files | Job wall time | Setup | Test step | Sum of file times | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 of 4 | 141 | 20.6 min | 3.1 min | 17.4 min | 3,535 s | green |
+| 2 of 4 | 152 | 30.4 min | 2.6 min | 27.7 min | 4,490 s | green |
+| 3 of 4 | 156 | 26.0 min | 3.0 min | 22.9 min | 4,722 s | green |
+| 4 of 4 | 155 | 31.7 min | 2.7 min | 28.9 min | 6,019 s | green |
+
+No shard came within 20% of its 120-minute job timeout, and no file timed out. position-key-identity
+ran serial in shard 2 and passed.
+
+### The five slowest files per shard (seconds)
+
+Shard 1:
+
+- 213.3 `tests/unit/crossing-presentation.tests.ps1`
+- 183.9 `tests/integration/pr-review-integration.tests.ps1`
+- 169.6 `tests/integration/agent-led-workshop-replay.tests.ps1`
+- 155.1 `tests/integration/validate-governance-changed-only.tests.ps1` (serial)
+- 150.0 `tests/unit/hook-output-journal.tests.ps1`
+
+Shard 2:
+
+- 815.8 `tests/integration/validator-hardening-iteration2.ps1`
+- 277.7 `tests/integration/conformance-detection.tests.ps1`
+- 274.3 `tests/integration/start-command.ps1`
+- 244.7 `tests/unit/message-identity.tests.ps1`
+- 154.5 `tests/unit/review-budget-loop.Tests.ps1`
+
+Shard 3:
+
+- 547.7 `tests/integration/validation-contract-lane.ps1`
+- 447.5 `tests/unit/overclaim-dirty-check-separator.tests.ps1`
+- 258.1 `tests/unit/host-binding-match.tests.ps1`
+- 235.0 `tests/integration/codex-capture-line-agrees-with-record.tests.ps1`
+- 211.3 `tests/integration/project-path-resolution-regression.ps1`
+
+Shard 4:
+
+- 628.3 `tests/unit/deployed-engine-launch.tests.ps1`
+- 378.3 `tests/unit/git-path-reads-sweep.tests.ps1`
+- 299.1 `tests/bootstrap/Sc012to015Acceptance.Tests.ps1`
+- 277.5 `tests/integration/stale-state-detection.tests.ps1`
+- 209.8 `tests/integration/crew-charter-ownership.tests.ps1`
+
+Across the two runs the shard sums spread from 3,535 to 6,019 s, and the slowest shard is 11 min longer
+than the fastest. The measured-partition proposal addresses that.
+
+### Finding: a green shard uploaded a failures artifact
+
+Shard 3 of dry run 2 was green, yet it uploaded `full-test-census-failures-shard-3`. The file inside is
+not a census failure. It is the deliberate red of the fixture sweep that
+`tests/unit/full-sweep-direct-exit.tests.ps1` runs: one entry, `tests\direct-exit.tests.ps1`, output
+`DIRECT-EXIT-SENTINEL`. That fixture sweep inherits `RUNNER_TEMP` and writes its failure report to the
+same fixed name the real census uses. A green outer sweep writes no failures file, so the fixture's file
+is what gets uploaded. This predates the sharding: the single-runner census had the same path and the
+same name. A red outer sweep writes its report last and overwrites the fixture's, so a red shard's
+artifact is right. A green shard, though, publishes a failure that did not happen, and so does a job
+that times out before the outer sweep ends. Clearing the file when the sweep starts would not help,
+because the fixture writes it during the run. The fix belongs in the sweep, which this item owns: the
+fixture suites point `RUNNER_TEMP` at their own temp folder, as the partition suite already does, or
+a green outer sweep removes the fixed-name file at its end. It comes in its own commit after the
+publish run.
