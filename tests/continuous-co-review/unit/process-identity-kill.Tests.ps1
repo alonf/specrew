@@ -23,6 +23,11 @@ $ErrorActionPreference = 'Stop'
 # Source guard - no kill path asks taskkill for a whole tree (/T): taskkill builds its own tree, and nothing here
 #      proves that it checks creation times.
 #
+# R5 - the navigator's fallback reaper (used when the launcher cannot be loaded) follows R1, and when the identity
+#      check itself cannot be loaded it kills nothing and journals that.
+# Kill-site guard - every place in scripts/ and extensions/ that can end a process is on a reviewed list with the
+#      reason it is safe; a new one, a changed one or a stale entry fails.
+#
 # Every process this suite starts is held by its Process object and killed through that object at the end.
 
 BeforeAll {
@@ -344,9 +349,222 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 } else { Start-Sleep -Millise
     }
 }
 
+Describe 'E114 R5: the navigator''s fallback reaper kills nothing it cannot prove belongs to the run' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1')
+
+        function script:New-FallbackReapEntry {
+            # A pending entry naming one live process as supervisor and as child, the child either in the registry or in
+            # the run's telemetry (the detached entry records it there).
+            param([Parameter(Mandatory)][int]$ProcId, [AllowNull()]$StartedAt, [switch]$ChildInTelemetry, [switch]$NoSupervisor)
+            $runDir = Join-Path $TestDrive ('fallback-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+            $start = if ($null -ne $StartedAt) { ([datetime]$StartedAt).ToUniversalTime().ToString('o') } else { $null }
+            $reg = [ordered]@{ run_id = 'e114-r5'; status = 'running'; run_dir = $runDir; worktree_path = (Join-Path $runDir 'no-such-worktree') }
+            if (-not $NoSupervisor) { $reg.supervisor_pid = $ProcId; if ($start) { $reg.supervisor_started_at = $start } }
+            $child = [ordered]@{ child_pid = $ProcId; child_pgid = $ProcId }
+            if ($start) { $child.child_started_at = $start }
+            if ($ChildInTelemetry) {
+                [IO.File]::WriteAllText((Join-Path $runDir 'status.json'), (([ordered]@{ status = 'running'; reviewer_telemetry = $child }) | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+            }
+            else { foreach ($k in $child.Keys) { $reg[$k] = $child[$k] } }
+            $regPath = Join-Path $runDir 'registry.json'
+            [IO.File]::WriteAllText($regPath, ($reg | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+            return [pscustomobject]@{ path = $regPath; journal = (Join-Path $runDir 'process-kills.jsonl') }
+        }
+    }
+
+    It 'leaves alive a process named with <Case>' -TestCases @(
+        @{ Case = 'no recorded start time'; Shift = $null; Telemetry = $false; Reason = 'identity-unproven' }
+        @{ Case = 'a different recorded start time'; Shift = -7; Telemetry = $false; Reason = 'identity-mismatch' }
+        @{ Case = 'a different start time, as a child in the run''s telemetry only'; Shift = -7; Telemetry = $true; Reason = 'identity-mismatch' }
+    ) {
+        param($Case, $Shift, $Telemetry, $Reason)
+        $h = Start-HarmlessProcess
+        $start = $h.StartTime.ToUniversalTime()
+        $recorded = if ($null -ne $Shift) { $start.AddMinutes($Shift) } else { $null }
+        $entry = New-FallbackReapEntry -ProcId $h.Id -StartedAt $recorded -ChildInTelemetry:$Telemetry -NoSupervisor:$Telemetry
+
+        Invoke-ContinuousCoReviewNavigatorInlineReap -RegistryPath $entry.path -Registry (Get-Content -LiteralPath $entry.path -Raw | ConvertFrom-Json) -Reason 'crashed'
+        Start-Sleep -Milliseconds 1500
+
+        Test-ProcessAlive -ProcId $h.Id -StartedAt $start | Should -BeTrue -Because "the fallback reaper must not kill a process it cannot prove is the run's own ($Case)"
+        $records = @(Read-JournalLines -Path $entry.journal)
+        @($records | Where-Object { $_.event -eq 'process-spared' -and [int]$_.pid -eq $h.Id -and $_.reason -eq $Reason }).Count | Should -BeGreaterThan 0 -Because 'a spared process is journaled with the reason'
+        [string](Get-Content -LiteralPath $entry.path -Raw | ConvertFrom-Json).status | Should -Be 'crashed' -Because 'the entry is still marked terminal'
+    }
+
+    It 'still kills the run''s own process when its recorded start time matches, <Where> (control)' -TestCases @(
+        @{ Where = 'as supervisor and child'; Telemetry = $false }
+        @{ Where = 'as a child in the run''s telemetry only'; Telemetry = $true }
+    ) {
+        param($Where, $Telemetry)
+        $h = Start-HarmlessProcess
+        $entry = New-FallbackReapEntry -ProcId $h.Id -StartedAt $h.StartTime -ChildInTelemetry:$Telemetry -NoSupervisor:$Telemetry
+
+        Invoke-ContinuousCoReviewNavigatorInlineReap -RegistryPath $entry.path -Registry (Get-Content -LiteralPath $entry.path -Raw | ConvertFrom-Json) -Reason 'crashed'
+
+        Wait-ProcessGone -Process $h | Should -BeTrue -Because 'a proven orphan is still reaped'
+        # A child is asked to close first, so it may be gone before the hard kill; either way the journal names it.
+        @(Read-JournalLines -Path $entry.journal | Where-Object { $_.event -in @('process-kill', 'process-close-requested') -and [int]$_.pid -eq $h.Id }).Count | Should -BeGreaterThan 0 -Because 'a kill is journaled'
+    }
+
+    It 'kills nothing and says so when the identity check cannot be loaded, even with a matching start time' {
+        # The function alone, in a folder with no agent-tasks beside it, run in its own process: nothing there can
+        # prove who holds the number.
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1'), [ref]$tokens, [ref]$errors)
+        $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-ContinuousCoReviewNavigatorInlineReap' }, $true)
+        $fn | Should -Not -BeNullOrEmpty
+        $alone = Join-Path $TestDrive 'alone/continuous-co-review'
+        New-Item -ItemType Directory -Path $alone -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $alone 'fallback.ps1'), $fn.Extent.Text, [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText((Join-Path $alone 'run.ps1'), @'
+param([string]$RegistryPath)
+Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'fallback.ps1')
+Invoke-ContinuousCoReviewNavigatorInlineReap -RegistryPath $RegistryPath -Registry (Get-Content -LiteralPath $RegistryPath -Raw | ConvertFrom-Json) -Reason 'crashed'
+'@, [Text.UTF8Encoding]::new($false))
+        $h = Start-HarmlessProcess
+        $start = $h.StartTime.ToUniversalTime()
+        $entry = New-FallbackReapEntry -ProcId $h.Id -StartedAt $start
+
+        & $script:Pwsh -NoProfile -NonInteractive -File (Join-Path $alone 'run.ps1') $entry.path 2>&1 | Out-Null
+        Start-Sleep -Milliseconds 1000
+
+        Test-ProcessAlive -ProcId $h.Id -StartedAt $start | Should -BeTrue -Because 'with no identity check there is no proof, and no proof means no kill'
+        $records = @(Read-JournalLines -Path $entry.journal)
+        @($records | Where-Object { $_.event -eq 'process-spared' -and [int]$_.pid -eq $h.Id -and $_.reason -eq 'identity-check-unavailable' }).Count | Should -BeGreaterThan 0 -Because 'a skipped reap is visible'
+        [string](Get-Content -LiteralPath $entry.path -Raw | ConvertFrom-Json).status | Should -Be 'crashed'
+    }
+}
+
 Describe 'E114 source guard: no kill path asks taskkill for a whole tree' {
     It 'process-tree.ps1 never passes /T to taskkill' {
         $source = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'scripts/internal/agent-tasks/process-tree.ps1') -Raw
         $source | Should -Not -Match '(?im)^[^#\r\n]*taskkill[^\r\n#]*\s/T\b' -Because 'taskkill /T builds its own tree, and nothing proves it checks creation times'
+    }
+}
+
+Describe 'E114 kill-site guard: every place that can end a process is on the reviewed list' {
+    BeforeAll {
+        # What counts as a kill site, in code (comments are blanked first): the cmdlets and their aliases, the native
+        # commands, the .NET and Win32 calls, the CIM method, the cgroup file, and any lookup or call of `kill`.
+        $script:KillPattern = '(?i)' + (@(
+                '\bStop-Process\b', '\bspps\b', '\bStop-Job\b', '\btaskkill\b', '\bpkill\b', '\bkillall\b', '\bkillpg\b'
+                '\.\s*(Kill|Terminate|CloseMainWindow)\s*\(', '\bTerminate(Process|JobObject)\b'
+                '-MethodName\s+[''"]?Terminate\b', 'cgroup\.kill\b'
+                '-Name\s+[''"]?kill\b', '[''"]kill[''"]', '/kill\b', '(^|[;|&{(=])\s*kill\s+\S', '&\s*\$\w*kill\w*'
+            ) -join '|')
+
+        function script:Get-KillSites {
+            # The code lines of one file that match, with comments blanked by the PowerShell tokenizer for .ps1/.psm1.
+            param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [bool]$IsPowerShell = $true)
+            $code = $Text
+            if ($IsPowerShell) {
+                $tokens = $null; $errors = $null
+                $null = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+                $chars = $Text.ToCharArray()
+                foreach ($t in $tokens) {
+                    if ($t.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment) { continue }
+                    for ($i = $t.Extent.StartOffset; $i -lt $t.Extent.EndOffset; $i++) { if ($chars[$i] -ne "`n" -and $chars[$i] -ne "`r") { $chars[$i] = ' ' } }
+                }
+                $code = [string]::new($chars)
+            }
+            $n = 0
+            foreach ($line in ($code -split "`r?`n")) {
+                $n++
+                if ($line -match $script:KillPattern) { [pscustomobject]@{ line = $n; text = $line.Trim() } }
+            }
+        }
+
+        # The reviewed list: file, the exact code line (comments removed), how many times it occurs, and why it cannot
+        # reach a process Specrew did not start. "Held object" = .NET's Process object for a process this same function
+        # started and still holds: the handle keeps the number from being reused, and Kill($true) walks the children
+        # with .NET's own start-time rule (Process.IsParentOf).
+        $held = 'held object: the function started this process and still holds it'
+        $tree = 'scripts/internal/agent-tasks/process-tree.ps1'
+        $ccr = 'scripts/internal/continuous-co-review/'
+        $killLookup = '$killBin = Get-Command -Name ''kill'' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1'
+        $script:Reviewed = @(
+            @{ file = $tree; count = 1; text = 'if ($IsWindows) { try { & taskkill /PID $ProcessId 2>&1 | Out-Null } catch { $null = $_ } }'; why = 'a close request for one process, inside Stop-SpecrewVerifiedProcess after its start time matched and while its handle is open; no /T, no /F' }
+            @{ file = $tree; count = 3; text = $killLookup; why = 'finds the kill program; the calls below are the kill sites' }
+            @{ file = $tree; count = 1; text = 'if ($killBin) { try { & $killBin.Source -TERM $ProcessId 2>$null } catch { $null = $_ } }'; why = 'a close request for one process, inside Stop-SpecrewVerifiedProcess after its start time matched' }
+            @{ file = $tree; count = 1; text = '$p.Kill()'; why = 'THE kill: Stop-SpecrewVerifiedProcess ends the handle whose start time it has just compared' }
+            @{ file = $tree; count = 1; text = 'public static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);'; why = 'the declaration' }
+            @{ file = $tree; count = 1; text = 'try { $terminated = [bool][SpecrewJobNative]::TerminateJobObject($Containment.job_handle, 137) } catch { $terminated = $false }'; why = 'the job holds only the child we assigned to it and that child''s own children' }
+            @{ file = $tree; count = 1; text = 'try { & $killBin.Source -TERM -- "-$pgid" 2>$null } catch { $null = $_ }'; why = 'the group of a leader whose start time matched, or that is gone: then it is the run''s own group if the caller watched the leader end. OPEN: for a reaper acting on an old record, a group under a gone leader''s number is not proven to be the run''s' }
+            @{ file = $tree; count = 1; text = 'try { & $killBin.Source -KILL -- "-$pgid" 2>$null } catch { $null = $_ }'; why = 'the same group, after the close request' }
+            @{ file = $tree; count = 1; text = 'try { & $killBin.Source -KILL -- ("-{0}" -f $pgid) 2>$null } catch { $null = $_ }'; why = 'the same group at the end of the run, skipped when the leader''s number is held by another process' }
+            @{ file = 'scripts/init/_utilities.ps1'; count = 1; text = '$process.Kill($true)'; why = $held }
+            @{ file = ($ccr + 'hook-health-receipt.ps1'); count = 2; text = 'try { $proc.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'foreach ($name in @(''cgroup.procs'', ''cgroup.events'', ''cgroup.kill'')) {'; why = 'checks that the control files exist; writes nothing' }
+            @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = '$kill = Get-Command -Name kill -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1'; why = 'finds the kill program' }
+            @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'try { & $kill.Source -TERM $processId 2>$null } catch { $null = $_ }'; why = 'a close request to a member listed by the review''s own cgroup a moment before; nothing joins that cgroup but the reviewer and its children' }
+            @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'try { [IO.File]::WriteAllText((Join-Path ([string]$Descriptor.path) ''cgroup.kill''), ''1'', [Text.UTF8Encoding]::new($false)) } catch { $null = $_ }'; why = 'the kernel ends the members of the review''s own cgroup; no process number is involved' }
+            @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'try { if (-not $probe.HasExited) { $probe.Kill($true); [void]$probe.WaitForExit(5000) } } catch { $null = $_ }'; why = $held }
+            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'public static extern int killpg(int pgrp, int sig);'; why = 'the declaration' }
+            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { $null = [SpecrewReviewMacSignalNative]::killpg($pgid, 15) } catch { $null = $_ }'; why = 'the group of the reviewer host this port started and holds; recovery after a crash refuses a leader whose start time differs. OPEN: with the leader gone, recovery does not prove the group is the run''s' }
+            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { $null = [SpecrewReviewMacSignalNative]::killpg($pgid, 9) } catch { $null = $_ }'; why = 'the same group, after the close request' }
+            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { if (-not $process.HasExited) { $process.Kill($true); [void]$process.WaitForExit(5000) } } catch { $null = $_ }'; why = $held }
+            @{ file = ($ccr + 'review-posix-process-host.ps1'); count = 1; text = 'try { $reviewer.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = ($ccr + 'review-target-port.ps1'); count = 1; text = 'try { $process.Kill($true) } catch { }'; why = $held }
+            @{ file = ($ccr + 'test-evidence-recorder.ps1'); count = 1; text = 'try { $proc.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = ($ccr + 'worktree-reviewer.ps1'); count = 1; text = 'try { $proc.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = ($ccr + 'worktree-reviewer.ps1'); count = 1; text = 'if (-not $proc.WaitForExit(5000)) { $timedOut = $true; try { $proc.Kill($true) } catch { $null = $_ }; [void]$proc.WaitForExit() }'; why = $held }
+            @{ file = 'scripts/internal/specrew-hook-dispatcher.ps1'; count = 1; text = 'try { $proc.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = 'extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1'; count = 1; text = 'try { $proc.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = 'scripts/internal/specrew-hook-health.ps1'; count = 1; text = 'try { $process.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = 'scripts/internal/version-check.ps1'; count = 1; text = 'Stop-Job -Job $job -ErrorAction SilentlyContinue | Out-Null'; why = 'PowerShell ends the job object this function started and holds' }
+        )
+    }
+
+    It 'sees every shape of kill, and not a comment (the scanner''s own check)' {
+        foreach ($shape in @(
+                'Stop-Process -Id $x -Force', 'spps $x', 'taskkill /PID $x', '& pkill -P $x', 'kill $x', '$x | kill -Force', 'if ($y) { kill $x }', '& kill -9 $x', '$k = Get-Command kill; & $killer $x'
+                '$p.Kill()', '$p.Kill($true)', '$p . Kill ($true)', '$p.CloseMainWindow()', '[N]::TerminateProcess($h, 1)', '& /bin/kill -9 $x', 'Start-Process -FilePath ''kill'' -ArgumentList $x'
+                'Invoke-CimMethod -InputObject $c -MethodName Terminate', '$w.Terminate()'
+            )) {
+            @(Get-KillSites -Text $shape).Count | Should -Be 1 -Because "'$shape' ends a process"
+        }
+        foreach ($shape in @('# Stop-Process -Id $x', '<# taskkill /T #>', '$killSwitch = $true', 'Write-Host "the kill switch is on"', 'Stop-SpecrewVerifiedProcess -ProcessId $x')) {
+            @(Get-KillSites -Text $shape).Count | Should -Be 0 -Because "'$shape' ends nothing by itself"
+        }
+        $mixed = @(Get-KillSites -Text "`$a = 1 # kill `$x`n`$p.Kill() # why")
+        $mixed.Count | Should -Be 1
+        $mixed[0].line | Should -Be 2
+        $mixed[0].text | Should -Be '$p.Kill()'
+    }
+
+    It 'every kill site in scripts/ and extensions/ is on the list, and every entry on the list is still there' {
+        $found = [ordered]@{}
+        $scanned = 0
+        foreach ($top in @('scripts', 'extensions')) {
+            foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $top) -Recurse -File -Force)) {
+                # Documentation describes kills; everything else could run one.
+                if ($f.Extension -in @('.md', '.gitkeep')) { continue }
+                $scanned++
+                $rel = [IO.Path]::GetRelativePath($script:RepoRoot, $f.FullName).Replace('\', '/')
+                foreach ($site in @(Get-KillSites -Text ([IO.File]::ReadAllText($f.FullName)) -IsPowerShell ($f.Extension -in @('.ps1', '.psm1', '.psd1')))) {
+                    $key = $rel + ' :: ' + $site.text
+                    if (-not $found.Contains($key)) { $found[$key] = [System.Collections.Generic.List[int]]::new() }
+                    $found[$key].Add([int]$site.line)
+                }
+            }
+        }
+        $scanned | Should -BeGreaterThan 200 -Because 'a scan that reads nothing proves nothing'
+        $listed = @{}
+        foreach ($r in $script:Reviewed) {
+            [string]::IsNullOrWhiteSpace([string]$r.why) | Should -BeFalse -Because "the entry for $($r.file) needs its reason"
+            $listed[($r.file + ' :: ' + $r.text)] = [int]$r.count
+        }
+        $problems = [System.Collections.Generic.List[string]]::new()
+        foreach ($key in $found.Keys) {
+            $lines = $found[$key] -join ','
+            if (-not $listed.ContainsKey($key)) { $problems.Add("NOT REVIEWED (line $lines): $key") }
+            elseif ($listed[$key] -ne $found[$key].Count) { $problems.Add("COUNT $($found[$key].Count), the list says $($listed[$key]) (line $lines): $key") }
+        }
+        foreach ($key in $listed.Keys) { if (-not $found.Contains($key)) { $problems.Add("STALE ENTRY, no longer in the code: $key") } }
+        ($problems -join "`n") | Should -BeNullOrEmpty -Because 'a place that can end a process must prove whose process it is (Stop-SpecrewVerifiedProcess) or hold the process it started; add it here with the reason only after that check'
     }
 }

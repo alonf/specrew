@@ -134,6 +134,70 @@ Describe 'Continuous co-review service lease-gated spawn (T019 step 6 piece 2b)'
         (Get-ContinuousCoReviewLineageLease -RepoRoot $repo -LineageId 'L-handoff') | Should -BeNullOrEmpty -Because 'the lease is released so the lineage is not stuck'
     }
 
+    It 'E114: a detached run records its supervisor''s start time, so the reaper can prove and end that supervisor later' {
+        # The reaper (Stop-SpecrewIsolatedTask) kills a recorded supervisor only when the start time matches the one
+        # recorded. This launcher recorded the number alone, so an overdue supervisor of a detached run was never ended.
+        $repo = Join-Path $TestDrive 'e114-supervisor-start'
+        New-Item -ItemType Directory -Path $repo -Force | Out-Null
+        $sleeper = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+        $sleeper.UseShellExecute = $false
+        foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120')) { [void]$sleeper.ArgumentList.Add($a) }
+        $script:StartFixtureProcess = [System.Diagnostics.Process]::Start($sleeper)
+        if ($IsWindows) {
+            Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ ReturnValue = 0; ProcessId = $script:StartFixtureProcess.Id } }
+        }
+        else {
+            Mock -CommandName Start-Process -MockWith { $script:StartFixtureProcess }
+        }
+        Mock -CommandName Update-ContinuousCoReviewLineageLeaseOwnerProcess -MockWith { $true }
+        try {
+            $run = Start-ContinuousCoReviewServiceRun -RepoRoot $repo -RunId 'e114-start' -TreeId '6666666666666666666666666666666666666666' -LineageId 'L-e114-start' -Detached
+            $run.status | Should -Be 'running'
+            $regPath = Join-Path $repo '.specrew/review/pending/e114-start.json'
+            $reg = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
+            [int]$reg.supervisor_pid | Should -Be $script:StartFixtureProcess.Id
+            $reg.PSObject.Properties.Name | Should -Contain 'supervisor_started_at'
+            [Math]::Abs((([datetime]$reg.supervisor_started_at).ToUniversalTime() - $script:StartFixtureProcess.StartTime.ToUniversalTime()).TotalMilliseconds) | Should -BeLessThan 50
+
+            $null = Stop-SpecrewIsolatedTask -RegistryPath $regPath -Reason 'reaped'
+            $script:StartFixtureProcess.WaitForExit(10000) | Should -BeTrue -Because 'the reaper ends the supervisor this run recorded'
+        }
+        finally {
+            if (-not $script:StartFixtureProcess.HasExited) { try { $script:StartFixtureProcess.Kill() } catch { $null = $_ } }
+        }
+    }
+
+    It 'E114: the stop after a failed handoff goes through the identity check and is journaled in the run' {
+        $repo = Join-Path $TestDrive 'e114-handoff-journal'
+        New-Item -ItemType Directory -Path $repo -Force | Out-Null
+        $sleeper = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+        $sleeper.UseShellExecute = $false
+        foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120')) { [void]$sleeper.ArgumentList.Add($a) }
+        $script:JournalFixtureProcess = [System.Diagnostics.Process]::Start($sleeper)
+        $fixtureStart = $script:JournalFixtureProcess.StartTime.ToUniversalTime()
+        if ($IsWindows) {
+            Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ ReturnValue = 0; ProcessId = $script:JournalFixtureProcess.Id } }
+        }
+        else {
+            Mock -CommandName Start-Process -MockWith { $script:JournalFixtureProcess }
+        }
+        Mock -CommandName Update-ContinuousCoReviewLineageLeaseOwnerProcess -MockWith { $false }
+        try {
+            { Start-ContinuousCoReviewServiceRun -RepoRoot $repo -RunId 'e114-journal' -TreeId '7777777777777777777777777777777777777777' -LineageId 'L-e114-journal' -Detached } |
+                Should -Throw -ExpectedMessage '*lease-owner-handoff-failed*'
+            $script:JournalFixtureProcess.WaitForExit(10000) | Should -BeTrue
+            $journal = Join-Path $repo '.specrew/review/pending/e114-journal/process-kills.jsonl'
+            Test-Path -LiteralPath $journal -PathType Leaf | Should -BeTrue -Because 'every kill leaves a record'
+            $kills = @(Get-Content -LiteralPath $journal | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event -eq 'process-kill' })
+            $kills.Count | Should -Be 1
+            [int]$kills[0].pid | Should -Be $script:JournalFixtureProcess.Id
+            [Math]::Abs((([datetime]$kills[0].started_at).ToUniversalTime() - $fixtureStart).TotalMilliseconds) | Should -BeLessThan 50
+        }
+        finally {
+            if (-not $script:JournalFixtureProcess.HasExited) { try { $script:JournalFixtureProcess.Kill() } catch { $null = $_ } }
+        }
+    }
+
     It 'T015 site 13: after a failed handoff the stop WAITS for the supervisor to exit, even when the kill takes effect late (deterministic)' {
         # B5F-051 site 13 (DRIFT-004): the stop was Stop-Process -Force with no wait, and process termination is
         # asynchronous, so the supervisor could still be listed when the transaction returned (the CI flake on the
