@@ -24,9 +24,23 @@ sessions opened without orientation.
 
 ## What is fixed
 
+### On Windows, the review cleanup closes only its own processes
+
+- On Windows, the cleanup after a review round could also close a program that had nothing to do with Specrew, along
+  with everything that program had started. Windows reuses the numbers of finished processes. If the reviewer got the
+  number of a finished program, the cleanup took that program's still-running children for its own and closed them.
+  Betas from 0.40.0-beta2 to beta41 have this on Windows.
+- That cleanup now also checks when a process started, and leaves alone any process it cannot prove is its own. Each
+  process it closes, or leaves alone for this reason, is listed in `.specrew/runtime/review-process-kills.jsonl`.
+
 ### Your typed answers are recorded once, for the right thing
 
 - A typed send-back can no longer be turned into an approval through a hook hand-off file.
+- On Claude Code and Codex, a boundary approval you already used can no longer be recorded again for a later boundary,
+  even if Specrew's own ledger is cut short or deleted. If Specrew cannot tell that an approval was typed for the
+  boundary that is waiting, it records nothing and tells you.
+- A quick reply no longer leaves a turn without a record. If you send your next message while the previous turn's Stop
+  is still running, the new turn now gets its own token and can declare its end.
 - A review that was refused because your before-implement approval came from an older Specrew now runs. It gets the
   minimum of 2 rounds, and the record notes that its sender could not be checked.
 - A review stop that ended days earlier no longer reads as waiting for an answer. A stop line typed when no stop is
@@ -98,11 +112,8 @@ sessions opened without orientation.
 
 Being fixed in 207, next in line:
 
-- **A turn can end with no record after a quick reply**. If you send your next message while the previous turn's
-  Stop is still running (it can take up to 45 s), the new turn is handed the old turn's token and cannot declare its end.
-  The next turn recovers. Nothing you typed is lost.
-- **A spent boundary approval can be recorded again** if Specrew's own ledger is truncated or deleted and an old turn
-  is cited. It needs a lost ledger plus a citation; no automatic path cites an old turn.
+- **On macOS, when Specrew recovers from a review round that crashed, it could in a very rare case close processes that
+  aren't its own.** We know of no report of this.
 - **A workshop answer is bound to whatever question Specrew's record names, not to the question on screen**. A
   copied or stale record can attach an answer to the wrong lens. The repair tool refuses a stuck question on a closed
   lens (F4); the recovery is for the agent to ask the question again.
@@ -113,6 +124,8 @@ Being fixed in 207, next in line:
 
 Planned for later betas:
 
+- **The governance check warns `handoff-block-missing` at every boundary**, even when the packet was shown to you. The
+  warning is noise: ignore it, nothing is missing.
 - The lint step lints deployed and managed files; the working-tree refusal names its paths; stale plan
   wording; the workshop skill's checkpoint example fails from PowerShell, and its last step conflicts with the specify
   gate; task-state and template fixes.
@@ -126,8 +139,8 @@ Planned for later betas:
 
 ## Validated on
 
-The 207 branch at `d346fb839`: the regression registry, 135 of 135 suites, run alone on Windows with the home hook
-files unchanged before and after, and the three CI workflows green (Test, Specrew CI, Cross-Platform Validation; a
-Windows runner fault in one job was rerun green). The release commit changes only version labels, documentation and
-the release check's test list, so that result holds for it; the release commit's own regression run and CI ran before
-it was tagged.
+The 207 branch, with `ae52edbd1` as its last fix and this release's documentation on top: the whole regression registry,
+run alone on Windows with the home hook files unchanged before and after, and the three CI workflows (Test, Specrew CI,
+Cross-Platform Validation). The release is that branch merged with the work that makes CI faster. The package is
+published only if the release check passes on the tagged commit. That check leaves out the two `specrew start` test
+files named under the known issues.

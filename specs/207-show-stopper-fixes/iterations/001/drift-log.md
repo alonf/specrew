@@ -22,8 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 52
-**Resolution rate**: 98% (51/52 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 53
+**Resolution rate**: 96% (51/53 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+DRIFT-053, its fixes in, open until E116 is fixed: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
 DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050 and DRIFT-052, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
@@ -2236,6 +2237,110 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   repeated alone from PowerShell, and the red run's output and timing file are kept beside the green ones. **E113**,
   filed for test hygiene (iteration 4): that suite depends on which tar is first on PATH; it should call the system
   tar by its full path, or refuse in plain words when the tar it found would misread a drive path.
+- **Class closure**: for E98, `tests/integration/turn-token-reissue.tests.ps1` (in the `f207-i001-suites` lane) fails if
+  a used token is handed out again, if a late Stop removes a newer token, or if a used token is not refused as used. For
+  E112, the guard in `tests/integration/refocus-deploy.tests.ps1` stops that suite, and only that suite, before the
+  deployer runs if the home it would resolve is the real profile. E113: NONE — filed for test hygiene, not fixed. (Line
+  added 16 Dec; the entry went in without it, see DRIFT-053.)
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-053 — E114: review cleanup could close processes that were not Specrew's, on Windows (rework, iteration 1)
+
+- **Origin**: the CI work item's census dry run 3 (49451103262) lost files on two runners at one moment. A process kill
+  that reached too far is one suspected cause, not an established one: the next run on the same placement (49460597849)
+  was green, so that failure is intermittent. Reading the kill code for it found the defect below, which stands on its
+  own reds.
+- **What the user sees**: on Windows, a program that has nothing to do with Specrew can close when a review round ends,
+  with everything it started. No case on a user's machine is confirmed.
+- **Cause**: Windows keeps a process's parent number after the parent exits, and gives the number to a new process.
+  The walk collected every process whose recorded parent number was the reviewer's, and never compared start times, so
+  an older program whose starter once had that number counted as the reviewer's child. The kills then went by number.
+- **Exposure**: `review-windows-runtime-port.ps1` stops the reviewer's containment after every Windows review round,
+  from `ce7aacf10` (16 July; in beta2, beta3, beta4 and beta41). Linux and macOS give an orphan a new parent, so the
+  walk does not reach it there. The crashed-run reaper had the same fault by a recorded number; it runs only under the
+  older review authority mode, which the shipped `campaign` mode has switched off since beta2.
+- **Fix** (red `b85870321`, fix `5f7d94009`):
+  - The walk starts from a root that is running and whose start time matches, and counts a process as a child only if
+    it started after its parent. A root that has exited or whose number was reused names no children.
+  - Each kill opens the process, compares its start time and kills through that same handle. The tolerance is 50 ms.
+  - `taskkill /T` is gone: nothing showed that it checks start times.
+  - The launcher and the supervisor record start times, and the reaper kills only on a match.
+  - Each kill and each process left alone is recorded. A Windows review round writes them to
+    `.specrew/runtime/review-process-kills.jsonl`.
+- **Found on the way**: `Import-SpecrewIsolatedTaskProcessTree` loaded the kill helper inside its own function, so the
+  helper was gone when it returned. Removed; the reaper loads the helper in its own scope.
+- **Fixtures**: two reaper cases (`inline-reviewer-containment`, `isolated-task-launcher`) named a process with no start
+  time and expected a kill. The fix refuses that by design, so the fixtures now record the start time the product writes.
+- **Checks**:
+  - Red on `d0cbacb3b`: Windows 12 failed of 14; Linux (WSL) 4 failed of 5, 9 skipped; the orchestrator 1 of 22.
+  - Fix: 14 of 14 on Windows, 5 of 5 on Linux (9 skipped), the orchestrator 22 of 22. 7 mutations, each caught. Two of
+    them bring back the unsafe walk, so they ran only against cases that read made-up process rows.
+  - Neighbours and the structural set: 127 suites, 125 green first time, the two fixture suites green after their
+    change. Only those two files differ between that run and `5f7d94009`.
+  - The only made-up part of the end-to-end case is the number coincidence: Windows cannot be asked for a chosen number.
+- **Second fix: three more kills by number** (red `0cd028c70`, fix `ae52edbd1`), found on 16 Dec while closing a review
+  question. All three are on the older review path, which `campaign` mode does not reach. The reviewer session ruled
+  that they go in before the push.
+  - `co-review-service.ps1` recorded `supervisor_pid` without a start time, so after `5f7d94009` the reaper left an
+    overdue supervisor running. The first fix introduced this. The start time is now recorded.
+  - `Invoke-ContinuousCoReviewNavigatorInlineReap`, the fallback for when the launcher did not load, killed the
+    supervisor, the child and the Unix process group by number. It now follows the reaper's rule, and when the identity
+    check itself cannot be loaded it kills nothing and journals that.
+  - `co-review-service.ps1` stopped a supervisor it had just started by number when the lease handoff failed. It now
+    opens the process right after the spawn, holds it, and stops it by identity with a journal record.
+  - Accepted residual: `Win32_Process.Create` returns only a number, so there is a window of milliseconds between the
+    spawn and opening the process. The new `pwsh` would have to exit and its number be reused inside it.
+  - Red on `5f7d94009`: `process-identity-kill` 7 failed of 22 on Windows and 7 of 13 on Linux (9 skipped);
+    `co-review-service` 2 failed of 9 on both. Fix: 22 of 22 and 9 of 9 on Windows; 13 of 13 (9 skipped) and 9 of 9 on
+    Linux. 8 mutations, each caught. Neighbours and the structural set: 63 suites, all green. Linux (WSL): 8 suites,
+    all green with Pester 5.8.0; WSL's default is 6.0.0, which has no `Assert-MockCalled`, so the navigator suite
+    cannot run with it.
+  - Two handoff cases in `co-review-service.Tests.ps1` stood in for the stop by mocking `Stop-Process`; they now mock
+    `Stop-SpecrewVerifiedProcess`.
+- **The kill-site guard, and what it found (E116, open)**. `process-identity-kill.Tests.ps1` now holds every place in
+  `scripts/` and `extensions/` that can end a process to a reviewed list, each with its reason. An unlisted, changed or
+  stale one fails. On its first run it found two lines the crew's list had missed, because the crew had never searched
+  for `killpg`: `review-macos-runtime-port.ps1` signals a process group by number, on the live review path on macOS.
+  - During a round that is sound: the group belongs to the process the port has just started and still holds.
+  - Recovery after a crash refuses a running leader whose start time differs. With the leader gone, it does not prove
+    that a group under that number is the run's own. The reaper has the same gap on Linux and macOS when it acts on an
+    old record (older review path only).
+  - A comment in `5f7d94009` said that a gone leader's group holds only our processes. That was wrong, and is corrected.
+  - E116 is not fixed in beta42, by the reviewer session's ruling: it needs a design, and comes right after beta42 with
+    E84b. The release notes name it as a known issue, and the two list entries that stay open name E116.
+  - Searched, with comments removed (code lines): `.Kill(` 14, a program or alias named kill 5, lookups of that program
+    4, `killpg` 3 (one is the declaration), `TerminateJobObject` 2 (one is the declaration), `cgroup.kill` 2 (one only
+    checks the file exists), `taskkill` 1 (no `/T`), `Stop-Job` 1. None: `Stop-Process`, `spps`, `pkill`, `killall`,
+    `tskill`, `wmic`, `TerminateProcess`, `kill(2)` through P/Invoke, WMI or CIM `Terminate`, `.Terminate(`,
+    `CloseMainWindow`.
+- **A suite no lane runs where it can run (E115, test hygiene)**: `detached-service-spawn-unix.Tests.ps1` skips on Windows, and no Linux job
+  in CI names it. On Linux it fails with or without the fix: it expects `running` and gets `suppressed`, because the
+  older review path it starts is switched off by `campaign` mode. The suite dates from 8 July, before that cutover
+  (`8f0c939b8`, 16 July). I first put this down to my WSL copy having no git history; that was wrong, because the suite
+  makes its own repository.
+- **Honesty**: the first run on `5f7d94009` was red, 134 of 135: `conformance-detection.tests.ps1` was stopped at its
+  600 s limit. Alone it passed in 712 s on `d0cbacb3b` and 653 s on `5f7d94009`, so E114 did not slow it; it took 545 s
+  in the green run on `786777b91`. The registry's limit belongs to the CI work item, which has the finding. By the
+  reviewer session's ruling the run on this record's commit uses `-PerTestTimeoutSeconds 900`, for that run only and
+  with no file change; that raises the limit of every suite whose own is lower. Its result, and each suite that passed
+  its own limit, go into the next records commit.
+- **Home hook files**: on 15 Dec at 12:36:07 local, VS Code's Azure Copilot extension updated its plugin to 1.2.149 and
+  rewrote `~/.copilot/hooks/azureSkills/.plugin/plugin.json`. The crew was running nothing then; the other 18 files are
+  unchanged. Every run was held until the maintainer answered the reviewer session, "Yes, accept it (Recommended)",
+  relayed by 03:55 local on 16 Dec. That covers this one file; the files as they stood then are the new baseline.
+- **Leftovers, waiting for the maintainer's ruling**: the crew's earlier list named three folders and was incomplete.
+  There are 29 under `%TEMP%`, each `f207-` followed by: `b42-4bc4e6`, `b42-e44060`, `b42-f1548e`, `e111-b1e1ca`,
+  `e112-22c399`, `e112-2cd236`, `e112-713c19`, `e84a-597a01`, `e84r-9e39ee`, `e90-mut-605a604d`, `home-032f2e1b`,
+  `home-3c109925`, `home-574d97d3`, `home-63c26ec2`, `home-ee9146ce`, `home-e96-028d9a`, `home-e96-837b9a`,
+  `home-e97-06e43b`, `home-e97-a398d1`, `home-e97-ebc04b`, `home-q4-23e141`, `home-q4-980410`, `home-q4-9dbfeb`,
+  `home-q4-d0ea9c`, `home-q4-e97ba0`, `home-ups-414d5b`, `home-ups-9a90e1`, `lane-5b26c1`, `sweep-649b4b86`. Another 209
+  are under `/var/tmp` in WSL, because the crew's WSL runners never deleted their copies; they now do, by exact path.
+- **Found while recording this (E117, filed)**: DRIFT-052 was pushed without its required class closure, and neither the
+  local governance check nor CI said so. The check reported it only once DRIFT-053 followed it. Likely cause, not read
+  in the validator: the last entry is read together with the template comment after it, which contains the words "Class
+  closure", so the newest entry is never really checked. DRIFT-052's line is now written.
+- **Class closure**: closed for the walk, the stop, the reapers, the round's cleanup and any new kill site, by
+  `process-identity-kill.Tests.ps1`. It stays open on E116.
 - **Effort**: rework, outside the cap; not yet rated.
 
 <!--
