@@ -368,7 +368,7 @@
     },
     {
       "path": "scripts/repair-workshop-controller-state.ps1",
-      "sha256": "3a0ea03c89cc4cb0925631701af32fcc7b72da934ab8321b5bd1a8b00e832966"
+      "sha256": "b9ee63e2b025bf11895f8c49aef6e541faaabbb40b984d3b8ceccb242a0681a1"
     },
     {
       "path": "scripts/resolve-quality-profile.ps1",

@@ -133,12 +133,20 @@ if ([string]$state.agenda_status -ceq 'confirmed') {
         throw (New-SpecrewWorkshopRepairRefusal -Summary ("There is nothing to repair for '{0}': its agenda is confirmed, and no question is open on a topic that is closed or not on the agenda." -f $FeatureRef) `
                 -Action $(if ($openLenses.Count -gt 0) { 'Continue with the next topic: {0}.' -f $openLenses[0] } else { 'Every topic on the agenda is closed.' }))
     }
-    if ($PSCmdlet.ParameterSetName -eq 'Apply') { Remove-Item -LiteralPath $questionPath -Force -ErrorAction Stop }
+    if ($PSCmdlet.ParameterSetName -eq 'Apply') {
+        # The record is kept in the repair history before it goes.
+        $historyPath = Join-Path $resolvedProjectRoot '.specrew/runtime/workshop-controller-repair-history.jsonl'
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $historyPath)) | Out-Null
+        $historyRecord = [ordered]@{ schema_version = '1.0'; feature_ref = $FeatureRef; cleared_question = $question; applied_at = [DateTimeOffset]::UtcNow.ToString('o') }
+        [IO.File]::AppendAllText($historyPath, (($historyRecord | ConvertTo-Json -Depth 20 -Compress) + [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
+        Remove-Item -LiteralPath $questionPath -Force -ErrorAction Stop
+    }
     $nextLens = if ($openLenses.Count -gt 0) { [string]$openLenses[0] } else { $null }
     $nextLines = if ($nextLens) { @(Get-SpecrewWorkshopQuestionLines -FeatureRef $FeatureRef -Phase 'lens' -Lens $nextLens) } else { @() }
     $message = @(
         $(if ($PSCmdlet.ParameterSetName -eq 'Apply') { "The open question was still set to '{0}', which is closed or not on the agenda. It is cleared. The agenda, the decisions and the saved answers are unchanged." -f $staleLens }
             else { "The open question is still set to '{0}', which is closed or not on the agenda. Run this again with -Apply to clear it. The agenda, the decisions and the saved answers stay as they are." -f $staleLens })
+        ('That question was: {0}' -f (& $questionValue 'question'))
         $(if ($nextLens) { "The next topic is '{0}'. Ask its question, and end the message with these two lines exactly:" -f $nextLens } else { 'Every topic on the agenda is closed.' })
     ) + $nextLines
     $message = $message -join [Environment]::NewLine
