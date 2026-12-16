@@ -22,9 +22,9 @@
 
 ## Summary
 
-**Total drift events**: 53
-**Resolution rate**: 96% (51/53 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
-DRIFT-053, its fixes in, open until E116 is fixed: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 54
+**Resolution rate**: 94% (51/54 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054 open until E117, E118, E120 and E121 are fixed: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
 DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050 and DRIFT-052, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
@@ -2308,6 +2308,13 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   - A comment in `5f7d94009` said that a gone leader's group holds only our processes. That was wrong, and is corrected.
   - E116 is not fixed in beta42, by the reviewer session's ruling: it needs a design, and comes right after beta42 with
     E84b. The release notes name it as a known issue, and the two list entries that stay open name E116.
+  - Also part of E116, found by reading after beta42 and not measured on a Mac: a normal macOS stop sends a second signal.
+    It asks the group to end, waits, then kills by the same number, and the group may have ended in between. And recovery
+    compares the recorded and the observed start time exactly (`review-macos-runtime-port.ps1:168`). On Linux three
+    processes read one start time up to 5.3 ms apart; if macOS does the same, recovery refuses our own live run.
+  - The reviewer session's rulings: a group whose leader's number is held by another process stays refused until a
+    measurement on macOS gives the tolerance. That measurement is a CI job and waits for the maintainer's word. Both
+    signals are fixed together and go into that release's notes.
   - Searched, with comments removed (code lines): `.Kill(` 14, a program or alias named kill 5, lookups of that program
     4, `killpg` 3 (one is the declaration), `TerminateJobObject` 2 (one is the declaration), `cgroup.kill` 2 (one only
     checks the file exists), `taskkill` 1 (no `/T`), `Stop-Job` 1. None: `Stop-Process`, `spps`, `pkill`, `killall`,
@@ -2322,8 +2329,12 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   600 s limit. Alone it passed in 712 s on `d0cbacb3b` and 653 s on `5f7d94009`, so E114 did not slow it; it took 545 s
   in the green run on `786777b91`. The registry's limit belongs to the CI work item, which has the finding. By the
   reviewer session's ruling the run on this record's commit uses `-PerTestTimeoutSeconds 900`, for that run only and
-  with no file change; that raises the limit of every suite whose own is lower. Its result, and each suite that passed
-  its own limit, go into the next records commit.
+  with no file change; that raises the limit of every suite whose own is lower.
+  - Result, on `83261876d`: 135 of 135 in 1,230.2 s, home hook files matching before and after. No suite went over its
+    own limit; the closest was conformance-detection, 438.1 s of 600 s.
+- **The push**: `d0cbacb3b..83261876d`, once. CI, all at the first attempt: Specrew CI 49705029674, Cross-Platform
+  Validation 49705030295 and Test 49705029354, green. `process-identity-kill.Tests.ps1` ran in no CI job; only the
+  release census runs it, on Windows. Adding it to a CI job is on the CI work item's list.
 - **Home hook files**: on 15 Dec at 12:36:07 local, VS Code's Azure Copilot extension updated its plugin to 1.2.149 and
   rewrote `~/.copilot/hooks/azureSkills/.plugin/plugin.json`. The crew was running nothing then; the other 18 files are
   unchanged. Every run was held until the maintainer answered the reviewer session, "Yes, accept it (Recommended)",
@@ -2336,11 +2347,61 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   `home-q4-d0ea9c`, `home-q4-e97ba0`, `home-ups-414d5b`, `home-ups-9a90e1`, `lane-5b26c1`, `sweep-649b4b86`. Another 209
   are under `/var/tmp` in WSL, because the crew's WSL runners never deleted their copies; they now do, by exact path.
 - **Found while recording this (E117, filed)**: DRIFT-052 was pushed without its required class closure, and neither the
-  local governance check nor CI said so. The check reported it only once DRIFT-053 followed it. Likely cause, not read
-  in the validator: the last entry is read together with the template comment after it, which contains the words "Class
-  closure", so the newest entry is never really checked. DRIFT-052's line is now written.
+  local governance check nor CI said so. The check reported it only once DRIFT-053 followed it. DRIFT-052's line is now
+  written. The cause, read and confirmed after beta42, is in DRIFT-054.
 - **Class closure**: closed for the walk, the stop, the reapers, the round's cleanup and any new kill site, by
   `process-identity-kill.Tests.ps1`. It stays open on E116.
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-054 — After beta42: the publish result, a release test that could crash (E121), and E117 to E120 (records, iteration 1)
+
+- **Published**: 0.40.0-beta42 on 16 Dec at 17:50 local, from `300cf59fb`, which contains `83261876d`. Publish run
+  49802600045 needed two attempts: shard 4 was red in the first (E121 below). The failed shard was rerun by the
+  maintainer's word, as the reviewer session reports, and attempt 2 is green. The gallery and the GitHub prerelease show it.
+- **E121, a test that swaps stderr could crash its own PowerShell at exit**: in both runs below,
+  `tests/unit/closeout-dashboard-redraw.tests.ps1` ended with exit -2146232797, "Cannot write to a closed TextWriter".
+  - Seen in publish run 49802600045, attempt 1, and before that in publish run 49283073838 (14 Dec, `202d7ccf9`), with the
+    same exit code and stack. The crew did not follow up the first one. The reviewer session counts two crashes in the
+    nine recent census runs that show this file's result.
+  - Cause: a Pester file in the census starts with `-EncodedCommand` and a redirected stderr. PowerShell then writes
+    progress, warnings and errors to stderr as XML. It takes `[Console]::Error` once, at the first such record, keeps it,
+    and flushes it at exit. The test swaps in a `StreamWriter` and disposes it, so a first record inside the swap ends
+    the process after both cases have passed.
+  - Trigger, measured locally: `Remove-Item` counts files in the background and writes a blank "Completed" progress record
+    when the count is late. It runs once inside the swap, for the lock file in `Invoke-WithFileLock`. Which record fired
+    in the two CI runs is not proven.
+  - Measured with the census's command, eight at a time, on `83261876d`: 6 of 24 runs crashed, with both cases passed in
+    all 24. With a writer that stays open a record reached it in 5 of 48 and 4 of 48 runs; with only that `Remove-Item`
+    replaced, 0 of 48.
+  - A test fault only: no product file swaps stderr. The three other tests that do (`review-launch-legacy-grant`,
+    `review-launch-legacy-verdict`, `review-replay-host-order`) use a `StringWriter` and never dispose it.
+- **E117, the newest drift entry is never really checked** (filed in DRIFT-053). `Test-DriftLogClassClosure` in
+  `validate-governance.ps1` reads the last entry to the end of the file and accepts any class closure line in it. The
+  scaffolder's template comment contains one, so the last entry always passes.
+  - Planned fix: leave HTML comments out, and end an entry at the next heading. Read over the 12 drift logs of this
+    schema (426 events), the planned check flags nothing new.
+  - What a person will see: a newest entry without its line fails the governance check at once, not after the next entry
+    is added. The message names the entry and what to write. The release notes will say so.
+- **E118, the review stop does not mention findings marked down to minor**. The stop counts blocking and major findings
+  only. That count is the maintainer's ruling of 9 Nov; the silence about the rest is not in it. A serious finding
+  reported without a `Failure scenario:` line is recorded as minor, and then the stop does not mention it.
+  - Beta4 and beta41 applied that rule without telling the campaign reviewer. `d3ab3f21c`, in beta42, tells it. Codex
+    rounds in this repository: without the instruction 12 of 13 serious findings were marked down; with it 0 of 34.
+  - Ruling: every stop says how many other findings the round recorded, and names each one marked down with its original
+    severity. Whether `fix finding <id>` may reopen such a finding is the maintainer's decision. Until then the stop does
+    not offer that line for it.
+- **E119, an improvement**: rounds that keep finding the same kind of fault in the same file are not pointed out. It becomes
+  a paragraph in proposal 197 (its FR-007), not a new proposal.
+- **E120, nine test cleanups end a process by a saved number**, in seven files under `tests/continuous-co-review/unit/`
+  (E114's class, on the test side). On a developer's machine such a number can belong to another program by then. Ruling:
+  one shared helper ends only a process it can prove is its own, and fails the test when its process is still running
+  afterwards; the kill-site guard then covers `tests/` too.
+- **E84b, measured before its design**: the recorded question hash was recomputed from the Claude transcript for 18 of 18
+  questions in three features, each the last text before the reply. Codex is not proven: no workshop question is recorded
+  there. A short capture run on Codex waits for the maintainer's word.
+- **Order, by the reviewer session's ruling**: these records, E121, E117, E120, E118, E84b with E103, then E116.
+- **Leftovers**: the folders listed in DRIFT-053 still wait for the maintainer's ruling. None is deleted.
+- **Class closure**: NONE — records; each finding's class closure comes with its own fix.
 - **Effort**: rework, outside the cap; not yet rated.
 
 <!--
