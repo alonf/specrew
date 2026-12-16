@@ -357,3 +357,53 @@ The one failure was `tests/unit/closeout-dashboard-redraw.tests.ps1`: the proces
 with "Cannot write to a closed TextWriter". The reviewer classified it as a test fault, E121, owned by
 the 207 crew. Shard 4 alone was rerun on the maintainer's word. The trace shows no missing folder in
 either attempt.
+
+## Why shard times vary on one commit (16 December)
+
+Dry run 5 and the publish run ran the same commit, the same shard lists and the same file order, so
+their per-file timings can be compared directly. The ratios cover files of 5 s or more.
+
+| Shard | Test step | Median file ratio | Middle half of files | Files slower |
+| --- | --- | --- | --- | --- |
+| 1, dry run 5 to publish | 12.7 to 15.8 min | 1.23 | 1.16 to 1.34 | 77 of 80 |
+| 2, dry run 5 to publish | 28.8 to 44.9 min | 1.43 | 1.33 to 1.51 | 97 of 99 |
+| 3, dry run 5 to publish | 28.6 to 17.9 min | 0.64 | 0.58 to 0.70 | 5 of 113 |
+| 4, publish attempt 1 to 2 | 19.2 to 30.4 min | 1.63 | 1.41 to 1.78 | 88 of 90 |
+
+The change is close to even: nearly every file moves the same way, short and long files alike, from
+the start of the shard to its end. That is what a slower or faster runner looks like, not a few slow
+files. The logs do not name the hardware, so why some runners are slower is not known.
+
+A fit over the 23 shard timings that exist (dry runs 1 to 5 and the publish run) gives each file a
+cost and each shard run one speed factor:
+
+- The factors run from 0.74 to 1.39, where 1 is the median. The slowest runner took 1.9 times as long
+  as the fastest. Nine of the 23 were at 1.2 or slower. If runners are drawn at random, 86 % of
+  four-shard runs get at least one of those.
+- One file's time varies by about 32 % between runs, and by about 18 % once the factor is removed.
+- It explains most of two open questions above. `validator-hardening-iteration2` took 816 to 1,457 s,
+  but 993 to 1,171 s at median speed. `stale-state-detection` took 195 to 340 s, but 191 to 245 s.
+
+### What it means for W7
+
+W7's table took each file's seconds from one run, dry run 2, whose shards ran at factors from 0.79 to
+1.35. A file measured on the slow runner was therefore priced up to 1.7 times too high against one
+measured on the fast runner. A measured partition has to remove the runner's speed first.
+
+The replay below scores each option on runs it was not built from: prices from dry runs 1 to 4, file
+costs from dry run 5 and the publish run, runner speeds drawn at random from the 23 seen. It shows the
+longest shard's test step in minutes.
+
+| Partition and start order | All runners at median speed | Random runners, median | Random runners, 90th percentile |
+| --- | --- | --- | --- |
+| Current, path order (today) | 35.3 | 35.3 | 47.8 |
+| Current, longest first | 23.0 | 26.3 | 31.1 |
+| W7 as held, path order | 30.3 | 34.7 | 41.0 |
+| W7 as held, longest first | 20.8 | 26.4 | 28.1 |
+| W7 speed-corrected, path order | 27.0 | 31.8 | 36.5 |
+| W7 speed-corrected, longest first | 19.6 | 26.2 | 27.0 |
+
+Longest first gives most of the gain. On top of it, W7 does not change the typical run, because one
+slow runner sets the time; it shortens the slow runs by about 3 to 4 minutes. These are estimates: the
+replay keeps each file's time the same whatever runs beside it, and longest first puts the heavy files
+side by side. A dry run has to confirm them, with the files near their limits watched.
