@@ -223,7 +223,7 @@ $registry = @(
     # The parallel tail measured 453.066 seconds at e0363ea1 and hit the old
     # 420-second ceiling at 7d72ae9c after every other parallel suite had finished.
     # Give that measured valid runtime a bounded 600-second ceiling.
-    @{ area = 'FR-055 Stop-packet classification honesty - session-baseline turn-delta, long-turn lane, PostToolUse pre-arrangement nudge, boundary contract untouched, maintainer fixtures (a)-(f)'; path = 'tests/integration/conformance-detection.tests.ps1'; kind = 'script'; timeout_seconds = 600 }
+    @{ area = 'FR-055 Stop-packet classification honesty - session-baseline turn-delta, long-turn lane, PostToolUse pre-arrangement nudge, boundary contract untouched, maintainer fixtures (a)-(f)'; path = 'tests/integration/conformance-detection.tests.ps1'; kind = 'script'; timeout_seconds = 900 }
     @{ area = 'FR-056/SC-016 workshop question delivery - shared conduct with deterministic host-specific capability materialization'; path = 'tests/integration/code-rules-skill-multihost.tests.ps1'; kind = 'script' }
     @{ area = 'Beta3 workshop typed-turn delivery - Claude capability removal plus universal visible prose; no host picker can authorize workshop state'; path = 'tests/integration/design-workshop-claude-tool-safety.tests.ps1'; kind = 'script' }
     @{ area = 'Beta3 workshop conduct on every installed host - product-domain first, typed replies, Ctrl+O no-authority, exact host materialization'; path = 'tests/integration/product-domain-multihost.tests.ps1'; kind = 'script' }

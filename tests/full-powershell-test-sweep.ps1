@@ -98,8 +98,9 @@ $fileTimeoutOverrides = @{
     'tests\integration\conformance-detection.tests.ps1' = 900
     'tests\continuous-co-review\unit\review-public-campaign-command.Tests.ps1' = 900
     # 202's message-identity suite measured 196 seconds alone and crossed the 420-second bound in the
-    # four-way census on 56c8829f
-    'tests\unit\message-identity.tests.ps1' = 600
+    # four-way census on 56c8829f. devops/ci-speed: it took 473 of 600 s in the beta42 publish run, and about 540 to 565
+    # on the slowest runner seen, by estimate. The maintainer's "yes to both" of 19:17 on 16 Dec 2026: 900 s.
+    'tests\unit\message-identity.tests.ps1' = 900
     # 207 (E101): the beta42 census on 49f6425cb timed these two and validator-hardening-iteration2 (below) out at 420
     # seconds under the four-way overlap. deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
     'tests\integration\validation-contract-lane.ps1' = 900
@@ -115,6 +116,8 @@ $fileTimeoutOverrides = @{
     # 900, 600 and 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)".
     'tests\unit\git-path-reads-sweep.tests.ps1' = 600
     'tests\unit\host-binding-match.tests.ps1' = 600
+    # 340 of 420 s in dry run 49761161505, on the slowest runner seen. The same decision of 16 Dec 2026, 19:17: 600 s.
+    'tests\integration\stale-state-detection.tests.ps1' = 600
 }
 
 # These suites launch enough nested repositories/processes that overlapping them with three other
@@ -156,13 +159,15 @@ foreach ($relativePath in @(
 # measured input for replacing this model.
 $shardPartitionWidth = 4
 $shardDefaultSeconds = 45
-# Three limits were raised for beta42 (16 Dec 2026) and the placement was kept: priced at half their new limits, these
-# files would reshuffle most of the census and put two more pairs of process-killing suites side by side. They keep
-# the price they had before. W7's measured durations replace this table after beta42.
+# Five limits were raised on 16 Dec 2026 and the placement was kept: priced at half their new limits, these files would
+# reshuffle most of the census, and the first three alone put two more pairs of process-killing suites side by side.
+# They keep the price they had before. W7's measured durations replace this table.
 $shardPriceSeconds = @{
     'tests\integration\validation-contract-lane.ps1' = 300
     'tests\unit\git-path-reads-sweep.tests.ps1' = 45
     'tests\unit\host-binding-match.tests.ps1' = 45
+    'tests\unit\message-identity.tests.ps1' = 300
+    'tests\integration\stale-state-detection.tests.ps1' = 45
 }
 $shardTotals = [double[]]::new($ShardCount)
 $shardByRelativePath = @{}
