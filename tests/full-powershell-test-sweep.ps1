@@ -102,13 +102,18 @@ $fileTimeoutOverrides = @{
     # on the slowest runner seen, by estimate. The maintainer's "yes to both" of 19:17 on 16 Dec 2026: 900 s.
     'tests\unit\message-identity.tests.ps1' = 900
     # 207 (E101): the beta42 census on 49f6425cb timed this one, validation-contract-lane (no longer a census file)
-    # and validator-hardening-iteration2 out at 420 seconds under the four-way overlap. deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
+    # and validator-hardening-iteration2 (two files now, below) out at 420 seconds under the four-way overlap.
+    # deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
     'tests\unit\deployed-engine-launch.tests.ps1' = 900
     # 207 (E101, E107): the second beta42 census (dry run 49267989980) timed these out at 600 and 420 seconds. Alone
     # on a machine about half the runner's speed: 1,453.6 and 380.3 seconds. Both run validate-governance over a fixture
     # the same size as at beta41, so the validator itself is several times slower (E107). The maintainer's words of
     # 14:52 on 14 Dec 2026: "Yes, 1,800 s and 900 s (Recommended)".
-    'tests\integration\validator-hardening-iteration2.ps1' = 1800
+    # devops/ci-speed: dry run 49865979968 stopped validator-hardening-iteration2 at 1,800 s in its sixth of nine validator
+    # cases, so on that runner the whole file needed about 2,370 to 2,700 s. It is two files of equal length now, the
+    # maintainer's "yes to all" of 16 Dec 2026. At that speed each needs at most about 1,350 s, 80 % of 1,700 s.
+    'tests\integration\validator-hardening-iteration2-approval-reuse.ps1' = 1700
+    'tests\integration\validator-hardening-iteration2-over-claim.ps1' = 1700
     'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 900
     # devops/ci-speed: in dry runs 1 to 4 these two files reached 90 and 84 % of their limits (378.3 and 350.9 of
     # 420 s). The maintainer chose 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)".
@@ -159,8 +164,11 @@ $shardPartitionWidth = 4
 $shardDefaultSeconds = 45
 # Five limits were raised on 16 Dec 2026 and the placement was kept: priced at half their new limits, these files would
 # reshuffle most of the census, and the first three alone put two more pairs of process-killing suites side by side.
-# They keep the price they had before. W7's measured durations replace this table.
+# They keep the price they had before. W7's measured durations replace this table. The two halves of
+# validator-hardening-iteration2 are priced at half the measured seconds of the file they came from (1,074 s).
 $shardPriceSeconds = @{
+    'tests\integration\validator-hardening-iteration2-approval-reuse.ps1' = 537
+    'tests\integration\validator-hardening-iteration2-over-claim.ps1' = 537
     'tests\unit\git-path-reads-sweep.tests.ps1' = 45
     'tests\unit\host-binding-match.tests.ps1' = 45
     'tests\unit\message-identity.tests.ps1' = 300

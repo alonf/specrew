@@ -640,7 +640,7 @@ $startPathScripts = @(
     'tests/integration/specrew-start-end-to-end.ps1'
     'tests/integration/specrew-start-parameter-handling.ps1'
     'tests/integration/specrew-start-pause-and-confirm.ps1'
-    'tests/integration/validator-hardening-iteration2.ps1'
+    'tests/integration/validator-hardening-iteration2-over-claim.ps1'
 )
 foreach ($startPathScript in $startPathScripts) {
     $startPathText = Get-UncommentedText -Path (Join-Path $repoRoot $startPathScript)
@@ -688,7 +688,8 @@ $perPush = @(
 $releaseOnly = @(
     'tests/integration/validator-hardening-iteration1.ps1'
     # Feature 206 T021 (SC-002, maintainer ruling 2026-11-12): excluded until green, then the release manifest.
-    'tests/integration/validator-hardening-iteration2.ps1'
+    'tests/integration/validator-hardening-iteration2-approval-reuse.ps1'
+    'tests/integration/validator-hardening-iteration2-over-claim.ps1'
 )
 $notInCi = @($perPush | Where-Object { -not $names.PushNamed.Contains($_) })
 Assert-True ($notInCi.Count -eq 0) ("the scripts registered per push are named by a CI step of a workflow every push runs (missing: {0})" -f ($notInCi -join ', '))
@@ -730,8 +731,12 @@ $t002Text = Get-UncommentedText -Path (Join-Path $repoRoot 'tests/unit/overclaim
 Assert-True (($t002Text -match 'ls-files --cached --others --exclude-standard') -and ($t002Text -notmatch "Copy-Item -LiteralPath \`$source -Destination \`$root -Recurse")) "T002's fixture copies the files git does not ignore under .specrew, .squad and .github, so its result depends neither on the local review store nor on whether those files are tracked"
 
 # SC-002's script (feature 206 T021) built its fixtures under this repository's .scratch/ and copied .specrew, .squad
-# and .github whole. Its fixtures live in a temp folder it creates and copy only the files git does not ignore.
-$vh2Text = Get-UncommentedText -Path (Join-Path $repoRoot 'tests/integration/validator-hardening-iteration2.ps1')
+# and .github whole. Its fixtures live in a temp folder it creates and copy only the files git does not ignore. It is
+# two scripts since 16 Dec 2026, and both build their fixtures through one support file, so all three are read.
+$vh2Parts = @('tests/integration/validator-hardening-iteration2-approval-reuse.ps1', 'tests/integration/validator-hardening-iteration2-over-claim.ps1')
+$vh2Loads = @($vh2Parts | Where-Object { (Get-UncommentedText -Path (Join-Path $repoRoot $_)) -match "(?m)^\. \(Join-Path \`$PSScriptRoot '\.\.\\support\\validator-hardening-iteration2\.ps1'\)" })
+Assert-True ($vh2Loads.Count -eq 2) ("both halves of SC-002's script build their fixtures through tests/support/validator-hardening-iteration2.ps1 ({0} of 2)" -f $vh2Loads.Count)
+$vh2Text = (@('tests/support/validator-hardening-iteration2.ps1') + $vh2Parts | ForEach-Object { Get-UncommentedText -Path (Join-Path $repoRoot $_) }) -join "`n"
 Assert-True (($vh2Text -match 'ls-files --cached --others --exclude-standard') -and ($vh2Text -match "GetTempPath\(\)\) \('validator-hardening-iteration2-'") -and ($vh2Text -notmatch "'\.scratch\\validator-hardening-iteration2'") -and ($vh2Text -notmatch "foreach \(\`$item in @\('\.specrew', '\.squad', '\.github'\)\)")) "SC-002's script builds its fixtures in a temp folder and copies only the files git does not ignore under .specrew, .squad and .github"
 
 $sc001Text = Get-UncommentedText -Path (Join-Path $repoRoot 'tests/integration/project-path-resolution-regression.ps1')

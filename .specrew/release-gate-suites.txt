@@ -402,4 +402,6 @@ tests/integration/validator-hardening-iteration1.ps1
 
 # Feature 206 T021 (SC-002; maintainer ruling 2026-11-12, release manifest, not per push): its fixtures copy only
 # what git does not ignore and live in a temp folder; green in the review preflight's layout.
-tests/integration/validator-hardening-iteration2.ps1
+# Split in two on 16 Dec 2026 (devops/ci-speed; the maintainer's "yes to all").
+tests/integration/validator-hardening-iteration2-approval-reuse.ps1
+tests/integration/validator-hardening-iteration2-over-claim.ps1
