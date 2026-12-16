@@ -208,6 +208,10 @@ try {
     $pathListed = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly -StartOrder Path 2>&1 | ForEach-Object { [string]$_ } |
             Where-Object { $_ -match '^LIST \w+ tests/unit/(.+)\.tests\.ps1$' } | ForEach-Object { $Matches[1] }) -join ','
     Assert-True ($pathListed -ceq $pathOrder) ("fixture: -StartOrder Path lists the files in path order (expected {0}; listed {1})" -f $pathOrder, $pathListed)
+    # ValidateSet accepts any casing, so any casing of the default has to mean the default, never silently path order.
+    $casedListed = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly -StartOrder longestfirst 2>&1 | ForEach-Object { [string]$_ } |
+            Where-Object { $_ -match '^LIST \w+ tests/unit/(.+)\.tests\.ps1$' } | ForEach-Object { $Matches[1] }) -join ','
+    Assert-True ($casedListed -ceq $expectedOrder) ("fixture: -StartOrder longestfirst, in another casing, is still longest first (expected {0}; listed {1})" -f $expectedOrder, $casedListed)
     # A durations file that names no run it was built from is refused, not read as an empty one.
     [IO.File]::WriteAllText($orderDurations, '{ "built_from": [], "files": { "tests/unit/a.tests.ps1": 5 } }')
     $sourceless = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly 2>&1 | ForEach-Object { [string]$_ })
