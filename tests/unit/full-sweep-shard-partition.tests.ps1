@@ -251,6 +251,11 @@ try {
     Assert-True ($mostAtOnce -eq 4 -and $capOrder.StartsWith('heavy-a,heavy-b,light-a,light-b', [StringComparison]::Ordinal)) ("fixture: shorter files take the places a waiting heavy file leaves (most at once: {0}; started {1})" -f $mostAtOnce, $capOrder)
     Assert-True ($capExit -eq 0 -and ((@($capStarted | Sort-Object) -join ',') -ceq (@($capSeconds.Keys | Sort-Object) -join ','))) ("fixture: every file still runs once, a file that waited included (exit {0}; started {1})" -f $capExit, $capOrder)
     Assert-True ($capStarted.Count -gt 0 -and $capStarted[$capStarted.Count - 1] -ceq 'position-key-identity' -and $besideSerial -eq 0) ("fixture: the serial file starts last and alone, not in a place a waiting heavy file leaves (files beside it: {0}; started {1})" -f $besideSerial, $capOrder)
+    # The sweep's tables are written with one path separator. The gate on 1697d4ff6's merge (Specrew CI 49887335660, Linux)
+    # started the serial file beside three others: its path there has the other one, so no table entry matched.
+    $capTiming = Get-Content -LiteralPath (Join-Path $capTemp 'specrew-full-sweep-timings.json') -Raw | ConvertFrom-Json
+    $capSerial = @($capTiming.files | Where-Object { $_.serial } | ForEach-Object { [string]$_.path }) -join ','
+    Assert-True ($capSerial -ceq 'tests/unit/position-key-identity.Tests.ps1') ("fixture: the sweep finds a file in its tables on every platform; the timing record marks the serial one (marked: '{0}')" -f $capSerial)
 }
 finally {
     $env:RUNNER_TEMP = $savedRunnerTemp
