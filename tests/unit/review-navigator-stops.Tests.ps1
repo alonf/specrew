@@ -49,7 +49,8 @@ BeforeAll {
             schema_version = '1.0'; campaign_id = $script:CampaignId; run_id = 'run-nav-partial'; target_digest = ('a' * 40); harness_id = 'fixture'
             completion = 'partial'; verdict = 'incomplete'; runtime_outcome = 'timed-out'; termination_verified = $true; containment = 'verified'
             currentness = 'current'; validation = 'valid'; can_approve_current = $false; summary = 'half'
-            findings = @([pscustomobject][ordered]@{ finding_id = 'finding-0123456789abcdef'; source_local_id = 'l1'; lineage_id = 'lin-0123456789abcdef'; severity = 'major'; title = 'Empty store'; description = 'Failure scenario: an empty store throws.'; location = 'src/app.ps1:1'; relevance = 'current'; resolution = 'open'; demoted = $false; demoted_from = '' })
+            findings = @([pscustomobject][ordered]@{ finding_id = 'finding-0123456789abcdef'; source_local_id = 'l1'; lineage_id = 'lin-0123456789abcdef'; severity = 'major'; title = 'Empty store'; description = 'Failure scenario: an empty store throws.'; location = 'src/app.ps1:1'; relevance = 'current'; resolution = 'open'; demoted = $false; demoted_from = '' }
+                [pscustomobject][ordered]@{ finding_id = 'finding-00000000000000d1'; source_local_id = 'l2'; lineage_id = 'lin-00000000000000d1'; severity = 'minor'; title = 'Lock is never released'; description = 'The lock stays held.'; location = 'src/app.ps1:7'; relevance = 'current'; resolution = 'open'; demoted = $true; demoted_from = 'blocking' })
             started_at = '2026-11-09T08:00:00Z'; ended_at = '2026-11-09T08:01:00Z'; duration_ms = 60000; examined_paths = @('src/app.ps1'); review_collected = $false
         }
         Request-ReviewAuthorityClaim -StoreRoot $store -CampaignId $script:CampaignId -RunId 'run-nav-partial' -TargetLineage 'lin-001-demo' -ObservedAt '2026-11-09T08:00:00Z' | Out-Null
@@ -98,6 +99,14 @@ Describe 'the navigator stops only on an open stop, and only during implement (F
         [string]$decision.stop_block | Should -Match 'stop the review here'
         [string]$decision.stop_block | Should -Not -Match 'What to do'
         [string]$decision.agent_directives | Should -Not -BeNullOrEmpty
+    }
+
+    It 'the stop the hook shows names a finding that was marked down, with the severity the reviewer gave it (feature 207 E118)' {
+        $root = script:New-NavProject -Name 'marked-down'
+        script:Add-NavStop -Root $root
+        $block = [string](script:Invoke-Nav -Root $root).stop_block
+        $block | Should -Match 'Also reported: 1 other finding that does not hold the review open \(1 marked down to minor, named here\)\.'
+        $block | Should -Match 'finding-00000000000000d1 \(reported as blocking, recorded as minor because it states no concrete failure scenario\) Lock is never released at src/app\.ps1:7'
     }
 
     It 'an open stop outside implement does not stop: no review stop occurs outside implement' {

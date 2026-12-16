@@ -556,6 +556,7 @@ $v = [ordered]@{ schema_version='1.0'; status='no_findings'; disposition='pass';
                 'Specrew review stopped - your decision is needed.'
                 'Why: the crew needs your judgment: should the retry cap count per host or per campaign?'
                 'What happened: 1 of 2 rounds used; 0 findings open.'
+                'Also reported: no other findings.'
                 'Your decision: Decide how the review goes on.'
                 'Send one of these lines as a normal chat message (a reply inside a question UI or picker is not captured):'
                 '  your answer, in your own words - the crew follows it; the review waits for it'

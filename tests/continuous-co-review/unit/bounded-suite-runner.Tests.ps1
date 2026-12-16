@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 Describe 'the bounded deterministic suite runner (T015)' {
     BeforeAll {
         $script:RepoRoot = (Resolve-Path "$PSScriptRoot/../../..").Path
+        . (Join-Path $script:RepoRoot 'tests/support/owned-process.ps1')
         $script:Runner = Join-Path $script:RepoRoot 'tools/ci/invoke-bounded-suites.ps1'
         $script:PwshPath = (Get-Process -Id $PID).Path
         $script:FixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('bounded-runner-' + [guid]::NewGuid().ToString('N'))
@@ -29,6 +30,8 @@ Describe 'the bounded deterministic suite runner (T015)' {
         }
         $script:CallerPester = [string](@(Get-Module Pester | Sort-Object Version -Descending)[0].Version)
     }
+
+    AfterEach { Assert-OwnedProcessesEnded }
 
     AfterAll { Remove-Item -LiteralPath $script:FixtureRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
@@ -63,17 +66,18 @@ Describe 'the bounded deterministic suite runner (T015)' {
 
     It 'names a suite that exceeds its limit, stops its process tree, and fails' {
         $pidFile = Join-Path $script:FixtureRoot 'hang.pid'
-        $hang = New-FixtureSuite -Name 'hang.Tests.ps1' -Body ("Set-Content -LiteralPath '{0}' -Value `$PID; Start-Sleep -Seconds 120" -f ($pidFile -replace "'", "''"))
+        $hang = New-FixtureSuite -Name 'hang.Tests.ps1' -Body ((Get-OwnedProcessRecorder -Path $pidFile) + '; Start-Sleep -Seconds 120')
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-Runner -Suite @($hang) -SuiteTimeoutSeconds 8
         $sw.Stop()
         $r.exit_code | Should -Not -Be 0
         $r.text | Should -Match ([regex]::Escape('deterministic-suite-timeout:' + $hang))
         $sw.Elapsed.TotalSeconds | Should -BeLessThan 60 -Because 'the limit, not the suite, decides when the step ends'
-        $hangPid = [int](Get-Content -LiteralPath $pidFile -Raw).Trim()
-        $alive = $null; try { $alive = Get-Process -Id $hangPid -ErrorAction Stop } catch { $alive = $null }
-        if ($null -ne $alive) { try { Stop-Process -Id $hangPid -Force } catch { $null = $_ } }
-        $alive | Should -BeNullOrEmpty -Because 'the hung suite''s process tree is stopped, not left running'
+        $hung = Read-OwnedProcess -Path $pidFile
+        $hung | Should -Not -BeNullOrEmpty -Because 'the hung suite must have started and recorded itself'
+        $alive = Test-OwnedProcessAlive -Owned $hung
+        Stop-OwnedProcess -Owned $hung
+        $alive | Should -BeFalse -Because 'the hung suite''s process tree is stopped, not left running'
     }
 
     # Feature 203 (CI 43981760363 on 0e8ccd890, all three legs): the workflow passed its suite ARRAY through

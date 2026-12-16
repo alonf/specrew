@@ -61,6 +61,20 @@ BeforeAll {
         return [pscustomobject]@{ root = $root; store = $store }
     }
 
+    # Feature 207 E123: a later run on the same files that timed out and brought back only part of a review, with $Findings.
+    function script:Add-ListPartialRun([pscustomobject]$Project, [object[]]$Findings) {
+        $digest = [string](Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Project.root).tree_id
+        $partial = [pscustomobject][ordered]@{
+            schema_version = '1.0'; campaign_id = $script:Campaign; run_id = 'run-list-2'; target_digest = $digest; harness_id = 'fixture'
+            completion = 'partial'; verdict = 'incomplete'; runtime_outcome = 'timed-out'; termination_verified = $true; containment = 'verified'
+            currentness = 'current'; validation = 'valid'; can_approve_current = $false; failure_reason = 'the run brought back half a review'; summary = 'half'; findings = @($Findings)
+            started_at = '2026-11-09T09:00:00Z'; ended_at = '2026-11-09T09:01:00Z'; duration_ms = 60000; examined_paths = @('src/app.ps1'); review_collected = $false
+        }
+        Request-ReviewAuthorityClaim -StoreRoot $Project.store -CampaignId $script:Campaign -RunId 'run-list-2' -TargetLineage 'lin-demo' -ObservedAt '2026-11-09T09:00:00Z' | Out-Null
+        Publish-ReviewRunResultFact -StoreRoot $Project.store -CampaignId $script:Campaign -RunId 'run-list-2' -Fact $partial | Out-Null
+        Complete-ReviewAuthorityClaim -StoreRoot $Project.store -CampaignId $script:Campaign -RunId 'run-list-2' -TargetLineage 'lin-demo' -Disposition released -ObservedAt '2026-11-09T09:01:00Z' | Out-Null
+    }
+
     function script:Get-Signoff([pscustomobject]$Project) {
         return Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $Project.root -CampaignId $script:Campaign -TargetLineage 'lin-demo' `
             -CampaignStoreRoot $Project.store -FeatureId '001-demo' -IterationNumber '007'
@@ -102,6 +116,29 @@ Describe 'the review sign-off names what the review leaves behind, finding by fi
         [string]$signoff.message | Should -Match 'finding-00000000000000b1'
         [string]$signoff.message | Should -Match 'Retry never backs off'
         [string]$signoff.message | Should -Match 'src/poll\.ps1:41'
+    }
+}
+
+Describe 'the sign-off lists the same findings as the review stop (feature 207 E123)' {
+    It 'names a blocker that was marked down in a later run which brought back only part of a review' {
+        $project = script:New-ListProject -Name 'partial-demoted' -Verdict 'findings' -Findings @((script:New-Finding -Id 'finding-00000000000000f2' -Severity 'minor' -Title 'Typo in help text' -Location 'src/app.ps1:3'))
+        script:Add-ListPartialRun -Project $project -Findings @((script:New-Finding -Id 'finding-00000000000000d2' -Severity 'minor' -Title 'Cache never invalidated' -Location 'src/cache.ps1:9' -Demoted))
+        $signoff = script:Get-Signoff -Project $project
+        [string]$signoff.message | Should -Match 'Demoted: finding-00000000000000d2 Cache never invalidated at src/cache\.ps1:9 - the reviewer reported it as blocking'
+        [string]$signoff.message | Should -Match 'Follow-up: finding-00000000000000f2' -Because 'the complete round''s own findings stay listed'
+    }
+
+    It 'has the same findings, each with the same severity, as the stop' {
+        $project = script:New-ListProject -Name 'same-set' -Verdict 'findings' -Findings @(
+            (script:New-Finding -Id 'finding-00000000000000f3' -Severity 'note' -Title 'A longer name' -Location 'src/app.ps1:4'),
+            (script:New-Finding -Id 'finding-00000000000000d3' -Severity 'minor' -Title 'Lock is never released' -Location 'src/app.ps1:7' -Demoted))
+        script:Add-ListPartialRun -Project $project -Findings @((script:New-Finding -Id 'finding-00000000000000f4' -Severity 'minor' -Title 'Typo' -Location 'src/app.ps1:2'), (script:New-Finding -Id 'finding-00000000000000b4' -Severity 'major' -Title 'Empty store' -Location 'src/app.ps1:1'))
+        $row = { '{0}|{1}|{2}' -f $_.finding_id, $_.severity, $_.demoted_from }
+        $atStop = @(Get-ReviewCampaignStopOtherFindings -StoreRoot $project.store -CampaignId $script:Campaign | ForEach-Object $row | Sort-Object)
+        $atStop.Count | Should -Be 3
+        $items = @(Get-ReviewCampaignSignoffFindings -StoreRoot $project.store -CampaignId $script:Campaign)
+        @($items | Where-Object { $_.kind -cne 'not-covered' } | ForEach-Object $row | Sort-Object) | Should -Be $atStop
+        @($items | Where-Object { $_.kind -ceq 'not-covered' } | ForEach-Object { $_.finding_id }) | Should -Be @('finding-00000000000000b4')
     }
 }
 

@@ -400,14 +400,24 @@ function Test-DriftLogClassClosure {
         return
     }
 
+    # E117: only what an event says itself counts. The scaffold's template comment names the Class closure line, and it
+    # follows the newest event, so that event used to pass without one. Closed comments that start a line are blanked
+    # (the line count stays), and an event ends at the next heading of its level or above, outside a code block.
+    $lines = @([regex]::Replace(($lines -join "`n"), '(?ms)^[ \t]*<!--.*?-->', { param($comment) $comment.Value -replace '[^\n]', '' }) -split "`n")
+
     $eventStarts = New-Object System.Collections.Generic.List[int]
+    $headings = New-Object System.Collections.Generic.List[int]
+    $inCodeBlock = $false
     for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ([string]$lines[$index] -match '^\s*(```|~~~)') { $inCodeBlock = -not $inCodeBlock }
         if ([string]$lines[$index] -match '^###[ \t]+DRIFT-') { $eventStarts.Add($index) | Out-Null }
+        if (-not $inCodeBlock -and [string]$lines[$index] -match '^#{1,3}[ \t]') { $headings.Add($index) | Out-Null }
     }
 
     for ($eventIndex = 0; $eventIndex -lt $eventStarts.Count; $eventIndex++) {
         $start = $eventStarts[$eventIndex]
         $end = if (($eventIndex + 1) -lt $eventStarts.Count) { $eventStarts[$eventIndex + 1] - 1 } else { $lines.Count - 1 }
+        foreach ($heading in $headings) { if ($heading -gt $start) { $end = [Math]::Min($end, $heading - 1); break } }
         $eventId = ([string]$lines[$start]).TrimStart('#', ' ').Trim()
         $closure = $null
         for ($lineIndex = $start + 1; $lineIndex -le $end; $lineIndex++) {

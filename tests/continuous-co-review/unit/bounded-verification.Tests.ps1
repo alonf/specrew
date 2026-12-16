@@ -13,6 +13,7 @@ Describe 'reviewer bounded in-worktree verification (FR-010)' {
         $script:RepoRoot = (Resolve-Path "$PSScriptRoot/../../..").Path
         $env:SPECREW_MODULE_PATH = $script:RepoRoot
         . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1')
+        . (Join-Path $script:RepoRoot 'tests/support/owned-process.ps1')
 
         function script:New-Worktree {
             $wt = Join-Path ([System.IO.Path]::GetTempPath()) ('bv-' + [guid]::NewGuid().ToString('N'))
@@ -49,21 +50,22 @@ Describe 'reviewer bounded in-worktree verification (FR-010)' {
         finally { Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    AfterEach { Assert-OwnedProcessesEnded }
+
     It 'kills the ENTIRE process tree on timeout (a spawned child is reaped)' {
         $wt = script:New-Worktree
         $pidFile = Join-Path $wt 'grandchild.pid'
         try {
-            $esc = $pidFile -replace "'", "''"
-            $cmd = "`$p = Start-Process pwsh -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep 120' -PassThru -NoNewWindow; `$p.Id | Set-Content -LiteralPath '$esc'; Start-Sleep 120"
+            $cmd = "`$p = Start-Process pwsh -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep 120' -PassThru -NoNewWindow; $(Get-OwnedProcessRecorder -Path $pidFile -Variable p); Start-Sleep 120"
             $r = @(Invoke-ContinuousCoReviewBoundedVerification -WorktreePath $wt -DeclaredCommands @($cmd) -TimeoutSeconds 5 -AllowedOutputPaths @('grandchild.pid'))
             $r[0].timed_out | Should -Be $true
             Start-Sleep -Milliseconds 800
-            $gcPid = 0; if (Test-Path -LiteralPath $pidFile) { $gcPid = [int]((Get-Content -LiteralPath $pidFile -Raw).Trim()) }
-            $gcPid | Should -BeGreaterThan 0 -Because 'the child must have started and recorded its PID'
-            (Get-Process -Id $gcPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty -Because 'Kill(entireProcessTree) must reap the spawned child, not only the direct command'
+            $grandchild = Read-OwnedProcess -Path $pidFile
+            $grandchild | Should -Not -BeNullOrEmpty -Because 'the child must have started and recorded itself'
+            Test-OwnedProcessAlive -Owned $grandchild | Should -BeFalse -Because 'the timeout must end the spawned child, not only the direct command'
         }
         finally {
-            if (Test-Path -LiteralPath $pidFile) { $gc = [int]((Get-Content -LiteralPath $pidFile -Raw).Trim()); if ($gc) { Stop-Process -Id $gc -Force -ErrorAction SilentlyContinue } }
+            Stop-OwnedProcess -RecordPath $pidFile
             Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
