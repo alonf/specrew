@@ -2460,6 +2460,11 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   - The guide says only that `-Force` redeploys "managed Specrew surfaces". It does not say that edits are lost.
   - Direction: a claimed charter is left alone, anything else keeps a copy, and the output names each replaced file and its
     copy. With E124a, and before that fix: the guide and the command's help say what is overwritten today, and to commit first.
+- **E107, new numbers from the CI crew** (relayed by the reviewer session, 16 Dec; the order is unchanged). Their latest census
+  stopped `validator-hardening-iteration2` at its 1,800 s limit on a slow runner; six earlier passing runs took 816 to
+  1,457 s. Its sixth case, "Closed iteration missing retro.md", repeated on a local machine beside three heavy suites, took
+  128 to 176 s, and the validator used about 120 s of processor time in about 125 s. So on that one fixture it computes
+  and does not wait; they found no evidence of a hang. First step when E107 comes up: profile that fixture.
 - **The feature claim that names the user and the machine** is already filed, as B5F-022 in `docs/beta5-findings.md`. In a
   public downstream repository it publishes the machine name. The record's format is the maintainer's decision.
 - **Class closure**: E117 by `tests/unit/drift-class-closure.Tests.ps1`; E118 by the case in `review-loop-stops.Tests.ps1`
