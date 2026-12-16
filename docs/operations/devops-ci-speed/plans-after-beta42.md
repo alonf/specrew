@@ -218,7 +218,9 @@ The 35 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | Dry run 7 | 0.84 | 1.50 | 1.51 | 1.09 |
 | Dry run 8 | 1.17 | 1.56 | 1.11 | 1.46 |
 
-**Files above 75 % by this rule, with the limits of c7daf42a0.** None of these limits was changed.
+**Files above 75 % by this rule, with the limits of c7daf42a0.** The maintainer answered "Yes to all" on
+17 December to raising the first three: `deployed-engine-launch` to 1,400 s, `verdict-pairing` to 700 s and
+`project-path-resolution-regression` to 600 s. Release census only, with the placement unchanged.
 
 | File | Planned time | Limit | Share |
 | --- | --- | --- | --- |

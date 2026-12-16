@@ -124,7 +124,11 @@ $fileTimeoutOverrides = @{
     # 207 (E101): the beta42 census on 49f6425cb timed this one, validation-contract-lane (no longer a census file)
     # and validator-hardening-iteration2 (two files now, below) out at 420 seconds under the four-way overlap.
     # deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
-    'tests\unit\deployed-engine-launch.tests.ps1' = 900
+    # devops/ci-speed: on the slowest runner seen (1.56) it needs about 819 s, verdict-pairing 380 s and
+    # project-path-resolution-regression 346 s: 91, 90 and 82 % of their old limits of 900, 420 and 420 s.
+    'tests\unit\deployed-engine-launch.tests.ps1' = 1400
+    'tests\unit\verdict-pairing.Tests.ps1' = 700
+    'tests\integration\project-path-resolution-regression.ps1' = 600
     # 207 (E101, E107): the second beta42 census (dry run 49267989980) timed these out at 600 and 420 seconds. Alone
     # on a machine about half the runner's speed: 1,453.6 and 380.3 seconds. Both run validate-governance over a fixture
     # the same size as at beta41, so the validator itself is several times slower (E107). The maintainer's words of
@@ -190,6 +194,9 @@ $shardDefaultSeconds = 45
 $shardPriceSeconds = @{
     'tests\integration\validator-hardening-iteration2-approval-reuse.ps1' = 537
     'tests\integration\validator-hardening-iteration2-over-claim.ps1' = 537
+    'tests\unit\deployed-engine-launch.tests.ps1' = 450
+    'tests\unit\verdict-pairing.Tests.ps1' = 45
+    'tests\integration\project-path-resolution-regression.ps1' = 45
     'tests\integration\start-command.ps1' = 45
     'tests\integration\codex-capture-line-agrees-with-record.tests.ps1' = 45
     'tests\unit\review-loop-stops.Tests.ps1' = 45
