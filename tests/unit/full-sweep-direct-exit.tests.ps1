@@ -54,9 +54,59 @@ try {
         Fail "Census failure did not name and count the direct exit. Output:`n$text"
     }
     Write-Host 'PASS: disk-wide census preserves direct assertion-script exit codes' -ForegroundColor Green
+
+    # A Pester file runs silently, so one stopped at its limit used to show nothing at all (devops/ci-speed, dry run
+    # 49910714192). The sweep now names its cases with their times, for a file that fails or times out and for no other.
+    # The stopped file is the only one that has to wait for the limit; the limit leaves a slow runner time to load Pester.
+    Remove-Item -LiteralPath (Join-Path $fixtureTests 'direct-exit.tests.ps1') -Force
+    $pesterFixtures = [ordered]@{
+        'stopped.Tests.ps1' = @("Describe 'stopped' {", "    It 'ends first' { 1 | Should -Be 1 }", "    It 'never ends' { Start-Sleep -Seconds 600 }", '}')
+        'fails.Tests.ps1' = @("Describe 'fails' {", "    It 'is green' { 1 | Should -Be 1 }", "    It 'is red' { 'FAILS-SENTINEL' | Should -Be 'other' }",
+            "    It 'takes <n>' -TestCases @(@{ n = 'one' }, @{ n = 'two' }) { 1 | Should -Be 1 }", "    It 'is left out' -Skip { 1 | Should -Be 2 }", '}')
+        'dies.Tests.ps1' = @("throw 'DIES-SENTINEL'", "Describe 'dies' {", "    It 'never starts' { 1 | Should -Be 1 }", '}')
+        'passes.Tests.ps1' = @("Describe 'passes' {", "    It 'QUIET-SENTINEL' { [Console]::Error.WriteLine('a line on stderr'); 1 | Should -Be 1 }", '}')
+    }
+    foreach ($name in $pesterFixtures.Keys) {
+        [IO.File]::WriteAllText((Join-Path $fixtureTests $name), (($pesterFixtures[$name] -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+    }
+    & git -C $fixtureRoot add -A -- tests
+    & git -C $fixtureRoot commit --quiet -m 'fixture: pester files'
+    if ($LASTEXITCODE -ne 0) { Fail 'Could not commit the Pester fixtures.' }
+    $env:RUNNER_TEMP = $fixtureRunnerTemp
+    # A temp folder of its own too: under the census, the census's own case files lie in the shared one.
+    $savedTemp = @{ TEMP = $env:TEMP; TMP = $env:TMP; TMPDIR = $env:TMPDIR }
+    foreach ($name in $savedTemp.Keys) { [Environment]::SetEnvironmentVariable($name, $fixtureRunnerTemp) }
+    $output = @(& pwsh -NoProfile -File (Join-Path $fixtureTests 'full-powershell-test-sweep.ps1') -MaxParallel 4 -PerFileTimeoutSeconds 45 2>&1)
+    $exitCode = $LASTEXITCODE
+    foreach ($name in $savedTemp.Keys) { [Environment]::SetEnvironmentVariable($name, $savedTemp[$name]) }
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    $text = $output -join "`n"
+    $failures = @{}
+    foreach ($entry in @(Get-Content -LiteralPath (Join-Path $fixtureRunnerTemp 'specrew-full-sweep-failures.json') -Raw | ConvertFrom-Json)) {
+        $failures[[IO.Path]::GetFileName(($entry.path -replace '\\', '/'))] = $entry
+    }
+    $caseFailures = [Collections.Generic.List[string]]::new()
+    function Assert-Case { param([bool]$Condition, [string]$Message) if ($Condition) { Write-Host "PASS: $Message" -ForegroundColor Green } else { Write-Host "FAIL: $Message" -ForegroundColor Red; $caseFailures.Add($Message) } }
+    Assert-Case ($exitCode -eq 1 -and $text -match 'failed=3' -and $failures.Count -eq 3) 'the stopped, the failing and the dying file are red, the passing one is not'
+    Assert-Case ($failures['stopped.Tests.ps1'].status -ceq 'timeout' -and $null -eq $failures['stopped.Tests.ps1'].exit_code) 'the stopped file is a timeout without an exit code'
+    Assert-Case ($text -match 'ended at [0-9.]+ s, took [0-9.]+ s: Passed stopped\.ends first') 'a stopped file shows the case that ended, with its times'
+    Assert-Case ($text -match 'started at [0-9.]+ s, still running [0-9.]+ s later: stopped\.never ends') 'a stopped file shows the case it was in, and for how long'
+    Assert-Case ($text -match 'took [0-9.]+ s: Failed fails\.is red' -and $text -match 'Passed fails\.is green') 'a failing file shows its cases too'
+    Assert-Case ($text -match 'Passed fails\.takes one' -and $text -match 'Passed fails\.takes two' -and $text -notmatch 'still running [0-9.]+ s later: fails') 'each case made from a template ends under its own name'
+    Assert-Case ($text -match 'Skipped fails\.is left out') 'a skipped case is called skipped'
+    Assert-Case ($null -ne $failures['dies.Tests.ps1'].PSObject.Properties['case_times'] -and $null -ne $failures['dies.Tests.ps1'].case_times -and @($failures['dies.Tests.ps1'].case_times).Count -eq 0) 'a file without cases has an empty list of them'
+    Assert-Case ($text -match 'dies\.Tests\.ps1: no case started') 'a file that dies before its first case says so'
+    Assert-Case ($text -notmatch 'QUIET-SENTINEL' -and $text -notmatch 'passes\.Tests\.ps1') 'a passing file adds nothing to the log'
+    $failsOutput = [string]$failures['fails.Tests.ps1'].output
+    Assert-Case ($failsOutput -match '^FAILED: fails\.is red' -and $failsOutput -match 'FAILS-SENTINEL' -and $failsOutput -notmatch 'is green|ended at') 'the failure output is what it was: the failed case and its error, no case times'
+    Assert-Case ([string]$failures['stopped.Tests.ps1'].output -notmatch '\S' -and @($failures['stopped.Tests.ps1'].PSObject.Properties['case_times'].ForEach({ $_.Value })).Count -eq 2) 'the case times have their own field in the failures file'
+    $leftCaseFiles = @(Get-ChildItem -LiteralPath $fixtureRunnerTemp -Filter '*.cases' -File)
+    Assert-Case ($leftCaseFiles.Count -eq 0) 'the sweep leaves no case file behind'
+    if ($caseFailures.Count -gt 0) { Fail ("{0} of the case-time checks failed. Output:`n{1}" -f $caseFailures.Count, $text) }
 }
 finally {
     $env:RUNNER_TEMP = $savedRunnerTemp
+    if (Test-Path -LiteralPath variable:savedTemp) { foreach ($name in $savedTemp.Keys) { [Environment]::SetEnvironmentVariable($name, $savedTemp[$name]) } }
     Remove-Item -LiteralPath $fixtureRunnerTemp -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $fixtureRoot) {
         Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
