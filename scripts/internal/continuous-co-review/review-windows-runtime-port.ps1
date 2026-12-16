@@ -151,6 +151,9 @@ function New-ReviewWindowsRuntimePort {
         param($harness, $invocation, $onStarted, $environment, $progress)
         $process = $null; $containment = $null; $spec = $null; $started = $false
         $stdoutDrain = $null; $stderrDrain = $null
+        # E114: every kill and every process spared by this run's cleanup, returned with the result (process_kills);
+        # the orchestrator appends them to the project's runtime journal.
+        $killLog = [Collections.Generic.List[object]]::new()
         try {
             if ($null -eq $harness -or -not $harness.PSObject.Properties['build_process'] -or $harness.build_process -isnot [scriptblock]) {
                 return [pscustomobject]@{ runtime_outcome = 'launch-failed'; termination_verified = $true; containment = 'unknown'; failure_reason = 'runtime-harness-process-contract-missing'; process_tree_live = $false; output_activity = $false }
@@ -178,8 +181,13 @@ function New-ReviewWindowsRuntimePort {
             $stdoutDrain = $process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
             $stderrDrain = $process.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
             $containment = & $newContainmentCommand -ChildPid $process.Id
+            # E114: this port holds the reviewer's Process object, so its start time is proven; a descriptor from any
+            # factory carries it, and every cleanup kill of this tree is decided against it.
+            if (-not $containment.PSObject.Properties['child_started_at'] -or $null -eq $containment.child_started_at) {
+                $containment | Add-Member -NotePropertyName child_started_at -NotePropertyValue ($process.StartTime.ToUniversalTime()) -Force
+            }
             if ($containment.mode -cne 'job-object') {
-                & $stopContainmentCommand -Containment $containment -GraceSeconds 0
+                & $stopContainmentCommand -Containment $containment -GraceSeconds 0 -Journal $killLog -Reason 'review runtime: containment not established'
                 [void]$process.WaitForExit(5000)
                 $streamState = & $waitOutputDrainsCommand -StdoutDrain $stdoutDrain -StderrDrain $stderrDrain -TimeoutMilliseconds 5000
                 $rootDead = & $testProcessDeadCommand -ProcessId $process.Id
@@ -187,7 +195,7 @@ function New-ReviewWindowsRuntimePort {
                     runtime_outcome = 'containment-violated'; termination_verified = ($streamState.all_closed -and $rootDead)
                     containment = 'violated'; failure_reason = ('windows-job-object-assignment-failed:' + [string]$containment.degraded_reason)
                     process_tree_live = (-not $rootDead); output_activity = [IO.File]::Exists([string]$spec.candidate_result_path)
-                    streams_closed = $streamState.all_closed; stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed
+                    streams_closed = $streamState.all_closed; stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; process_kills = $killLog.ToArray()
                 }
             }
             $runtimeReceipt = [pscustomobject][ordered]@{
@@ -197,7 +205,7 @@ function New-ReviewWindowsRuntimePort {
             }
             try { $null = & $onStarted $runtimeReceipt }
             catch {
-                & $stopContainmentCommand -Containment $containment -GraceSeconds 0
+                & $stopContainmentCommand -Containment $containment -GraceSeconds 0 -Journal $killLog -Reason 'review runtime: start callback failed'
                 [void]$process.WaitForExit(5000)
                 $streamState = & $waitOutputDrainsCommand -StdoutDrain $stdoutDrain -StderrDrain $stderrDrain -TimeoutMilliseconds 5000
                 $jobEmpty = if ($containment.mode -ceq 'job-object') { & $waitJobEmptyCommand -JobHandle $containment.job_handle } else { $false }
@@ -208,7 +216,7 @@ function New-ReviewWindowsRuntimePort {
                     containment = $(if ($containment.mode -ceq 'job-object') { 'verified' } else { 'unknown' })
                     failure_reason = ('runtime-start-callback-failed:' + $_.Exception.Message); process_tree_live = (-not $verified)
                     output_activity = [IO.File]::Exists([string]$spec.candidate_result_path); streams_closed = $streamState.all_closed
-                    stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed
+                    stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; process_kills = $killLog.ToArray()
                 }
             }
             if ([string]$spec.prompt_transport -ceq 'stdin') {
@@ -232,7 +240,7 @@ function New-ReviewWindowsRuntimePort {
             }
             $timedOut = -not $exited
             $exitCode = if ($exited) { $process.ExitCode } else { $null }
-            & $stopContainmentCommand -Containment $containment -GraceSeconds $(if ($timedOut) { $TerminationGraceSeconds } else { 0 })
+            & $stopContainmentCommand -Containment $containment -GraceSeconds $(if ($timedOut) { $TerminationGraceSeconds } else { 0 }) -Journal $killLog -Reason $(if ($timedOut) { 'review runtime: timeout' } else { 'review runtime: run ended' })
             if (-not $process.HasExited) { [void]$process.WaitForExit(5000) }
             $streamState = & $waitOutputDrainsCommand -StdoutDrain $stdoutDrain -StderrDrain $stderrDrain -TimeoutMilliseconds 5000
             $streamsClosed = $streamState.all_closed
@@ -245,7 +253,7 @@ function New-ReviewWindowsRuntimePort {
                     runtime_outcome = 'timed-out'; termination_verified = $terminationVerified; containment = 'verified'
                     failure_reason = $(if ($terminationVerified) { "timeout after $effectiveTimeout seconds; Windows Job Object process tree verified dead and streams closed" } else { "timeout after $effectiveTimeout seconds; termination verification failed" })
                     process_tree_live = (-not $terminationVerified); output_activity = $outputActivity; streams_closed = $streamsClosed
-                    stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed
+                    stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; process_kills = $killLog.ToArray()
                 }
             }
             if (-not $terminationVerified) {
@@ -253,7 +261,7 @@ function New-ReviewWindowsRuntimePort {
                     runtime_outcome = 'abandoned'; termination_verified = $false; containment = 'unknown'
                     failure_reason = 'Windows Job Object termination or stream-closure verification failed'
                     process_tree_live = $true; output_activity = $outputActivity; streams_closed = $streamsClosed
-                    stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; exit_code = $exitCode
+                    stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; process_kills = $killLog.ToArray(); exit_code = $exitCode
                 }
             }
             $outcome = if ($exitCode -eq 0) { 'completed' } else { 'terminated' }
@@ -261,14 +269,14 @@ function New-ReviewWindowsRuntimePort {
                 runtime_outcome = $outcome; termination_verified = $terminationVerified; containment = 'verified'
                 failure_reason = $(if ($exitCode -eq 0) { $null } else { "reviewer-process-exit-code:$exitCode" })
                 process_tree_live = (-not $terminationVerified); output_activity = $outputActivity; streams_closed = $streamsClosed
-                stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; exit_code = $exitCode
+                stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; process_kills = $killLog.ToArray(); exit_code = $exitCode
             }
         }
         catch {
             $why = $_.Exception.Message
             if (-not $started) { return [pscustomobject]@{ runtime_outcome = 'launch-failed'; termination_verified = $true; containment = 'unknown'; failure_reason = ('runtime-launch-failed:' + $why); process_tree_live = $false; output_activity = $false } }
             try { $process.StandardInput.Close() } catch { $null = $_ }
-            if ($null -ne $containment) { try { & $stopContainmentCommand -Containment $containment -GraceSeconds 0 } catch { $null = $_ } }
+            if ($null -ne $containment) { try { & $stopContainmentCommand -Containment $containment -GraceSeconds 0 -Journal $killLog -Reason 'review runtime: failed' } catch { $null = $_ } }
             if ($null -ne $process) { try { [void]$process.WaitForExit(5000) } catch { $null = $_ } }
             $streamState = & $waitOutputDrainsCommand -StdoutDrain $stdoutDrain -StderrDrain $stderrDrain -TimeoutMilliseconds 5000
             $jobEmpty = if ($null -ne $containment -and $containment.mode -ceq 'job-object') {
@@ -280,7 +288,7 @@ function New-ReviewWindowsRuntimePort {
             return [pscustomobject]@{
                 runtime_outcome = 'abandoned'; termination_verified = $verified; containment = $(if ($jobEmpty) { 'verified' } else { 'unknown' })
                 failure_reason = ('windows-runtime-failed:' + $why); process_tree_live = (-not $verified); output_activity = $outputActivity
-                streams_closed = $streamState.all_closed; stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed
+                streams_closed = $streamState.all_closed; stdout_stream_closed = $streamState.stdout_closed; stderr_stream_closed = $streamState.stderr_closed; process_kills = $killLog.ToArray()
             }
         }
         finally {
@@ -310,10 +318,10 @@ function New-ReviewWindowsRuntimePort {
         if ($observedStart.Ticks -ne $expectedStart.Ticks) {
             return [pscustomobject]@{ termination_verified = $true; containment = 'verified'; process_tree_live = $false; failure_reason = $null }
         }
-        $descendants = @(& $getDescendantsCommand -RootPid $rootId)
+        $descendants = @(& $getDescendantsCommand -RootPid $rootId -RootStartedAt $expectedStart)
         if ($descendants.Count -eq 1 -and $descendants[0] -is [array]) { $descendants = @($descendants[0]) }
         $observedIds = @($rootId) + @($descendants)
-        & $stopTreeCommand -RootPid $rootId -GraceSeconds $TerminationGraceSeconds
+        & $stopTreeCommand -RootPid $rootId -GraceSeconds $TerminationGraceSeconds -RootStartedAt $expectedStart -Reason 'review runtime: recovery'
         $live = @($observedIds | Where-Object { -not (& $testProcessDeadCommand -ProcessId ([int]$_)) })
         return [pscustomobject]@{
             termination_verified = ($live.Count -eq 0); containment = $(if ($live.Count -eq 0) { 'verified' } else { 'unknown' })

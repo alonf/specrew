@@ -3634,6 +3634,24 @@ function Invoke-ReviewCampaignRun {
 
         try { $runtimeResult = & $RuntimePort.invoke $HarnessPort $invocation $onStarted $snapshot.suppression_environment $runtimeProgress }
         catch { $runtimeResult = [pscustomobject]@{ runtime_outcome = 'abandoned'; termination_verified = $false; containment = 'unknown'; failure_reason = ('runtime-adapter-failed:' + $_.Exception.Message); process_tree_live = $null; output_activity = $null } }
+        # E114: what the runtime's cleanup killed, and what it spared, goes to the project's runtime journal, one line
+        # each with the campaign and run, so a wrong kill is never silent. Fail-soft: the journal cannot change the run.
+        try {
+            $processKills = @()
+            if ($null -ne $runtimeResult -and $runtimeResult.PSObject.Properties['process_kills']) { $processKills = @($runtimeResult.process_kills) }
+            if ($processKills.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($RepoRoot)) {
+                $killJournal = Join-Path $RepoRoot '.specrew/runtime/review-process-kills.jsonl'
+                $killJournalDir = Split-Path -Parent $killJournal
+                if (-not (Test-Path -LiteralPath $killJournalDir)) { New-Item -ItemType Directory -Path $killJournalDir -Force | Out-Null }
+                $killLines = foreach ($kill in $processKills) {
+                    $line = [ordered]@{ campaign_id = $CampaignId; run_id = $RunId }
+                    foreach ($property in $kill.PSObject.Properties) { $line[$property.Name] = $property.Value }
+                    ([pscustomobject]$line | ConvertTo-Json -Compress)
+                }
+                [IO.File]::AppendAllText($killJournal, (($killLines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+            }
+        }
+        catch { [Console]::Error.WriteLine(("[specrew-review] WARN REVIEW_PROCESS_KILL_JOURNAL_FAILED campaign '{0}' run '{1}': {2}" -f $CampaignId, $RunId, $_.Exception.Message)) }
         $spends = @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind spend | Where-Object { [string]$_.run_id -ceq $RunId })
         $invoked = $spends.Count -gt 0
         if (-not $invoked) {

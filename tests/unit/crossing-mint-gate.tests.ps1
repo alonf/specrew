@@ -154,8 +154,12 @@ function Write-Transcript { param([string]$Root, [string]$Marker, [string]$Reply
         @{ role = 'assistant'; text = ("boundary packet. {0} What's your verdict?" -f $Marker) },
         @{ role = 'user'; text = $Reply })
     # Feature 203 T004: the human entry in Claude's recorded shape (promptId, origin), so the writer can cite and re-read it.
+    # Feature 207 E84a C: every record carries the uuid and timestamp a real Claude record always has; the host-order
+    # check finds the cited record by its uuid. The packet is written before the reply.
+    $at = [DateTimeOffset]::UtcNow.AddSeconds(-2)
     $lines = foreach ($t in $turns) {
-        $entry = @{ type = $t.role; message = @{ role = $t.role; content = @(@{ type = 'text'; text = $t.text }) } }
+        $at = $at.AddSeconds(1)
+        $entry = @{ type = $t.role; uuid = [guid]::NewGuid().ToString(); timestamp = $at.ToString('o'); message = @{ role = $t.role; content = @(@{ type = 'text'; text = $t.text }) } }
         if ($t.role -eq 'user') { $entry['promptId'] = 'prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12); $entry['origin'] = @{ kind = 'human' }; $entry['turnOrigin'] = 'human'; $entry['promptSource'] = 'typed' }
         ($entry | ConvertTo-Json -Depth 8 -Compress)
     }

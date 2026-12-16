@@ -246,6 +246,8 @@ Start-Sleep -Seconds 60
                 schema_version = '1.0'
                 run_id         = 'orphan-run'
                 supervisor_pid = $sleeper.Id
+                # E114: the launcher records the supervisor's start time beside its PID; the reaper kills only on a match.
+                supervisor_started_at = $sleeper.StartTime.ToUniversalTime().ToString('o')
                 worktree_path  = $fakeWt
                 status         = 'running'
             } | ConvertTo-Json) | Set-Content -LiteralPath $regPath -Encoding UTF8

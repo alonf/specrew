@@ -22,12 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 49
-**Resolution rate**: 98% (48/49 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 53
+**Resolution rate**: 96% (51/53 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+DRIFT-053, its fixes in, open until E116 is fixed: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050 and DRIFT-052, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
-DRIFT-030, DRIFT-034 to DRIFT-036 and DRIFT-040, records)
+DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
@@ -2041,6 +2042,307 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
     beta with E101 and placed before round 8.
   - The maintainer's words on the limits (14:52 local, relayed): "Yes, 1,800 s and 900 s (Recommended)"
     (`cd2f7333b`).
+
+### DRIFT-050 — A boundary verdict already spent could be spent again for a later crossing (E84a, E108; rework, iteration 1)
+
+- **Origin**: the Q4 scenario test (ruled 18:31, 12 Dec; run 13 Dec). A cited cycle-1 "approved for before-implement"
+  was recorded again for a later crossing to the same boundary, and cleared it, after ledger rewrites, a truncated or
+  deleted ledger with its used marks removed, or from an old session.
+- **What the user sees**: a boundary the human never approved advances on an approval they typed for an earlier
+  crossing. Nothing tells them.
+- **Cause**: the writer re-derived the cited turn and checked it against the ledger and the used marks only. Once those
+  were rewritten or lost, nothing tied the turn to the crossing it answered. The duplicate rule compared boundary pairs
+  and words, not crossings. The writer also reported a write when it had left an entry alone.
+- **How it got through**: every capture case had one crossing per boundary, an intact ledger and one session.
+- **Fix** (red `1d0b83142`, fix `13044602f`), by the reviewer session's rulings (13 to 15 Dec):
+  - Host order (Claude and Codex; Copilot and Cursor not applicable, no ordered record to read): the cited record must
+    come after the newest packet marker for the waiting crossing, in the cited file, the session files beside it
+    written since the turn, and the current transcript. At the prompt event the host has not written the user record
+    yet (a downstream Claude transcript, 13 Dec: the hook's output at 22:17:27.0Z, the record at 22:17:30.4Z); the
+    capture passes the prompt text, and the turn is placed as the newest line (R7).
+  - P1, accepted 14 Dec: where no packet is readable, the crossing's recorded time decides: the start context's
+    `pending_crossing.recorded_at`, when its crossing id is the waiting one. Stated plainly: this is the time Specrew's
+    own boundary sync wrote into `.specrew/start-context.json`. It is in the same trust class as the pending crossing
+    itself, which the same file already holds and which already decides what is waiting, so it adds no new place an
+    agent could forge. The reviewer session measured that `claude --resume` appends to the same transcript, so the
+    packet rule alone fails only in a new session; P1 covers the new session (R1 Claude, R2 Codex).
+  - The legacy pending shape (ruling A, 15 Dec): with no `pending_crossing` field and no crossing id, the session
+    state's `recorded_at` is the crossing's time (R6a, R6b). With no time at all the verdict is refused as order
+    unknown.
+  - P2: a marker with no `@ crossing-` suffix names no crossing, so the time rule decides (R4a, R4b).
+  - Every name a turn was spent under is checked. The duplicate rule keys on the stored `crossing_id`. `Written` means
+    an entry was added.
+  - The two order refusals reach the human as one sentence each, through the capture's not-recorded report: "Specrew
+    did not record this approval: it was typed before this boundary was waiting. Nothing you wrote is lost. Type
+    {phrase} again now, as a normal chat message." The other says it could not tell the order, and asks the human to
+    have the decision shown again.
+- **Deviation from the ruling, R5**: the ruled R5 (blank `recorded_at`) cannot reach the order rule. The validator drops
+  a crossing with no recorded time ("no-pending-crossing"), so nothing waits. R5 tests a cited record with no host
+  time, which is refused as order unknown. R5b keeps the blank `recorded_at`: nothing is recorded.
+- **Correction on B**: I first reported the prompt-event refusals as a product gap and threaded a new parameter through
+  the writer. The parked fix already placed a prompt-time turn: the prompt event always cites by message id with the
+  prompt text, which switches the placement. My mutation of the new parameter survived, which showed it. The parameter
+  is removed. MP8 now drops the existing switch, and R7 catches it.
+- **Fixtures** (ruling C, expectations unchanged): eight suites wrote Claude records without the `uuid` and
+  `timestamp` every real Claude record carries. The host-order check finds the cited record by its uuid, so these
+  fixtures could not be placed. They now write both, the packet before the reply. Five came from the neighbour run
+  (verdict-capture-blocks, crossing-mint-gate, new-feature-reset, review-budget-snapshot, verdict-pairing). The honesty
+  suite found `HookVerdictCapture.Tests.ps1`. A search for test files writing typed Claude records without a uuid found
+  seven; two of them were red on the fix and green at `667ab10bc`: `agent-led-workshop-replay.tests.ps1` (its user
+  record is written before the prompt hook, so the capture cites it by its uuid) and `crossing-presentation.tests.ps1`.
+  The other four (hook-budget-workshop-record, workshop-stop-sender-check-cost, mint-path-fixtures,
+  typed-authority-capture) do not reach the boundary capture and stay as they are.
+- **E108**, found inside this fix before it shipped: the packet scan read `$o.type` directly. Under strict mode that
+  throws on a record with no type field, and the capture failed outright (`VERDICT_CAPTURE_FAILED`) instead of
+  recording or refusing. All three reads go through `Get-SpecrewConversationProp`. Not a released defect: `667ab10bc`
+  (beta42) has neither the check nor the reads. Real Claude and Codex records carry a type, so only a foreign or damaged
+  line reaches it. R8 and mutation MP9 guard it.
+- **Release notes**: beta42's E84a line (`docs/release-notes-v0.40.0-beta42.md:104`) stays true. Its clause "no
+  automatic path cites an old turn" holds: the Stop recovery in `HandoverStore.ps1` passes `-ExceptBoundaryVerdict`
+  to the writer, which returns before recording a boundary verdict. That has been true since `c0e3df139` (203 T004,
+  4 Nov) and was true at `667ab10bc`.
+- **Checks**: the red, 39 cases on `667ab10bc`, the product unchanged: Windows 19 failed, Linux (WSL) 19 failed, the
+  same cases. On the fix: 0 failed on both. 13 mutations, each caught: M1 to M4, MP1 to MP9. The 35 neighbour suites,
+  the three fixture suites the honesty run and the search found, and the structural set (16) green. Linux, on a full copy: the five fixture suites green. The home hook files were
+  unchanged (19) before and after each run.
+- **Still open for the push**: the `f207-i001-suites` lane gains this suite (about 95 s alone). Its 1,900 s limit was
+  set on 940 s measured; it is re-timed before the next push or round.
+- **Class closure**: the host-order check in the writer itself. Every writer path that records a boundary verdict from a
+  cited turn goes through `Resolve-SpecrewCitedTypedAct`. A turn that does not follow the waiting crossing's packet, or
+  its recorded time, is refused there whatever the ledger says, and the 13 mutations show each part is load-bearing.
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-051 — Scope records: the CI work item takes the census and the slow-suite splits; E109 found (E82, E101, E102, E109, E110, E111; records, iteration 1)
+
+- **The CI work item** (the maintainer's "Yes", about 00:24 local on 15 Dec, relayed by the reviewer session): a separate
+  `devops` work item speeds up CI without losing coverage, in its own worktree and branch with its own crew, starting
+  after beta42 publishes. From then on it owns `.github/workflows/*`, `tests/full-powershell-test-sweep.ps1`,
+  `tests/f198-regression-suite.ps1`, and the slow-suite splits. So **E101** and **E102** leave 207's iteration 4, and
+  **E82**'s share-mode cases go with E102 (one fix, DRIFT-047's addendum). 207 keeps **E107** (the validator's slowness
+  is product code) and every product fix. `.specrew/verification-plan.json` lanes stay 207's; a 207 fix that needs one
+  of the CI work item's files is raised with the reviewer session first.
+- **E109**, found on a downstream project (read-only, 15 Dec): the validator warns `handoff-block-missing` at every
+  boundary, although each packet was shown. The sync writes a `.specrew/handoff-evidence.json` event before the packet
+  exists (`sync-boundary-state.ps1`, `Add-SpecrewHandoffEvidence -HandoffText $HandoffText`). Nothing in the product
+  passes the packet text, so every event has empty `response_text` and `handoff_present: false`, and nothing updates
+  it afterwards. The producer dates from `b93581696` (29 May, F-049 T006). It assumed the handoff came before the sync;
+  today the sync comes first. This checkout's own file shows the same: 6 events, none with text.
+  - The per-session presentation record (`.specrew/runtime/turn-end/<session>/presented-crossings.json`) is not a
+    durable substitute. It is cleared at a new, resumed or compacted session and after the 8-hour gap, and it is
+    runtime state. The live packet check already runs at Stop.
+  - Accepted fix, iteration 2 (texts and warnings): the sync writes an event only when it carries packet text, and the
+    validator treats an empty event with no commit message as no claim, so existing files go quiet without a migration.
+    A carried text is still validated. Rejected: completing the event at Stop, which would join two stores keyed
+    differently to repeat a check Stop already enforces. A red: a real sync with no packet text, then validate, gives no
+    warning, while a carried non-packet text still warns; and a mutation that writes empty events again. The
+    `non-specrew-session-bypass` fixture at line 144 is read before its pin changes; this record will say whether that
+    pin changes on purpose.
+  - For the next beta's release notes: "a boundary 'handoff-block-missing' warning on every boundary is noise; fixed in
+    E109".
+- **E110**, found while checking a wide-scope governance run for the reviewer session (15 Dec): the plan-status check
+  (`validate-governance.ps1`, the review.md rule) asks `Get-SpecrewRecordApprovalState` whether review-signoff is still
+  pending, and that function reads a start context naming another feature as "decided". So on any checkout working on
+  feature B, every earlier feature's iteration in review fails wide-scope governance with "plan.md status 'executing'
+  is stale". Two parallel worktrees hit it. Reproduced on a temp clone of this branch, scoped to `origin/main`: no
+  start context gives exit 0 with a warning; this worktree's start context gives exit 0; the same file naming another
+  feature gives exit 1 with that message. Iteration 001's status stays `executing`, which is what the before-implement
+  sync writes; `reviewing` comes with the review-signoff sync. The reviewer session's lean: read another feature's start
+  context as "unknown" (warn and pass) and keep "decided" for the same feature and iteration. A red and a mutation come
+  with the fix, placed in iteration 2. Not urgent: GitHub CI has no start context.
+- **Class closure**: NONE — scope and placement records; E109's and E110's class closure comes with their fixes in
+  iteration 2.
+- **Effort**: records; none.
+- **Addendum, 15 Dec: E111**, found by the CI work item's sharded census dry run (run 49425946918, at 667ab10bc plus
+  CI-only changes): `position-key-identity.Tests.ps1` failed one case of 31 on a loaded runner, "[antigravity, one
+  after the other] the message is reserved under one key, not one per fire (got 2 ...)". It passed in the four earlier
+  census runs.
+  - Cause, read from the code: Cursor and Antigravity send no message id, so the prompt event builds a position key
+    that carries its time. `Request-SpecrewPromptRepeatClaim` (`HumanAuthorityStore.ps1`, from `0ddef94f9`, 203 T004)
+    merges a second event with the same session and text when it comes within 5 s of the first claim. Both times are
+    taken near the start of each run. A host that fires two registrations one after the other, waiting for the first
+    to finish, puts the whole first run between the claims, so a slow run gives the message a second key. The test's
+    sequential case has that shape; on a loaded runner its gap passed 5 s.
+  - Measured locally (temp clone at `e499ddc74`, private home, home hook files unchanged), firing
+    `approved for review round` twice in sequence with the suite's own helpers:
+    - Cursor, no extra gap: first fire 3.4 s; 1 key; nothing minted.
+    - Cursor, 6 s extra gap: first fire 2.9 s; 2 keys; nothing minted.
+    - Antigravity, no extra gap: first fire 1.5 s; 1 key; nothing minted.
+    - Antigravity, 6 s extra gap: first fire 1.5 s; 2 keys; nothing minted.
+    So past the window the second key is deterministic. Nothing is minted because the per-round approval is a retired
+    act and records nothing on any path. Boundary approvals are still recorded once (the suite's own verdict case).
+  - Not a beta42 issue (the reviewer session's ruling): no known-issue line, because boundary approvals are recorded
+    once, the round approval is retired, and a double allowance reset is not measured.
+  - Accepted fix, iteration 2's capture group: measure the window from the end of the claiming run (a second stamp when
+    the first run's prompt handling ends), keeping 5 s and failing open to "first". The red has two parts: the
+    sequential case with a slow first fire (2 keys before the fix, 1 after), and an allowance reset fired twice in
+    sequence over the window, measured on the code before the fix as the red's base. Plus a mutation that drops the end
+    stamp. Until then the CI work item runs the suite in its serial list with an E111 note, as a placement change, not
+    a fix.
+
+### DRIFT-052 — E98, a turn token handed out again, and E112, the deploy suite's home (rework, iteration 1)
+
+- **E98** (F3, D-005 downstream), proven by the reviewer session on a desktop session from the hook timings: turn 2's
+  prompt at 22:15:55.2Z; the next prompt's `[specrew-turn]` line at 22:17:27.0Z, 3.2 s before turn 2's Stop used up
+  its token at 22:17:30.2Z; the same token (SHA-256 prefix 684ea870) printed both times; the declaration at 22:18:01Z
+  refused as matching no live session; turn 3 held by a Stop block from 22:19:09.8Z to 22:19:37.7Z. The prompt hook
+  reused any token still on disk, and the Stop deleted whatever token was on disk.
+  - The fix, `b8563779e` (the red `2b122aff9`):
+    - R-a: a prompt reuses a token on disk only for the same prompt delivered twice (a `prompt_key` on the token)
+      or a token no prompt has taken yet (the session's opening); a SessionStart in the middle of a turn still
+      reuses.
+    - R-b: the pending judgment records the token it was made under, and the Stop removes the file only while it
+      holds that token; a newer token stays, and the history line says `superseded`.
+    - R-c: the history line names the used token (`used_token`), and no hook hands it out again.
+    - R-d: a declaration with a used token is refused as used, with the time and where the current token is; a
+      token never issued keeps the old refusal.
+  - The history file is agent-writable, so R-c and R-d use it only to issue a fresh token or to refuse, never to
+    accept.
+  - The history line's `token` field gains the value `superseded`. Its readers were listed: the writer,
+    `turn-end-after-stop-block.tests.ps1` (asserts `kept` and `consumed`, unchanged in its flow) and the new suite.
+    No validator, audit, schema or status output reads it.
+  - T6 (which turn id the next turn declared under) was measured first: the counter has stepped when the next turn
+    declares and its Stop reads the same id, so it is asserted inside T1, not a case of its own. One test change
+    was re-measured: each Stop carries a transcript with its own reply, because without one the next Stop is the
+    same observable state and the provider skips it as a repeat.
+  - Red on `2e173711f`: Windows 10 failed of 20, Linux (WSL) the same 10. Fix: 20 of 20 on both; the 7 mutations
+    each caught by the cases the brief named (M1 T1, M2 T2 and T1, M3 T3, M4 T3 and T5, M5 T4, M6 T5, M7 T2); the
+    23 neighbours and the structural set 39 of 39.
+  - Residuals, accepted:
+    1. A host that passes no prompt text cannot tell a second delivery from the next prompt, so it keeps the old
+       reuse.
+    2. A prompt that lands between a Stop's start and the provider's token read is still judged under the newer
+       token (a sub-second window).
+    3. If the person sends exactly the same words twice in a row while the previous reply's Stop is still running,
+       the agent's turn-end declaration is refused once and the turn is held by one Stop block: the person sees one
+       extra round of agent text before the reply ends, about 30 s in the desktop measurement, and nothing is lost.
+  - B5F-057's second point (the refusal cannot tell a used token from one never issued) is closed by R-d; its
+    first point (a token the issuing hook failed to print is swallowed silently) stays open.
+- **E112**, found by the CI work item's registry check: `tests/integration/refocus-deploy.tests.ps1` runs the real
+  `scripts/internal/deploy-refocus-hooks.ps1`, and its claude calls passed no `-UserHomeOverride` with no
+  `SPECREW_USER_HOME_OVERRIDE` set, so the deployer resolved the real profile.
+  - The trace: claude's `CommandMode` is `guarded-project-encoded`, so the deployer writes the project launcher and
+    the project settings and nothing under the home with today's manifest. The exposure is latent: a manifest change
+    to a launcher mode, or a `~/` path, would have written the real home's hook store.
+  - No damage: the honesty runs here always set `SPECREW_USER_HOME_OVERRIDE` to a private home for the whole process
+    tree, which the deployer honours, and the reviewer session's read-only check of the real hook store found its
+    newest write on 8 Nov. Until the fix landed, honesty also ran with `HOME` and `USERPROFILE` private.
+  - The fix, `786777b91` (the red `ed86a194d`): every deployer call is guarded and stops the suite before the
+    deployer runs if the home it would resolve is the real profile; the suite runs in one private home, restored
+    and removed before it exits. Red: 1 failed (the guard), the deployer never run. Fix: 114 passed, 0 failed; the
+    mutation that drops the override trips the guard; Linux green.
+- **A process slip, and E113**: the first honesty run on `786777b91` was started from the Bash tool, so Git Bash's
+  `/usr/bin` came first on PATH; `distribution-module-update.ps1` ran GNU tar, which reads `C:` as a remote host
+  ("/usr/bin/tar: Cannot connect to C: resolve failed"), and failed (1 of 135, 1,170.290 s; home hook files
+  unchanged). The standing practice is to start sweeps from PowerShell, where tar is the system tar; the run was
+  repeated alone from PowerShell, and the red run's output and timing file are kept beside the green ones. **E113**,
+  filed for test hygiene (iteration 4): that suite depends on which tar is first on PATH; it should call the system
+  tar by its full path, or refuse in plain words when the tar it found would misread a drive path.
+- **Class closure**: for E98, `tests/integration/turn-token-reissue.tests.ps1` (in the `f207-i001-suites` lane) fails if
+  a used token is handed out again, if a late Stop removes a newer token, or if a used token is not refused as used. For
+  E112, the guard in `tests/integration/refocus-deploy.tests.ps1` stops that suite, and only that suite, before the
+  deployer runs if the home it would resolve is the real profile. E113: NONE — filed for test hygiene, not fixed. (Line
+  added 16 Dec; the entry went in without it, see DRIFT-053.)
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-053 — E114: review cleanup could close processes that were not Specrew's, on Windows (rework, iteration 1)
+
+- **Origin**: the CI work item's census dry run 3 (49451103262) lost files on two runners at one moment. A process kill
+  that reached too far is one suspected cause, not an established one: the next run on the same placement (49460597849)
+  was green, so that failure is intermittent. Reading the kill code for it found the defect below, which stands on its
+  own reds.
+- **What the user sees**: on Windows, a program that has nothing to do with Specrew can close when a review round ends,
+  with everything it started. No case on a user's machine is confirmed.
+- **Cause**: Windows keeps a process's parent number after the parent exits, and gives the number to a new process.
+  The walk collected every process whose recorded parent number was the reviewer's, and never compared start times, so
+  an older program whose starter once had that number counted as the reviewer's child. The kills then went by number.
+- **Exposure**: `review-windows-runtime-port.ps1` stops the reviewer's containment after every Windows review round,
+  from `ce7aacf10` (16 July; in beta2, beta3, beta4 and beta41). Linux and macOS give an orphan a new parent, so the
+  walk does not reach it there. The crashed-run reaper had the same fault by a recorded number; it runs only under the
+  older review authority mode, which the shipped `campaign` mode has switched off since beta2.
+- **Fix** (red `b85870321`, fix `5f7d94009`):
+  - The walk starts from a root that is running and whose start time matches, and counts a process as a child only if
+    it started after its parent. A root that has exited or whose number was reused names no children.
+  - Each kill opens the process, compares its start time and kills through that same handle. The tolerance is 50 ms.
+  - `taskkill /T` is gone: nothing showed that it checks start times.
+  - The launcher and the supervisor record start times, and the reaper kills only on a match.
+  - Each kill and each process left alone is recorded. A Windows review round writes them to
+    `.specrew/runtime/review-process-kills.jsonl`.
+- **Found on the way**: `Import-SpecrewIsolatedTaskProcessTree` loaded the kill helper inside its own function, so the
+  helper was gone when it returned. Removed; the reaper loads the helper in its own scope.
+- **Fixtures**: two reaper cases (`inline-reviewer-containment`, `isolated-task-launcher`) named a process with no start
+  time and expected a kill. The fix refuses that by design, so the fixtures now record the start time the product writes.
+- **Checks**:
+  - Red on `d0cbacb3b`: Windows 12 failed of 14; Linux (WSL) 4 failed of 5, 9 skipped; the orchestrator 1 of 22.
+  - Fix: 14 of 14 on Windows, 5 of 5 on Linux (9 skipped), the orchestrator 22 of 22. 7 mutations, each caught. Two of
+    them bring back the unsafe walk, so they ran only against cases that read made-up process rows.
+  - Neighbours and the structural set: 127 suites, 125 green first time, the two fixture suites green after their
+    change. Only those two files differ between that run and `5f7d94009`.
+  - The only made-up part of the end-to-end case is the number coincidence: Windows cannot be asked for a chosen number.
+- **Second fix: three more kills by number** (red `0cd028c70`, fix `ae52edbd1`), found on 16 Dec while closing a review
+  question. All three are on the older review path, which `campaign` mode does not reach. The reviewer session ruled
+  that they go in before the push.
+  - `co-review-service.ps1` recorded `supervisor_pid` without a start time, so after `5f7d94009` the reaper left an
+    overdue supervisor running. The first fix introduced this. The start time is now recorded.
+  - `Invoke-ContinuousCoReviewNavigatorInlineReap`, the fallback for when the launcher did not load, killed the
+    supervisor, the child and the Unix process group by number. It now follows the reaper's rule, and when the identity
+    check itself cannot be loaded it kills nothing and journals that.
+  - `co-review-service.ps1` stopped a supervisor it had just started by number when the lease handoff failed. It now
+    opens the process right after the spawn, holds it, and stops it by identity with a journal record.
+  - Accepted residual: `Win32_Process.Create` returns only a number, so there is a window of milliseconds between the
+    spawn and opening the process. The new `pwsh` would have to exit and its number be reused inside it.
+  - Red on `5f7d94009`: `process-identity-kill` 7 failed of 22 on Windows and 7 of 13 on Linux (9 skipped);
+    `co-review-service` 2 failed of 9 on both. Fix: 22 of 22 and 9 of 9 on Windows; 13 of 13 (9 skipped) and 9 of 9 on
+    Linux. 8 mutations, each caught. Neighbours and the structural set: 63 suites, all green. Linux (WSL): 8 suites,
+    all green with Pester 5.8.0; WSL's default is 6.0.0, which has no `Assert-MockCalled`, so the navigator suite
+    cannot run with it.
+  - Two handoff cases in `co-review-service.Tests.ps1` stood in for the stop by mocking `Stop-Process`; they now mock
+    `Stop-SpecrewVerifiedProcess`.
+- **The kill-site guard, and what it found (E116, open)**. `process-identity-kill.Tests.ps1` now holds every place in
+  `scripts/` and `extensions/` that can end a process to a reviewed list, each with its reason. An unlisted, changed or
+  stale one fails. On its first run it found two lines the crew's list had missed, because the crew had never searched
+  for `killpg`: `review-macos-runtime-port.ps1` signals a process group by number, on the live review path on macOS.
+  - During a round that is sound: the group belongs to the process the port has just started and still holds.
+  - Recovery after a crash refuses a running leader whose start time differs. With the leader gone, it does not prove
+    that a group under that number is the run's own. The reaper has the same gap on Linux and macOS when it acts on an
+    old record (older review path only).
+  - A comment in `5f7d94009` said that a gone leader's group holds only our processes. That was wrong, and is corrected.
+  - E116 is not fixed in beta42, by the reviewer session's ruling: it needs a design, and comes right after beta42 with
+    E84b. The release notes name it as a known issue, and the two list entries that stay open name E116.
+  - Searched, with comments removed (code lines): `.Kill(` 14, a program or alias named kill 5, lookups of that program
+    4, `killpg` 3 (one is the declaration), `TerminateJobObject` 2 (one is the declaration), `cgroup.kill` 2 (one only
+    checks the file exists), `taskkill` 1 (no `/T`), `Stop-Job` 1. None: `Stop-Process`, `spps`, `pkill`, `killall`,
+    `tskill`, `wmic`, `TerminateProcess`, `kill(2)` through P/Invoke, WMI or CIM `Terminate`, `.Terminate(`,
+    `CloseMainWindow`.
+- **A suite no lane runs where it can run (E115, test hygiene)**: `detached-service-spawn-unix.Tests.ps1` skips on Windows, and no Linux job
+  in CI names it. On Linux it fails with or without the fix: it expects `running` and gets `suppressed`, because the
+  older review path it starts is switched off by `campaign` mode. The suite dates from 8 July, before that cutover
+  (`8f0c939b8`, 16 July). I first put this down to my WSL copy having no git history; that was wrong, because the suite
+  makes its own repository.
+- **Honesty**: the first run on `5f7d94009` was red, 134 of 135: `conformance-detection.tests.ps1` was stopped at its
+  600 s limit. Alone it passed in 712 s on `d0cbacb3b` and 653 s on `5f7d94009`, so E114 did not slow it; it took 545 s
+  in the green run on `786777b91`. The registry's limit belongs to the CI work item, which has the finding. By the
+  reviewer session's ruling the run on this record's commit uses `-PerTestTimeoutSeconds 900`, for that run only and
+  with no file change; that raises the limit of every suite whose own is lower. Its result, and each suite that passed
+  its own limit, go into the next records commit.
+- **Home hook files**: on 15 Dec at 12:36:07 local, VS Code's Azure Copilot extension updated its plugin to 1.2.149 and
+  rewrote `~/.copilot/hooks/azureSkills/.plugin/plugin.json`. The crew was running nothing then; the other 18 files are
+  unchanged. Every run was held until the maintainer answered the reviewer session, "Yes, accept it (Recommended)",
+  relayed by 03:55 local on 16 Dec. That covers this one file; the files as they stood then are the new baseline.
+- **Leftovers, waiting for the maintainer's ruling**: the crew's earlier list named three folders and was incomplete.
+  There are 29 under `%TEMP%`, each `f207-` followed by: `b42-4bc4e6`, `b42-e44060`, `b42-f1548e`, `e111-b1e1ca`,
+  `e112-22c399`, `e112-2cd236`, `e112-713c19`, `e84a-597a01`, `e84r-9e39ee`, `e90-mut-605a604d`, `home-032f2e1b`,
+  `home-3c109925`, `home-574d97d3`, `home-63c26ec2`, `home-ee9146ce`, `home-e96-028d9a`, `home-e96-837b9a`,
+  `home-e97-06e43b`, `home-e97-a398d1`, `home-e97-ebc04b`, `home-q4-23e141`, `home-q4-980410`, `home-q4-9dbfeb`,
+  `home-q4-d0ea9c`, `home-q4-e97ba0`, `home-ups-414d5b`, `home-ups-9a90e1`, `lane-5b26c1`, `sweep-649b4b86`. Another 209
+  are under `/var/tmp` in WSL, because the crew's WSL runners never deleted their copies; they now do, by exact path.
+- **Found while recording this (E117, filed)**: DRIFT-052 was pushed without its required class closure, and neither the
+  local governance check nor CI said so. The check reported it only once DRIFT-053 followed it. Likely cause, not read
+  in the validator: the last entry is read together with the template comment after it, which contains the words "Class
+  closure", so the newest entry is never really checked. DRIFT-052's line is now written.
+- **Class closure**: closed for the walk, the stop, the reapers, the round's cleanup and any new kill site, by
+  `process-identity-kill.Tests.ps1`. It stays open on E116.
+- **Effort**: rework, outside the cap; not yet rated.
+
 <!--
   Every new ### DRIFT-... event includes:
 

@@ -111,18 +111,50 @@ function Write-SpecrewTurnToken {
     # open turn keeps its token, and the line the agent was already handed stays true. Overwriting it here
     # would make the token in the agent's context unknown to the hook that issued it - one refusal per
     # session opening, on every host that fires SessionStart and then the first prompt event.
+    #
+    # WHICH REUSE IS A REUSE (feature 207 E98). "Still on disk" also describes the previous turn's token while that
+    # turn's Stop is still running: a desktop session printed the next prompt's line 3.2 s before the previous Stop used
+    # the token up, the line named the same token, and the declaration made with it was refused. So a PROMPT event
+    # (-PromptEvent) reuses a token only when the token belongs to this same prompt (its prompt_key matches: one prompt
+    # delivered twice) or no prompt has taken it yet (it was issued at the session's opening); any other prompt is a new
+    # turn and gets a new token. A SessionStart keeps reusing, because one in the middle of a turn is compaction. And a
+    # token the history names as used is never reused by either event.
     [OutputType([string])]
-    param([Parameter(Mandatory)][string] $StateRoot, [AllowNull()][string] $TurnId, [switch] $ReuseUnconsumed)
+    param(
+        [Parameter(Mandatory)][string] $StateRoot, [AllowNull()][string] $TurnId, [switch] $ReuseUnconsumed,
+        [switch] $PromptEvent, [AllowNull()][AllowEmptyString()][string] $PromptKey
+    )
 
     $temp = $null
+    $key = [string]$PromptKey
     try {
+        $path = Get-SpecrewTurnTokenPath -StateRoot $StateRoot
         if ($ReuseUnconsumed) {
-            $existing = Read-SpecrewTurnToken -StateRoot $StateRoot
-            if (-not [string]::IsNullOrWhiteSpace($existing)) { return $existing }
+            $existingRecord = $null
+            try {
+                if (Test-Path -LiteralPath $path -PathType Leaf) { $existingRecord = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop }
+            }
+            catch { $existingRecord = $null }
+            $existing = if ($null -ne $existingRecord -and $existingRecord.PSObject.Properties['token']) { [string]$existingRecord.token } else { '' }
+            if (-not [string]::IsNullOrWhiteSpace($existing) -and $null -eq (Find-SpecrewUsedTurnToken -StateRoot $StateRoot -Token $existing)) {
+                if (-not $PromptEvent) { return $existing }
+                $existingKey = if ($existingRecord.PSObject.Properties['prompt_key']) { [string]$existingRecord.prompt_key } else { '' }
+                if (-not [string]::IsNullOrWhiteSpace($existingKey) -and $existingKey -ceq $key) { return $existing }
+                if ([string]::IsNullOrWhiteSpace($existingKey)) {
+                    # Issued at the session's opening and taken by this, the first prompt: bind it to the prompt, so a
+                    # different prompt after it is told apart.
+                    $bound = [ordered]@{}
+                    foreach ($p in $existingRecord.PSObject.Properties) { $bound[$p.Name] = $p.Value }
+                    $bound['prompt_key'] = $key
+                    $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
+                    [System.IO.File]::WriteAllText($temp, ($bound | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
+                    [System.IO.File]::Move($temp, $path, $true)
+                    return $existing
+                }
+            }
         }
         if (-not (Test-Path -LiteralPath $StateRoot -PathType Container)) { New-Item -ItemType Directory -Path $StateRoot -Force | Out-Null }
         $token = [guid]::NewGuid().ToString('N')
-        $path = Get-SpecrewTurnTokenPath -StateRoot $StateRoot
         $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
         # issued_ms is a NUMBER on purpose, and it is what the ordering reads. ConvertFrom-Json coerces an
         # ISO-8601 string into a [datetime] on the way back, and re-parsing that lost the sub-second part -
@@ -130,7 +162,7 @@ function Write-SpecrewTurnToken {
         # Measured: session B won over a token issued 30 ms later, and the losing session could not recover.
         # This is the second time in this batch that date coercion has broken a round-trip; a number cannot
         # be coerced into something else, so the ordering no longer depends on a type surviving JSON.
-        $record = [ordered]@{ schema_version = '1.0'; token = $token; turn_id = [string]$TurnId; issued_at = [DateTimeOffset]::UtcNow.ToString('o'); issued_ms = (Get-SpecrewUtcNowMilliseconds) }
+        $record = [ordered]@{ schema_version = '1.0'; token = $token; turn_id = [string]$TurnId; issued_at = [DateTimeOffset]::UtcNow.ToString('o'); issued_ms = (Get-SpecrewUtcNowMilliseconds); prompt_key = $(if ($PromptEvent) { $key } else { '' }) }
         [System.IO.File]::WriteAllText($temp, ($record | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
         [System.IO.File]::Move($temp, $path, $true)
         return $token
@@ -154,6 +186,55 @@ function Read-SpecrewTurnToken {
         return ([string]$record.token)
     }
     catch { return '' }
+}
+
+function Get-SpecrewTurnPromptKey {
+    # Which prompt a token was issued for: a hash of the typed text, so a second delivery of the same prompt is told
+    # apart from the next prompt. Empty when the host passed no text.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string] $PromptText)
+    if ([string]::IsNullOrWhiteSpace($PromptText)) { return '' }
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($PromptText.Trim())
+        return (-join ([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }))
+    }
+    catch { return '' }
+}
+
+function Find-SpecrewUsedTurnToken {
+    # Feature 207 E98 (R-c): when this token ended a turn, the time it did, from the history the Stop writes; else $null.
+    # -ProjectRoot looks in every session directory and the legacy root. The history is agent-writable, so a caller
+    # may use the answer only to refuse or to issue a fresh token, never to accept anything.
+    param([string] $StateRoot, [string] $ProjectRoot, [Parameter(Mandatory)][AllowEmptyString()][string] $Token)
+    $wanted = $Token.Trim()
+    if ([string]::IsNullOrWhiteSpace($wanted)) { return $null }
+    $stateRoots = @()
+    if (-not [string]::IsNullOrWhiteSpace($StateRoot)) { $stateRoots += $StateRoot }
+    if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
+        $runtimeRoot = Join-Path $ProjectRoot '.specrew/runtime'
+        $stateRoots += $runtimeRoot
+        $sessionsRoot = Join-Path $runtimeRoot 'conformance-sessions'
+        if (Test-Path -LiteralPath $sessionsRoot -PathType Container) {
+            foreach ($dir in @(Get-ChildItem -LiteralPath $sessionsRoot -Directory -ErrorAction SilentlyContinue)) { $stateRoots += $dir.FullName }
+        }
+    }
+    foreach ($root in $stateRoots) {
+        $historyPath = Join-Path $root 'turn-history.jsonl'
+        if (-not (Test-Path -LiteralPath $historyPath -PathType Leaf)) { continue }
+        try {
+            foreach ($line in [System.IO.File]::ReadAllLines($historyPath)) {
+                if (-not $line.Contains($wanted)) { continue }
+                try { $entry = $line | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+                if ($null -ne $entry -and $entry.PSObject.Properties['used_token'] -and [string]$entry.used_token -ceq $wanted) {
+                    $at = $null
+                    if ($entry.PSObject.Properties['recorded_at']) { $at = ConvertTo-SpecrewUtcTimestamp -Value $entry.recorded_at }
+                    return [pscustomobject]@{ token = $wanted; used_at = $at; history = $historyPath }
+                }
+            }
+        }
+        catch { continue }
+    }
+    return $null
 }
 
 function Remove-SpecrewTurnToken {
@@ -372,7 +453,10 @@ function Write-SpecrewTurnCommitPending {
         [Parameter(Mandatory)][string] $StateRoot,
         [Parameter(Mandatory)][string] $TurnId,
         [Parameter()][AllowNull()][AllowEmptyString()][string] $DeclarationKind,
-        [Parameter()][bool] $Passed = $false
+        [Parameter()][bool] $Passed = $false,
+        # Feature 207 E98 (R-b): the token this judgment was made under. The commit removes the token file only while it
+        # still holds this value, so a Stop that finishes after the next prompt cannot use up the next turn's token.
+        [Parameter()][AllowNull()][AllowEmptyString()][string] $Token
     )
     $temp = $null
     try {
@@ -383,6 +467,7 @@ function Write-SpecrewTurnCommitPending {
             schema_version = '1.0'; turn_id = [string]$TurnId
             declaration_kind = $(if ([string]::IsNullOrWhiteSpace($DeclarationKind)) { 'absent' } else { [string]$DeclarationKind })
             passed = [bool]$Passed; judged_at = [DateTimeOffset]::UtcNow.ToString('o')
+            token = [string]$Token
         }
         [System.IO.File]::WriteAllText($temp, ($record | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
         [System.IO.File]::Move($temp, $path, $true)
@@ -426,10 +511,14 @@ function Complete-SpecrewTurnEnd {
     if (-not $Blocked -and [bool]$pending.passed) {
         try { Remove-Item -LiteralPath (Get-SpecrewTurnCommitPendingPath -StateRoot $StateRoot) -Force -ErrorAction Stop } catch { $null = $_ }
     }
-    $stepped = $false; $counterAfter = $null; $token = 'kept'
-    $tokenWasLive = $false
-    try { $tokenWasLive = -not [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $StateRoot)) } catch { $tokenWasLive = $false }
+    $stepped = $false; $counterAfter = $null; $token = 'kept'; $usedToken = ''
+    $diskToken = ''
+    try { $diskToken = [string](Read-SpecrewTurnToken -StateRoot $StateRoot) } catch { $diskToken = '' }
+    $tokenWasLive = -not [string]::IsNullOrWhiteSpace($diskToken)
     if (-not $tokenWasLive) { $token = 'none' }
+    # Feature 207 E98 (R-b): the token the judgment was made under. A judgment that names none (no token was live, or a
+    # judgment written before this field) never removes the file: what is on disk then may be the next turn's.
+    $judgedToken = if ($pending.PSObject.Properties['token']) { [string]$pending.token } else { '' }
     if (-not $Blocked -and [bool]$pending.passed) {
         $next = -1
         try { $next = Step-SpecrewTurnCounter -StateRoot $StateRoot } catch { $next = -1 }
@@ -437,7 +526,10 @@ function Complete-SpecrewTurnEnd {
         else {
             [Console]::Error.WriteLine(("[specrew-turn-end] WARN TURN_COUNTER_UNWRITABLE cannot advance the turn counter at '{0}'; this turn's declaration will keep satisfying later stops until it can be written." -f $StateRoot))
         }
-        if ($tokenWasLive) {
+        # R-c: the turn ended under its token, so that token is used, whether or not its file is still there; the history
+        # line names it and the prompt hook never hands it out again.
+        if (-not [string]::IsNullOrWhiteSpace($judgedToken)) { $usedToken = $judgedToken }
+        if ($tokenWasLive -and -not [string]::IsNullOrWhiteSpace($judgedToken) -and $diskToken -ceq $judgedToken) {
             $consumed = $false
             try { $consumed = [bool](Remove-SpecrewTurnToken -StateRoot $StateRoot) } catch { $consumed = $false }
             if ($consumed) { $token = 'consumed' }
@@ -445,11 +537,15 @@ function Complete-SpecrewTurnEnd {
                 [Console]::Error.WriteLine(("[specrew-turn-end] WARN TURN_TOKEN_UNCONSUMED cannot remove this turn's token at '{0}'; it will look live to the next declaration in this project and cost a token-less one a refusal." -f (Get-SpecrewTurnTokenPath -StateRoot $StateRoot)))
             }
         }
+        elseif ($tokenWasLive -and -not [string]::IsNullOrWhiteSpace($judgedToken)) {
+            # The next prompt already holds a newer token: it is that turn's, and it stays.
+            $token = 'superseded'
+        }
     }
     $line = [pscustomobject][ordered]@{
         schema_version = '1.0'; recorded_at = [DateTimeOffset]::UtcNow.ToString('o')
         turn_id = [string]$pending.turn_id; declaration_kind = [string]$pending.declaration_kind
-        conformance_passed = [bool]$pending.passed; token = $token
+        conformance_passed = [bool]$pending.passed; token = $token; used_token = $usedToken
         counter_stepped = $stepped; counter_after = $counterAfter
         blocked_by = @($BlockedBy | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         block_not_emitted = @($BlockNotEmitted | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })

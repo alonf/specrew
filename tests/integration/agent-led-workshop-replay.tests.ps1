@@ -27,7 +27,9 @@ $script:token = ''
 # Feature 203 T013 (B5F-066): and the typed-message fields Claude writes (turnOrigin human, promptSource typed), which the sender check reads.
 $script:promptId = ''
 function Add-Turn([string]$Role, [string]$Text) {
-    $entry = @{ type=$Role; message=@{content=@(@{type='text';text=$Text})} }
+    # Feature 207 E84a C: and the uuid and timestamp a real Claude record always has; the host-order check finds the cited
+    # record by its uuid.
+    $entry = @{ type=$Role; uuid=[guid]::NewGuid().ToString(); timestamp=[DateTimeOffset]::UtcNow.ToString('o'); message=@{content=@(@{type='text';text=$Text})} }
     if ($Role -eq 'user') { $script:promptId = 'prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12); $entry['promptId'] = $script:promptId; $entry['origin'] = @{ kind = 'human' }; $entry['turnOrigin'] = 'human'; $entry['promptSource'] = 'typed' }
     $entry | ConvertTo-Json -Depth 6 -Compress | Add-Content -LiteralPath $transcript
 }

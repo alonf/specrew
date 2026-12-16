@@ -124,7 +124,10 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
 
             # status.json as the heartbeat would leave it (child_pgid null here: the fake reviewer was
             # not setsid-spawned; the tree-kill path must still take the whole tree via the walk).
-            ([pscustomobject]@{ status = 'running'; reviewer_telemetry = [pscustomobject]@{ child_pid = $childPid; child_pgid = $null; containment = 'tree-kill' } } |
+            # E114: the telemetry carries the reviewer's start time beside its PID, as the product writes it; the reaper
+            # kills only a process whose start matches.
+            $childStartedAt = $reviewer.StartTime.ToUniversalTime().ToString('o')
+            ([pscustomobject]@{ status = 'running'; reviewer_telemetry = [pscustomobject]@{ child_pid = $childPid; child_pgid = $null; child_started_at = $childStartedAt; containment = 'tree-kill' } } |
                 ConvertTo-Json -Depth 6) | Set-Content -LiteralPath (Join-Path $runDir 'status.json') -Encoding UTF8
 
             # The registry of a DEAD entry: supervisor_pid points at a process that no longer exists.

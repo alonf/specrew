@@ -215,9 +215,12 @@ Describe 'the ceiling (FR-002)' {
         $root = New-BudgetFixture -Budget "iteration-001:`n  rounds: 6`n  host_order: [codex]"
         $transcript = Join-Path $root '.specrew/runtime/transcript.jsonl'
         $human = 'approved for before-implement'
+        # Feature 207 E84a C: each record carries the uuid and timestamp a real Claude record always has (the host-order check
+        # finds the cited record by its uuid); the packet is written before the reply.
+        $packetAt = ([DateTimeOffset]::UtcNow.AddSeconds(-1).ToString('o') | ConvertTo-Json); $replyAt = ([DateTimeOffset]::UtcNow.ToString('o') | ConvertTo-Json)
         Set-Content -LiteralPath $transcript -Encoding UTF8 -Value @(
-            ('{"role":"assistant","message":{"content":[{"type":"text","text":' + (("Packet body.`n`n<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement -->") | ConvertTo-Json) + '}]}}')
-            ('{"role":"user","promptId":"prompt-rbs-1","origin":{"kind":"human"},"turnOrigin":"human","promptSource":"typed","message":{"content":[{"type":"text","text":' + ($human | ConvertTo-Json) + '}]}}')
+            ('{"role":"assistant","uuid":' + ([guid]::NewGuid().ToString() | ConvertTo-Json) + ',"timestamp":' + $packetAt + ',"message":{"content":[{"type":"text","text":' + (("Packet body.`n`n<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement -->") | ConvertTo-Json) + '}]}}')
+            ('{"role":"user","uuid":' + ([guid]::NewGuid().ToString() | ConvertTo-Json) + ',"timestamp":' + $replyAt + ',"promptId":"prompt-rbs-1","origin":{"kind":"human"},"turnOrigin":"human","promptSource":"typed","message":{"content":[{"type":"text","text":' + ($human | ConvertTo-Json) + '}]}}')
         )
         $capture = Invoke-SpecrewBoundaryVerdictCapture -ProjectRoot $root -TranscriptPath $transcript -LastAuthorizedBoundary 'tasks' -Source 'Stop' -NowUtc '2026-11-08T08:30:00Z' 2>$null
         $capture.authorized | Should -BeFalse

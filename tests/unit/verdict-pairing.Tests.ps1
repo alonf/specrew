@@ -73,7 +73,8 @@ function Get-VerdictCount { param([string]$Root) return @((Read-Enforcement -Roo
 function New-Line {
     # One transcript entry as Claude writes it: a human entry carries its prompt id, origin and timestamp.
     param([string]$Role, [string]$Text, [string]$At)
-    $entry = [ordered]@{ type = $Role; timestamp = $At; message = @{ role = $Role; content = @(@{ type = 'text'; text = $Text }) } }
+    # Feature 207 E84a C: and the uuid a real Claude record always has; the host-order check finds the cited record by it.
+    $entry = [ordered]@{ type = $Role; uuid = [guid]::NewGuid().ToString(); timestamp = $At; message = @{ role = $Role; content = @(@{ type = 'text'; text = $Text }) } }
     if ($Role -eq 'user') { $entry['promptId'] = 'prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12); $entry['origin'] = @{ kind = 'human' }; $entry['turnOrigin'] = 'human'; $entry['promptSource'] = 'typed' }
     return ($entry | ConvertTo-Json -Depth 8 -Compress)
 }

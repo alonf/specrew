@@ -4,7 +4,7 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
-## [0.40.0-beta42] - 2026-12-14
+## [0.40.0-beta42] - 2026-12-16
 
 Feature 207, the show-stopper fixes, iteration 1, with features 206, 205 and 203. **BETA** - this prerelease is not a
 stable promotion. The full notes, including the known open issues, are in
@@ -29,6 +29,24 @@ runs there: your approvals are not recorded and the session gets no orientation.
 - **`specrew hooks status` now says what is wrong**: each Specrew Claude hook command over the length Claude Code runs,
   a Claude Code version the limit was not measured on, and a hook setting that does not yet carry the rule that keeps
   another Claude session's message from being taken as yours. The fix it gives is `specrew update`.
+
+### Fixed
+
+- **On Windows, the review cleanup closes only its own processes.** The cleanup after a review round could also close an
+  unrelated program, and everything that program had started, when Windows had reused a process number. Betas from
+  `0.40.0-beta2` to `0.40.0-beta41` have this. The cleanup now also checks when a process started, and leaves alone any
+  process it cannot prove is its own.
+- **A boundary approval you already used is not recorded again** for a later boundary on Claude Code and Codex, even if
+  Specrew's own ledger is cut short or deleted.
+- **A quick reply no longer leaves a turn without a record.** A message sent while the previous turn's Stop is still
+  running gets its own turn token.
+
+### Known issues
+
+- **On macOS, when Specrew recovers from a review round that crashed, it could in a very rare case close processes that
+  aren't its own.** We know of no report of this.
+- **The governance check warns `handoff-block-missing` at every boundary**, even when the packet was shown. The warning
+  is noise and can be ignored; the fix comes in a later beta.
 
 ## [0.40.0-beta41] - 2026-10-25
 
