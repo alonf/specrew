@@ -1459,10 +1459,21 @@ try {
         }
         catch { $null = $_ }
     }
-    # Feature 207 E84b: the store that reads a shown question, from beside this provider, before the question text is read.
-    if ($workshopStateInProgress -and -not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue)) {
+    # Feature 207 E84b: the store that reads a shown question, from beside this provider, before the question text is read. Only
+    # for a workshop that records typed answers: the state reader is stricter once the store is loaded, so a workshop file
+    # from before that contract would read as invalid and its question would not be recorded at all.
+    $recordsTypedAnswers = $false
+    if ($null -ne $workshopQuestion -and -not [string]::IsNullOrWhiteSpace([string]$workshopQuestion.artifact_path)) {
+        try {
+            $workshopFile = Get-Content -LiteralPath ([string]$workshopQuestion.artifact_path) -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 20 -ErrorAction Stop
+            $recordsTypedAnswers = [bool]($workshopFile.PSObject.Properties['human_turn_contract'] -and [string]$workshopFile.human_turn_contract -ceq 'typed-turns-v1')
+        }
+        catch { $recordsTypedAnswers = $false }
+    }
+    if ($recordsTypedAnswers -and -not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue)) {
         $questionStore = Join-Path $PSScriptRoot 'workshop-authority-store.ps1'
-        if (Test-Path -LiteralPath $questionStore -PathType Leaf) { try { . $questionStore } catch { $null = $_ } }
+        # The store turns strict mode on where it is loaded; this hook runs without it.
+        if (Test-Path -LiteralPath $questionStore -PathType Leaf) { try { . $questionStore } catch { $null = $_ }; Set-StrictMode -Off }
     }
     # Re-resolve only to enrich the non-authoritative handover projection with the visible question, if one exists.
     # Artifact classification remains identical whether the host emitted plain prose, a question tool, or a comment.
@@ -1482,7 +1493,7 @@ try {
     # typed message decides, wherever this Stop falls: a Stop that was blocked, or that came after a follow-up message, reaches
     # the same record. A message without the two lines leaves an open record alone.
     $workshopPresentation = 'transcript-unavailable'; $workshopPresentedRecord = ''; $workshopQuestionLines = @()
-    if ($workshopIntermediate) {
+    if ($workshopIntermediate -and $recordsTypedAnswers) {
         try {
             $workshopQuestionLines = @(Get-SpecrewWorkshopQuestionLines -FeatureRef ([string]$workshopQuestion.feature_ref) -Phase ([string]$workshopQuestion.phase) -Lens ([string]$workshopQuestion.lens))
             $shownQuestion = Find-SpecrewWorkshopShownQuestion -TranscriptPath $transcriptPathArg

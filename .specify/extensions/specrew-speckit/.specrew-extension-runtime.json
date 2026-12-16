@@ -428,7 +428,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "cfa790035d3819a7528966bc3ecacec3dc0e4ba82f706f09be25b5ff539cd012"
+      "sha256": "8c14cd3053f74fa68e056e5e17b5cb315c9edc8ed15d173ea71bdd4876465068"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
