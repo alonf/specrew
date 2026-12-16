@@ -318,3 +318,42 @@ all four shards. Path order, the per-file trace and the serial `position-key-ide
 merge of the 207 fixes adds suites, which moves files between shards, so the dry run that counts is
 the one on the merge. W7 and the longest-first registry order come back after beta42, each with its
 own evidence.
+
+## Dry run 5: run 49761161505 (the beta42 candidate, 300cf59fb)
+
+Result: **success**, all six jobs. The commit is the merge of 207's final head 83261876d (47a7d0984)
+plus three raised limits: `validation-contract-lane` 600 to 900 s, `git-path-reads-sweep` and
+`host-binding-match` 420 to 600 s, the maintainer's choice of 16 December. The partition prices a
+file at half its limit, so a small price table keeps those three at their earlier price. The four
+shard lists equal the ones checked on the trial merge before the push.
+
+| Shard | Test step | Files | Slowest files (seconds / limit) |
+| --- | --- | --- | --- |
+| 1 of 4 | 12.7 min | 142 | `git-path-reads-sweep` 209 / 600, `codex-capture-line-agrees-with-record` 207 / 420 |
+| 2 of 4 | 28.8 min | 152 | `validator-hardening-iteration2` 843 / 1,800, `message-identity` 310 / 600 |
+| 3 of 4 | 28.6 min | 156 | `validation-contract-lane` 673 / 900, `overclaim-dirty-check-separator` 551 / 900 |
+| 4 of 4 | 18.0 min | 157 | `deployed-engine-launch` 334 / 900, `Sc012to015Acceptance` 197 / 900 |
+
+The whole run took 32.5 minutes. All 607 files passed, each in one shard. The two files of the beta42
+exception stayed excluded. All 1,214 trace lines show `RUNNER_TEMP`, the temp folder and the checkout
+present.
+
+`validation-contract-lane` took 673 s and would have timed out at its old limit of 600 s.
+`stale-state-detection` reached 340 of 420 s, 81 %.
+
+## The beta42 publish run: 49802600045 (tag v0.40.0-beta42, 300cf59fb)
+
+Published on 16 December; the gallery and the GitHub pre-release both carry 0.40.0-beta42.
+
+| Job | Attempt | Result | Test step |
+| --- | --- | --- | --- |
+| Shard 1 of 4 | 1 | 142 of 142 passed | 15.8 min |
+| Shard 2 of 4 | 1 | 152 of 152 passed | 44.9 min |
+| Shard 3 of 4 | 1 | 156 of 156 passed | 17.9 min |
+| Shard 4 of 4 | 1 | 156 of 157 passed | 19.2 min |
+| Shard 4 of 4 | 2 | 157 of 157 passed | 30.4 min |
+
+The one failure was `tests/unit/closeout-dashboard-redraw.tests.ps1`: the process ended after 8.2 s
+with "Cannot write to a closed TextWriter". The reviewer classified it as a test fault, E121, owned by
+the 207 crew. Shard 4 alone was rerun on the maintainer's word. The trace shows no missing folder in
+either attempt.
