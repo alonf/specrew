@@ -102,6 +102,27 @@ try {
     Assert-Case ([string]$failures['stopped.Tests.ps1'].output -notmatch '\S' -and @($failures['stopped.Tests.ps1'].PSObject.Properties['case_times'].ForEach({ $_.Value })).Count -eq 2) 'the case times have their own field in the failures file'
     $leftCaseFiles = @(Get-ChildItem -LiteralPath $fixtureRunnerTemp -Filter '*.cases' -File)
     Assert-Case ($leftCaseFiles.Count -eq 0) 'the sweep leaves no case file behind'
+
+    # The hook is Pester's own and may change (the reviewer's ruling, 17 Dec 2026): without it a green file stays green, a
+    # red one stays red with the same output, and the sweep says that no case was noted.
+    $hooklessRunner = Join-Path $fixtureTests 'full-powershell-test-sweep.ps1'
+    $runnerText = [IO.File]::ReadAllText($hooklessRunner)
+    $hooklessText = $runnerText.Replace('New-PluginObject -Name', 'New-PluginObjectThatIsGone -Name')
+    Assert-Case ($hooklessText -cne $runnerText) 'the fixture takes the hook away'
+    [IO.File]::WriteAllText($hooklessRunner, $hooklessText, [Text.UTF8Encoding]::new($false))
+    Remove-Item -LiteralPath (Join-Path $fixtureTests 'stopped.Tests.ps1'), (Join-Path $fixtureTests 'dies.Tests.ps1') -Force
+    & git -C $fixtureRoot add -A -- tests
+    & git -C $fixtureRoot commit --quiet -m 'fixture: no hook'
+    if ($LASTEXITCODE -ne 0) { Fail 'Could not commit the fixture without the hook.' }
+    $env:RUNNER_TEMP = $fixtureRunnerTemp
+    $output = @(& pwsh -NoProfile -File $hooklessRunner -MaxParallel 2 2>&1)
+    $exitCode = $LASTEXITCODE
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    $hooklessLog = $output -join "`n"
+    $hookless = @(Get-Content -LiteralPath (Join-Path $fixtureRunnerTemp 'specrew-full-sweep-failures.json') -Raw | ConvertFrom-Json)
+    Assert-Case ($exitCode -eq 1 -and $hooklessLog -match 'files=2, pester=2, scripts=0, failed=1' -and $hooklessLog -notmatch 'passes\.Tests\.ps1') 'without the hook a green file stays green'
+    Assert-Case ($hookless.Count -eq 1 -and $hookless[0].path -match 'fails\.Tests\.ps1$' -and $hookless[0].exit_code -eq 1 -and [string]$hookless[0].output -match '^FAILED: fails\.is red' -and [string]$hookless[0].output -notmatch 'PluginObject') 'without the hook a red file is red for its own reason, with the same output'
+    Assert-Case ($hooklessLog -match 'fails\.Tests\.ps1: no case started, or Pester noted none') 'without the hook the sweep says that no case was noted'
     if ($caseFailures.Count -gt 0) { Fail ("{0} of the case-time checks failed. Output:`n{1}" -f $caseFailures.Count, $text) }
 }
 finally {
