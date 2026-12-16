@@ -115,3 +115,17 @@ Test 49897601591 succeeded. Nothing was rerun, and the dry run was not started.
 - **Cross-Platform 49897601385, install.sh:** Docker Hub answered 429, "Too Many Requests", when the job
   fetched the `ubuntu:24.04` image. `install.sh` did not start. This is not the Ubuntu server fault of the
   runs above, so the approval to rerun for that fault does not cover it.
+
+### The support file's header: 304c5d36c, red in two Cross-Platform jobs
+
+Specrew CI 49903001828 (all 137 registry suites, Contract lane included) and Test 49903001680 succeeded.
+Cross-Platform 49903001712 is red in two jobs. Nothing was rerun, and the dry run was not started.
+
+- **install.sh, an outside service:** Docker Hub answered "authentication required - incorrect username or
+  password" to the request for `ubuntu:24.04`. The job uses no account. `install.sh` did not start.
+- **Deterministic review runtime on Ubuntu, a suspected flaky test:** `review-posix-runtime.Tests.ps1`, case
+  "bounds transient macOS membership observation and still fails closed when it never stabilizes". It gives
+  three quick probes 100 ms in all, by the clock, and got "not ready". The whole case ended after 125 ms.
+  A pause of the runner would do that; the log does not prove that it did. The job was green in the 39 runs
+  before this one, and this push changed records and one comment line. The case's second half already
+  allows for a slow runner; this half does not. The test is not this item's to change.
