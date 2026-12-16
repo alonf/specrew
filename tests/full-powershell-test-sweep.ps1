@@ -284,6 +284,8 @@ function Get-SweepTraceState {
 function Start-SweepFile {
     param([Parameter(Mandatory)]$File, [int]$Index)
     $kind = [string]$kindByPath[$File.FullName]
+    $token = '{0:D4}-{1}' -f $Index, ([guid]::NewGuid().ToString('N'))
+    $caseLog = Join-Path ([IO.Path]::GetTempPath()) "specrew-full-sweep-$token.cases"
     $processArguments = if ($kind -ceq 'pester') {
         $quoted = $File.FullName.Replace("'", "''")
         # STRUCTURED FAILURE REPORTING - not a verbosity firehose.
@@ -311,7 +313,19 @@ function Start-SweepFile {
         # -PassThru returns a result object whose Failed entries carry their own ErrorRecord. Print
         # only those, keep the console silent, and propagate the exit code by hand since Run.Exit
         # would terminate before the reporting runs.
-        $command = "Import-Module Pester -MinimumVersion 5.0 -Force; `$c=New-PesterConfiguration; `$c.Run.Path='$quoted'; `$c.Run.PassThru=`$true; `$c.Output.Verbosity='None'; `$r=Invoke-Pester -Configuration `$c; foreach (`$t in @(`$r.Failed)) { Write-Output ('FAILED: ' + `$t.ExpandedPath); if (`$t.ErrorRecord) { Write-Output ('  ' + (`$t.ErrorRecord | Out-String).Trim()) } }; exit ([int]((`$r.FailedCount -gt 0) -or (`$r.TotalCount -eq 0) -or (`$r.Result -ne 'Passed')))"
+        #
+        # CASE TIMES (devops/ci-speed). A silent file that is stopped at its limit used to show nothing, so slow and
+        # stuck looked the same (dry run 49910714192). The child notes when each case starts and ends in a file of its
+        # own, and the sweep reads it only for a file that fails or times out. The child's stdout and stderr are not
+        # touched. The notes come through the plugin hook Pester keeps for the VS Code runner. Pester warns that the
+        # hook may change, and it runs before Pester fills in the case's result, so the error record gives the word here;
+        # nothing depends on the hook: every step swallows its own error, and without the hook the file
+        # runs as before and the sweep says that no case was noted.
+        $caseHook = 'try { $n = { param($Mark, $Test, $Result) try { [IO.File]::AppendAllText(''CASELOG'', (@($Mark, [DateTime]::UtcNow.ToString(''o''), $Result, ($Test.Path -join ''.''), (@($Test.ExpandedPath, ($Test.Path -join ''.'')) | Where-Object { $_ } | Select-Object -First 1)) -replace ''\s+'', '' '' -join "`t") + "`n") } catch { $null = $_ } }.GetNewClosure(); ' +
+            '$s = { param($Context) & $n ''S'' $Context.Test '''' }.GetNewClosure(); $e = { param($Context) $x = @($Context.Test.ErrorRecord | Where-Object { $_ }); & $n ''E'' $Context.Test $(if ($Context.Test.Skip) { ''Skipped'' } elseif ($x.Count -eq 0) { ''Passed'' } elseif ([string]$x[0].FullyQualifiedErrorId -match ''^PesterTest(Skipped|Inconclusive|Pending)'') { ''Skipped'' } else { ''Failed'' }) }.GetNewClosure(); ' +
+            '& (Get-Module Pester) { param($s, $e) $script:additionalPlugins = @(New-PluginObject -Name ''SpecrewCaseTimes'' -EachTestSetupStart $s -EachTestTeardownEnd $e) } $s $e } catch { $null = $_ }; '
+        $caseHook = $caseHook.Replace('CASELOG', $caseLog.Replace("'", "''"))
+        $command = "Import-Module Pester -MinimumVersion 5.0 -Force; $caseHook`$c=New-PesterConfiguration; `$c.Run.Path='$quoted'; `$c.Run.PassThru=`$true; `$c.Output.Verbosity='None'; `$r=Invoke-Pester -Configuration `$c; foreach (`$t in @(`$r.Failed)) { Write-Output ('FAILED: ' + `$t.ExpandedPath); if (`$t.ErrorRecord) { Write-Output ('  ' + (`$t.ErrorRecord | Out-String).Trim()) } }; exit ([int]((`$r.FailedCount -gt 0) -or (`$r.TotalCount -eq 0) -or (`$r.Result -ne 'Passed')))"
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
         @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded)
     }
@@ -322,7 +336,6 @@ function Start-SweepFile {
         $quotedFileArgument = '"{0}"' -f $File.FullName.Replace('"', '\"')
         @('-NoProfile', '-NonInteractive', '-File', $quotedFileArgument)
     }
-    $token = '{0:D4}-{1}' -f $Index, ([guid]::NewGuid().ToString('N'))
     $stdout = Join-Path ([IO.Path]::GetTempPath()) "specrew-full-sweep-$token.out"
     $stderr = Join-Path ([IO.Path]::GetTempPath()) "specrew-full-sweep-$token.err"
     $start = Get-Date
@@ -339,7 +352,30 @@ function Start-SweepFile {
         -WorkingDirectory $repoRoot -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     return [pscustomobject]@{
         index = $Index; file = $File; kind = $kind; process = $process; started = $start
-        stdout = $stdout; stderr = $stderr; timeout_seconds = $timeoutSeconds; serial = $isSerial
+        stdout = $stdout; stderr = $stderr; timeout_seconds = $timeoutSeconds; serial = $isSerial; case_log = $caseLog
+    }
+}
+
+# The cases of one Pester file, as its child noted them: one line per ended case, then the cases that never ended.
+function Get-SweepCaseTimes {
+    param([Parameter(Mandatory)]$Running)
+    if ($Running.kind -cne 'pester') { return }
+    $origin = $Running.started.ToUniversalTime()
+    $now = [DateTime]::UtcNow
+    $open = [Collections.Generic.List[object]]::new()
+    foreach ($line in @(Get-Content -LiteralPath $Running.case_log -ErrorAction SilentlyContinue)) {
+        # The path as written pairs an end with its start: a case made from a template has its own name only at the end.
+        $mark, $stamp, $caseResult, $path, $name = ([string]$line) -split "`t", 5
+        $at = [DateTime]::MinValue
+        if (-not [DateTime]::TryParse($stamp, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$at)) { continue }
+        if ($mark -ceq 'S') { $open.Add([pscustomobject]@{ Path = $path; Name = $name; At = $at }); continue }
+        $begun = @($open | Where-Object { $_.Path -ceq $path }) | Select-Object -Last 1
+        if ($null -eq $begun) { continue }
+        $null = $open.Remove($begun)
+        [string]::Format([cultureinfo]::InvariantCulture, 'ended at {0:F1} s, took {1:F1} s: {2} {3}', ($at - $origin).TotalSeconds, ($at - $begun.At).TotalSeconds, $caseResult, $name)
+    }
+    foreach ($case in $open) {
+        [string]::Format([cultureinfo]::InvariantCulture, 'started at {0:F1} s, still running {1:F1} s later: {2}', ($case.At - $origin).TotalSeconds, ($now - $case.At).TotalSeconds, $case.Name)
     }
 }
 
@@ -352,13 +388,15 @@ function Complete-SweepFile {
     else { $Running.process.WaitForExit() }
     $output = ((Get-Content -LiteralPath $Running.stdout -Raw -ErrorAction SilentlyContinue) + "`n" +
         (Get-Content -LiteralPath $Running.stderr -Raw -ErrorAction SilentlyContinue))
-    Remove-Item -LiteralPath $Running.stdout,$Running.stderr -Force -ErrorAction SilentlyContinue
+    [string[]]$caseTimes = @(if ($TimedOut -or $Running.process.ExitCode -ne 0) { Get-SweepCaseTimes -Running $Running })
+    Remove-Item -LiteralPath $Running.stdout,$Running.stderr,$Running.case_log -Force -ErrorAction SilentlyContinue
     return [pscustomobject]@{
         index = $Running.index; path = $Running.file.FullName.Substring($repoRoot.Length + 1)
         kind = $Running.kind; status = if ($TimedOut) { 'timeout' } elseif ($Running.process.ExitCode -eq 0) { 'passed' } else { 'failed' }
         exit_code = if ($TimedOut) { $null } else { $Running.process.ExitCode }
         duration_seconds = ((Get-Date) - $Running.started).TotalSeconds
         output = $output
+        case_times = $caseTimes
     }
 }
 
@@ -404,6 +442,12 @@ while ($pending.Count -gt 0 -or $active.Count -gt 0) {
             }
             if ($result.status -cne 'passed') {
                 Write-Host ("{0}: {1} ({2}, {3:N2}s)" -f $result.status.ToUpperInvariant(), $result.path, $result.kind, $result.duration_seconds) -ForegroundColor Red
+                if ($result.kind -ceq 'pester') {
+                    $caseLines = @($result.case_times)
+                    if ($caseLines.Count -eq 0) { Write-Host ('  {0}: no case started, or Pester noted none' -f ($result.path -replace '\\', '/')) }
+                    if ($caseLines.Count -gt 40) { Write-Host ('  {0} earlier cases are in the failures file' -f ($caseLines.Count - 40)) }
+                    $caseLines | Select-Object -Last 40 | ForEach-Object { Write-Host "  $_" }
+                }
             }
             elseif ($results.Count % 25 -eq 0) {
                 Write-Host ("Progress: {0}/{1} named test files completed" -f $results.Count, $files.Count) -ForegroundColor DarkGray
