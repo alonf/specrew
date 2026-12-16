@@ -24,7 +24,7 @@
 
 **Total drift events**: 54
 **Resolution rate**: 94% (51/54 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
-DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122 (low): DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122 and E124 to E126: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
 DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050 and DRIFT-052, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
@@ -2353,7 +2353,7 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   `process-identity-kill.Tests.ps1`. It stays open on E116.
 - **Effort**: rework, outside the cap; not yet rated.
 
-### DRIFT-054 — After beta42: the publish result, a release test that could crash (E121), and E117 to E123 (records, iteration 1)
+### DRIFT-054 — After beta42: the publish result, a release test that could crash (E121), and E117 to E126 (records, iteration 1)
 
 - **Published**: 0.40.0-beta42 on 16 Dec at 17:50 local, from `300cf59fb`, which contains `83261876d`. Publish run
   49802600045 needed two attempts: shard 4 was red in the first (E121 below). The failed shard was rerun by the
@@ -2428,10 +2428,44 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   only the last complete round, so a blocker marked down in a later run that brought back part of a review was named at
   the stop and missing at the sign-off. Red `63e72a02b` (2 failed of 18), fix `8d77af548`: both read one function.
   Three mutations, each caught; a fourth showed a line that could never matter, now removed.
+- **E124, `specrew init` and `specrew update` put Specrew's own development history into a project** (major, the reviewer
+  session's ruling; open; read in the code, not run). Split: E124a stops shipping them, in this iteration after E84b and
+  before E116; E124b cleans existing projects, in iteration 2. `templates/squad` ships twelve agent histories from
+  Specrew's own development, 320 KB: five baseline roles and seven crew agents (data, laforge, picard, ralph, scribe,
+  troi, worf). They carry the owner's name and, in laforge's, a local profile path.
+  - Init: when `.squad` has no content before init starts, `Invoke-BundledTemplateDeployment` copies the whole folder. The
+    short stubs in `squad-deploy.ps1` and `deploy-squad-runtime.ps1` are written only where a file is missing. The first
+    version of this entry said init writes only stubs; the reviewer session found that false in three downstream projects.
+  - Update: a template the project does not have is written as `template-added`.
+  - An agent reads it: the shipped Squad coordinator prompt (`templates/github/agents/squad.agent.md`) tells an agent
+    started for a standard task to read its own `history.md` as "your project knowledge"; its lightweight form skips it.
+    That is Copilot's path; the prompts for the other hosts do not name the file. The five baseline files are 10 to 18 KB each, picard's is 81 KB.
+  - For the cleanup: that prompt also has a history over 12 KB summarized, so an unedited project can hold a changed file.
+  - Found while briefing E124a: when a shipped history changes, update overwrites an untouched copy and writes a conflict
+    block into an edited one; when it is retired, update deletes an untouched copy. `specrew init -Force` overwrites an
+    edited history and keeps no copy.
+  - `lint-self-leak.ps1` reads these files; their "example-only" annotations silence it.
+  - `docs/github-project.md` and a comment in `ProjectMetadataAccessor.ps1`, both shipped, carry the same kind of path.
+- **E125, Specrew's Copilot hooks ignore `COPILOT_HOME`** (low, open; read in the code, not run). Copilot documents that
+  variable for moving its folder. `deploy-refocus-hooks.ps1` expands `~/.copilot/hooks/` from the user's home only, so with
+  the variable set the hooks go where Copilot does not read them.
+- **E126, `specrew init -Force` overwrites files the project's people may have edited, and keeps no copy** (major, the
+  reviewer session's ruling; open, for iteration 2 with E124b; read in the code, not run). `Copy-TemplateTree` writes every bundled template over the project's
+  file when the text differs, and reports only a count. Update keeps a conflict copy in the same case. Histories are E124a.
+  - `.squad`: the charters of the five roles, Scribe and Ralph, also one a person claimed with `specrew team own`: its
+    text is replaced while its marker still says it is theirs. `identity/wisdom.md`, where the team collects what it
+    learned, and `identity/now.md`. Not touched: `team.md`, `routing.md`, `ceremonies.md` and `decisions.md`, which the
+    bundled templates do not contain.
+  - Outside `.squad`: the Spec Kit templates in `.specify/templates`, the coordinator prompt and the two Specrew workflows.
+  - The guide says only that `-Force` redeploys "managed Specrew surfaces". It does not say that edits are lost.
+  - Direction: a claimed charter is left alone, anything else keeps a copy, and the output names each replaced file and its
+    copy. With E124a, and before that fix: the guide and the command's help say what is overwritten today, and to commit first.
+- **The feature claim that names the user and the machine** is already filed, as B5F-022 in `docs/beta5-findings.md`. In a
+  public downstream repository it publishes the machine name. The record's format is the maintainer's decision.
 - **Class closure**: E117 by `tests/unit/drift-class-closure.Tests.ps1`; E118 by the case in `review-loop-stops.Tests.ps1`
   that fails when a caller leaves the findings out; E120 by the guard in `process-identity-kill.Tests.ps1`, over `tests/`;
   E121 by its case in `closeout-dashboard-redraw.tests.ps1`, for that suite only; E123 by the case in
-  `review-signoff-lists-findings.Tests.ps1` that compares the two lists. E122: NONE, still open.
+  `review-signoff-lists-findings.Tests.ps1` that compares the two lists. E122 and E124 to E126: NONE, still open.
 - **Effort**: rework, outside the cap; not yet rated.
 
 <!--
