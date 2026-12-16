@@ -221,10 +221,10 @@ the W7 partition, which moves files between shards. The process-killing containm
 together in a different way. `isolated-task-containment` and `review-windows-runtime` moved from
 shard 1 to shard 4. `inline-reviewer-containment` and `worktree-containment` share shard 2. In dry
 runs 1 and 2 they were split between shards 1 and 3, both green. This is a lead, not a cause. The
-cause cannot be read from this run, because the two shards that broke left no artifact. Recorded as
-**E114**, cause pending.
+cause cannot be read from this run, because the two shards that broke left no artifact. The cause of
+the two broken runners is **unproven**. E114 is the suspected cause, not the established one.
 
-### Diagnosing E114 (the reviewer's ruling)
+### Diagnosing the two broken runners (suspected cause: E114)
 
 Diagnose first; no placement rule for the containment suites yet. Commit 0c122c9c7 gives the census
 job `-TraceFiles`: a line as each file starts and ends, with UTC time, whether `RUNNER_TEMP`, the
@@ -237,8 +237,9 @@ dispatched again on that commit, which is a new run, not a rerun.
 ## Dry run 4: run 49460597849 (W7 partition with the E114 trace, 75b5d91ee)
 
 Result: **success**. All four shards green; the dry-run publish job green. Same partition as dry run
-3, so E114 did not repeat on the same placement: it is intermittent, not a function of which suites
-share a shard. Its cause stays open.
+3, and the two broken runners did not recur. So this placement does not always break a runner. One red
+and one green run cannot show whether it makes a break more likely. The cause stays unproven; E114 is
+suspected.
 
 | Shard | Test step | Wall time | Files |
 | --- | --- | --- | --- |
@@ -278,19 +279,33 @@ Every shard printed one start and one end line per file (300 to 304 lines). No l
 containment suites ran without a drop in other files' processes. The one fall, from 5 to 2 across
 `isolated-task-containment`, is the pool draining before the serial
 `isolated-task-launcher`: no file started from 04:12:21 to 04:12:44, and the files that ended in
-that window ended green. The trace is in place for the next red.
+that window ended green. The trace was not yet
+in place for dry run 3, so it rules out nothing about that run. It also samples only when a file
+starts or ends, and counts only pwsh processes, not the runner's own.
 
-### Why W7 made the run slower: the long file starts late
+### Why shard 1 took 41.8 minutes (corrected 16 December)
 
-`validator-hardening-iteration2` took 1,452 s again, 81 % of its 1,800 s timeout, as in dry run 3. In
-dry runs 1 and 2 it took 882 and 816 s. The partition priced it at 816 s. It also started
-13 minutes into its shard (04:24:33), because the sweep starts files in path order and this one
-sorts late. The rest of shard 1 is about 4,900 s of parallel work, roughly 20 minutes at width 4.
-So the pool drained around 04:31, and the file then ran on alone for about 17 more minutes. Shard 1
-was 41.8 minutes against 17 to 23 for the others.
+The first version of this section said the rest of the shard drained around 04:31 and the long file
+then ran on alone to the end, and that W7 made the run slower. The trace and a replay show otherwise.
 
-The partition decides which files share a shard. It does not decide the order they start in. Two
-things are open: why the file is now 1.8 times its measured time, and the start order. Starting a
-shard's files longest first, as the registry change does for the F-198 runner, would start this
-file at minute 0. Shard 1 would then end near the larger of the file's own time and the rest's
-share.
+`validator-hardening-iteration2` started 13.3 minutes in and took 1,452 s, 81 % of its 1,800 s
+timeout, as in dry run 3 (1,457 s). In dry runs 1 and 2, on the earlier partition, it took 882 and
+816 s. Why it is slower is not known. The next file in path order was the serial
+`position-key-identity`, which waits for the pool to drain. No file started from 04:31:25 to
+04:48:45, 17.3 minutes, and from 04:34:14 the long file was the only one running. The other 28 files
+ran after that, and the shard ended at 04:53:02. The wait comes from three things together: path
+order, a late long file, and a serial file behind it. The serial placement is this item's own E111
+change.
+
+A replay of the sweep's start rule over the recorded durations gives the recorded test steps of dry
+runs 2, 3 and 4 to within 0.1 minute. The longest shard, in minutes of test step:
+
+| Durations from | Earlier partition, path order | W7, path order | Earlier, longest first | W7, longest first |
+| --- | --- | --- | --- | --- |
+| Dry run 1 | 30.6 | 31.2 | 24.5 | 21.8 |
+| Dry run 2 | 28.9 | 29.0 | 26.8 | 20.7 |
+| Dry run 4 | 43.4 | 41.8 | 26.6 | 27.6 |
+
+So in path order W7 is neither faster nor slower on the same durations; dry run 4 was slower because
+the long file was. The gain is in the start order. The replay holds each file's duration fixed,
+whatever runs beside it, so the longest-first columns are estimates until a run measures them.
