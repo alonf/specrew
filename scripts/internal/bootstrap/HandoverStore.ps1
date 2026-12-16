@@ -2064,11 +2064,24 @@ function Update-SpecrewRollingHandover {
             if ((Get-Command Write-SpecrewWorkshopAuthorityReceipt).Parameters.ContainsKey('MessageId')) { $receiptArgs['MessageId'] = $MessageId }
             # Feature 203 T013 (B5F-066): the receipt carries the typed turn the router reserved, for the sender check when used.
             if ((Get-Command Write-SpecrewWorkshopAuthorityReceipt).Parameters.ContainsKey('TurnIdentity') -and -not [string]::IsNullOrWhiteSpace($promptActKey)) { $receiptArgs['TurnIdentity'] = $promptActKey }
+            # Feature 207 E84b: the host's transcript, so the reply is used only for the question that was on screen. Always
+            # passed, empty too: empty is "the host named none", which the store answers for each host.
+            if ((Get-Command Write-SpecrewWorkshopAuthorityReceipt).Parameters.ContainsKey('TranscriptPath')) { $receiptArgs['TranscriptPath'] = [string]$TranscriptPath }
             $receipt = Write-SpecrewWorkshopAuthorityReceipt @receiptArgs
             # T020 (FR-031, DA-4): a delegation says what it covered - every remaining lens, or only this one while others
             # are still open, with the phrase that covers them.
             if ($null -ne $receipt -and (Get-Command Get-SpecrewWorkshopDelegationLine -ErrorAction SilentlyContinue)) {
                 try { $workshopDisclosure = Get-SpecrewWorkshopDelegationLine } catch { $workshopDisclosure = $null }
+            }
+            # Feature 207 E84b: a recorded answer says which question it was recorded for, so a wrong one is seen at once. A
+            # delegation line already names its lenses; the line is added to it only when the question could not be checked.
+            if ($null -ne $receipt -and (Get-Command Get-SpecrewWorkshopRecordedLine -ErrorAction SilentlyContinue)) {
+                try {
+                    $recordedLine = [string](Get-SpecrewWorkshopRecordedLine)
+                    if ([string]::IsNullOrWhiteSpace([string]$workshopDisclosure)) { $workshopDisclosure = $recordedLine }
+                    elseif ($recordedLine.Contains('could not check')) { $workshopDisclosure = ([string]$workshopDisclosure + "`n" + $recordedLine) }
+                }
+                catch { $null = $_ }
             }
             # PRED-BETA4-053: a confirmation the receipt could not bind is said here, in the turn, with the
             # remedy - not discovered later when the persist throws.

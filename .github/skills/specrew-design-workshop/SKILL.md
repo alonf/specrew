@@ -55,6 +55,19 @@ Its return is for you, never the reply. Send the complete question or agenda in 
 for the human. Do not classify a human-answer wait as background work or replace the question with status.
 Stop blocks prepared content that did not reach the assistant message.
 
+**End every workshop question with its two lines.** The last two lines of a message that asks a product-domain,
+agenda or lens question are these, with the question just above them:
+
+```text
+Workshop question: <phase> / <lens>
+<!-- SPECREW-WORKSHOP-QUESTION: <feature-ref> <phase>/<lens> -->
+```
+
+The turn-end script above prints both for the topic that is open; copy them as printed. The human's answer is recorded
+only for a question shown with them, so a question without them has to be asked again. Put them under no other
+message. If another message has to follow the question before the human answers, repeat the question and its two lines
+at the end of it. When the hook says an answer was recorded, or was not, include that line in your reply as written.
+
 **Typed-turn authority rule — every host:** workshop questions are visible prose and the human answers by typing.
 Offer known choices as a **numbered prose list answered by typing** (or ask concise free-form prose); do not call a
 structured question/menu tool anywhere in the product-domain phase, agenda confirmation, or lens work. A picker
