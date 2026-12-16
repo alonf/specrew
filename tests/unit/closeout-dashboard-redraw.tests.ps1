@@ -92,10 +92,11 @@ Describe 'The capture redraws the closeout dashboard before it seals (FR-017, SC
         }
     }
 
-    It 'captures stderr without ending the PowerShell that runs it, when a progress record is written meanwhile (E121)' {
-        # Its own pwsh, started as the release census starts this file, so the forced record is the first one it writes.
+    It 'captures stderr without ending the PowerShell that runs it, when a warning is written meanwhile (E121)' {
+        # Its own pwsh, started as the release census starts this file, so the warning is the first record it writes. Not
+        # progress: PowerShell 7.4 on Linux writes no progress record here, while a warning ends the process on both systems.
         $command = 'function Invoke-WithCapturedStderr {' + ${function:Invoke-WithCapturedStderr} + '}
-            $text = Invoke-WithCapturedStderr { Write-Progress -Activity fixture -Status fixture }
+            $text = Invoke-WithCapturedStderr { Write-Warning fixture }
             [Console]::Out.Write($text)
             exit 0'
         $start = [Diagnostics.ProcessStartInfo]::new('pwsh')
