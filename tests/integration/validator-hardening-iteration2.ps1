@@ -11,9 +11,22 @@ $ErrorActionPreference = 'Stop'
 $env:SPECREW_USER_PROFILE_PATH = Join-Path ([IO.Path]::GetTempPath()) ('specrew-test-profile-' + [guid]::NewGuid().ToString('N') + '.yml')
 $ProgressPreference = 'SilentlyContinue'
 
+# Dry run 49865979968 stopped this file at its limit, and nothing in the output showed whether the case it was in was
+# slow or stuck. Each PASS line now carries the time since the one before it and since the start, and each validator
+# call says when it starts and ends.
+$script:fileWatch = [Diagnostics.Stopwatch]::StartNew()
+$script:lastPassSeconds = 0.0
+
 function Write-Pass {
     param([string]$Message)
-    Write-Host "PASS: $Message" -ForegroundColor Green
+    $now = $script:fileWatch.Elapsed.TotalSeconds
+    Write-Host ([string]::Format([cultureinfo]::InvariantCulture, 'PASS: {0} [{1:F1} s, at {2:F1} s]', $Message, ($now - $script:lastPassSeconds), $now)) -ForegroundColor Green
+    $script:lastPassSeconds = $now
+}
+
+function Write-Step {
+    param([string]$Message)
+    Write-Host ([string]::Format([cultureinfo]::InvariantCulture, 'STEP: {0} [at {1:F1} s]', $Message, $script:fileWatch.Elapsed.TotalSeconds))
 }
 
 function Write-Fail {
@@ -191,10 +204,14 @@ function Invoke-Validator {
     $escapedProjectPath = $ProjectPath.Replace("'", "''")
     $iterationArrayLiteral = ($IterationPaths | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ', '
     $command = "& '$escapedValidatorScriptPath' -ProjectPath '$escapedProjectPath' -IterationPath @($iterationArrayLiteral)"
+    $workspaceName = Split-Path -Leaf $ProjectPath
+    Write-Step "validator starts on $workspaceName"
     $output = @(& pwsh -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1)
+    $validatorExitCode = $LASTEXITCODE
+    Write-Step "validator ended on $workspaceName"
 
     return [pscustomobject]@{
-        ExitCode = $LASTEXITCODE
+        ExitCode = $validatorExitCode
         Text     = ($output -join "`n")
     }
 }
