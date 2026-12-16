@@ -75,6 +75,13 @@ $candidates = @($census |
 # seconds alone and likewise needs a nine-minute overlap margin. The changed-only matrix measured 1,333.9 seconds
 # alone on the beta3 candidate, so its serial ceiling is 30 minutes. Keep exceptional ceilings explicit and reviewable
 # instead of weakening the default for every other file.
+#
+# This table and the serial and price tables below name files with backslashes. Every lookup in them goes through
+# Get-SweepTableKey, so a file is found on Linux too, where its path has forward slashes.
+function Get-SweepTableKey {
+    param([Parameter(Mandatory)][string] $FullName)
+    return ($FullName.Substring($repoRoot.Length + 1) -replace '/', '\')
+}
 $fileTimeoutOverrides = @{
     # PRED-BETA4-034: the real init and three real starts on a scratch project
     'tests\integration\crew-charter-ownership.tests.ps1' = 600
@@ -177,7 +184,7 @@ $shardPriceSeconds = @{
 $shardTotals = [double[]]::new($ShardCount)
 $shardByRelativePath = @{}
 $costed = @($candidates | ForEach-Object {
-        $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
+        $relativePath = Get-SweepTableKey -FullName $_.FullName
         $seconds = if ($shardPriceSeconds.ContainsKey($relativePath)) { [double]$shardPriceSeconds[$relativePath] }
         elseif ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 }
         else { [double]$shardDefaultSeconds }
@@ -192,7 +199,7 @@ foreach ($entry in @($costed | Sort-Object -Property @{ Expression = 'Cost'; Des
 }
 
 $files = @($candidates | Where-Object {
-        $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
+        $relativePath = Get-SweepTableKey -FullName $_.FullName
         $shardByRelativePath[$relativePath] -eq $ShardIndex -and $excludedHere -notcontains ($relativePath -replace '\\', '/')
     })
 # LONGEST FIRST (devops/ci-speed). The files used to start in path order, so a long file could start late, and a serial
@@ -218,7 +225,7 @@ if (Test-Path -LiteralPath $censusDurationsPath -PathType Leaf) {
 }
 $serialKeys = @($serialRelativePaths | ForEach-Object { $_ -replace '\\', '/' })
 $files = @($files | ForEach-Object {
-        $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
+        $relativePath = Get-SweepTableKey -FullName $_.FullName
         $key = $relativePath -replace '\\', '/'
         $seconds = if ($startSeconds.ContainsKey($key)) { $startSeconds[$key] }
         elseif ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 }
@@ -297,7 +304,7 @@ function Start-SweepFile {
     $stdout = Join-Path ([IO.Path]::GetTempPath()) "specrew-full-sweep-$token.out"
     $stderr = Join-Path ([IO.Path]::GetTempPath()) "specrew-full-sweep-$token.err"
     $start = Get-Date
-    $relativePath = $File.FullName.Substring($repoRoot.Length + 1)
+    $relativePath = Get-SweepTableKey -FullName $File.FullName
     $isSerial = $serialRelativePaths.Contains($relativePath)
     $timeoutSeconds = if ($fileTimeoutOverrides.ContainsKey($relativePath)) {
         [int]$fileTimeoutOverrides[$relativePath]
@@ -348,7 +355,7 @@ while ($pending.Count -gt 0 -or $active.Count -gt 0) {
         while ($pick -lt $pending.Count -and $heavyRunning -ge $maxHeavyAtOnce -and $heavyFiles.Contains($pending[$pick].FullName)) { $pick++ }
         if ($pick -ge $pending.Count) { break }
         $nextFile = $pending[$pick]
-        $nextIsSerial = $serialRelativePaths.Contains($nextFile.FullName.Substring($repoRoot.Length + 1))
+        $nextIsSerial = $serialRelativePaths.Contains((Get-SweepTableKey -FullName $nextFile.FullName))
         $serialIsRunning = @($active | Where-Object { $_.serial }).Count -gt 0
         if ($serialIsRunning -or ($nextIsSerial -and $active.Count -gt 0)) { break }
         $pending.RemoveAt($pick)
@@ -398,7 +405,7 @@ $timingRecord = [ordered]@{
     files = @($results | Sort-Object -Property @{ Expression = 'duration_seconds'; Descending = $true } | ForEach-Object {
             [ordered]@{
                 path = ($_.path -replace '\\', '/'); kind = $_.kind; status = $_.status
-                seconds = [math]::Round($_.duration_seconds, 1); serial = $serialRelativePaths.Contains($_.path)
+                seconds = [math]::Round($_.duration_seconds, 1); serial = $serialRelativePaths.Contains(($_.path -replace '/', '\'))
             }
         })
 }
