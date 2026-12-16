@@ -17,6 +17,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $provider = Join-Path $repoRoot 'scripts/internal/specrew-handover-provider.ps1'
 $storeSource = Join-Path $repoRoot 'extensions/specrew-speckit/scripts/workshop-authority-store.ps1'
 . $storeSource
+. (Join-Path $repoRoot 'tests/support/workshop-shown-question.ps1')
 
 function New-VisibleAgendaFixture {
     $root = Join-Path ([IO.Path]::GetTempPath()) ('wav-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -41,7 +42,7 @@ function New-VisibleAgendaFixture {
     [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ($ctx | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     return [pscustomobject]@{ root = $root; digest = $digest }
 }
-function Invoke-Provider { param([string]$Root, [string]$Reply) return ((& pwsh -NoProfile -File $provider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
+function Invoke-Provider { param([string]$Root, [string]$Reply) $shown = Add-SpecrewTestShownQuestion -ProjectRoot $Root; return ((& pwsh -NoProfile -File $provider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply --transcript-path $shown 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
 function Read-Receipts { param([string]$Root) $p = Join-Path $Root '.specrew/runtime/workshop-authority.jsonl'; if (-not (Test-Path -LiteralPath $p)) { return @() }; return @(Get-Content -LiteralPath $p -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json }) }
 
 Write-Host 'workshop-agenda-vocabulary'

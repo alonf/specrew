@@ -62,12 +62,19 @@ try {
         return Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response $Reply -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity ([string]$turn.TurnIdentity)
     }
 
+    function Add-AgendaQuestionLines {
+        # The two lines a workshop question ends with, for the agenda that was rendered last.
+        param([Parameter(Mandatory)][string]$Text)
+        $proposed = Get-Content -LiteralPath (Join-Path $scratch '.specrew/handover/workshop-agenda-proposal.json') -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 12
+        return ("{0}`n`nWorkshop question: agenda / product-domain`n<!-- SPECREW-WORKSHOP-QUESTION: {1} agenda/product-domain -->" -f $Text, [string]$proposed.feature_ref)
+    }
     function Add-AgendaReplyThroughShippedProvider {
         param(
             [Parameter(Mandatory)][string]$AssistantText,
             [Parameter(Mandatory)][string]$Reply,
             [ValidateSet('lf','crlf')][string]$LineEnding = 'lf'
         )
+        $AssistantText = Add-AgendaQuestionLines -Text $AssistantText
         $visible = if ($LineEnding -eq 'crlf') {
             (($AssistantText -replace "`r`n", "`n") -replace "`n", "`r`n")
         }
@@ -215,7 +222,7 @@ try {
         }
     }
 
-    $reformatted = Invoke-ShippedWorkshopProvider -AssistantText ("Agenda follows.`n`n" + $bulletSwappedAgenda + "`n`nPlease answer above.")
+    $reformatted = Invoke-ShippedWorkshopProvider -AssistantText (Add-AgendaQuestionLines -Text ("Agenda follows.`n`n" + $bulletSwappedAgenda + "`n`nPlease answer above."))
     Assert-True ($reformatted.ExitCode -eq 0 -and $reformatted.Output -match 'SPECREW-STOP-BLOCK') 'reformatted agenda is refused at the Stop that showed it'
     Assert-True ($reformatted.Output -match '(?m)^Specrew: include the complete workshop agenda in your assistant reply;' -and
         @($reformatted.Output -split '\r?\n' | Where-Object { $_ -match '^Specrew:' }).Count -eq 1) 'missing canonical agenda gets the one-line agent-authored presentation remedy'

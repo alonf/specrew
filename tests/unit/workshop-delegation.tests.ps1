@@ -58,6 +58,7 @@ function New-LensFixture {
 # each reply reaches the prompt hook as Claude sends it: with the transcript path, whose record of the message (its
 # promptId and text, in the shape Claude writes for a typed message) the capture registers on the turn's ledger row.
 . (Join-Path $repoRoot 'tests/support/cited-typed-turn.ps1')
+. (Join-Path $repoRoot 'tests/support/workshop-shown-question.ps1')
 function Add-TypedTranscriptRecord {
     param([string]$TranscriptPath, [string]$Text, [string]$MessageId)
     $entry = [ordered]@{
@@ -74,6 +75,7 @@ function Invoke-Provider {
     # input carries no transcript path either; the check reads its turn as unverified (maintainer ruling 2026-11-12).
     if ($MessageId -and $HostKind -eq 'claude') {
         $transcript = Join-Path $Root '.specrew/runtime/wdel-transcript.jsonl'
+        $null = Add-SpecrewTestShownQuestion -ProjectRoot $Root -TranscriptPath $transcript
         Add-TypedTranscriptRecord -TranscriptPath $transcript -Text $Reply -MessageId $MessageId
         $extra += @('--transcript-path', $transcript)
     }

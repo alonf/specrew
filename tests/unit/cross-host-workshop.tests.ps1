@@ -36,6 +36,8 @@ $featureRef = '001-link-checker'
 $nativePrompt = @{ claude = 'UserPromptSubmit'; codex = 'UserPromptSubmit'; copilot = 'userPromptSubmitted' }
 $typedFixture = @{ claude = 'tui-userpromptsubmit-typed'; codex = 'tui-userpromptsubmit-typed'; copilot = 'tui-userpromptsubmitted-typed' }
 
+. (Join-Path $repoRoot 'tests/support/workshop-shown-question.ps1')
+
 function Write-Utf8 { param([string]$Path, [string]$Text) [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false)) }
 
 function New-WorkshopHostProject {
@@ -91,6 +93,8 @@ function Send-TypedReply {
     else {
         $payload = [IO.File]::ReadAllText((Join-Path $fixtureRoot ("{0}\{1}.json" -f $Fixture.HostKind, $typedFixture[$Fixture.HostKind])), [Text.Encoding]::UTF8) | ConvertFrom-Json
         $payload.prompt = $Reply
+        # Claude and Codex name the transcript on every prompt; the open question is in it. Copilot names none.
+        if ($payload.PSObject.Properties['transcript_path']) { $payload.transcript_path = Add-SpecrewTestShownQuestion -ProjectRoot $Fixture.Project -TranscriptPath (Join-Path $Fixture.Base 'transcript.jsonl') -HostKind $Fixture.HostKind }
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($payload | ConvertTo-Json -Compress))
     }
     $argv = Split-CommandLine -CommandLine (Get-DeployedHookCommand -Fixture $Fixture -NativeEvent $nativePrompt[$Fixture.HostKind])

@@ -16,6 +16,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $provider = Join-Path $repoRoot 'scripts/internal/specrew-handover-provider.ps1'
 $storeSource = Join-Path $repoRoot 'extensions/specrew-speckit/scripts/workshop-authority-store.ps1'
 . $storeSource
+. (Join-Path $repoRoot 'tests/support/workshop-shown-question.ps1')
 
 function New-AgendaFixture {
     param([switch]$Visible)
@@ -41,7 +42,7 @@ function New-AgendaFixture {
     [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ($ctx | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     return $root
 }
-function Invoke-Provider { param([string]$Root, [string]$Reply) return ((& pwsh -NoProfile -File $provider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
+function Invoke-Provider { param([string]$Root, [string]$Reply) $shown = Add-SpecrewTestShownQuestion -ProjectRoot $Root; return ((& pwsh -NoProfile -File $provider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply --transcript-path $shown 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
 function Read-Journal { param([string]$Root) $p = Join-Path $Root '.specrew/runtime/handover-journal.jsonl'; if (-not (Test-Path -LiteralPath $p)) { return @() }; return @(Get-Content -LiteralPath $p -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event -eq 'workshop-confirmation-not-bound-disclosed' }) }
 function Test-Receipt { param([string]$Root) return (Test-Path -LiteralPath (Join-Path $Root '.specrew/runtime/workshop-authority.jsonl')) }
 
