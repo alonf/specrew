@@ -983,7 +983,8 @@ function Get-SpecrewCapturedBoundaryVerdict {
         $visibleBoundary = Get-SpecrewBoundaryLineDisagreement -Text ([string]$turns[$i].text) -MarkerIndex $mm.Index -FromBoundary $mFrom -ToBoundary $mTo
         if (-not [string]::IsNullOrWhiteSpace($visibleBoundary)) {
             $result.Reason = 'boundary-line-contradicts-marker'
-            $result.Detail = ("Specrew: your approval was not recorded: the message you were shown said '{0}', but it was prepared for '{1} -> {2}'. Nothing you wrote is lost and no approval was changed. The crew will show the decision again; after reading it, to approve it, send: approved for {2}" -f $visibleBoundary, $mFrom, $mTo)
+            $result.Detail = ("Specrew: your approval was not recorded: the message you were shown said '{0}', but it was prepared for '{1} -> {2}'. Nothing you wrote is lost and no approval was changed. The crew will show the decision again; after reading it, to approve it, send: approved for {2}" -f $visibleBoundary, $mFrom, $mTo) +
+                "`nTell the human this. Show the packet again in this reply, ending with the boundary line and the marker exactly as the turn-end script prints them."
             return $result
         }
 
