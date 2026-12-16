@@ -1803,7 +1803,8 @@ function Get-ReviewCampaignOpenStop {
 }
 
 function Get-ReviewCampaignStopOtherFindings {
-    # Feature 207 E118: what the review reported besides the open findings, for the stop. Only blocking and major findings
+    # Feature 207 E118 and E123: what the review reported besides the open findings, for the stop and for the sign-off listing
+    # (Get-ReviewCampaignSignoffFindings), so the two never name different findings. Only blocking and major findings
     # hold the review open (the maintainer's count); the ingestor marks one of those down to minor when it states no concrete
     # failure scenario, and a stop that says nothing about it hides a serious finding from the human. Counted from the last
     # round that collected a complete review, with every run since that brought back part of one.
@@ -1823,7 +1824,7 @@ function Get-ReviewCampaignStopOtherFindings {
             $others[$key] = [pscustomobject][ordered]@{
                 finding_id = $key; severity = $severity; title = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'title')
                 location = Get-ReviewAuthorityProperty -Object $finding -Name 'location'
-                demoted_from = $(if ([bool](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted')) { [string](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted_from') } else { '' })
+                demoted = [bool](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted'); demoted_from = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted_from')
             }
         }
     }
@@ -1903,11 +1904,11 @@ function Format-ReviewCampaignStopSurface {
     }
     if ($null -ne $OtherFindings) {
         # Each finding the reviewer called serious is named; one it called minor itself is counted. No line is offered for either.
-        $markedDown = @($OtherFindings | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.demoted_from) })
+        $markedDown = @($OtherFindings | Where-Object { $_.demoted })
         $parts = @(
             if ($markedDown.Count -gt 0) { ('{0} marked down to minor, named here' -f $markedDown.Count) }
             foreach ($severity in @('minor', 'note')) {
-                $count = @($OtherFindings | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.demoted_from) -and [string]$_.severity -ceq $severity }).Count
+                $count = @($OtherFindings | Where-Object { -not $_.demoted -and [string]$_.severity -ceq $severity }).Count
                 if ($count -gt 0) { ('{0} {1}' -f $count, $severity) }
             }
         )
@@ -2117,7 +2118,7 @@ function Get-ReviewCampaignStopStoredAnswerLines {
 function Get-ReviewCampaignSignoffFindings {
     # Feature 203 T008 step (iii) (FR-011, FR-013; maintainer rulings 2026-11-09): what the review leaves behind, finding by
     # finding (id, title, where, severity), never only a count. Every finding still open is not covered (after `stop the
-    # review here` too); every non-gating finding of the reviewed head is a follow-up; every finding the ingestor demoted is
+    # review here` too); every non-gating finding of the last complete round, or of a partial run after it, is a follow-up; every finding the ingestor demoted is
     # named with the reviewer's original severity, because a demoted blocker opens no finding and the loop can end clean on
     # it. Structured (correction 3): the sign-off renders these, the crossing stores them, and the demotion lead reads
     # `demoted_from` here rather than parsing a rendered line.
@@ -2134,17 +2135,9 @@ function Get-ReviewCampaignSignoffFindings {
     foreach ($open in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
         $items.Add((& $item 'not-covered' $open ([string]$open.severity) '')) | Out-Null
     }
-    $loop = Get-ReviewCampaignLoopState -StoreRoot $StoreRoot -CampaignId $CampaignId
-    if ($null -ne $loop.last_spent_result) {
-        $reviewed = Get-ReviewAuthorityProperty -Object $loop.last_spent_result -Name 'findings'
-        foreach ($finding in @($reviewed | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
-            $severity = ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'severity')).Trim().ToLowerInvariant()
-            if ($script:ReviewCampaignGatingSeverities -ccontains $severity) { continue }
-            if ([bool](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted')) {
-                $items.Add((& $item 'demoted' $finding $severity ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted_from')))) | Out-Null
-            }
-            else { $items.Add((& $item 'follow-up' $finding $severity '')) | Out-Null }
-        }
+    foreach ($other in @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        if ($other.demoted) { $items.Add((& $item 'demoted' $other $other.severity $other.demoted_from)) | Out-Null }
+        else { $items.Add((& $item 'follow-up' $other $other.severity '')) | Out-Null }
     }
     return @($items)
 }
