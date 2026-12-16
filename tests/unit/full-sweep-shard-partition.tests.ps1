@@ -189,6 +189,56 @@ finally {
     Remove-Item -LiteralPath $orderBase -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# AT MOST TWO HEAVY FILES AT ONCE (devops/ci-speed, dry run 49865979968). Longest first started the four heaviest files
+# of a shard together, and they ran slower than that runner's speed explains. A file of 200 s or more now waits while two
+# such files run, a shorter file takes the free place, and a serial file still waits for every parallel one. Fixture:
+# three heavy files that sleep 5 s, four light ones that sleep 1 s and a serial one; the trace gives the order of events.
+$capBase = Join-Path ([IO.Path]::GetTempPath()) ('sweep-heavy-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+$capRepo = Join-Path $capBase 'repo'
+$capTemp = Join-Path $capBase 'runner-temp'
+try {
+    foreach ($dir in @((Join-Path $capRepo 'tests/unit'), (Join-Path $capRepo 'tests/support'), $capTemp)) { $null = New-Item -ItemType Directory -Path $dir -Force }
+    $capSweep = Join-Path $capRepo 'tests/full-powershell-test-sweep.ps1'
+    Copy-Item -LiteralPath $sweep -Destination $capSweep
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/support/test-census.ps1') -Destination (Join-Path $capRepo 'tests/support/test-census.ps1')
+    $capSeconds = [ordered]@{ 'heavy-a' = 400; 'heavy-b' = 300; 'heavy-c' = 200; 'light-a' = 199; 'light-b' = 50; 'light-c' = 40; 'light-d' = 30; 'position-key-identity' = 20 }
+    $capFiles = [ordered]@{}
+    foreach ($name in $capSeconds.Keys) {
+        $leaf = if ($name -ceq 'position-key-identity') { "$name.Tests.ps1" } else { "$name.tests.ps1" }
+        $capFiles["tests/unit/$leaf"] = $capSeconds[$name]
+        [IO.File]::WriteAllText((Join-Path $capRepo "tests/unit/$leaf"), ("Start-Sleep -Seconds {0}`nexit 0`n" -f $(if ($name -like 'heavy-*') { 5 } else { 1 })))
+    }
+    [IO.File]::WriteAllText((Join-Path $capRepo 'tests/support/census-durations.json'), ([ordered]@{ built_from = @([ordered]@{ run_id = 1; conclusion = 'success' }); files = $capFiles } | ConvertTo-Json -Depth 5))
+    & git -C $capRepo init --quiet
+    & git -C $capRepo add -- tests
+    & git -C $capRepo -c user.name='Cap Fixture' -c user.email='cap-fixture@example.invalid' commit --quiet -m 'fixture: heavy files'
+    $env:RUNNER_TEMP = $capTemp
+    $capRun = @(& pwsh -NoProfile -NonInteractive -File $capSweep -MaxParallel 4 -PerFileTimeoutSeconds 120 -TraceFiles 2>&1 | ForEach-Object { [string]$_ })
+    $capExit = $LASTEXITCODE
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    $capActive = [Collections.Generic.List[string]]::new()
+    $capStarted = [Collections.Generic.List[string]]::new()
+    $mostHeavy = 0; $mostAtOnce = 0; $besideSerial = 0
+    foreach ($line in $capRun) {
+        if ($line -notmatch '^TRACE (start|end) \S+ tests/unit/(.+?)\.tests\.ps1 ') { continue }
+        $event, $name = $Matches[1], $Matches[2]
+        if ($event -ceq 'end') { $null = $capActive.Remove($name); continue }
+        $capStarted.Add($name); $capActive.Add($name)
+        $mostHeavy = [math]::Max($mostHeavy, @($capActive | Where-Object { $_ -like 'heavy-*' }).Count)
+        $mostAtOnce = [math]::Max($mostAtOnce, $capActive.Count)
+        if ($capActive -ccontains 'position-key-identity') { $besideSerial += $capActive.Count - 1 }
+    }
+    $capOrder = $capStarted -join ','
+    Assert-True ($mostHeavy -eq 2) ("fixture: two files of 200 s or more run at once, never three (most at once: {0}; started {1})" -f $mostHeavy, $capOrder)
+    Assert-True ($mostAtOnce -eq 4 -and $capOrder.StartsWith('heavy-a,heavy-b,light-a,light-b', [StringComparison]::Ordinal)) ("fixture: shorter files take the places a waiting heavy file leaves (most at once: {0}; started {1})" -f $mostAtOnce, $capOrder)
+    Assert-True ($capExit -eq 0 -and ((@($capStarted | Sort-Object) -join ',') -ceq (@($capSeconds.Keys | Sort-Object) -join ','))) ("fixture: every file still runs once, a file that waited included (exit {0}; started {1})" -f $capExit, $capOrder)
+    Assert-True ($capStarted.Count -gt 0 -and $capStarted[$capStarted.Count - 1] -ceq 'position-key-identity' -and $besideSerial -eq 0) ("fixture: the serial file starts last and alone, not in a place a waiting heavy file leaves (files beside it: {0}; started {1})" -f $besideSerial, $capOrder)
+}
+finally {
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    Remove-Item -LiteralPath $capBase -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # (b) The committed durations file says where its numbers come from: at least two green runs, because one run cannot
 # separate a slow file from a slow runner, and a positive speed factor for every shard.
 $durationsPath = Join-Path $repoRoot 'tests/support/census-durations.json'
