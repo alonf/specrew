@@ -44,14 +44,15 @@ BeforeAll {
     }
 
     function Invoke-WithCapturedStderr {
+        # A StringWriter that is never disposed (E121): the first progress, warning or error record makes pwsh keep
+        # whatever [Console]::Error is at that moment and flush it at exit, so a disposed writer ends the whole run.
         param([scriptblock]$Script)
-        $file = [IO.Path]::GetTempFileName()
         $previous = [Console]::Error
-        $writer = [IO.StreamWriter]::new($file)
+        $writer = [IO.StringWriter]::new()
         [Console]::SetError($writer)
         try { $null = & $Script }
-        finally { $writer.Flush(); $writer.Dispose(); [Console]::SetError($previous) }
-        try { return [IO.File]::ReadAllText($file) } finally { [IO.File]::Delete($file) }
+        finally { [Console]::SetError($previous) }
+        return $writer.ToString()
     }
 }
 
