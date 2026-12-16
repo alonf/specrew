@@ -430,8 +430,9 @@ folders and checkout in place.
 
 Runner speed is the median, over the shard's files of 5 to 100 s, of the time taken against
 `census-durations.json`; higher is slower. It is measured in this run, so the last column checks the
-replay's scheduling, not its forecast of which runners we get. Shard 2's 1.48 is slower than any of the
-23 runs the estimates drew from (0.74 to 1.39). Without the limit it would have been longer.
+replay's scheduling, not its forecast of which runners we get. Without the limit it would have been
+longer. (Corrected 17 December: this paragraph called 1.48 slower than any earlier runner. It is not; see
+dry run 7.)
 
 **The forecast was too low.** Before the run, the longest shard was forecast at 27.5 min typical and
 30.3 min at the 90th percentile. It measured 33.8 min.
@@ -525,8 +526,25 @@ exclusions (E67, E105). Every trace line showed the runner's temp folders and ch
 | 4 | passed | 25.3 min | 22.0 min | 1.09 |
 
 **The forecast was too low again.** It gave 26.8 min typical and 27.6 at the 90th percentile for the
-longest shard, and 29.6 at speed 1.48. It measured 31.9 min at 1.51. Dry runs 6 and 7 both met runners
-slower than any of the 23 earlier runs the forecast draws from; here two of four were.
+longest shard, and 29.6 at speed 1.48. It measured 31.9 min at 1.51.
+
+**These runners were not unusual.** Until 17 December these records said that the slow runners of dry runs 6
+and 7 were slower than any seen before. That compared two scales: 0.74 to 1.39 came from a model over all
+runs, 1.48 to 1.51 from `census-durations.json`. On the second scale, all 31 shard timings so far run from
+0.80 to 1.52, and the slowest is from the beta42 publish run. They fall into two groups: 18 between 0.80 and
+1.14, and 13 between 1.33 and 1.52. With four shards, at least one slow runner is the normal case, about nine
+runs in ten. So every limit has to hold at a speed of about 1.5.
+
+**New forecast, from all 31 timings.** For the longest shard, first start to last end:
+
+| | Lowest | 10th percentile | Middle | 90th percentile | Highest |
+| --- | --- | --- | --- | --- | --- |
+| Costs from the model over all runs | 16.8 | 21.7 | 28.5 | 30.0 | 30.6 |
+| Costs from `census-durations.json` | 16.6 | 21.4 | 28.0 | 30.7 | 31.5 |
+
+Checked back on dry run 7 with its own speeds, the shards took 1.01 to 1.11 times what these models give.
+With that added, the range to expect is about 22 to 34 min, and most often 28 to 31. A whole job adds about
+3 min. The back check uses a run that is also in the data.
 
 ### What the changes did
 
@@ -571,7 +589,7 @@ showed no such gap, in one run. The groups are 3 to 14 files, so this is a patte
 | `overclaim-dirty-check-separator` | 676 s | 900 s | 75 % | 1,200 s |
 | `git-path-reads-sweep` | 450 s | 600 s | 75 % | 800 s |
 
-The last column is a proposal. No limit was changed.
+The last column was proposed to the maintainer on 17 December.
 
 ### Files that end processes, side by side, in dry run 7
 

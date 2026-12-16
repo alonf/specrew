@@ -129,3 +129,8 @@ Cross-Platform 49903001712 is red in two jobs. Nothing was rerun, and the dry ru
   A pause of the runner would do that; the log does not prove that it did. The job was green in the 39 runs
   before this one, and this push changed records and one comment line. The case's second half already
   allows for a slow runner; this half does not. The test is not this item's to change.
+
+**304c5d36c is green.** The maintainer agreed to one rerun of the two failed jobs, and the reviewer started it.
+Attempt 2 of Cross-Platform 49903001712 succeeded at 22:11 UTC on 16 December, with install.sh and the Ubuntu
+review runtime both passing. So all three push workflows are green on that commit. The first attempt's two
+failures stay on record above. 207 has the suspected flaky test.
