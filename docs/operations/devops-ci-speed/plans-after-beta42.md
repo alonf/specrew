@@ -112,8 +112,8 @@ identical and in the same order.
 | `...iteration2-over-claim` | 605 s | about 540 s | about 1,190 to 1,350 s | 1,700 s |
 
 "Slowest speed seen" is dry run 6, where the old file had finished five cases but not six at 1,800 s, so
-all nine needed about 2,370 to 2,700 s there. The limit puts the higher figure at 80 %. Neither half has
-run from start to end with the real validator yet; the next census does that.
+all nine needed about 2,370 to 2,700 s there. The limit puts the higher figure at 80 %. **Neither half has
+run start to end with the real validator.** The next census is that proof.
 
 **Each half fails when its behaviour breaks.** In a scratch clone a stand-in validator gave each fixture
 its right answer, then one wrong answer at a time. Both files passed with every answer right. Each of the

@@ -34,6 +34,16 @@ Test and Specrew CI run on every branch, and Lint is a job of Specrew CI, so the
 workflow. The fix adds the three prefixes to that filter, branch filters only, in its own commit after
 the dry run.
 
+## Gates before every push
+
+1. The sweep, registry, lane and structural suites exit 0 on Windows.
+2. **Linux, in WSL.** Required for every change to the sweep (`tests/full-powershell-test-sweep.ps1`), the
+   registry runner (`tests/f198-regression-suite.ps1`), their support files or their suites. These suites
+   exit 0 there: `full-sweep-shard-partition`, `full-sweep-direct-exit`, `f198-registry-dispatch-order`,
+   `every-suite-is-named-by-a-lane` and `regression-harness-isolation`. The four shard lists are the same
+   as on Windows. Added after the red gate on f06e6ed34, by the reviewer's ruling of 16 December.
+3. Governance with the push base, markdownlint, and the home hook files unchanged.
+
 ## Change 1: the sharded release census
 
 What changes:
