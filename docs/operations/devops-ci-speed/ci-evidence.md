@@ -69,8 +69,15 @@ job's result depends on which one it gets.
 
 ### The limits and the registry order: 7d8ae646b
 
-Specrew CI 49858906776 and Test 49858906727 succeeded. Cross-Platform 49858906750 is red in the
-install.sh job only, as described above.
+Specrew CI 49858906776 and Test 49858906727 succeeded. Cross-Platform 49858906750 was red in the
+install.sh job only, as described above. The maintainer approved rerunning that job ("yes to all", 16
+December), and the reviewer ran it. Attempt 2 at 21:28 failed on archive.ubuntu.com, whose noble-updates
+index had an unexpected size ("Mirror sync in progress"). Attempt 3 at 21:32 passed, so 7d8ae646b is
+green in all three workflows.
+
+The reviewer measured the servers at 21:29: 91.189.91.81, .82 and .83 served a noble-updates index ten
+hours older than nine other addresses did, and were behind on security.ubuntu.com too. Each failure of
+the day whose address is recorded came from one of those three.
 
 The F-198 registry ran longest first in CI for the first time: 137 suites green in 8.2 minutes. The run
 before, on c027fa855 in registry order, took 9.1 minutes with 136 suites. The replay estimate was 7.3.

@@ -49,6 +49,8 @@ the cuts below are where the code divides, not yet where the time does.
 | 4 | `deployed-engine-launch` | 381 | Split in two: the review command, and the hook, gate and path cases |
 | 5 | `message-identity` | 318 | Split in two: the recording cases, and the six round 1 findings |
 
+**Decided on 16 December:** the maintainer answered "yes to all" to steps 1 and 2. Step 1 is built.
+
 **1. The census runs the contract lane's work twice.** `validation-contract-lane.ps1` only starts seven
 other scripts, one after the other. All seven are census files already, so each runs on its own as well.
 Leaving the wrapper out saves 476 of the census's 16,287 file seconds, and removes the longest file of
@@ -129,12 +131,23 @@ checks ran:
 
 **What it would not fix.**
 
-- A server that stays behind. 91.189.91.83 still answered 404 nearly an hour after the first failure.
-  Waiting two minutes does not help with that. A retry helps only if it reaches another server, and
-  nothing guarantees that it does.
+- A server that stays behind, if the retry reaches it again. Waiting does not help: three servers
+  (91.189.91.81, .82 and .83) were about ten hours behind on 16 December. Only another server helps.
 - An outage of the Microsoft package feed, the PowerShell Gallery, npm or GitHub. The build retry covers
   a short one; the install.sh retry covers none of them.
 - A real fault in the Dockerfile: it fails three times and costs a few minutes more.
+
+**Does a retry reach another server?** A new apt command usually does; apt's own retry does not.
+Measured on 16 December in Ubuntu 24.04 with apt 2.8.4, under WSL on the laptop:
+
+- archive.ubuntu.com resolved to 12 IPv4 addresses, and the resolver moved the list on by one at each
+  lookup. Twelve separate apt commands used twelve different addresses.
+- With `Acquire::Retries=3`, a 404 was asked for once and not retried. So that setting is no remedy.
+
+So the retry has to start `apt-get update` again and then the install, as both steps above do. With 3 of
+12 servers behind, a try that picks one at random fails about one time in four. Three tries in a row can
+still fail: the three are next to each other in the list. A hosted runner uses another resolver, which
+was not measured.
 
 **Not in this proposal: the product script.** `install.sh` runs `apt-get update` and `apt-get install`
 once each time, so a user who meets such a server sees the same failure. Whether the script should retry
