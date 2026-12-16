@@ -20,6 +20,9 @@ function Get-SpecrewTestCensusExclusions {
     [ordered]@{
         'tests/full-powershell-test-sweep.ps1'             = 'runner, not a suite: the release full sweep; it runs this census'
         'tests/f198-regression-suite.ps1'                  = 'runner, not a suite: the curated F-198 registry; Specrew CI runs it, so the scripts it lists count as named (see the registries below)'
+        # The maintainer's "yes to all" of 16 Dec 2026. tests/unit/full-sweep-shard-partition.tests.ps1 reads its list and
+        # fails when a script on it is not in this census.
+        'tests/integration/validation-contract-lane.ps1'   = 'runner, not a suite: a job of Specrew CI on every push; it only starts scripts that are each in this census in their own right'
         'tests/f198-iteration006-foundation.ps1'           = 'runner, not a suite: runs a fixed list of continuous-co-review suites that are each named in their own right'
         'tests/cross-platform-verify.ps1'                  = 'runner, not a suite: the cross-platform verification entry point; runs suites that are each named in their own right'
         'tests/bootstrap/TurnRecordTestSupport.ps1'        = 'support helper outside tests/support/: dot-sourced by the bootstrap suites'

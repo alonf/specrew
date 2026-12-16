@@ -101,9 +101,8 @@ $fileTimeoutOverrides = @{
     # four-way census on 56c8829f. devops/ci-speed: it took 473 of 600 s in the beta42 publish run, and about 540 to 565
     # on the slowest runner seen, by estimate. The maintainer's "yes to both" of 19:17 on 16 Dec 2026: 900 s.
     'tests\unit\message-identity.tests.ps1' = 900
-    # 207 (E101): the beta42 census on 49f6425cb timed these two and validator-hardening-iteration2 (below) out at 420
-    # seconds under the four-way overlap. deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
-    'tests\integration\validation-contract-lane.ps1' = 900
+    # 207 (E101): the beta42 census on 49f6425cb timed this one, validation-contract-lane (no longer a census file)
+    # and validator-hardening-iteration2 out at 420 seconds under the four-way overlap. deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
     'tests\unit\deployed-engine-launch.tests.ps1' = 900
     # 207 (E101, E107): the second beta42 census (dry run 49267989980) timed these out at 600 and 420 seconds. Alone
     # on a machine about half the runner's speed: 1,453.6 and 380.3 seconds. Both run validate-governance over a fixture
@@ -111,9 +110,8 @@ $fileTimeoutOverrides = @{
     # 14:52 on 14 Dec 2026: "Yes, 1,800 s and 900 s (Recommended)".
     'tests\integration\validator-hardening-iteration2.ps1' = 1800
     'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 900
-    # devops/ci-speed: in dry runs 1 to 4 these three files reached 91, 90 and 84 % of their limits (547.7 of
-    # 600 s for validation-contract-lane above, 378.3 and 350.9 of 420 s for the two below). The maintainer chose
-    # 900, 600 and 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)".
+    # devops/ci-speed: in dry runs 1 to 4 these two files reached 90 and 84 % of their limits (378.3 and 350.9 of
+    # 420 s). The maintainer chose 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)".
     'tests\unit\git-path-reads-sweep.tests.ps1' = 600
     'tests\unit\host-binding-match.tests.ps1' = 600
     # 340 of 420 s in dry run 49761161505, on the slowest runner seen. The same decision of 16 Dec 2026, 19:17: 600 s.
@@ -163,7 +161,6 @@ $shardDefaultSeconds = 45
 # reshuffle most of the census, and the first three alone put two more pairs of process-killing suites side by side.
 # They keep the price they had before. W7's measured durations replace this table.
 $shardPriceSeconds = @{
-    'tests\integration\validation-contract-lane.ps1' = 300
     'tests\unit\git-path-reads-sweep.tests.ps1' = 45
     'tests\unit\host-binding-match.tests.ps1' = 45
     'tests\unit\message-identity.tests.ps1' = 300
