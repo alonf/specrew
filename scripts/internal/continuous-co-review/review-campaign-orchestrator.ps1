@@ -1802,12 +1802,42 @@ function Get-ReviewCampaignOpenStop {
     return $stillOpen[-1].pause
 }
 
+function Get-ReviewCampaignStopOtherFindings {
+    # Feature 207 E118: what the review reported besides the open findings, for the stop. Only blocking and major findings
+    # hold the review open (the maintainer's count); the ingestor marks one of those down to minor when it states no concrete
+    # failure scenario, and a stop that says nothing about it hides a serious finding from the human. Counted from the last
+    # round that collected a complete review, with every run since that brought back part of one.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $others = [ordered]@{}
+    $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
+            Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' })
+    foreach ($result in $results) {
+        if (Test-ReviewResultSpendsRound -Result $result) { $others.Clear() }
+        $resultFindings = Get-ReviewAuthorityProperty -Object $result -Name 'findings'
+        foreach ($finding in @($resultFindings | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
+            $severity = ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'severity')).Trim().ToLowerInvariant()
+            $key = Get-ReviewCampaignFindingKey -Finding $finding
+            if ($script:ReviewCampaignGatingSeverities -ccontains $severity) { continue }
+            $others[$key] = [pscustomobject][ordered]@{
+                finding_id = $key; severity = $severity; title = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'title')
+                location = Get-ReviewAuthorityProperty -Object $finding -Name 'location'
+                demoted_from = $(if ([bool](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted')) { [string](Get-ReviewAuthorityProperty -Object $finding -Name 'demoted_from') } else { '' })
+            }
+        }
+    }
+    return @($others.Values)
+}
+
 function Format-ReviewCampaignStopSurface {
     # FR-011: every review stop in one layout - why; what happened, counted; the one decision; the lines the human can
     # send, each stating its consequence. No line asks for a round (FR-006).
     [OutputType([string[]])]
     param(
         [Parameter(Mandatory)]$Stop, [AllowEmptyCollection()][object[]]$OpenFindings = @(), [AllowNull()]$PendingCrossing = $null,
+        # Feature 207 E118: Get-ReviewCampaignStopOtherFindings. Every caller passes it; left out, the stop says nothing about them.
+        [AllowNull()][AllowEmptyCollection()][object[]]$OtherFindings = $null,
         # One sentence per line the human already typed for this stop (Get-ReviewCampaignStopStoredAnswerLines).
         [AllowEmptyCollection()][string[]]$StoredAnswerLines = @()
     )
@@ -1866,10 +1896,27 @@ function Format-ReviewCampaignStopSurface {
     $lines.Add('Specrew review stopped - your decision is needed.') | Out-Null
     $lines.Add('Why: ' + $why) | Out-Null
     $lines.Add(('What happened: {0} of {1} rounds used; {2} open.' -f $used, $total, $(if ($findings.Count -eq 1) { '1 finding' } else { ('{0} findings' -f $findings.Count) }))) | Out-Null
+    $whereOf = { param($location) if ($null -eq $location -or [string]::IsNullOrWhiteSpace([string]$location)) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) } }
     foreach ($finding in $findings) {
-        $location = $finding.location
-        $where = if ($null -eq $location) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) }
+        $where = & $whereOf $finding.location
         $lines.Add(('  - {0} ({1}) {2}{3}' -f $(if ($finding.finding_id) { $finding.finding_id } else { $finding.finding_key }), $finding.severity, $finding.title, $where)) | Out-Null
+    }
+    if ($null -ne $OtherFindings) {
+        # Each finding the reviewer called serious is named; one it called minor itself is counted. No line is offered for either.
+        $markedDown = @($OtherFindings | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.demoted_from) })
+        $parts = @(
+            if ($markedDown.Count -gt 0) { ('{0} marked down to minor, named here' -f $markedDown.Count) }
+            foreach ($severity in @('minor', 'note')) {
+                $count = @($OtherFindings | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.demoted_from) -and [string]$_.severity -ceq $severity }).Count
+                if ($count -gt 0) { ('{0} {1}' -f $count, $severity) }
+            }
+        )
+        $lines.Add($(if ($OtherFindings.Count -eq 0) { 'Also reported: no other findings.' }
+                elseif ($OtherFindings.Count -eq 1) { ('Also reported: 1 other finding that does not hold the review open ({0}).' -f $parts[0]) }
+                else { ('Also reported: {0} other findings that do not hold the review open ({1}).' -f $OtherFindings.Count, ($parts -join '; ')) })) | Out-Null
+        foreach ($finding in $markedDown) {
+            $lines.Add(('  - {0} (reported as {1}, recorded as {2} because it states no concrete failure scenario) {3}{4}' -f $finding.finding_id, $finding.demoted_from, $finding.severity, $finding.title, (& $whereOf $finding.location))) | Out-Null
+        }
     }
     $lines.Add('Your decision: ' + $decision) | Out-Null
     $lines.Add('Send one of these lines as a normal chat message (a reply inside a question UI or picker is not captured):') | Out-Null
@@ -2192,7 +2239,7 @@ function Add-ReviewCampaignCrewStop {
     $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue $recommendation -Force
     $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact
     $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
-    return [pscustomobject]@{ written = $true; reason = $Kind; message = ''; stop = $fact; surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings) }
+    return [pscustomobject]@{ written = $true; reason = $Kind; message = ''; stop = $fact; surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) }
 }
 
 function Invoke-ReviewCampaignHaltLanding {
@@ -2251,7 +2298,8 @@ function New-ReviewCampaignOpenStopRefusal {
         resolved_design_context = if ($null -ne $DesignContext) { @($DesignContext.resolved_refs) } else { @() }
         unresolved_design_context = @()
         pause = $Stop; pause_decision = $null; pause_run_id = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'run_id')
-        pause_surface = @(Format-ReviewCampaignStopSurface -Stop $Stop -OpenFindings $openFindings -StoredAnswerLines $storedLines)
+        pause_surface = @(Format-ReviewCampaignStopSurface -Stop $Stop -OpenFindings $openFindings -StoredAnswerLines $storedLines `
+                -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId ([string]$Identity.campaign_id)))
         continuation_authorized = $false; continuation_reason = ('review-stop-open:' + $kind)
         diagnostics = @($Diagnostics)
     }
@@ -2357,7 +2405,7 @@ function Add-ReviewCampaignRoundPause {
     $recorded = $false
     try { $recorded = [bool](Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact).created }
     catch { $recorded = $false }
-    $surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings)
+    $surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
     return [pscustomobject]@{ recorded = $recorded; decision = $decision; fact = $fact; surface = $surface; stop_kind = $stopKind }
 }
 

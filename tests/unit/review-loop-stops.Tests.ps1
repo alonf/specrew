@@ -358,6 +358,15 @@ Describe 'every stop counts the findings that do not hold the review open, and n
         $surface | Should -Match '(?m)^Also reported: no other findings\.$'
         $surface | Should -Not -Match 'Lock is never released'
     }
+
+    It 'no caller in the product leaves them out' {
+        $calls = @(foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'scripts') -Recurse -File -Filter '*.ps1')) {
+                $ast = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Format-ReviewCampaignStopSurface' }, $true)
+            })
+        $calls.Count | Should -BeGreaterOrEqual 4 -Because 'a check that reads no call proves nothing'
+        @($calls | Where-Object { $_.Extent.Text -cnotmatch ' -OtherFindings ' } | ForEach-Object { '{0}:{1}' -f (Split-Path -Leaf $_.Extent.File), $_.Extent.StartLineNumber }) | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'stop (d) and infra_failure_cap: a free run still counts, and an exhausted order is a pause fact (FR-009, FR-006(d))' {
