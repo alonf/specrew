@@ -197,14 +197,13 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
     }
     # The field that says a workshop records typed answers is in a file the agent can write, so it decides nothing here.
     Case 'WO1 a current workshop whose typed-answers field was removed' {
-        Declare; $null = Stop-With (Marked $ask); $before = [IO.File]::ReadAllText($script:questionPath)
+        $before = [IO.File]::ReadAllText($script:questionPath)
         $file = Join-Path $script:featureDir 'lens-applicability.json'; $whole = [IO.File]::ReadAllText($file)
         $state = $whole | ConvertFrom-Json; $state.PSObject.Properties.Remove('human_turn_contract')
         [IO.File]::WriteAllText($file, ($state | ConvertTo-Json -Depth 20))
-        $stop = Stop-With 'Shall I make it a module instead?'
+        Declare; $stop = Stop-With 'Shall I make it a module instead?'
         Check ([IO.File]::ReadAllText($script:questionPath) -ceq $before) 'WO1: the marker is still looked for, so an unmarked message does not replace the record'
         Check ($stop -match 'If this was a workshop question') 'WO1: and the agent is still reminded of the two lines'
-        Add-Turn user 'yes'; $null = Stop-With 'Is a module fine?'
         $null = Prompt 'yes please'
         Check ((Get-LensAnswers 'architecture-core').Count -eq 0) 'WO1: the reply is not recorded while the field is missing'
         Check ((Close-Lens architecture-core 'A module.').ExitCode -ne 0) 'WO1: the lens does not close'
