@@ -794,7 +794,13 @@ function Update-SpecrewWorkshopQuestionHandover {
             if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
             return
         }
-        if ($Presentation -eq 'marker-missing' -and (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+        if ($Presentation -eq 'marker-missing' -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+            # The prompt hook trusts a record without a presentation when the last message is its question: an update left it,
+            # and no turn end of this version has run since. This is one, so a record still without it did not come that way.
+            $kept = $null
+            try { $kept = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 20 -ErrorAction Stop } catch { $kept = $null }
+            if ($null -ne $kept -and $kept.PSObject.Properties['presentation'] -and -not [string]::IsNullOrWhiteSpace([string]$kept.presentation)) { return }
+        }
         $dir = Split-Path -Parent $path
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         $phase = if ($Decision.PSObject.Properties['phase'] -and [string]$Decision.phase -in @('product-domain','agenda','lens')) { [string]$Decision.phase } else { 'lens' }
