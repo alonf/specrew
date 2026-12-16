@@ -20,7 +20,8 @@ after this branch reaches `main`. Until then, a nightly run would have to be dis
    night. One definition, so the two cannot drift apart. The release gate keeps `needs` on all shards.
 2. The nightly tests the branch named in a repository variable that the maintainer sets, for example
    the current feature branch. With no variable it tests `main`.
-3. It is skipped when that commit already has a green census, and says so in its summary.
+3. It is skipped only when that commit already has a green census with no file excluded, and says so in
+   its summary. The beta42 census excluded two files, so it would not count.
 4. A red night opens or updates one tracking issue, as the existing nightly truth-check does. It never
    reruns itself.
 5. It is extra evidence. It does not replace the release gate and cannot satisfy it.
@@ -43,7 +44,7 @@ the cuts below are where the code divides, not yet where the time does.
 | Order | File | Seconds | Proposal |
 | --- | --- | --- | --- |
 | 1 | `validation-contract-lane` | 476 | Take it out of the census, keep it in Specrew CI |
-| 2 | `validator-hardening-iteration2` | 904 | Split in three: approval reuse, over-claim, classifier with `specrew start` |
+| 2 | `validator-hardening-iteration2` | 904 | Split in two: approval reuse, and over-claim with the classifier and `specrew start` cases |
 | 3 | `conformance-detection` | 310 | Split by packet behaviour after a per-case measurement (86 fixtures) |
 | 4 | `deployed-engine-launch` | 381 | Split in two: the review command, and the hook, gate and path cases |
 | 5 | `message-identity` | 318 | Split in two: the recording cases, and the six round 1 findings |
@@ -55,9 +56,34 @@ its shard. It stays the Contract lane job in Specrew CI, on every push. Guard: a
 wrapper's list and fails if one of the seven is missing from the census. Like every change to the list
 of census files, each step here moves other files between shards, so each needs the placement check.
 
+All seven passed on their own in the beta42 publish run, 49802600045. The wrapper took 423 s there.
+
+| Script in `tests/integration/` | Shard | Seconds |
+| --- | --- | --- |
+| `start-command.ps1` | 4 | 145 in attempt 1, 244 in attempt 2 |
+| `lifecycle-trace-contract.ps1` | 1 | 63 |
+| `review-command.ps1` | 3 | 39 |
+| `discovery-surface-contract.ps1` | 2 | 3 |
+| `handoff-governance-jargon-response-test.ps1` | 2 | 2 |
+| `handoff-governance-plain-language-response-test.ps1` | 4 | 1 in attempt 1, 2 in attempt 2 |
+| `handoff-governance-review-file-reference-test.ps1` | 3 | 1 |
+
 **2. `validator-hardening-iteration2`** is the longest file and sets the shortest possible shard. Its
 nine validator fixtures, five classifier cases and three `specrew start` runs do not depend on each
-other. The part with `specrew start` keeps its private home rules.
+other. Measured per case on the laptop on 16 December, with other work on the machine, so the shares
+count and not the seconds:
+
+| Part | Cases | Seconds per case | Sum |
+| --- | --- | --- | --- |
+| Approval reuse, two iterations each | 3 | 199, 211, 239 | 649 |
+| Over-claim | 6 | 138, 127, 131, 27, 129, 117 | 669 |
+| Classifier | 5 | about 1 | 5 |
+| `specrew start` with the classifier | 3 runs | about 13 | 40 |
+
+Of the 1,363 s, 1,233 s (90 %) is one call per case to `validate-governance`. So the measurement changes
+the cut: approval reuse in one file, over-claim in another, and the 45 s of classifier and start cases
+kept with either. Two files of about equal length, not three. It also shows that E107's fix, in the
+validator itself, would shorten this file more than any split.
 
 **3 to 5.** `conformance-detection` is in the F-198 registry, whose entry is split with it.
 `deployed-engine-launch` is named in the verification plan, which belongs to the 207 crew, so those
@@ -77,3 +103,38 @@ word, as does `process-identity-kill` on every push, on Windows and Linux.
 Plan B step 1, then step 2, each with a dry run. They shorten the release check most. Then the
 speed-corrected W7, because the splits change its inputs. Plan A can be built at any time, but its
 schedule waits for `main`.
+
+## Plan C: two jobs that fail when an Ubuntu server is out of step
+
+A proposal only. On 16 December two jobs failed while apt was fetching packages, before any of our own
+checks ran:
+
+- **The install.sh job** (`cross-platform-validation.yml`, on every push): 404 for four packages that
+  the index listed, twice, from 91.189.91.83.
+- **The Docker harness** (`publish-module.yml`, job `prepublish-validation`, which gates a release): the
+  package index had an unexpected size, "Mirror sync in progress?", from 91.189.91.81.
+
+**Smallest remedy, in the workflows only.**
+
+1. **Docker harness:** try `docker build` up to three times, 60 and then 120 seconds apart. A failed
+   layer is not cached, so each try runs `apt-get update` again. Only the build is retried. The harness
+   itself, `docker run`, still runs once.
+2. **install.sh job:** run the container step up to three times, each in a fresh container, and only
+   when the output of the failed try contains apt's "Failed to fetch". Any other failure is red at once.
+3. Each retry writes a warning on the run that quotes the apt error, so a retry is never quiet.
+
+**What it would not fix.**
+
+- A server that stays behind. 91.189.91.83 still answered 404 nearly an hour after the first failure.
+  Waiting two minutes does not help with that. A retry helps only if it reaches another server, and
+  nothing guarantees that it does.
+- An outage of the Microsoft package feed, the PowerShell Gallery, npm or GitHub. The build retry covers
+  a short one; the install.sh retry covers none of them.
+- A real fault in the Dockerfile: it fails three times and costs a few minutes more.
+
+**Not in this proposal: the product script.** `install.sh` runs `apt-get update` and `apt-get install`
+once each time, so a user who meets such a server sees the same failure. Whether the script should retry
+or explain it is for the 207 crew. The job's retry must not hide that question, which is why it warns.
+
+**Decision for the maintainer.** Both workflow changes. The Docker one touches the release workflow, so
+it needs a dry run.

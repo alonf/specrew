@@ -407,3 +407,71 @@ Longest first gives most of the gain. On top of it, W7 does not change the typic
 slow runner sets the time; it shortens the slow runs by about 3 to 4 minutes. These are estimates: the
 replay keeps each file's time the same whatever runs beside it, and longest first puts the heavy files
 side by side. A dry run has to confirm them, with the files near their limits watched.
+
+## Dry run 6: the first with longest first, red
+
+Run 49865979968 on 7d8ae646b, 16 December, `release_mode=dry-run`, one attempt, nothing rerun. The run
+is red for two separate reasons, so it is not a green dry run. Its usable part is the census measurement.
+
+1. `prepublish-validation` failed while building its Docker image: an Ubuntu package index had an
+   unexpected size ("Mirror sync in progress?"). None of our checks had started. See `ci-evidence.md`.
+2. Census shard 2 failed: `validator-hardening-iteration2` was stopped at its 1,800 s limit. Its output
+   showed the first five of its nine validator cases passed and no failed assertion.
+
+All 608 files ran, each in one shard, as listed; 607 passed. Every trace line showed the runner's temp
+folders and checkout in place.
+
+| Shard | Result | Whole job | First start to last end | Runner speed | Replay estimate at that speed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | passed | 22.3 min | 19.1 min | 1.35 | 20.7 min |
+| 2 | failed | 37.1 min | 33.8 min | 1.48 | 33.2 min |
+| 3 | passed | 23.9 min | 19.7 min | 1.08 | 20.0 min |
+| 4 | passed | 26.5 min | 21.9 min | 1.11 | 22.9 min |
+
+Runner speed is the median, over the shard's files of 5 to 100 s, of the time taken against
+`census-durations.json`; higher is slower. It is measured in this run, so the last column checks the
+replay's scheduling, not its forecast of which runners we get. Shard 2's 1.48 is slower than any of the
+23 runs the estimates drew from (0.74 to 1.39), and its 33.8 min is beyond the 30.3 min given as the
+90th percentile. Without the limit it would have been longer.
+
+### Files above 80 % of their limit
+
+| File | Seconds | Limit | Share |
+| --- | --- | --- | --- |
+| `validator-hardening-iteration2` | stopped at 1,800 | 1,800 | 100 % |
+| `conformance-detection` | 774 | 900 | 86 % |
+
+Next are `git-path-reads-sweep` (450 of 600 s, 75 %) and `message-identity` (643 of 900 s, 71 %).
+`message-identity` would have been stopped at its earlier limit of 600 s.
+
+### Why shard 2 timed out: partly known
+
+- **The runner was slow.** At 1.48, the replay's cost for this file (1,074 s) gives about 1,590 s, 88 %
+  of the limit. So the limit is thin on a slow runner in any start order.
+- **The four heaviest files of the shard started together**, which is new with longest first. Beyond the
+  runner's speed they took 1.1 to 1.5 times the replay's cost, or 1.2 to 1.7 times the cost in
+  `census-durations.json`. Heavy files in the other shards ranged from 0.7 to 1.2 by that second
+  measure, so the effect is not shown to be general. One run cannot separate it from a runner that was
+  slower in its first minutes.
+- **Not explained.** The other heavy files had ended by 774 s, and the files after that ran at about
+  1.5. The file still finished only five cases in 1,800 s. Whether the sixth was slow or stuck is not
+  known, because the output carries no times.
+
+The replay keeps a file's time the same whatever runs beside it. This run is a reason not to trust that
+for heavy files.
+
+### Files that end processes, side by side
+
+| Pair | Shard | Measured | Replay |
+| --- | --- | --- | --- |
+| `inline-reviewer-containment` and `bounded-verification` | 3 | overlapped 18.6 s | about 16 s |
+| `isolated-task-tree-kill` and `review-windows-runtime` | 2 | gap 0.3 s | gap about 0 s |
+| `process-identity-kill` and `hook-binding-per-project` | 3 | gap 0.1 s | overlap about 1 s |
+
+All six passed. E120 is not indicated for the timeout: no case failed an assertion, and none of these
+files ran beside the one that was stopped. 207's E120 fix is not in this commit.
+
+### What follows
+
+Longest first is not ready for a release: it has no green dry run, and E120's fix is not merged here.
+The options are with the reviewer. No limit, order or workflow was changed after this run.

@@ -57,5 +57,26 @@ security.ubuntu.com returned "404 Not Found" for four python3.12 packages that i
 listed. apt stopped with exit code 100 before the step's own checks ran. The commit does not touch the
 installer or that workflow.
 
-The maintainer approved one rerun of that job ("Rerun the failed job", 16 December), and it passed.
-Why the index and the files did not match at that moment is not known.
+The maintainer approved one rerun of that job ("Rerun the failed job", 16 December), and it passed. That
+pass did not show the fault was gone: the rerun installed the older 3.12.3-1ubuntu0.18 packages from
+archive.ubuntu.com and never asked for the new ones.
+
+The same job failed again on the next push, 7d8ae646b (run 49858906750), on the same four packages at
+version 3.12.3-1ubuntu0.19 and from the same server address, 91.189.91.83. The reviewer measured it at
+about 19:30: that address still answered 404 for one of them, python3.12-minimal, while two other
+addresses of security.ubuntu.com served it. So at least one server lags behind the others, and the
+job's result depends on which one it gets.
+
+### The limits and the registry order: 7d8ae646b
+
+Specrew CI 49858906776 and Test 49858906727 succeeded. Cross-Platform 49858906750 is red in the
+install.sh job only, as described above.
+
+The F-198 registry ran longest first in CI for the first time: 137 suites green in 8.2 minutes. The run
+before, on c027fa855 in registry order, took 9.1 minutes with 136 suites. The replay estimate was 7.3.
+One run on one runner cannot separate the new order from that runner's speed, so this does not yet
+measure the gain.
+
+The timing artifact `f198-registry-timing` was read in full: suite descriptions, paths inside the
+repository, kind, status, exit code, durations, limits, and start and end times. It holds no machine
+name, profile path or other private data.
