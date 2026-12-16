@@ -1,3 +1,4 @@
+# specrew-test-home: not-a-writer - holds helpers and the path of specrew-start.ps1 for the two scripts that load it; runs no Specrew entry point itself
 # Shared by tests/integration/validator-hardening-iteration2-approval-reuse.ps1 and -over-claim.ps1, which were one file
 # until 16 Dec 2026 (the maintainer's "yes to all"): it reached its 1,800 s limit in dry run 49865979968. Dot-sourced,
 # so $script: is the test that loads it. The helpers are the old file's, unchanged.
