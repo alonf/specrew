@@ -222,6 +222,19 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
         Check ((Get-LensAnswers 'architecture-core').Count -eq 0) 'WO2: no typed answer is recorded for it, as before'
         Check ((Close-Lens architecture-core 'One script.').ExitCode -ne 0) 'WO2: and the lens writer does not close its lens, as before'
     }
+    # A record with no presentation field is from before this rule, and is trusted when the last message is its question. The turn
+    # end of this version always writes the field, so a record without it that passes a turn end was not left by an update.
+    Case 'WO3 a record without its presentation field, written before the turn ends' {
+        $other = 'I can also tidy the folder names while I am here. Shall I do that?'
+        Declare
+        $forged = [ordered]@{ schema = 'v3'; status = 'workshop-active'; scope = 'feature'; feature_ref = $feature; iteration_number = ''; lens = 'architecture-core'; phase = 'lens'; agenda_status = 'confirmed'; question = $other
+            message_hash = (Get-OldIdentity @('feature', $feature, '', 'architecture-core', $other)); artifact_path = (Join-Path $script:featureDir 'lens-applicability.json'); recorded_at = [DateTimeOffset]::UtcNow.ToString('o') }
+        [IO.File]::WriteAllText($script:questionPath, ($forged | ConvertTo-Json))
+        $null = Stop-With $other
+        $out = Prompt 'yes, do that'
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0) 'WO3: the reply to another question is not recorded as the lens answer'
+        Check ($out -match 'If you were answering the workshop question, it was not recorded') 'WO3: and the human is told'
+    }
     Case 'WM3 the marker names another lens' {
         Declare; $null = Stop-With (Marked $ask 'code-implementation')
         Check ((Get-Field (Get-Record) 'phase') -ne 'lens') 'WM3: no lens question is recorded as shown'
