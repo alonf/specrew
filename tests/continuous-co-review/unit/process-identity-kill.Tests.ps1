@@ -448,12 +448,14 @@ Describe 'E114 source guard: no kill path asks taskkill for a whole tree' {
 
 Describe 'E114 kill-site guard: every place that can end a process is on the reviewed list' {
     BeforeAll {
-        # What counts as a kill site, in code (comments are blanked first): the cmdlets and their aliases, the native
-        # commands, the .NET and Win32 calls, the CIM method, the cgroup file, and any lookup or call of `kill`.
+        # What counts as a kill site, in code (comments are blanked first). In order: the cmdlets, with Stop-Process's
+        # aliases spps and kill; the native commands; killpg and kill(2), also through P/Invoke; the .NET methods and
+        # WMI/CIM Terminate; the Win32 calls; the cgroup file; and any lookup or call of a program named kill.
         $script:KillPattern = '(?i)' + (@(
-                '\bStop-Process\b', '\bspps\b', '\bStop-Job\b', '\btaskkill\b', '\bpkill\b', '\bkillall\b', '\bkillpg\b'
-                '\.\s*(Kill|Terminate|CloseMainWindow)\s*\(', '\bTerminate(Process|JobObject)\b'
-                '-MethodName\s+[''"]?Terminate\b', 'cgroup\.kill\b'
+                '\bStop-Process\b', '\bspps\b', '\bStop-Job\b', '\btaskkill\b', '\btskill\b', '\bpkill\b', '\bkillall\b', '\bwmic\b'
+                '\bkillpg\b', '\bkill\('
+                '\.\s*(Kill|Terminate|CloseMainWindow)\s*\(', 'Terminate(Process|JobObject)\b'
+                '-(Method)?Name\s+[''"]?Terminate\b', 'cgroup\.kill\b'
                 '-Name\s+[''"]?kill\b', '[''"]kill[''"]', '/kill\b', '(^|[;|&{(=])\s*kill\s+\S', '&\s*\$\w*kill\w*'
             ) -join '|')
 
@@ -493,7 +495,7 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
             @{ file = $tree; count = 1; text = '$p.Kill()'; why = 'THE kill: Stop-SpecrewVerifiedProcess ends the handle whose start time it has just compared' }
             @{ file = $tree; count = 1; text = 'public static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);'; why = 'the declaration' }
             @{ file = $tree; count = 1; text = 'try { $terminated = [bool][SpecrewJobNative]::TerminateJobObject($Containment.job_handle, 137) } catch { $terminated = $false }'; why = 'the job holds only the child we assigned to it and that child''s own children' }
-            @{ file = $tree; count = 1; text = 'try { & $killBin.Source -TERM -- "-$pgid" 2>$null } catch { $null = $_ }'; why = 'the group of a leader whose start time matched, or that is gone: then it is the run''s own group if the caller watched the leader end. OPEN: for a reaper acting on an old record, a group under a gone leader''s number is not proven to be the run''s' }
+            @{ file = $tree; count = 1; text = 'try { & $killBin.Source -TERM -- "-$pgid" 2>$null } catch { $null = $_ }'; why = 'the group of a leader whose start time matched, or that is gone: then it is the run''s own group if the caller watched the leader end. OPEN (E116): for a reaper acting on an old record, a group under a gone leader''s number is not proven to be the run''s' }
             @{ file = $tree; count = 1; text = 'try { & $killBin.Source -KILL -- "-$pgid" 2>$null } catch { $null = $_ }'; why = 'the same group, after the close request' }
             @{ file = $tree; count = 1; text = 'try { & $killBin.Source -KILL -- ("-{0}" -f $pgid) 2>$null } catch { $null = $_ }'; why = 'the same group at the end of the run, skipped when the leader''s number is held by another process' }
             @{ file = 'scripts/init/_utilities.ps1'; count = 1; text = '$process.Kill($true)'; why = $held }
@@ -504,7 +506,7 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
             @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'try { [IO.File]::WriteAllText((Join-Path ([string]$Descriptor.path) ''cgroup.kill''), ''1'', [Text.UTF8Encoding]::new($false)) } catch { $null = $_ }'; why = 'the kernel ends the members of the review''s own cgroup; no process number is involved' }
             @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'try { if (-not $probe.HasExited) { $probe.Kill($true); [void]$probe.WaitForExit(5000) } } catch { $null = $_ }'; why = $held }
             @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'public static extern int killpg(int pgrp, int sig);'; why = 'the declaration' }
-            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { $null = [SpecrewReviewMacSignalNative]::killpg($pgid, 15) } catch { $null = $_ }'; why = 'the group of the reviewer host this port started and holds; recovery after a crash refuses a leader whose start time differs. OPEN: with the leader gone, recovery does not prove the group is the run''s' }
+            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { $null = [SpecrewReviewMacSignalNative]::killpg($pgid, 15) } catch { $null = $_ }'; why = 'the group of the reviewer host this port started and holds; recovery after a crash refuses a leader whose start time differs. OPEN (E116): with the leader gone, recovery does not prove the group is the run''s' }
             @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { $null = [SpecrewReviewMacSignalNative]::killpg($pgid, 9) } catch { $null = $_ }'; why = 'the same group, after the close request' }
             @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { if (-not $process.HasExited) { $process.Kill($true); [void]$process.WaitForExit(5000) } } catch { $null = $_ }'; why = $held }
             @{ file = ($ccr + 'review-posix-process-host.ps1'); count = 1; text = 'try { $reviewer.Kill($true) } catch { $null = $_ }'; why = $held }
@@ -523,7 +525,8 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
         foreach ($shape in @(
                 'Stop-Process -Id $x -Force', 'spps $x', 'taskkill /PID $x', '& pkill -P $x', 'kill $x', '$x | kill -Force', 'if ($y) { kill $x }', '& kill -9 $x', '$k = Get-Command kill; & $killer $x'
                 '$p.Kill()', '$p.Kill($true)', '$p . Kill ($true)', '$p.CloseMainWindow()', '[N]::TerminateProcess($h, 1)', '& /bin/kill -9 $x', 'Start-Process -FilePath ''kill'' -ArgumentList $x'
-                'Invoke-CimMethod -InputObject $c -MethodName Terminate', '$w.Terminate()'
+                'Invoke-CimMethod -InputObject $c -MethodName Terminate', 'Invoke-WmiMethod -InputObject $c -Name Terminate', '$w.Terminate()', 'wmic process where processid=1 delete'
+                '[N]::killpg($g, 9)', '[N]::kill($x, 9)', 'public static extern int kill(int pid, int sig);', '[N]::NtTerminateProcess($h, 1)', '[N]::TerminateJobObject($j, 1)', 'tskill $x', 'killall pwsh'
             )) {
             @(Get-KillSites -Text $shape).Count | Should -Be 1 -Because "'$shape' ends a process"
         }
