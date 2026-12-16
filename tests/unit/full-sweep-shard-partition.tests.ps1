@@ -144,6 +144,12 @@ finally {
     Remove-Item -LiteralPath $fixtureBase -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# The start order never changes what a shard holds: in path order shard 3 has the same files.
+$pathShard = Get-SweepListing -Arguments @('-ShardIndex', 3, '-ShardCount', 4, '-StartOrder', 'Path')
+$pathShardKeys = @($pathShard.Listed | ForEach-Object { ($_ -split ' ', 2)[1] })
+Assert-True ($pathShard.Exit -eq 0 -and $pathShardKeys.Count -gt 0 -and ((@($pathShard.Listed | Sort-Object) -join "`n") -ceq (@($shardsOfFour[3].Listed | Sort-Object) -join "`n")) -and
+    (($pathShard.Listed -join "`n") -cne ($shardsOfFour[3].Listed -join "`n"))) ("-StartOrder Path keeps the files of shard 3 of 4 and changes only their order (exit {0}, {1} files)" -f $pathShard.Exit, $pathShardKeys.Count)
+
 # THE CONTRACT LANE RUNS ONCE (devops/ci-speed; the maintainer's "yes to all", 16 Dec 2026). validation-contract-lane.ps1
 # only starts other scripts, and each of them is a census file of its own, so the census ran their work twice. It is
 # out of the release census and stays a job in Specrew CI on every push. That loses nothing only while every script it
@@ -196,6 +202,12 @@ try {
     $env:RUNNER_TEMP = $savedRunnerTemp
     $orderStarted = @($orderRun | Where-Object { $_ -match '^TRACE start \S+ tests/unit/(.+?)\.tests\.ps1 ' } | ForEach-Object { $Matches[1] }) -join ','
     Assert-True ($orderExit -eq 0 -and $orderStarted -ceq $expectedOrder) ("fixture: a real run starts the files in that order (exit {0}; started {1})" -f $orderExit, $orderStarted)
+    # THE WAY BACK: -StartOrder Path is the order before longest first, serial files in their place in it. Adding it to
+    # the census step in publish-module.yml is the whole rollback, so it is checked here on every push.
+    $pathOrder = 'a,b,c,d,e,position-key-identity'
+    $pathListed = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly -StartOrder Path 2>&1 | ForEach-Object { [string]$_ } |
+            Where-Object { $_ -match '^LIST \w+ tests/unit/(.+)\.tests\.ps1$' } | ForEach-Object { $Matches[1] }) -join ','
+    Assert-True ($pathListed -ceq $pathOrder) ("fixture: -StartOrder Path lists the files in path order (expected {0}; listed {1})" -f $pathOrder, $pathListed)
     # A durations file that names no run it was built from is refused, not read as an empty one.
     [IO.File]::WriteAllText($orderDurations, '{ "built_from": [], "files": { "tests/unit/a.tests.ps1": 5 } }')
     $sourceless = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly 2>&1 | ForEach-Object { [string]$_ })
