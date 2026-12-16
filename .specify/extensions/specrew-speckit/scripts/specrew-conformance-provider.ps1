@@ -1459,21 +1459,19 @@ try {
         }
         catch { $null = $_ }
     }
-    # Feature 207 E84b: the store that reads a shown question, from beside this provider, before the question text is read. Only
-    # for a workshop that records typed answers: the state reader is stricter once the store is loaded, so a workshop file
-    # from before that contract would read as invalid and its question would not be recorded at all.
-    $recordsTypedAnswers = $false
-    if ($null -ne $workshopQuestion -and -not [string]::IsNullOrWhiteSpace([string]$workshopQuestion.artifact_path)) {
+    # Feature 207 E84b: the store that reads a shown question, from beside this provider, before the question text is read. Here
+    # only for a workshop file that says it records typed answers: the state reader is stricter once the store is loaded, so a
+    # file from before that contract would read as invalid and its question would not be recorded at all. This decides where the
+    # store is loaded and nothing else: the marker is looked for either way, because the agent can write that file.
+    $questionStore = Join-Path $PSScriptRoot 'workshop-authority-store.ps1'
+    if ($null -ne $workshopQuestion -and -not [string]::IsNullOrWhiteSpace([string]$workshopQuestion.artifact_path) -and
+        -not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $questionStore -PathType Leaf)) {
         try {
             $workshopFile = Get-Content -LiteralPath ([string]$workshopQuestion.artifact_path) -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 20 -ErrorAction Stop
-            $recordsTypedAnswers = [bool]($workshopFile.PSObject.Properties['human_turn_contract'] -and [string]$workshopFile.human_turn_contract -ceq 'typed-turns-v1')
+            if ($workshopFile.PSObject.Properties['human_turn_contract'] -and [string]$workshopFile.human_turn_contract -ceq 'typed-turns-v1') { . $questionStore }
         }
-        catch { $recordsTypedAnswers = $false }
-    }
-    if ($recordsTypedAnswers -and -not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue)) {
-        $questionStore = Join-Path $PSScriptRoot 'workshop-authority-store.ps1'
-        # The store turns strict mode on where it is loaded; this hook runs without it.
-        if (Test-Path -LiteralPath $questionStore -PathType Leaf) { try { . $questionStore } catch { $null = $_ }; Set-StrictMode -Off }
+        catch { $null = $_ }
+        Set-StrictMode -Off  # the store turns it on where it is loaded; this hook runs without it
     }
     # Re-resolve only to enrich the non-authoritative handover projection with the visible question, if one exists.
     # Artifact classification remains identical whether the host emitted plain prose, a question tool, or a comment.
@@ -1493,15 +1491,23 @@ try {
     # typed message decides, wherever this Stop falls: a Stop that was blocked, or that came after a follow-up message, reaches
     # the same record. A message without the two lines leaves an open record alone.
     $workshopPresentation = 'transcript-unavailable'; $workshopPresentedRecord = ''; $workshopQuestionLines = @()
-    if ($workshopIntermediate -and $recordsTypedAnswers) {
+    if ($workshopIntermediate) {
         try {
-            $workshopQuestionLines = @(Get-SpecrewWorkshopQuestionLines -FeatureRef ([string]$workshopQuestion.feature_ref) -Phase ([string]$workshopQuestion.phase) -Lens ([string]$workshopQuestion.lens))
-            $shownQuestion = Find-SpecrewWorkshopShownQuestion -TranscriptPath $transcriptPathArg
+            # In a scope of its own, so a store loaded here reaches nothing after it.
+            $look = & {
+                param([string]$Store, $Question, [AllowNull()][string]$Transcript)
+                if (-not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue)) { . $Store }
+                $name = @{ FeatureRef = [string]$Question.feature_ref; Phase = [string]$Question.phase; Lens = [string]$Question.lens }
+                $found = Find-SpecrewWorkshopShownQuestion -TranscriptPath $Transcript
+                if ($found.text) { $found.text = Remove-SpecrewWorkshopQuestionLines -Text ([string]$found.text) }
+                [pscustomobject]@{ lines = @(Get-SpecrewWorkshopQuestionLines @name); found = $found; named = [bool](Test-SpecrewWorkshopMarkerNames -Marker $found.marker @name) }
+            } $questionStore $workshopQuestion $transcriptPathArg
+            $workshopQuestionLines = @($look.lines); $shownQuestion = $look.found
             if ([string]$shownQuestion.status -in @('marked', 'unmarked', 'start-not-read')) { $workshopPresentation = 'marker-missing' }
-            if (Test-SpecrewWorkshopMarkerNames -Marker $shownQuestion.marker -FeatureRef ([string]$workshopQuestion.feature_ref) -Phase ([string]$workshopQuestion.phase) -Lens ([string]$workshopQuestion.lens)) {
+            if ($look.named) {
                 $workshopPresentation = 'marker-v1'; $workshopPresentedRecord = [string]$shownQuestion.record_id
                 $shownText = ([string]$shownQuestion.text -replace '\s+', ' ').Trim()
-                if ($shownText -cne $lastAssistantText) {
+                if ($shownText -cne [string]$workshopQuestion.question) {
                     # The question came before this last message, so the record is made from the question's own text.
                     $workshopQuestion = Resolve-SpecrewWorkshopQuestionPause -ProjectRoot $projectRoot -BootstrapDir $bootstrapDir -ActiveFeatureRef $activeFeatureRef -ActiveIterationNumber $activeIterationNumber -HasActiveLifecycleBoundary $hasActiveLifecycleBoundary -StartContextState $startContextState -LastAssistantText $shownText -HasPendingVerdict $hasPending -WorkshopFeatureCandidates $workshopIntakeCandidates
                     $workshopIntermediate = ($null -ne $workshopQuestion -and [bool]$workshopQuestion.valid)

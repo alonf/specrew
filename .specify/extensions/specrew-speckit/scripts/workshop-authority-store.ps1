@@ -1104,22 +1104,12 @@ function Find-SpecrewWorkshopShownQuestion {
     return $result
 }
 
-function Test-SpecrewWorkshopTextAsks {
-    # Whether a message asks the human for something: a question mark, or a sentence that opens by asking for a choice ("Choose
-    # A or B."). Used only to decide whether a reply to it is worth a word; it never decides what the reply answers.
-    param([AllowNull()][AllowEmptyString()][string]$Text)
-    if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
-    if ($Text -match '[?\uFF1F\u061F]') { return $true }
-    return ($Text -match '(?im)(?:^|[.!:;]\s+)[\s*_>#-]*(?:please\s+)?(?:choose|pick|select|confirm|decide|reply|answer|type|tell me|let me know)\b')
-}
-
 function Test-SpecrewWorkshopReplyWorthSaying {
-    # Feature 207 E84b: ORDINARY TALK STAYS QUIET. During a workshop the agent also reports and asks things that are no
-    # workshop question. A reply to a message that asked nothing is not mentioned; a reply to one that did is mentioned once
-    # for each open question, which the question record remembers until the question is shown again.
+    # Feature 207 E84b: A REPLY THAT WAS NOT RECORDED IS SAID, ONCE FOR EACH OPEN QUESTION. Whatever the message before it looked
+    # like: whether a message asks something cannot be read from its words in every language, and a lost answer must not pass
+    # in silence. The question record remembers that it was said until the question is shown again.
     param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$QuestionPath, [Parameter(Mandatory)]$Question, [Parameter(Mandatory)]$Shown)
     if ([string]$Shown.reason -cnotin @('question-marker-missing', 'question-not-on-screen', 'question-span-not-read')) { return $true }
-    if ($null -ne $Shown.asked -and -not [bool]$Shown.asked) { return $false }
     $topic = $null
     try { $topic = Get-SpecrewWorkshopOpenTopic -ProjectRoot $ProjectRoot } catch { $topic = $null }
     if ($null -eq $topic) { $topic = $Question }
@@ -1172,12 +1162,9 @@ function Test-SpecrewWorkshopQuestionShown {
     # about its own presentation can only refuse, never allow.
     param([Parameter(Mandatory)]$Question, [AllowNull()][string]$TranscriptPath, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId,
         [AllowNull()][string]$MessageId, [AllowNull()][string]$Response)
-    # `asked`: whether the last message asked the human for something; $null when it could not be read.
-    $asked = $null
-    $answer = { param([string]$Reason, [string]$Unchecked) [pscustomobject]@{ reason = $Reason; unchecked = $Unchecked; asked = $asked } }
+    $answer = { param([string]$Reason, [string]$Unchecked) [pscustomobject]@{ reason = $Reason; unchecked = $Unchecked } }
     if ([string]::IsNullOrWhiteSpace($TranscriptPath) -and $HostKind -ceq 'copilot') { $TranscriptPath = [string](Resolve-SpecrewCopilotTranscript -SessionId $SessionId) }
     $shown = Find-SpecrewWorkshopShownQuestion -TranscriptPath $TranscriptPath -MessageId $MessageId -Response $Response
-    if (-not [string]::IsNullOrWhiteSpace([string]$shown.last_text)) { $asked = Test-SpecrewWorkshopTextAsks -Text ([string]$shown.last_text) }
     $presentation = if ($Question.PSObject.Properties['presentation']) { [string]$Question.presentation } else { $null }
     switch ([string]$shown.status) {
         'marked' {
