@@ -597,3 +597,32 @@ census only; the registry in Specrew CI keeps its own limits.
 `inline-reviewer-containment` and `bounded-verification` overlapped 14 s, `process-identity-kill` and
 `hook-binding-per-project` 16 s, and `isolated-task-tree-kill` and `cross-host-real-hook-replay` 12 s. All
 passed, with 207's E120 fix in. `review-posix-runtime`, the suspected flaky test, passed too.
+
+## Dry run 8: green, with longest first
+
+Run 49929119834 on c7daf42a0, 16 December 23:12 to 23:49 UTC, `release_mode=dry-run`, one attempt, nothing
+rerun. Every job succeeded. `publish-module` ran `Publish-Module -WhatIf` only; no tag, release or package
+was made.
+
+All 608 files ran, each in one shard, and passed. The two files listed and not run are the workflow's known
+exclusions (E67, E105). Every trace line showed the runner's temp folders and checkout in place.
+
+| Shard | Whole job | First start to last end | Runner speed | Same times in path order, by replay |
+| --- | --- | --- | --- | --- |
+| 1 | 21.0 min | 17.4 min | 1.17 | 20.3 min |
+| 2 | 35.7 min | 32.3 min | 1.56 | 33.6 min |
+| 3 | 26.4 min | 22.9 min | 1.11 | 25.7 min |
+| 4 | 32.9 min | 29.6 min | 1.46 | 32.3 min |
+
+The whole run took 36.3 min. The longest shard took 32.3 min, inside the forecast of 22 to 34. Shard 2's
+runner is the slowest so far.
+
+- **Longest first stays the default.** The reviewer had ruled that this run decides it: green keeps it.
+- **The higher limits were needed.** `start-command` took 578 s; its old limit of 420 s would have stopped it.
+  The other seven would have passed under their old limits in this run.
+- **The opening files are still slower than later ones** on the slow shards: 2.25 against 1.66 on shard 2 and
+  1.86 against 1.44 on shard 4. `start-command` again took 1.95 times its usual cost beyond the runner's speed.
+- **Closest to a limit:** `deployed-engine-launch` 718 of 900 s (80 %), `presented-check` 307 of 420 s (73 %)
+  and `validator-hardening-iteration2-over-claim` 1,232 of 1,700 s (72 %).
+- **Files that end processes, side by side, all passed:** `inline-reviewer-containment` and
+  `bounded-verification` 19 s, `process-identity-kill` and `hook-binding-per-project` 17 s.

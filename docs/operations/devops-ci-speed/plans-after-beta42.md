@@ -190,3 +190,41 @@ or explain it is for the 207 crew. The job's retry must not hide that question, 
 
 **Decision for the maintainer.** Both workflow changes. The Docker one touches the release workflow, so
 it needs a dry run.
+
+## Rule: plan every census limit for a slow runner
+
+By the reviewer's ruling of 17 December, a census limit is planned for the slowest runner seen, and not for
+the median runner. That was 1.52 at the ruling. Dry run 8 then met one at 1.56, so the figure is 1.56 now; a
+slower one raises it again.
+
+1. Take each time the file took in the census, divide it by that shard's speed, and multiply it by 1.56.
+2. The highest of these is the planned time.
+3. Aim for a limit with the planned time at about 60 % of it. Above 80 %, the file is due for a split or for
+   a higher limit, which is the maintainer's decision.
+4. Keep the file's price in the partition's price table, so that the placement does not move.
+
+Speed is the median, over the shard's files of 5 to 100 s, of the time taken against `census-durations.json`.
+The 35 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
+
+| Run | Shard 1 | Shard 2 | Shard 3 | Shard 4 |
+| --- | --- | --- | --- | --- |
+| Dry run 1 | 1.43 | 0.86 | 1.43 | 1.06 |
+| Dry run 2 | 1.33 | 0.90 | 1.03 | 1.36 |
+| Dry run 3 | 1.38 | | 0.89 | |
+| Dry run 4 | 1.36 | 0.97 | 1.14 | 0.90 |
+| Dry run 5 | 0.80 | 0.97 | 1.42 | 0.92 |
+| beta42 publish run | 0.98 | 1.35 | 0.95 | 0.94 and 1.52 |
+| Dry run 6 | 1.35 | 1.48 | 1.08 | 1.11 |
+| Dry run 7 | 0.84 | 1.50 | 1.51 | 1.09 |
+| Dry run 8 | 1.17 | 1.56 | 1.11 | 1.46 |
+
+**Files above 75 % by this rule, with the limits of c7daf42a0.** None of these limits was changed.
+
+| File | Planned time | Limit | Share |
+| --- | --- | --- | --- |
+| `deployed-engine-launch` | 819 s | 900 s | 91 % |
+| `verdict-pairing` | 380 s | 420 s | 90 % |
+| `project-path-resolution-regression` | 346 s | 420 s | 82 % |
+| `validator-hardening-iteration2-approval-reuse` | 1,346 s | 1,700 s | 79 % |
+| `validator-hardening-iteration2-over-claim` | 1,313 s | 1,700 s | 77 % |
+| `presented-check` | 316 s | 420 s | 75 % |

@@ -134,3 +134,8 @@ Cross-Platform 49903001712 is red in two jobs. Nothing was rerun, and the dry ru
 Attempt 2 of Cross-Platform 49903001712 succeeded at 22:11 UTC on 16 December, with install.sh and the Ubuntu
 review runtime both passing. So all three push workflows are green on that commit. The first attempt's two
 failures stay on record above. 207 has the suspected flaky test.
+
+### The eight limits and start-command's case times: c7daf42a0, green
+
+Specrew CI 49922897829, Test 49922898250 and Cross-Platform 49922897966 all succeeded on attempt 1. Dry run
+49929119834 on the same commit is green too.
