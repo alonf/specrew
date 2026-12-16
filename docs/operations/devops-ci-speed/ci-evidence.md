@@ -102,3 +102,16 @@ and others in parallel. That change went up without the WSL run that path change
 
 **Fix:** one function makes the key for every lookup (292389949). In WSL two checks are red without it and
 none with it. Windows was green both ways, and the four shard lists are now the same on both platforms.
+
+### The split, the path key and the order switch: dad3dd208, red in two jobs
+
+Test 49897601591 succeeded. Nothing was rerun, and the dry run was not started.
+
+- **Specrew CI 49897601138, Deterministic gate:** 136 of 137 suites passed, `full-sweep-shard-partition`
+  among them. `test-home-isolation` failed: a test file that names `specrew-start.ps1` must give itself a
+  private home or say in its first line why it needs none. The split's new support file names that script
+  for the two files that load it, runs nothing itself, and had no such line. It has one now. The guard was
+  not among the local gates; it is now.
+- **Cross-Platform 49897601385, install.sh:** Docker Hub answered 429, "Too Many Requests", when the job
+  fetched the `ubuntu:24.04` image. `install.sh` did not start. This is not the Ubuntu server fault of the
+  runs above, so the approval to rerun for that fault does not cover it.

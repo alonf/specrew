@@ -149,6 +149,9 @@ checks ran:
 - **The Docker harness** (`publish-module.yml`, job `prepublish-validation`, which gates a release): the
   package index had an unexpected size, "Mirror sync in progress?", from 91.189.91.81.
 
+A third cause came that evening: Docker Hub refused the install.sh job its `ubuntu:24.04` image with 429,
+"Too Many Requests". The harness builds from a Docker Hub image too, so it can meet the same.
+
 **Smallest remedy, in the workflows only.**
 
 1. **Docker harness:** try `docker build` up to three times, 60 and then 120 seconds apart. A failed
@@ -162,6 +165,9 @@ checks ran:
 
 - A server that stays behind, if the retry reaches it again. Waiting does not help: three servers
   (91.189.91.81, .82 and .83) were about ten hours behind on 16 December. Only another server helps.
+- Docker Hub's 429. Step 1 retries it, because the image is fetched in the build. Step 2 does not, because
+  it looks for apt's message only; it would have to accept this one as well. How long Docker Hub keeps
+  refusing is not known.
 - An outage of the Microsoft package feed, the PowerShell Gallery, npm or GitHub. The build retry covers
   a short one; the install.sh retry covers none of them.
 - A real fault in the Dockerfile: it fails three times and costs a few minutes more.

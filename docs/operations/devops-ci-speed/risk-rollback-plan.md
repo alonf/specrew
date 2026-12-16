@@ -42,7 +42,10 @@ the dry run.
    exit 0 there: `full-sweep-shard-partition`, `full-sweep-direct-exit`, `f198-registry-dispatch-order`,
    `every-suite-is-named-by-a-lane` and `regression-harness-isolation`. The four shard lists are the same
    as on Windows. Added after the red gate on f06e6ed34, by the reviewer's ruling of 16 December.
-3. Governance with the push base, markdownlint, and the home hook files unchanged.
+3. **Every guard that reads the whole `tests/` folder**, whenever a file there is added, split or renamed:
+   `test-home-isolation`, `reviewer-launch-stub-guard`, `process-identity-kill` and
+   `every-suite-is-named-by-a-lane`; the first also in WSL. Added after the red gate on dad3dd208.
+4. Governance with the push base, markdownlint, and the home hook files unchanged.
 
 ## Change 1: the sharded release census
 
