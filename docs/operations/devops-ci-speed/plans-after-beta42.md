@@ -49,7 +49,8 @@ the cuts below are where the code divides, not yet where the time does.
 | 4 | `deployed-engine-launch` | 381 | Split in two: the review command, and the hook, gate and path cases |
 | 5 | `message-identity` | 318 | Split in two: the recording cases, and the six round 1 findings |
 
-**Decided on 16 December:** the maintainer answered "yes to all" to steps 1 and 2. Step 1 is built.
+**Decided on 16 December:** the maintainer answered "yes to all" to steps 1 and 2. Both are built; see
+"Steps 1 and 2 as built" below.
 
 **1. The census runs the contract lane's work twice.** `validation-contract-lane.ps1` only starts seven
 other scripts, one after the other. All seven are census files already, so each runs on its own as well.
@@ -99,6 +100,34 @@ before, and that fix is 207's. Measuring both again after it may make a split un
 a file with a sharing mode that Linux ignores. The fix replaces the fake, so that the write fails on
 every platform. It is a test change only. Running the suite in CI afterwards needs the maintainer's
 word, as does `process-identity-kill` on every push, on Windows and Linux.
+
+### Steps 1 and 2 as built
+
+The two halves ran on the laptop, case by case, on the same commit as the old file: 16 messages each way,
+identical and in the same order.
+
+| File | Laptop, sum of cases | Median runner, by replay | Slowest speed seen | Limit |
+| --- | --- | --- | --- | --- |
+| `...iteration2-approval-reuse` | 611 s | about 540 s | about 1,190 to 1,350 s | 1,700 s |
+| `...iteration2-over-claim` | 605 s | about 540 s | about 1,190 to 1,350 s | 1,700 s |
+
+"Slowest speed seen" is dry run 6, where the old file had finished five cases but not six at 1,800 s, so
+all nine needed about 2,370 to 2,700 s there. The limit puts the higher figure at 80 %. Neither half has
+run from start to end with the real validator yet; the next census does that.
+
+**Each half fails when its behaviour breaks.** In a scratch clone a stand-in validator gave each fixture
+its right answer, then one wrong answer at a time. Both files passed with every answer right. Each of the
+nine validator behaviours turned its file red on its own checks only. A classifier that always answers
+"bookkeeping" turned the second file red.
+
+**Placement, by replay:** 141, 156, 155 and 156 files; 15.1, 20.0, 19.9 and 19.8 minutes at median speed.
+The longest shard with random runners is 26.8 min typical and 27.6 at the 90th percentile. That was the
+kind of figure that proved too low in dry run 6: at that run's slowest speed, 1.48, the longest is 29.6.
+
+Files that end processes, side by side by replay, both files in the review engine's own tests:
+`inline-reviewer-containment` and `bounded-verification` for about 16 s, and `isolated-task-tree-kill` and
+`review-windows-runtime` back to back. E120's fix is merged, so each ends only its own processes. Also
+`process-identity-kill` beside `hook-binding-per-project` for about 7 s.
 
 **After dry run 6.** `validator-hardening-iteration2` reached its 1,800 s limit, so its split comes
 first. It does not cure a stall, if there is one. `conformance-detection` reached 86 % of its limit and

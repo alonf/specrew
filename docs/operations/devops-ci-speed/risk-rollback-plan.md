@@ -100,50 +100,18 @@ durations are in `tests/support/census-durations.json`, built by
 **Release condition, the reviewer's ruling of 16 December:** longest first is not used for a release
 before a full green dry run of the whole workflow. Dry run 6 was red (`dry-run-evidence.md`).
 
-One command goes back to path order. It takes out longest first and the cap of change 4, with their
-tests:
+One change goes back to path order: add `-StartOrder Path` to the sweep call in the census step of
+`.github/workflows/publish-module.yml`. The files then start in path order with no cap on heavy files.
+Every shard keeps its files, and the limits stay. It changes the release workflow, so it needs the
+maintainer's word like any other change there.
 
-`git revert --no-edit -X ours eda15e0d1 c0c98ff97 c027fa855 d0e211552`
+`full-sweep-shard-partition` checks the switch on every push: the order on a fixture, and that shard 3 of
+4 keeps its files. Before pushing the rollback, run that suite and `every-suite-is-named-by-a-lane`.
 
-`-X ours` is needed: without it the revert stops on a conflict in this document. It also settles every
-other conflict silently, so this check is a required step after the command, before any push:
-
-1. Each of the four shards lists the same files as before the command (`-ListOnly`, with the exclusions
-   `publish-module.yml` uses at that commit).
-2. Each shard lists all its files in path order.
-3. The raised limits are still in the sweep: 900, 600, 600, 900 and 600 s for `validation-contract-lane`,
-   `git-path-reads-sweep`, `host-binding-match`, `message-identity` and `stale-state-detection`.
-4. `full-sweep-shard-partition` and `every-suite-is-named-by-a-lane` pass.
-
-All four held in a scratch clone at eda15e0d1. If a later commit changes a file that one of these four
-commits touches, the command has to be tested again. Deleting only the durations file is not a rollback:
-the order would come from the model.
-
-## Change 3: the F-198 registry starts its longest suites first, and three limits are raised
-
-The registry runner starts its pool in descending measured seconds, from
-`tests/support/f198-registry-durations.json`; the serial-tagged suites still run alone afterwards. The
-Deterministic gate uploads the registry's timing record as an artifact. `message-identity` (900 s) and
-`stale-state-detection` (600 s) get more time in the census, and `conformance-detection` (900 s) in the
-registry. The maintainer answered "yes to both" at 19:17 on 16 December.
-
-### Risks and blast radius of change 3
-
-- **A suite is dropped or run twice.** `tests/unit/f198-registry-dispatch-order.tests.ps1` compares the
-  dispatched set with the registry. It is mutation-checked.
-- **A new test file moves others.** Any file added to the census can change the shard split. This one
-  moves 165 of 607 files to another shard. By the replay the strict process-killing pairs stay the
-  same: only `inline-reviewer-containment` and `bounded-verification`, for about 16 s.
-- **A raised limit hides a slower suite.** The timing records show the trend, and the report of each dry
-  run names every file above 80 % of its limit.
-- **The artifact carries private data.** Its fields are the suite's description, its path inside the
-  repository, its status and its times.
-- **Blast radius.** The Deterministic gate, local registry runs and the release census. No product code.
-
-### Rollback of change 3
-
-Revert the fix commit and its test commit together: the registry then runs in its listed order, and the
-artifact step goes away. The limits are a separate commit and can stay.
+**Why not a revert.** Until the evening of 16 December this plan gave a revert of four commits. It was
+tested at eda15e0d1 and broke at aada5a104, hours later: it stopped with an error and left tests of
+longest first in place. Later commits had changed the same files. Deleting only the durations file is
+not a rollback either: the order would come from the model.
 
 ## Change 4: at most two heavy files at once
 
@@ -164,4 +132,26 @@ place. The shard split and the listed order are unchanged.
 
 ### Rollback of change 4
 
-Revert eda15e0d1 and c0c98ff97. To go back to path order as well, use the command under change 2.
+Use the switch under change 2, which takes the cap away with longest first. To keep longest first without
+the cap, set `$maxHeavyAtOnce` in the sweep to 4; the partition suite's cap checks then have to go too.
+
+## Change 5: two changes to the census list
+
+The maintainer answered "yes to all" on 16 December. `validation-contract-lane` leaves the release census
+and stays a job of Specrew CI on every push. `validator-hardening-iteration2` becomes two files.
+
+### Risks and blast radius of change 5
+
+- **A script the contract lane starts stops running in the census.** The partition suite reads the
+  wrapper's own list and turns red. Mutation-checked.
+- **A check is lost in the split.** All 30 assertion calls and 16 case messages were compared, and both
+  versions ran green on f06e6ed34 with the same messages in the same order. Each half turns red when a
+  behaviour it covers is broken (`plans-after-beta42.md`).
+- **The neighbours change.** 592 of the 606 files the two lists share are in another shard number than
+  in dry run 6. The replay's neighbours are in `plans-after-beta42.md`.
+- **Blast radius.** The release census, the lane guard and the release manifest. No product code.
+
+### Rollback of change 5
+
+Revert 3f862598e and 7a6fcb5e4 for the contract lane, or aada5a104 for the split. Not tested; the sweep
+and its tests have changed since, so test it first.

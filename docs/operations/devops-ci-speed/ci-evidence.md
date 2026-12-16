@@ -87,3 +87,18 @@ measure the gain.
 The timing artifact `f198-registry-timing` was read in full: suite descriptions, paths inside the
 repository, kind, status, exit code, durations, limits, and start and end times. It holds no machine
 name, profile path or other private data.
+
+### The merge of 207 and the contract lane's removal: f06e6ed34, red
+
+Test 49887335944 and Cross-Platform 49887335727 succeeded, install.sh included. Specrew CI 49887335660 is
+red in the Deterministic gate: 136 of 137 suites passed, and `full-sweep-shard-partition` failed one check.
+Nothing was rerun.
+
+**Cause, a real fault.** In the fixture the serial file started beside three others. The sweep's tables
+name files with backslashes, and the gate runs on Linux, where no path matched. So on Linux the sweep
+found no serial file, no raised limit and no price. The release census runs on Windows and was not
+affected. The heavy-file cap's own test showed it, the first to run the sweep on Linux with a serial file
+and others in parallel. That change went up without the WSL run that path changes are supposed to get.
+
+**Fix:** one function makes the key for every lookup (292389949). In WSL two checks are red without it and
+none with it. Windows was green both ways, and the four shard lists are now the same on both platforms.
