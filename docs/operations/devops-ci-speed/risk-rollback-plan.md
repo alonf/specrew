@@ -105,10 +105,19 @@ tests:
 
 `git revert --no-edit -X ours eda15e0d1 c0c98ff97 c027fa855 d0e211552`
 
-Tested in a scratch clone at eda15e0d1. Every shard keeps the same files, all in path order, the raised
-limits stay, and the partition and lane suites pass. `-X ours` is needed: without it the revert stops on
-a conflict in this document. If the sweep changes again, test the command again. Deleting only the
-durations file is not a rollback: the order would come from the model.
+`-X ours` is needed: without it the revert stops on a conflict in this document. It also settles every
+other conflict silently, so this check is a required step after the command, before any push:
+
+1. Each of the four shards lists the same files as before the command (`-ListOnly`, with the exclusions
+   `publish-module.yml` uses at that commit).
+2. Each shard lists all its files in path order.
+3. The raised limits are still in the sweep: 900, 600, 600, 900 and 600 s for `validation-contract-lane`,
+   `git-path-reads-sweep`, `host-binding-match`, `message-identity` and `stale-state-detection`.
+4. `full-sweep-shard-partition` and `every-suite-is-named-by-a-lane` pass.
+
+All four held in a scratch clone at eda15e0d1. If a later commit changes a file that one of these four
+commits touches, the command has to be tested again. Deleting only the durations file is not a rollback:
+the order would come from the model.
 
 ## Change 3: the F-198 registry starts its longest suites first, and three limits are raised
 
