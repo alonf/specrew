@@ -19,7 +19,11 @@ param(
 
     [switch]$Serial,
 
-    [string]$TimingOutputPath
+    [string]$TimingOutputPath,
+
+    # Prints the registry and the dispatch order ("REGISTRY <path>", then "DISPATCH parallel|serial <path>") and exits
+    # 0 before running any suite (tests/unit/f198-registry-dispatch-order.tests.ps1).
+    [switch]$ListDispatchOrder
 )
 
 Set-StrictMode -Version Latest
@@ -411,6 +415,42 @@ $serialSuites = @($registry | Where-Object { [bool]$_.serial })
 if ($Serial) {
     $serialSuites = @($registry)
     $parallelSuites = @()
+}
+
+# LONGEST FIRST (devops/ci-speed). The pool used to start suites in registry order, so the longest suite
+# (conformance-detection, about 545 s, entry 106 of 136) started near the end and ran on alone while the other slots
+# sat idle. A dispatch simulation over two measured runs reproduced both wall times (1,481 s against 1,502 recorded,
+# 1,505 against 1,528) and put longest-first at about 1,150 s. Only the ORDER changes: the same suites run, each once,
+# and the serial-tagged ones still run alone after the pool drains, in registry order. Results are still reported in
+# registry order (they are sorted by index below).
+#
+# The durations come from tests/support/f198-registry-durations.json, committed with the registry: the median seconds
+# per suite over the green runs the file names, built by tests/support/update-registry-durations.ps1, which refuses a
+# red run. A suite the file does not list - new since the last refresh - is priced at the default until measured. The
+# order is a function of the commit alone: measured seconds descending, then registry index.
+$registryDefaultSeconds = 30
+$registryMeasuredSeconds = @{}
+$registryDurationsPath = Join-Path $PSScriptRoot 'support/f198-registry-durations.json'
+if (Test-Path -LiteralPath $registryDurationsPath -PathType Leaf) {
+    $registryDurations = Get-Content -LiteralPath $registryDurationsPath -Raw | ConvertFrom-Json
+    if ($null -eq $registryDurations.PSObject.Properties['suites'] -or $null -eq $registryDurations.PSObject.Properties['built_from'] -or @($registryDurations.built_from).Count -eq 0) {
+        throw "tests/support/f198-registry-durations.json names no suites or no runs it was built from; rebuild it with tests/support/update-registry-durations.ps1."
+    }
+    foreach ($property in $registryDurations.suites.PSObject.Properties) {
+        $value = [double]$property.Value
+        if ($value -lt 0) { throw "tests/support/f198-registry-durations.json gives $($property.Name) a negative duration ($value)." }
+        $registryMeasuredSeconds[$property.Name] = $value
+    }
+}
+$parallelSuites = @($parallelSuites | Sort-Object -Property @(
+        @{ Expression = { if ($registryMeasuredSeconds.ContainsKey([string]$_.path)) { $registryMeasuredSeconds[[string]$_.path] } else { [double]$registryDefaultSeconds } }; Descending = $true },
+        @{ Expression = { [int]$_.index }; Descending = $false }))
+
+if ($ListDispatchOrder) {
+    foreach ($suite in $registry) { Write-Output ('REGISTRY {0}' -f $suite.path) }
+    foreach ($suite in $parallelSuites) { Write-Output ('DISPATCH parallel {0}' -f $suite.path) }
+    foreach ($suite in $serialSuites) { Write-Output ('DISPATCH serial {0}' -f $suite.path) }
+    exit 0
 }
 
 $active = [System.Collections.Generic.List[object]]::new()

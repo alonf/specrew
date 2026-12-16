@@ -262,7 +262,18 @@ jobs:
         # manual-only; this lane is their CI enforcement.
         shell: pwsh
         timeout-minutes: 30
-        run: pwsh -NoProfile -File ./tests/f198-regression-suite.ps1
+        # The timing record is the measured input of the registry's longest-first dispatch
+        # (tests/support/update-registry-durations.ps1 -RunId reads it from this run's artifact; devops/ci-speed).
+        run: pwsh -NoProfile -File ./tests/f198-regression-suite.ps1 -TimingOutputPath "$env:RUNNER_TEMP/f198-registry-timing.json"
+
+      - name: Upload the F-198 registry timing record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: f198-registry-timing
+          path: ${{ runner.temp }}/f198-registry-timing.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       # Feature 205 (FR-021): the lens-order parity test plus every existing workshop test that covers a file 205
       # touches and is not already in the F-198 registry above (workshop-agenda-confirmation, lens-conduct-delivery,
