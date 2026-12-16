@@ -131,6 +131,13 @@ try {
     $p = New-Project; $out = Reply $p 'claude'
     Check ((Get-Answers $p).Count -eq 0 -and $out -match 'could not read the conversation') 'WB2: on Claude the answer is not used without the transcript'
 
+    # A caller that names no transcript is a caller with none, never one that skips the check.
+    $direct = @{ Response = 'Keep one pipeline.'; SourceEvent = 'UserPromptSubmit' }
+    $p = New-Project; $null = Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $p -HostKind 'claude' @direct
+    Check ((Get-Answers $p).Count -eq 0) 'WB7: a call that leaves the transcript out is refused on Claude'
+    $p = New-Project; $null = Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $p -HostKind 'codex' @direct
+    Check ((Get-Answers $p).Count -eq 1 -and (Get-Unchecked $p) -eq 'transcript-not-found') 'WB7: on another host it is used as an answer that could not be checked'
+
     Write-Host '--- Codex: strict whenever its transcript can be read ---'
     $file = Write-Lines (Join-Path $base 'codex1.jsonl') @((Codex-Item 'user' 'hello'), (Codex-Item 'assistant' (Marked)))
     $p = New-Project; $null = Reply $p 'codex' -Transcript $file -MessageId 'turn-1'
@@ -147,6 +154,7 @@ try {
     $p = New-Project; $null = Reply $p 'codex' -MessageId 'msg-1'; Set-OpenQuestion $p 'ui-ux'; $out = Reply $p 'codex' -MessageId 'msg-1'
     Check ((Get-Answers $p).Count -eq 1 -and (Get-Answers $p 'ui-ux').Count -eq 0) ('W1: the same message is not used for a second lens (' + (Get-Answers $p 'ui-ux').Count + ' recorded)')
     Check ($out -match 'already used for architecture-core') 'W1: the turn says what it was used for'
+    Check ($out -match 'To answer ui-ux, send a new message that names it') 'W1: and how to answer the open question'
     $null = Reply $p 'codex' -MessageId 'msg-2'
     Check ((Get-Answers $p 'ui-ux').Count -eq 1) 'W1: the same words in a new message answer the next lens'
     Set-OpenQuestion $p 'code-implementation'; $null = Reply $p 'codex' -Text 'Use the project''s own tools.' -MessageId 'msg-2'

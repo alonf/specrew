@@ -160,6 +160,32 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
         Check ((Get-LensAnswers 'architecture-core').Count -eq 0) ('WM4: the reply is not recorded as the lens answer (' + (Get-LensAnswers 'architecture-core').Count + ' recorded)')
         Check ($out -match 'not shown with its marker' -and $out -match 'Nothing you wrote is lost') 'WM4: the turn says so, and that nothing is lost'
     }
+    # Ordinary talk during a workshop stays quiet: the human is told only what may concern them, as a possibility, and once.
+    Case 'WQ1 a status message, then a reply' {
+        Declare; $null = Stop-With 'I read your three files. The folder holds 40 Markdown files.'
+        $out = Prompt 'thanks'
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0 -and $out -notmatch 'workshop (question|answer)') 'WQ1: nothing is said about an answer'
+    }
+    Case 'WQ2 a question that is not the workshop question, then a reply' {
+        Declare; $null = Stop-With 'Do you want me to list the files I found?'
+        $out = Prompt 'yes, list them'
+        Check ($out -match 'If you were answering the workshop question, it was not recorded') 'WQ2: what is said is a possibility, not a claim'
+        Check ($out -notmatch 'your last reply was not used') 'WQ2: ordinary talk is not called a lost answer'
+        $null = Stop-With 'Here they are. Shall I sort them?'
+        $out = Prompt 'yes please'
+        Check ($out -notmatch 'workshop (question|answer)') 'WQ2: it is said once, not on every turn'
+        $null = Stop-With (Marked $ask); $null = Prompt $answer
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 1) 'WQ2: the workshop question is answered as usual afterwards'
+    }
+    Case 'WQ3 a workshop question with no question mark and no marker' {
+        Declare; $null = Stop-With "Architecture. Choose A or B.`n`nA: one script.`nB: a module."
+        $out = Prompt 'A'
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0 -and $out -match 'If you were answering the workshop question, it was not recorded') 'WQ3: the human is told that the choice was not recorded'
+    }
+    Case 'WQ4 a question that ends with a full-width question mark' {
+        Declare; $stop = Stop-With ('How do you want it' + [char]0xFF1F)
+        Check ($stop -match 'If this was a workshop question') 'WQ4: the agent is reminded of the two lines'
+    }
     Case 'WM3 the marker names another lens' {
         Declare; $null = Stop-With (Marked $ask 'code-implementation')
         Check ((Get-Field (Get-Record) 'phase') -ne 'lens') 'WM3: no lens question is recorded as shown'

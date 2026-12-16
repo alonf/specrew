@@ -15,6 +15,8 @@ function Check([bool]$Condition, [string]$Label) {
     if ($Condition) { Write-Host "PASS: $Label" } else { $script:failures++; Write-Host "FAIL: $Label" }
 }
 . (Join-Path $repoRoot 'tests/support/cited-typed-turn.ps1')
+. (Join-Path $repoRoot 'tests/support/workshop-shown-question.ps1')
+. (Join-Path $repoRoot 'scripts/internal/bootstrap/ConversationCaptureAccessor.ps1')
 . (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/workshop-authority-store.ps1')
 $scriptsSource = Join-Path $repoRoot 'extensions/specrew-speckit/scripts'
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -46,8 +48,9 @@ function New-Project([string[]]$Answered, [string[]]$ClosedWithoutAnswer = @(), 
     foreach ($lens in $Answered) {
         Set-Question $root $lens
         $text = "We agreed on $lens."
-        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $root -Text $text -TranscriptPath (Join-Path $root '.specrew/runtime/conversation.jsonl')
-        $receipt = Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $root -Response $text -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -MessageId $turn.MessageId -TurnIdentity $turn.TurnIdentity
+        $transcript = Add-SpecrewTestShownQuestion -ProjectRoot $root -TranscriptPath (Join-Path $root '.specrew/runtime/conversation.jsonl')
+        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $root -Text $text -TranscriptPath $transcript
+        $receipt = Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $root -Response $text -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -MessageId $turn.MessageId -TurnIdentity $turn.TurnIdentity -TranscriptPath $transcript
         if ($null -eq $receipt) { throw "fixture: no receipt for $lens" }
         $workshop[$lens] = [ordered]@{ agenda = @(); decision = 'agreed'; depth = 'light'; moved_on = $true; confirmation = [string]$receipt.confirmation; confirmation_scope = [string]$receipt.confirmation_scope; human_turn_receipt = [string]$receipt.receipt_id }
     }
@@ -72,6 +75,9 @@ try {
     Check ($r.ExitCode -eq 0 -and $r.Output -match 'architecture-core' -and (Test-Question $p)) 'F4a: asked first, it says which record is stale and changes nothing'
     $r = Repair $p
     Check ($r.ExitCode -eq 0 -and -not (Test-Question $p)) 'F4a: the record on a closed lens is taken away, and no other is written'
+    $history = Join-Path $p '.specrew/runtime/workshop-controller-repair-history.jsonl'
+    $kept = if (Test-Path -LiteralPath $history) { @([IO.File]::ReadAllLines($history))[-1] | ConvertFrom-Json } else { $null }
+    Check ($r.Output.Contains('How should we approach it?') -and $null -ne $kept -and $kept.PSObject.Properties['cleared_question'] -and [string]$kept.cleared_question.message_hash -ceq ('b' * 64)) 'F4a: the question taken away is printed, and its record is kept'
     Check (Test-NextIs $r.Output 'ui-ux') 'F4a: the next lens is named, with the two lines its question ends with'
     Check ((@($files | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }) -join ',') -ceq ($before -join ',')) 'F4a: the agenda, the decisions and the recorded answers are unchanged'
 

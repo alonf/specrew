@@ -69,6 +69,8 @@ try {
     # controller is built by the production writers off genuine typed-turn receipts: a hand-written
     # receipt id is refused by the controller reader, which is the W2 guard behaving correctly.
     . (Join-Path $scratch '.specify\extensions\specrew-speckit\scripts\workshop-authority-store.ps1')
+    . (Join-Path $repoRoot 'tests\support\workshop-shown-question.ps1')
+    . (Join-Path $repoRoot 'scripts\internal\bootstrap\ConversationCaptureAccessor.ps1')
     $controllerPath = Join-Path $scratch "specs\$feature\lens-applicability.json"
     $questionPath = Join-Path $scratch '.specrew\handover\workshop-question.json'
     # Feature 203 T013 (B5F-066): a receipt is used only when the human typed its reply - the receipt names the typed turn,
@@ -100,8 +102,9 @@ try {
             $question['agenda_binding'] = $AgendaBinding
         }
         [IO.File]::WriteAllText($questionPath, ($question | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
-        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text $Reply
-        return Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response $Reply -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity ([string]$turn.TurnIdentity)
+        $shown = Add-SpecrewTestShownQuestion -ProjectRoot $scratch -TranscriptPath (Join-Path $scratch ('shown-' + [guid]::NewGuid().ToString('N') + '.jsonl'))
+        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text $Reply -TranscriptPath $shown
+        return Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response $Reply -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -MessageId $turn.MessageId -TurnIdentity ([string]$turn.TurnIdentity) -TranscriptPath $shown
     }
 
     # Receipt first, records second: the store refuses a product-domain receipt once both records

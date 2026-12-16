@@ -43,6 +43,8 @@ try {
     Copy-Item -LiteralPath $authoritySource -Destination (Join-Path $scratch '.specify\extensions\specrew-speckit\scripts\workshop-authority-store.ps1') -Force
     Copy-Item -LiteralPath $yamlReaderSource -Destination (Join-Path $scratch '.specify\extensions\specrew-speckit\scripts\intake\helpers\Read-IntakeYaml.ps1') -Force
     . (Join-Path $scratch '.specify\extensions\specrew-speckit\scripts\workshop-authority-store.ps1')
+    . (Join-Path $repoRoot 'tests\support\workshop-shown-question.ps1')
+    . (Join-Path $repoRoot 'scripts\internal\bootstrap\ConversationCaptureAccessor.ps1')
     # Feature 203 T013 (B5F-066): a receipt is used only when the human typed its reply - the receipt names the typed turn,
     # whose transcript record (the shape Claude writes for a typed message) the turn's ledger row points at. The fixture is
     # built in its own module scope, so the check it loads does not reach the agenda writer this test runs in this process:
@@ -58,8 +60,9 @@ try {
         $messageHash = Get-SpecrewWorkshopAuthorityHash -Text ('feature|' + $FeatureRef + '||' + $Lens + '|' + $MessageText)
         $question = [ordered]@{ schema='v3'; status='workshop-active'; scope='feature'; feature_ref=$FeatureRef; iteration_number=''; lens=$Lens; phase=$Phase; agenda_status='pending-confirmation'; question='Fixture question?'; message_hash=$messageHash; artifact_path=(Join-Path $scratch "specs\$FeatureRef\lens-applicability.json") }
         $question | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $scratch '.specrew\handover\workshop-question.json') -Encoding UTF8
-        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text $Reply
-        return Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response $Reply -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity ([string]$turn.TurnIdentity)
+        $shown = Add-SpecrewTestShownQuestion -ProjectRoot $scratch -TranscriptPath (Join-Path $scratch ('shown-' + [guid]::NewGuid().ToString('N') + '.jsonl')) -Text $MessageText
+        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text $Reply -TranscriptPath $shown
+        return Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response $Reply -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -MessageId $turn.MessageId -TurnIdentity ([string]$turn.TurnIdentity) -TranscriptPath $shown
     }
 
     function Add-AgendaQuestionLines {
@@ -102,8 +105,8 @@ try {
         Assert-True (Test-Path -LiteralPath $questionPath -PathType Leaf) 'real conformance provider writes the agenda question handover'
         $question = Get-Content -LiteralPath $questionPath -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 12
         Assert-True ([string]$question.phase -eq 'agenda' -and -not [string]::IsNullOrWhiteSpace([string]$question.agenda_digest)) 'real conformance provider binds the rendered agenda content independently of transcript prose hashing'
-        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text $Reply
-        return Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response $Reply -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity ([string]$turn.TurnIdentity)
+        $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text $Reply -TranscriptPath $transcriptPath
+        return Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response $Reply -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -MessageId $turn.MessageId -TurnIdentity ([string]$turn.TurnIdentity) -TranscriptPath $transcriptPath
     }
 
     & $initializer -ProjectRoot $scratch -FeatureRef '001-url-checker'

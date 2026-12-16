@@ -340,6 +340,7 @@ try {
         if ($visible14[$line]) { Assert-True ((Get-VerdictCount -Root $r14) -eq 1) "'$line' above its own marker: recorded (got $(Get-VerdictCount -Root $r14))"; continue }
         Assert-True ((Get-VerdictCount -Root $r14) -eq 0) "'$line' above another boundary's marker: not recorded (got $(Get-VerdictCount -Root $r14))"
         Assert-True ((Test-Told -Output $out14 -Phrase 'approved for before-implement') -and $out14.Contains("'$line'") -and $out14.Contains("'tasks -> before-implement'")) "and the human is told both names and what to do (got '$out14')"
+        Assert-True ($out14 -match 'Show the packet again in this reply') 'and the agent is told to show the packet again'
     }
     $r14 = New-PairingFixture -From 'tasks' -To 'before-implement'
     [IO.File]::WriteAllText((Join-Path $r14 '.specrew\runtime\pending-verdict-stop.md'), (@('# Specrew Pending Verdict Stop', '', 'Boundary to ask for: tasks -> before-implement', 'Human approval phrase: approved for before-implement', 'Marker last line exactly:', $marker14) -join "`n"), [Text.UTF8Encoding]::new($false))
