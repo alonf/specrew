@@ -505,3 +505,76 @@ The three files beside it were `conformance-detection`, `message-identity` and
 
 Longest first is not used for a release before a full green dry run. The next trial starts at most two
 files of 200 s or more at once (change 4 in `risk-rollback-plan.md`).
+
+## Dry run 7: the split, the heavy-file cap and 207's merge, red
+
+Run 49910714192 on 304c5d36c, 16 December, `release_mode=dry-run`, one attempt, nothing rerun. It is red
+and not a green dry run. `prepublish-validation` succeeded, its Docker image included.
+
+**The failure:** shard 2 stopped `tests/integration/start-command.ps1` at the default limit of 420 s, in
+its Test 4. Every case before that had passed.
+
+608 files ran, each in one shard; 607 passed. The two files listed and not run are the workflow's known
+exclusions (E67, E105). Every trace line showed the runner's temp folders and checkout in place.
+
+| Shard | Result | Whole job | First start to last end | Runner speed |
+| --- | --- | --- | --- | --- |
+| 1 | passed | 15.3 min | 12.6 min | 0.84 |
+| 2 | failed | 33.3 min | 30.1 min | 1.50 |
+| 3 | passed | 35.0 min | 31.9 min | 1.51 |
+| 4 | passed | 25.3 min | 22.0 min | 1.09 |
+
+**The forecast was too low again.** It gave 26.8 min typical and 27.6 at the 90th percentile for the
+longest shard, and 29.6 at speed 1.48. It measured 31.9 min at 1.51. Dry runs 6 and 7 both met runners
+slower than any of the 23 earlier runs the forecast draws from; here two of four were.
+
+### What the changes did
+
+- **The split works.** Both halves ran start to end with the real validator for the first time and passed:
+  approval-reuse in 1,303 s (77 % of 1,700 s, speed 1.51) and over-claim in 890 s (52 %, speed 1.09).
+- **The cap did not remove the slow start.** Files started in the first five minutes, against their usual
+  cost, compared with files started later in the same shard:
+
+| Run and shard | First five minutes | Later |
+| --- | --- | --- |
+| Dry run 5, path order, shards 1 to 4 | 0.79, 0.97, 1.49, 0.88 | 0.78, 0.94, 1.46, 0.88 |
+| Dry run 6, shards 1 to 4 | 1.26, 2.10, 1.09, 1.29 | 1.35, 1.48, 1.10, 1.14 |
+| Dry run 7, shards 1 to 4 | 0.85, 1.87, 2.13, 1.28 | 0.91, 1.57, 1.47, 1.09 |
+
+On the three slowest shards the opening files took 1.2 to 1.45 times as much as later ones. Path order
+showed no such gap, in one run. The groups are 3 to 14 files, so this is a pattern, not a proof.
+
+**Longest first still looks shorter.** Replaying this run's measured times in path order gives 14.7, 31.4,
+36.8 and 23.5 min. The replay keeps the opening files' slower times, so it overstates the gain.
+
+### Why start-command timed out: it looks slow, not stuck
+
+- On the laptop it took 219 s and passed. Test 4 ran there from 174 to 181 s, about 80 % of the way. At
+  that share the runner needed about 510 to 530 s for the whole file.
+- It is a file whose time varies. In dry runs 1 and 2, in path order on fast runners, it took 1.9 times its
+  usual cost beyond the runner's speed. In dry run 7 that measure is at least 1.56. A 1.9 on a runner like
+  this one gives about 510 s, so **420 s was too low in either order.** Starting in the opening group may
+  have added to it.
+- A stall on the runner is not ruled out: the output carries no times.
+
+### Files at 75 % of their limit or more, slowest of the seven dry runs
+
+| File | Slowest | Limit | Share | Limit that makes it about 60 % |
+| --- | --- | --- | --- | --- |
+| `start-command` | stopped at 420 s; about 530 s by estimate | 420 s | 100 % | 900 s |
+| `conformance-detection` | 774 s | 900 s | 86 % | 1,300 s |
+| `codex-capture-line-agrees-with-record` | 357 s | 420 s | 85 % | 600 s |
+| `review-loop-stops` | 352 s | 420 s | 84 % | 600 s |
+| `message-identity` | 720 s | 900 s | 80 % | 1,200 s |
+| `validator-hardening-iteration2-approval-reuse` | 1,303 s | 1,700 s | 77 % | kept at 1,700 s |
+| `review-budget-loop` | 316 s | 420 s | 75 % | 600 s |
+| `overclaim-dirty-check-separator` | 676 s | 900 s | 75 % | 1,200 s |
+| `git-path-reads-sweep` | 450 s | 600 s | 75 % | 800 s |
+
+The last column is a proposal. No limit was changed.
+
+### Files that end processes, side by side, in dry run 7
+
+`inline-reviewer-containment` and `bounded-verification` overlapped 14 s, `process-identity-kill` and
+`hook-binding-per-project` 16 s, and `isolated-task-tree-kill` and `cross-host-real-hook-replay` 12 s. All
+passed, with 207's E120 fix in. `review-posix-runtime`, the suspected flaky test, passed too.
