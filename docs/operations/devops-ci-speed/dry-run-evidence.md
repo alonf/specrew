@@ -309,3 +309,12 @@ runs 2, 3 and 4 to within 0.1 minute. The longest shard, in minutes of test step
 So in path order W7 is neither faster nor slower on the same durations; dry run 4 was slower because
 the long file was. The gain is in the start order. The replay holds each file's duration fixed,
 whatever runs beside it, so the longest-first columns are estimates until a run measures them.
+
+## The beta42 candidate's partition (16 December)
+
+The reviewer accepted the recommendation to leave W7 out of the beta42 candidate. e0171b6d5 reverts
+6e331ed73. Its shard listing is identical to the one at 60447671e, the commit of green dry run 2, in
+all four shards. Path order, the per-file trace and the serial `position-key-identity` stay. The
+merge of the 207 fixes adds suites, which moves files between shards, so the dry run that counts is
+the one on the merge. W7 and the longest-first registry order come back after beta42, each with its
+own evidence.
