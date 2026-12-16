@@ -786,6 +786,22 @@ function Get-SpecrewPromptEntryBoundaryVerdict {
     return $result
 }
 
+function Get-SpecrewBoundaryLineDisagreement {
+    # Feature 207 E103: THE MARKER IS INVISIBLE, THE LINE ABOVE IT IS WHAT THE HUMAN READ. A packet ends with
+    # `Boundary: <from> -> <to>`, then its marker. Returns the visible `<from> -> <to>` when that line names another
+    # boundary than the marker, else $null - also when the packet has no such line, as packets from before this rule.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Text, [int]$MarkerIndex, [string]$FromBoundary, [string]$ToBoundary)
+    if ([string]::IsNullOrEmpty($Text) -or $MarkerIndex -le 0 -or $MarkerIndex -gt $Text.Length) { return $null }
+    $above = @($Text.Substring(0, $MarkerIndex) -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -cne '<!--' })
+    if ($above.Count -eq 0) { return $null }
+    $line = [regex]::Match($above[-1].Trim('*', '_', '`', ' '), '^Boundary:[*_]*\s*([a-z-]+)\s*(?:->|→|to)\s*([a-z-]+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $line.Success) { return $null }
+    $canonical = { param([string]$Name) $v = $Name.Trim().ToLowerInvariant(); if (Get-Command Normalize-SpecrewCanonicalBoundaryType -ErrorAction SilentlyContinue) { try { $v = [string](Normalize-SpecrewCanonicalBoundaryType -Boundary $v) } catch { $null = $_ } }; $v }
+    if ((& $canonical $line.Groups[1].Value) -ceq (& $canonical $FromBoundary) -and (& $canonical $line.Groups[2].Value) -ceq (& $canonical $ToBoundary)) { return $null }
+    return ('{0} -> {1}' -f $line.Groups[1].Value.ToLowerInvariant(), $line.Groups[2].Value.ToLowerInvariant())
+}
+
 function Get-SpecrewCapturedBoundaryVerdict {
     # F-174 iteration 011 (T004, FR-026): read the host transcript for the human's verdict on a rendered boundary
     # VERDICT packet. The verdict is tied to a boundary ONLY via the packet's stable machine marker
@@ -807,7 +823,7 @@ function Get-SpecrewCapturedBoundaryVerdict {
     # can cite that turn and re-read it; both are empty when the verdict came from the prompt this hook was handed.
     # Feature 203 T005 (FR-019): WaitingMarkerInTail says whether the waiting crossing's own packet marker is in the tail
     # this reader read; $null when no crossing waits or it could not tell.
-    $result = [pscustomobject]@{ Found = $false; FromBoundary = $null; ToBoundary = $null; VerdictText = $null; HumanText = $null; Reason = 'no-transcript'; MarkerCrossingId = $null; MessageId = ''; TurnText = ''; EntryId = ''; WaitingMarkerInTail = $null }
+    $result = [pscustomobject]@{ Found = $false; FromBoundary = $null; ToBoundary = $null; VerdictText = $null; HumanText = $null; Reason = 'no-transcript'; MarkerCrossingId = $null; MessageId = ''; TurnText = ''; EntryId = ''; WaitingMarkerInTail = $null; Detail = '' }
     if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not (Test-Path -LiteralPath $TranscriptPath -PathType Leaf)) { return $result }
     # F-197 iter-004 (T070, #2885): one shared memoized parse (path,mtime,MaxLines); finalize with -Raw here.
     # The shared extract holds only user/assistant message turns; a tail with no message turns falls through to
@@ -961,6 +977,14 @@ function Get-SpecrewCapturedBoundaryVerdict {
                     continue
                 }
             }
+        }
+
+        # Feature 207 E103: the human approved the boundary they read, not the one in the marker they could not see.
+        $visibleBoundary = Get-SpecrewBoundaryLineDisagreement -Text ([string]$turns[$i].text) -MarkerIndex $mm.Index -FromBoundary $mFrom -ToBoundary $mTo
+        if (-not [string]::IsNullOrWhiteSpace($visibleBoundary)) {
+            $result.Reason = 'boundary-line-contradicts-marker'
+            $result.Detail = ("Specrew: your approval was not recorded: the message you were shown said '{0}', but it was prepared for '{1} -> {2}'. Nothing you wrote is lost and no approval was changed. The crew will show the decision again; after reading it, to approve it, send: approved for {2}" -f $visibleBoundary, $mFrom, $mTo)
+            return $result
         }
 
         $result.Found = $true

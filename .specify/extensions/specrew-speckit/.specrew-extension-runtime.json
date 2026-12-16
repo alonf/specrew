@@ -264,7 +264,7 @@
     },
     {
       "path": "scripts/declare-turn-end.ps1",
-      "sha256": "06a3ec7e360aa40ed9951b4d7f098d822ecfbd2423c11d2b1c68e9daf6ea4705"
+      "sha256": "a0db988fc8052df2bbb501fa4c6d0ec23129d9e895c55b4e96d23d5a51160e35"
     },
     {
       "path": "scripts/deploy-refocus-hooks.ps1",
@@ -568,7 +568,7 @@
     },
     {
       "path": "squad-templates/skills/gate-stop.md",
-      "sha256": "f257fa2848af411ff88f18a15948ad4b1208a646fdd4695af7e0a5075d61a28f"
+      "sha256": "57c89725844eceb3d2f9e67006075a12bc310ccbff0217810b97f44475792470"
     },
     {
       "path": "squad-templates/skills/iteration-resume.md",

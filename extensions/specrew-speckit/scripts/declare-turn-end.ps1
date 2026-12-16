@@ -146,6 +146,8 @@ if ($Kind -eq 'boundary') {
         $approvalPhrase = [string]$stop.approval_phrase
         # The lines the reply must carry, from the record: the four responses, then the marker last.
         foreach ($line in @(Get-SpecrewVerdictResponseLines -ApprovalPhrase $approvalPhrase)) { $machineLines.Add($line) }
+        # Feature 207 E103: the marker is invisible, so the line above it says which boundary the approval is for.
+        if (-not [string]::IsNullOrWhiteSpace($declaredBoundary)) { $machineLines.Add(('Boundary: {0}' -f $declaredBoundary.Trim())) }
         $machineLines.Add($declaredMarker)
     }
 }

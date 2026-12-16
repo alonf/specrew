@@ -891,8 +891,9 @@ function Get-SpecrewVerdictCaptureDisclosure {
         Write-SpecrewVerdictDisclosureJournal -ProjectRoot $ProjectRoot -Action 'review-budget-refused' -From ([string]$pending.LastAuthorizedBoundary) -To 'before-implement' -LeadingText '' -NowUtc $NowUtc -Source $Source
         return [string]$CaptureDetail
     }
-    # Feature 207 E84a P1: an order refusal is complete as written (what was not recorded, why, the way on).
-    if ([string]$CaptureReason -cin @('verdict-typed-before-crossing', 'verdict-crossing-time-unknown') -and -not [string]::IsNullOrWhiteSpace($CaptureDetail)) {
+    # Feature 207 E84a P1: an order refusal is complete as written (what was not recorded, why, the way on). E103: so is the
+    # refusal of an approval given to a message that named one boundary and was prepared for another.
+    if ([string]$CaptureReason -cin @('verdict-typed-before-crossing', 'verdict-crossing-time-unknown', 'boundary-line-contradicts-marker') -and -not [string]::IsNullOrWhiteSpace($CaptureDetail)) {
         Write-SpecrewVerdictDisclosureJournal -ProjectRoot $ProjectRoot -Action ([string]$CaptureReason) -From ([string]$pending.PendingFromMarkerBoundary) -To ([string]$pending.PendingToMarkerBoundary) -LeadingText '' -NowUtc $NowUtc -Source $Source
         return [string]$CaptureDetail
     }
@@ -1285,7 +1286,12 @@ function Invoke-SpecrewBoundaryVerdictCapture {
             $TurnOrigin -ceq 'typed-user' -and -not [string]::IsNullOrWhiteSpace($LastUserMessage)) {
             $captured = Get-SpecrewOutOfTailPromptVerdict -ProjectRoot $ProjectRoot -LastUserMessage $LastUserMessage -HostKind $HostKind -SessionId $SessionId
         }
-        if (-not $captured.Found) { $result.reason = $captured.Reason; return $result }
+        if (-not $captured.Found) {
+            $result.reason = $captured.Reason
+            # Feature 207 E103: a refusal that is complete as written travels with its text.
+            if ($captured.PSObject.Properties['Detail'] -and -not [string]::IsNullOrWhiteSpace([string]$captured.Detail)) { $result | Add-Member -NotePropertyName 'reason_detail' -NotePropertyValue ([string]$captured.Detail) -Force }
+            return $result
+        }
 
         $result.captured = $true
         $bOrder = @(Get-SpecrewBoundaryOrder)
