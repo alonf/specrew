@@ -84,10 +84,18 @@ BeforeAll {
         $findings = @(for ($i = 1; $i -le $findingCount; $i++) {
                 [pscustomobject][ordered]@{ local_id = "local-$i"; severity = 'major'; title = ($title -f $i); description = "Get-Answer reads the store. Failure scenario: when the store is empty, step $i throws instead of returning null."; location = $line }
             })
+        if ($Kind -cin @('mixed', 'mixed-violated', 'mixed-partial')) {
+            # Feature 207 E118: beside the major, a blocking finding with no failure scenario (the ingestor marks it down), a minor and a note.
+            $findings += @(
+                [pscustomobject][ordered]@{ local_id = 'local-down'; severity = 'blocking'; title = 'Lock is never released'; description = 'The lock stays held after an error.'; location = 'src/app.ps1:7' }
+                [pscustomobject][ordered]@{ local_id = 'local-minor'; severity = 'minor'; title = 'Wording of the help text'; description = 'The help text repeats a word.'; location = 'src/app.ps1:8' }
+                [pscustomobject][ordered]@{ local_id = 'local-note'; severity = 'note'; title = 'A longer name would help'; description = 'The name is short.'; location = 'src/app.ps1:9' }
+            )
+        }
         $answer = if ($Kind -cin @('resolved', 'still-open')) { $Kind } else { '' }
         $scopes = $script:StopScopes
-        $completion = if ($Kind -ceq 'partial') { 'partial' } else { 'complete' }
-        $verdict = if ($Kind -ceq 'partial') { 'incomplete' } elseif ($findingCount -gt 0) { 'findings' } else { 'pass' }
+        $completion = if ($Kind -cin @('partial', 'mixed-partial')) { 'partial' } else { 'complete' }
+        $verdict = if ($Kind -cin @('partial', 'mixed-partial')) { 'incomplete' } elseif ($findingCount -gt 0) { 'findings' } else { 'pass' }
         $candidate = [pscustomobject][ordered]@{ schema_version = '1.0'; run_id = 'x'; target_digest = 'x'; completion = $completion; verdict = $verdict; summary = 'stop fixture'; findings = $findings; examined_paths = @($examined) }
         $mismatch = ($Kind -ceq 'mismatch')
         $prompt = Join-Path $Repo.root 'prompt.txt'
@@ -112,7 +120,9 @@ BeforeAll {
         if ($HostName) { $harness | Add-Member -NotePropertyName host -NotePropertyValue $HostName -Force }
         $runtime = switch ($Kind) {
             'partial' { New-ReviewFixtureRuntimePort -Outcome timed-out }
+            'mixed-partial' { New-ReviewFixtureRuntimePort -Outcome timed-out }
             'violated' { New-ReviewFixtureRuntimePort -Outcome completed -Containment violated }
+            'mixed-violated' { New-ReviewFixtureRuntimePort -Outcome completed -Containment violated }
             default { New-ReviewFixtureRuntimePort -Outcome completed }
         }
         return [pscustomobject]@{
@@ -281,6 +291,72 @@ Describe 'stop (c): a reviewer that changed the frozen copy (the 2026-11-09 ruli
         $next = script:Invoke-StopRound -Repo $repo -RunId 'run-stop-cc-2' -Kind clean
         $next.invoked | Should -BeFalse
         [string]$next.reason | Should -BeExactly 'review-stop-open:c-judgment'
+    }
+}
+
+Describe 'every stop counts the findings that do not hold the review open, and names each one marked down (feature 207 E118)' {
+    BeforeAll {
+        $script:MixedLine = 'Also reported: 3 other findings that do not hold the review open (1 marked down to minor, named here; 1 minor; 1 note).'
+        $script:MarkedDown = '(?m)^  - finding-[0-9a-f]{16} \(reported as blocking, recorded as minor because it states no concrete failure scenario\) Lock is never released at src/app\.ps1:7$'
+        # The stop as each place renders it, without the lines of the decision, which must stay as they are.
+        function script:Assert-MixedStop([string]$Surface) {
+            $Surface | Should -BeLike ('*' + $script:MixedLine + '*')
+            $Surface | Should -Match $script:MarkedDown
+            $Surface | Should -Not -Match 'Wording of the help text|A longer name would help' -Because 'a finding the reviewer itself reported as minor is counted, not named'
+        }
+        function script:Get-MarkedDownId([pscustomobject]$Repo) {
+            return [string]@(Get-ReviewAuthorityCampaignRunResults -StoreRoot $Repo.store -CampaignId $script:CampaignId | ForEach-Object { $_.findings } | Where-Object { $_.demoted })[0].finding_id
+        }
+    }
+
+    It 'stop (a): the round that writes it, and the launch it refuses' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-a')
+        script:Set-StopBudgetGrant -Repo $repo -Total 2
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-a-1' -Kind clean
+        script:Add-StopFix -Repo $repo -Number 1
+        $round = script:Invoke-StopRound -Repo $repo -RunId 'run-other-a-2' -Kind mixed
+        script:Assert-MixedStop -Surface (@($round.pause.surface) -join "`n")
+        script:Add-StopFix -Repo $repo -Number 2
+        $next = script:Invoke-StopRound -Repo $repo -RunId 'run-other-a-3' -Kind mixed
+        $surface = @($next.pause_surface) -join "`n"
+        script:Assert-MixedStop -Surface $surface
+        $surface | Should -Match '2 of 2 rounds used; 1 finding open\.' -Because 'the count of open findings stays the maintainer''s: blocking and major only'
+        $surface | Should -Not -Match ('(fix|defer|drop) finding ' + (script:Get-MarkedDownId -Repo $repo)) -Because 'no line is offered for a finding that is not open'
+    }
+
+    It 'stop (c), when the reviewer changed the frozen copy' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-c')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-c-1' -Kind mixed-violated
+        script:Assert-MixedStop -Surface (@((script:Invoke-StopRound -Repo $repo -RunId 'run-other-c-2' -Kind clean).pause_surface) -join "`n")
+    }
+
+    It 'a stop the crew raises' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-crew')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-crew-1' -Kind mixed
+        $stop = Add-ReviewCampaignCrewStop -StoreRoot $repo.store -CampaignId $script:CampaignId -Kind ask -Text 'per host or per campaign?'
+        $stop.written | Should -BeTrue
+        script:Assert-MixedStop -Surface (@($stop.surface) -join "`n")
+    }
+
+    It 'a run that brought back only part of a review counts too' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-partial')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-p-1' -Kind mixed-partial
+        $stop = Add-ReviewCampaignCrewStop -StoreRoot $repo.store -CampaignId $script:CampaignId -Kind ask -Text 'per host or per campaign?'
+        script:Assert-MixedStop -Surface (@($stop.surface) -join "`n")
+    }
+
+    It 'says there are none when the last complete round reported none, whatever an earlier round reported' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-none')
+        script:Set-StopBudgetGrant -Repo $repo -Total 2
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-n-1' -Kind mixed
+        script:Add-StopFix -Repo $repo -Number 1
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-n-2' -Kind findings
+        $surface = @((script:Invoke-StopRound -Repo $repo -RunId 'run-other-n-3' -Kind clean).pause_surface) -join "`n"
+        $surface | Should -Match '(?m)^Also reported: no other findings\.$'
+        $surface | Should -Not -Match 'Lock is never released'
     }
 }
 
