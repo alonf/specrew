@@ -2476,7 +2476,7 @@ try {
             }
         }
         # Feature 207 E84b: a forgotten marker never holds the turn; the agent is told, and asks again with it.
-        if ($workshopPresentation -eq 'marker-missing' -and $workshopQuestionLines.Count -eq 2 -and -not [string]::IsNullOrWhiteSpace($lastAssistantText) -and $lastAssistantText.Contains('?')) {
+        if ($workshopPresentation -eq 'marker-missing' -and $workshopQuestionLines.Count -eq 2 -and -not [string]::IsNullOrWhiteSpace($lastAssistantText) -and $lastAssistantText -match '[?\uFF1F\u061F]') {
             $corrections.Add(("[specrew-conformance] If this was a workshop question, ask it again, and end the message with these two lines exactly, or the human's answer cannot be recorded:`n{0}" -f ($workshopQuestionLines -join "`n"))) | Out-Null
         }
         if ($intakeHit) { $corrections.Add(("[specrew-conformance] INTAKE QUESTION while an active feature exists`n`nYou asked the human what to build, but a feature is already in flight (spec exists at {0}). Do NOT restart intake - read it and continue the active feature." -f $specPath)) | Out-Null }

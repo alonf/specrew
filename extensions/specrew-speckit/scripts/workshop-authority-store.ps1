@@ -639,9 +639,9 @@ function Get-SpecrewWorkshopRefusalCauseText {
     # One sentence naming the actual cause, in project terms (FR-010; no internal nouns, never a channel the
     # human did not use).
     param([Parameter(Mandatory)][string]$Reason)
-    if ($Reason -clike 'reply-already-used:*') { return ('that reply was already used for {0}' -f $Reason.Substring(19)) }
+    if ($Reason -clike 'reply-already-used:*') { return ('that message was already used for {0}' -f ($Reason -split ':')[1]) }
     switch ($Reason) {
-        'question-marker-missing'          { return 'the question it answers was not shown with its marker' }
+        'question-marker-missing'          { return 'the question was not shown with its marker' }
         'question-marker-mismatch'         { return 'the last question shown to you is not the one that is open' }
         'question-not-on-screen'           { return 'the message before it did not show the open question' }
         'question-span-not-read'           { return 'the conversation since your previous message is too long for Specrew to find the question in' }
@@ -672,7 +672,14 @@ function Get-SpecrewWorkshopReceiptOutcomeDisclosure {
     # outcome that needs no disclosure (recorded, or not a workshop reply at all).
     param([AllowNull()]$Outcome)
     if ($null -eq $Outcome -or [string]$Outcome.status -notin @('refused', 'degraded')) { return $null }
+    if ($Outcome.PSObject.Properties['quiet'] -and [bool]$Outcome.quiet) { return $null }
     $cause = Get-SpecrewWorkshopRefusalCauseText -Reason ([string]$Outcome.reason)
+    # Feature 207 E84b: the message before this reply did not show the open question, so the reply may be ordinary talk. What
+    # is said is a possibility, never a claim that an answer was lost.
+    if ([string]$Outcome.reason -cin @('question-marker-missing', 'question-marker-mismatch', 'question-not-on-screen', 'question-span-not-read')) {
+        return (("Specrew: If you were answering the workshop question, it was not recorded, because {0}; the agent will ask it again. Nothing you wrote is lost, and your earlier answers are unchanged." -f $cause) + "`n" +
+            'Tell the human this in your reply. If they were answering the workshop question, ask it again, ending with the two lines the turn-end script prints; if they were talking about something else, go on with that.')
+    }
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add(("Specrew: your last reply was not used as your workshop answer, because {0}. The question is still open, and your earlier answers are unchanged." -f $cause)) | Out-Null
     switch ([string]$Outcome.reason) {
@@ -683,10 +690,8 @@ function Get-SpecrewWorkshopReceiptOutcomeDisclosure {
         # Feature 207 E79 part B (the reviewer session's ruling, 12 Dec; the refusal standard): what could not be done, that
         # the answers are safe, one recovery, asked before it is taken.
         'question-check-skipped'   { $lines.Add('Your answer is safe and nothing is deleted. Tell the human this in your reply, and offer to ask the question again so it is recorded; ask it again only after they agree, then wait for their typed answer.') | Out-Null }
-        # Feature 207 E84b: the question is asked again at once; nothing is at risk, so there is nothing to decide first.
-        { $_ -in @('question-marker-missing', 'question-marker-mismatch', 'question-not-on-screen', 'question-span-not-read') } {
-            $lines.Add('Nothing you wrote is lost. Tell the human this in your reply. If they were answering the workshop question, ask it again, ending with the two lines the turn-end script prints; if they were talking about something else, go on with that.') | Out-Null
-        }
+        # Feature 207 E84b: one message answers one question, so the way on is another message.
+        { $_ -clike 'reply-already-used:*' } { $lines.Add(("To answer {0}, send a new message that names it, for example '{0}: ' and your answer. Tell the human this in your reply." -f ($_ -split ':')[2])) | Out-Null }
         default                   { $lines.Add('Tell the human this in your reply, in these words, before anything else.') | Out-Null }
     }
     return ($lines -join "`n")
@@ -913,6 +918,7 @@ function Get-SpecrewReplyUsedText {
     # Whether the human's reply was used, from its receipt outcome - the clause every recording disclosure carries.
     param([AllowNull()]$Outcome)
     if ($null -ne $Outcome -and [string]$Outcome.status -eq 'recorded') { return 'your reply was used as your workshop answer' }
+    if ($null -ne $Outcome -and $Outcome.PSObject.Properties['quiet'] -and [bool]$Outcome.quiet) { return 'your reply was handled normally' }
     if ($null -ne $Outcome -and [string]$Outcome.status -in @('refused', 'degraded')) { return 'your reply was not used as your workshop answer' }
     return 'your reply was handled normally'
 }
@@ -1098,6 +1104,38 @@ function Find-SpecrewWorkshopShownQuestion {
     return $result
 }
 
+function Test-SpecrewWorkshopTextAsks {
+    # Whether a message asks the human for something: a question mark, or a sentence that opens by asking for a choice ("Choose
+    # A or B."). Used only to decide whether a reply to it is worth a word; it never decides what the reply answers.
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
+    if ($Text -match '[?\uFF1F\u061F]') { return $true }
+    return ($Text -match '(?im)(?:^|[.!:;]\s+)[\s*_>#-]*(?:please\s+)?(?:choose|pick|select|confirm|decide|reply|answer|type|tell me|let me know)\b')
+}
+
+function Test-SpecrewWorkshopReplyWorthSaying {
+    # Feature 207 E84b: ORDINARY TALK STAYS QUIET. During a workshop the agent also reports and asks things that are no
+    # workshop question. A reply to a message that asked nothing is not mentioned; a reply to one that did is mentioned once
+    # for each open question, which the question record remembers until the question is shown again.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$QuestionPath, [Parameter(Mandatory)]$Question, [Parameter(Mandatory)]$Shown)
+    if ([string]$Shown.reason -cnotin @('question-marker-missing', 'question-not-on-screen', 'question-span-not-read')) { return $true }
+    if ($null -ne $Shown.asked -and -not [bool]$Shown.asked) { return $false }
+    $topic = $null
+    try { $topic = Get-SpecrewWorkshopOpenTopic -ProjectRoot $ProjectRoot } catch { $topic = $null }
+    if ($null -eq $topic) { $topic = $Question }
+    $name = '{0}|{1}|{2}' -f $topic.feature_ref, $topic.phase, $topic.lens
+    if ($Question.PSObject.Properties['unmarked_reply_told'] -and [string]$Question.unmarked_reply_told -ceq $name) { return $false }
+    $temp = $QuestionPath + '.tmp-' + [guid]::NewGuid().ToString('N')
+    try {
+        $Question | Add-Member -NotePropertyName 'unmarked_reply_told' -NotePropertyValue $name -Force
+        [IO.File]::WriteAllText($temp, ($Question | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temp, $QuestionPath, $true)
+    }
+    catch { $null = $_ }  # said again next time rather than not at all
+    finally { if (Test-Path -LiteralPath $temp -PathType Leaf) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+    return $true
+}
+
 function Get-SpecrewCopilotHome {
     # Copilot's own folder: COPILOT_HOME when set, else ~/.copilot. Used only to find a session's transcript.
     if (-not [string]::IsNullOrWhiteSpace([string]$env:COPILOT_HOME)) { return [string]$env:COPILOT_HOME }
@@ -1134,9 +1172,12 @@ function Test-SpecrewWorkshopQuestionShown {
     # about its own presentation can only refuse, never allow.
     param([Parameter(Mandatory)]$Question, [AllowNull()][string]$TranscriptPath, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId,
         [AllowNull()][string]$MessageId, [AllowNull()][string]$Response)
-    $answer = { param([string]$Reason, [string]$Unchecked) [pscustomobject]@{ reason = $Reason; unchecked = $Unchecked } }
+    # `asked`: whether the last message asked the human for something; $null when it could not be read.
+    $asked = $null
+    $answer = { param([string]$Reason, [string]$Unchecked) [pscustomobject]@{ reason = $Reason; unchecked = $Unchecked; asked = $asked } }
     if ([string]::IsNullOrWhiteSpace($TranscriptPath) -and $HostKind -ceq 'copilot') { $TranscriptPath = [string](Resolve-SpecrewCopilotTranscript -SessionId $SessionId) }
     $shown = Find-SpecrewWorkshopShownQuestion -TranscriptPath $TranscriptPath -MessageId $MessageId -Response $Response
+    if (-not [string]::IsNullOrWhiteSpace([string]$shown.last_text)) { $asked = Test-SpecrewWorkshopTextAsks -Text ([string]$shown.last_text) }
     $presentation = if ($Question.PSObject.Properties['presentation']) { [string]$Question.presentation } else { $null }
     switch ([string]$shown.status) {
         'marked' {
@@ -1240,8 +1281,8 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         [AllowNull()][string] $MessageId,
         # Feature 203 T013 (B5F-066): the typed turn, so the receipt can be checked against its transcript record when used.
         [AllowNull()][string] $TurnIdentity,
-        # Feature 207 E84b: the host's transcript, to check that the open question was on screen. The prompt hook always passes
-        # it, empty when the host named none. Not passed at all means a direct caller with no turn, as for -TurnOrigin.
+        # Feature 207 E84b: the host's transcript, to check that the open question was on screen. Left out or empty means the
+        # host named none, never that the check is skipped: Claude refuses, and another host's answer is marked as not checked.
         [AllowNull()][AllowEmptyString()][string] $TranscriptPath
     )
 
@@ -1309,15 +1350,13 @@ function Write-SpecrewWorkshopAuthorityReceipt {
     }
 
     # Feature 207 E84b: the reply is used only when the open question is the one the human was shown.
-    $unchecked = ''
-    if ($PSBoundParameters.ContainsKey('TranscriptPath')) {
-        $shown = Test-SpecrewWorkshopQuestionShown -Question $question -TranscriptPath $TranscriptPath -HostKind $HostKind -SessionId $SessionId -MessageId $MessageId -Response $Response
-        if (-not [string]::IsNullOrWhiteSpace([string]$shown.reason)) {
-            $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason ([string]$shown.reason) -FeatureRef $featureRef -Phase $phase -Response $Response
-            return $null
-        }
-        $unchecked = [string]$shown.unchecked
+    $shown = Test-SpecrewWorkshopQuestionShown -Question $question -TranscriptPath $TranscriptPath -HostKind $HostKind -SessionId $SessionId -MessageId $MessageId -Response $Response
+    if (-not [string]::IsNullOrWhiteSpace([string]$shown.reason)) {
+        $refusal = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason ([string]$shown.reason) -FeatureRef $featureRef -Phase $phase -Response $Response
+        $refusal | Add-Member -NotePropertyName 'quiet' -NotePropertyValue (-not (Test-SpecrewWorkshopReplyWorthSaying -ProjectRoot $root -QuestionPath $questionPath -Question $question -Shown $shown)) -Force
+        return $null
     }
+    $unchecked = [string]$shown.unchecked
 
     try {
         $lens = [string]$question.lens
@@ -1455,7 +1494,7 @@ function Write-SpecrewWorkshopAuthorityReceipt {
             }
             if ($null -ne $usedFor) {
                 $script:SpecrewWorkshopLastDelegation = $null
-                $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason ('reply-already-used:' + $(if ([string]$usedFor.phase -ceq 'lens') { [string]$usedFor.lens } else { [string]$usedFor.phase })) -FeatureRef $featureRef -Phase $phase -Response $Response
+                $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason ('reply-already-used:' + $(if ([string]$usedFor.phase -ceq 'lens') { [string]$usedFor.lens } else { [string]$usedFor.phase }) + ':' + $(if ($phase -ceq 'lens') { $lens } else { $phase })) -FeatureRef $featureRef -Phase $phase -Response $Response
                 return $null
             }
             $toWrite = New-Object System.Text.StringBuilder

@@ -428,7 +428,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "041e6014b3a38c7927342e55d698d7e331238aa3c9b9b6b16cf6eccecd7579a5"
+      "sha256": "cfa790035d3819a7528966bc3ecacec3dc0e4ba82f706f09be25b5ff539cd012"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -484,7 +484,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "1e32c1eb06747b83751287ec7c18511107bd9f45c2746897001643c484c096f3"
+      "sha256": "4a0d0450e5f6da7e851d858765b42b487988954f7eb7854d79472f0509016f4d"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",
