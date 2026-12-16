@@ -74,3 +74,28 @@ the unsharded `-ListOnly` matched line for line).
 Revert the two commits (the sweep with its test and registry entry, and the workflow). The previous
 single-runner census then returns unchanged. Nothing outside the repository is changed by this item, so
 no other restore is needed. A tag already pushed to a sharded commit is the maintainer's to move.
+
+## Change 2: the release census starts its longest files first
+
+Each shard starts its parallel files in descending measured seconds, then its serial files. The shard
+split does not change: each of the four shards holds the same files as in the beta42 publish run. The
+durations are in `tests/support/census-durations.json`, built by
+`tests/support/update-census-durations.ps1` from green runs, with each runner's speed taken out.
+
+### Risks and blast radius of change 2
+
+- **Heavy files run side by side.** The longest files of a shard now start together, so each may take
+  longer than it did beside short ones. A file near its limit could time out. The replay cannot show
+  this, because it keeps each file's time fixed. The dry run has to, and the files to watch are
+  `message-identity`, `stale-state-detection` and `validator-hardening-iteration2`.
+- **Other neighbours.** Suites that kill processes get other neighbours than in the runs so far. By
+  the replay, `process-identity-kill` runs beside none of them. `inline-reviewer-containment` and
+  `bounded-verification` overlap for about 16 s, and both clean up by a saved process number.
+- **A stale durations file.** It costs time, not coverage: the order never decides whether a file runs.
+  A file it does not list is ordered by the partition's model.
+- **Blast radius.** The release census and local full sweeps. No product code, and no other workflow.
+
+### Rollback of change 2
+
+Revert the commit that adds it. The sweep then starts files in path order again, as in the beta42
+publish run. Deleting only the durations file is not a rollback: the order would come from the model.

@@ -185,6 +185,31 @@ $files = @($candidates | Where-Object {
         $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
         $shardByRelativePath[$relativePath] -eq $ShardIndex -and $excludedHere -notcontains ($relativePath -replace '\\', '/')
     })
+# LONGEST FIRST (devops/ci-speed). The files used to start in path order, so a long file could start late, and a serial
+# file behind it held the rest of the shard until it ended (dry run 49460597849: no file started for 17.3 minutes).
+# Now the parallel files start in descending measured seconds, and the serial ones follow in the same way. Only the order
+# changes: the partition above never reads these durations. They come from tests/support/census-durations.json, which
+# tests/support/update-census-durations.ps1 builds from green runs; a file it does not list is ordered by the
+# partition's own model. So the order is a function of the commit alone.
+$startSeconds = @{}
+$censusDurationsPath = Join-Path $PSScriptRoot 'support/census-durations.json'
+if (Test-Path -LiteralPath $censusDurationsPath -PathType Leaf) {
+    $censusDurations = Get-Content -LiteralPath $censusDurationsPath -Raw | ConvertFrom-Json
+    if ($null -eq $censusDurations.PSObject.Properties['files'] -or $null -eq $censusDurations.PSObject.Properties['built_from'] -or @($censusDurations.built_from).Count -eq 0) {
+        throw 'tests/support/census-durations.json names no files or no runs it was built from; rebuild it with tests/support/update-census-durations.ps1.'
+    }
+    foreach ($property in $censusDurations.files.PSObject.Properties) { $startSeconds[$property.Name] = [double]$property.Value }
+}
+$serialKeys = @($serialRelativePaths | ForEach-Object { $_ -replace '\\', '/' })
+$files = @($files | ForEach-Object {
+        $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
+        $key = $relativePath -replace '\\', '/'
+        $seconds = if ($startSeconds.ContainsKey($key)) { $startSeconds[$key] }
+        elseif ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 }
+        else { [double]$shardDefaultSeconds }
+        [pscustomobject]@{ File = $_; Key = $key; Serial = ($serialKeys -contains $key); Seconds = $seconds }
+    } | Sort-Object -Property @{ Expression = 'Serial'; Descending = $false }, @{ Expression = 'Seconds'; Descending = $true }, @{ Expression = 'Key'; Descending = $false } |
+        ForEach-Object { $_.File })
 $shardHeldTests = if ($ShardIndex -eq 1) { $heldTests } else { @() }
 
 if ($ListOnly) {
