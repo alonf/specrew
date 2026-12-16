@@ -102,7 +102,7 @@ $fileTimeoutOverrides = @{
     'tests\unit\message-identity.tests.ps1' = 600
     # 207 (E101): the beta42 census on 49f6425cb timed these two and validator-hardening-iteration2 (below) out at 420
     # seconds under the four-way overlap. deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
-    'tests\integration\validation-contract-lane.ps1' = 600
+    'tests\integration\validation-contract-lane.ps1' = 900
     'tests\unit\deployed-engine-launch.tests.ps1' = 900
     # 207 (E101, E107): the second beta42 census (dry run 49267989980) timed these out at 600 and 420 seconds. Alone
     # on a machine about half the runner's speed: 1,453.6 and 380.3 seconds. Both run validate-governance over a fixture
@@ -110,6 +110,11 @@ $fileTimeoutOverrides = @{
     # 14:52 on 14 Dec 2026: "Yes, 1,800 s and 900 s (Recommended)".
     'tests\integration\validator-hardening-iteration2.ps1' = 1800
     'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 900
+    # devops/ci-speed: in dry runs 1 to 4 these three files reached 91, 90 and 84 % of their limits (547.7 of
+    # 600 s for validation-contract-lane above, 378.3 and 350.9 of 420 s for the two below). The maintainer chose
+    # 900, 600 and 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)".
+    'tests\unit\git-path-reads-sweep.tests.ps1' = 600
+    'tests\unit\host-binding-match.tests.ps1' = 600
 }
 
 # These suites launch enough nested repositories/processes that overlapping them with three other
@@ -138,7 +143,7 @@ foreach ($relativePath in @(
 
 # THE SHARD PARTITION (devops/ci-speed). One runner took 117 of its 120 minutes on the beta42 census, and each run
 # timed out a different set of slow files under the four-way overlap; the census is split over several runners
-# instead. The split is deterministic and depends only on the census and the two tables above, never on
+# instead. The split is deterministic and depends only on the census, the two tables above and the price table below, never on
 # -MaxParallel, -PerFileTimeoutSeconds or -ExcludeRelativePath, so every shard of one commit computes the same
 # partition.
 #
@@ -151,11 +156,21 @@ foreach ($relativePath in @(
 # measured input for replacing this model.
 $shardPartitionWidth = 4
 $shardDefaultSeconds = 45
+# Three limits were raised for beta42 (16 Dec 2026) and the placement was kept: priced at half their new limits, these
+# files would reshuffle most of the census and put two more pairs of process-killing suites side by side. They keep
+# the price they had before. W7's measured durations replace this table after beta42.
+$shardPriceSeconds = @{
+    'tests\integration\validation-contract-lane.ps1' = 300
+    'tests\unit\git-path-reads-sweep.tests.ps1' = 45
+    'tests\unit\host-binding-match.tests.ps1' = 45
+}
 $shardTotals = [double[]]::new($ShardCount)
 $shardByRelativePath = @{}
 $costed = @($candidates | ForEach-Object {
         $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
-        $seconds = if ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 } else { [double]$shardDefaultSeconds }
+        $seconds = if ($shardPriceSeconds.ContainsKey($relativePath)) { [double]$shardPriceSeconds[$relativePath] }
+        elseif ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 }
+        else { [double]$shardDefaultSeconds }
         $cost = if ($serialRelativePaths.Contains($relativePath)) { $seconds } else { $seconds / $shardPartitionWidth }
         [pscustomobject]@{ RelativePath = $relativePath; Key = ($relativePath -replace '\\', '/'); Cost = $cost }
     })
