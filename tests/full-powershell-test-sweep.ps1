@@ -227,7 +227,7 @@ if (Test-Path -LiteralPath $censusDurationsPath -PathType Leaf) {
     foreach ($property in $censusDurations.files.PSObject.Properties) { $startSeconds[$property.Name] = [double]$property.Value }
 }
 $serialKeys = @($serialRelativePaths | ForEach-Object { $_ -replace '\\', '/' })
-if ($StartOrder -ceq 'LongestFirst') {
+if ($StartOrder -eq 'LongestFirst') {
     $files = @($files | ForEach-Object {
             $relativePath = Get-SweepTableKey -FullName $_.FullName
             $key = $relativePath -replace '\\', '/'
