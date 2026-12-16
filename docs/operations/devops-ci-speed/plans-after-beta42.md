@@ -228,3 +228,21 @@ The 35 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | `validator-hardening-iteration2-approval-reuse` | 1,346 s | 1,700 s | 79 % |
 | `validator-hardening-iteration2-over-claim` | 1,313 s | 1,700 s | 77 % |
 | `presented-check` | 316 s | 420 s | 75 % |
+
+## Which commit goes forward (17 December)
+
+- **Candidate:** e3d49b274 and what follows it. It needs one more green dry run, because 93c101203 changes
+  how the census starts every Pester file.
+- **Proven fallback until then:** c7daf42a0, green in dry run 49929119834 and in all three push workflows.
+
+**What longest first gains.** By replay of dry run 8's own times, 1 to 3 minutes a shard against path order.
+Most of the gain over the old census comes from the four shards. On one runner a run took 87 minutes in all
+on 14 December (49267989980), and the census alone took 117 in run 49391027630. Dry run 8 took 36.
+
+After that dry run the start-order work is closed. The nightly census, further splits and the retries for
+Ubuntu's servers and Docker Hub wait for the maintainer. No workflow changes before that.
+
+**Known limit of the Pester case times.** They come through a hook that Pester may change. If the hook is
+gone, hands over no case, no longer gives the error or never reports an end, the sweep says so, and the file's
+colour and output stay the same. A hook that hands over plausible but wrong data would not show. So a Pester
+file's exit code and failure output decide, never its case times.
