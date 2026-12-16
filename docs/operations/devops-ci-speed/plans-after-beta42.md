@@ -98,6 +98,10 @@ a file with a sharing mode that Linux ignores. The fix replaces the fake, so tha
 every platform. It is a test change only. Running the suite in CI afterwards needs the maintainer's
 word, as does `process-identity-kill` on every push, on Windows and Linux.
 
+**After dry run 6.** `validator-hardening-iteration2` reached its 1,800 s limit, so its split comes
+first. It does not cure a stall, if there is one. `conformance-detection` reached 86 % of its limit and
+is in the next batch.
+
 ## Suggested order
 
 Plan B step 1, then step 2, each with a dry run. They shorten the release check most. Then the

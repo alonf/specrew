@@ -97,8 +97,18 @@ durations are in `tests/support/census-durations.json`, built by
 
 ### Rollback of change 2
 
-Revert the commit that adds it. The sweep then starts files in path order again, as in the beta42
-publish run. Deleting only the durations file is not a rollback: the order would come from the model.
+**Release condition, the reviewer's ruling of 16 December:** longest first is not used for a release
+before a full green dry run of the whole workflow. Dry run 6 was red (`dry-run-evidence.md`).
+
+One command goes back to path order. It takes out longest first and the cap of change 4, with their
+tests:
+
+`git revert --no-edit -X ours eda15e0d1 c0c98ff97 c027fa855 d0e211552`
+
+Tested in a scratch clone at eda15e0d1. Every shard keeps the same files, all in path order, the raised
+limits stay, and the partition and lane suites pass. `-X ours` is needed: without it the revert stops on
+a conflict in this document. If the sweep changes again, test the command again. Deleting only the
+durations file is not a rollback: the order would come from the model.
 
 ## Change 3: the F-198 registry starts its longest suites first, and three limits are raised
 
@@ -125,3 +135,24 @@ registry. The maintainer answered "yes to both" at 19:17 on 16 December.
 
 Revert the fix commit and its test commit together: the registry then runs in its listed order, and the
 artifact step goes away. The limits are a separate commit and can stay.
+
+## Change 4: at most two heavy files at once
+
+A census file of 200 s or more waits while two such files run, and the next shorter file starts in its
+place. The shard split and the listed order are unchanged.
+
+### Risks and blast radius of change 4
+
+- **A waiting file is lost or run twice.** The partition suite runs a fixture with three heavy files,
+  four light ones and a serial one, and checks that each runs once. Removing the wrong file from the
+  queue turns it red.
+- **A serial file slips into the free place.** The same fixture checks that it starts last and alone;
+  that mutation turns it red too.
+- **It costs time.** By replay no shard takes longer, at median speed or at 1.48.
+- **It may not help.** The slowdown of heavy files in dry run 6 comes from one run, and the cap is a
+  trial against it. `validator-hardening-iteration2` keeps a thin limit on a slow runner either way.
+- **Blast radius.** The release census and local full sweeps.
+
+### Rollback of change 4
+
+Revert eda15e0d1 and c0c98ff97. To go back to path order as well, use the command under change 2.

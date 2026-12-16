@@ -431,8 +431,10 @@ folders and checkout in place.
 Runner speed is the median, over the shard's files of 5 to 100 s, of the time taken against
 `census-durations.json`; higher is slower. It is measured in this run, so the last column checks the
 replay's scheduling, not its forecast of which runners we get. Shard 2's 1.48 is slower than any of the
-23 runs the estimates drew from (0.74 to 1.39), and its 33.8 min is beyond the 30.3 min given as the
-90th percentile. Without the limit it would have been longer.
+23 runs the estimates drew from (0.74 to 1.39). Without the limit it would have been longer.
+
+**The forecast was too low.** Before the run, the longest shard was forecast at 27.5 min typical and
+30.3 min at the 90th percentile. It measured 33.8 min.
 
 ### Files above 80 % of their limit
 
@@ -471,7 +473,35 @@ for heavy files.
 All six passed. E120 is not indicated for the timeout: no case failed an assertion, and none of these
 files ran beside the one that was stopped. 207's E120 fix is not in this commit.
 
+### Slow or stuck: the sixth case
+
+The sixth case is "Closed iteration missing retro.md". The census has run this file seven times: 816,
+843, 882, 1,431, 1,452 and 1,457 s, all passed, and this stop at 1,800 s.
+
+It was repeated on the laptop four times on 16 December:
+
+| Conditions | Case 6 |
+| --- | --- |
+| Alone | 131 s |
+| Beside three heavy files, all cores | 134 s |
+| Beside three heavy files, four logical cores | 128 s |
+| Beside three heavy files, two logical cores | 176 s |
+
+The three files beside it were `conformance-detection`, `message-identity` and
+`overclaim-dirty-check-separator`.
+
+- **It looks slow, not stuck.** It ended every time. In the run on all cores the validator used 120 s of
+  processor time in about 125 s, on one core, and no lasting child process was seen. With two cores it
+  slowed down in step.
+- **In dry run 6 it was not waiting on git.** The process counts in the trace never fell below five
+  while the file ran, which fits the sweep, two other files, this file and its validator child.
+- **Waits without a limit exist in the test:** its calls to git, and to the validator. Only the sweep's
+  limit ends them.
+- **Not settled.** A stall that needs a hosted runner is not ruled out. The validator's own code was not
+  read: in this project the governance scripts are invoked, not read. The file now prints the time of
+  each case and of each validator call, so the next census run will show it.
+
 ### What follows
 
-Longest first is not ready for a release: it has no green dry run, and E120's fix is not merged here.
-The options are with the reviewer. No limit, order or workflow was changed after this run.
+Longest first is not used for a release before a full green dry run. The next trial starts at most two
+files of 200 s or more at once (change 4 in `risk-rollback-plan.md`).
