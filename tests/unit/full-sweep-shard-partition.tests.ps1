@@ -144,6 +144,24 @@ finally {
     Remove-Item -LiteralPath $fixtureBase -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# THE CONTRACT LANE RUNS ONCE (devops/ci-speed; the maintainer's "yes to all", 16 Dec 2026). validation-contract-lane.ps1
+# only starts other scripts, and each of them is a census file of its own, so the census ran their work twice. It is
+# out of the release census and stays a job in Specrew CI on every push. That loses nothing only while every script it
+# starts runs in the census by itself, so this reads the wrapper's own list: a script added there and missing from the
+# census, or left out by the publish workflow, turns this red.
+$wrapperPath = 'tests/integration/validation-contract-lane.ps1'
+$wrapperAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot $wrapperPath), [ref]$null, [ref]$null)
+$wrapperScripts = @($wrapperAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.Value -match '^tests[\\/].+\.ps1$' }, $true) |
+        ForEach-Object { $_.Value -replace '\\', '/' } | Sort-Object -Unique)
+$listedPaths = @($whole.Listed | ForEach-Object { ($_ -split ' ', 2)[1] })
+$publishText = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/publish-module.yml') -Raw
+$notRunAlone = @($wrapperScripts | Where-Object { $listedPaths -cnotcontains $_ -or $publishText.Contains($_, [StringComparison]::OrdinalIgnoreCase) -or
+        $publishText.Contains(($_ -replace '/', '\'), [StringComparison]::OrdinalIgnoreCase) })
+Assert-True ($wrapperScripts.Count -ge 7 -and $notRunAlone.Count -eq 0) ("every script the contract lane starts runs in the release census by itself ({0} scripts; missing or left out: {1})" -f $wrapperScripts.Count, $(if ($notRunAlone.Count) { $notRunAlone -join ', ' } else { 'none' }))
+Assert-True ($listedPaths -cnotcontains $wrapperPath) 'the release census does not run the contract lane as well, which would run those scripts twice'
+$ciText = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/specrew-ci.yml') -Raw
+Assert-True ($ciText -match ('(?m)^\s+run:\s+\./' + [regex]::Escape($wrapperPath) + '\s*$')) 'Specrew CI still runs the contract lane as a step of its own'
+
 # LONGEST FIRST (devops/ci-speed). In path order a long file could start late and hold a serial file, and every file
 # behind it, until it ended (dry run 49460597849: no file started for 17.3 minutes). The sweep starts the parallel
 # files in descending measured seconds (tests/support/census-durations.json), then the serial ones. Only the order
