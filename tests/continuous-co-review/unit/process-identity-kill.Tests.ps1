@@ -27,6 +27,8 @@ $ErrorActionPreference = 'Stop'
 #      check itself cannot be loaded it kills nothing and journals that.
 # Kill-site guard - every place in scripts/ and extensions/ that can end a process is on a reviewed list with the
 #      reason it is safe; a new one, a changed one or a stale entry fails.
+# E120 - the same for tests/, where a cleanup by a saved number can end a program of the developer's. A test ends such a
+#      process through tests/support/owned-process.ps1, which fails the test when the process survives.
 #
 # Every process this suite starts is held by its Process object and killed through that object at the end.
 
@@ -569,5 +571,145 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
         }
         foreach ($key in $listed.Keys) { if (-not $found.Contains($key)) { $problems.Add("STALE ENTRY, no longer in the code: $key") } }
         ($problems -join "`n") | Should -BeNullOrEmpty -Because 'a place that can end a process must prove whose process it is (Stop-SpecrewVerifiedProcess) or hold the process it started; add it here with the reason only after that check'
+    }
+
+    Context 'in tests/ (E120)' {
+        BeforeAll {
+            function script:Get-UnprovenTestKills {
+                # The kill sites of one test file, without `$x.Kill(...)` on a process object the file did not look up by
+                # number: .NET ends the process that object was opened for, never a later holder of its number.
+                param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [bool]$IsPowerShell = $true)
+                $heldLines = [System.Collections.Generic.HashSet[int]]::new()
+                if ($IsPowerShell) {
+                    $tokens = $null; $errors = $null
+                    $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+                    $lookedUp = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Right.Extent.Text -match '\bGet-Process\b|\bgps\b|GetProcess(es|ById)' }, $true) | ForEach-Object { $_.Left.Extent.Text })
+                    foreach ($call in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -eq 'Kill' }, $true)) {
+                        $target = $call.Expression
+                        $isObject = $target -is [System.Management.Automation.Language.VariableExpressionAst] -or ($target -is [System.Management.Automation.Language.MemberExpressionAst] -and $target -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst] -and -not $target.Static)
+                        if ($isObject -and $target.Extent.Text -notin $lookedUp) { $null = $heldLines.Add($call.Extent.StartLineNumber) }
+                    }
+                }
+                foreach ($site in @(Get-KillSites -Text $Text -IsPowerShell $IsPowerShell)) {
+                    $rest = [regex]::Replace($site.text, '(?i)\.\s*Kill\s*\(', '(')
+                    if ($heldLines.Contains([int]$site.line) -and $rest -notmatch $script:KillPattern) { continue }
+                    $site
+                }
+            }
+
+            $unit = 'tests/continuous-co-review/unit/'
+            $script:ReviewedInTests = @(
+                @{ file = ($unit + 'human-gated-status-notes.tests.ps1'); count = 1; text = 'finally { try { Stop-Process -Id $sleeper.Id -Force -ErrorAction SilentlyContinue } catch { } ; Remove-Item -LiteralPath $running -Recurse -Force -ErrorAction SilentlyContinue }'; why = 'the test started $sleeper and still holds its object' }
+                @{ file = ($unit + 'lineage-lease.Tests.ps1'); count = 1; text = 'if (-not $owner.WaitForExit(10000)) { Stop-Process -Id $owner.Id -Force -ErrorAction SilentlyContinue }'; why = 'the test started $owner, holds its object, and has just seen it running' }
+                @{ file = ($unit + 'review-windows-runtime.Tests.ps1'); count = 1; text = 'if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }'; why = 'the test started $process, holds its object, and has just seen it running' }
+                @{ file = 'tests/integration/conformance-detection.tests.ps1'; count = 1; text = '$jobs | Stop-Job -ErrorAction SilentlyContinue'; why = 'PowerShell ends the job objects this test started and holds' }
+                @{ file = ($unit + 'co-review-service.Tests.ps1'); count = 1; text = 'foreach ($a in @(''-NoProfile'', ''-NonInteractive'', ''-Command'', ("Start-Sleep -Milliseconds 1500; Stop-Process -Id {0} -Force -ErrorAction SilentlyContinue" -f $script:LateFixtureProcess.Id))) { [void]$killer.ArgumentList.Add($a) }'; why = 'the test started $script:LateFixtureProcess and holds its object, so the number stays its own until the late killer has run' }
+                @{ file = 'tests/integration/stopblock-deployed-binding.tests.ps1'; count = 1; text = '$pKill = Start-Process -FilePath ''pwsh'' `'; why = 'a variable name, not a kill: the run with the hook kill switch on' }
+                @{ file = 'tests/integration/stopblock-deployed-binding.tests.ps1'; count = 1; text = 'Assert-True ($pKill.ExitCode -eq 0) ''codex dispatcher kill-switch exits 0'''; why = 'the same variable' }
+            )
+        }
+
+        It 'sees a kill by number, however it is written, and accepts a kill on a held object (the scanner''s own check)' {
+            foreach ($shape in @(
+                    'Stop-Process -Id $x -Force', '$p = Get-Process -Id $n; $p.Kill()', '(Get-Process -Id $n).Kill()', '[Diagnostics.Process]::GetProcessById($n).Kill($true)'
+                    '$p = [Diagnostics.Process]::GetProcessById($n); $p.Kill($true)', '$s = ''$p.Kill()''', '$p.Kill(); Stop-Process -Id $x'
+                )) {
+                @(Get-UnprovenTestKills -Text $shape).Count | Should -Be 1 -Because "'$shape' can end a process by its number"
+            }
+            foreach ($shape in @('$p = Start-Process pwsh -PassThru; $p.Kill($true)', 'if (-not $Run.Process.WaitForExit(9)) { $Run.Process.Kill($true) }', 'Stop-OwnedProcess -RecordPath $f')) {
+                @(Get-UnprovenTestKills -Text $shape).Count | Should -Be 0 -Because "'$shape' can only end the process it holds or can prove"
+            }
+        }
+
+        It 'every kill by number in tests/ is on the list, and every entry on the list is still there' {
+            $found = @{}; $scanned = 0
+            foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'tests') -Recurse -File -Force)) {
+                if ($f.Extension -notin @('.ps1', '.psm1', '.psd1', '.sh', '.cmd', '.js', '.mjs', '.py')) { continue }
+                $scanned++
+                # This suite names every shape of kill as text; its own processes are held by object (Start-HarmlessProcess).
+                if ($f.FullName -eq $PSCommandPath) { continue }
+                $rel = [IO.Path]::GetRelativePath($script:RepoRoot, $f.FullName).Replace('\', '/')
+                foreach ($site in @(Get-UnprovenTestKills -Text ([IO.File]::ReadAllText($f.FullName)) -IsPowerShell ($f.Extension -in @('.ps1', '.psm1', '.psd1')))) {
+                    $key = $rel + ' :: ' + $site.text
+                    if (-not $found.ContainsKey($key)) { $found[$key] = [System.Collections.Generic.List[int]]::new() }
+                    $found[$key].Add([int]$site.line)
+                }
+            }
+            $scanned | Should -BeGreaterThan 400 -Because 'a scan that reads nothing proves nothing'
+            $listed = @{}
+            foreach ($r in $script:ReviewedInTests) { [string]::IsNullOrWhiteSpace([string]$r.why) | Should -BeFalse; $listed[($r.file + ' :: ' + $r.text)] = [int]$r.count }
+            $problems = [System.Collections.Generic.List[string]]::new()
+            foreach ($key in ($found.Keys | Sort-Object)) {
+                $lines = $found[$key] -join ','
+                if (-not $listed.ContainsKey($key)) { $problems.Add("NOT REVIEWED (line $lines): $key") }
+                elseif ($listed[$key] -ne $found[$key].Count) { $problems.Add("COUNT $($found[$key].Count), the list says $($listed[$key]) (line $lines): $key") }
+            }
+            foreach ($key in $listed.Keys) { if (-not $found.ContainsKey($key)) { $problems.Add("STALE ENTRY, no longer in the code: $key") } }
+            ($problems -join "`n") | Should -BeNullOrEmpty -Because 'by the time a test cleans up, the number can belong to a program of the developer''s: use tests/support/owned-process.ps1, or hold the process object'
+        }
+
+        It 'every suite that ends its processes through the helper also fails for a survivor' {
+            $users = 0
+            foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'tests') -Recurse -File -Filter '*.ps1')) {
+                if ($f.FullName -eq $PSCommandPath -or $f.Name -eq 'owned-process.ps1') { continue }
+                $text = [IO.File]::ReadAllText($f.FullName)
+                if ($text -notmatch '\bStop-OwnedProcess\b') { continue }
+                $users++
+                $reports = if ($text -match '(?m)^\s*Describe\b') { 'AfterEach \{ Assert-OwnedProcessesEnded \}' } else { '\bAssert-OwnedProcessesEnded\b' }
+                $text | Should -Match $reports -Because "$($f.Name) must report a process that survived its cleanup"
+            }
+            $users | Should -BeGreaterThan 5 -Because 'a check that reads nothing proves nothing'
+        }
+    }
+}
+
+Describe 'E120: a test ends only its own process, and fails when that process survives' {
+    BeforeAll { . (Join-Path $script:RepoRoot 'tests/support/owned-process.ps1') }
+
+    It 'ends the process that a started script recorded' {
+        $file = Join-Path $TestDrive 'it''s-recorded.txt'
+        $h = Start-Process -FilePath $script:Pwsh -PassThru -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-OwnedProcessRecorder -Path $file) + '; Start-Sleep -Seconds 120')))
+        $script:Started.Add($h)
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        while (-not (Test-Path -LiteralPath $file) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        $owned = Read-OwnedProcess -Path $file
+        $owned.pid | Should -Be $h.Id
+        Test-OwnedProcessAlive -Owned $owned | Should -BeTrue
+
+        Stop-OwnedProcess -RecordPath $file
+
+        $h.WaitForExit(5000) | Should -BeTrue
+        Test-OwnedProcessAlive -Owned $owned | Should -BeFalse
+        { Assert-OwnedProcessesEnded } | Should -Not -Throw
+    }
+
+    It 'leaves a stranger under the same number alone, and reads our process as gone' {
+        $h = Start-HarmlessProcess
+        $ours = ConvertTo-OwnedProcess -Id $h.Id -StartedAt $h.StartTime.AddMinutes(-5)
+        Test-OwnedProcessAlive -Owned $ours | Should -BeFalse
+
+        Stop-OwnedProcess -Owned $ours
+
+        $h.WaitForExit(1000) | Should -BeFalse -Because 'the number belongs to another process now'
+        { Assert-OwnedProcessesEnded } | Should -Not -Throw
+    }
+
+    It 'fails the test when the verified kill does nothing, and only once' {
+        $h = Start-HarmlessProcess
+        Mock -CommandName Stop-SpecrewVerifiedProcess -MockWith { }
+
+        { Stop-OwnedProcess -Owned (ConvertTo-OwnedProcess -Process $h) } | Should -Not -Throw -Because 'a throw in a finally block would hide the test''s own failure'
+
+        { Assert-OwnedProcessesEnded } | Should -Throw -ExpectedMessage "*process $($h.Id), started *is still running*"
+        { Assert-OwnedProcessesEnded } | Should -Not -Throw
+    }
+
+    It 'fails the test when the record cannot be read, and ignores one that was never written' {
+        $file = Join-Path $TestDrive 'broken.txt'
+        [IO.File]::WriteAllText($file, '1234')
+        Stop-OwnedProcess -RecordPath $file
+        { Assert-OwnedProcessesEnded } | Should -Throw -ExpectedMessage '*holds no process record*'
+        Stop-OwnedProcess -RecordPath (Join-Path $TestDrive 'never-written.txt')
+        { Assert-OwnedProcessesEnded } | Should -Not -Throw
     }
 }
