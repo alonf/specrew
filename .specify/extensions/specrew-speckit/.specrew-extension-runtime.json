@@ -368,7 +368,7 @@
     },
     {
       "path": "scripts/repair-workshop-controller-state.ps1",
-      "sha256": "3c75aef31d9328fedc52b0f8f104443dfe6ca1735a83f07892ced4bb27fc96de"
+      "sha256": "3a0ea03c89cc4cb0925631701af32fcc7b72da934ab8321b5bd1a8b00e832966"
     },
     {
       "path": "scripts/resolve-quality-profile.ps1",
@@ -560,7 +560,7 @@
     },
     {
       "path": "squad-templates/skills/design-workshop.md",
-      "sha256": "fb690674d37b52c0f698f7fa821e031265603be6075fd281a3a9437f780a842f"
+      "sha256": "07fe5e64c4851fec1baaa68d3f1a65bca89be4093dc4682b32b2c8d9b1edf35c"
     },
     {
       "path": "squad-templates/skills/drift-check.md",

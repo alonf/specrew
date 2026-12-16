@@ -102,6 +102,52 @@ if ([string]$state.schema_version -cne '1.1' -or
     [string]$state.human_turn_contract -cne 'typed-turns-v1') {
     throw 'workshop-repair-state-contract-invalid'
 }
+if ([string]$state.agenda_status -ceq 'confirmed') {
+    # Feature 207 E84b (F4): THE OPEN-QUESTION RECORD NAMES A LENS THAT CANNOT BE OPEN - one already closed, or one that is not
+    # on the agenda - so every reply goes to it and the next lens is never asked. The record is taken away. Nothing else is
+    # touched: not the agenda, not a decision, not an answer, so no approval is asked for. The next lens is worked out from
+    # the agenda and the human's receipts alone, never from the stale record, and the repair records no question: only the
+    # turn end does that, for a question it finds on screen.
+    $questionPath = Join-Path $resolvedProjectRoot '.specrew/handover/workshop-question.json'
+    $question = $null
+    if (Test-Path -LiteralPath $questionPath -PathType Leaf) {
+        try { $question = Get-Content -LiteralPath $questionPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 8 -ErrorAction Stop }
+        catch { $question = $null }
+    }
+    $questionValue = { param([string] $Name) if ($null -ne $question -and $question.PSObject.Properties[$Name]) { [string]$question.$Name } else { '' } }
+    $openLenses = @(foreach ($selectedLens in @($state.selected | ForEach-Object { [string]$_ })) {
+            $record = if ($state.PSObject.Properties['workshop'] -and $null -ne $state.workshop) { $state.workshop.PSObject.Properties[$selectedLens] } else { $null }
+            $recordValue = { param([string] $Name) if ($record -and $null -ne $record.Value -and $record.Value.PSObject.Properties[$Name]) { [string]$record.Value.$Name } else { '' } }
+            # Closed means closed on the human's own reply. A `moved_on` with no such reply behind it closes nothing.
+            $closed = (& $recordValue 'moved_on') -ceq 'True' -and
+                -not [string]::IsNullOrWhiteSpace((& $recordValue 'human_turn_receipt')) -and
+                -not [string]::IsNullOrWhiteSpace((& $recordValue 'confirmation')) -and
+                -not [string]::IsNullOrWhiteSpace((& $recordValue 'confirmation_scope')) -and
+                (Test-SpecrewWorkshopAuthorityReceipt -ProjectRoot $resolvedProjectRoot -FeatureRef $FeatureRef -Phase 'lens' -Lens $selectedLens `
+                    -ReceiptId (& $recordValue 'human_turn_receipt') -Confirmation (& $recordValue 'confirmation') -ConfirmationScope (& $recordValue 'confirmation_scope'))
+            if (-not $closed) { $selectedLens }
+        })
+    $staleLens = & $questionValue 'lens'
+    if ((& $questionValue 'feature_ref') -cne $FeatureRef -or (& $questionValue 'phase') -cne 'lens' -or
+        [string]::IsNullOrWhiteSpace($staleLens) -or $openLenses -ccontains $staleLens) {
+        throw (New-SpecrewWorkshopRepairRefusal -Summary ("There is nothing to repair for '{0}': its agenda is confirmed, and no question is open on a topic that is closed or not on the agenda." -f $FeatureRef) `
+                -Action $(if ($openLenses.Count -gt 0) { 'Continue with the next topic: {0}.' -f $openLenses[0] } else { 'Every topic on the agenda is closed.' }))
+    }
+    if ($PSCmdlet.ParameterSetName -eq 'Apply') { Remove-Item -LiteralPath $questionPath -Force -ErrorAction Stop }
+    $nextLens = if ($openLenses.Count -gt 0) { [string]$openLenses[0] } else { $null }
+    $nextLines = if ($nextLens) { @(Get-SpecrewWorkshopQuestionLines -FeatureRef $FeatureRef -Phase 'lens' -Lens $nextLens) } else { @() }
+    $message = @(
+        $(if ($PSCmdlet.ParameterSetName -eq 'Apply') { "The open question was still set to '{0}', which is closed or not on the agenda. It is cleared. The agenda, the decisions and the saved answers are unchanged." -f $staleLens }
+            else { "The open question is still set to '{0}', which is closed or not on the agenda. Run this again with -Apply to clear it. The agenda, the decisions and the saved answers stay as they are." -f $staleLens })
+        $(if ($nextLens) { "The next topic is '{0}'. Ask its question, and end the message with these two lines exactly:" -f $nextLens } else { 'Every topic on the agenda is closed.' })
+    ) + $nextLines
+    $message = $message -join [Environment]::NewLine
+    if ($PassThru) {
+        [pscustomobject]@{ state = $(if ($PSCmdlet.ParameterSetName -eq 'Apply') { 'question-cleared' } else { 'question-stale' }); stale_lens = $staleLens; next_lens = $nextLens; message = $message }
+    }
+    else { Write-Output $message }
+    return
+}
 if ([string]$state.agenda_status -cne 'pending-confirmation') {
     throw 'workshop-repair-only-pending-state-supported'
 }

@@ -279,6 +279,10 @@ coding agent writes code and surfaces the rules task-scoped. The acceptance gate
    render its complete proposal, and wait for the exact typed authorization it names. Only after that reply has
    been captured may you run the same command with `-Apply`. The repair is state-hash-bound, preserves the saved
    product-domain records, writes an audit record, and refuses if anything changed after authorization.
+   A confirmed agenda has one repair too: when replies keep going to a lens that is already closed, or that is not on
+   the agenda, run the same command with `-Request`, then with `-Apply`. It clears only that stale open question and
+   prints the next lens with the two lines its question ends with; no typed authorization is needed, because the
+   agenda, the decisions and the saved answers stay as they are.
    **Agenda confirmation is not lens-question confirmation.** This confirm point approves only the selected
    lens list and depths. It does NOT answer the lenses. Do NOT offer or accept a batch shortcut such as "Confirm
    all as proposed", "approve all lens decisions", or "use the proposed decisions for every lens" as
