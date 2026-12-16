@@ -138,43 +138,24 @@ foreach ($relativePath in @(
 
 # THE SHARD PARTITION (devops/ci-speed). One runner took 117 of its 120 minutes on the beta42 census, and each run
 # timed out a different set of slow files under the four-way overlap; the census is split over several runners
-# instead. The split is deterministic and depends only on the census, the two tables above and the committed
-# durations file below, never on -MaxParallel, -PerFileTimeoutSeconds or -ExcludeRelativePath, so every shard of one
-# commit computes the same partition.
+# instead. The split is deterministic and depends only on the census and the two tables above, never on
+# -MaxParallel, -PerFileTimeoutSeconds or -ExcludeRelativePath, so every shard of one commit computes the same
+# partition.
 #
 # Greedy, longest first: each file gets an estimated cost in wall-clock seconds of its shard, the files are taken in
 # descending cost (then path), and each goes to the shard with the lowest total so far (ties to the lowest index).
-# A file's duration is its MEASURED seconds when tests/support/census-durations.json lists it (W7: the median over
-# the green runs the file names, built by tests/support/update-census-durations.ps1, which refuses a red run). A
-# file it does not list - new since the last refresh, or a copy of this runner in a fixture with no such file - is
-# priced by the model the first partition used: a file with a timeout override at half its ceiling, any other at 45
-# seconds. Measured, the model overestimated the known-slow files several times over (dry runs 49425946918 and
-# 49431700282). A parallel file shares the runner with three others, so it costs a quarter of its duration; a serial
-# file drains the window and costs its whole duration. That rule predicted the measured test steps within about two
-# minutes. The durations file is part of the commit, so the partition stays a function of the commit alone.
+# No per-file durations were recorded before this change, so the cost is a model: a file with a timeout override is
+# a known-slow file and is estimated at half its ceiling, any other file at 45 seconds (603 files in about 113
+# minutes at four-way overlap). A parallel file shares the runner with three others, so it costs a quarter of its
+# duration; a serial file drains the window and costs its whole duration. The timing records each run writes are the
+# measured input for replacing this model.
 $shardPartitionWidth = 4
 $shardDefaultSeconds = 45
-$measuredSeconds = @{}
-$durationsPath = Join-Path $PSScriptRoot 'support/census-durations.json'
-if (Test-Path -LiteralPath $durationsPath -PathType Leaf) {
-    $durations = Get-Content -LiteralPath $durationsPath -Raw | ConvertFrom-Json
-    if ($null -eq $durations.PSObject.Properties['files'] -or $null -eq $durations.PSObject.Properties['built_from'] -or @($durations.built_from).Count -eq 0) {
-        throw "tests/support/census-durations.json names no files or no runs it was built from; rebuild it with tests/support/update-census-durations.ps1."
-    }
-    foreach ($property in $durations.files.PSObject.Properties) {
-        $value = [double]$property.Value
-        if ($value -lt 0) { throw "tests/support/census-durations.json gives $($property.Name) a negative duration ($value)." }
-        $measuredSeconds[$property.Name] = $value
-    }
-}
 $shardTotals = [double[]]::new($ShardCount)
 $shardByRelativePath = @{}
 $costed = @($candidates | ForEach-Object {
         $relativePath = $_.FullName.Substring($repoRoot.Length + 1)
-        $key = $relativePath -replace '\\', '/'
-        $seconds = if ($measuredSeconds.ContainsKey($key)) { $measuredSeconds[$key] }
-        elseif ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 }
-        else { [double]$shardDefaultSeconds }
+        $seconds = if ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 } else { [double]$shardDefaultSeconds }
         $cost = if ($serialRelativePaths.Contains($relativePath)) { $seconds } else { $seconds / $shardPartitionWidth }
         [pscustomobject]@{ RelativePath = $relativePath; Key = ($relativePath -replace '\\', '/'); Cost = $cost }
     })
