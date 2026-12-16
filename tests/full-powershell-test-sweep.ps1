@@ -196,6 +196,12 @@ $files = @($candidates | Where-Object {
 # changes: the partition above never reads these durations. They come from tests/support/census-durations.json, which
 # tests/support/update-census-durations.ps1 builds from green runs; a file it does not list is ordered by the
 # partition's own model. So the order is a function of the commit alone.
+# AT MOST TWO HEAVY FILES AT ONCE. Longest first put the four heaviest files of a shard side by side, and in dry run
+# 49865979968 they ran slower than that runner's speed explains. So a file of $heavyFileSeconds or more waits while
+# $maxHeavyAtOnce such files run, and the next shorter file starts in its place (the dispatch loop below).
+$heavyFileSeconds = 200
+$maxHeavyAtOnce = 2
+$heavyFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $startSeconds = @{}
 $censusDurationsPath = Join-Path $PSScriptRoot 'support/census-durations.json'
 if (Test-Path -LiteralPath $censusDurationsPath -PathType Leaf) {
@@ -214,7 +220,10 @@ $files = @($files | ForEach-Object {
         else { [double]$shardDefaultSeconds }
         [pscustomobject]@{ File = $_; Key = $key; Serial = ($serialKeys -contains $key); Seconds = $seconds }
     } | Sort-Object -Property @{ Expression = 'Serial'; Descending = $false }, @{ Expression = 'Seconds'; Descending = $true }, @{ Expression = 'Key'; Descending = $false } |
-        ForEach-Object { $_.File })
+        ForEach-Object {
+            if (-not $_.Serial -and $_.Seconds -ge $heavyFileSeconds) { $null = $heavyFiles.Add($_.File.FullName) }
+            $_.File
+        })
 $shardHeldTests = if ($ShardIndex -eq 1) { $heldTests } else { @() }
 
 if ($ListOnly) {
@@ -321,15 +330,25 @@ function Complete-SweepFile {
 
 $active = [Collections.Generic.List[object]]::new()
 $results = [Collections.Generic.List[object]]::new()
-$next = 0
-while ($next -lt $files.Count -or $active.Count -gt 0) {
-    while ($next -lt $files.Count -and $active.Count -lt $MaxParallel) {
-        $nextRelativePath = $files[$next].FullName.Substring($repoRoot.Length + 1)
-        $nextIsSerial = $serialRelativePaths.Contains($nextRelativePath)
+$pending = [Collections.Generic.List[object]]::new()
+foreach ($file in $files) { $pending.Add($file) }
+$startedCount = 0
+while ($pending.Count -gt 0 -or $active.Count -gt 0) {
+    while ($pending.Count -gt 0 -and $active.Count -lt $MaxParallel) {
+        # The first pending file that may start now. A heavy file waits for a place among the heavy ones and is passed
+        # over, never dropped: with nothing running it is the first again. Serial files come last in the order and need
+        # an empty runner, and a waiting heavy file means a heavy one is running, so none starts in its place.
+        $heavyRunning = @($active | Where-Object { $heavyFiles.Contains($_.file.FullName) }).Count
+        $pick = 0
+        while ($pick -lt $pending.Count -and $heavyRunning -ge $maxHeavyAtOnce -and $heavyFiles.Contains($pending[$pick].FullName)) { $pick++ }
+        if ($pick -ge $pending.Count) { break }
+        $nextFile = $pending[$pick]
+        $nextIsSerial = $serialRelativePaths.Contains($nextFile.FullName.Substring($repoRoot.Length + 1))
         $serialIsRunning = @($active | Where-Object { $_.serial }).Count -gt 0
         if ($serialIsRunning -or ($nextIsSerial -and $active.Count -gt 0)) { break }
-        $active.Add((Start-SweepFile -File $files[$next] -Index $next)) | Out-Null
-        $next++
+        $pending.RemoveAt($pick)
+        $active.Add((Start-SweepFile -File $nextFile -Index $startedCount)) | Out-Null
+        $startedCount++
         if ($nextIsSerial) { break }
     }
     $progress = $false
