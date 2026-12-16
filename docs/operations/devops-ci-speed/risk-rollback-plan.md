@@ -99,3 +99,29 @@ durations are in `tests/support/census-durations.json`, built by
 
 Revert the commit that adds it. The sweep then starts files in path order again, as in the beta42
 publish run. Deleting only the durations file is not a rollback: the order would come from the model.
+
+## Change 3: the F-198 registry starts its longest suites first, and three limits are raised
+
+The registry runner starts its pool in descending measured seconds, from
+`tests/support/f198-registry-durations.json`; the serial-tagged suites still run alone afterwards. The
+Deterministic gate uploads the registry's timing record as an artifact. `message-identity` (900 s) and
+`stale-state-detection` (600 s) get more time in the census, and `conformance-detection` (900 s) in the
+registry. The maintainer answered "yes to both" at 19:17 on 16 December.
+
+### Risks and blast radius of change 3
+
+- **A suite is dropped or run twice.** `tests/unit/f198-registry-dispatch-order.tests.ps1` compares the
+  dispatched set with the registry. It is mutation-checked.
+- **A new test file moves others.** Any file added to the census can change the shard split. This one
+  moves 165 of 607 files to another shard. By the replay the strict process-killing pairs stay the
+  same: only `inline-reviewer-containment` and `bounded-verification`, for about 16 s.
+- **A raised limit hides a slower suite.** The timing records show the trend, and the report of each dry
+  run names every file above 80 % of its limit.
+- **The artifact carries private data.** Its fields are the suite's description, its path inside the
+  repository, its status and its times.
+- **Blast radius.** The Deterministic gate, local registry runs and the release census. No product code.
+
+### Rollback of change 3
+
+Revert the fix commit and its test commit together: the registry then runs in its listed order, and the
+artifact step goes away. The limits are a separate commit and can stay.

@@ -40,3 +40,22 @@ iterations, exit 0.
 
 publish-module.yml, `workflow_dispatch` with `release_mode` dry-run, on `devops/ci-speed` at a0bc167e7:
 run 49425946918. The results, per-shard wall times and slowest files are in `dry-run-evidence.md`.
+
+## After beta42 (16 December)
+
+| Commit | Content | Specrew CI | Test | Cross-Platform |
+| --- | --- | --- | --- | --- |
+| 300cf59fb | The beta42 candidate | 49755183180, success | 49755183073, success | 49755183070, success |
+| 9451c0e1c | Records: dry run 5, the publish run, the timing comparison | 49838937258, success | 49838937259, success | 49838937187, success |
+| c027fa855 | The census starts its longest files first | 49848059393, success | 49848059333, success | 49848059564, success on attempt 2 |
+
+### The red job on c027fa855: a package server returned 404
+
+In attempt 1 of 49848059564 the job "install.sh - shellcheck + detection + clean no-pwsh proof" failed.
+In a clean Ubuntu 24.04 container, `install.sh` was installing PowerShell through apt, and
+security.ubuntu.com returned "404 Not Found" for four python3.12 packages that its own index still
+listed. apt stopped with exit code 100 before the step's own checks ran. The commit does not touch the
+installer or that workflow.
+
+The maintainer approved one rerun of that job ("Rerun the failed job", 16 December), and it passed.
+Why the index and the files did not match at that moment is not known.
