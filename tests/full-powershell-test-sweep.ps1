@@ -36,6 +36,9 @@ param(
     # RUNNER_TEMP, the temp folder and the checkout still exist, and the count of live pwsh processes; and the last 40
     # lines of output of every file that does not pass. Changes no file, order or outcome.
     [switch]$TraceFiles,
+    # The way back from longest first (devops/ci-speed): Path starts the files in path order with no limit on heavy files,
+    # as before 16 Dec 2026. What each shard holds is the same either way.
+    [ValidateSet('LongestFirst', 'Path')][string]$StartOrder = 'LongestFirst',
     [switch]$ListOnly
 )
 if ($ShardIndex -gt $ShardCount) {
@@ -224,18 +227,20 @@ if (Test-Path -LiteralPath $censusDurationsPath -PathType Leaf) {
     foreach ($property in $censusDurations.files.PSObject.Properties) { $startSeconds[$property.Name] = [double]$property.Value }
 }
 $serialKeys = @($serialRelativePaths | ForEach-Object { $_ -replace '\\', '/' })
-$files = @($files | ForEach-Object {
-        $relativePath = Get-SweepTableKey -FullName $_.FullName
-        $key = $relativePath -replace '\\', '/'
-        $seconds = if ($startSeconds.ContainsKey($key)) { $startSeconds[$key] }
-        elseif ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 }
-        else { [double]$shardDefaultSeconds }
-        [pscustomobject]@{ File = $_; Key = $key; Serial = ($serialKeys -contains $key); Seconds = $seconds }
-    } | Sort-Object -Property @{ Expression = 'Serial'; Descending = $false }, @{ Expression = 'Seconds'; Descending = $true }, @{ Expression = 'Key'; Descending = $false } |
-        ForEach-Object {
-            if (-not $_.Serial -and $_.Seconds -ge $heavyFileSeconds) { $null = $heavyFiles.Add($_.File.FullName) }
-            $_.File
-        })
+if ($StartOrder -ceq 'LongestFirst') {
+    $files = @($files | ForEach-Object {
+            $relativePath = Get-SweepTableKey -FullName $_.FullName
+            $key = $relativePath -replace '\\', '/'
+            $seconds = if ($startSeconds.ContainsKey($key)) { $startSeconds[$key] }
+            elseif ($fileTimeoutOverrides.ContainsKey($relativePath)) { [double]$fileTimeoutOverrides[$relativePath] / 2 }
+            else { [double]$shardDefaultSeconds }
+            [pscustomobject]@{ File = $_; Key = $key; Serial = ($serialKeys -contains $key); Seconds = $seconds }
+        } | Sort-Object -Property @{ Expression = 'Serial'; Descending = $false }, @{ Expression = 'Seconds'; Descending = $true }, @{ Expression = 'Key'; Descending = $false } |
+            ForEach-Object {
+                if (-not $_.Serial -and $_.Seconds -ge $heavyFileSeconds) { $null = $heavyFiles.Add($_.File.FullName) }
+                $_.File
+            })
+}
 $shardHeldTests = if ($ShardIndex -eq 1) { $heldTests } else { @() }
 
 if ($ListOnly) {
