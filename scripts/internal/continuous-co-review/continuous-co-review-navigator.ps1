@@ -924,17 +924,30 @@ function Invoke-ContinuousCoReviewNavigatorInlineReap {
     # Degraded backstop for the orphan-kill path when Stop-SpecrewIsolatedTask (the launcher) could not
     # be loaded. Mirrors its three steps: kill the supervisor pid, remove the worktree, mark the
     # registry terminal. Idempotent + fail-open.
+    # E114: the same identity rule as the launcher's reaper. A recorded number is killed only when the process holding
+    # it now started when the registry says it did; otherwise it is left alone and <run_dir>/process-kills.jsonl says
+    # why. If the identity check itself cannot be loaded, nothing is killed and the journal says that.
     param([Parameter(Mandatory)][string]$RegistryPath, [AllowNull()]$Registry, [string]$Reason = 'reaped')
     try {
+        $runDirForJournal = if ($null -ne $Registry -and ($Registry.PSObject.Properties.Name -contains 'run_dir')) { [string]$Registry.run_dir } else { '' }
+        $journalPath = if (-not [string]::IsNullOrWhiteSpace($runDirForJournal)) { Join-Path $runDirForJournal 'process-kills.jsonl' } else { $null }
+        # Loaded in this function's own scope: a helper dot-sourced inside another function is gone when that returns.
+        $treeLoaded = [bool](Get-Command -Name 'Stop-SpecrewVerifiedProcess' -ErrorAction SilentlyContinue)
+        if (-not $treeLoaded) {
+            $treeHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'agent-tasks/process-tree.ps1'
+            if (Test-Path -LiteralPath $treeHelper -PathType Leaf) { try { . $treeHelper; $treeLoaded = $true } catch { $treeLoaded = $false } }
+        }
         $supPid = if ($null -ne $Registry -and ($Registry.PSObject.Properties.Name -contains 'supervisor_pid')) { $Registry.supervisor_pid } else { $null }
-        if ($supPid) {
-            try { $null = Get-Process -Id ([int]$supPid) -ErrorAction Stop; Stop-Process -Id ([int]$supPid) -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
+        $supStart = if ($null -ne $Registry -and ($Registry.PSObject.Properties.Name -contains 'supervisor_started_at')) { $Registry.supervisor_started_at } else { $null }
+        if ($supPid -and $treeLoaded) {
+            Stop-SpecrewVerifiedProcess -ProcessId ([int]$supPid) -ExpectedStartedAt $supStart -Reason ('fallback reaper: supervisor ({0})' -f $Reason) -RootPid ([int]$supPid) -Mode 'fallback-reaper' -JournalPath $journalPath
         }
         # T100 parity: best-effort kill of the recorded CHILD tree (the dead-supervisor orphan class).
-        # Unix: one group signal via the recorded pgid; anywhere: the direct child pid as fallback.
+        # Unix: the recorded process group; anywhere: the child's own tree - each only for a proven child (E114).
         # (On Windows the supervisor's closed job handle already reaped the tree - KILL_ON_JOB_CLOSE.)
         $childPgid = if ($null -ne $Registry -and ($Registry.PSObject.Properties.Name -contains 'child_pgid')) { $Registry.child_pgid } else { $null }
         $childPid = if ($null -ne $Registry -and ($Registry.PSObject.Properties.Name -contains 'child_pid')) { $Registry.child_pid } else { $null }
+        $childStart = if ($null -ne $Registry -and ($Registry.PSObject.Properties.Name -contains 'child_started_at')) { $Registry.child_started_at } else { $null }
         if (-not $childPid -and -not $childPgid) {
             # T091: detached-ENTRY runs record the reviewer's pids via heartbeat telemetry in the run
             # dir's status.json (the registry carries no child_*). Probe it (same as the launcher reaper).
@@ -948,18 +961,26 @@ function Invoke-ContinuousCoReviewNavigatorInlineReap {
                         if ($null -ne $tel) {
                             if ($tel.PSObject.Properties.Name -contains 'child_pid') { $childPid = $tel.child_pid }
                             if ($tel.PSObject.Properties.Name -contains 'child_pgid') { $childPgid = $tel.child_pgid }
+                            if ($tel.PSObject.Properties.Name -contains 'child_started_at') { $childStart = $tel.child_started_at }
                         }
                     }
                 }
             }
             catch { $null = $_ }
         }
-        if ($childPgid -and -not $IsWindows) {
-            $killBin = Get-Command -Name 'kill' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($killBin) { try { & $killBin.Source -KILL -- ("-{0}" -f [int]$childPgid) 2>$null } catch { $null = $_ } }
+        if ($childPid -and $treeLoaded) {
+            $mode = if ($childPgid -and -not $IsWindows) { 'pgid' } else { 'tree-kill' }
+            $desc = [pscustomobject]@{ mode = $mode; child_pid = [int]$childPid; child_pgid = $childPgid; job_handle = $null; child_started_at = $childStart }
+            try { Stop-SpecrewProcessContainment -Containment $desc -GraceSeconds 2 -JournalPath $journalPath -Reason ('fallback reaper: child tree ({0})' -f $Reason) } catch { $null = $_ }
         }
-        if ($childPid) {
-            try { Stop-Process -Id ([int]$childPid) -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
+        if (-not $treeLoaded -and $journalPath) {
+            foreach ($left in @(@($supPid, $childPid) | Where-Object { $_ } | Select-Object -Unique)) {
+                try {
+                    $record = [ordered]@{ event = 'process-spared'; at = [datetime]::UtcNow.ToString('o'); pid = [int]$left; image = $null; started_at = $null; reason = 'identity-check-unavailable'; root_pid = [int]$left; mode = 'fallback-reaper' }
+                    [IO.File]::AppendAllText($journalPath, (($record | ConvertTo-Json -Compress) + "`n"), [Text.UTF8Encoding]::new($false))
+                }
+                catch { $null = $_ }
+            }
         }
         $wt = if ($null -ne $Registry -and ($Registry.PSObject.Properties.Name -contains 'worktree_path')) { [string]$Registry.worktree_path } else { $null }
         # The worktree is a `git archive | tar` EXPORT into a plain temp dir (see

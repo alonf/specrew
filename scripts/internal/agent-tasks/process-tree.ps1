@@ -557,9 +557,10 @@ function Stop-SpecrewProcessContainment {
         $killBin = Get-Command -Name 'kill' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($killBin) {
             $pgid = [int]$Containment.child_pgid
-            # A PID stays in use while its process group has members, so a dead leader's group holds only our
-            # processes. The one unsafe case is a running process holding the leader's number that is not the
-            # leader we recorded: then the group signal is skipped.
+            # A PID stays in use while its process group has members, so a caller that has just seen its leader end
+            # signals its own group. A running process holding the leader's number that is not the leader we recorded
+            # stops the signal. What this does not prove: for a reaper acting on an old record, our group may have
+            # ended, and a later leader with the same number may have exited too and left a group of its own.
             $leader = Get-SpecrewProcessStartTime -ProcessId $pgid
             if ($null -ne $leader -and -not (Test-SpecrewProcessStartMatch -Observed $leader.started_at -Expected $rootStart)) {
                 Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $pgid -Image $leader.image -StartedAt $leader.started_at `

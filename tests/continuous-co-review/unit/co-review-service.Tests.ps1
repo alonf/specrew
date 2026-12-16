@@ -201,7 +201,8 @@ Describe 'Continuous co-review service lease-gated spawn (T019 step 6 piece 2b)'
     It 'T015 site 13: after a failed handoff the stop WAITS for the supervisor to exit, even when the kill takes effect late (deterministic)' {
         # B5F-051 site 13 (DRIFT-004): the stop was Stop-Process -Force with no wait, and process termination is
         # asynchronous, so the supervisor could still be listed when the transaction returned (the CI flake on the
-        # case above). Here the kill is made late on purpose: the mocked Stop-Process starts a separate killer that
+        # case above). Here the kill is made late on purpose: the mocked stop (Stop-SpecrewVerifiedProcess since E114,
+        # Stop-Process before it) starts a separate killer that
         # ends the supervisor about 1.5 s later and returns at once. A transaction that does not wait for the exit
         # returns while the supervisor is still alive.
         $repo = Join-Path $TestDrive 'lease-handoff-late'
@@ -219,7 +220,7 @@ Describe 'Continuous co-review service lease-gated spawn (T019 step 6 piece 2b)'
             Mock -CommandName Start-Process -MockWith { $script:LateFixtureProcess }
         }
         Mock -CommandName Update-ContinuousCoReviewLineageLeaseOwnerProcess -MockWith { $false }
-        Mock -CommandName Stop-Process -MockWith {
+        Mock -CommandName Stop-SpecrewVerifiedProcess -MockWith {
             $killer = [System.Diagnostics.ProcessStartInfo]::new($script:LatePwsh)
             $killer.UseShellExecute = $false
             foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', ("Start-Sleep -Milliseconds 1500; Stop-Process -Id {0} -Force -ErrorAction SilentlyContinue" -f $script:LateFixtureProcess.Id))) { [void]$killer.ArgumentList.Add($a) }
@@ -254,7 +255,7 @@ Describe 'Continuous co-review service lease-gated spawn (T019 step 6 piece 2b)'
         }
         Mock -CommandName Update-ContinuousCoReviewLineageLeaseOwnerProcess -MockWith { $false }
         # The stop is requested and does not take effect within the wait.
-        Mock -CommandName Stop-Process -MockWith { }
+        Mock -CommandName Stop-SpecrewVerifiedProcess -MockWith { }
         Mock -CommandName Wait-ContinuousCoReviewProcessExit -MockWith { $false }
         try {
             $thrown = $null
