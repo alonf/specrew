@@ -160,11 +160,15 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
         Check ((Get-LensAnswers 'architecture-core').Count -eq 0) ('WM4: the reply is not recorded as the lens answer (' + (Get-LensAnswers 'architecture-core').Count + ' recorded)')
         Check ($out -match 'not shown with its marker' -and $out -match 'Nothing you wrote is lost') 'WM4: the turn says so, and that nothing is lost'
     }
-    # Ordinary talk during a workshop stays quiet: the human is told only what may concern them, as a possibility, and once.
+    # A reply that was not recorded is always said, as a possibility, once for each open question, whatever the message before it
+    # looked like: whether a message asks something cannot be read from its words in every language.
     Case 'WQ1 a status message, then a reply' {
         Declare; $null = Stop-With 'I read your three files. The folder holds 40 Markdown files.'
         $out = Prompt 'thanks'
-        Check ((Get-LensAnswers 'architecture-core').Count -eq 0 -and $out -notmatch 'workshop (question|answer)') 'WQ1: nothing is said about an answer'
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0 -and $out -match 'If you were answering the workshop question, it was not recorded') 'WQ1: it is said once, as a possibility'
+        $null = Stop-With 'The scan is done.'
+        $out = Prompt 'good'
+        Check ($out -notmatch 'workshop (question|answer)') 'WQ1: and not again for the same open question'
     }
     Case 'WQ2 a question that is not the workshop question, then a reply' {
         Declare; $null = Stop-With 'Do you want me to list the files I found?'
@@ -182,9 +186,42 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
         $out = Prompt 'A'
         Check ((Get-LensAnswers 'architecture-core').Count -eq 0 -and $out -match 'If you were answering the workshop question, it was not recorded') 'WQ3: the human is told that the choice was not recorded'
     }
+    Case 'WQ5 a question in another script with no question mark and no marker' {
+        Declare; $null = Stop-With "ארכיטקטורה. נא לבחור א או ב.`n`nא: סקריפט אחד.`nב: מודול."
+        $out = Prompt 'א'
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0 -and $out -match 'If you were answering the workshop question, it was not recorded') 'WQ5: the human is told that the choice was not recorded'
+    }
     Case 'WQ4 a question that ends with a full-width question mark' {
         Declare; $stop = Stop-With ('How do you want it' + [char]0xFF1F)
         Check ($stop -match 'If this was a workshop question') 'WQ4: the agent is reminded of the two lines'
+    }
+    # The field that says a workshop records typed answers is in a file the agent can write, so it decides nothing here.
+    Case 'WO1 a current workshop whose typed-answers field was removed' {
+        Declare; $null = Stop-With (Marked $ask); $before = [IO.File]::ReadAllText($script:questionPath)
+        $file = Join-Path $script:featureDir 'lens-applicability.json'; $whole = [IO.File]::ReadAllText($file)
+        $state = $whole | ConvertFrom-Json; $state.PSObject.Properties.Remove('human_turn_contract')
+        [IO.File]::WriteAllText($file, ($state | ConvertTo-Json -Depth 20))
+        $stop = Stop-With 'Shall I make it a module instead?'
+        Check ([IO.File]::ReadAllText($script:questionPath) -ceq $before) 'WO1: the marker is still looked for, so an unmarked message does not replace the record'
+        Check ($stop -match 'If this was a workshop question') 'WO1: and the agent is still reminded of the two lines'
+        Add-Turn user 'yes'; $null = Stop-With 'Is a module fine?'
+        $null = Prompt 'yes please'
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0) 'WO1: the reply is not recorded while the field is missing'
+        Check ((Close-Lens architecture-core 'A module.').ExitCode -ne 0) 'WO1: the lens does not close'
+        $null = Stop-With 'Is a module fine?'; [IO.File]::WriteAllText($file, $whole)
+        $null = Prompt 'yes, a module'
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0) 'WO1: nor when the field is put back before the reply'
+    }
+    Case 'WO2 a workshop file from before typed answers' {
+        $file = Join-Path $script:featureDir 'lens-applicability.json'; $state = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        foreach ($name in @('human_turn_contract', 'agenda_turn_receipt', 'agenda_digest')) { $state.PSObject.Properties.Remove($name) }
+        [IO.File]::WriteAllText($file, ($state | ConvertTo-Json -Depth 20)); Remove-Item -LiteralPath (Join-Path $script:root '.specrew/runtime/workshop-authority.jsonl')
+        Remove-Item -LiteralPath $script:questionPath -ErrorAction SilentlyContinue
+        Declare; $stop = Stop-With $ask
+        Check (-not (Test-Blocked $stop) -and (Get-Field (Get-Record) 'lens') -eq 'architecture-core') 'WO2: its open question is recorded as before'
+        $null = Prompt $answer
+        Check ((Get-LensAnswers 'architecture-core').Count -eq 0) 'WO2: no typed answer is recorded for it, as before'
+        Check ((Close-Lens architecture-core 'One script.').ExitCode -ne 0) 'WO2: and the lens writer does not close its lens, as before'
     }
     Case 'WM3 the marker names another lens' {
         Declare; $null = Stop-With (Marked $ask 'code-implementation')
