@@ -144,6 +144,63 @@ finally {
     Remove-Item -LiteralPath $fixtureBase -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# LONGEST FIRST (devops/ci-speed). In path order a long file could start late and hold a serial file, and every file
+# behind it, until it ended (dry run 49460597849: no file started for 17.3 minutes). The sweep starts the parallel
+# files in descending measured seconds (tests/support/census-durations.json), then the serial ones. Only the order
+# changes; the checks above prove that each shard still holds the same files, each once.
+# (a) The order, on a fixture: a listed file by its measurement, an unlisted one at the model's 45 s, ties by path, a
+# serial file last however long it is - and a real run starts the files in the order the listing gives.
+$orderBase = Join-Path ([IO.Path]::GetTempPath()) ('sweep-order-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+$orderRepo = Join-Path $orderBase 'repo'
+$orderTemp = Join-Path $orderBase 'runner-temp'
+try {
+    foreach ($dir in @((Join-Path $orderRepo 'tests/unit'), (Join-Path $orderRepo 'tests/support'), $orderTemp)) { $null = New-Item -ItemType Directory -Path $dir -Force }
+    $orderSweep = Join-Path $orderRepo 'tests/full-powershell-test-sweep.ps1'
+    Copy-Item -LiteralPath $sweep -Destination $orderSweep
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/support/test-census.ps1') -Destination (Join-Path $orderRepo 'tests/support/test-census.ps1')
+    # position-key-identity is in the sweep's serial table; here it is a trivial script at the same path.
+    foreach ($name in @('a.tests.ps1', 'b.tests.ps1', 'c.tests.ps1', 'd.tests.ps1', 'e.tests.ps1', 'position-key-identity.Tests.ps1')) {
+        [IO.File]::WriteAllText((Join-Path $orderRepo "tests/unit/$name"), "exit 0`n")
+    }
+    $orderDurations = Join-Path $orderRepo 'tests/support/census-durations.json'
+    $orderFiles = [ordered]@{ 'tests/unit/a.tests.ps1' = 5; 'tests/unit/b.tests.ps1' = 200; 'tests/unit/c.tests.ps1' = 50; 'tests/unit/e.tests.ps1' = 50; 'tests/unit/position-key-identity.Tests.ps1' = 900 }
+    [IO.File]::WriteAllText($orderDurations, ([ordered]@{ built_from = @([ordered]@{ run_id = 1; conclusion = 'success' }); files = $orderFiles } | ConvertTo-Json -Depth 5))
+    & git -C $orderRepo init --quiet
+    & git -C $orderRepo add -- tests
+    & git -C $orderRepo -c user.name='Order Fixture' -c user.email='order-fixture@example.invalid' commit --quiet -m 'fixture: order'
+    $expectedOrder = 'b,c,e,d,a,position-key-identity'
+    $orderListed = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly 2>&1 | ForEach-Object { [string]$_ } |
+            Where-Object { $_ -match '^LIST \w+ tests/unit/(.+)\.tests\.ps1$' } | ForEach-Object { $Matches[1] }) -join ','
+    Assert-True ($orderListed -ceq $expectedOrder) ("fixture: the sweep lists longest first, an unlisted file at 45 s, ties by path, the serial file last (expected {0}; listed {1})" -f $expectedOrder, $orderListed)
+    $env:RUNNER_TEMP = $orderTemp
+    $orderRun = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -MaxParallel 1 -PerFileTimeoutSeconds 120 -TraceFiles 2>&1 | ForEach-Object { [string]$_ })
+    $orderExit = $LASTEXITCODE
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    $orderStarted = @($orderRun | Where-Object { $_ -match '^TRACE start \S+ tests/unit/(.+?)\.tests\.ps1 ' } | ForEach-Object { $Matches[1] }) -join ','
+    Assert-True ($orderExit -eq 0 -and $orderStarted -ceq $expectedOrder) ("fixture: a real run starts the files in that order (exit {0}; started {1})" -f $orderExit, $orderStarted)
+    # A durations file that names no run it was built from is refused, not read as an empty one.
+    [IO.File]::WriteAllText($orderDurations, '{ "built_from": [], "files": { "tests/unit/a.tests.ps1": 5 } }')
+    $sourceless = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly 2>&1 | ForEach-Object { [string]$_ })
+    $sourcelessExit = $LASTEXITCODE
+    Assert-True ($sourcelessExit -ne 0 -and @($sourceless | Where-Object { $_ -like 'LIST *' }).Count -eq 0) ("fixture: a durations file with no source run is refused and lists nothing (exit {0})" -f $sourcelessExit)
+}
+finally {
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    Remove-Item -LiteralPath $orderBase -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# (b) The committed durations file says where its numbers come from: at least two green runs, because one run cannot
+# separate a slow file from a slow runner, and a positive speed factor for every shard.
+$durationsPath = Join-Path $repoRoot 'tests/support/census-durations.json'
+$durations = if (Test-Path -LiteralPath $durationsPath -PathType Leaf) { Get-Content -LiteralPath $durationsPath -Raw | ConvertFrom-Json } else { $null }
+$durationRuns = @(if ($null -ne $durations) { $durations.built_from })
+$badRuns = @($durationRuns | Where-Object { $_.conclusion -cne 'success' -or [string]::IsNullOrWhiteSpace([string]$_.head_sha) -or [long]$_.run_id -le 0 -or
+        @($_.runner_factors.PSObject.Properties).Count -ne [int]$_.shards -or @($_.runner_factors.PSObject.Properties | Where-Object { [double]$_.Value -le 0 }).Count -gt 0 })
+Assert-True ($durationRuns.Count -ge 2 -and $badRuns.Count -eq 0) ("census-durations.json names two or more green runs, with a speed factor per shard ({0} run(s), {1} bad)" -f $durationRuns.Count, $badRuns.Count)
+$durationEntries = @(if ($null -ne $durations) { $durations.files.PSObject.Properties })
+$negative = @($durationEntries | Where-Object { [double]$_.Value -lt 0 })
+Assert-True ($durationEntries.Count -ge 400 -and $negative.Count -eq 0) ("census-durations.json gives every listed file a non-negative duration ({0} files; negative: {1})" -f $durationEntries.Count, $negative.Count)
+
 # A CENSUS ARTIFACT NAMES ONLY THE CENSUS (devops/ci-speed, dry run 49431700282). Green shard 3 uploaded a failures
 # file that was the deliberate red of full-sweep-direct-exit's fixture sweep: under Actions a sweep writes its
 # reports to RUNNER_TEMP under fixed names, and a nested fixture sweep inherited the census's RUNNER_TEMP.
