@@ -138,6 +138,13 @@ implementation graduates without rework:
   accept/reject; reject → Proposal 174 variance record), orchestrator-owned.
 - **FR-007** — Deterministic gate: no unresolved blocking finding advances a checkpoint; round cap;
   dedup vs resolved; severity policy; human escalation on non-convergence.
+  *Extension (Feature 207, E119)*: non-convergence also shows as rounds that each report a different
+  finding of the same kind in the same file. Every round looks like progress, so a round cap alone
+  notices it only when the budget is spent. When two rounds in a row report new findings in the same
+  file, the controller says so, with the file, the rounds and the finding ids, and asks the crew to
+  look for the shared cause across that file before it asks for another round. It is a notice: it
+  does not block, spend a round or change a severity. Whether two findings are of the same kind is
+  the reviewer's judgment, so the controller compares files only.
 - **FR-008** — Reviewer rubric assembled from Proposal 156 workshop decisions + design/convention
   skills (Proposal 195 + 163 + architecture-core/component-design lenses) + spec; integrity of
   that rubric backed by Proposal 196.
