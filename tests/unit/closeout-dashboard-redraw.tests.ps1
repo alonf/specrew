@@ -42,6 +42,17 @@ BeforeAll {
         $cite = New-SpecrewCitedVerdictTurn -Text 'approved for iteration-closeout'
         return Add-SpecrewBoundaryAuthorization -ProjectRoot $Project.Root -CurrentBoundary 'retro' -AuthorizedBoundary 'iteration-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for iteration-closeout' -EvidenceSource 'hook-captured-from-transcript' @cite
     }
+
+    function Invoke-WithCapturedStderr {
+        param([scriptblock]$Script)
+        $file = [IO.Path]::GetTempFileName()
+        $previous = [Console]::Error
+        $writer = [IO.StreamWriter]::new($file)
+        [Console]::SetError($writer)
+        try { $null = & $Script }
+        finally { $writer.Flush(); $writer.Dispose(); [Console]::SetError($previous) }
+        try { return [IO.File]::ReadAllText($file) } finally { [IO.File]::Delete($file) }
+    }
 }
 
 AfterAll {
@@ -69,19 +80,32 @@ Describe 'The capture redraws the closeout dashboard before it seals (FR-017, SC
         $script:RedrawCalls = 0
         function Invoke-SpecrewCloseoutDashboardRedraw { param($ProjectRoot, $IterationDirectory, $Feature, $Iteration) $script:RedrawCalls++; throw 'renderer unavailable (fixture)' }
         try {
-            $stderr = Join-Path $project.Root 'stderr.txt'
-            $previous = [Console]::Error
-            $writer = [IO.StreamWriter]::new($stderr)
-            [Console]::SetError($writer)
-            try { $null = Invoke-CloseoutCapture -Project $project }
-            finally { $writer.Flush(); $writer.Dispose(); [Console]::SetError($previous) }
+            $stderr = Invoke-WithCapturedStderr { Invoke-CloseoutCapture -Project $project }
             $script:RedrawCalls | Should -Be 1
             Test-SpecrewIterationSealed -IterationDirectory $project.Iteration | Should -BeTrue
-            Get-Content -LiteralPath $stderr -Raw | Should -Match 'CLOSEOUT_DASHBOARD_NOT_REDRAWN'
+            $stderr | Should -Match 'CLOSEOUT_DASHBOARD_NOT_REDRAWN'
         }
         finally {
             Remove-Item -Path Function:\Invoke-SpecrewCloseoutDashboardRedraw -ErrorAction SilentlyContinue
             . (Join-Path $script:RepoRoot 'extensions\specrew-speckit\scripts\shared-governance.ps1')
         }
+    }
+
+    It 'captures stderr without ending the PowerShell that runs it, when a progress record is written meanwhile (E121)' {
+        # Its own pwsh, started as the release census starts this file, so the forced record is the first one it writes.
+        $command = 'function Invoke-WithCapturedStderr {' + ${function:Invoke-WithCapturedStderr} + '}
+            $text = Invoke-WithCapturedStderr { Write-Progress -Activity fixture -Status fixture }
+            [Console]::Out.Write($text)
+            exit 0'
+        $start = [Diagnostics.ProcessStartInfo]::new('pwsh')
+        foreach ($argument in @('-NoProfile', '-NonInteractive', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command)))) { $start.ArgumentList.Add($argument) }
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $child = [Diagnostics.Process]::Start($start)
+        $stdout = $child.StandardOutput.ReadToEndAsync()
+        $stderr = $child.StandardError.ReadToEndAsync()
+        $child.WaitForExit()
+        $stdout.Result | Should -Match '#< CLIXML' -Because 'the record must reach the captured stderr, or this case proves nothing'
+        $child.ExitCode | Should -Be 0 -Because $stderr.Result
     }
 }
