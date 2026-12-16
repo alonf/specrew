@@ -11,9 +11,16 @@ try {
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# Dry run 49910714192 stopped this file at its limit, and nothing in the output showed whether the case it was in was slow
+# or stuck. Each PASS line now carries the time since the one before it and since the start.
+$script:fileWatch = [Diagnostics.Stopwatch]::StartNew()
+$script:lastPassSeconds = 0.0
+
 function Write-Pass {
     param([string]$Message)
-    Write-Host "PASS: $Message" -ForegroundColor Green
+    $now = $script:fileWatch.Elapsed.TotalSeconds
+    Write-Host ([string]::Format([cultureinfo]::InvariantCulture, 'PASS: {0} [{1:F1} s, at {2:F1} s]', $Message, ($now - $script:lastPassSeconds), $now)) -ForegroundColor Green
+    $script:lastPassSeconds = $now
 }
 
 function Write-Fail {
