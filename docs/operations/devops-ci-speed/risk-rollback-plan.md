@@ -168,3 +168,22 @@ and stays a job of Specrew CI on every push. `validator-hardening-iteration2` be
 
 Revert 3f862598e and 7a6fcb5e4 for the contract lane, or aada5a104 for the split. Not tested; the sweep
 and its tests have changed since, so test it first.
+
+## Change 6: eight higher census limits
+
+The maintainer answered "1. YES" on 17 December. The files and the measured times are in
+`dry-run-evidence.md`, dry run 7.
+
+### Risks and blast radius of change 6
+
+- **A file that really hangs is stopped later**, by 3 to 8 minutes. It is still stopped, and still red.
+- **The placement could move**, because the partition prices a file by its limit. The price table keeps the
+  old price of all eight, and the four shard lists are the same before and after, order included.
+- **Blast radius.** The release census only. `regression-harness-isolation` pins the census limit of
+  `conformance-detection`, so that pin moved from 900 to 1,300 s. The registry's limits are unchanged.
+
+### Rollback of change 6
+
+Put the old limits and the old pin back. Take the six new entries out of the price table only if their limits
+are the old ones, or the placement moves. `git-path-reads-sweep` and `message-identity` were in the table
+before and stay.

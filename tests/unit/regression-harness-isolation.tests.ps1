@@ -91,7 +91,7 @@ if ($censusRunner -notmatch "'tests\\integration\\validate-governance-changed-on
     Fail 'Disk-wide census lost the measured 30-minute bound for the changed-only governance matrix.'
 }
 if ($censusRunner -notmatch "'tests\\integration\\baseline-hygiene\.tests\.ps1'\s*=\s*600" -or
-    $censusRunner -notmatch "'tests\\integration\\conformance-detection\.tests\.ps1'\s*=\s*900") {
+    $censusRunner -notmatch "'tests\\integration\\conformance-detection\.tests\.ps1'\s*=\s*1300") {
     Fail 'Disk-wide census lost the measured overlap margins for baseline hygiene or conformance detection.'
 }
 if ($censusRunner -notmatch "'tests\\bootstrap\\Sc012to015Acceptance\.Tests\.ps1'\s*=\s*900" -or

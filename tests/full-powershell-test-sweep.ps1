@@ -105,12 +105,22 @@ $fileTimeoutOverrides = @{
     'tests\continuous-co-review\unit\verification-plan-runner.Tests.ps1' = 900
     'tests\integration\validate-governance-changed-only.tests.ps1' = 1800
     'tests\integration\baseline-hygiene.tests.ps1' = 600
-    'tests\integration\conformance-detection.tests.ps1' = 900
+    # devops/ci-speed: dry run 49910714192 stopped start-command at 420 s. It needed about 530 s there, by estimate. It
+    # and the other files that had reached 75 % of their limits in seven dry runs got limits that put their slowest
+    # time at about 60 %: start-command, conformance-detection (774 s), codex-capture-line (357 s), review-loop-stops
+    # (352 s), review-budget-loop (316 s), message-identity (720 s), overclaim-dirty-check-separator (676 s) and
+    # git-path-reads-sweep (450 s). The maintainer's "1. YES" of 17 Dec 2026, for the census; the registry keeps its own.
+    'tests\integration\start-command.ps1' = 900
+    'tests\integration\codex-capture-line-agrees-with-record.tests.ps1' = 600
+    'tests\unit\review-loop-stops.Tests.ps1' = 600
+    'tests\unit\review-budget-loop.Tests.ps1' = 600
+    'tests\integration\conformance-detection.tests.ps1' = 1300
     'tests\continuous-co-review\unit\review-public-campaign-command.Tests.ps1' = 900
     # 202's message-identity suite measured 196 seconds alone and crossed the 420-second bound in the
     # four-way census on 56c8829f. devops/ci-speed: it took 473 of 600 s in the beta42 publish run, and about 540 to 565
-    # on the slowest runner seen, by estimate. The maintainer's "yes to both" of 19:17 on 16 Dec 2026: 900 s.
-    'tests\unit\message-identity.tests.ps1' = 900
+    # on the slowest runner seen, by estimate. The maintainer's "yes to both" of 19:17 on 16 Dec 2026: 900 s. Then
+    # 1,200 s, with the eight above.
+    'tests\unit\message-identity.tests.ps1' = 1200
     # 207 (E101): the beta42 census on 49f6425cb timed this one, validation-contract-lane (no longer a census file)
     # and validator-hardening-iteration2 (two files now, below) out at 420 seconds under the four-way overlap.
     # deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
@@ -124,10 +134,11 @@ $fileTimeoutOverrides = @{
     # maintainer's "yes to all" of 16 Dec 2026. At that speed each needs at most about 1,350 s, 80 % of 1,700 s.
     'tests\integration\validator-hardening-iteration2-approval-reuse.ps1' = 1700
     'tests\integration\validator-hardening-iteration2-over-claim.ps1' = 1700
-    'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 900
+    'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 1200
     # devops/ci-speed: in dry runs 1 to 4 these two files reached 90 and 84 % of their limits (378.3 and 350.9 of
-    # 420 s). The maintainer chose 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)".
-    'tests\unit\git-path-reads-sweep.tests.ps1' = 600
+    # 420 s). The maintainer chose 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)". git-path-reads-sweep then
+    # got 800 s, with the eight above.
+    'tests\unit\git-path-reads-sweep.tests.ps1' = 800
     'tests\unit\host-binding-match.tests.ps1' = 600
     # 340 of 420 s in dry run 49761161505, on the slowest runner seen. The same decision of 16 Dec 2026, 19:17: 600 s.
     'tests\integration\stale-state-detection.tests.ps1' = 600
@@ -172,13 +183,19 @@ foreach ($relativePath in @(
 # measured input for replacing this model.
 $shardPartitionWidth = 4
 $shardDefaultSeconds = 45
-# Five limits were raised on 16 Dec 2026 and the placement was kept: priced at half their new limits, these files would
+# Limits were raised on 16 and 17 Dec 2026 and the placement was kept: priced at half their new limits, these files would
 # reshuffle most of the census, and the first three alone put two more pairs of process-killing suites side by side.
 # They keep the price they had before. W7's measured durations replace this table. The two halves of
 # validator-hardening-iteration2 are priced at half the measured seconds of the file they came from (1,074 s).
 $shardPriceSeconds = @{
     'tests\integration\validator-hardening-iteration2-approval-reuse.ps1' = 537
     'tests\integration\validator-hardening-iteration2-over-claim.ps1' = 537
+    'tests\integration\start-command.ps1' = 45
+    'tests\integration\codex-capture-line-agrees-with-record.tests.ps1' = 45
+    'tests\unit\review-loop-stops.Tests.ps1' = 45
+    'tests\unit\review-budget-loop.Tests.ps1' = 45
+    'tests\integration\conformance-detection.tests.ps1' = 450
+    'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 450
     'tests\unit\git-path-reads-sweep.tests.ps1' = 45
     'tests\unit\host-binding-match.tests.ps1' = 45
     'tests\unit\message-identity.tests.ps1' = 300

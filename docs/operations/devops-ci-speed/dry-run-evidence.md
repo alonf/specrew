@@ -589,7 +589,8 @@ showed no such gap, in one run. The groups are 3 to 14 files, so this is a patte
 | `overclaim-dirty-check-separator` | 676 s | 900 s | 75 % | 1,200 s |
 | `git-path-reads-sweep` | 450 s | 600 s | 75 % | 800 s |
 
-The last column was proposed to the maintainer on 17 December.
+The last column was proposed to the maintainer, who answered "1. YES" on 17 December. It covers the release
+census only; the registry in Specrew CI keeps its own limits.
 
 ### Files that end processes, side by side, in dry run 7
 
