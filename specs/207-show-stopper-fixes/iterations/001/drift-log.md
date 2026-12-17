@@ -22,13 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 59
-**Resolution rate**: 90% (53/59 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 62
+**Resolution rate**: 87% (54/62 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
-DRIFT-059, its fixes in, open on E132;
+DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050, DRIFT-052 and DRIFT-058, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050, DRIFT-052, DRIFT-058 and DRIFT-060, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records; DRIFT-056, test-only)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -2741,6 +2741,118 @@ The following resolution strategies remain available if drift is detected later 
   `shipped-agent-history`: red 30 of 53 on the E131 fix; it pins the seven agents, their text and their place in the package list, and
   looks for a real profile path in every shipped file. 29 mutations, each in its own clone, turn their own checks red.
 - **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-060 — E133: a difference only in line endings counted as an edit (rework, iteration 1)
+
+- **What was wrong** (major, before 0.40.0 stable, ahead of E132; the reviewer session's ruling, 17 Dec): the module ships its files
+  with LF. `specrew init` set `core.autocrlf=true` in the project on Windows, so git wrote the project's files with CRLF at the next
+  checkout, and `git status` showed nothing. Three places then took an untouched file for an edited one.
+  - `specrew update`, a template that changed: the untouched file got conflict markers, and both kinds of line endings. A retired
+    template was kept with a warning instead of removed.
+  - `specrew start`, Copilot projects: an untouched crew charter was called "edited since Specrew wrote it", and got no more updates. The
+    marker beside it held a hash of the bytes.
+  - `specrew update` wrote the managed block of such a charter again, though its text was the same.
+- **Why it goes before E132**: between two 0.40.0 betas no template is delivered at all, so the first case needs a real change of the
+  version. The fix of E132 would have switched it on for every project.
+- **What changed**:
+  - The template comparisons read CRLF as LF and stay exact otherwise; a CR alone is still a difference. An updated file and the
+    conflict text get the line ending that most lines of the project's file have, LF when there are as many of each.
+  - init sets `core.autocrlf` and `core.safecrlf` only when git has no value at any level, each on its own, for this repository only, and
+    says what it set and why. It had replaced the user's own choice, a local value too. The setting is there since 6a9f370c1 (23 May),
+    to avoid a warning for each file at the first commit. Existing projects are not changed.
+  - The charter's hash is taken over the text with LF. `managed-file-hash.ps1` holds the one function for both writers and the check.
+    The check accepts an older marker's hash of the bytes too. An edit stays an edit for every old and new marker and every form.
+  - A managed block is not written again when only line endings differ. This holds for every file with such a block:
+    the squad agent prompt, `ceremonies.md` and `team.md` too.
+- **The sweep** for other stored or exact comparisons of deployed files:
+  - Already right: the extension manifest, the iteration seal, the review runtime's files and bundle, the instruction files that start
+    writes.
+  - Affected and filed below: E141 and E142.
+- **Limits that stay**:
+  - A file that already holds conflict markers is not repaired.
+  - A charter that had both kinds of line endings when an earlier Specrew marked it, as init writes it on Windows, and that git wrote
+    again since, keeps the false notice until `specrew team resync <role>`.
+  - An older Specrew that reads a new marker of a charter with CRLF calls the charter edited and leaves it alone.
+- **Release notes owed**: the limit for charters, with the command, and this warning: `specrew team resync <role>` returns the charter to
+  Specrew's text, so someone who did edit it looks at `git diff` or copies the edits first. Also: init leaves git's line-ending settings
+  alone when the user has any. And: a managed block (charters, the squad agent prompt, `ceremonies.md`, `team.md`) is no longer
+  written again only for its line endings.
+- **Class closure**: in the lane `f207-i001-module-templates`, now with a limit of 420 s: `update-line-endings` (red 12 of 26, with a
+  real git checkout), `init-git-line-ending-settings` (red 22 of 41), `charter-line-endings` (red 17 of 78, with the real Copilot host and
+  the real runtime deployment). 35 mutations, each in its own clone, turn their own checks red. Two of them survived at first, and each
+  got a check.
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-061 — Antigravity measured for E129, and seven findings filed (records, iteration 1)
+
+- **How measured** (17 Dec, Antigravity CLI 1.5.32, the user's consent): two headless runs, six messages, in a scratch folder with hooks
+  that only save what they get, and one check by the user in the window. The hook files in the home folder did not change. This replaces
+  what DRIFT-057 took from the documentation.
+- **What the hook gets**:
+  - The user's text comes as `lastUserInput`, exact. No message id. `PreInvocation` ran three times for one message, 3 s and more
+    apart, so beyond our 5 s window. `invocationNum` starts again at 0 for each message.
+  - A turn that a subagent's answer or a scheduled prompt starts also has `invocationNum` 0, with the **old** user text.
+  - A line that a hook returns as `userMessage` arrives as `lastUserInput` too. The payload alone does not tell it from the user's.
+  - In a subagent `lastUserInput` is empty, and the conversation id is not the root's.
+- **What the transcript gets**: each entry has a source and a step number. The user's message is `USER_EXPLICIT` / `USER_INPUT`, and it is
+  there at the first `PreInvocation`. A hook's line is `SYSTEM_SDK` / `USER_INPUT`. A scheduled prompt, a subagent's prompt and a Stop
+  reason are `SYSTEM`.
+- **The rule for E129 on this host** (direction accepted by the reviewer session: refuse, never guess): take the last `USER_INPUT` entry
+  of any source. Accept it only when its source is `USER_EXPLICIT` and its text equals `lastUserInput`, in the root conversation. Its
+  identity is the conversation id with the step number. Otherwise refuse.
+- **What that does not cover**: a program that starts the host. The user's line in the window and our script's line look the same in the
+  payload and in the transcript. So approvals there would be protected against lines of the model, a hook and a schedule, and not
+  fully against a program that starts Antigravity. See E139.
+- **E139, filed (major, all hosts, iteration 2, a brief before any code)**: a model with a shell can start the host itself with a prompt,
+  or continue the conversation, and the line may count as the human's.
+  - Measured, Antigravity: a script's message is `USER_EXPLICIT`. Two signs differ. The scripted runs had `CLAUDECODE`, `AI_AGENT` and
+    `CLAUDE_CODE_CHILD_SESSION` in the environment, the user's window had none of them. And only the typed lines are in the host's own
+    history file. A program can clear the first and write the second, so both can only refuse.
+  - Read: on Claude such a line is refused (`promptSource` `sdk` without a human origin). On Codex, Copilot and Cursor a record without
+    those fields counts as unverified and is accepted.
+  - Neither: a run that continues the same conversation, and any run of this on the other hosts. A wrong refusal would lock the user out.
+- **E140, filed (low, iteration 2)**: `install.sh` gives up on the first failed package download and shows only apt's text. Reported by
+  the CI crew from two runs on 16 Dec (49848059564, and 49858906750, first attempt), where the Ubuntu servers were out of step; not
+  checked here. To decide: one more `apt-get update` and install, always with a visible line, or only a message that it is a server
+  problem and to run the installer again.
+- **E141, filed (low, read only)**: an old skill folder without Specrew's marker is recognised by its exact text, line endings included,
+  on purpose. With CRLF it is kept instead of removed. Nothing of the user's is lost.
+- **E142, filed (low, read only)**: the workshop repair proposal holds a hash of the bytes of `lens-applicability.json`. When git writes
+  that file again between the proposal and the approval, the approval has to be given again.
+- **E143, filed (low to medium, measured, iteration 2)**: with exactly one role file in `.specrew/team/agents`, the crew runtime step of `specrew start` stops with
+  "The property 'Count' cannot be found on this object" (`Get-SpecrewCanonicalAgentRoles`).
+- **E144, filed (low, read only, iteration 2)**: a managed block whose only change is upper or lower case is not delivered; the comparison ignores
+  case. It is the same kind as E131.
+- **Class closure**: NONE — records; the closure comes with each fix.
+- **Effort**: records; none.
+
+### DRIFT-062 — Five findings from a downstream project, checked here, and the plan for E132 (records, iteration 1)
+
+- **How checked** (17 Dec, at b27e30cb8): "measured" ran here with the real functions in a temporary folder; "read" is from the code only.
+  Places and order are the reviewer session's ruling: E136, E134, E132, E137, E135, all before 0.40.0 stable; E138 in iteration 2.
+- **E134 (major, 0.5)**: Specrew's reviewer cannot start Codex when the only command is the `.cmd` file npm wrote. Measured:
+  `runtime-command-shim-unsupported:codex`. Read: one form of `.cmd` file is accepted, the one `cursor-agent` has, so this is the same for
+  any reviewer host installed with npm. The message does not say what to do.
+- **E135 (major, 1.0, its own brief first)**: a turn that asks the human for a decision can end without a packet. Read: the turn-end skill gives
+  `conversational` for "an answer or a workshop question awaits the human", Stop's refusal gives it for "when nothing material changed", and
+  Stop is quiet for every turn declared so.
+- **E136 (major, 0.5)**: after the third compaction in a session the rules are never loaded again. Measured: three reloads five hours apart, the
+  fourth is suppressed. The guard counts the last 10 journal entries and not time. It happened in this feature's own session: tripped
+  on 7 Dec, 05:50 local, and every later compaction in its journal was suppressed, until a reset by hand on 17 Dec. Boundary crossings use the
+  same count: nine in a row trip the function too; a real session with that is not measured.
+- **E137 (major, 1.0, its own brief first)**: the mechanical checks report nothing found where nothing was read. Measured: planted defects in C#
+  give no finding; the same planted TypeScript file gives two findings as `message-payload.ts` and none as `orders.ts`, because a file is read
+  only when its path has certain words. Read: the gate's status counts all source files, so it says `passed`. Also read: the pattern for
+  `toBe(true)` cannot match that text. A missing schema file was reported too, and was not reproduced here.
+- **E138 (low to medium, iteration 2)**: a minor finding cannot be deferred, and the refusal does not say that it needs no answer. Read. Goes
+  together with B5F-079, which changes the same texts.
+- **E132, the plan (2.0)**: a shipped list with the hash of every released version of each template, made from the release tags by a committed
+  script, and a record in the project of which template version it has seen. Conflict text only where the old version is known.
+  Otherwise the user's file stays as it is, the new template goes beside the other update artifacts, and one line names both paths, once for each
+  template version. A missing file without a record stays away, with a line that names a way to get it.
+- **Capacity**: the five before stable are 5.0 points. The cap for this iteration is 22 with 21.0 used, so they do not fit. The maintainer decides.
+- **Class closure**: NONE — records; the closure comes with each fix.
+- **Effort**: records; none.
 
 ### Notes
 
