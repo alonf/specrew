@@ -32,7 +32,8 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
                 [pscustomobject]@{ file = $pwshPath; pre_args = @('-NoProfile', '-NonInteractive', '-Command', $fakeScript); prompt_via_stdin = $true }
             }
 
-            $r = Invoke-ContinuousCoReviewAgentInWorktree -WorktreePath $wt -Prompt 'review this' -HostName 'claude' -TimeoutSeconds 4
+            # Long enough for two cold PowerShell starts on a loaded machine: the grandchild must exist before the timeout.
+            $r = Invoke-ContinuousCoReviewAgentInWorktree -WorktreePath $wt -Prompt 'review this' -HostName 'claude' -TimeoutSeconds 10
 
             $r.stderr | Should -Be 'timeout'
             # N1 instrumentation: the telemetry names the containment that held the reviewer.

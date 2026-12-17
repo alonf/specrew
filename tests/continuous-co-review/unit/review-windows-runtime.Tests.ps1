@@ -137,9 +137,10 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
     It 'reaps a background descendant and closes inherited streams after a clean root exit' {
         $root = Join-Path $TestDrive 'clean'; $invocation = New-T056Invocation -Root $root
         $scripts = New-T056FixtureScripts -Root $root
-        $harness = New-T056ProcessHarness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 5
+        # This run must finish, so the window is only a bound: it returns as soon as the process ends.
+        $harness = New-T056ProcessHarness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 60
         $started = [Collections.Generic.List[string]]::new(); $onStarted = { $started.Add('started') | Out-Null }.GetNewClosure()
-        $result = & (New-ReviewWindowsRuntimePort -TimeoutSeconds 5 -TerminationGraceSeconds 0).invoke $harness $invocation $onStarted @{}
+        $result = & (New-ReviewWindowsRuntimePort -TimeoutSeconds 60 -TerminationGraceSeconds 0).invoke $harness $invocation $onStarted @{}
         $result.runtime_outcome | Should -Be 'completed' -Because $result.failure_reason
         $result.termination_verified | Should -BeTrue
         $result.containment | Should -Be 'verified'
@@ -156,10 +157,11 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
     It 'kills the root and descendant, closes streams, then returns the timeout reason' {
         $root = Join-Path $TestDrive 'timeout'; $invocation = New-T056Invocation -Root $root
         $scripts = New-T056FixtureScripts -Root $root
-        $harness = New-T056ProcessHarness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 1
+        # The child must be running before the timeout, and one second is below a cold PowerShell start on a loaded machine.
+        $harness = New-T056ProcessHarness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 10
         $started = [Collections.Generic.List[string]]::new(); $onStarted = { $started.Add('started') | Out-Null }.GetNewClosure()
         $heartbeats = [Collections.Generic.List[object]]::new(); $progress = { param($sample) $heartbeats.Add($sample) | Out-Null; 'runtime-progress-sentinel' }.GetNewClosure()
-        $runtimeOutput = @(& (New-ReviewWindowsRuntimePort -TimeoutSeconds 1 -TerminationGraceSeconds 0).invoke $harness $invocation $onStarted @{} $progress)
+        $runtimeOutput = @(& (New-ReviewWindowsRuntimePort -TimeoutSeconds 10 -TerminationGraceSeconds 0).invoke $harness $invocation $onStarted @{} $progress)
         $runtimeOutput.Count | Should -Be 1 -Because 'an output-producing runtime progress sink cannot change the scalar runtime result'
         $result = $runtimeOutput[0]
         $result.runtime_outcome | Should -Be 'timed-out'
@@ -207,8 +209,9 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
     It 'publishes timeout authority only after the runtime has verified the process tree dead' {
         $root = Join-Path $TestDrive 'ingress-order'; $invocation = New-T056Invocation -Root $root
         $scripts = New-T056FixtureScripts -Root $root
-        $harness = New-T056ProcessHarness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 1
-        $runtime = & (New-ReviewWindowsRuntimePort -TimeoutSeconds 1 -TerminationGraceSeconds 0).invoke $harness $invocation {} @{}
+        # The child must be running before the timeout, and one second is below a cold PowerShell start on a loaded machine.
+        $harness = New-T056ProcessHarness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 10
+        $runtime = & (New-ReviewWindowsRuntimePort -TimeoutSeconds 10 -TerminationGraceSeconds 0).invoke $harness $invocation {} @{}
         $runtime.termination_verified | Should -BeTrue
         $childPid = [int]([IO.File]::ReadAllText($harness.child_pid_path))
         (Get-Process -Id $childPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty

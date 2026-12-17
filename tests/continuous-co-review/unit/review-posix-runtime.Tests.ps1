@@ -168,7 +168,9 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
         $sequence = [Collections.Generic.Queue[bool]]::new(); $sequence.Enqueue($false); $sequence.Enqueue($false); $sequence.Enqueue($true)
         $observations = [Collections.Generic.List[bool]]::new()
         $transientProbe = { param($Descriptor, $Ready, $ProcessId) $next = $sequence.Dequeue(); $observations.Add($next) | Out-Null; return $next }.GetNewClosure()
-        Wait-ReviewMacProcessGroupMembership -Descriptor $descriptor -Ready $ready -ProcessId 42 -TimeoutMilliseconds 100 -PollMilliseconds 1 -MembershipProbe $transientProbe | Should -BeTrue
+        # The probe is injected, so only the wall clock could fail this call; a 100 ms budget did on a loaded CI runner.
+        # 5,000 ms is the parameter's maximum, and production waits 1,000 ms; the case checks retries, not speed.
+        Wait-ReviewMacProcessGroupMembership -Descriptor $descriptor -Ready $ready -ProcessId 42 -TimeoutMilliseconds 5000 -PollMilliseconds 1 -MembershipProbe $transientProbe | Should -BeTrue
         $observations.Count | Should -Be 3
 
         $refusedObservations = [Collections.Generic.List[bool]]::new()
@@ -219,9 +221,9 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
     It 'exercises the native process-group mechanism on Unix without promoting cross-OS support' -Skip:$IsWindows {
         $root = Join-Path $TestDrive 'portable-pgid'; $invocation = New-T057Invocation -Root $root
         # The assertion needs a real nested descendant before timeout. One second is below a cold
-        # PowerShell startup on loaded CI/WSL hosts, so use a still-bounded five-second fixture window.
-        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 5
-        $port = New-ReviewMacOSRuntimePort -TimeoutSeconds 5 -TerminationGraceSeconds 0 -CapabilityProbe { [pscustomobject]@{ ok = $true; reason = 'fixture-posix-pgid-ready' } }
+        # PowerShell startup on loaded CI/WSL hosts, so use a still-bounded ten-second fixture window.
+        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 10
+        $port = New-ReviewMacOSRuntimePort -TimeoutSeconds 10 -TerminationGraceSeconds 0 -CapabilityProbe { [pscustomobject]@{ ok = $true; reason = 'fixture-posix-pgid-ready' } }
         $heartbeats = [Collections.Generic.List[object]]::new(); $progress = { param($sample) $heartbeats.Add($sample) | Out-Null }.GetNewClosure()
         $runtime = & $port.invoke $harness $invocation {} @{} $progress
         $runtime.runtime_outcome | Should -Be 'timed-out' -Because $runtime.failure_reason
@@ -236,9 +238,10 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
     It 'reaps a clean-exit descendant through the real current-OS POSIX containment' -Skip:$IsWindows {
         if (-not (Assert-T057CapabilityOrSkip)) { return }
         $root = Join-Path $TestDrive 'clean'; $invocation = New-T057Invocation -Root $root
-        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 5
+        # This run must finish, so the window is only a bound: it returns as soon as the process ends.
+        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 60
         $started = [Collections.Generic.List[string]]::new(); $onStarted = { $started.Add('started') | Out-Null; 'runtime-start-sentinel' }.GetNewClosure()
-        $port = Get-T057RuntimePort -TimeoutSeconds 5
+        $port = Get-T057RuntimePort -TimeoutSeconds 60
         $preflight = & $port.preflight $invocation
         $preflight.ok | Should -BeTrue -Because $preflight.reason
         $runtimeOutput = @(& $port.invoke $harness $invocation $onStarted @{})
@@ -257,8 +260,8 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
     It 'kills the real current-OS POSIX tree before returning timeout authority' -Skip:$IsWindows {
         if (-not (Assert-T057CapabilityOrSkip)) { return }
         $root = Join-Path $TestDrive 'timeout'; $invocation = New-T057Invocation -Root $root
-        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 3
-        $port = Get-T057RuntimePort -TimeoutSeconds 3
+        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode timeout -TimeoutSeconds 10
+        $port = Get-T057RuntimePort -TimeoutSeconds 10
         $runtime = & $port.invoke $harness $invocation {} @{}
         $runtime.runtime_outcome | Should -Be 'timed-out' -Because $runtime.failure_reason
         $runtime.termination_verified | Should -BeTrue -Because $runtime.failure_reason
