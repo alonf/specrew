@@ -22,19 +22,8 @@ public static class SpecrewReviewMacSignalNative
 function Get-ReviewMacProcessGroupPids {
     param([Parameter(Mandatory)][int]$ProcessGroupId)
     if ($ProcessGroupId -lt 1) { return [pscustomobject]@{ ok = $false; pids = @() } }
-    $pids = [Collections.Generic.List[int]]::new()
-    try {
-        $lines = @(& ps -axo 'pid=,pgid=' 2>$null)
-        if ($LASTEXITCODE -ne 0) { return [pscustomobject]@{ ok = $false; pids = @() } }
-        foreach ($line in $lines) {
-            if ([string]$line -match '^\s*(?<pid>\d+)\s+(?<pgid>\d+)\s*$' -and [int]$Matches['pgid'] -eq $ProcessGroupId) {
-                $observed = [int]$Matches['pid']
-                if (-not $pids.Contains($observed)) { $pids.Add($observed) }
-            }
-        }
-    }
-    catch { return [pscustomobject]@{ ok = $false; pids = @() } }
-    return [pscustomobject]@{ ok = $true; pids = @($pids) }
+    $table = Get-SpecrewProcessGroupTable
+    return [pscustomobject]@{ ok = [bool]$table.ok; pids = @($table.rows | Where-Object { [int]$_.pgid -eq $ProcessGroupId } | ForEach-Object { [int]$_.pid } | Select-Object -Unique) }
 }
 
 function Wait-ReviewMacProcessGroupEmpty {
@@ -65,8 +54,8 @@ function Stop-ReviewMacProcessGroup {
 
 function Get-ReviewMacRecoveryMessage {
     # What the person reads when an interrupted review cannot be closed yet. Names and numbers only: no command to end a
-    # process is offered, because none was tested on a Mac.
-    param([ValidateSet('unproven', 'unreadable', 'still-running')][string]$Kind, [AllowEmptyCollection()][object[]]$Members = @())
+    # process is offered, because none was tested on a Mac. -Asked: the review's processes were already asked to end.
+    param([ValidateSet('unproven', 'unreadable', 'still-running')][string]$Kind, [AllowEmptyCollection()][object[]]$Members = @(), [bool]$Asked)
     $names = @(foreach ($m in @($Members)) {
             $name = if ([string]::IsNullOrWhiteSpace([string]$m.image)) { '(name unknown)' } else { [string]$m.image }
             $since = ''
@@ -77,15 +66,17 @@ function Get-ReviewMacRecoveryMessage {
             '{0} {1}{2}' -f $m.pid, $name, $since
         }) -join ', '
     $round = 'This command used no review round. The interrupted round stays reserved until it is closed.'
+    $done = if ($Asked) { 'Before that, Specrew asked the review''s processes to end.' } else { 'Nothing was changed.' }
     switch ($Kind) {
         'unproven' {
-            return ('The interrupted review cannot be closed yet. These processes may belong to it, but Specrew cannot prove it, so it did not stop them: {0}. If they are left over from the review, close them, then run this command again. If they belong to another program, leave them: the review can be closed after they have ended. Nothing was changed. {1}' -f $names, $round)
+            return ('The interrupted review cannot be closed yet. These processes may belong to it, but Specrew cannot prove it, so it did not stop them: {0}. If they are left over from the review, close them, then run this command again. If they belong to another program, leave them: the review can be closed after they have ended. {1} {2}' -f $names, $done, $round)
         }
         'still-running' {
             return ('The interrupted review cannot be closed yet. Specrew asked its processes to end, but these are still running: {0}. Run this command again in a moment. {1}' -f $names, $round)
         }
         default {
-            return ('The interrupted review cannot be closed yet. Specrew could not read which of its processes are still running, so it did not stop anything. Run this command again. Nothing was changed. {0}' -f $round)
+            if ($Asked) { return ('The interrupted review cannot be closed yet. Specrew asked its processes to end, but could not read which of them are still running. Run this command again. {0}' -f $round) }
+            return ('The interrupted review cannot be closed yet. Specrew could not read which of its processes are still running, so it did not stop anything. Run this command again. {0} {1}' -f $done, $round)
         }
     }
 }
@@ -196,8 +187,8 @@ function New-ReviewMacOSRuntimePort {
             # recorded start time. A leader that is gone proves nothing about a group with its number, and a process
             # that has the number with another start time is left alone too; both are named to the person instead.
             $blocked = {
-                param($reason, $kind, $members)
-                [pscustomobject]@{ termination_verified = $false; containment = 'unknown'; process_tree_live = $null; failure_reason = $reason; message = (& $messageCommand -Kind $kind -Members @($members)) }
+                param($reason, $kind, $members, $asked = $false)
+                [pscustomobject]@{ termination_verified = $false; containment = 'unknown'; process_tree_live = $null; failure_reason = $reason; message = (& $messageCommand -Kind $kind -Members @($members) -Asked $asked) }
             }
             $leader = $null; $doubt = 'macos-recovery-leader-gone'
             $root = Get-Process -Id ([int]$receipt.process_id) -ErrorAction SilentlyContinue
@@ -211,11 +202,20 @@ function New-ReviewMacOSRuntimePort {
             }
             $observed = & $getMembersCommand -ProcessGroupId $pgid
             if (-not $observed.ok) { return (& $blocked 'macos-recovery-process-group-unreadable' 'unreadable' @()) }
-            if ($null -eq $leader -and $null -ne $root) {
-                $others = @($observed.members | Where-Object { [int]$_.pid -ne $pgid })
-                return (& $blocked $doubt 'unproven' (@($holder) + $others))
+            $empty = @($observed.members).Count -eq 0
+            if ($null -ne $root) {
+                # The reviewer's first process started its own session, so it cannot leave its group while it lives. When
+                # this same list shows the number in another group and nobody in ours, that process is not the leader and
+                # our group has ended. A leader that matches the record and is not in its group is a contradiction.
+                $elsewhere = @($observed.rows | Where-Object { [int]$_.pid -eq $pgid -and [int]$_.pgid -ne $pgid }).Count -gt 0
+                $over = $empty -and $elsewhere -and $doubt -ceq 'macos-recovery-process-identity-reused'
+                if ($null -ne $leader -and $empty) { $leader = $null; $doubt = 'macos-recovery-leader-not-in-its-group' }
+                if ($null -eq $leader -and -not $over) {
+                    $others = @($observed.members | Where-Object { [int]$_.pid -ne $pgid })
+                    return (& $blocked $doubt 'unproven' (@($holder) + $others))
+                }
             }
-            if (@($observed.members).Count -eq 0) { return [pscustomobject]@{ termination_verified = $true; containment = 'verified'; process_tree_live = $false; failure_reason = $null } }
+            if ($empty) { return [pscustomobject]@{ termination_verified = $true; containment = 'verified'; process_tree_live = $false; failure_reason = $null } }
             if ($null -eq $leader) { return (& $blocked $doubt 'unproven' $observed.members) }
             $descriptor = [pscustomobject]@{ pgid = $pgid; mode = 'process-group' }
             $stopped = & $stopCommand -Descriptor $descriptor -GraceSeconds $TerminationGraceSeconds -Leader $leader
@@ -223,9 +223,10 @@ function New-ReviewMacOSRuntimePort {
                 return [pscustomobject]@{ termination_verified = $true; containment = 'verified'; process_tree_live = $false; failure_reason = $null }
             }
             $left = & $getMembersCommand -ProcessGroupId $pgid
-            if (-not $left.ok) { return (& $blocked 'macos-recovery-process-group-unreadable' 'unreadable' @()) }
+            $asked = [bool]$stopped.asked
+            if (-not $left.ok) { return (& $blocked 'macos-recovery-process-group-unreadable' 'unreadable' @() $asked) }
             $unproven = $stopped.reason -in @('leader-not-running', 'group-not-provable')
-            $result = & $blocked 'macos-recovery-process-group-still-live' $(if ($unproven) { 'unproven' } else { 'still-running' }) $left.members
+            $result = & $blocked 'macos-recovery-process-group-still-live' $(if ($unproven) { 'unproven' } else { 'still-running' }) $left.members $asked
             $result.process_tree_live = $true
             return $result
         }

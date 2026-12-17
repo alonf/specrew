@@ -1681,7 +1681,12 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
     finally {
         # Straggler reap + handle release, same semantics as the supervisor's finally: a background
         # process the reviewer left behind must not outlive the run, even on a clean exit.
-        try { Close-SpecrewProcessContainment -StartedByThisRun -Containment $containment } catch { $null = $_ }
+        $closeLog = [System.Collections.Generic.List[object]]::new()
+        try { Close-SpecrewProcessContainment -StartedByThisRun -Containment $containment -Journal $closeLog } catch { $null = $_ }
+        # E116: the result is already on its way, so the one thing a person must hear goes to the error stream.
+        foreach ($record in @($closeLog | Where-Object { $_.reason -eq 'list-unreadable' })) {
+            [Console]::Error.WriteLine(('[co-review] WARN: Specrew could not read the process list, so it did not check whether the reviewer left processes running (process group {0}).' -f $record.pid))
+        }
     }
 }
 

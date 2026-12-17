@@ -518,30 +518,47 @@ function New-SpecrewProcessContainment {
 #     process that is in it now is ours too.
 # Once the group has ended, its number can belong to anyone.
 
-function Get-SpecrewProcessGroupMembers {
-    # Unix: the processes in the group now, each with its name and start time ($null when it cannot be read).
-    # ok is $false when the process list itself could not be read: that says nothing about the group.
-    param([Parameter(Mandatory)][int]$ProcessGroupId)
-    $members = [System.Collections.Generic.List[object]]::new()
-    if ($ProcessGroupId -lt 1) { return [pscustomobject]@{ ok = $false; members = @() } }
-    try {
-        $lines = @(& ps -axo 'pid=,pgid=' 2>$null)
-        if ($LASTEXITCODE -ne 0) { return [pscustomobject]@{ ok = $false; members = @() } }
-        foreach ($line in $lines) {
-            if ([string]$line -notmatch '^\s*(?<pid>\d+)\s+(?<pgid>\d+)\s*$' -or [int]$Matches['pgid'] -ne $ProcessGroupId) { continue }
-            $id = [int]$Matches['pid']; $image = $null; $start = $null; $p = $null
-            try {
-                $p = Get-Process -Id $id -ErrorAction Stop
-                $image = [string]$p.ProcessName
-                $start = $p.StartTime.ToUniversalTime()
+function Get-SpecrewProcessGroupTable {
+    # Unix: every process with the number of its group, from one `ps`. ok is $false when the list could not be read: that
+    # says nothing about any group. A list without our own process is not a readable one, whatever its exit code says.
+    # One short failure must not leave a reviewer running, so it asks up to three times.
+    for ($try = 1; $try -le 3; $try++) {
+        if ($try -gt 1) { Start-Sleep -Milliseconds 100 }
+        $rows = [System.Collections.Generic.List[object]]::new(); $self = $false
+        try {
+            $lines = @(& ps -axo 'pid=,pgid=' 2>$null)
+            if ($LASTEXITCODE -ne 0) { continue }
+            foreach ($line in $lines) {
+                if ([string]$line -notmatch '^\s*(?<pid>\d+)\s+(?<pgid>\d+)\s*$') { continue }
+                $rows.Add([pscustomobject]@{ pid = [int]$Matches['pid']; pgid = [int]$Matches['pgid'] })
+                if ([int]$Matches['pid'] -eq $PID) { $self = $true }
             }
-            catch { $start = $null }
-            finally { if ($null -ne $p) { $p.Dispose() } }
-            $members.Add([pscustomobject]@{ pid = $id; image = $image; started_at = $start })
         }
+        catch { continue }
+        if ($self) { return [pscustomobject]@{ ok = $true; rows = $rows.ToArray() } }
     }
-    catch { return [pscustomobject]@{ ok = $false; members = @() } }
-    return [pscustomobject]@{ ok = $true; members = $members.ToArray() }
+    return [pscustomobject]@{ ok = $false; rows = @() }
+}
+
+function Get-SpecrewProcessGroupMembers {
+    # Unix: the processes in the group now, each with its name and start time ($null when it cannot be read). ok and rows
+    # are the list they were read from (Get-SpecrewProcessGroupTable).
+    param([Parameter(Mandatory)][int]$ProcessGroupId)
+    $table = if ($ProcessGroupId -lt 1) { [pscustomobject]@{ ok = $false; rows = @() } } else { Get-SpecrewProcessGroupTable }
+    $members = [System.Collections.Generic.List[object]]::new()
+    foreach ($row in @($table.rows)) {
+        if ([int]$row.pgid -ne $ProcessGroupId) { continue }
+        $image = $null; $start = $null; $p = $null
+        try {
+            $p = Get-Process -Id ([int]$row.pid) -ErrorAction Stop
+            $image = [string]$p.ProcessName
+            $start = $p.StartTime.ToUniversalTime()
+        }
+        catch { $start = $null }
+        finally { if ($null -ne $p) { $p.Dispose() } }
+        $members.Add([pscustomobject]@{ pid = [int]$row.pid; image = $image; started_at = $start })
+    }
+    return [pscustomobject]@{ ok = [bool]$table.ok; members = $members.ToArray(); rows = @($table.rows) }
 }
 
 function Test-SpecrewProcessGroupUnbroken {
@@ -561,7 +578,8 @@ function Stop-SpecrewProcessGroup {
         same group. The caller has established that the group is the run's when this is called; -Leader (pid and
         started_at) says it did so by a living leader, which the first look must then show.
         -SendSignal receives the group's number and 'TERM' or 'KILL'.
-        Returns @{ ended; reason; members }: ended is $true only when the group was seen empty; members is the last look.
+        Returns @{ ended; asked; reason; look }: ended is $true only when the group was seen empty; asked, when TERM was
+        sent; look is the last one taken.
           reason: 'empty' | 'ended-on-term' | 'killed' | 'list-unreadable' | 'leader-not-running' | 'group-not-provable'
     #>
     param(
@@ -570,13 +588,15 @@ function Stop-SpecrewProcessGroup {
         [Parameter(Mandatory)][scriptblock]$SendSignal,
         [AllowNull()]$Leader
     )
-    $answer = { param($ended, $why, $look) [pscustomobject]@{ ended = $ended; reason = $why; members = @($look.members) } }
+    $asked = $false
+    $answer = { param($ended, $why, $look) [pscustomobject]@{ ended = $ended; asked = $asked; reason = $why; look = $look } }
     $before = Get-SpecrewProcessGroupMembers -ProcessGroupId $ProcessGroupId
     if (-not $before.ok) { return (& $answer $false 'list-unreadable' $before) }
     if (@($before.members).Count -eq 0) { return (& $answer $true 'empty' $before) }
     if ($null -ne $Leader -and -not (Test-SpecrewProcessGroupUnbroken -Before @($Leader) -Now $before.members)) { return (& $answer $false 'leader-not-running' $before) }
 
     & $SendSignal $ProcessGroupId 'TERM'
+    $asked = $true
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $graceMs = $GraceSeconds * 1000
     while ($true) {
@@ -589,16 +609,21 @@ function Stop-SpecrewProcessGroup {
         }
         if ($watch.ElapsedMilliseconds -lt $graceMs) { continue }
         # KILL follows a look that has just succeeded, never an older one.
-        if (-not $now.ok) { return (& $answer $false 'list-unreadable' $before) }
+        if (-not $now.ok) { return (& $answer $false 'list-unreadable' $now) }
         & $SendSignal $ProcessGroupId 'KILL'
         return (& $answer $false 'killed' $now)
     }
 }
 
 function Write-SpecrewGroupSparedRecord {
-    # One journal record for each process of a group that was left alone.
-    param([AllowEmptyCollection()][object[]]$Members, [Parameter(Mandatory)][int]$ProcessGroupId, [Parameter(Mandatory)][string]$Reason, [AllowNull()][System.Collections.IList]$Journal, [AllowNull()][string]$JournalPath)
-    foreach ($m in @($Members)) {
+    # A group that was left alone: one journal record for each of its processes. When the process list could not be read
+    # there is nobody to name, so one record names the group itself.
+    param([Parameter(Mandatory)]$Look, [Parameter(Mandatory)][int]$ProcessGroupId, [Parameter(Mandatory)][string]$Reason, [AllowNull()][System.Collections.IList]$Journal, [AllowNull()][string]$JournalPath)
+    if (-not $Look.ok) {
+        Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $ProcessGroupId -Reason 'list-unreadable' -RootPid $ProcessGroupId -Mode 'pgid'
+        return
+    }
+    foreach ($m in @($Look.members)) {
         Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId ([int]$m.pid) -Image $m.image -StartedAt $m.started_at -Reason $Reason -RootPid $ProcessGroupId -Mode 'pgid'
     }
 }
@@ -675,7 +700,7 @@ function Stop-SpecrewProcessContainment {
                 return
             }
             if ($null -eq $leader -and -not $StartedByThisRun) {
-                Write-SpecrewGroupSparedRecord -Members (Get-SpecrewProcessGroupMembers -ProcessGroupId $pgid).members -ProcessGroupId $pgid -Reason 'leader-not-running' -Journal $Journal -JournalPath $JournalPath
+                Write-SpecrewGroupSparedRecord -Look (Get-SpecrewProcessGroupMembers -ProcessGroupId $pgid) -ProcessGroupId $pgid -Reason 'leader-not-running' -Journal $Journal -JournalPath $JournalPath
                 return
             }
             $members = $null
@@ -691,7 +716,7 @@ function Stop-SpecrewProcessContainment {
             }
             $stopped = Stop-SpecrewProcessGroup -ProcessGroupId $pgid -GraceSeconds $GraceSeconds -SendSignal $send -Leader $(if ($StartedByThisRun) { $null } else { $leader })
             if ($stopped.reason -ne 'list-unreadable') { Set-SpecrewGroupHandled -Descriptor $Containment }
-            if ($stopped.reason -in @('leader-not-running', 'group-not-provable')) { Write-SpecrewGroupSparedRecord -Members $stopped.members -ProcessGroupId $pgid -Reason $stopped.reason -Journal $Journal -JournalPath $JournalPath }
+            if ($stopped.reason -in @('leader-not-running', 'group-not-provable', 'list-unreadable')) { Write-SpecrewGroupSparedRecord -Look $stopped.look -ProcessGroupId $pgid -Reason $stopped.reason -Journal $Journal -JournalPath $JournalPath }
             # Belt: a walked member that left the group (setsid) and is still running, by identity.
             foreach ($m in $all) {
                 Stop-SpecrewVerifiedProcess -ProcessId ([int]$m.pid) -ExpectedStartedAt $m.started_at -Image $m.image -Reason $Reason -RootPid $rootPid -Mode $mode -Journal $Journal -JournalPath $JournalPath
@@ -734,9 +759,9 @@ function Close-SpecrewProcessContainment {
             return
         }
         $left = Get-SpecrewProcessGroupMembers -ProcessGroupId $pgid
-        if (@($left.members).Count -eq 0) { return }
-        if ($null -eq $leader -and -not $StartedByThisRun) {
-            Write-SpecrewGroupSparedRecord -Members $left.members -ProcessGroupId $pgid -Reason 'leader-not-running' -Journal $Journal -JournalPath $JournalPath
+        if ($left.ok -and @($left.members).Count -eq 0) { return }
+        if (-not $left.ok -or ($null -eq $leader -and -not $StartedByThisRun)) {
+            Write-SpecrewGroupSparedRecord -Look $left -ProcessGroupId $pgid -Reason 'leader-not-running' -Journal $Journal -JournalPath $JournalPath
             return
         }
         try { & $killBin.Source -KILL -- "-$pgid" 2>$null } catch { $null = $_ }
