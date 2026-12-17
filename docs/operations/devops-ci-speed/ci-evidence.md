@@ -156,3 +156,8 @@ Specrew CI 49957984603, Test 49957984695 and Cross-Platform 49957984590 all succ
 Specrew CI 50015230758, Test 50015230788 and Cross-Platform 50015230954 all succeeded on attempt 1. The log of the
 install.sh job shows its three downloads going through the retry script; none needed a retry. Dry run 50021653069
 on the same commit is green too.
+
+### The nightly census and one census definition: 0e49d7e7c, green
+
+Specrew CI 50028408631, Test 50028408524 and Cross-Platform 50028408613 all succeeded on attempt 1. Dry run
+50034747633 on the same commit is green too.

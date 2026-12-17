@@ -260,7 +260,7 @@ slower one raises it again.
 4. Keep the file's price in the partition's price table, so that the placement does not move.
 
 Speed is the median, over the shard's files of 5 to 100 s, of the time taken against `census-durations.json`.
-The 47 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
+The 51 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
 
 | Run | Shard 1 | Shard 2 | Shard 3 | Shard 4 |
 | --- | --- | --- | --- | --- |
@@ -276,6 +276,7 @@ The 47 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | Dry run 9 | 0.94 | 1.52 | 1.32 | 0.77 |
 | Dry run 10 | 1.29 | 0.91 | 1.48 | 1.14 |
 | Dry run 11 | 0.84 | 1.50 | 1.45 | 1.52 |
+| Dry run 12 | 0.87 | 1.19 | 1.08 | 1.01 |
 
 **Files above 75 % by this rule, with the limits of c7daf42a0.** The maintainer answered "Yes to all" on
 17 December to raising the first three: `deployed-engine-launch` to 1,400 s, `verdict-pairing` to 700 s and
@@ -303,8 +304,10 @@ For `start-command` the rule is likely too careful: its figure comes from 428 s 
 
 ## Which commit goes forward (17 December)
 
-- **Goes forward:** 0808f7c69, green in dry run 49962766186 and in all three push workflows.
-- **Earlier green commit:** c7daf42a0, green in dry run 49929119834 and in all three push workflows. It
+- **Goes forward:** 0e49d7e7c, with the download retries and the nightly census, green in dry run 50034747633 and
+  in all three push workflows.
+- **Earlier green commits:** 0c3300db1 (dry run 50021653069) and 0808f7c69 (dry run 49962766186).
+- **Earlier still:** c7daf42a0, green in dry run 49929119834 and in all three push workflows. It
   passed, but it has the race described below, in either start order.
 
 **What longest first gains.** By replay of dry run 8's own times, 1 to 3 minutes a shard against path order;

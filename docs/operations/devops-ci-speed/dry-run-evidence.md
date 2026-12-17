@@ -698,3 +698,29 @@ and published nothing. The whole run took 36.2 min.
 - **The new placement** holds. Three of the four runners were slow ones, and the longest shard took 32.5 min.
 - **Limits.** Four files were above 60 %: `approval-reuse` 1,314 of 1,700 s (77 %), `presented-check` 316 of
   420 (75 %), `over-claim` 1,261 of 1,700 (74 %) and `start-command` 565 of 900 (63 %, on a runner at 1.50).
+
+## Dry run 12: the census in its own file, green
+
+Run 50034747633 on 0e49d7e7c, 17 December 10:45 to 11:13 UTC, `release_mode=dry-run`, one attempt. All 610
+files passed, no file timed out, and every job succeeded. `publish-module` ended in `Publish-Module -WhatIf`
+and published nothing. The whole run took 27.9 min, on faster runners than dry run 11.
+
+| Shard | Result | Whole job | First start to last end | Runner speed |
+| --- | --- | --- | --- | --- |
+| 1 | passed | 17.2 min | 14.2 min | 0.87 |
+| 2 | passed | 27.3 min | 24.0 min | 1.19 |
+| 3 | passed | 23.8 min | 21.1 min | 1.08 |
+| 4 | passed | 22.4 min | 19.5 min | 1.01 |
+
+What the reviewer asked to confirm after the move to `release-census.yml`:
+
+- **The shards ran through that file, on the pushed commit.** GitHub lists `release-census.yml` at 0e49d7e7c as
+  the workflow the run called, and the checkout of every shard shows that commit.
+- **The artifacts keep their names:** `full-test-census-timings-shard-1` to `-4`.
+- **Publishing waited for all four.** The last shard ended at 11:13:04 and `publish-module` started at 11:13:06.
+- **`update-census-durations.ps1` still finds the jobs**, whose names now start with the caller's. It read dry runs
+  11 and 12 into a scratch file: 610 files, four shards each. `census-durations.json` was not changed.
+- **The census token reads only:** "Contents: read" in the log of every shard.
+- **Nothing was lost.** Each shard ran the files it lists, except the two beta42 exceptions.
+
+No file was above 60 % of its limit.
