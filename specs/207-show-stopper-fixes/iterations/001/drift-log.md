@@ -24,7 +24,7 @@
 
 **Total drift events**: 63
 **Resolution rate**: 87% (55/63 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
-DRIFT-063, its fixes in, open until a run on a Mac and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
+DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
@@ -1412,7 +1412,8 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
     authority-store-unavailable and leaves the approval and answers unchanged, instead of saying the human did not type
     them. The in-repository `scripts/internal/continuous-co-review/.specrew-runtime.json` is stale (it is not refreshed
     per commit); it is left for the self-host refresh chore, due before round 8. `specrew-review.ps1` `:982` and `:1284`
-    keep the review command's own store, by the reviewer session's ruling.
+    keep the review command's own store, by the reviewer session's ruling. Moved on 17 Dec to the pin advance after the
+    sign-off (ruled by the reviewer session): rounds 8 and 9 run the pinned engine at `52d8c3ef1`, and its launch does not need this file.
   - E89, `b0be89cd8` / `e86786e4c`: `Test-SpecrewHookBindingPeerRule` assigned to the `$matches` automatic variable that
     its own `-match` repopulates. The guard that catches it (no-automatic-variable-collisions, in the repository since
     `efb5d0442`) was run by no CI lane, so CI was green at `2784b8716` with the offender (from `f7535b7eb`) in the tree.
@@ -2855,7 +2856,9 @@ The following resolution strategies remain available if drift is detected later 
   script, and a record in the project of which template version it has seen. Conflict text only where the old version is known.
   Otherwise the user's file stays as it is, the new template goes beside the other update artifacts, and one line names both paths, once for each
   template version. A missing file without a record stays away, with a line that names a way to get it.
-- **Capacity**: the five before stable are 5.0 points. The cap for this iteration is 22 with 21.0 used, so they do not fit. The maintainer decides.
+- **Capacity**: the five before stable are 5.0 points. The cap for this iteration is 22 with 21.0 used, so they do not fit.
+- **Decided** (17 Dec): the maintainer answered "1 A" in the reviewer session, which relayed it. The five are the first work of the next iteration,
+  in the order above, with a brief first for E135 and E137. The cap of this iteration stays at 22.
 - **Class closure**: NONE — records; the closure comes with each fix.
 - **Effort**: records; none.
 
@@ -2882,9 +2885,9 @@ The following resolution strategies remain available if drift is detected later 
 - **Closed without a measurement** (ruled by the reviewer session, 17 Dec): when the same list shows the first process's number in another group
   and nobody in the review's group, the review has ended, because a living first process cannot leave the session it started. Without that line
   the run stays blocked. So does a first process that matches the record and is not in its group.
-- **Still blocked, with that message, until a measurement on a Mac**: the Mac was restarted since the run began, and another process has the
+- **Still blocked, with that message** (measured since, see below; the change is planned for iteration 2): the Mac was restarted since the run began, and another process has the
   first process's number and leads a group with it. In both the run is over, but how exactly start times compare there
-  was never measured, and a wrong answer would declare a living reviewer dead.
+  was not measured when the fix was made, and a wrong answer would declare a living reviewer dead.
 - **Not covered**: leftovers of the reviewer whose first process is gone are named and not ended. Recording the group's members during the run would
   cover that; it is not planned.
 - **Found while writing the tests**: the close after a stop (not in the brief), three branches of the fix without a
@@ -2895,6 +2898,22 @@ The following resolution strategies remain available if drift is detected later 
   from a record".
 - **E145, filed (low, test only)**: `crew-charter-ownership` fails in three places on Linux when the tools that `specrew init` needs are not installed
   (here: no `gh`, `node`, `uv` or `specify`). It should say "not run, tools missing". Until then what init writes for a charter is not tested on Linux.
+- **Measured on a Mac** (17 Dec; the maintainer allowed one job with "2 yes", relayed by the reviewer session): run 50070511262, commit `fa53b7175` on the
+  temporary branch `measure-macos-process-facts`, which is never merged. One hosted runner: macOS 26.7.3, arm64, 3 cores, PowerShell 7.6.10,
+  .NET 10.0.15. The facts below are from that run only.
+  - **Start times**: 50 reads by one reader and 15 by new readers gave one value, equal to the kernel's to the microsecond, and it did not change
+    when the clock was moved. 60 processes started in a row had 60 different times; 55 of the 59 gaps were under the 50 ms tolerance. The
+    tolerance stays: number and time are compared together.
+  - **The same start of the machine**: the clock was moved +1.833 s and then -3.898 s. `kern.boottime` moved with it, so it proves nothing here.
+    `kern.bootsessionuuid` stayed the same and is the candidate for a Mac that was restarted. That it changes after a restart was not measured.
+  - **A group's number**: not given again in two full passes through the numbers (292,358 processes) while a member lived and the first process had
+    ended. A free number two above it, the control, came back in both passes. The script also counted the two numbers directly beside the
+    group's and found none: a mistake in the script, because the measuring program and the living member held them.
+  - **Why it is so**: Apple's published kernel source (xnu, `bsd/kern/kern_fork.c`, `forkproc`, main branch, read 17 Dec) skips a number while a process, a group
+    or a session with it exists. That source was not matched to the runner's version, so this is no statement about every macOS.
+  - **The membership wait**: 30 runs on a quiet machine, at most 217 ms, and 30 on a busy one, at most 135 ms; the first question was always answered
+    yes. The 1,000 ms stay.
+  - **What follows**: nothing here contradicts the fix. Both blocked cases go to iteration 2 with their own brief, and stay blocked until then.
 - **Class closure**: every caller is on the guarded list; the kill-site guard holds the signals themselves.
 - **Effort**: 2.0 points of rework, outside the cap, as DRIFT-053. The estimate was 1.0 to 1.5, plus 0.5 for the reviewer session's additions.
 
