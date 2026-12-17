@@ -947,7 +947,8 @@ function Format-DeletionArtifactContent {
 
 function Get-TemplateChangeClassification {
     # $null means the file is not there. The three contents have no type: [string] would turn that into an empty text, and a file the
-    # project does not have would read as one it emptied (feature 207 E131).
+    # project does not have would read as one it emptied (feature 207 E131). They are compared character by character: -eq ignores the
+    # letter case, and -ceq still ignores characters that do not show.
     param(
         [AllowNull()]
         $BaselineContent,
@@ -974,7 +975,7 @@ function Get-TemplateChangeClassification {
             return 'new-template'
         }
         # Someone removed it. It comes back only when the template itself changed.
-        if ($CurrentContent -eq $BaselineContent) {
+        if ([string]::Equals($CurrentContent, $BaselineContent, [StringComparison]::Ordinal)) {
             return 'user-only'
         }
 
@@ -982,7 +983,7 @@ function Get-TemplateChangeClassification {
     }
 
     if ($null -eq $BaselineContent) {
-        if ($ProjectContent -eq $CurrentContent) {
+        if ([string]::Equals($ProjectContent, $CurrentContent, [StringComparison]::Ordinal)) {
             return 'no-change'
         }
 
@@ -993,8 +994,8 @@ function Get-TemplateChangeClassification {
         return 'both-modified'
     }
 
-    $userChanged = ($ProjectContent -ne $BaselineContent)
-    $moduleChanged = ($CurrentContent -ne $BaselineContent)
+    $userChanged = -not [string]::Equals($ProjectContent, $BaselineContent, [StringComparison]::Ordinal)
+    $moduleChanged = -not [string]::Equals($CurrentContent, $BaselineContent, [StringComparison]::Ordinal)
 
     if (-not $userChanged -and -not $moduleChanged) {
         return 'no-change'
