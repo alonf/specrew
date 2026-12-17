@@ -1088,6 +1088,7 @@ function Invoke-TemplateRefresh {
                 }
                 if ($decision -ne 'write') { continue }
             }
+            elseif (Test-SpecrewProjectAgentFile -TargetPath $currentTemplate.TargetPath) { continue }
 
             switch ($classification) {
                 'module-only' {
@@ -1136,7 +1137,7 @@ function Invoke-TemplateRefresh {
             }
 
             $previousTemplate = $previousInventory[$projectRelativePath]
-            if (-not (Test-Path -LiteralPath $previousTemplate.TargetPath -PathType Leaf)) {
+            if (-not (Test-Path -LiteralPath $previousTemplate.TargetPath -PathType Leaf) -or (Test-SpecrewProjectAgentFile -TargetPath $previousTemplate.TargetPath)) {
                 continue
             }
 

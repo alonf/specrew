@@ -444,10 +444,10 @@ if ($alreadyBootstrapped -and -not $Force) {
         Add-Action -Actions $actions -Step 'squad-init' -Outcome 'preserved existing .squad'
     }
     Add-Action -Actions $actions -Step 'template-source' -Outcome ("{0}: {1}" -f $executionLayout.Mode, $executionLayout.TemplateRoot)
-    Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .specify; re-run with -Force to refresh bundled templates'
+    Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .specify; re-run with -Force to refresh bundled templates (commit first: your edits to them are overwritten)'
     if (-not $SpecKitExtensionOnly) {
-        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .squad; re-run with -Force to refresh bundled templates'
-        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .github; re-run with -Force to refresh bundled templates'
+        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .squad; re-run with -Force to refresh bundled templates (commit first: your edits to them are overwritten)'
+        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .github; re-run with -Force to refresh bundled templates (commit first: your edits to them are overwritten)'
     }
 
     if ($DryRun) {
@@ -494,7 +494,7 @@ if ($alreadyBootstrapped -and -not $Force) {
         }
         else {
             Add-Action -Actions $actions -Step 'bootstrap-validation' -Outcome 'validated .specify templates, .squad agents, .github workflows, and .github/agents/squad.agent.md'
-            Write-Host ("Specrew is already bootstrapped in '{0}'. Re-run with -Force to refresh bundled templates." -f $resolvedProjectPath) -ForegroundColor Yellow
+            Write-Host ("Specrew is already bootstrapped in '{0}'. Re-run with -Force to refresh bundled templates. Commit first: your edits to them are overwritten and no copy is kept." -f $resolvedProjectPath) -ForegroundColor Yellow
         }
     }
 

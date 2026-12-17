@@ -276,7 +276,7 @@
     },
     {
       "path": "scripts/deploy-squad-runtime.ps1",
-      "sha256": "e4d2a4f34b9f0428db224261bba14c6f486baec354a26153109a85837832885d"
+      "sha256": "fccfcfbdbb6896b551757debd06708dcb8a1c327d7b5b155c4c90354364ec9a0"
     },
     {
       "path": "scripts/design-decision-store.ps1",

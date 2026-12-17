@@ -191,7 +191,9 @@ Options:
   -ProjectPath | --project-path <path>
                          Target project directory (defaults to current directory)
   -DryRun | --dry-run     Show planned changes without writing
-  -Force | --force        Skip interactive prompts and use default selections
+  -Force | --force        Deploy into a project that already has files, and refresh the bundled templates there
+                         Overwrites your edits to those templates and keeps no copy: commit first
+                         Brownfield conflicts still stop it
   -SpecKitVersion | --speckit-version
                          Minimum Spec Kit version (default: 0.12.9)
   -SquadVersion | --squad-version

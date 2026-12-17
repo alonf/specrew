@@ -843,7 +843,7 @@ function Test-SpecrewIsGitRepoRoot {
     # $ProjectRoot IS the top-level (a linked worktree root also returns empty -> passes); a NON-empty prefix ==
     # $ProjectRoot sits BELOW some repo's root (nested); a non-zero exit == not a git repo at all. Why this and
     # not `--show-toplevel` + a path-compare: the toplevel path comes back in git's casing/slash form and a temp
-    # root under an 8.3-short HOME ($env:TEMP = C:\Users\ALON~1.HOM) never string-equals git's C:\Users\alon.HOME
+    # root under an 8.3-short HOME ($env:TEMP = C:\Users\NAME~1.DOM) never string-equals git's C:\Users\name.DOMAIN
     # -> a false "nested" on the developer's own machine. --show-prefix sidesteps all path normalization. The
     # gate exists so Get-SpecrewSessionDelta never runs `git status` against a PARENT repo it merely lives inside
     # (e.g. a non-repo project root under a HOME that is itself a worktree) - that scan walks the WHOLE parent

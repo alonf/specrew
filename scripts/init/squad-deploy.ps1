@@ -128,6 +128,7 @@ function Initialize-SquadFallbackScaffold {
         [switch]$PreviewOnly
     )
 
+    # The agents' histories are not written here: the template step that follows writes the neutral ones (feature 207 E124a).
     $baselineAgentDirectories = @('spec-steward', 'planner', 'implementer', 'reviewer', 'retro-facilitator')
     $directories = @(
         (Join-Path $ProjectPath '.squad'),
@@ -203,21 +204,9 @@ function Initialize-SquadFallbackScaffold {
 '@
         },
         @{
-            Path    = Join-Path $ProjectPath '.squad\agents\spec-steward\history.md'
-            Content = @'
-# Spec Steward History
-'@
-        },
-        @{
             Path    = Join-Path $ProjectPath '.squad\agents\planner\charter.md'
             Content = @'
 # Planner
-'@
-        },
-        @{
-            Path    = Join-Path $ProjectPath '.squad\agents\planner\history.md'
-            Content = @'
-# Planner History
 '@
         },
         @{
@@ -227,33 +216,15 @@ function Initialize-SquadFallbackScaffold {
 '@
         },
         @{
-            Path    = Join-Path $ProjectPath '.squad\agents\implementer\history.md'
-            Content = @'
-# Implementer History
-'@
-        },
-        @{
             Path    = Join-Path $ProjectPath '.squad\agents\reviewer\charter.md'
             Content = @'
 # Reviewer
 '@
         },
         @{
-            Path    = Join-Path $ProjectPath '.squad\agents\reviewer\history.md'
-            Content = @'
-# Reviewer History
-'@
-        },
-        @{
             Path    = Join-Path $ProjectPath '.squad\agents\retro-facilitator\charter.md'
             Content = @'
 # Retro Facilitator
-'@
-        },
-        @{
-            Path    = Join-Path $ProjectPath '.squad\agents\retro-facilitator\history.md'
-            Content = @'
-# Retro Facilitator History
 '@
         }
     )
