@@ -626,3 +626,36 @@ runner is the slowest so far.
   and `validator-hardening-iteration2-over-claim` 1,232 of 1,700 s (72 %).
 - **Files that end processes, side by side, all passed:** `inline-reviewer-containment` and
   `bounded-verification` 19 s, `process-identity-kill` and `hook-binding-per-project` 17 s.
+
+## Dry run 9: the case times and three limits, red on one file
+
+Run 49948722861 on f1623387a, 17 December 01:13 to 01:49 UTC, `release_mode=dry-run`, one attempt, nothing
+rerun. Red: `tests/unit/review-loop-stops.Tests.ps1` failed on shard 3 after 4.6 s. The other 607 files passed,
+no file timed out, and `prepublish-validation` succeeded. `publish-module` was skipped.
+
+| Shard | Result | Whole job | First start to last end | Runner speed |
+| --- | --- | --- | --- | --- |
+| 1 | passed | 17.1 min | 14.0 min | 0.94 |
+| 2 | passed | 35.2 min | 31.9 min | 1.52 |
+| 3 | failed | 30.0 min | 26.9 min | 1.32 |
+| 4 | passed | 18.3 min | 15.5 min | 0.77 |
+
+### The failure: two Pester files started together on a fresh machine
+
+- **What was seen.** All cases of the file failed without a reason, no case was noted as started, and stderr
+  held "Test-Path: Value cannot be null". So the run broke before the first case.
+- **Where that comes from.** Pester keeps one registry key, `HKCU:\Software\Pester`, and creates it the first
+  time it runs on a machine: it looks for the key, then creates it. Creating a key that exists is an error. Of
+  two files that start together on a fresh runner, both can find no key, and the later one then fails.
+- **What fits.** This file and `review-budget-loop` were the first two Pester files on that runner and started
+  17 ms apart. `review-budget-loop` passed.
+- **Simulated.** With that one step made to fail once in Pester 5.8.0, the outcome is the same: every case
+  failed without a reason, and the same line on stderr. The file's setup alone ran 48 times on the laptop with
+  the new sweep and 48 times with the old, all green; the laptop has the key already.
+- **Not proven.** The runner's log does not hold the reason, because the sweep prints the errors of cases and
+  not those of the run around them. So this is the likely cause, not a seen one.
+
+**Longest first makes it likelier.** It put two Pester files in the opening group seven times in dry runs 6
+to 9, 10 to 50 ms apart, and one of the seven failed. In dry run 5, in path order, the closest two were 1.4 s
+apart. Path order makes the collision rarer and does not rule it out. The new case notes are not on the path
+that failed, and c7daf42a0 has the same weakness although its dry run was green.

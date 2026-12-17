@@ -139,3 +139,9 @@ failures stay on record above. 207 has the suspected flaky test.
 
 Specrew CI 49922897829, Test 49922898250 and Cross-Platform 49922897966 all succeeded on attempt 1. Dry run
 49929119834 on the same commit is green too.
+
+### The case times, the changed-hook checks and three limits: e3d49b274 and f1623387a, green
+
+On e3d49b274: Specrew CI 49935762429, Test 49935762405 and Cross-Platform 49935762501. On f1623387a: Specrew CI
+49943185968, Test 49943185889 and Cross-Platform 49943185877. All succeeded on attempt 1. The dry run on
+f1623387a, 49948722861, is red (`dry-run-evidence.md`, dry run 9).

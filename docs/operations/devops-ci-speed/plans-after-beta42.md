@@ -204,7 +204,7 @@ slower one raises it again.
 4. Keep the file's price in the partition's price table, so that the placement does not move.
 
 Speed is the median, over the shard's files of 5 to 100 s, of the time taken against `census-durations.json`.
-The 35 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
+The 39 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
 
 | Run | Shard 1 | Shard 2 | Shard 3 | Shard 4 |
 | --- | --- | --- | --- | --- |
@@ -217,6 +217,7 @@ The 35 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | Dry run 6 | 1.35 | 1.48 | 1.08 | 1.11 |
 | Dry run 7 | 0.84 | 1.50 | 1.51 | 1.09 |
 | Dry run 8 | 1.17 | 1.56 | 1.11 | 1.46 |
+| Dry run 9 | 0.94 | 1.52 | 1.32 | 0.77 |
 
 **Files above 75 % by this rule, with the limits of c7daf42a0.** The maintainer answered "Yes to all" on
 17 December to raising the first three: `deployed-engine-launch` to 1,400 s, `verdict-pairing` to 700 s and
@@ -234,8 +235,9 @@ The 35 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 ## Which commit goes forward (17 December)
 
 - **Candidate:** e3d49b274 and what follows it. It needs one more green dry run, because 93c101203 changes
-  how the census starts every Pester file.
-- **Proven fallback until then:** c7daf42a0, green in dry run 49929119834 and in all three push workflows.
+  how the census starts every Pester file. Dry run 9 on f1623387a was red, so it is not proven yet.
+- **Proven fallback until then:** c7daf42a0, green in dry run 49929119834 and in all three push workflows. It
+  can still meet the collision of dry run 9.
 
 **What longest first gains.** By replay of dry run 8's own times, 1 to 3 minutes a shard against path order.
 Most of the gain over the old census comes from the four shards. On one runner a run took 87 minutes in all
