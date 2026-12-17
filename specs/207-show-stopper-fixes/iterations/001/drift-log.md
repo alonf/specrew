@@ -2764,6 +2764,8 @@ The following resolution strategies remain available if drift is detected later 
     The check accepts an older marker's hash of the bytes too. An edit stays an edit for every old and new marker and every form.
   - The hosts' file loads that function only where a charter is handled. At first it loaded it at the top, and a session start failed
     in a source tree without the new file. `bootstrap-resolver-guard` found it before the push.
+    The path to that file is a script variable, which a script started with `&` does not see (measured). Read: only `specrew-start.ps1`
+    and `specrew-team.ps1` call the charter functions, each loads the hosts' file itself, and no script they start calls one.
   - A managed block is not written again when only line endings differ. This holds for every file with such a block:
     the squad agent prompt, `ceremonies.md` and `team.md` too.
 - **The sweep** for other stored or exact comparisons of deployed files:
