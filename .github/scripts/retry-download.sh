@@ -21,7 +21,8 @@ shift
 
 outage='Failed to fetch|Unable to fetch some archives|Some index files failed to download|Mirror sync in progress'
 outage="$outage|Temporary failure resolving|Could not resolve host|Connection timed out|Connection reset by peer"
-outage="$outage|TLS handshake timeout|i/o timeout|429 Too Many Requests|toomanyrequests|50[0234] [A-Z][a-z]+"
+outage="$outage|TLS handshake timeout|i/o timeout|429 Too Many Requests|toomanyrequests"
+outage="$outage|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Time-?out"
 outage="$outage|authentication required - incorrect username or password"
 
 log=$(mktemp) || exit 2
