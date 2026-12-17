@@ -78,6 +78,40 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
         }
     }
 
+    It 'says so when it could not look for processes the reviewer left behind (E116)' -Skip:$IsWindows {
+        # The reviewer ends and leaves a child in its group, and the process list cannot be read at that moment. Nothing
+        # may be signalled without a look, so the child stays; the person must hear about it.
+        $wt = Join-Path ([System.IO.Path]::GetTempPath()) ("ccr-e116-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $wt 'bin') -Force | Out-Null
+        $childFile = Join-Path $wt 'child.txt'
+        $savedPath = $env:PATH; $savedError = [Console]::Error; $heard = [IO.StringWriter]::new()
+        try {
+            $realPs = (Get-Command ps -CommandType Application | Select-Object -First 1).Source
+            $fakePs = Join-Path $wt 'bin/ps'
+            [IO.File]::WriteAllText($fakePs, "#!/bin/sh`ncase `"`$*`" in *axo*) exit 1;; esac`nexec $realPs `"`$@`"`n")
+            & chmod +x $fakePs
+            $fakeScript = "`$c = Start-Process -FilePath sleep -ArgumentList 120 -PassThru -RedirectStandardOutput '$wt/o.txt' -RedirectStandardError '$wt/e.txt'; $(Get-OwnedProcessRecorder -Path $childFile -Variable c); [Console]::Out.Write('CLEAN-DONE')"
+            $pwshPath = (Get-Process -Id $PID).Path
+            Mock -CommandName Get-ContinuousCoReviewAgentCommand -MockWith {
+                [pscustomobject]@{ file = $pwshPath; pre_args = @('-NoProfile', '-NonInteractive', '-Command', $fakeScript); prompt_via_stdin = $true }
+            }
+            $env:PATH = (Join-Path $wt 'bin') + ':' + $env:PATH
+            [Console]::SetError($heard)
+
+            $r = Invoke-ContinuousCoReviewAgentInWorktree -WorktreePath $wt -Prompt 'review this' -HostName 'claude' -TimeoutSeconds 60
+
+            $r.exit_code | Should -Be 0
+            $r.telemetry.containment | Should -Be 'pgid'
+            $heard.ToString() | Should -Match ('could not read the process list.*group ' + [int]$r.telemetry.child_pgid)
+            Test-OwnedProcessAlive -Owned (Read-OwnedProcess -Path $childFile) | Should -BeTrue -Because 'nothing is signalled without a look'
+        }
+        finally {
+            [Console]::SetError($savedError); $env:PATH = $savedPath
+            Stop-OwnedProcess -RecordPath $childFile
+            Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     It 'the divergent inline $proc.Kill fallback is DELETED (one kill mechanism)' {
         # N1 acceptance is a DELETION - assert it stays deleted. The only sanctioned kill surfaces in
         # the reviewer-spawn function are the shared containment helpers (process-tree.ps1). Other functions

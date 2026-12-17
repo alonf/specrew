@@ -33,9 +33,10 @@ public static class SpecrewReviewMacSignalNative
 $global:World = $null
 
 function global:New-FakeProcess {
-    # Dies: the process ends when it is asked to (TERM). Unreadable: its start time cannot be read.
-    param([int]$Id, [int]$Group, [string]$Name, [datetime]$Start, [bool]$Dies = $true, [bool]$Unreadable = $false)
-    return [pscustomobject]@{ id = $Id; group = $Group; name = $Name; start = $Start; dies = $Dies; unreadable = $Unreadable }
+    # Dies: the process ends when it is asked to (TERM). Unreadable: its start time cannot be read. Unlisted: `ps` does
+    # not show it, though it runs.
+    param([int]$Id, [int]$Group, [string]$Name, [datetime]$Start, [bool]$Dies = $true, [bool]$Unreadable = $false, [bool]$Unlisted = $false)
+    return [pscustomobject]@{ id = $Id; group = $Group; name = $Name; start = $Start; dies = $Dies; unreadable = $Unreadable; unlisted = $Unlisted }
 }
 
 function global:Send-FakeSignal {
@@ -59,8 +60,10 @@ function global:ps {
     }
     $global:World.looks++
     if ($null -ne $global:World.on_look) { & $global:World.on_look $global:World.looks }
-    if ($global:World.ps_fails) { $global:LASTEXITCODE = 1; return }
-    foreach ($p in @($global:World.table)) { ' {0} {1}' -f $p.id, $p.group }
+    if ($global:World.ps_fails -ne 0) { $global:World.ps_fails--; $global:LASTEXITCODE = 1; return }   # a negative count never ends
+    if ($global:World.ps_blank) { return }                                                             # no output, exit code 0
+    ' {0} {0}' -f $PID                                                                                 # a real list always shows the one who asks
+    foreach ($p in @($global:World.table)) { if (-not $p.unlisted) { ' {0} {1}' -f $p.id, $p.group } }
 }
 
 function global:Get-Process {
@@ -95,10 +98,10 @@ $started = [datetime]::UtcNow.AddHours(-2)         # when it started
 $later = $started.AddMinutes(90)                   # when a stranger started, long after
 
 function New-World {
-    param([object[]]$Table, [scriptblock]$AfterTerm, [scriptblock]$OnLook, [switch]$PsFails)
+    param([object[]]$Table, [scriptblock]$AfterTerm, [scriptblock]$OnLook, [switch]$PsFails, [int]$PsFailsFirst, [switch]$PsBlank)
     $list = [System.Collections.Generic.List[object]]::new()
     foreach ($p in @($Table)) { if ($null -ne $p) { $list.Add($p) } }
-    $global:World = [pscustomobject]@{ table = $list; signals = [System.Collections.Generic.List[object]]::new(); looks = 0; after_term = $AfterTerm; on_look = $OnLook; ps_fails = [bool]$PsFails }
+    $global:World = [pscustomobject]@{ table = $list; signals = [System.Collections.Generic.List[object]]::new(); looks = 0; after_term = $AfterTerm; on_look = $OnLook; ps_fails = $(if ($PsFails) { -1 } else { $PsFailsFirst }); ps_blank = [bool]$PsBlank }
 }
 
 $results = [ordered]@{}
@@ -149,6 +152,28 @@ New-World -Table @((New-FakeProcess -Id $leader -Group $leader -Name 'reviewer-h
 }
 Invoke-Scenario 'recover-leader-ends-before-the-stop' $recover
 
+# Another process has the leader's number, and the list shows it in a group of its own: our group has ended.
+New-World -Table @((New-FakeProcess -Id $leader -Group 900777 -Name 'stranger' -Start $later))
+Invoke-Scenario 'recover-number-held-and-group-empty' $recover
+
+New-World -Table @((New-FakeProcess -Id $leader -Group 900777 -Name 'stranger' -Start $later -Unlisted $true))
+Invoke-Scenario 'recover-number-held-but-not-listed' $recover
+
+# The leader itself, running with the recorded start time, but the list does not show it in its group: a contradiction.
+New-World -Table @((New-FakeProcess -Id $leader -Group 900777 -Name 'reviewer-host' -Start $started))
+Invoke-Scenario 'recover-leader-alive-but-group-empty' $recover
+
+# An answer without our own process is no list, whatever its exit code says.
+New-World -Table @((New-FakeProcess -Id 900002 -Group $leader -Name 'reviewer' -Start $later)) -PsBlank
+Invoke-Scenario 'recover-blank-list' $recover
+
+New-World -Table @((New-FakeProcess -Id $leader -Group $leader -Name 'reviewer-host' -Start $started -Dies $false)) -AfterTerm { $global:World.ps_blank = $true }
+Invoke-Scenario 'recover-blank-list-after-term' $recover
+
+# The review's processes end when asked, and a stranger has the number before the next look.
+New-World -Table @((New-FakeProcess -Id $leader -Group $leader -Name 'reviewer-host' -Start $started)) -AfterTerm { $global:World.table.Add((New-FakeProcess -Id 900002 -Group 900001 -Name 'stranger' -Start ([datetime]::UtcNow))) }
+Invoke-Scenario 'recover-number-goes-to-a-stranger-after-term' $recover
+
 # --- macOS, every stop: what happens between TERM and KILL ----------------------------------------------------------
 function New-Descriptor { [pscustomobject]@{ pgid = $leader; mode = 'process-group' } }
 $ours = { param([bool]$Dies = $true) New-FakeProcess -Id 900002 -Group $leader -Name 'reviewer' -Start $started.AddSeconds(2) -Dies $Dies }
@@ -173,8 +198,11 @@ Invoke-Scenario 'stop-member-ignores-term-no-grace' { Stop-ReviewMacProcessGroup
 New-World -Table @((& $ours $false)) -PsFails
 Invoke-Scenario 'stop-list-unreadable' { Stop-ReviewMacProcessGroup -Descriptor (New-Descriptor) -GraceSeconds 0 }
 
-New-World -Table @((& $ours $false)) -AfterTerm { $global:World.ps_fails = $true }
+New-World -Table @((& $ours $false)) -AfterTerm { $global:World.ps_fails = -1 }
 Invoke-Scenario 'stop-list-unreadable-after-term' { Stop-ReviewMacProcessGroup -Descriptor (New-Descriptor) -GraceSeconds 1 }
+
+New-World -Table @((& $ours $false)) -PsFailsFirst 2
+Invoke-Scenario 'stop-list-readable-at-the-third-try' { Stop-ReviewMacProcessGroup -Descriptor (New-Descriptor) -GraceSeconds 0 }
 
 # After TERM: a child is born (look 1 after it), then the only process of the first look ends (look 2). The child is ours.
 $script:lookAtTerm = 0
@@ -227,6 +255,22 @@ Invoke-Scenario 'shared-own-stop-number-goes-to-a-stranger' { Stop-SpecrewProces
 # The caller always closes after it stopped (its finally block).
 New-World -Table @((New-FakeProcess -Id $leader -Group $leader -Name 'reviewer-host' -Start $started), (& $ours)) -AfterTerm $strangerArrives
 Invoke-Scenario 'shared-own-stop-then-close-number-goes-to-a-stranger' { $c = New-Containment; Stop-SpecrewProcessContainment -Containment $c -GraceSeconds 0 @ownRun; Close-SpecrewProcessContainment -Containment $c @ownRun }
+
+# The list cannot be read: nothing is signalled, and it is written down.
+$journal = [System.Collections.Generic.List[object]]::new()
+New-World -Table @((& $ours $false)) -PsFails
+Invoke-Scenario 'shared-own-stop-list-unreadable' { Stop-SpecrewProcessContainment -Containment (New-Containment) -GraceSeconds 0 -Journal $journal @ownRun; , @($journal) }
+
+$journal = [System.Collections.Generic.List[object]]::new()
+New-World -Table @((& $ours $false)) -PsFails
+Invoke-Scenario 'shared-own-close-list-unreadable' { Close-SpecrewProcessContainment -Containment (New-Containment) -Journal $journal @ownRun; , @($journal) }
+
+$journal = [System.Collections.Generic.List[object]]::new()
+New-World -Table @((& $stranger)) -PsFails
+Invoke-Scenario 'shared-stop-from-a-record-list-unreadable' { Stop-SpecrewProcessContainment -Containment (New-Containment) -GraceSeconds 0 -Journal $journal; , @($journal) }
+
+New-World -Table @((& $ours $false)) -PsFailsFirst 2
+Invoke-Scenario 'shared-own-close-list-readable-at-the-third-try' { Close-SpecrewProcessContainment -Containment (New-Containment) @ownRun }
 
 $global:World = $null
 'E116-RESULTS ' + ($results | ConvertTo-Json -Depth 8 -Compress)

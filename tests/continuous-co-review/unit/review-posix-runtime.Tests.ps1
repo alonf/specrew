@@ -343,6 +343,26 @@ Describe 'E116: a process group is signalled only while it is provably the revie
             $r.returned.termination_verified | Should -BeFalse -Because 'a process that may be the reviewer is not declared dead'
         }
 
+        It 'closes the run when the list shows the leader''s number in another group, and the review''s group is empty' {
+            $r = Get-E116 'recover-number-held-and-group-empty'
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left) | Should -Be @('stranger')
+            $r.returned.termination_verified | Should -BeTrue -Because 'a living leader cannot leave its own group, so this process is not the leader, and the group has ended'
+        }
+
+        It 'stays blocked, with a sentence, when <Case>' -TestCases @(
+            @{ Case = 'the process with the leader''s number is not in the list'; Scenario = 'recover-number-held-but-not-listed' }
+            @{ Case = 'the leader runs, but the list does not show it in its group'; Scenario = 'recover-leader-alive-but-group-empty' }
+            @{ Case = 'the list has no line for Specrew''s own process'; Scenario = 'recover-blank-list' }
+            @{ Case = 'the list loses Specrew''s own process after TERM'; Scenario = 'recover-blank-list-after-term' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.returned.termination_verified | Should -BeFalse -Because 'an answer that contradicts itself does not show that the group has ended'
+            @($r.left).Count | Should -Be 1
+            Get-E116Message $r | Should -Match 'cannot be closed yet'
+        }
+
         It 'ends the whole group of a living leader with the recorded start time, and nothing else (R5)' {
             $r = Get-E116 'recover-leader-alive'
             @($r.left) | Should -Be @('bystander')
@@ -361,6 +381,19 @@ Describe 'E116: a process group is signalled only while it is provably the revie
             $message | Should -Match 'did not stop them'
             $message | Should -Match 'stays reserved until it is closed' -Because 'an interrupted round is not used yet, but it holds its place'
             $message | Should -Not -Match '(?i)\bkill\b|Stop-Process' -Because 'no command is offered that was not tested on a Mac'
+        }
+
+        It 'does not claim that nothing was done after it asked the review to end: <Case>' -TestCases @(
+            @{ Case = 'the process list is gone'; Scenario = 'recover-blank-list-after-term' }
+            @{ Case = 'the number went to a stranger'; Scenario = 'recover-number-goes-to-a-stranger-after-term' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -Be 'TERM'
+            $message = Get-E116Message $r
+            $message | Should -Match 'cannot be closed yet'
+            $message | Should -Match 'asked (its|the review''s) processes to end'
+            $message | Should -Not -Match 'Nothing was changed|did not stop anything'
         }
 
         It 'says that nothing was stopped when it could not read the process list (R9)' {
@@ -410,6 +443,12 @@ Describe 'E116: a process group is signalled only while it is provably the revie
             $r.returned.ended | Should -BeFalse -Because 'the caller must hear that the group may still be there'
         }
 
+        It 'asks again when the process list cannot be read at first' {
+            $r = Get-E116 'stop-list-readable-at-the-third-try'
+            $r.sent | Should -Be 'TERM KILL' -Because 'one short failure of `ps` must not leave a reviewer running'
+            @($r.left).Count | Should -Be 0
+        }
+
         It 'also ends a child that was born during the wait (R13)' {
             $r = Get-E116 'stop-child-born-during-the-wait'
             $r.sent | Should -Be 'TERM KILL'
@@ -433,6 +472,27 @@ Describe 'E116: a process group is signalled only while it is provably the revie
             $records = @((Get-E116 'shared-stop-from-a-record-leader-gone').returned)
             @($records | Where-Object { $_.event -eq 'process-spared' -and $_.reason -eq 'leader-not-running' -and [int]$_.pid -eq 900002 -and $_.image -eq 'stranger' }).Count | Should -Be 1
             @($records | Where-Object { $_.event -eq 'group-signal' }).Count | Should -Be 0
+        }
+
+        It 'writes down, once, that it could not read the process list: <Case>' -TestCases @(
+            @{ Case = 'the run''s own stop'; Scenario = 'shared-own-stop-list-unreadable' }
+            @{ Case = 'the run''s own close'; Scenario = 'shared-own-close-list-unreadable' }
+            @{ Case = 'a stop from a stored record'; Scenario = 'shared-stop-from-a-record-list-unreadable' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -BeNullOrEmpty
+            $records = @($r.returned)
+            $records.Count | Should -Be 1
+            $records[0].event | Should -Be 'process-spared'
+            $records[0].reason | Should -Be 'list-unreadable'
+            [int]$records[0].pid | Should -Be 900001 -Because 'the record names the group'
+        }
+
+        It 'asks again when the process list cannot be read at first' {
+            $r = Get-E116 'shared-own-close-list-readable-at-the-third-try'
+            $r.sent | Should -Be 'KILL'
+            @($r.left).Count | Should -Be 0
         }
 
         It 'still ends what the run''s own process left behind: <Case> (R11)' -TestCases @(
