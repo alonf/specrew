@@ -24,7 +24,9 @@
 
 Set-StrictMode -Version Latest
 
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'extensions/specrew-speckit/scripts/managed-file-hash.ps1')
+# The hash of a charter and the check against it. Loaded by the two functions that use it and not here: every session start reads this
+# file for the list of hosts, and must not fail because of a file that only charters need.
+$script:SpecrewManagedFileHashScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'extensions/specrew-speckit/scripts/managed-file-hash.ps1'
 
 function Get-SpecrewTeamCanonicalPath {
     param([Parameter(Mandatory = $true)][string]$ProjectPath)
@@ -171,6 +173,7 @@ function Test-SpecrewManagedFile {
         # user edit and is reported as one, never relabeled. A legacy sidecar with no hash keeps its old meaning.
         $recorded = Get-SpecrewManagedSidecarHash -SidecarPath $sidecarPath
         if ([string]::IsNullOrWhiteSpace($recorded)) { return $true }
+        . $script:SpecrewManagedFileHashScript
         return (Test-SpecrewManagedFileUnchanged -Path $Path -RecordedHash $recorded)
     }
     $content = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
@@ -198,6 +201,7 @@ function Get-SpecrewManagedSidecarContent {
     # The sentence names the two remedies that CLEAR the notice (PRED-BETA4-036); it no longer says "delete
     # this file", which only brought the notice back as "no Specrew-managed marker".
     param([Parameter(Mandatory = $true)][string]$Path)
+    . $script:SpecrewManagedFileHashScript
     $role = Get-SpecrewCharterRoleFromPath -Path $Path
     return ("Specrew wrote $Path from .specrew/team/agents/ and keeps it in sync while it hashes to the value below; an edit is preserved and reported (specrew team own $role keeps it yours, specrew team resync $role returns it to canonical).`nsha256: {0}`n" -f (Get-SpecrewManagedFileHash -Path $Path))
 }
