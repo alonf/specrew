@@ -1,0 +1,35 @@
+name: Measure macOS process facts (temporary)
+
+# One measurement for feature 207, DRIFT-063. It lives on its own temporary branch and runs only there.
+on:
+  push:
+    branches: [ 'measure-macos-process-facts' ]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Precision, boot values, membership wait
+        timeout-minutes: 8
+        shell: pwsh
+        run: ./tools/measure-macos/facts.ps1
+      - name: Is a group number given again while a member lives
+        if: always()
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -O1 -Wall -Werror -o "$RUNNER_TEMP/groupreuse" tools/measure-macos/groupreuse.c
+          "$RUNNER_TEMP/groupreuse"
+      - name: Do the boot values and start times move with the clock
+        if: always()
+        timeout-minutes: 2
+        shell: pwsh
+        run: ./tools/measure-macos/clock.ps1
