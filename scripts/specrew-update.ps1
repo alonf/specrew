@@ -33,6 +33,12 @@ if (-not (Test-Path -LiteralPath $squadInstallHelperPath -PathType Leaf)) {
 }
 . $squadInstallHelperPath
 
+$templateDeployHelperPath = Join-Path $PSScriptRoot 'init\template-deploy.ps1'
+if (-not (Test-Path -LiteralPath $templateDeployHelperPath -PathType Leaf)) {
+    throw "Missing init/template-deploy.ps1 helper at '$templateDeployHelperPath'."
+}
+. $templateDeployHelperPath
+
 function Get-NativeExitCode {
     if (Get-Variable -Name LASTEXITCODE -Scope Global -ErrorAction SilentlyContinue) {
         return $global:LASTEXITCODE
@@ -788,7 +794,10 @@ function Get-NullableFileContent {
         return $null
     }
 
-    return Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    # Get-Content -Raw gives nothing for an empty file; only a file that is not there may read as $null (feature 207 E131).
+    $text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    if ($null -eq $text) { return '' }
+    return $text
 }
 
 function Get-FileSha256 {
@@ -869,9 +878,11 @@ function Ensure-ParentDirectory {
 function Format-ConflictArtifactContent {
     param(
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$UserContent,
 
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$ModuleContent,
 
         [Parameter(Mandatory = $true)]
@@ -935,15 +946,17 @@ function Format-DeletionArtifactContent {
 }
 
 function Get-TemplateChangeClassification {
+    # $null means the file is not there. The three contents have no type: [string] would turn that into an empty text, and a file the
+    # project does not have would read as one it emptied (feature 207 E131).
     param(
         [AllowNull()]
-        [string]$BaselineContent,
+        $BaselineContent,
 
         [AllowNull()]
-        [string]$ProjectContent,
+        $ProjectContent,
 
         [AllowNull()]
-        [string]$CurrentContent,
+        $CurrentContent,
 
         [Parameter(Mandatory = $true)]
         [string]$CurrentVersion,
@@ -959,6 +972,10 @@ function Get-TemplateChangeClassification {
     if ($null -eq $ProjectContent) {
         if ($null -eq $BaselineContent) {
             return 'new-template'
+        }
+        # Someone removed it. It comes back only when the template itself changed.
+        if ($CurrentContent -eq $BaselineContent) {
+            return 'user-only'
         }
 
         return 'module-only'
@@ -990,6 +1007,32 @@ function Get-TemplateChangeClassification {
     }
 
     return 'both-modified'
+}
+
+function Get-MissingTemplateDecision {
+    # A template file the project does not have: 'write' it, leave it 'absent', or leave it absent and say so ('not-restored'). What
+    # someone removed does not come back on every update (feature 207 E131; the reviewer session's ruling, 17 Dec).
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectPath,
+        [Parameter(Mandatory = $true)][string]$ProjectRelativePath,
+        [Parameter(Mandatory = $true)][hashtable]$PreviousInventory,
+        [Parameter(Mandatory = $true)][string]$Classification
+    )
+    $parts = $ProjectRelativePath.Split('\')
+    # The run says elsewhere that .squad or .specify is absent; its templates do not create it.
+    if ($parts[0] -cin @('.squad', '.specify') -and -not (Test-Path -LiteralPath (Join-Path $ProjectPath $parts[0]) -PathType Container)) { return 'absent' }
+    # init does not give a project on another forge the GitHub workflows, so update does not either.
+    if ($ProjectRelativePath.StartsWith('.github\workflows\', [StringComparison]::Ordinal)) {
+        $provider = Get-SpecrewTemplateDeploymentProvider -ProjectPath $ProjectPath
+        if (-not [string]::IsNullOrWhiteSpace($provider) -and $provider -cne 'github') { return 'absent' }
+    }
+    # An agent someone removed as a whole stays removed, also when one of its files changed: no lone history.
+    if ($parts.Count -ge 4 -and $parts[0] -ceq '.squad' -and $parts[1] -ceq 'agents' -and -not (Test-Path -LiteralPath (Join-Path $ProjectPath ('.squad/agents/{0}' -f $parts[2])) -PathType Container)) {
+        $agentRoot = '.squad\agents\{0}\' -f $parts[2]
+        if (@($PreviousInventory.Keys | Where-Object { $_.StartsWith($agentRoot, [StringComparison]::Ordinal) }).Count -gt 0) { return 'not-restored' }
+    }
+    if ($Classification -eq 'user-only') { return 'not-restored' }
+    return 'write'
 }
 
 function Invoke-TemplateRefresh {
@@ -1033,6 +1076,18 @@ function Invoke-TemplateRefresh {
                 -CurrentContent $currentContent `
                 -CurrentVersion $CurrentVersion `
                 -ProjectVersion $ProjectVersion
+
+            if ($null -eq $projectContent) {
+                $decision = Get-MissingTemplateDecision -ProjectPath $ProjectPath -ProjectRelativePath $currentTemplate.ProjectRelativePath -PreviousInventory $previousInventory -Classification $classification
+                if ($decision -eq 'not-restored') {
+                    $null = $actions.Add([pscustomobject]@{
+                            Action   = 'template-not-restored'
+                            Detail   = ('{0} is missing in this project and was not restored' -f $currentTemplate.ProjectRelativePath)
+                            Template = $currentTemplate.ProjectRelativePath
+                        })
+                }
+                if ($decision -ne 'write') { continue }
+            }
 
             switch ($classification) {
                 'module-only' {
