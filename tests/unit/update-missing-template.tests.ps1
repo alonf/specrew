@@ -79,6 +79,18 @@ try {
     $r = Invoke-Case "old`n" "old`n" "mine`n"
     Check ($r.Text -ceq "mine`n" -and $r.Review -eq 0) '[edited, the template unchanged] left alone, as before'
 
+    Write-Host '--- Only the letter case, or a character that does not show, differs ---'
+    foreach ($row in @(@('letter case', "Keep this`n", "KEEP this`n"), @('a character that does not show', "Keep this`n", "Keep$([char]0x200b) this`n"))) {
+        $what, $plain, $other = $row
+        $r = Invoke-Case $plain "new`n" $other
+        Check ($r.Text -cne "new`n" -and $r.Text.Contains($other.Trim(), [StringComparison]::Ordinal) -and $r.Review -eq 1) "[$what, the user's edit] it is an edit: the block and the review file (got '$($r.Action)')"
+        $r = Invoke-Case $plain $other $plain
+        Check ([string]::Equals($r.Text, $other, [StringComparison]::Ordinal) -and $r.Review -eq 0) "[$what, the template's change] it is delivered (got '$($r.Action)')"
+        $r = Invoke-Case $plain $other $null
+        Check ([string]::Equals($r.Text, $other, [StringComparison]::Ordinal)) "[$what, the template's change, the file missing] it is written (got '$($r.Action)')"
+        $r = Invoke-Case $null $plain $other
+        Check ($null -ne $r.Text -and $r.Review -eq 1) "[$what, a new template, the project has its own file] the block and the review file (got '$($r.Action)')"
+    }
     Write-Host '--- An agent the project removed ---'
     $old = @{ 'squad/agents/ralph/charter.md' = "charter`n"; 'squad/agents/ralph/history.md' = "old`n" }
     $new = @{ 'squad/agents/ralph/charter.md' = "charter`n"; 'squad/agents/ralph/history.md' = "new`n" }
