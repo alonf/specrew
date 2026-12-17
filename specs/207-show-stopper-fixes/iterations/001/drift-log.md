@@ -22,13 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 62
-**Resolution rate**: 87% (54/62 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
-DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
+**Total drift events**: 63
+**Resolution rate**: 87% (55/63 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+DRIFT-063, its fixes in, open until a run on a Mac and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050, DRIFT-052, DRIFT-058 and DRIFT-060, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050, DRIFT-052, DRIFT-053, DRIFT-058 and DRIFT-060, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records; DRIFT-056, test-only)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -2353,7 +2353,7 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   local governance check nor CI said so. The check reported it only once DRIFT-053 followed it. DRIFT-052's line is now
   written. The cause, read and confirmed after beta42, is in DRIFT-054.
 - **Class closure**: closed for the walk, the stop, the reapers, the round's cleanup and any new kill site, by
-  `process-identity-kill.Tests.ps1`. It stays open on E116.
+  `process-identity-kill.Tests.ps1`. It stayed open on E116, which DRIFT-063 closes.
 - **Effort**: rework, outside the cap; not yet rated.
 
 ### DRIFT-054 — After beta42: the publish result, a release test that could crash (E121), and E117 to E126 (records, iteration 1)
@@ -2858,6 +2858,45 @@ The following resolution strategies remain available if drift is detected later 
 - **Capacity**: the five before stable are 5.0 points. The cap for this iteration is 22 with 21.0 used, so they do not fit. The maintainer decides.
 - **Class closure**: NONE — records; the closure comes with each fix.
 - **Effort**: records; none.
+
+### DRIFT-063 — E116: Specrew could stop a process group that was no longer the review's (rework, iteration 1)
+
+- **Site of class**: every place that signals a process group by its number, when the group may have ended: the recovery of an interrupted
+  review on macOS, the launcher's and the navigator's reaper on macOS and Linux, and the time between TERM and KILL of every stop.
+- **What was wrong** (measured on e1527041c): with the group's first process gone, recovery sent TERM and KILL to whoever had the number, and on
+  Linux both reapers ended a real process that they knew only from an old record. Every stop sent KILL after the grace time without
+  looking again, and the close that follows a stop sent one more. A round that timed out on macOS or on the older shared path could reach a
+  stranger only if the number was given out again within those seconds; a recovery after a restart of the Mac had all the time in between.
+- **The rule now**: a number is not given out while its group exists (POSIX `fork()`), so two things prove a group: its first process, running with
+  the recorded start time, or a process that was in the group at the look before and is still there. A clean-up from a record needs the
+  first. KILL after TERM needs the second. The run that started the process still ends what it left behind; it says so with
+  `-StartedByThisRun`, without the switch the strict rule holds, and a field in a record cannot stand for it.
+- **The process list** is read in one place, up to three times, 100 ms apart. A list that ended with an error, or that does not show our own
+  process, is not a list. Without one nothing is signalled, not even by the run that started the process: the stop and the close write down the
+  group's number and the reason, and the older reviewer path, which closes without a journal, says it on the error stream. The price is that a
+  reviewer may keep running after three failures.
+- **Also**: a stop ends as soon as the group is empty.
+- **What the person reads**: a blocked recovery printed `reconciliation-<code>`. It now says first which processes it left alone, with number, name
+  and start time, what to do, that the command used no round and that the interrupted round stays reserved until it is closed. No command to end
+  a process is offered: none was tested on a Mac. When Specrew had already asked the review's processes to end, the sentence says so.
+- **Closed without a measurement** (ruled by the reviewer session, 17 Dec): when the same list shows the first process's number in another group
+  and nobody in the review's group, the review has ended, because a living first process cannot leave the session it started. Without that line
+  the run stays blocked. So does a first process that matches the record and is not in its group.
+- **Still blocked, with that message, until a measurement on a Mac**: the Mac was restarted since the run began, and another process has the
+  first process's number and leads a group with it. In both the run is over, but how exactly start times compare there
+  was never measured, and a wrong answer would declare a living reviewer dead.
+- **Not covered**: leftovers of the reviewer whose first process is gone are named and not ended. Recording the group's members during the run would
+  cover that; it is not planned.
+- **Found while writing the tests**: the close after a stop (not in the brief), three branches of the fix without a
+  test, and a sentence that claimed nothing had been done after TERM was sent; all are covered now.
+- **Tests**: `38aa859b6` red 20 on Windows and 22 on Linux, `cc62431bc` fix; `0e0475640` red 11 and 12, `682224b91` fix; `cd932b39f` one more guard.
+  A process table that the test owns runs the real code, because no operating system lets a test choose who gets a freed number; cases with real
+  processes run on Linux and macOS. 35 mutations, all red. A guard lists every caller of the shared stop and close as "started it" or "works
+  from a record".
+- **E145, filed (low, test only)**: `crew-charter-ownership` fails in three places on Linux when the tools that `specrew init` needs are not installed
+  (here: no `gh`, `node`, `uv` or `specify`). It should say "not run, tools missing". Until then what init writes for a charter is not tested on Linux.
+- **Class closure**: every caller is on the guarded list; the kill-site guard holds the signals themselves.
+- **Effort**: 2.0 points of rework (1.5 and 0.5 for the second pair), outside the cap, as DRIFT-053.
 
 ### Notes
 
