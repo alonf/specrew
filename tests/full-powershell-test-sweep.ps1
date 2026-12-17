@@ -39,6 +39,8 @@ param(
     # The way back from longest first (devops/ci-speed): Path starts the files in path order with no limit on heavy files,
     # as before 16 Dec 2026. What each shard holds is the same either way.
     [ValidateSet('LongestFirst', 'Path')][string]$StartOrder = 'LongestFirst',
+    # The key under HKEY_CURRENT_USER that Pester keeps on Windows. A parameter only so that a test can name its own.
+    [ValidateNotNullOrEmpty()][string]$PesterRegistrySubKey = 'Software\Pester',
     [switch]$ListOnly
 )
 if ($ShardIndex -gt $ShardCount) {
@@ -280,6 +282,20 @@ if ($ListOnly) {
 
 $baseline = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all)
 
+# PESTER'S REGISTRY KEY EXISTS BEFORE THE FIRST FILE STARTS (devops/ci-speed). On Windows, Pester looks for this key and
+# creates it when it is missing, in two steps, and creating a key that exists is an error. On a fresh machine two Pester
+# files that start together can both find no key, and the later one then breaks before its first case: the likely cause
+# of the red file in dry run 49948722861. CreateSubKey opens or creates in one step, so a key that another process makes
+# at the same moment is no error, and a key that exists keeps all it holds. Never New-Item -Force here: it deletes the
+# key first.
+if ($IsWindows) {
+    try { [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($PesterRegistrySubKey).Dispose() }
+    catch {
+        Write-Host ("FAIL: the sweep could not open or create Pester's registry key HKCU:\{0}, so no file was run. {1}" -f $PesterRegistrySubKey, $_.Exception.Message)
+        exit 1
+    }
+}
+
 function Get-SweepTraceState {
     $runnerTempState = if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) { 'unset' } else { [string](Test-Path -LiteralPath $env:RUNNER_TEMP -PathType Container) }
     $pwshCount = @(Get-Process -Name pwsh -ErrorAction SilentlyContinue).Count
@@ -321,6 +337,10 @@ function Start-SweepFile {
         # only those, keep the console silent, and propagate the exit code by hand since Run.Exit
         # would terminate before the reporting runs.
         #
+        # A RUN THAT BREAKS OUTSIDE A CASE (devops/ci-speed, dry run 49948722861) fails its cases without an error record:
+        # the error belongs to the file or to the block around them. Those errors are printed after the cases, the first
+        # 20 lines of each, so that they stay inside the last lines the log shows. The exit code does not depend on it.
+        #
         # CASE TIMES (devops/ci-speed). A silent file that is stopped at its limit used to show nothing, so slow and
         # stuck looked the same (dry run 49910714192). The child notes when each case starts and ends in a file of its
         # own, and the sweep reads it only for a file that fails or times out. The child's stdout and stderr are not
@@ -333,7 +353,7 @@ function Start-SweepFile {
             '$s = { param($Context) try { & $n ''S'' $Context.Test '''' } catch { $null = $_ } }.GetNewClosure(); $e = { param($Context) try { $x = @($Context.Test.ErrorRecord | Where-Object { $_ }); & $n ''E'' $Context.Test $(if ($Context.Test.Skip) { ''Skipped'' } elseif ($null -eq $Context.Test.PSObject.Properties[''ErrorRecord'']) { ''Unknown'' } elseif ($x.Count -eq 0) { ''Passed'' } elseif ([string]$x[0].FullyQualifiedErrorId -match ''^PesterTest(Skipped|Inconclusive|Pending)'') { ''Skipped'' } else { ''Failed'' }) } catch { $null = $_ } }.GetNewClosure(); ' +
             '& (Get-Module Pester) { param($s, $e) $script:additionalPlugins = @(New-PluginObject -Name ''SpecrewCaseTimes'' -EachTestSetupStart $s -EachTestTeardownEnd $e) } $s $e } catch { $null = $_ }; '
         $caseHook = $caseHook.Replace('CASELOG', $caseLog.Replace("'", "''"))
-        $command = "Import-Module Pester -MinimumVersion 5.0 -Force; $caseHook`$c=New-PesterConfiguration; `$c.Run.Path='$quoted'; `$c.Run.PassThru=`$true; `$c.Output.Verbosity='None'; `$r=Invoke-Pester -Configuration `$c; foreach (`$t in @(`$r.Failed)) { Write-Output ('FAILED: ' + `$t.ExpandedPath); if (`$t.ErrorRecord) { Write-Output ('  ' + (`$t.ErrorRecord | Out-String).Trim()) } }; exit ([int]((`$r.FailedCount -gt 0) -or (`$r.TotalCount -eq 0) -or (`$r.Result -ne 'Passed')))"
+        $command = "Import-Module Pester -MinimumVersion 5.0 -Force; $caseHook`$c=New-PesterConfiguration; `$c.Run.Path='$quoted'; `$c.Run.PassThru=`$true; `$c.Output.Verbosity='None'; `$r=Invoke-Pester -Configuration `$c; foreach (`$t in @(`$r.Failed)) { Write-Output ('FAILED: ' + `$t.ExpandedPath); if (`$t.ErrorRecord) { Write-Output ('  ' + (`$t.ErrorRecord | Out-String).Trim()) } }; try { foreach (`$b in @(`$r.FailedContainers) + @(`$r.FailedBlocks)) { foreach (`$x in @(`$b.ErrorRecord)) { if (`$x) { Write-Output ('BROKEN OUTSIDE A CASE: ' + `$b); (`$x | Out-String).Trim() -split '\r?\n' | Select-Object -First 20 | ForEach-Object { Write-Output ('  ' + `$_) } } } } } catch { `$null = `$_ }; exit ([int]((`$r.FailedCount -gt 0) -or (`$r.TotalCount -eq 0) -or (`$r.Result -ne 'Passed')))"
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
         @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded)
     }
