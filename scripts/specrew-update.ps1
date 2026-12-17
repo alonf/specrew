@@ -810,7 +810,50 @@ function Get-FileSha256 {
         return $null
     }
 
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    # CRLF counts as LF, as in Test-SameTemplateText; any other byte counts (Latin-1 keeps each byte as one character).
+    $bytes = [System.Text.Encoding]::Latin1.GetBytes([System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($Path)).Replace("`r`n", "`n"))
+    return [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))
+}
+
+function Test-SameTemplateText {
+    # Git may write the project's files with CRLF (core.autocrlf, which specrew init sets on Windows) while the module ships LF, so CRLF
+    # and LF are the same here (feature 207 E133). Everything else is compared character by character: -eq ignores the letter case, and
+    # -ceq still ignores characters that do not show. $null (no file) is not an empty text.
+    param(
+        [AllowNull()]
+        $Left,
+
+        [AllowNull()]
+        $Right
+    )
+
+    if ($null -eq $Left -or $null -eq $Right) {
+        return ($null -eq $Left -and $null -eq $Right)
+    }
+
+    return [string]::Equals(([string]$Left).Replace("`r`n", "`n"), ([string]$Right).Replace("`r`n", "`n"), [StringComparison]::Ordinal)
+}
+
+function ConvertTo-ProjectLineEndings {
+    # The text with the line ending that most lines of the project's file have; LF when there are as many of each.
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$Text,
+
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$ProjectContent
+    )
+
+    $withLf = $Text.Replace("`r`n", "`n")
+    $crlfCount = [regex]::Matches($ProjectContent, "`r`n").Count
+    $lfCount = [regex]::Matches($ProjectContent, "(?<!`r)`n").Count
+    if ($crlfCount -gt $lfCount) {
+        return $withLf.Replace("`n", "`r`n")
+    }
+
+    return $withLf
 }
 
 function Resolve-PreviousSpecrewRoot {
@@ -947,8 +990,7 @@ function Format-DeletionArtifactContent {
 
 function Get-TemplateChangeClassification {
     # $null means the file is not there. The three contents have no type: [string] would turn that into an empty text, and a file the
-    # project does not have would read as one it emptied (feature 207 E131). They are compared character by character: -eq ignores the
-    # letter case, and -ceq still ignores characters that do not show.
+    # project does not have would read as one it emptied (feature 207 E131).
     param(
         [AllowNull()]
         $BaselineContent,
@@ -975,7 +1017,7 @@ function Get-TemplateChangeClassification {
             return 'new-template'
         }
         # Someone removed it. It comes back only when the template itself changed.
-        if ([string]::Equals($CurrentContent, $BaselineContent, [StringComparison]::Ordinal)) {
+        if (Test-SameTemplateText $CurrentContent $BaselineContent) {
             return 'user-only'
         }
 
@@ -983,7 +1025,7 @@ function Get-TemplateChangeClassification {
     }
 
     if ($null -eq $BaselineContent) {
-        if ([string]::Equals($ProjectContent, $CurrentContent, [StringComparison]::Ordinal)) {
+        if (Test-SameTemplateText $ProjectContent $CurrentContent) {
             return 'no-change'
         }
 
@@ -994,8 +1036,8 @@ function Get-TemplateChangeClassification {
         return 'both-modified'
     }
 
-    $userChanged = -not [string]::Equals($ProjectContent, $BaselineContent, [StringComparison]::Ordinal)
-    $moduleChanged = -not [string]::Equals($CurrentContent, $BaselineContent, [StringComparison]::Ordinal)
+    $userChanged = -not (Test-SameTemplateText $ProjectContent $BaselineContent)
+    $moduleChanged = -not (Test-SameTemplateText $CurrentContent $BaselineContent)
 
     if (-not $userChanged -and -not $moduleChanged) {
         return 'no-change'
@@ -1094,6 +1136,7 @@ function Invoke-TemplateRefresh {
             switch ($classification) {
                 'module-only' {
                     Ensure-ParentDirectory -Path $currentTemplate.TargetPath
+                    if ($null -ne $projectContent) { $currentContent = ConvertTo-ProjectLineEndings -Text $currentContent -ProjectContent $projectContent }
                     Write-Utf8FileAtomic -Path $currentTemplate.TargetPath -Content $currentContent
                     $null = $actions.Add([pscustomobject]@{
                             Action   = 'template-updated'
@@ -1120,6 +1163,7 @@ function Invoke-TemplateRefresh {
                         -PreservedAt $preservedAt `
                         -ModuleVersion $CurrentVersion `
                         -SourceTemplatePath $currentTemplate.SourceTemplatePath
+                    $conflictContent = ConvertTo-ProjectLineEndings -Text $conflictContent -ProjectContent $projectContent
 
                     Write-Utf8FileAtomic -Path $artifactPath -Content $conflictContent
                     Write-Utf8FileAtomic -Path $currentTemplate.TargetPath -Content $conflictContent

@@ -14,7 +14,7 @@ function Check([bool]$Condition, [string]$Label) {
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $utf8 = [Text.UTF8Encoding]::new($false)
 $isFunction = { param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] }
-$wanted = @('Get-TemplateRefreshMappings', 'Get-TemplateInventory', 'Get-NullableFileContent', 'Get-FileSha256', 'Get-TemplateArtifactBaseName', 'Ensure-ParentDirectory', 'Format-ConflictArtifactContent', 'Format-DeletionArtifactContent', 'Get-TemplateChangeClassification', 'Get-MissingTemplateDecision', 'Invoke-TemplateRefresh', 'Write-Utf8FileAtomic', 'Resolve-ProjectPath')
+$wanted = @('Get-TemplateRefreshMappings', 'Get-TemplateInventory', 'Get-NullableFileContent', 'Get-FileSha256', 'Test-SameTemplateText', 'ConvertTo-ProjectLineEndings', 'Get-TemplateArtifactBaseName', 'Ensure-ParentDirectory', 'Format-ConflictArtifactContent', 'Format-DeletionArtifactContent', 'Get-TemplateChangeClassification', 'Get-MissingTemplateDecision', 'Invoke-TemplateRefresh', 'Write-Utf8FileAtomic', 'Resolve-ProjectPath')
 $code = foreach ($file in @('scripts/specrew-update.ps1', 'extensions/specrew-speckit/scripts/shared-governance.ps1')) {
     [Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot $file), [ref]$null, [ref]$null).FindAll($isFunction, $true) | Where-Object { $_.Name -cin $wanted } | ForEach-Object { $_.Extent.Text }
 }

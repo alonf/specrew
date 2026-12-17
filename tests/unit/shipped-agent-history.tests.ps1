@@ -35,7 +35,7 @@ function Copy-Templates([string]$Root) {
 $updatePath = Join-Path $repoRoot 'scripts/specrew-update.ps1'
 $updateAst = [Management.Automation.Language.Parser]::ParseFile($updatePath, [ref]$null, [ref]$null)
 $sharedAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1'), [ref]$null, [ref]$null)
-$wanted = @('Get-TemplateRefreshMappings', 'Get-TemplateInventory', 'Get-NullableFileContent', 'Get-FileSha256', 'Get-TemplateArtifactBaseName', 'Ensure-ParentDirectory', 'Format-ConflictArtifactContent', 'Format-DeletionArtifactContent', 'Get-TemplateChangeClassification', 'Get-MissingTemplateDecision', 'Invoke-TemplateRefresh')
+$wanted = @('Get-TemplateRefreshMappings', 'Get-TemplateInventory', 'Get-NullableFileContent', 'Get-FileSha256', 'Test-SameTemplateText', 'ConvertTo-ProjectLineEndings', 'Get-TemplateArtifactBaseName', 'Ensure-ParentDirectory', 'Format-ConflictArtifactContent', 'Format-DeletionArtifactContent', 'Get-TemplateChangeClassification', 'Get-MissingTemplateDecision', 'Invoke-TemplateRefresh')
 $isFunction = { param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] }
 $code = @($updateAst.FindAll($isFunction, $true) | Where-Object { $_.Name -in $wanted } | ForEach-Object { $_.Extent.Text }) + @($sharedAst.FindAll($isFunction, $true) | Where-Object { $_.Name -cin @('Write-Utf8FileAtomic', 'Resolve-ProjectPath') } | ForEach-Object { $_.Extent.Text })
 . ([scriptblock]::Create($code -join "`n"))
