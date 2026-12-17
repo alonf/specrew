@@ -68,8 +68,9 @@ try {
     Assert-True ($sidecars.Count -eq 5) ('and a sidecar beside each, carrying the ownership hash (' + $sidecars.Count + ')')
     $plannerSidecar = Join-Path $root '.squad/agents/planner/charter.md.specrew-managed'
     $sidecarText = if (Test-Path -LiteralPath $plannerSidecar) { Get-Content -LiteralPath $plannerSidecar -Raw } else { '' }
-    $plannerHash = (Get-FileHash -LiteralPath (Join-Path $root '.squad/agents/planner/charter.md') -Algorithm SHA256).Hash.ToLowerInvariant()
-    Assert-True ($sidecarText -match ('sha256:\s*' + $plannerHash)) 'the sidecar records the hash of the charter as written'
+    $plannerText = [IO.File]::ReadAllText((Join-Path $root '.squad/agents/planner/charter.md')).Replace("`r`n", "`n")
+    $plannerHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.UTF8Encoding]::new($false).GetBytes($plannerText))).ToLowerInvariant()
+    Assert-True ($sidecarText -match ('sha256:\s*' + $plannerHash)) 'the sidecar records the hash of the charter as written, its line endings aside'
     Assert-True ((Get-Content -LiteralPath (Join-Path $root '.squad/agents/planner/charter.md') -Raw) -match 'specrew-managed directives') 'the charter carries init''s directives block'
     $afterInit = Get-CharterHashes -Root $root
 

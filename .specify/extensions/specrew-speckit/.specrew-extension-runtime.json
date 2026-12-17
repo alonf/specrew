@@ -276,7 +276,7 @@
     },
     {
       "path": "scripts/deploy-squad-runtime.ps1",
-      "sha256": "fccfcfbdbb6896b551757debd06708dcb8a1c327d7b5b155c4c90354364ec9a0"
+      "sha256": "4ed27a46a8fae0384c245217bb5662e477470cfc632049dcd055a93126d9caf8"
     },
     {
       "path": "scripts/design-decision-store.ps1",
@@ -341,6 +341,10 @@
     {
       "path": "scripts/manage-reviewer-regression.ps1",
       "sha256": "2413eabf2a894644c25f52c339c02ac2ad9727274667ce70dc9e09698e45f4c0"
+    },
+    {
+      "path": "scripts/managed-file-hash.ps1",
+      "sha256": "14c729b65607706b74db98d810b3896708c62c85e0b730743b958d4fd2e98fd2"
     },
     {
       "path": "scripts/provider-adapter.ps1",

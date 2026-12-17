@@ -134,6 +134,7 @@
         'extensions/specrew-speckit/scripts/live-engine-resolution.ps1',
         'extensions/specrew-speckit/scripts/manage-escalation-state.ps1',
         'extensions/specrew-speckit/scripts/manage-reviewer-regression.ps1',
+        'extensions/specrew-speckit/scripts/managed-file-hash.ps1',
         'extensions/specrew-speckit/scripts/provider-adapter.ps1',
         'extensions/specrew-speckit/scripts/provider-generic.ps1',
         'extensions/specrew-speckit/scripts/provider-github.ps1',

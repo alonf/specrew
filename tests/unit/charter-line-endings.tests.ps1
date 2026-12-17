@@ -55,6 +55,8 @@ try {
             Check (-not (Test-SpecrewManagedFile -Path $file)) "[old marker, written with $written, now $now, edited] an edit"
         }
     }
+    Write-Text $file $charter; Write-SpecrewManagedSidecar -Path $file; [IO.File]::WriteAllText($file, $charter.TrimEnd() + "`r", $utf8)
+    Check (-not (Test-SpecrewManagedFile -Path $file)) '[a CR in place of a line end] an edit'
     [IO.File]::WriteAllText("$file.specrew-managed", "Specrew wrote it.`n", $utf8)
     Check (Test-SpecrewManagedFile -Path $file) '[a marker without a hash] Specrew''s, as before'
 

@@ -24,6 +24,8 @@
 
 Set-StrictMode -Version Latest
 
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'extensions/specrew-speckit/scripts/managed-file-hash.ps1')
+
 function Get-SpecrewTeamCanonicalPath {
     param([Parameter(Mandatory = $true)][string]$ProjectPath)
     return (Join-Path $ProjectPath '.specrew\team')
@@ -169,7 +171,7 @@ function Test-SpecrewManagedFile {
         # user edit and is reported as one, never relabeled. A legacy sidecar with no hash keeps its old meaning.
         $recorded = Get-SpecrewManagedSidecarHash -SidecarPath $sidecarPath
         if ([string]::IsNullOrWhiteSpace($recorded)) { return $true }
-        return ($recorded -ceq (Get-SpecrewManagedContentHash -Path $Path))
+        return (Test-SpecrewManagedFileUnchanged -Path $Path -RecordedHash $recorded)
     }
     $content = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
     if ([string]::IsNullOrEmpty($content)) {
@@ -190,22 +192,14 @@ function Write-SpecrewManagedSidecar {
     [System.IO.File]::WriteAllText($marker, (Get-SpecrewManagedSidecarContent -Path $Path), [System.Text.UTF8Encoding]::new($false))
 }
 
-function Get-SpecrewManagedContentHash {
-    # The SHA-256 of the file's bytes, lower-case hex - the one hash both sidecar writers (this module's
-    # handlers and init's deploy-squad-runtime.ps1) record and the one the ownership test compares.
-    param([Parameter(Mandatory = $true)][string]$Path)
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
-    return ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash).ToLowerInvariant()
-}
-
 function Get-SpecrewManagedSidecarContent {
-    # ONE FORMAT: the sentence, then `sha256: <hex>` of the file as it stands. deploy-squad-runtime.ps1 writes
+    # ONE FORMAT: the sentence, then `sha256: <hex>` of the file's text with LF (managed-file-hash.ps1). deploy-squad-runtime.ps1 writes
     # this same text at init (it cannot dot-source this module); a test asserts the two agree byte for byte.
     # The sentence names the two remedies that CLEAR the notice (PRED-BETA4-036); it no longer says "delete
     # this file", which only brought the notice back as "no Specrew-managed marker".
     param([Parameter(Mandatory = $true)][string]$Path)
     $role = Get-SpecrewCharterRoleFromPath -Path $Path
-    return ("Specrew wrote $Path from .specrew/team/agents/ and keeps it in sync while it hashes to the value below; an edit is preserved and reported (specrew team own $role keeps it yours, specrew team resync $role returns it to canonical).`nsha256: {0}`n" -f (Get-SpecrewManagedContentHash -Path $Path))
+    return ("Specrew wrote $Path from .specrew/team/agents/ and keeps it in sync while it hashes to the value below; an edit is preserved and reported (specrew team own $role keeps it yours, specrew team resync $role returns it to canonical).`nsha256: {0}`n" -f (Get-SpecrewManagedFileHash -Path $Path))
 }
 
 function Get-SpecrewCharterRoleFromPath {
