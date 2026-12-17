@@ -1,7 +1,8 @@
 # devops/ci-speed: plans after beta42
 
-Two plans for review, written on 16 December. Nothing here is built. New workflow jobs, suites leaving
-the census and new limits each need the maintainer's word. Durations are at the median runner speed,
+Plans for review, first written on 16 December. The maintainer answered on 17 December: Plan A yes, more
+splits under Plan B not now, Plan C yes. New workflow jobs, suites leaving the census and new limits each
+needed the maintainer's word. Durations are at the median runner speed,
 from `tests/support/census-durations.json`.
 
 ## Plan A: a nightly full census
@@ -33,6 +34,31 @@ public repository, and use 4 of its 20 concurrent jobs.
 
 **Decisions for the maintainer.** The new scheduled workflow, the tracking issue, and the branch
 variable.
+
+### Plan A as built
+
+Tests in 625b5f981, the change in 55f4c9888. How to set it up, what stays unproven until it is on `main` and what to check
+on the first night are in `docs/operations/nightly-census.md`.
+
+- The census job moved unchanged from `publish-module.yml` into `release-census.yml`, with two differences: it
+  checks out the commit it is given, and it may only read the repository. Both callers run it.
+- `specrew-nightly-census.yml` picks the commit, calls the census, and writes the one tracking issue.
+
+**Three changes from the design above.**
+
+1. **No night is skipped.** Step 3 would skip a commit that was green before. A green commit can turn red without a
+   change: the runner image, the package servers and the installed tools move. And today's census leaves two files
+   out, so the rule would never have applied.
+2. **A night without a verdict counts as failed.** The truth-check stays quiet when its job is cancelled. A census
+   that runs out of time ends the same way, so here it opens the issue.
+3. **It cannot be started by hand before the merge.** "Until then" above was wrong: GitHub offers the manual
+   start only for a workflow file on the default branch.
+
+**How a failed night was tested.** `nightly-census.tests.ps1` runs the issue script with a recorder in place of
+GitHub: first failure, same failure, other failure, other branch, green, shards that did not finish, a cancelled or
+skipped census, a cut-off results file, and values that must not reach a public issue. The script was also run on the
+real results of dry run 9 (red) and dry run 10 (green): it opened an issue that names `review-loop-stops`, stayed
+quiet on the same failure, and closed it.
 
 ## Plan B: the slow suites
 
@@ -203,6 +229,9 @@ and each repeat puts a warning on the run that quotes the failing line. Any othe
 | Cross-Platform, install.sh job | shellcheck's packages, the `ubuntu:24.04` image, the proof's own two packages |
 | Cross-Platform, three jobs | PowerShell's packages, only when the runner has no PowerShell |
 | Specrew CI, Lint | PowerShell's packages |
+
+After the reviewer's reading, 4960303d4 ties a server's 5xx answer to its name, so a count such as "500 Tests" is not
+taken for one. Fetches by curl, npm, uv and the PowerShell Gallery are outside Plan C and are not retried.
 
 **One change from the proposal.** Step 2 proposed to run the whole install.sh container again. That would repeat
 a test, so it was not built. Of the six download failures of 16 December, the script covers four. The other two

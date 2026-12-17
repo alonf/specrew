@@ -226,3 +226,26 @@ Plan C, the maintainer's "1. yes" of 17 December. What was built is in `plans-af
 ### Rollback of change 8
 
 Revert af6144c89 and then c6ba0c259. Not tested.
+
+## Change 9: the nightly census, and one definition of the census
+
+Plan A, the maintainer's "1. yes" of 17 December. What was built is in `plans-after-beta42.md`.
+
+### Risks and blast radius of change 9
+
+- **The release gate now sits in another file.** `publish-module` still needs every shard.
+  `nightly-census.tests.ps1` turns red when the gate gets a condition, an input or a way to be waved through, and
+  when a second workflow runs the sweep. The job's name on the run page gets longer.
+- **The census token can no longer write.** The release workflow's token could; no test needs it. The dry run
+  proves that.
+- **The issue job may write issues**, in the nightly only. It runs the script of the default branch, never code of
+  the tested branch, and writes only values of a known form.
+- **A branch that changes the sweep's parameters** can break the nightly: the workflow file comes from `main`, the
+  sweep from the tested branch. The night is then red, not silent.
+- **The census placement moves** for 112 files, because of one more test file. By the price list the shards are at
+  14.7, 17.2, 15.2 and 16.3 minutes.
+- **Blast radius.** The release census and a new scheduled workflow. No product code.
+
+### Rollback of change 9
+
+The nightly alone: disable it on its page in "Actions". All of it: revert 55f4c9888 and then 625b5f981. Not tested.
