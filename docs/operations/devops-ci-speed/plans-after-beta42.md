@@ -141,7 +141,10 @@ schedule waits for `main`.
 
 ## Plan C: two jobs that fail when an Ubuntu server is out of step
 
-A proposal only. On 16 December two jobs failed while apt was fetching packages, before any of our own
+**Answered on 17 December: yes.** At most three tries, always with a visible warning, and only the download is
+retried, never a test. Built as described under "Plan C as built".
+
+On 16 December two jobs failed while apt was fetching packages, before any of our own
 checks ran:
 
 - **The install.sh job** (`cross-platform-validation.yml`, on every push): 404 for four packages that
@@ -188,8 +191,32 @@ was not measured.
 once each time, so a user who meets such a server sees the same failure. Whether the script should retry
 or explain it is for the 207 crew. The job's retry must not hide that question, which is why it warns.
 
-**Decision for the maintainer.** Both workflow changes. The Docker one touches the release workflow, so
-it needs a dry run.
+### Plan C as built
+
+Tests in c6ba0c259, the change in af6144c89. `.github/scripts/retry-download.sh` runs one command up to three times, 60
+and then 120 seconds apart. It repeats it only when the last 60 lines of the output name a download failure,
+and each repeat puts a warning on the run that quotes the failing line. Any other failure is red at once.
+
+| Where | What goes through the script |
+| --- | --- |
+| Release workflow | `docker build` of the publish harness image |
+| Cross-Platform, install.sh job | shellcheck's packages, the `ubuntu:24.04` image, the proof's own two packages |
+| Cross-Platform, three jobs | PowerShell's packages, only when the runner has no PowerShell |
+| Specrew CI, Lint | PowerShell's packages |
+
+**One change from the proposal.** Step 2 proposed to run the whole install.sh container again. That would repeat
+a test, so it was not built. Of the six download failures of 16 December, the script covers four. The other two
+were the 404s inside `install.sh` itself (49848059564 and 49858906750, attempt 1). They would be red again: that is
+what a user would see, and whether `install.sh` should retry is for the 207 crew.
+
+**How a failed download was tested.**
+
+- `retry-download.tests.ps1` runs the script over fake commands with the error texts of those runs, in Specrew
+  CI on every push and in the release census. It also reads the workflows: every apt and docker fetch goes through
+  the script, and no test does.
+- With real apt on Linux, against a local package server with an index out of step: repaired during the wait, the
+  second try passed after 60 s; never repaired, it was red after three tries and 180 s, with apt's exit code.
+- Not tested: a real refusal by Docker Hub. Only its recorded text was used.
 
 ## Rule: plan every census limit for a slow runner
 

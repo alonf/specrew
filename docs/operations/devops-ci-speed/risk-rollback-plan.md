@@ -207,3 +207,22 @@ is ae27f73bd. The reason for it is in `plans-after-beta42.md`.
 ### Rollback of change 7
 
 Revert ae27f73bd and then 522894506. Not tested. The race of dry run 9 is then open again.
+
+## Change 8: download retries
+
+Plan C, the maintainer's "1. yes" of 17 December. What was built is in `plans-after-beta42.md`.
+
+### Risks and blast radius of change 8
+
+- **A real fault is repeated.** Only when its output also names a download failure. It costs 3 minutes and the
+  warnings show it. The exit code stays the command's own.
+- **An outage with an unknown text is not retried.** It is red at once, as before.
+- **A test is put behind the script later.** `retry-download.tests.ps1` reads the workflows and turns red.
+- **The census placement moves.** The new test file moves about 80 files to another shard. By the price list the
+  shards go from 13.4, 17.1, 16.3 and 16.2 minutes to 13.0, 17.6, 15.8 and 16.8. The dry run tests the new one.
+- **Blast radius.** The Lint job, the install.sh job, the harness image of the release workflow, and a step that
+  runs only on a runner without PowerShell. No product code.
+
+### Rollback of change 8
+
+Revert af6144c89 and then c6ba0c259. Not tested.
