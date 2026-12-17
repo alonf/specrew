@@ -188,13 +188,13 @@ Tell me if the plan is wrong.
     [IO.File]::WriteAllText((Join-Path $root '.specrew/runtime/pending-verdict-stop.md'), (($stopLines -join [Environment]::NewLine) + [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
     # 203 T011 follow-up (FR-046; maintainer ruling 2026-11-11): the script takes no draft. At a boundary it returns
     # the four response lines and the marker from the pending crossing, as the gate-stop skill shows them; the Stop
-    # reads the packet from the reply.
+    # reads the packet from the reply. Feature 207 E103: the boundary is also named in a line the human can read.
     $boundaryOut = (@(& pwsh -NoProfile -File $declarer -Kind 'boundary' -Summary 'planned the feature' -ProjectRoot $root -AsJson 2>&1) -join "`n")
     $boundary = $null
     try { $boundary = ($boundaryOut | ConvertFrom-Json) } catch { $boundary = $null }
     $text = if ($null -ne $boundary) { [string]$boundary.text } else { '' }
-    $expected = @('approved for tasks', 'approved for tasks - <your instructions, on this same line>', 'changes needed: <what to change>', 'discuss prompt 1', '<!-- SPECREW-VERDICT-BOUNDARY: plan -> tasks -->') -join [Environment]::NewLine
-    Assert-True ($text -ceq $expected) ("the four sendable response lines, then the marker ({0})" -f ($text -replace '\r?\n', ' | '))
+    $expected = @('approved for tasks', 'approved for tasks - <your instructions, on this same line>', 'changes needed: <what to change>', 'discuss prompt 1', 'Boundary: plan -> tasks', '<!-- SPECREW-VERDICT-BOUNDARY: plan -> tasks -->') -join [Environment]::NewLine
+    Assert-True ($text -ceq $expected) ("the four sendable response lines, the boundary in plain words, then the marker ({0})" -f ($text -replace '\r?\n', ' | '))
     Assert-True ($text -notmatch '##|Anything above') 'no generic packet or discussion is generated'
     Assert-True ($text -notmatch '(?m)^\s*1\.\s*Approve') 'no numbered verdict option - a number is a control that cannot authorize'
     Assert-True ($text.TrimEnd() -match '<!-- SPECREW-VERDICT-BOUNDARY: plan -> tasks -->$') 'the marker is the VERY LAST line'
