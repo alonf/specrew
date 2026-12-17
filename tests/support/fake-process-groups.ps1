@@ -62,6 +62,7 @@ function global:ps {
     if ($null -ne $global:World.on_look) { & $global:World.on_look $global:World.looks }
     if ($global:World.ps_fails -ne 0) { $global:World.ps_fails--; $global:LASTEXITCODE = 1; return }   # a negative count never ends
     if ($global:World.ps_blank) { return }                                                             # no output, exit code 0
+    if ($global:World.ps_cut) { ' {0} {0}' -f $PID; $global:LASTEXITCODE = 1; return }                    # stopped half way, with an error
     ' {0} {0}' -f $PID                                                                                 # a real list always shows the one who asks
     foreach ($p in @($global:World.table)) { if (-not $p.unlisted) { ' {0} {1}' -f $p.id, $p.group } }
 }
@@ -98,10 +99,10 @@ $started = [datetime]::UtcNow.AddHours(-2)         # when it started
 $later = $started.AddMinutes(90)                   # when a stranger started, long after
 
 function New-World {
-    param([object[]]$Table, [scriptblock]$AfterTerm, [scriptblock]$OnLook, [switch]$PsFails, [int]$PsFailsFirst, [switch]$PsBlank)
+    param([object[]]$Table, [scriptblock]$AfterTerm, [scriptblock]$OnLook, [switch]$PsFails, [int]$PsFailsFirst, [switch]$PsBlank, [switch]$PsCut)
     $list = [System.Collections.Generic.List[object]]::new()
     foreach ($p in @($Table)) { if ($null -ne $p) { $list.Add($p) } }
-    $global:World = [pscustomobject]@{ table = $list; signals = [System.Collections.Generic.List[object]]::new(); looks = 0; after_term = $AfterTerm; on_look = $OnLook; ps_fails = $(if ($PsFails) { -1 } else { $PsFailsFirst }); ps_blank = [bool]$PsBlank }
+    $global:World = [pscustomobject]@{ table = $list; signals = [System.Collections.Generic.List[object]]::new(); looks = 0; after_term = $AfterTerm; on_look = $OnLook; ps_fails = $(if ($PsFails) { -1 } else { $PsFailsFirst }); ps_blank = [bool]$PsBlank; ps_cut = [bool]$PsCut }
 }
 
 $results = [ordered]@{}
@@ -166,6 +167,9 @@ Invoke-Scenario 'recover-leader-alive-but-group-empty' $recover
 # An answer without our own process is no list, whatever its exit code says.
 New-World -Table @((New-FakeProcess -Id 900002 -Group $leader -Name 'reviewer' -Start $later)) -PsBlank
 Invoke-Scenario 'recover-blank-list' $recover
+
+New-World -Table @((New-FakeProcess -Id 900002 -Group $leader -Name 'reviewer' -Start $later)) -PsCut
+Invoke-Scenario 'recover-list-cut-short' $recover
 
 New-World -Table @((New-FakeProcess -Id $leader -Group $leader -Name 'reviewer-host' -Start $started -Dies $false)) -AfterTerm { $global:World.ps_blank = $true }
 Invoke-Scenario 'recover-blank-list-after-term' $recover

@@ -354,6 +354,7 @@ Describe 'E116: a process group is signalled only while it is provably the revie
             @{ Case = 'the process with the leader''s number is not in the list'; Scenario = 'recover-number-held-but-not-listed' }
             @{ Case = 'the leader runs, but the list does not show it in its group'; Scenario = 'recover-leader-alive-but-group-empty' }
             @{ Case = 'the list has no line for Specrew''s own process'; Scenario = 'recover-blank-list' }
+            @{ Case = 'the list ended with an error half way'; Scenario = 'recover-list-cut-short' }
             @{ Case = 'the list loses Specrew''s own process after TERM'; Scenario = 'recover-blank-list-after-term' }
         ) {
             param($Case, $Scenario)
