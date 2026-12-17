@@ -436,7 +436,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$fail = 0; foreach ($s in @('tests/unit/update-missing-template.tests.ps1','tests/unit/shipped-agent-history.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i001 module templates suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+        "$fail = 0; foreach ($s in @('tests/unit/update-missing-template.tests.ps1','tests/unit/update-line-endings.tests.ps1','tests/unit/shipped-agent-history.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i001 module templates suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
       "timeout_seconds": 180,
       "env_refs": [
@@ -460,7 +460,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 207 iteration 001, the suites of what the module ships and what specrew update does with it. update-missing-template (E131): update goes on when a project does not have a changed template file or has it empty; a file or an agent someone removed is not restored, and the summary says so; no .squad folder and no GitHub workflow on another forge is created. shipped-agent-history (E124a): the module ships seven agents with a neutral history and no file of Specrew's own team; update and init, -Force included, never write, delete or mark a history the project has; no shipped file holds a real profile path."
+      "label": "Feature 207 iteration 001, the suites of what the module ships and what specrew update does with it. update-missing-template (E131): update goes on when a project does not have a changed template file or has it empty; a file or an agent someone removed is not restored, and the summary says so; no .squad folder and no GitHub workflow on another forge is created. update-line-endings (E133): a difference only between CRLF and LF is not an edit, also for a retired template; an updated file and the conflict text keep the line endings of the project's file; any other difference stays an edit. shipped-agent-history (E124a): the module ships seven agents with a neutral history and no file of Specrew's own team; update and init, -Force included, never write, delete or mark a history the project has; no shipped file holds a real profile path."
     }
   ]
 }
