@@ -22,9 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 58
-**Resolution rate**: 91% (53/58 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
-DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122 and E124 to E126;
+**Total drift events**: 59
+**Resolution rate**: 90% (53/59 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
+DRIFT-059, its fixes in, open on E132;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
 DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050, DRIFT-052 and DRIFT-058, rework
@@ -2431,7 +2432,7 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   the stop and missing at the sign-off. Red `63e72a02b` (2 failed of 18), fix `8d77af548`: both read one function.
   Three mutations, each caught; a fourth showed a line that could never matter, now removed.
 - **E124, `specrew init` and `specrew update` put Specrew's own development history into a project** (major, the reviewer
-  session's ruling; open; read in the code, not run). Split: E124a stops shipping them, in this iteration after E84b and
+  session's ruling; E124a fixed, see DRIFT-059; E124b open). Split: E124a stops shipping them, in this iteration after E84b and
   before E116; E124b cleans existing projects, in iteration 2. `templates/squad` ships twelve agent histories from
   Specrew's own development, 320 KB: five baseline roles and seven crew agents (data, laforge, picard, ralph, scribe,
   troi, worf). They carry the owner's name and, in laforge's, a local profile path.
@@ -2447,7 +2448,8 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
     block into an edited one; when it is retired, update deletes an untouched copy. `specrew init -Force` overwrites an
     edited history and keeps no copy.
   - `lint-self-leak.ps1` reads these files; their "example-only" annotations silence it.
-  - `docs/github-project.md` and a comment in `ProjectMetadataAccessor.ps1`, both shipped, carry the same kind of path.
+  - A comment in `ProjectMetadataAccessor.ps1`, shipped, carries the same kind of path. The first version of this line also
+    named `docs/github-project.md`; that was wrong, the file holds a GitHub address and no path.
 - **E125, Specrew's Copilot hooks ignore `COPILOT_HOME`** (low, open; read in the code, not run). Copilot documents that
   variable for moving its folder. `deploy-refocus-hooks.ps1` expands `~/.copilot/hooks/` from the user's home only, so with
   the variable set the hooks go where Copilot does not read them.
@@ -2691,6 +2693,54 @@ The following resolution strategies remain available if drift is detected later 
 - **implementation-reverted**: Revert implementation to match spec
 - **deferred**: Mark drift as deferred to next iteration
 - **human-decision**: Escalate to the maintainer for resolution
+
+### DRIFT-059 — E124a: the module shipped Specrew's own team and its history; E131: update stopped on a missing template file (rework, iteration 1)
+
+- **E124a, what was wrong** (the split of E124, DRIFT-054): `templates/squad` held twelve agents. Five of them, data, laforge, picard,
+  troi and worf, are Specrew's own team; nothing in the product names their folders. All twelve histories were Specrew's development
+  history, with the owner's name, and one of them held a real profile path 29 times. A new project got all of it.
+- **What changed**:
+  - The five agents are no longer shipped: eleven files, also out of the package list.
+  - The seven that stay (the five baseline roles, scribe and ralph) have one neutral history text. The runtime deployment writes the
+    same text, and the fallback scaffold leaves the histories to the template step, so a new project gets it on every path.
+  - An agent's history that is in a project belongs to the project. One function (`Test-SpecrewProjectAgentFile`) answers for update and
+    init: it is never written, deleted or marked, with `-Force` too. The same for the five folders in projects that got them earlier.
+  - One shipped comment named a real profile folder; it is neutral now.
+  - E126, documentation only: the help of `specrew init` said that `-Force` skips prompts, which it does not do. The help, the
+    messages and both guides say now that it overwrites edits to the bundled templates, keeps no copy, and to commit first.
+- **Why the existing guard missed it**: `lint-self-leak.ps1` reads these files, and "example-only" annotations in them silenced it
+  (da898ecd0). The new checks take no annotation.
+- **E131, found by the first run of E124a's test** (major, the reviewer session's ruling, 17 Dec; there since 10122c7eb, 16 May):
+  `specrew update` stopped with "Cannot bind argument to parameter 'UserContent' because it is an empty string" when a template file that
+  had changed was missing or empty in the project. The contents reached the classification as `[string]`, which turns "not there" into
+  an empty text. E124a changes seven such files, so it would have stopped the update of any project without one of them.
+  - Also measured: a template that is new while the project already has the same file got conflict markers written into it.
+  - Found by the reviewer session in the code, then measured: the texts were compared without regard to upper and lower case. An
+    edit that changed only that was overwritten with no review file, and a template that changed only that was never delivered. The
+    case-sensitive operators were not enough: they still ignore characters that do not show. The comparison is ordinal now.
+  - Now: a missing file is written when its template is new or changed. When the template is unchanged it stays away, and the summary
+    says "is missing in this project and was not restored". The same for all files of an agent whose whole folder someone removed.
+  - Writing missing files must not give a project what init leaves out. So update creates no `.squad` or `.specify` folder for them, and
+    a project on another forge gets no GitHub workflow.
+  - The update runs the runtime deployment before the template step. That recreates the five baseline roles, with a charter and a history,
+    when someone removed one. This is as before and was not changed; the rule for a removed agent matters for scribe and ralph.
+- **E132, filed (major, not fixed here), must be fixed before 0.40.0 stable**: an update between two builds with the same version number
+  delivers no changed and no new template. Every 0.40.0 beta has version 0.40.0 in `extension.yml`, so the previous module root is the
+  current one and the templates are compared with themselves. Read in the code; the reviewer session found a downstream project on beta42
+  whose `plan-template.md` and `spec-template.md` are as beta41 shipped them, though both changed. The suites here use two version
+  numbers and say nothing about an update from one beta to the next.
+- **Limits that stay**:
+  - Projects set up earlier keep the five folders and the old histories until E124b.
+  - Because of E132, a project on another 0.40.0 beta keeps its other templates too.
+- **Release notes owed**: new projects no longer get Specrew's own team and history. Projects that got the
+  five agent folders earlier (`.squad/agents/data`, `laforge`, `picard`, `troi`, `worf`) keep them, and Specrew no longer updates
+  them; someone who does not use them can delete them. The update prints nothing about this, so the release notes must say it. `specrew update` no
+  longer stops when a template file is missing. Commit before `specrew init -Force`.
+- **Class closure**: the new lane `f207-i001-module-templates`. `update-missing-template`: red 14 of 21 on 1360fd6e8,
+  and red 8 of 29 on da5995058 for the comparison.
+  `shipped-agent-history`: red 30 of 53 on the E131 fix; it pins the seven agents, their text and their place in the package list, and
+  looks for a real profile path in every shipped file. 29 mutations, each in its own clone, turn their own checks red.
+- **Effort**: rework, outside the cap; not yet rated.
 
 ### Notes
 
