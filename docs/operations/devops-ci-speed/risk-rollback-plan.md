@@ -187,3 +187,23 @@ The maintainer answered "1. YES" on 17 December. The files and the measured time
 Put the old limits and the old pin back. Take the six new entries out of the price table only if their limits
 are the old ones, or the placement moves. `git-path-reads-sweep` and `message-identity` were in the table
 before and stay.
+
+## Change 7: Pester's registry key, and the reason of a broken run
+
+Ruled by the reviewer on 17 December after dry run 9. Tests in 522894506, 13 red on the sweep before it; the fix
+is ae27f73bd. The reason for it is in `plans-after-beta42.md`.
+
+### Risks and blast radius of change 7
+
+- **The sweep writes to the registry.** On Windows it opens or creates `HKCU:\Software\Pester`, the key that
+  Pester creates itself. It deletes nothing, and a key that exists keeps all it holds. On Linux it does nothing.
+- **A key that cannot be made stops the whole sweep**, with a message and before any file runs.
+- **Pester may move its key.** Then the sweep would make a key that no one needs. A check compares the
+  sweep's key with the one in the installed Pester and turns red.
+- **The launch command of every Pester file prints more** when a run breaks outside a case. The exit code and
+  the status do not depend on it.
+- **Blast radius.** The release census only. No workflow and no product code.
+
+### Rollback of change 7
+
+Revert ae27f73bd and then 522894506. Not tested. The race of dry run 9 is then open again.

@@ -234,16 +234,43 @@ The 39 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 
 ## Which commit goes forward (17 December)
 
-- **Candidate:** e3d49b274 and what follows it. It needs one more green dry run, because 93c101203 changes
-  how the census starts every Pester file. Dry run 9 on f1623387a was red, so it is not proven yet.
+- **Candidate:** ae27f73bd and what follows it. It needs one more green dry run. Dry run 9 on f1623387a was red.
 - **Proven fallback until then:** c7daf42a0, green in dry run 49929119834 and in all three push workflows. It
-  can still meet the collision of dry run 9.
+  passed, but it has the race described below, in either start order.
 
 **What longest first gains.** By replay of dry run 8's own times, 1 to 3 minutes a shard against path order.
 Most of the gain over the old census comes from the four shards. On one runner a run took 87 minutes in all
 on 14 December (49267989980), and the census alone took 117 in run 49391027630. Dry run 8 took 36.
 
-After that dry run the start-order work is closed. The nightly census, further splits and the retries for
+### Two Pester files that start together on a fresh Windows machine
+
+Pester 5.8.0 looks for its key `HKCU:\Software\Pester` and creates it when it is missing, in two steps.
+Creating a key that exists is an error, so the later of two files that start together can break before its
+first case. That this race caused the red file of dry run 9 is **likely, not proven**.
+
+- **The race is real.** Six threads at once on the laptop: looking first and then creating failed in 97 of
+  100 rounds, opening or creating in one step in none.
+- **The fix** (ae27f73bd): the sweep opens or creates the key in one step before it starts the first file.
+- **A green dry run does not prove that the race is gone**, because it is rare. The checks in
+  `full-sweep-direct-exit` do: the key exists before the first file starts, and a key that appears at the
+  same moment is no error.
+- **Longest first stays.** The reviewer ruled on 17 December that the way back to path order was meant for
+  files that run out of time under the load at the start. This fault exists in path order too.
+
+Other places that start Pester files side by side on a fresh runner. Nothing was changed there:
+
+| Workflow | Side by side | This race |
+| --- | --- | --- |
+| Release census | four at once, Windows | was open, closed by the fix |
+| Specrew CI, regression registry | four at once, Linux | no, Pester has this key on Windows only |
+| Cross-Platform, fault suites | one at a time, Windows and Linux | no |
+| Specrew CI, two Windows jobs | no Pester files | no |
+| Test | one at a time, Linux | no |
+
+The registry runner starts four at once on Windows too when someone runs it there by hand. On a machine
+that has ever run Pester the key exists.
+
+After the next dry run the start-order work is closed. The nightly census, further splits and the retries for
 Ubuntu's servers and Docker Hub wait for the maintainer. No workflow changes before that.
 
 **Known limit of the Pester case times.** They come through a hook that Pester may change. If the hook is
