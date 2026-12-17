@@ -2896,7 +2896,7 @@ The following resolution strategies remain available if drift is detected later 
 - **E145, filed (low, test only)**: `crew-charter-ownership` fails in three places on Linux when the tools that `specrew init` needs are not installed
   (here: no `gh`, `node`, `uv` or `specify`). It should say "not run, tools missing". Until then what init writes for a charter is not tested on Linux.
 - **Class closure**: every caller is on the guarded list; the kill-site guard holds the signals themselves.
-- **Effort**: 2.0 points of rework (1.5 and 0.5 for the second pair), outside the cap, as DRIFT-053.
+- **Effort**: 2.0 points of rework, outside the cap, as DRIFT-053. The estimate was 1.0 to 1.5, plus 0.5 for the reviewer session's additions.
 
 ### Notes
 
