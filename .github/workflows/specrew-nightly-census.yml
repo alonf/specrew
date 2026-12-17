@@ -1,0 +1,96 @@
+name: Specrew Nightly Census
+
+# THE SCHEDULE WORKS ONLY ONCE THIS FILE IS ON main. GitHub starts a schedule, and offers the manual start, only for a
+# workflow file on the default branch. On any other branch this file does nothing. How to choose the branch it tests, and
+# what to do on a red night, is in docs/operations/nightly-census.md.
+#
+# Runs the release census (release-census.yml, the same definition the release uses) every night, so that a problem in
+# the tree shows the next morning and not at the next release (devops/ci-speed Plan A; the maintainer's "1. yes" of
+# 17 Dec 2026). It is extra evidence: it publishes nothing, reruns nothing, and a release still needs its own census.
+#
+# It runs every night, also on a commit that was green before: the runner image, the package servers and the tools it
+# installs change without a commit.
+
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One night at a time, so that two nights never write the tracking issue at once.
+concurrency:
+  group: specrew-nightly-census
+  cancel-in-progress: false
+
+jobs:
+  choose-commit:
+    name: Choose the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      branch: ${{ steps.choose.outputs.branch }}
+      commit: ${{ steps.choose.outputs.commit }}
+    steps:
+      - name: Read the branch's newest commit
+        id: choose
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The repository variable NIGHTLY_CENSUS_BRANCH, set by the maintainer. Without it, the branch of this run,
+          # which is main for a scheduled one.
+          CENSUS_BRANCH: ${{ vars.NIGHTLY_CENSUS_BRANCH || github.ref_name }}
+        run: |
+          echo "branch=$CENSUS_BRANCH" >> "$GITHUB_OUTPUT"
+          if ! commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$CENSUS_BRANCH" --jq .object.sha)"; then
+            echo "::error title=No such branch::The nightly census could not read the branch $CENSUS_BRANCH. Check the repository variable NIGHTLY_CENSUS_BRANCH."
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "The nightly census tests $CENSUS_BRANCH at $commit." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  full-test-census:
+    needs: choose-commit
+    uses: ./.github/workflows/release-census.yml
+    with:
+      commit: ${{ needs.choose-commit.outputs.commit }}
+
+  tracking-issue:
+    name: Tracking issue
+    needs: [choose-commit, full-test-census]
+    # Always: a census that was cancelled, ran out of time or never started is a failed night too. The issue belongs to
+    # the default branch, so a manual run on another branch tests and never writes it. A scheduled run is always on the
+    # default branch, and its event has no repository object.
+    if: always() && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download the census results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: full-test-census-*
+          path: ${{ runner.temp }}/census
+
+      - name: Open, update or close the tracking issue
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CENSUS_RESULT: ${{ needs.full-test-census.result }}
+          CENSUS_BRANCH: ${{ needs.choose-commit.outputs.branch }}
+          CENSUS_COMMIT: ${{ needs.choose-commit.outputs.commit }}
+        run: >-
+          ./.github/scripts/nightly-census-issue.ps1
+          -CensusResult $env:CENSUS_RESULT
+          -ArtifactRoot "$env:RUNNER_TEMP/census"
+          -Branch $env:CENSUS_BRANCH
+          -Commit $env:CENSUS_COMMIT
+          -RunId $env:GITHUB_RUN_ID
