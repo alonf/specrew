@@ -2762,6 +2762,8 @@ The following resolution strategies remain available if drift is detected later 
     to avoid a warning for each file at the first commit. Existing projects are not changed.
   - The charter's hash is taken over the text with LF. `managed-file-hash.ps1` holds the one function for both writers and the check.
     The check accepts an older marker's hash of the bytes too. An edit stays an edit for every old and new marker and every form.
+  - The hosts' file loads that function only where a charter is handled. At first it loaded it at the top, and a session start failed
+    in a source tree without the new file. `bootstrap-resolver-guard` found it before the push.
   - A managed block is not written again when only line endings differ. This holds for every file with such a block:
     the squad agent prompt, `ceremonies.md` and `team.md` too.
 - **The sweep** for other stored or exact comparisons of deployed files:
@@ -2777,7 +2779,8 @@ The following resolution strategies remain available if drift is detected later 
   Specrew's text, so someone who did edit it looks at `git diff` or copies the edits first. Also: init leaves git's line-ending settings
   alone when the user has any. And: a managed block (charters, the squad agent prompt, `ceremonies.md`, `team.md`) is no longer
   written again only for its line endings.
-- **Class closure**: in the lane `f207-i001-module-templates`, now with a limit of 420 s: `update-line-endings` (red 12 of 26, with a
+- **Class closure**: in the lane `f207-i001-module-templates` (its five suites take 56 s alone and at most 119 s under load, so the
+  limit stays 180 s): `update-line-endings` (red 12 of 26, with a
   real git checkout), `init-git-line-ending-settings` (red 22 of 41), `charter-line-endings` (red 17 of 78, with the real Copilot host and
   the real runtime deployment). 35 mutations, each in its own clone, turn their own checks red. Two of them survived at first, and each
   got a check.

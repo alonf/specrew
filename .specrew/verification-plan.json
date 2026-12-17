@@ -438,7 +438,7 @@
         "-Command",
         "$fail = 0; foreach ($s in @('tests/unit/update-missing-template.tests.ps1','tests/unit/update-line-endings.tests.ps1','tests/unit/init-git-line-ending-settings.tests.ps1','tests/unit/charter-line-endings.tests.ps1','tests/unit/shipped-agent-history.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i001 module templates suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
-      "timeout_seconds": 420,
+      "timeout_seconds": 180,
       "env_refs": [
         "PATH",
         "PATHEXT",
