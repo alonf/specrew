@@ -659,3 +659,23 @@ no file timed out, and `prepublish-validation` succeeded. `publish-module` was s
 to 9, 10 to 50 ms apart, and one of the seven failed. In dry run 5, in path order, the closest two were 1.4 s
 apart. Path order makes the collision rarer and does not rule it out. The new case notes are not on the path
 that failed, and c7daf42a0 has the same weakness although its dry run was green.
+
+## Dry run 10: the key race closed, green
+
+Run 49962766186 on 0808f7c69, 17 December 02:51 to 03:26 UTC, `release_mode=dry-run`, one attempt. All 608
+files passed, no file timed out, and every job succeeded. `publish-module` ended in `Publish-Module -WhatIf`
+and published nothing. The whole run took 34.7 min.
+
+| Shard | Result | Whole job | First start to last end | Path order, by replay | Runner speed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | passed | 22.3 min | 19.3 min | 22.4 min | 1.29 |
+| 2 | passed | 21.6 min | 18.8 min | 19.1 min | 0.91 |
+| 3 | passed | 34.2 min | 31.0 min | 36.6 min | 1.48 |
+| 4 | passed | 26.6 min | 22.7 min | 24.5 min | 1.14 |
+
+- **The pair of dry run 9 met again.** On shard 3 `review-budget-loop` and `review-loop-stops` were the first
+  two Pester files and started 21 ms apart. Both passed, in 293 and 324 s.
+- **This does not prove that the race is gone.** The same pair also passed before the fix, in dry runs 6, 7
+  and 8. The checks in `full-sweep-direct-exit` carry that claim.
+- **Limits.** The only file above 60 % of its limit was `validator-hardening-iteration2-approval-reuse`:
+  1,320 of 1,700 s, 78 %, on a runner at 1.48.

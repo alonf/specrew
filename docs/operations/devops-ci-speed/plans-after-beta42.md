@@ -204,7 +204,7 @@ slower one raises it again.
 4. Keep the file's price in the partition's price table, so that the placement does not move.
 
 Speed is the median, over the shard's files of 5 to 100 s, of the time taken against `census-durations.json`.
-The 39 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
+The 43 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
 
 | Run | Shard 1 | Shard 2 | Shard 3 | Shard 4 |
 | --- | --- | --- | --- | --- |
@@ -218,6 +218,7 @@ The 39 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | Dry run 7 | 0.84 | 1.50 | 1.51 | 1.09 |
 | Dry run 8 | 1.17 | 1.56 | 1.11 | 1.46 |
 | Dry run 9 | 0.94 | 1.52 | 1.32 | 0.77 |
+| Dry run 10 | 1.29 | 0.91 | 1.48 | 1.14 |
 
 **Files above 75 % by this rule, with the limits of c7daf42a0.** The maintainer answered "Yes to all" on
 17 December to raising the first three: `deployed-engine-launch` to 1,400 s, `verdict-pairing` to 700 s and
@@ -232,13 +233,24 @@ The 39 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | `validator-hardening-iteration2-over-claim` | 1,313 s | 1,700 s | 77 % |
 | `presented-check` | 316 s | 420 s | 75 % |
 
+**After dry run 10, two files are above 80 % by this rule.** No limit was changed.
+
+| File | Planned time | Limit | Share | Seen on a slow runner |
+| --- | --- | --- | --- | --- |
+| `validator-hardening-iteration2-approval-reuse` | 1,394 s | 1,700 s | 82 % | 1,320 s at 1.48 |
+| `start-command` | 736 s | 900 s | 82 % | 578 s at 1.56 |
+
+For `start-command` the rule is likely too careful: its figure comes from 428 s on a fast runner, carried to
+1.56, and on the runner that really was at 1.56 the file took 578 s. `approval-reuse` is really near the line.
+
 ## Which commit goes forward (17 December)
 
-- **Candidate:** ae27f73bd and what follows it. It needs one more green dry run. Dry run 9 on f1623387a was red.
-- **Proven fallback until then:** c7daf42a0, green in dry run 49929119834 and in all three push workflows. It
+- **Goes forward:** 0808f7c69, green in dry run 49962766186 and in all three push workflows.
+- **Earlier green commit:** c7daf42a0, green in dry run 49929119834 and in all three push workflows. It
   passed, but it has the race described below, in either start order.
 
-**What longest first gains.** By replay of dry run 8's own times, 1 to 3 minutes a shard against path order.
+**What longest first gains.** By replay of dry run 8's own times, 1 to 3 minutes a shard against path order;
+by dry runs 9 and 10, 0.3 to 6. The longest shard, which sets the time of the run, gained 1 and 6 minutes there.
 Most of the gain over the old census comes from the four shards. On one runner a run took 87 minutes in all
 on 14 December (49267989980), and the census alone took 117 in run 49391027630. Dry run 8 took 36.
 
@@ -270,7 +282,7 @@ Other places that start Pester files side by side on a fresh runner. Nothing was
 The registry runner starts four at once on Windows too when someone runs it there by hand. On a machine
 that has ever run Pester the key exists.
 
-After the next dry run the start-order work is closed. The nightly census, further splits and the retries for
+Dry run 10 is green, so the start-order work is closed. The nightly census, further splits and the retries for
 Ubuntu's servers and Docker Hub wait for the maintainer. No workflow changes before that.
 
 **Known limit of the Pester case times.** They come through a hook that Pester may change. If the hook is

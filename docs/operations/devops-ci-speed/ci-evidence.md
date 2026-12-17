@@ -145,3 +145,8 @@ Specrew CI 49922897829, Test 49922898250 and Cross-Platform 49922897966 all succ
 On e3d49b274: Specrew CI 49935762429, Test 49935762405 and Cross-Platform 49935762501. On f1623387a: Specrew CI
 49943185968, Test 49943185889 and Cross-Platform 49943185877. All succeeded on attempt 1. The dry run on
 f1623387a, 49948722861, is red (`dry-run-evidence.md`, dry run 9).
+
+### Pester's registry key and the reason of a broken run: 0808f7c69, green
+
+Specrew CI 49957984603, Test 49957984695 and Cross-Platform 49957984590 all succeeded on attempt 1. Dry run
+49962766186 on the same commit is green too.
