@@ -22,12 +22,12 @@
 
 ## Summary
 
-**Total drift events**: 57
-**Resolution rate**: 91% (52/57 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 58
+**Resolution rate**: 91% (53/58 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122 and E124 to E126;
-DRIFT-055, its fixes in, open on E127 and E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
-DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050 and DRIFT-052, rework
+DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050, DRIFT-052 and DRIFT-058, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
 DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records; DRIFT-056, test-only)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
@@ -2522,7 +2522,7 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   - In the repair, the order in `lens-applicability.json` chooses the next lens. It cannot close one.
 - **Release notes owed**: after the update an open question still works; new questions end with the two lines; Cursor and
   Antigravity are "not measured"; a boundary packet shows its boundary line.
-- **E127, filed (major, not a blocker), not fixed here**: at the specify gate the workshop file itself decides whether typed
+- **E127, filed (major, not a blocker), not fixed here; fixed in DRIFT-058**: at the specify gate the workshop file itself decides whether typed
   receipts are asked for. Measured on a project with made-up answers and no receipts: the gate refuses the file as Specrew
   writes it and accepts it when the field that names the typed-answer contract is missing. The same on dfe851f24. The human
   still approves the boundary. Its own brief, after this push.
@@ -2565,7 +2565,7 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   ends without `exit` after a command that is meant to fail, and our runner passed that command's exit code on. Started with
   `pwsh -File`, all seven exit 0 on both commits. The runner now starts suites that way.
 - **Class closure**: one search decides what the human was shown, for the turn end and the prompt hook alike, and the new lane
-  `f207-i001-workshop-question` runs its three suites. Records trusted because they look old: closed for E84b, open in E127.
+  `f207-i001-workshop-question` runs its three suites. Records trusted because they look old: closed for E84b and, with DRIFT-058, for E127.
 - **Effort**: rework, outside the cap; not yet rated.
 
 ### DRIFT-056 — Runtime tests whose time limit was shorter than a busy machine needs (test-only, iteration 1)
@@ -2616,9 +2616,63 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   - Next step: the capture joins the probe of both hosts already decided for before 0.40.0 stable (B5F-028).
 - **Release notes owed**, a known-issue line, drafted and not published: "On Cursor and Antigravity (experimental), Specrew may not
   record an approval you type, or may record it and then refuse to use it. If this happens, continue the project in Claude
-  Code, Codex or Copilot CLI." The E111 double count has no line yet: the reviewer session is asked whether it gets one.
+  Code, Codex or Copilot CLI." Its second sentence, for the E111 double
+  count, is in DRIFT-058.
 - **Class closure**: NONE — records; the closure comes with the fixes of E111 and E129.
 - **Effort**: records; none.
+
+### DRIFT-058 — E127: the specify gate believed a workshop file that looked old or empty (rework, iteration 1)
+
+- **What was wrong**: the specify gate asks for the receipts of the human's typed answers only when the workshop file says it was
+  made with them. The file is one the agent writes. Measured on fa60e9649 with the real gate, on a workshop with no typed answer at
+  all: with the contract field removed or emptied, `workshop_intake` removed, the older-file exemption added, or the selected lenses
+  emptied, the gate passed. With the code lens taken off the agenda it passed too: the file's own digest was compared, not its lists.
+- **The rule now**: a specify sync needs the contract field, an agenda receipt for the agenda that is in the file, a product-domain
+  receipt and a receipt for each selected lens, whatever the file says about its age. Or the human's own skip.
+- **The skip** (the maintainer's word, "1. yes", just after midnight on 17 Dec, relayed by the reviewer session): the human types
+  `skip the design workshop` as the whole message while a marked product-domain or agenda question is on screen. It has a receipt of
+  its own, for that feature only, and answers no question: product-domain is still asked. The turn says what was recorded and for
+  which feature. Inside a longer message, at a lens question, from the host or another session, or with no marked question shown, it
+  records nothing and the turn says so. On a host whose conversation cannot be read it is recorded, the turn says that it could not
+  be checked, and the packet for the specify approval says it again. When the recorded answers cannot be read at that moment, the
+  packet says that this was not checked; the approval lines stay.
+- **Holding the workshop after a skip**: showing an agenda opens it again, and confirming one replaces the skip. The gate and the
+  state reader use one reading, checked together in four states: skipped, agenda shown again, agenda confirmed, held.
+- **A feature already past specify** (the reviewer session's rulings, 17 Dec): the old reading is kept only when an approval of the
+  same feature to a later boundary is on record, captured by the hook, and the message it names was typed by the human.
+  - Measured: a feature's approvals stay on record when another feature becomes active and it becomes active again.
+  - Measured on the approvals recorded in four features here: 205 and 206 have none that name their message, 203 has 10 of 15, 207
+    has 5 of 5. Approvals from a version without that field do not count, so a repeated specify sync of such a feature refuses.
+  - That refusal changes no file and not the recorded boundary, and later boundaries are not blocked. It says that nothing needs to
+    be redone now. Measured: the next approval the human types, for a later boundary, ends it.
+- **The way on loses no answers**: an older file is moved inside the feature's folder, each time to a folder that does not exist yet;
+  a lost agenda is restored alone, because the file can hold newer lens answers than the last commit; an unreadable file is copied
+  aside first.
+- **Found by the fixtures, fixed with it**: a lens record without a `confirmation` made the gate end with a raw PowerShell error. It
+  refuses now, with its own text.
+- **Older fixtures**: three suites wrote workshop files with no typed answer and expected the gate to pass. They use
+  `tests/support/typed-workshop.ps1` now, which adds the answers in the shapes the product writes; two cases that expected an
+  old-shape file to pass now expect the refusal.
+- **Limits that stay**: the receipts file is not signed. A false receipt for an answer, naming some message the human did type, is not
+  detected; for the skip that message has to be the phrase itself. The agenda proposal is one file for the project, so
+  showing another feature's agenda hides that a skipped workshop was opened again; the gate and the state reader still agree. E128 stays as filed.
+- **Release notes owed**: that `specify` now needs the typed workshop answers or the one line that skips the workshop, with the line;
+  what a person with a workshop from beta2 or earlier sees, and that nothing is lost; and that a feature approved past specify with an
+  older version may be refused when its specification is synced again, until the next approval is typed. The E129 known-issue line gets
+  a second sentence for E111 (the reviewer session's answer, 17 Dec): "One typed line that resets the review allowance can count twice
+  there. Both were measured with simulated payloads; no real host was checked."
+- **Class closure**: `tests/integration/specify-workshop-evidence.tests.ps1`, through the shipped workshop scripts, the prompt hook, the
+  boundary sync and the turn-end script: red 57 of 91 on fa60e9649, green with the fix. 32 mutations, each in its own clone, turn
+  their own check red. Four of them stayed green in the first pass and showed four missing cases, which were added: a lens taken off
+  the selected list only, an approval that names a message with other words (nothing printed, nothing stored), a skip receipt that
+  names another typed message, and a skip with no product-domain answer.
+- **Honesty**: the first run, on the local commit ee0729237, ended 134 of 135: `conformance-detection` was stopped at its 600 s limit.
+  It had taken 495.2 s on fa60e9649, and the suites above 10 s ran a median 1.22 times slower in this run. Alone and alternating it
+  passed each time: 591 s and 504 s on fa60e9649, 496 s and 513 s on ee0729237. The machine was slow, not the change. The reviewer
+  session allowed one repeat on those numbers.
+- **E130, filed (low, a test defect), not fixed here**: `tests/unit/design-analysis-gate.tests.ps1` ends red on Linux, the same way on
+  fa60e9649. Its file-reference cases use `C:\repo` as the project folder, and Linux has no such drive. No CI job runs it there.
+- **Effort**: rework, outside the cap; not yet rated.
 
 <!--
   Every new ### DRIFT-... event includes:
