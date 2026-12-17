@@ -2,6 +2,9 @@
 # The workflows' downloads are tried at most three times, always with a visible warning, and nothing else is ever repeated
 # (devops/ci-speed Plan C, the maintainer's "1. yes" of 17 Dec 2026). .github/scripts/retry-download.sh runs one command
 # and repeats it only when the end of its output names a download failure. The failure texts below are from real runs.
+#
+# WHAT THE WORKFLOW CHECK DOES NOT COVER: it sees `apt` and `docker` fetches written on one line. Fetches by curl, npm, uv
+# and the PowerShell Gallery are outside Plan C: they are not retried, and nothing here says that they are.
 [CmdletBinding()]
 param()
 
@@ -84,6 +87,11 @@ try {
             Assert-True ($run.Warnings.Count -eq 1 -and $run.Errors.Count -eq 0 -and $run.Warnings[0].Contains($quote) -and $run.Warnings[0] -match 'the ubuntu image' -and $run.Text.Contains(($text -split "`n")[0])) ('{0}: one warning names what was fetched and quotes the reason' -f $name)
         }
 
+        foreach ($answer in '500 Internal Server Error', '502 Bad Gateway', '503 Service Unavailable', '504 Gateway Timeout') {
+            $run = Invoke-Retry -Tries @(@{ Code = 1; Text = "error from registry: unexpected status from GET request: $answer" }, $good)
+            Assert-True ($run.Code -eq 0 -and $run.Tries -eq 2 -and $run.Warnings.Count -eq 1) ('a server answering "{0}": tried again' -f $answer)
+        }
+
         $down = @{ Code = 100; Text = $outages['an Ubuntu server out of step (49858906750, attempt 2)'][1] }
         $run = Invoke-Retry -Tries @($down)
         Assert-True ($run.Tries -eq 3 -and $run.Code -eq 100 -and $run.Waits -ceq '60,120') 'a download that stays down is tried three times, 60 and 120 s apart, and ends red with its own exit code'
@@ -93,6 +101,7 @@ try {
         $real = [ordered]@{
             'a failed check'                 = @(1, 'FAIL: wrapper exec bit not restored after PSGallery-strip simulation')
             'a package that does not exist'  = @(100, 'E: Unable to locate package no-such-package')
+            'a count that looks like a server error' = @(1, "ran 500 Tests in 502 Suites`none of them is red")
             'a command that is not there'    = @(127, 'sh: 1: dockerr: not found')
             'an image tag that is not there' = @(1, 'ERROR: failed to build: failed to solve: ubuntu:99.04: failed to resolve source metadata for docker.io/library/ubuntu:99.04: docker.io/library/ubuntu:99.04: not found')
             'a step that fails long after a download warning' = @(1, ("W: Failed to fetch http://archive.ubuntu.com/ubuntu/x`n" + ((1..80 | ForEach-Object { "line $_" }) -join "`n") + "`nthe baseline does not load"))
