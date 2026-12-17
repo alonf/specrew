@@ -108,6 +108,7 @@ $registry = @(
     @{ area = 'devops/ci-speed sharded release census - the union of the shards is the census, no file in two shards, exclusions move nothing'; path = 'tests/unit/full-sweep-shard-partition.tests.ps1'; kind = 'script' }
     @{ area = 'devops/ci-speed longest-first registry dispatch - the dispatched set is the registry, each once; serial-tagged suites stay serial; stable order'; path = 'tests/unit/f198-registry-dispatch-order.tests.ps1'; kind = 'script' }
     @{ area = 'devops/ci-speed download retry - an Ubuntu or Docker download is tried at most three times with a warning, and nothing else is repeated'; path = 'tests/unit/retry-download.tests.ps1'; kind = 'script' }
+    @{ area = 'devops/ci-speed nightly census - a failed night opens one issue, a green one closes it; the release and the nightly run one census'; path = 'tests/unit/nightly-census.tests.ps1'; kind = 'script' }
     @{ area = 'F6 review-engine version handshake - project/runtime identity, drift refusal, deployed marker'; path = 'tests/unit/review-engine-resolution.tests.ps1'; kind = 'script' }
     @{ area = 'F6/F197 deployed review-engine identity and complete fire path'; path = 'tests/continuous-co-review/integration/co-review-deploy-completeness.Tests.ps1'; kind = 'pester' }
     @{ area = 'F15 consumer runtime file classification - ignore evidence, preserve contracts'; path = 'tests/unit/feature-051-file-classification.tests.ps1'; kind = 'script' }

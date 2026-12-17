@@ -694,7 +694,7 @@ $releaseOnly = @(
 $notInCi = @($perPush | Where-Object { -not $names.PushNamed.Contains($_) })
 Assert-True ($notInCi.Count -eq 0) ("the scripts registered per push are named by a CI step of a workflow every push runs (missing: {0})" -f ($notInCi -join ', '))
 # Iteration 002 review round 2, finding 2: which workflows count as per push.
-$pushVerdicts = [ordered]@{ 'specrew-ci.yml' = $true; 'cross-platform-validation.yml' = $true; 'publish-module.yml' = $false; 'specrew-nightly-truth-check.yml' = $false; 'specrew-confidence-lane.yml' = $false; 'specrew-project-sync.yml' = $false }
+$pushVerdicts = [ordered]@{ 'specrew-ci.yml' = $true; 'cross-platform-validation.yml' = $true; 'publish-module.yml' = $false; 'release-census.yml' = $false; 'specrew-nightly-census.yml' = $false; 'specrew-nightly-truth-check.yml' = $false; 'specrew-confidence-lane.yml' = $false; 'specrew-project-sync.yml' = $false }
 $wrongPush = @($pushVerdicts.Keys | Where-Object { (Test-WorkflowRunsPerPush -Path (Join-Path $repoRoot ('.github/workflows/' + $_))) -ne $pushVerdicts[$_] })
 Assert-True ($wrongPush.Count -eq 0) ("per push means a push trigger with no tags-only and no paths filter (wrong: {0})" -f ($wrongPush -join ', '))
 $notInRelease = @($releaseOnly | Where-Object { -not $names.LaneNamed.Contains($_) -or $names.CiNamed.Contains($_) })

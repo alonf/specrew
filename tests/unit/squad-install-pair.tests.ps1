@@ -153,7 +153,7 @@ try {
     Assert-True ($builders.Count -eq 0) ('"@bradygaster/squad-cli@" appears only in the helper and validate-versions.ps1 (also in: {0})' -f $(if ($builders.Count) { $builders -join ', ' } else { 'none' }))
 
     Write-Host '  --- case 9: the workflows pin the same pair as supported-versions.yml ---'
-    foreach ($workflow in @('specrew-ci.yml', 'specrew-confidence-lane.yml', 'publish-module.yml', 'cross-platform-validation.yml')) {
+    foreach ($workflow in @('specrew-ci.yml', 'specrew-confidence-lane.yml', 'release-census.yml', 'cross-platform-validation.yml')) {
         $text = Get-Content -LiteralPath (Join-Path $repoRoot ".github/workflows/$workflow") -Raw
         $cli = if ($text -match "(?m)^\s*SQUAD_VERSION:\s*'(?<v>[^']+)'") { $Matches['v'] } else { $null }
         $wsdk = if ($text -match "(?m)^\s*SQUAD_SDK_VERSION:\s*'(?<v>[^']+)'") { $Matches['v'] } else { $null }

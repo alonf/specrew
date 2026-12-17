@@ -6,7 +6,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # THE SHARDED RELEASE GATE LOSES NO FILE (devops/ci-speed). The release census runs as several shards on several
-# runners (.github/workflows/publish-module.yml, full-test-census). A partition that drops a file turns the gate into
+# runners (.github/workflows/release-census.yml, full-test-census). A partition that drops a file turns the gate into
 # a sample without anyone seeing it, and a file in two shards hides a partition that is not the one the runner
 # computed. So, for each shard count: the union of every shard's -ListOnly equals the unsharded list, with the same
 # kinds, and no file is in two shards. Also: the partition is deterministic, an exclusion moves no other file, held
@@ -154,15 +154,16 @@ Assert-True ($pathShard.Exit -eq 0 -and $pathShardKeys.Count -gt 0 -and ((@($pat
 # only starts other scripts, and each of them is a census file of its own, so the census ran their work twice. It is
 # out of the release census and stays a job in Specrew CI on every push. That loses nothing only while every script it
 # starts runs in the census by itself, so this reads the wrapper's own list: a script added there and missing from the
-# census, or left out by the publish workflow, turns this red.
+# census, or left out by the census workflow, turns this red.
 $wrapperPath = 'tests/integration/validation-contract-lane.ps1'
 $wrapperAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot $wrapperPath), [ref]$null, [ref]$null)
 $wrapperScripts = @($wrapperAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.Value -match '^tests[\\/].+\.ps1$' }, $true) |
         ForEach-Object { $_.Value -replace '\\', '/' } | Sort-Object -Unique)
 $listedPaths = @($whole.Listed | ForEach-Object { ($_ -split ' ', 2)[1] })
-$publishText = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/publish-module.yml') -Raw
-$notRunAlone = @($wrapperScripts | Where-Object { $listedPaths -cnotcontains $_ -or $publishText.Contains($_, [StringComparison]::OrdinalIgnoreCase) -or
-        $publishText.Contains(($_ -replace '/', '\'), [StringComparison]::OrdinalIgnoreCase) })
+$censusText = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/release-census.yml') -Raw
+Assert-True ($censusText -match 'full-powershell-test-sweep\.ps1') 'the workflow read for left-out files is the one that runs the census'
+$notRunAlone = @($wrapperScripts | Where-Object { $listedPaths -cnotcontains $_ -or $censusText.Contains($_, [StringComparison]::OrdinalIgnoreCase) -or
+        $censusText.Contains(($_ -replace '/', '\'), [StringComparison]::OrdinalIgnoreCase) })
 Assert-True ($wrapperScripts.Count -ge 7 -and $notRunAlone.Count -eq 0) ("every script the contract lane starts runs in the release census by itself ({0} scripts; missing or left out: {1})" -f $wrapperScripts.Count, $(if ($notRunAlone.Count) { $notRunAlone -join ', ' } else { 'none' }))
 Assert-True ($listedPaths -cnotcontains $wrapperPath) 'the release census does not run the contract lane as well, which would run those scripts twice'
 $ciText = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/specrew-ci.yml') -Raw
@@ -203,7 +204,7 @@ try {
     $orderStarted = @($orderRun | Where-Object { $_ -match '^TRACE start \S+ tests/unit/(.+?)\.tests\.ps1 ' } | ForEach-Object { $Matches[1] }) -join ','
     Assert-True ($orderExit -eq 0 -and $orderStarted -ceq $expectedOrder) ("fixture: a real run starts the files in that order (exit {0}; started {1})" -f $orderExit, $orderStarted)
     # THE WAY BACK: -StartOrder Path is the order before longest first, serial files in their place in it. Adding it to
-    # the census step in publish-module.yml is the whole rollback, so it is checked here on every push.
+    # the census step in release-census.yml is the whole rollback, so it is checked here on every push.
     $pathOrder = 'a,b,c,d,e,position-key-identity'
     $pathListed = @(& pwsh -NoProfile -NonInteractive -File $orderSweep -ListOnly -StartOrder Path 2>&1 | ForEach-Object { [string]$_ } |
             Where-Object { $_ -match '^LIST \w+ tests/unit/(.+)\.tests\.ps1$' } | ForEach-Object { $Matches[1] }) -join ','
