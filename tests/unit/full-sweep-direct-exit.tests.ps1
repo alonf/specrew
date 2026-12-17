@@ -104,25 +104,34 @@ try {
     Assert-Case ($leftCaseFiles.Count -eq 0) 'the sweep leaves no case file behind'
 
     # The hook is Pester's own and may change (the reviewer's ruling, 17 Dec 2026): without it a green file stays green, a
-    # red one stays red with the same output, and the sweep says that no case was noted.
+    # red one stays red with the same output, and the sweep says that no case was noted. The same holds for a hook that
+    # still exists but hands over something else: the loss is said, never shown as a case without a name or a wrong result.
     $hooklessRunner = Join-Path $fixtureTests 'full-powershell-test-sweep.ps1'
     $runnerText = [IO.File]::ReadAllText($hooklessRunner)
-    $hooklessText = $runnerText.Replace('New-PluginObject -Name', 'New-PluginObjectThatIsGone -Name')
-    Assert-Case ($hooklessText -cne $runnerText) 'the fixture takes the hook away'
-    [IO.File]::WriteAllText($hooklessRunner, $hooklessText, [Text.UTF8Encoding]::new($false))
     Remove-Item -LiteralPath (Join-Path $fixtureTests 'stopped.Tests.ps1'), (Join-Path $fixtureTests 'dies.Tests.ps1') -Force
-    & git -C $fixtureRoot add -A -- tests
-    & git -C $fixtureRoot commit --quiet -m 'fixture: no hook'
-    if ($LASTEXITCODE -ne 0) { Fail 'Could not commit the fixture without the hook.' }
-    $env:RUNNER_TEMP = $fixtureRunnerTemp
-    $output = @(& pwsh -NoProfile -File $hooklessRunner -MaxParallel 2 2>&1)
-    $exitCode = $LASTEXITCODE
-    $env:RUNNER_TEMP = $savedRunnerTemp
-    $hooklessLog = $output -join "`n"
-    $hookless = @(Get-Content -LiteralPath (Join-Path $fixtureRunnerTemp 'specrew-full-sweep-failures.json') -Raw | ConvertFrom-Json)
-    Assert-Case ($exitCode -eq 1 -and $hooklessLog -match 'files=2, pester=2, scripts=0, failed=1' -and $hooklessLog -notmatch 'passes\.Tests\.ps1') 'without the hook a green file stays green'
-    Assert-Case ($hookless.Count -eq 1 -and $hookless[0].path -match 'fails\.Tests\.ps1$' -and $hookless[0].exit_code -eq 1 -and [string]$hookless[0].output -match '^FAILED: fails\.is red' -and [string]$hookless[0].output -notmatch 'PluginObject') 'without the hook a red file is red for its own reason, with the same output'
-    Assert-Case ($hooklessLog -match 'fails\.Tests\.ps1: no case started, or Pester noted none') 'without the hook the sweep says that no case was noted'
+    $hookChanges = @(
+        @{ Name = 'without the hook'; From = 'New-PluginObject -Name'; To = 'New-PluginObjectThatIsGone -Name'; Says = 'fails\.Tests\.ps1: no case started, or Pester noted none' }
+        @{ Name = 'with a hook that hands over no case'; From = '$Context.Test'; To = '$Context.CaseThatMoved'; Says = 'fails\.Tests\.ps1: no case started, or Pester noted none' }
+        @{ Name = 'with a hook that no longer gives the error'; From = 'ErrorRecord'''''; To = 'ErrorThatMoved'''''; Says = 'took [0-9.]+ s: Unknown fails\.is red' }
+        @{ Name = 'with a hook that never ends a case'; From = '& $n ''''E'''''; To = '& $n ''''X'''''; Says = 'started at [0-9.]+ s, no end was noted: fails\.is red' }
+    )
+    foreach ($change in $hookChanges) {
+        $changedText = $runnerText.Replace($change.From, $change.To)
+        Assert-Case ($changedText -cne $runnerText) ('the fixture runs {0}' -f $change.Name)
+        [IO.File]::WriteAllText($hooklessRunner, $changedText, [Text.UTF8Encoding]::new($false))
+        & git -C $fixtureRoot add -A -- tests
+        & git -C $fixtureRoot commit --quiet --allow-empty -m 'fixture: another hook'
+        if ($LASTEXITCODE -ne 0) { Fail 'Could not commit the fixture with another hook.' }
+        $env:RUNNER_TEMP = $fixtureRunnerTemp
+        $output = @(& pwsh -NoProfile -File $hooklessRunner -MaxParallel 2 2>&1)
+        $exitCode = $LASTEXITCODE
+        $env:RUNNER_TEMP = $savedRunnerTemp
+        $changedLog = $output -join "`n"
+        $changed = @(Get-Content -LiteralPath (Join-Path $fixtureRunnerTemp 'specrew-full-sweep-failures.json') -Raw | ConvertFrom-Json)
+        Assert-Case ($exitCode -eq 1 -and $changedLog -match 'files=2, pester=2, scripts=0, failed=1' -and $changedLog -notmatch 'passes\.Tests\.ps1') ('{0} a green file stays green' -f $change.Name)
+        Assert-Case ($changed.Count -eq 1 -and $changed[0].path -match 'fails\.Tests\.ps1$' -and $changed[0].exit_code -eq 1 -and [string]$changed[0].output -match '^FAILED: fails\.is red' -and [string]$changed[0].output -notmatch 'PluginObject|Moved') ('{0} a red file is red for its own reason, with the same output' -f $change.Name)
+        Assert-Case ($changedLog -match $change.Says -and $changedLog -notmatch 'Passed fails\.is red|s: (Passed|Failed|Skipped|Unknown)?\s*(\n|$)|s later:') ('{0} the sweep says what it could not note' -f $change.Name)
+    }
     if ($caseFailures.Count -gt 0) { Fail ("{0} of the case-time checks failed. Output:`n{1}" -f $caseFailures.Count, $text) }
 }
 finally {
