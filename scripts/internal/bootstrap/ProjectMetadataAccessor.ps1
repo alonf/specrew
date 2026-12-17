@@ -570,6 +570,12 @@ function Get-SpecrewWorkshopLifecycleState {
                 return New-WorkshopStateResult -Status 'invalid' -Reason 'workshop-pre-agenda-spec-size-invalid' -AgendaStatus $agendaStatus
             }
 
+            # Feature 207 E127: the human typed the phrase that skips the workshop, and the product-domain answer is recorded.
+            if ($humanTurnContract -eq 'typed-turns-v1' -and (Get-Command Test-SpecrewWorkshopSkipStands -ErrorAction SilentlyContinue) -and
+                (Test-SpecrewWorkshopSkipStands -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef)) {
+                return New-WorkshopStateResult -Status 'complete' -Reason 'workshop-skipped-by-human' -AgendaStatus $agendaStatus
+            }
+
             return New-WorkshopStateResult -Status 'active' -Reason 'workshop-pre-agenda-active' `
                 -Remaining @('product-domain') -CurrentLens 'product-domain' -AgendaStatus $agendaStatus
         }

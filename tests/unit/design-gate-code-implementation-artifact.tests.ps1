@@ -31,6 +31,7 @@ function Assert-True { param([bool]$Condition, [string]$Message) if (-not $Condi
 # which is exactly why the gate resolves the path inline).
 . (Join-Path $PSScriptRoot '..\..\scripts\internal\design-analysis-gate.ps1')
 . (Join-Path $PSScriptRoot '..\..\scripts\internal\code-implementation-lens.ps1')
+. (Join-Path $PSScriptRoot '..\support\typed-workshop.ps1')
 
 # A unique marker that isolates the #2904 manifest-presence error from every other floor error.
 $marker = '#2904'
@@ -106,6 +107,8 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $mapDir 'applicability-map.json'), '{"always_on":["architecture-core"],"questions":[]}', [System.Text.UTF8Encoding]::new($false))
     [System.IO.File]::WriteAllText((Join-Path $featDir 'spec.md'), "# Spec`nThis governance lifecycle feature changes boundary enforcement and validation.", [System.Text.UTF8Encoding]::new($false))
     [System.IO.File]::WriteAllText((Join-Path $featDir 'lens-applicability.json'), $completeCodeLens, [System.Text.UTF8Encoding]::new($false))
+    # Feature 207 E127: with the human's typed answers, so only the manifest is missing.
+    Add-SpecrewTestTypedAnswers -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
 
     $wiringBlocked = $false
     try { Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature' | Out-Null }

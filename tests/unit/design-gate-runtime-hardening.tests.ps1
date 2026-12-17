@@ -235,6 +235,7 @@ try {
     # a substantive spec make the intake required.
     $specifyRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("specrew-141-specify-gate-" + [guid]::NewGuid().ToString('N'))
     try {
+        . (Join-Path $PSScriptRoot '..\support\typed-workshop.ps1')
         $mapDir = Join-Path $specifyRoot 'extensions\specrew-speckit\knowledge\design-lenses'
         $featDir = Join-Path $specifyRoot 'specs\001-test-feature'
         $null = New-Item -ItemType Directory -Path $mapDir -Force
@@ -254,15 +255,18 @@ try {
 
         # (2) feature-level artifact present -> the gate PASSES.
         [System.IO.File]::WriteAllText((Join-Path $featDir 'lens-applicability.json'), '{"schema":"v1","selected":["architecture-core"]}', [System.Text.UTF8Encoding]::new($false))
-        $specifyOk = Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
-        Assert-True ($null -ne $specifyOk -and $specifyOk.Valid -eq $true) 'FR-027: sync-specify is allowed once the feature-level lens artifact exists'
-        Write-Pass 'FR-027/A3: specify boundary passes once the lens-intake artifact is recorded'
+        # Feature 207 E127: the file alone is not the workshop; the human's typed answers are.
+        $fileOnly = ''
+        try { $null = Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature' } catch { $fileOnly = [string]$_.Exception.Message }
+        Assert-True ($fileOnly -match 'Nothing written is lost') 'FR-027: the lens artifact without the human''s typed answers does not finish specify'
+        Write-Pass 'FR-027/A3: the lens-intake artifact alone does not pass the specify boundary'
 
         # (2b) SC-021 (Amendment A4) — the per-lens workshop FLOOR fires HERE, on the FEATURE-level
         # workshop artifact (the i007 dogfood fix: the earlier wiring checked the iteration-level
         # questionnaire and no-opped). An A4 workshop artifact (workshop_intake) with an INCOMPLETE
         # per-lens record blocks sync-specify and names the lens; a complete record passes.
         [System.IO.File]::WriteAllText((Join-Path $featDir 'lens-applicability.json'), '{"schema":"v2","workshop_intake":true,"selected":["architecture-core"],"workshop":{"architecture-core":{"agenda":["q1"],"decision":"<TBD>","depth":"moderate"}}}', [System.Text.UTF8Encoding]::new($false))
+        Add-SpecrewTestTypedAnswers -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
         $sc021Blocked = $false
         try { Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature' | Out-Null }
         # W46: the refusal names the lens and what is incomplete, not the requirement id (see the
@@ -270,6 +274,7 @@ try {
 catch { $sc021Blocked = ($_.Exception.Message -match 'architecture-core' -and $_.Exception.Message -cnotmatch '\b(?:SC|FR|NFR)-[0-9]{1,4}\b') }
         Assert-True $sc021Blocked 'SC-021: sync-specify is BLOCKED when an A4 workshop artifact has an incomplete per-lens record (names the lens)'
         [System.IO.File]::WriteAllText((Join-Path $featDir 'lens-applicability.json'), '{"schema":"v2","workshop_intake":true,"selected":["architecture-core"],"workshop":{"architecture-core":{"agenda":["q1"],"decision":"modular monolith","depth":"expert-terse","moved_on":true}}}', [System.Text.UTF8Encoding]::new($false))
+        Add-SpecrewTestTypedAnswers -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
         $sc021Ok = Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
         Assert-True ($null -ne $sc021Ok -and $sc021Ok.Valid -eq $true) 'SC-021: sync-specify passes once each selected lens has a complete workshop record'
         Write-Pass 'SC-021: specify gate enforces the per-lens workshop floor on the feature-level artifact (i007 dogfood fix)'
@@ -280,18 +285,21 @@ catch { $sc021Blocked = ($_.Exception.Message -match 'architecture-core' -and $_
         # plus matching confirmation_scope; grandfather-safe (no marker -> no-op). Proven through the REAL gate
         # entry, not only the unit floor.
         [System.IO.File]::WriteAllText((Join-Path $featDir 'lens-applicability.json'), '{"schema":"v2","workshop_intake":true,"confirmation_required":true,"selected":["architecture-core"],"workshop":{"architecture-core":{"agenda":["q1"],"decision":"modular monolith","depth":"expert-terse","moved_on":true}}}', [System.Text.UTF8Encoding]::new($false))
+        Add-SpecrewTestTypedAnswers -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
         $sc026Blocked = $false
         try { Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature' | Out-Null }
         # W46: the refusal names the lens and the missing provenance, not the requirement id.
         catch { $sc026Blocked = ($_.Exception.Message -match 'confirmation provenance' -and $_.Exception.Message -match 'architecture-core') }
         Assert-True $sc026Blocked 'SC-026: sync-specify is BLOCKED when a confirmation_required artifact omits a lens provenance (fires through the real gate entry, names the lens)'
         [System.IO.File]::WriteAllText((Join-Path $featDir 'lens-applicability.json'), '{"schema":"v2","workshop_intake":true,"confirmation_required":true,"selected":["architecture-core"],"workshop":{"architecture-core":{"agenda":["q1"],"decision":"modular monolith","depth":"expert-terse","moved_on":true,"confirmation":"human-confirmed","confirmation_scope":"lens-question"}}}', [System.Text.UTF8Encoding]::new($false))
+        Add-SpecrewTestTypedAnswers -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
         $sc026Ok = Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
         Assert-True ($null -ne $sc026Ok -and $sc026Ok.Valid -eq $true) 'SC-026: sync-specify passes once each lens declares valid confirmation provenance + scope'
         [System.IO.File]::WriteAllText((Join-Path $featDir 'lens-applicability.json'), '{"schema":"v2","workshop_intake":true,"selected":["architecture-core"],"workshop":{"architecture-core":{"agenda":["q1"],"decision":"modular monolith","depth":"expert-terse","moved_on":true}}}', [System.Text.UTF8Encoding]::new($false))
-        $sc026Grandfather = Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature'
-        Assert-True ($null -ne $sc026Grandfather -and $sc026Grandfather.Valid -eq $true) 'SC-026: pre-A7 artifact (no confirmation_required) -> SC-026 no-op through the real gate (grandfather-safe)'
-        Write-Pass 'SC-026: specify gate enforces the per-lens confirmation provenance floor (wired through the real entry; grandfather-safe)'
+        $olderFile = ''
+        try { $null = Invoke-SpecrewSpecifyBoundaryLensGate -ProjectRoot $specifyRoot -FeatureRef '001-test-feature' } catch { $olderFile = [string]$_.Exception.Message }
+        Assert-True ($olderFile -match 'architecture-core' -and $olderFile -match 'confirmed again') 'a file from before confirmations were kept is refused, and the refusal names what to confirm again'
+        Write-Pass 'SC-026: specify gate enforces the per-lens confirmation provenance floor (wired through the real entry)'
 
         # (3) no applicability map (downstream project without lenses) -> graceful no-op (null).
         Remove-Item -LiteralPath (Join-Path $featDir 'lens-applicability.json') -Force

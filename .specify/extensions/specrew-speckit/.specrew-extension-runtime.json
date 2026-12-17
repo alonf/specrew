@@ -264,7 +264,7 @@
     },
     {
       "path": "scripts/declare-turn-end.ps1",
-      "sha256": "a0db988fc8052df2bbb501fa4c6d0ec23129d9e895c55b4e96d23d5a51160e35"
+      "sha256": "f4fdfffee3244d62e6d4aed822b81e68f6d965be5461612aa5aabdda9a6ce469"
     },
     {
       "path": "scripts/deploy-refocus-hooks.ps1",
@@ -416,7 +416,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "922ffb4f55548178e8d0588867856d1f8bc156ca5774c3acef42e345546285e5"
+      "sha256": "eefba96f866e01e101f69c7781a164f453dd6dd7cb2e6e13e3090f68da226a0d"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -484,7 +484,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "bf9e5beaf83e5f05f3c37d982178194bef264f8696d22dc20c33775c78595cc3"
+      "sha256": "45bbaa4bea812aae1e2409ba1236f4751c3f9a4cb3536c8e7c78213101f87f7c"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",
@@ -560,7 +560,7 @@
     },
     {
       "path": "squad-templates/skills/design-workshop.md",
-      "sha256": "07fe5e64c4851fec1baaa68d3f1a65bca89be4093dc4682b32b2c8d9b1edf35c"
+      "sha256": "5525bebf5ddc1a5cbae951294b8ea73e2a3f79da61550c7dc637eb44dc2dd822"
     },
     {
       "path": "squad-templates/skills/drift-check.md",

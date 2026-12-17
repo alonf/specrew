@@ -487,6 +487,8 @@ Goal: produce a requirement-traceable plan before execution starts.
 
 > **Before the plan: the Design Workshop.** For substantive features, planning does not start from a blank page. The Crew facilitates a [Design Workshop](methodology/design-workshop-methodology.md) at intake (selecting the design lenses that matter) and again at the design-analysis stop (co-designing the component map, responsibilities, and flows with you before alternatives are compared). The human-selected design option recorded in `design-analysis.md` is authoritative plan input — `plan.md` must consume it, not re-decide it.
 >
+> **If you do not want the workshop for a feature**, type `skip the design workshop` as the whole message while the product-domain or agenda question is on screen. Specrew records it for that feature only and says so. The product-domain questions are still asked. If you change your mind, ask for the agenda: showing it opens the workshop again. Without your typed answers or this line, `specify` does not complete, and nothing already written is lost.
+>
 > The workshop persists durable artifacts you can review: the product & problem domain record at `specs/<feature>/workshop/product-domain.{md,yml}` (users, pain, MVP, constraints — captured before any technical lens), and, for code-writing features, a per-feature `specs/<feature>/implementation-rules.yml` manifest of the implementation-craft rules selected from Specrew's shipped `code-rules.yml` catalog. At implement time, the code-implementation lens's implement-time guidance skill reads that manifest — plus an optional project-wide `code-rules.local.yml` overlay for your company/org rules — and guides the coding agent as it writes. It is guidance, not a review-time gate.
 
 Minimum artifact: `plan.md`

@@ -103,6 +103,12 @@ phase — the pre-technical product/problem grounding. It is **always applicable
 before any technical lens or the applicability questionnaire. It is NOT a row in
 `applicability-map.json`; it is the first-stage phase ahead of the deterministic selector.
 
+**Skipping the whole workshop is the human's own typed line.** Only when you ask whether to hold the workshop, or when the
+specify gate refuses because none is recorded, say that a human who does not want one can type only this as the message:
+`skip the design workshop`. Never recommend it and never type or record it yourself. It counts only when typed alone, while a
+product-domain or agenda question is on screen with its two lines, and only for that feature. The product-domain questions are
+still asked. After a skip, show an agenda only when the human asks for the workshop: showing it opens the workshop again.
+
 0. **Establish durable pre-agenda controller state before the first product-domain question.** Immediately
    after the feature scaffold creates its nonempty `spec.md`, and only when the feature-level
    `lens-applicability.json` is absent, run:

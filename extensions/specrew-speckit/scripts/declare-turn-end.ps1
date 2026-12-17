@@ -145,6 +145,19 @@ if ($Kind -eq 'boundary') {
         $declaredMarker = [string]$stop.marker
         $approvalPhrase = [string]$stop.approval_phrase
         # The lines the reply must carry, from the record: the four responses, then the marker last.
+        # Feature 207 E127: an approval of specify says when the workshop was skipped and that skip could not be checked, or when
+        # Specrew could not look it up.
+        if ($declaredBoundary -cmatch '(?:->|\u2192)\s*specify\s*$') {
+            try {
+                . (Join-Path $PSScriptRoot 'workshop-authority-store.ps1')
+                $skipLine = Get-SpecrewWorkshopSkipPacketLine -ProjectRoot $root -FeatureRef ([string]$stop.feature)
+                if ($skipLine) { $machineLines.Add($skipLine); $machineLines.Add('') }
+            }
+            catch {
+                # The approval lines stand, and the human is told that this was not checked.
+                $machineLines.Add(('Specrew could not check whether the design workshop of feature {0} was skipped.' -f [string]$stop.feature)); $machineLines.Add('')
+            }
+        }
         foreach ($line in @(Get-SpecrewVerdictResponseLines -ApprovalPhrase $approvalPhrase)) { $machineLines.Add($line) }
         # Feature 207 E103: the marker is invisible, so the line above it says which boundary the approval is for.
         if (-not [string]::IsNullOrWhiteSpace($declaredBoundary)) { $machineLines.Add(('Boundary: {0}' -f $declaredBoundary.Trim())) }

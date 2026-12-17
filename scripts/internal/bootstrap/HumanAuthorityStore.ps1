@@ -3730,13 +3730,14 @@ function Test-SpecrewAuthorizationRecordSender {
     # the record's turn was typed by the human (or its record carries none of the sender fields, journaled); $false
     # otherwise, after telling the human what to do next.
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose)
+    # -ReadOnly (feature 207 E127): the same answer, storing no sender and printing nothing, for a reader that only looks.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose, [switch]$ReadOnly)
     if ($null -eq $Record) { return $false }
     $turnIdentity = if ($Record -is [System.Collections.IDictionary]) { [string]$Record['turn_identity'] } elseif ($Record.PSObject.Properties['turn_identity']) { [string]$Record.turn_identity } else { '' }
     $hostKind = if ($Record -is [System.Collections.IDictionary]) { [string]$Record['host_kind'] } elseif ($Record.PSObject.Properties['host_kind']) { [string]$Record.host_kind } else { '' }
     # Feature 207 E93 fix 3: a record that names no host is looked up on the host its turn's ledger row names
     # (Resolve-SpecrewAuthorizationSender), never on Claude by default.
-    $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $ProjectRoot -TurnIdentity $turnIdentity -Purpose $Purpose -HostKind $hostKind
+    $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $ProjectRoot -TurnIdentity $turnIdentity -Purpose $Purpose -HostKind $hostKind -NoRecord:$ReadOnly
     if ([bool]$sender.accepted -and $null -ne $sender.turn) {
         # Maintainer ruling 2026-11-12: the record is bound to what its turn said. Its kind must be that turn's act, and its
         # text must be what the turn said (the phrase, or the phrase with the same-line instruction the turn carried).
@@ -3750,13 +3751,15 @@ function Test-SpecrewAuthorizationRecordSender {
         else {
             $binding = Test-SpecrewAuthorizationRecordMatchesTurn -Record $Record -Turn $sender.turn
             Add-SpecrewSenderLookupMemo -Key $bindingKey -Value ([bool]$binding)
-        }        if (-not $binding) {
+        }
+        if (-not $binding) {
+            if ($ReadOnly) { return $false }
             $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose }
             try { [Console]::Error.WriteLine(("Specrew: this {0} was not used: the message it cites does not say it. Nothing else changed. To approve, type the line yourself in the terminal session." -f $what)) } catch { $null = $_ }
             return $false
         }
     }
-    if (-not [bool]$sender.accepted) {
+    if (-not [bool]$sender.accepted -and -not $ReadOnly) {
         try { [Console]::Error.WriteLine([string]$sender.message) } catch { $null = $_ }
     }
     return [bool]$sender.accepted

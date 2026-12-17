@@ -8796,9 +8796,9 @@ function Test-SpecrewAuthorizationSenderForUse {
     # bootstrap store's (Test-SpecrewAuthorizationRecordSender): an authorization is used only when the human typed the
     # message it came from. This file is loaded by the sync scripts without the bootstrap store, so the check is loaded on
     # demand from the engine beside this file, or the installed module. A check that cannot be loaded refuses: an
-    # authorization whose sender cannot be confirmed is not used.
+    # authorization whose sender cannot be confirmed is not used. -ReadOnly: the same answer, storing and printing nothing.
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose)
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Record, [AllowNull()][AllowEmptyString()][string]$Purpose, [switch]$ReadOnly)
     if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
         # Iteration review round C, finding 1: the check is loaded through the pin-aware loader beside this file
         # (Import-SpecrewAuthorizationSenderCheck): a configured live-engine pin is its only source, and an unusable pin, or
@@ -8811,6 +8811,7 @@ function Test-SpecrewAuthorizationSenderForUse {
         catch { $null = $_ }
     }
     if (-not (Get-Command Test-SpecrewAuthorizationRecordSender -ErrorAction SilentlyContinue)) {
+        if ($ReadOnly) { return $false }
         $what = if ([string]::IsNullOrWhiteSpace($Purpose)) { 'approval' } else { $Purpose }
         $pinned = Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf
         $text = if ($pinned) { "Specrew: this {0} was not used, because the reviewed engine this project is pinned to cannot confirm that you typed it (the pinned copy has no such check, or cannot be used). Nothing else changed. The crew can move the pin to a reviewed commit that has the check (scripts/internal/live-engine-pin.ps1); ask it to, then type the line again in the terminal session." }
@@ -8818,6 +8819,7 @@ function Test-SpecrewAuthorizationSenderForUse {
         try { [Console]::Error.WriteLine(($text -f $what)) } catch { $null = $_ }
         return $false
     }
+    if ($ReadOnly) { return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $Record -Purpose $Purpose -ReadOnly) }
     return [bool](Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $Record -Purpose $Purpose)
 }
 
