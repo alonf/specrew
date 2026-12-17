@@ -22,13 +22,14 @@
 
 ## Summary
 
-**Total drift events**: 54
-**Resolution rate**: 94% (51/54 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
-DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122 and E124 to E126: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
+**Total drift events**: 57
+**Resolution rate**: 91% (52/57 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+DRIFT-053, its fixes in, open until E116 is fixed; DRIFT-054, its fixes in, open on E122 and E124 to E126;
+DRIFT-055, its fixes in, open on E127 and E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
 DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050 and DRIFT-052, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
-DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records)
+DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records; DRIFT-056, test-only)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
@@ -2178,6 +2179,7 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
     sequence over the window, measured on the code before the fix as the red's base. Plus a mutation that drops the end
     stamp. Until then the CI work item runs the suite in its serial list with an E111 note, as a placement change, not
     a fix.
+  - The allowance reset is measured now, and the red gets a third case: see DRIFT-057.
 
 ### DRIFT-052 — E98, a turn token handed out again, and E112, the deploy suite's home (rework, iteration 1)
 
@@ -2584,6 +2586,39 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
 - **Class closure**: all suites were searched for limits in milliseconds, and the runtime and containment suites for limits in
   seconds. Other suites with real processes and a limit of a few seconds were not searched.
 - **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-057 — E111 measured for the allowance reset, and E129: typed approvals on Cursor and Antigravity (records, iteration 1)
+
+- **How measured**: at 0bb1bfb3d, in temporary projects with a private home and the home hook files unchanged, with the real
+  prompt provider and the real `--remediate allowance-reset`. No real Cursor or Antigravity was started.
+- **E111, the allowance reset**, the same on both hosts when the hook names no transcript. One typed line, the prompt hook run
+  twice, then two attempts to use a reset:
+  - no gap, or 6 s between the runs, both before the first use: 1 reset. The second run replaces the waiting reset.
+  - run, use, second run (at once or 6 s later), use: **2 resets from one typed line**.
+  - So a longer window alone cannot fix it. The red in iteration 2, first in the capture group, gets this case: one typed line
+    counts once, whether or not the first reset was used.
+- **E129, filed (major, not a blocker), not fixed here**: a typed approval on these two hosts can be lost or refused. E129
+  itself approves nothing that was not typed; the double count above is E111's.
+  - **Refused when used, if the hook names a transcript**: the approval is recorded, then refused with "could not find the message
+    it came from", although the message is in the transcript in the form our reader knows. The lookup needs a message id, and
+    neither host declares one. Measured for an allowance reset and for a boundary approval (`plan -> tasks`), on both hosts. With no transcript named,
+    both are accepted as unverified. Claude's boundary approval, the control, is accepted as typed by the human.
+  - **Lost on Antigravity, if the host matches its documentation** (antigravity.google/docs/hooks.md, read 17 Dec): the message comes
+    as `lastUserInput`, which nothing in this repository names. Our deployed hook, given the documented payload, passed the provider
+    no message and turn origin "unknown". Our own tests send `prompt`, so they do not show it.
+  - The same page says `PreInvocation` "Fires before the model is called", sends an `invocationNum`, lists `transcriptPath` as a
+    common field and lists no message id. Read together, the hook runs again for each model call of a turn, with the same message.
+    That is our reading, not measured on a real host.
+  - Cursor's documentation could not be read: whether its prompt hook names a transcript is not known.
+  - **Rule for the fix**: the `lastUserInput` field and the repeat protection are fixed together, never the field alone. Reading the
+    field alone would deliver one line again at every later model call, which is E111's double count. The red is built from a captured payload, not from
+    the documentation.
+  - Next step: the capture joins the probe of both hosts already decided for before 0.40.0 stable (B5F-028).
+- **Release notes owed**, a known-issue line, drafted and not published: "On Cursor and Antigravity (experimental), Specrew may not
+  record an approval you type, or may record it and then refuse to use it. If this happens, continue the project in Claude
+  Code, Codex or Copilot CLI." The E111 double count has no line yet: the reviewer session is asked whether it gets one.
+- **Class closure**: NONE — records; the closure comes with the fixes of E111 and E129.
+- **Effort**: records; none.
 
 <!--
   Every new ### DRIFT-... event includes:
