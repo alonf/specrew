@@ -16,16 +16,8 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $initPath = Join-Path $repoRoot 'scripts/specrew-init.ps1'
 $ast = [Management.Automation.Language.Parser]::ParseFile($initPath, [ref]$null, [ref]$null)
 $function = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Set-ProjectGitLineEndings' }, $true))
-if ($function.Count -eq 1) { . ([scriptblock]::Create($function[0].Extent.Text)) }
-else {
-    # Before the function existed, the step was part of the script: the same lines, so that the checks below describe what it did.
-    function Set-ProjectGitLineEndings([string]$ProjectPath, [switch]$DryRun) {
-        if ($DryRun) { return 'would set local core.safecrlf + core.autocrlf to suppress CRLF warnings' }
-        $value = if ($IsWindows) { 'true' } else { 'input' }
-        & git -C $ProjectPath config --local core.safecrlf false 2>$null; & git -C $ProjectPath config --local core.autocrlf $value 2>$null; $global:LASTEXITCODE = 0
-        return "set local core.safecrlf=false + core.autocrlf=$value to suppress harmless CRLF warnings on first commit"
-    }
-}
+if ($function.Count -ne 1) { throw 'specrew-init.ps1 has no function Set-ProjectGitLineEndings.' }
+. ([scriptblock]::Create($function[0].Extent.Text))
 $base = Join-Path ([IO.Path]::GetTempPath()) ('e133g-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
 $saved = @{}; foreach ($name in @('GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM')) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $default = if ($IsWindows) { 'true' } else { 'input' }
