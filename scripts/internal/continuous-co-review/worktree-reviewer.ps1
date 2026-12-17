@@ -1643,7 +1643,7 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
             # atomic OS kill (job / group) -> snapshot-walk sweep, all inside the shared helper.
             # E114: every kill and every process spared is journaled and returned with the result (process_kills).
             $killLog = [System.Collections.Generic.List[object]]::new()
-            Stop-SpecrewProcessContainment -Containment $containment -GraceSeconds 5 -Journal $killLog -Reason 'reviewer: timeout'
+            Stop-SpecrewProcessContainment -StartedByThisRun -Containment $containment -GraceSeconds 5 -Journal $killLog -Reason 'reviewer: timeout'
             $sw.Stop()
             # BLOCKING co-review finding (T090/R1): the reviewer's stdout captured BEFORE the kill (including anything
             # flushed during the graceful window) lives in $outTask. Return it as the partial result so prose-salvage
@@ -1681,7 +1681,7 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
     finally {
         # Straggler reap + handle release, same semantics as the supervisor's finally: a background
         # process the reviewer left behind must not outlive the run, even on a clean exit.
-        try { Close-SpecrewProcessContainment -Containment $containment } catch { $null = $_ }
+        try { Close-SpecrewProcessContainment -StartedByThisRun -Containment $containment } catch { $null = $_ }
     }
 }
 
