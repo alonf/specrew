@@ -319,10 +319,11 @@ function Start-SweepFile {
         # own, and the sweep reads it only for a file that fails or times out. The child's stdout and stderr are not
         # touched. The notes come through the plugin hook Pester keeps for the VS Code runner. Pester warns that the
         # hook may change, and it runs before Pester fills in the case's result, so the error record gives the word here;
-        # nothing depends on the hook: every step swallows its own error, and without the hook the file
+        # a case without a path is not noted, and one without an error record ends as Unknown, so a changed hook shows.
+        # Nothing depends on the hook: every step swallows its own error, and without the hook the file
         # runs as before and the sweep says that no case was noted.
-        $caseHook = 'try { $n = { param($Mark, $Test, $Result) try { [IO.File]::AppendAllText(''CASELOG'', (@($Mark, [DateTime]::UtcNow.ToString(''o''), $Result, ($Test.Path -join ''.''), (@($Test.ExpandedPath, ($Test.Path -join ''.'')) | Where-Object { $_ } | Select-Object -First 1)) -replace ''\s+'', '' '' -join "`t") + "`n") } catch { $null = $_ } }.GetNewClosure(); ' +
-            '$s = { param($Context) try { & $n ''S'' $Context.Test '''' } catch { $null = $_ } }.GetNewClosure(); $e = { param($Context) try { $x = @($Context.Test.ErrorRecord | Where-Object { $_ }); & $n ''E'' $Context.Test $(if ($Context.Test.Skip) { ''Skipped'' } elseif ($x.Count -eq 0) { ''Passed'' } elseif ([string]$x[0].FullyQualifiedErrorId -match ''^PesterTest(Skipped|Inconclusive|Pending)'') { ''Skipped'' } else { ''Failed'' }) } catch { $null = $_ } }.GetNewClosure(); ' +
+        $caseHook = 'try { $n = { param($Mark, $Test, $Result) try { if (-not ($Test.Path -join '''')) { return }; [IO.File]::AppendAllText(''CASELOG'', (@($Mark, [DateTime]::UtcNow.ToString(''o''), $Result, ($Test.Path -join ''.''), (@($Test.ExpandedPath, ($Test.Path -join ''.'')) | Where-Object { $_ } | Select-Object -First 1)) -replace ''\s+'', '' '' -join "`t") + "`n") } catch { $null = $_ } }.GetNewClosure(); ' +
+            '$s = { param($Context) try { & $n ''S'' $Context.Test '''' } catch { $null = $_ } }.GetNewClosure(); $e = { param($Context) try { $x = @($Context.Test.ErrorRecord | Where-Object { $_ }); & $n ''E'' $Context.Test $(if ($Context.Test.Skip) { ''Skipped'' } elseif ($null -eq $Context.Test.PSObject.Properties[''ErrorRecord'']) { ''Unknown'' } elseif ($x.Count -eq 0) { ''Passed'' } elseif ([string]$x[0].FullyQualifiedErrorId -match ''^PesterTest(Skipped|Inconclusive|Pending)'') { ''Skipped'' } else { ''Failed'' }) } catch { $null = $_ } }.GetNewClosure(); ' +
             '& (Get-Module Pester) { param($s, $e) $script:additionalPlugins = @(New-PluginObject -Name ''SpecrewCaseTimes'' -EachTestSetupStart $s -EachTestTeardownEnd $e) } $s $e } catch { $null = $_ }; '
         $caseHook = $caseHook.Replace('CASELOG', $caseLog.Replace("'", "''"))
         $command = "Import-Module Pester -MinimumVersion 5.0 -Force; $caseHook`$c=New-PesterConfiguration; `$c.Run.Path='$quoted'; `$c.Run.PassThru=`$true; `$c.Output.Verbosity='None'; `$r=Invoke-Pester -Configuration `$c; foreach (`$t in @(`$r.Failed)) { Write-Output ('FAILED: ' + `$t.ExpandedPath); if (`$t.ErrorRecord) { Write-Output ('  ' + (`$t.ErrorRecord | Out-String).Trim()) } }; exit ([int]((`$r.FailedCount -gt 0) -or (`$r.TotalCount -eq 0) -or (`$r.Result -ne 'Passed')))"
@@ -356,9 +357,10 @@ function Start-SweepFile {
     }
 }
 
-# The cases of one Pester file, as its child noted them: one line per ended case, then the cases that never ended.
+# The cases of one Pester file, as its child noted them: one line per ended case, then the cases without an end. Cases
+# run one after the other, so only the last of those, in a file that was stopped, can have been running.
 function Get-SweepCaseTimes {
-    param([Parameter(Mandatory)]$Running)
+    param([Parameter(Mandatory)]$Running, [switch]$TimedOut)
     if ($Running.kind -cne 'pester') { return }
     $origin = $Running.started.ToUniversalTime()
     $now = [DateTime]::UtcNow
@@ -369,12 +371,18 @@ function Get-SweepCaseTimes {
         $at = [DateTime]::MinValue
         if (-not [DateTime]::TryParse($stamp, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$at)) { continue }
         if ($mark -ceq 'S') { $open.Add([pscustomobject]@{ Path = $path; Name = $name; At = $at }); continue }
+        if ($mark -cne 'E') { continue }
         $begun = @($open | Where-Object { $_.Path -ceq $path }) | Select-Object -Last 1
         if ($null -eq $begun) { continue }
         $null = $open.Remove($begun)
         [string]::Format([cultureinfo]::InvariantCulture, 'ended at {0:F1} s, took {1:F1} s: {2} {3}', ($at - $origin).TotalSeconds, ($at - $begun.At).TotalSeconds, $caseResult, $name)
     }
-    foreach ($case in $open) {
+    for ($i = 0; $i -lt $open.Count; $i++) {
+        $case = $open[$i]
+        if (-not $TimedOut -or $i -lt $open.Count - 1) {
+            [string]::Format([cultureinfo]::InvariantCulture, 'started at {0:F1} s, no end was noted: {1}', ($case.At - $origin).TotalSeconds, $case.Name)
+            continue
+        }
         [string]::Format([cultureinfo]::InvariantCulture, 'started at {0:F1} s, still running {1:F1} s later: {2}', ($case.At - $origin).TotalSeconds, ($now - $case.At).TotalSeconds, $case.Name)
     }
 }
@@ -388,7 +396,7 @@ function Complete-SweepFile {
     else { $Running.process.WaitForExit() }
     $output = ((Get-Content -LiteralPath $Running.stdout -Raw -ErrorAction SilentlyContinue) + "`n" +
         (Get-Content -LiteralPath $Running.stderr -Raw -ErrorAction SilentlyContinue))
-    [string[]]$caseTimes = @(if ($TimedOut -or $Running.process.ExitCode -ne 0) { Get-SweepCaseTimes -Running $Running })
+    [string[]]$caseTimes = @(if ($TimedOut -or $Running.process.ExitCode -ne 0) { Get-SweepCaseTimes -Running $Running -TimedOut:$TimedOut })
     Remove-Item -LiteralPath $Running.stdout,$Running.stderr,$Running.case_log -Force -ErrorAction SilentlyContinue
     return [pscustomobject]@{
         index = $Running.index; path = $Running.file.FullName.Substring($repoRoot.Length + 1)
