@@ -2551,7 +2551,8 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
     just asked, and 0.7 to 1.1 s when that much tool work lies between.
   - `start-recovery-flow` ends red at the same FR-024 check on dfe851f24 (E67).
   - `position-key-identity` went red once in the run of 18 with 2 failed checks; the one our output kept is E111's (a slow
-    machine passes the 5 s window). Alone it is green, 3 of 3 on both commits. With 14 copies at once 9 are red on dfe851f24 and 12 on
+    machine passes the 5 s window). The other is lost, so "the same two checks" below is shown for the load runs, not for that
+    run. Our runner now keeps the whole output of every red suite. Alone it is green, 3 of 3 on both commits. With 14 copies at once 9 are red on dfe851f24 and 12 on
     the tip; with 20, all are red on both; always the same two "one after
     the other" checks. One prompt hook takes 3.05 s on dfe851f24 and 2.97 s
     on the tip (median of 12), so E84b did not slow it. At 3 s on a quiet machine the 5 s window has little room: noted for E111.
@@ -2563,6 +2564,25 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   `pwsh -File`, all seven exit 0 on both commits. The runner now starts suites that way.
 - **Class closure**: one search decides what the human was shown, for the turn end and the prompt hook alike, and the new lane
   `f207-i001-workshop-question` runs its three suites. Records trusted because they look old: closed for E84b, open in E127.
+- **Effort**: rework, outside the cap; not yet rated.
+
+### DRIFT-056 — Runtime tests whose time limit was shorter than a busy machine needs (test-only, iteration 1)
+
+- **What**: `review-posix-runtime` gave an injected macOS membership probe 100 ms to succeed on its third try and went red on a
+  loaded CI runner (job 153795009820, on the CI crew's branch). It now has 5,000 ms, the parameter's maximum (fe3e80a6b). The
+  calls that must refuse keep 25 and 100 ms: a slow machine cannot turn a refusal into a success.
+- **Same kind, fixed with it**: in `review-posix-runtime` and `review-windows-runtime`, a run that must finish had 5 s and has
+  60 s, which costs nothing because it returns when the process ends. Runs that must time out only after their child process
+  exists had 1 s (Windows, twice), 3 and 5 s (POSIX) and 4 s (`inline-reviewer-containment`); all have 10 s, and take that much
+  longer.
+- **Shown with slowed fixtures**: on the old limits 1 (posix), 3 (windows) and 1 (inline) failed, on the new ones none. The inline
+  case has 5 s more than its limit, because a timed-out reviewer gets that long before the hard kill.
+- **Not changed, for a ruling**: in production the macOS membership check waits 1,000 ms, and a miss refuses the review launch.
+  Whether a busy Mac needs longer is not measured.
+- **Also seen**: "observes both stream drains concurrently" asserts an upper bound of 250 ms on a 25 ms wait. It checks speed, so
+  a slow machine can fail it. Another kind; left as it is.
+- **Class closure**: all suites were searched for limits in milliseconds, and the runtime and containment suites for limits in
+  seconds. Other suites with real processes and a limit of a few seconds were not searched.
 - **Effort**: rework, outside the cap; not yet rated.
 
 <!--
