@@ -405,3 +405,5 @@ tests/integration/validator-hardening-iteration1.ps1
 # Split in two on 16 Dec 2026 (devops/ci-speed; the maintainer's "yes to all").
 tests/integration/validator-hardening-iteration2-approval-reuse.ps1
 tests/integration/validator-hardening-iteration2-over-claim.ps1
+# devops/ci-speed Plan C (the maintainer's "1. yes", 17 Dec 2026); also per push, through the regression registry.
+tests/unit/retry-download.tests.ps1
