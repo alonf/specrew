@@ -132,6 +132,94 @@ try {
         Assert-Case ($changed.Count -eq 1 -and $changed[0].path -match 'fails\.Tests\.ps1$' -and $changed[0].exit_code -eq 1 -and [string]$changed[0].output -match '^FAILED: fails\.is red' -and [string]$changed[0].output -notmatch 'PluginObject|Moved') ('{0} a red file is red for its own reason, with the same output' -f $change.Name)
         Assert-Case ($changedLog -match $change.Says -and $changedLog -notmatch 'Passed fails\.is red|s: (Passed|Failed|Skipped|Unknown)?\s*(\n|$)|s later:') ('{0} the sweep says what it could not note' -f $change.Name)
     }
+
+    # A PESTER RUN THAT BREAKS OUTSIDE A CASE SAYS WHY (devops/ci-speed, dry run 49948722861: every case of a file failed
+    # without a reason, because the error belonged to the run around them). 'framework' is that run: Pester's own start
+    # fails before the first case. It replaces Pester's function inside the child only, and no registry key is touched.
+    Get-ChildItem -LiteralPath $fixtureTests -Filter '*.Tests.ps1' -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+    $brokenFixtures = [ordered]@{
+        'found.Tests.ps1' = @("throw 'FOUND-SENTINEL'", "Describe 'found' {", "    It 'never starts' { 1 | Should -Be 1 }", '}')
+        'block.Tests.ps1' = @("Describe 'block' {", "    BeforeAll { throw 'BLOCK-SENTINEL' }", "    It 'never starts' { 1 | Should -Be 1 }", '}')
+        'root.Tests.ps1' = @("BeforeAll { throw 'ROOT-SENTINEL' }", "Describe 'root' {", "    It 'never starts' { 1 | Should -Be 1 }", '}')
+    }
+    if ($IsWindows) {
+        $brokenFixtures['framework.Tests.ps1'] = @("& (Get-Module Pester) { function script:Get-TempRegistry { throw 'FRAMEWORK-SENTINEL' } }", "Describe 'framework' {", "    It 'never starts' { 1 | Should -Be 1 }", '}')
+    }
+    foreach ($name in $brokenFixtures.Keys) {
+        [IO.File]::WriteAllText((Join-Path $fixtureTests $name), (($brokenFixtures[$name] -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+    }
+    [IO.File]::WriteAllText($hooklessRunner, $runnerText, [Text.UTF8Encoding]::new($false))
+    & git -C $fixtureRoot add -A -- tests
+    & git -C $fixtureRoot commit --quiet -m 'fixture: broken runs'
+    if ($LASTEXITCODE -ne 0) { Fail 'Could not commit the broken fixtures.' }
+    $env:RUNNER_TEMP = $fixtureRunnerTemp
+    $output = @(& pwsh -NoProfile -File $hooklessRunner -MaxParallel 4 -TraceFiles 2>&1)
+    $exitCode = $LASTEXITCODE
+    $env:RUNNER_TEMP = $savedRunnerTemp
+    $brokenLog = $output -join "`n"
+    $broken = @(Get-Content -LiteralPath (Join-Path $fixtureRunnerTemp 'specrew-full-sweep-failures.json') -Raw | ConvertFrom-Json)
+    Assert-Case ($exitCode -eq 1 -and $broken.Count -eq $brokenFixtures.Count -and @($broken | Where-Object { $_.status -cne 'failed' -or $_.exit_code -ne 1 }).Count -eq 0) 'every broken run is a failed file with exit code 1'
+    foreach ($name in $brokenFixtures.Keys) {
+        $sentinel = ($name -replace '\..*$', '').ToUpperInvariant() + '-SENTINEL'
+        $entry = @($broken | Where-Object { [IO.Path]::GetFileName(($_.path -replace '\\', '/')) -ceq $name })
+        Assert-Case ($entry.Count -eq 1 -and [string]$entry[0].output -match ('BROKEN OUTSIDE A CASE[\s\S]*' + $sentinel)) ('{0}: the failures file holds the reason' -f $name)
+        Assert-Case ($brokenLog -match ('BROKEN OUTSIDE A CASE[\s\S]*' + $sentinel)) ('{0}: the log holds the reason' -f $name)
+    }
+
+    # PESTER'S ROOT KEY IS THERE BEFORE THE FIRST FILE STARTS (the same dry run; the reviewer's ruling, 17 Dec 2026). Two
+    # Pester files that start together on a fresh Windows machine can collide over creating it. These checks use keys of
+    # their own, never HKCU:\Software\Pester, and remove them by name.
+    if ($IsWindows) {
+        Get-ChildItem -LiteralPath $fixtureTests -Filter '*.Tests.ps1' -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+        $ownKey = 'Software\SpecrewSweepTest-' + [guid]::NewGuid().ToString('N')
+        $asksForKey = "if (-not (Test-Path -LiteralPath 'HKCU:\$ownKey')) { Write-Host 'NO-KEY-SENTINEL'; exit 1 }`nexit 0`n"
+        [IO.File]::WriteAllText((Join-Path $fixtureTests 'asks-for-key.tests.ps1'), $asksForKey, [Text.UTF8Encoding]::new($false))
+        & git -C $fixtureRoot add -A -- tests
+        & git -C $fixtureRoot commit --quiet -m 'fixture: the key'
+        if ($LASTEXITCODE -ne 0) { Fail 'Could not commit the key fixture.' }
+        $env:RUNNER_TEMP = $fixtureRunnerTemp
+        try {
+            Assert-Case (-not (Test-Path -LiteralPath "HKCU:\$ownKey")) 'the fixture starts without the key'
+            $output = @(& pwsh -NoProfile -File $hooklessRunner -PesterRegistrySubKey $ownKey 2>&1)
+            Assert-Case ($LASTEXITCODE -eq 0) 'the key exists before the first file starts'
+            # The sweep opens or creates the key in one step and never looks first. So a key that another process made a
+            # moment before is the same case as this one, and it must be kept as it is.
+            $null = New-Item -Path "HKCU:\$ownKey" -ErrorAction SilentlyContinue
+            $null = New-ItemProperty -LiteralPath "HKCU:\$ownKey" -Name 'kept' -Value 'yes' -ErrorAction SilentlyContinue
+            $null = New-Item -Path "HKCU:\$ownKey\child" -ErrorAction SilentlyContinue
+            $output = @(& pwsh -NoProfile -File $hooklessRunner -PesterRegistrySubKey $ownKey 2>&1)
+            Assert-Case ($LASTEXITCODE -eq 0 -and (Get-ItemPropertyValue -LiteralPath "HKCU:\$ownKey" -Name 'kept') -ceq 'yes' -and (Test-Path -LiteralPath "HKCU:\$ownKey\child")) 'a key that another process has made is no error, and is kept with what it holds'
+        }
+        finally { Remove-Item -LiteralPath "HKCU:\$ownKey" -Recurse -Force -ErrorAction SilentlyContinue }
+        # A key that appears at the same moment: the sweep's own call, taken from its source, made by six threads at once,
+        # 30 times, each time without the key. Looking first and then creating fails here in most of the rounds.
+        $createCall = [regex]::Match($runnerText, '\[Microsoft\.Win32\.Registry\]::CurrentUser\.CreateSubKey\(\$PesterRegistrySubKey\)\.Dispose\(\)').Value
+        $raceErrors = [Collections.Generic.List[string]]::new()
+        $raceKey = 'Software\SpecrewSweepTest-' + [guid]::NewGuid().ToString('N')
+        try {
+            for ($round = 0; $createCall -and $round -lt 30; $round++) {
+                Remove-Item -LiteralPath "HKCU:\$raceKey" -Recurse -Force -ErrorAction SilentlyContinue
+                $barrier = [Threading.Barrier]::new(6)
+                foreach ($message in @(1..6 | ForEach-Object -ThrottleLimit 6 -Parallel {
+                            $PesterRegistrySubKey = $using:raceKey
+                            $call = [scriptblock]::Create($using:createCall)
+                            if (-not ($using:barrier).SignalAndWait(30000)) { 'the six threads did not meet' }
+                            try { . $call } catch { $_.Exception.Message }
+                        })) { $raceErrors.Add([string]$message) }
+                if (-not (Test-Path -LiteralPath "HKCU:\$raceKey")) { $raceErrors.Add('no key after the round') }
+            }
+        }
+        finally { Remove-Item -LiteralPath "HKCU:\$raceKey" -Recurse -Force -ErrorAction SilentlyContinue }
+        Assert-Case ($createCall -and $raceErrors.Count -eq 0) ('a key that appears at the same moment is no error ({0})' -f $(if (-not $createCall) { 'the sweep makes no key' } elseif ($raceErrors.Count) { $raceErrors[0] } else { '30 rounds of six' }))
+        $output = @(& pwsh -NoProfile -File $hooklessRunner -PesterRegistrySubKey ('Software\' + ('x' * 300)) 2>&1)
+        $refused = $LASTEXITCODE
+        $refusedLog = $output -join "`n"
+        Assert-Case ($refused -eq 1 -and $refusedLog -match "FAIL: the sweep could not open or create Pester's registry key HKCU:\\Software\\x+" -and $refusedLog -notmatch 'NO-KEY-SENTINEL|asks-for-key|Per-file timings') 'a key that cannot be made stops the sweep with a message, before any file runs'
+        $env:RUNNER_TEMP = $savedRunnerTemp
+        Import-Module Pester -MinimumVersion 5.0
+        $pesterRoot = & (Get-Module Pester) { (Get-Command Get-TempRegistry).Definition }
+        Assert-Case ($runnerText -match "\`$PesterRegistrySubKey = '([^']+)'" -and $pesterRoot.Contains('HKEY_CURRENT_USER\' + $Matches[1] + "'")) 'the key the sweep makes is the one this Pester uses'
+    }
     if ($caseFailures.Count -gt 0) { Fail ("{0} of the case-time checks failed. Output:`n{1}" -f $caseFailures.Count, $text) }
 }
 finally {
