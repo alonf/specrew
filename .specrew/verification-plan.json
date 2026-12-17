@@ -428,6 +428,39 @@
         "source": ".specrew/verification-plan.json"
       },
       "label": "Feature 207 iteration 001, the workshop question suites (E84b), in a command of their own because f207-i001-suites is near its limit. workshop-question-marker: through the real turn-end and prompt hooks, an answer is recorded only for the workshop question that was shown, with its two lines, after the human's previous typed message; a message that asks something else, a marker for another lens, a forged question record and an unreadable Claude transcript record nothing, and the turn says why; a question left open by an earlier version is still answered. workshop-question-hosts: the same on Copilot, whose transcript is found from its session id and from nowhere else, and on Codex; where no transcript can be read the answer is used and the turn says it could not be checked; one typed message answers one question. workshop-repair-stale-question (F4): with a confirmed agenda, the repair clears an open question on a closed lens or on one that is not on the agenda, and names the next lens from the agenda and the human's receipts; it changes no decision and records no question. specify-workshop-evidence (E127): through the shipped workshop scripts, the prompt hook and the boundary sync, the specify gate passes only on typed answers or on the one typed phrase that skips the workshop, whatever the workshop file says about its age; a feature approved past specify is not stopped, and a refusal changes no file."
+    },
+    {
+      "command_id": "f207-i001-module-templates",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/unit/update-missing-template.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i001 workshop question suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 180,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 001, the suites of what the module ships and what specrew update does with it. update-missing-template (E131): update goes on when a project does not have a changed template file or has it empty; a file or an agent someone removed is not restored, and the summary says so; no .squad folder and no GitHub workflow on another forge is created."
     }
   ]
 }
