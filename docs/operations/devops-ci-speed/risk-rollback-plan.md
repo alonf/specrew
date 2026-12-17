@@ -84,8 +84,10 @@ the unsharded `-ListOnly` matched line for line).
 
 ### Rollback
 
-Revert the two commits (the sweep with its test and registry entry, and the workflow). The previous
-single-runner census then returns unchanged. Nothing outside the repository is changed by this item, so
+**Out of date since 16 December:** later commits changed the same files, so reverting the two commits no longer
+gives the single-runner census. To get it back, take the census job of 1697d4ff6's `publish-module.yml`, or set
+one shard in `release-census.yml` with its timeout raised. Neither is tested. As first written: revert the two
+commits (the sweep with its test and registry entry, and the workflow). Nothing outside the repository is changed by this item, so
 no other restore is needed. A tag already pushed to a sharded commit is the maintainer's to move.
 
 ## Change 2: the release census starts its longest files first
@@ -114,7 +116,7 @@ durations are in `tests/support/census-durations.json`, built by
 before a full green dry run of the whole workflow. Dry run 6 was red (`dry-run-evidence.md`).
 
 One change goes back to path order: add `-StartOrder Path` to the sweep call in the census step of
-`.github/workflows/publish-module.yml`. The files then start in path order with no cap on heavy files.
+`.github/workflows/release-census.yml` (until 55f4c9888 it was in `publish-module.yml`). The files then start in path order with no cap on heavy files.
 Every shard keeps its files, and the limits stay. It changes the release workflow, so it needs the
 maintainer's word like any other change there.
 
