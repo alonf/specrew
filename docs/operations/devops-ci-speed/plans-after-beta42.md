@@ -260,7 +260,7 @@ slower one raises it again.
 4. Keep the file's price in the partition's price table, so that the placement does not move.
 
 Speed is the median, over the shard's files of 5 to 100 s, of the time taken against `census-durations.json`.
-The 43 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
+The 47 timings on 17 December (dry run 3 recorded two shards; shard 4 of the publish run had two attempts):
 
 | Run | Shard 1 | Shard 2 | Shard 3 | Shard 4 |
 | --- | --- | --- | --- | --- |
@@ -275,6 +275,7 @@ The 43 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | Dry run 8 | 1.17 | 1.56 | 1.11 | 1.46 |
 | Dry run 9 | 0.94 | 1.52 | 1.32 | 0.77 |
 | Dry run 10 | 1.29 | 0.91 | 1.48 | 1.14 |
+| Dry run 11 | 0.84 | 1.50 | 1.45 | 1.52 |
 
 **Files above 75 % by this rule, with the limits of c7daf42a0.** The maintainer answered "Yes to all" on
 17 December to raising the first three: `deployed-engine-launch` to 1,400 s, `verdict-pairing` to 700 s and
@@ -297,7 +298,8 @@ The 43 timings on 17 December (dry run 3 recorded two shards; shard 4 of the pub
 | `start-command` | 736 s | 900 s | 82 % | 578 s at 1.56 |
 
 For `start-command` the rule is likely too careful: its figure comes from 428 s on a fast runner, carried to
-1.56, and on the runner that really was at 1.56 the file took 578 s. `approval-reuse` is really near the line.
+1.56, and on the runner that really was at 1.56 the file took 578 s. Dry run 11 measured 565 s at 1.50, about
+590 s at 1.56 or 65 % of the limit. `approval-reuse` is really near the line: 1,314 s at 1.45 there is 83 %.
 
 ## Which commit goes forward (17 December)
 

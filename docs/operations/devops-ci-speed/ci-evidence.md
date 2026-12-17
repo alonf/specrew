@@ -150,3 +150,9 @@ f1623387a, 49948722861, is red (`dry-run-evidence.md`, dry run 9).
 
 Specrew CI 49957984603, Test 49957984695 and Cross-Platform 49957984590 all succeeded on attempt 1. Dry run
 49962766186 on the same commit is green too.
+
+### The download retries: 0c3300db1, green
+
+Specrew CI 50015230758, Test 50015230788 and Cross-Platform 50015230954 all succeeded on attempt 1. The log of the
+install.sh job shows its three downloads going through the retry script; none needed a retry. Dry run 50021653069
+on the same commit is green too.

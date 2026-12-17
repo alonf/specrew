@@ -679,3 +679,22 @@ and published nothing. The whole run took 34.7 min.
   and 8. The checks in `full-sweep-direct-exit` carry that claim.
 - **Limits.** The only file above 60 % of its limit was `validator-hardening-iteration2-approval-reuse`:
   1,320 of 1,700 s, 78 %, on a runner at 1.48.
+
+## Dry run 11: the download retries, green
+
+Run 50021653069 on 0c3300db1, 17 December 09:33 to 10:09 UTC, `release_mode=dry-run`, one attempt. All 609
+files passed, no file timed out, and every job succeeded. `publish-module` ended in `Publish-Module -WhatIf`
+and published nothing. The whole run took 36.2 min.
+
+| Shard | Result | Whole job | First start to last end | Runner speed |
+| --- | --- | --- | --- | --- |
+| 1 | passed | 15.5 min | 12.3 min | 0.84 |
+| 2 | passed | 35.7 min | 32.5 min | 1.50 |
+| 3 | passed | 32.8 min | 30.0 min | 1.45 |
+| 4 | passed | 34.1 min | 30.7 min | 1.52 |
+
+- **The harness image** was built through the retry script. No server failed, so no retry was needed. The run
+  shows that the script does no harm, not that it helps.
+- **The new placement** holds. Three of the four runners were slow ones, and the longest shard took 32.5 min.
+- **Limits.** Four files were above 60 %: `approval-reuse` 1,314 of 1,700 s (77 %), `presented-check` 316 of
+  420 (75 %), `over-claim` 1,261 of 1,700 (74 %) and `start-command` 565 of 900 (63 %, on a runner at 1.50).
