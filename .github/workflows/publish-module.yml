@@ -64,7 +64,8 @@ jobs:
           # version pin drift, and corrupt layouts before PSGallery publish.
 
           Write-Host "Building Docker harness image..." -ForegroundColor Cyan
-          docker build -f tests/Dockerfile.publish-test -t specrew-publish-test .
+          # Only the build is tried again, and only when an Ubuntu or Docker server fails it. The harness below runs once.
+          sh .github/scripts/retry-download.sh 'the Docker harness image' docker build -f tests/Dockerfile.publish-test -t specrew-publish-test .
 
           if ($LASTEXITCODE -ne 0) {
             Write-Host "Docker build FAILED. Blocking publication." -ForegroundColor Red

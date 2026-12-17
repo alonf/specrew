@@ -80,8 +80,7 @@ jobs:
       - name: Setup PowerShell
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y powershell
+          sudo sh .github/scripts/retry-download.sh 'PowerShell for the lint job' sh -c 'apt-get update && apt-get install -y powershell'
 
       - name: Install PSScriptAnalyzer
         shell: pwsh

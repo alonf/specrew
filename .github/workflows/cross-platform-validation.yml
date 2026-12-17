@@ -47,8 +47,7 @@ jobs:
             echo "Using the runner's PowerShell: $(command -v pwsh)"
           else
             echo "PowerShell not found on the runner; installing it from Microsoft's package feed..."
-            sudo apt-get update
-            sudo apt-get install -y powershell || { echo "::error::PowerShell could not be installed from Microsoft's package feed on $(. /etc/os-release && echo "$PRETTY_NAME")"; exit 1; }
+            sudo sh .github/scripts/retry-download.sh PowerShell sh -c 'apt-get update && apt-get install -y powershell' || { echo "::error::PowerShell could not be installed from Microsoft's package feed on $(. /etc/os-release && echo "$PRETTY_NAME")"; exit 1; }
           fi
           pwsh --version
 
@@ -438,15 +437,20 @@ jobs:
       - name: shellcheck install.sh + shell tests
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
-          shellcheck install.sh tests/integration/install-sh-detect.sh tests/integration/install-sh-prerelease.sh tests/integration/wrapper-runtime.sh tests/integration/start-deferred-launch.sh
+          sudo sh .github/scripts/retry-download.sh shellcheck sh -c 'apt-get update && apt-get install -y shellcheck'
+          shellcheck install.sh .github/scripts/retry-download.sh tests/integration/install-sh-detect.sh tests/integration/install-sh-prerelease.sh tests/integration/wrapper-runtime.sh tests/integration/start-deferred-launch.sh
 
       - name: Detection + fail-closed (os-release fixtures + macOS Homebrew branch) + --prerelease surface
         shell: bash
         run: |
           sh tests/integration/install-sh-detect.sh
           sh tests/integration/install-sh-prerelease.sh
+
+      # The proof below runs once. Its two downloads that are not install.sh's own are fetched through the retry script:
+      # the image here, and the packages the container needs before install.sh starts.
+      - name: Fetch the ubuntu:24.04 image
+        shell: bash
+        run: sh .github/scripts/retry-download.sh 'the ubuntu:24.04 image' docker pull ubuntu:24.04
 
       - name: install.sh end-to-end in a clean no-pwsh Ubuntu container (root path)
         shell: bash
@@ -455,10 +459,10 @@ jobs:
           # root path ($SUDO empty) and the real auto-install. The BRANCH module is pre-seeded
           # onto PSModulePath so install.sh's "module already present -> skip the gallery" path
           # uses local code (Install-Module from PSGallery is Iteration-3 release-gate scope).
+          # What install.sh downloads is part of this test and is never retried: a failure there is what a user would see.
           docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 sh -c '
             set -eu
-            apt-get update >/dev/null
-            apt-get install -y --no-install-recommends ca-certificates git >/dev/null
+            sh /src/.github/scripts/retry-download.sh "the packages this proof needs" sh -c "apt-get update && apt-get install -y --no-install-recommends ca-certificates git"
             mkdir -p /opt/psmods/Specrew
             cp -a /src/. /opt/psmods/Specrew/
             rm -rf /opt/psmods/Specrew/.git
@@ -492,8 +496,7 @@ jobs:
             echo "Using the runner's PowerShell: $(command -v pwsh)"
           else
             echo "PowerShell not found on the runner; installing it from Microsoft's package feed..."
-            sudo apt-get update
-            sudo apt-get install -y powershell || { echo "::error::PowerShell could not be installed from Microsoft's package feed on $(. /etc/os-release && echo "$PRETTY_NAME")"; exit 1; }
+            sudo sh .github/scripts/retry-download.sh PowerShell sh -c 'apt-get update && apt-get install -y powershell' || { echo "::error::PowerShell could not be installed from Microsoft's package feed on $(. /etc/os-release && echo "$PRETTY_NAME")"; exit 1; }
           fi
           pwsh --version
 
@@ -527,8 +530,7 @@ jobs:
             echo "Using the runner's PowerShell: $(command -v pwsh)"
           else
             echo "PowerShell not found on the runner; installing it from Microsoft's package feed..."
-            sudo apt-get update
-            sudo apt-get install -y powershell || { echo "::error::PowerShell could not be installed from Microsoft's package feed on $(. /etc/os-release && echo "$PRETTY_NAME")"; exit 1; }
+            sudo sh .github/scripts/retry-download.sh PowerShell sh -c 'apt-get update && apt-get install -y powershell' || { echo "::error::PowerShell could not be installed from Microsoft's package feed on $(. /etc/os-release && echo "$PRETTY_NAME")"; exit 1; }
           fi
           pwsh --version
 
