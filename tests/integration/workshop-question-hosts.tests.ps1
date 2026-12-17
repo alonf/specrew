@@ -100,6 +100,9 @@ try {
     $s = [guid]::NewGuid().ToString(); $null = Write-Lines (Join-Path $state "$s/events.jsonl") @((Copilot-Start $s), (Copilot-Says (Marked)), (Copilot-Typed 'an earlier message'), (Copilot-Says 'Shall I go on?'), (Copilot-Typed 'yes'))
     $p = New-Project; $null = Reply $p 'copilot' -Text 'yes' -Session $s
     Check ((Get-Answers $p).Count -eq 0) 'HC2: the reply is already the last record: it does not end the search, and the one before it does'
+    $s = [guid]::NewGuid().ToString(); $null = Write-Lines (Join-Path $state "$s/events.jsonl") @((Copilot-Start $s), (Copilot-Typed 'an earlier message'), (Copilot-Says (Marked)), (Copilot-Typed 'yes'))
+    $p = New-Project; $null = Reply $p 'copilot' -Text 'yes' -Session $s
+    Check ((Get-Answers $p).Count -eq 1 -and (Get-Unchecked $p) -eq '') 'HC2: so the question just before it is found, and the answer is accepted and checked'
 
     Write-Host '--- Copilot: a transcript that is not this session''s is not read ---'
     # Each of these files would refuse the reply if it were read: it shows no marked question.
@@ -161,8 +164,9 @@ try {
     Check ((Get-Answers $p 'code-implementation').Count -eq 1) 'W1: another message under the same turn id (Codex) is another message'
     $p = New-Project; $null = Reply $p 'codex' -Text 'you decide' -MessageId 'msg-3'; Set-OpenQuestion $p 'ui-ux'; $null = Reply $p 'codex' -Text 'you decide' -MessageId 'msg-3'
     Check ((Get-Answers $p 'ui-ux').Count -eq 0) 'WD2: "you decide" delivered twice delegates one lens'
-    $p = New-Project; $null = Reply $p 'codex' -Text 'You decide the remaining lenses.' -MessageId 'msg-4'; Set-OpenQuestion $p 'ui-ux'; $null = Reply $p 'codex' -Text 'You decide the remaining lenses.' -MessageId 'msg-4'
+    $p = New-Project; $null = Reply $p 'codex' -Text 'You decide the remaining lenses.' -MessageId 'msg-4'; Set-OpenQuestion $p 'ui-ux'; $out = Reply $p 'codex' -Text 'You decide the remaining lenses.' -MessageId 'msg-4'
     Check ((Get-Answers $p).Count -eq 1 -and (Get-Answers $p 'ui-ux').Count -eq 1 -and (Get-Answers $p 'code-implementation').Count -eq 1) 'WD1: a delegation of all remaining lenses covers each of them, once'
+    Check ($out -notmatch 'already used' -and $out -match 'recorded for lens / ui-ux') 'WD1: delivered again for a lens it covers, it is the same answer, not a message used twice'
 
     Write-Host '--- what ends the search ---'
     if (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue) {
@@ -174,6 +178,7 @@ try {
             'a slash command''s output' = (Claude-User '<local-command-stdout>done</local-command-stdout>' @{})
             'another session''s message' = (Claude-User 'Another Claude session sent a message: hello' @{ origin = @{ kind = 'peer' }; isMeta = $true })
             'a background task''s end'  = (Claude-User '<task-notification>ended</task-notification>' @{ origin = @{ kind = 'task-notification' } })
+            'a record that only its origin tells apart' = (Claude-User 'The scheduled check is due.' @{ origin = @{ kind = 'scheduled' } })
             'a compaction summary'      = (Claude-User 'This session is being continued from a previous conversation.' @{ isCompactSummary = $true })
         }
         foreach ($name in $hostRecords.Keys) {
