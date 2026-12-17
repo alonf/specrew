@@ -606,6 +606,11 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
                 @{ file = ($unit + 'co-review-service.Tests.ps1'); count = 1; text = 'foreach ($a in @(''-NoProfile'', ''-NonInteractive'', ''-Command'', ("Start-Sleep -Milliseconds 1500; Stop-Process -Id {0} -Force -ErrorAction SilentlyContinue" -f $script:LateFixtureProcess.Id))) { [void]$killer.ArgumentList.Add($a) }'; why = 'the test started $script:LateFixtureProcess and holds its object, so the number stays its own until the late killer has run' }
                 @{ file = 'tests/integration/stopblock-deployed-binding.tests.ps1'; count = 1; text = '$pKill = Start-Process -FilePath ''pwsh'' `'; why = 'a variable name, not a kill: the run with the hook kill switch on' }
                 @{ file = 'tests/integration/stopblock-deployed-binding.tests.ps1'; count = 1; text = 'Assert-True ($pKill.ExitCode -eq 0) ''codex dispatcher kill-switch exits 0'''; why = 'the same variable' }
+                @{ file = 'tests/support/fake-process-groups.ps1'; count = 1; text = '$global:World.signals.Add([pscustomobject]@{ signal = $(if ($Signal -eq 9) { ''KILL'' } else { ''TERM'' }); reached = @($reached | ForEach-Object { $_.name }) })'; why = 'a table that the test owns (E116): nothing here reaches a real process' }
+                @{ file = 'tests/support/fake-process-groups.ps1'; count = 1; text = '$seen | Add-Member -MemberType ScriptMethod -Name Kill -Value { $null = $global:World.table.Remove($this.fake) }'; why = 'a table that the test owns (E116): nothing here reaches a real process' }
+                @{ file = 'tests/support/fake-process-groups.ps1'; count = 1; text = 'if ($Name -eq ''kill'') { return [pscustomobject]@{ Source = ''Invoke-FakeKillProgram'' } }'; why = 'a table that the test owns (E116): nothing here reaches a real process' }
+                @{ file = 'tests/support/fake-process-groups.ps1'; count = 1; text = 'public static int killpg(int pgrp, int sig) { return Handler(pgrp, sig); }'; why = 'a table that the test owns (E116): nothing here reaches a real process' }
+                @{ file = ($unit + 'review-posix-runtime.Tests.ps1'); count = 1; text = '$message | Should -Not -Match ''(?i)\bkill\b|Stop-Process'' -Because ''no command is offered that was not tested on a Mac'''; why = 'a text the message must not contain' }
             )
         }
 
@@ -660,6 +665,101 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
             }
             $users | Should -BeGreaterThan 5 -Because 'a check that reads nothing proves nothing'
         }
+    }
+}
+
+# E116 (feature 207): who may signal a group whose leader is gone is decided by the caller, never by a record.
+Describe 'E116 caller guard: every caller of the shared stop and close is listed as "started it" or "works from a record"' {
+    BeforeAll {
+        # started: this run started the process and has just seen it end; it passes -StartedByThisRun.
+        # record:  the numbers come from a file; it must not pass the switch.
+        # windows: the job object decides there; the group path is never taken, and the switch has no meaning.
+        $script:StopCallers = @{
+            'scripts/internal/agent-tasks/isolated-task-supervisor.ps1 :: Stop-SpecrewProcessContainment'               = 'started 1'
+            'scripts/internal/agent-tasks/isolated-task-supervisor.ps1 :: Close-SpecrewProcessContainment'              = 'started 1'
+            'scripts/internal/continuous-co-review/worktree-reviewer.ps1 :: Stop-SpecrewProcessContainment'             = 'started 1'
+            'scripts/internal/continuous-co-review/worktree-reviewer.ps1 :: Close-SpecrewProcessContainment'            = 'started 1'
+            'scripts/internal/agent-tasks/isolated-task-launcher.ps1 :: Stop-SpecrewProcessContainment'                 = 'record 1'
+            'scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1 :: Stop-SpecrewProcessContainment' = 'record 1'
+            'scripts/internal/continuous-co-review/review-windows-runtime-port.ps1 :: Stop-SpecrewProcessContainment'   = 'windows 1'
+            'scripts/internal/continuous-co-review/review-windows-runtime-port.ps1 :: Close-SpecrewProcessContainment'  = 'windows 1'
+        }
+
+        function script:Get-StopCallers {
+            # Each mention of the two functions in one file's code: a call (with or without the switch), or the function
+            # taken as a value or by its name, which a later call through a variable would hide.
+            param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+            $tokens = $null; $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+            $pattern = '^(function:)?(Stop|Close)-SpecrewProcessContainment$'
+            $nodes = $ast.FindAll({ param($n) ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -match $pattern) -or
+                    ($n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -match $pattern) }, $true)
+            foreach ($node in $nodes) {
+                $name = if ($node -is [System.Management.Automation.Language.VariableExpressionAst]) { $node.VariablePath.UserPath } else { $node.Value }
+                $call = $node.Parent -is [System.Management.Automation.Language.CommandAst] -and $node.Parent.CommandElements[0] -eq $node
+                $switch = $call -and @($node.Parent.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and 'StartedByThisRun'.StartsWith($_.ParameterName, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+                $splat = $call -and @($node.Parent.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.VariableExpressionAst] -and $_.Splatted }).Count -gt 0
+                [pscustomobject]@{ name = ($name -replace '^function:', ''); line = $node.Extent.StartLineNumber; call = $call; switch = $switch; splat = $splat }
+            }
+        }
+
+        function script:Get-StopCallerProblems {
+            # -Files: path -> text. One line for each caller that is not listed, no longer there, or treated as the other kind.
+            param([Parameter(Mandatory)][System.Collections.IDictionary]$Files)
+            $seen = @{}
+            foreach ($path in $Files.Keys) {
+                foreach ($c in @(Get-StopCallers -Text $Files[$path])) {
+                    $key = $path + ' :: ' + $c.name
+                    $seen[$key] = 1 + [int]$seen[$key]
+                    $kind = if ($script:StopCallers.ContainsKey($key)) { ($script:StopCallers[$key] -split ' ')[0] } else { '' }
+                    $at = '{0} (line {1})' -f $key, $c.line
+                    if (-not $kind) { "NOT LISTED: $at" }
+                    elseif ($kind -ne 'windows' -and -not $c.call) { "HIDDEN CALL, the function is passed on as a value: $at" }
+                    elseif ($c.splat) { "HIDDEN SWITCH, the call takes its parameters from a variable: $at" }
+                    elseif ($kind -eq 'started' -and -not $c.switch) { "STARTED IT, BUT DOES NOT SAY SO: $at" }
+                    elseif ($kind -eq 'record' -and $c.switch) { "WORKS FROM A RECORD, BUT CLAIMS IT STARTED IT: $at" }
+                }
+            }
+            foreach ($key in $script:StopCallers.Keys) {
+                $expected = [int](($script:StopCallers[$key] -split ' ')[1])
+                if ([int]$seen[$key] -ne $expected) { "COUNT $([int]$seen[$key]), the list says ${expected}: $key" }
+            }
+        }
+
+        $script:CallerFiles = [ordered]@{}
+        foreach ($top in @('scripts', 'extensions')) {
+            foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $top) -Recurse -File -Force -Include '*.ps1', '*.psm1')) {
+                $rel = [IO.Path]::GetRelativePath($script:RepoRoot, $f.FullName).Replace('\', '/')
+                if ($rel -eq 'scripts/internal/agent-tasks/process-tree.ps1') { continue }   # where the two are defined
+                $script:CallerFiles[$rel] = [IO.File]::ReadAllText($f.FullName)
+            }
+        }
+    }
+
+    It 'every caller is on the list, and says what the list says' {
+        $script:CallerFiles.Count | Should -BeGreaterThan 100 -Because 'a scan that reads nothing proves nothing'
+        (@(Get-StopCallerProblems -Files $script:CallerFiles) -join "`n") | Should -BeNullOrEmpty -Because 'a caller that works from a stored record must never signal a group whose leader is gone; one that started the process itself must say so with -StartedByThisRun'
+    }
+
+    It 'notices <Case> (the guard''s own check)' -TestCases @(
+        @{ Case = 'a new caller'; Code = 'Stop-SpecrewProcessContainment -Containment $c'; Says = 'NOT LISTED' }
+        @{ Case = 'a new caller that says it started it'; Code = 'Close-SpecrewProcessContainment -Containment $c -StartedByThisRun'; Says = 'NOT LISTED' }
+        @{ Case = 'the function passed on as a value'; Code = '$s = ${function:Stop-SpecrewProcessContainment}'; Says = 'NOT LISTED' }
+        @{ Case = 'the function called by a name in quotes'; Code = '& ''Stop-SpecrewProcessContainment'' -Containment $c'; Says = 'NOT LISTED' }
+    ) {
+        param($Case, $Code, $Says)
+        $copy = [ordered]@{}; foreach ($k in $script:CallerFiles.Keys) { $copy[$k] = $script:CallerFiles[$k] }
+        $copy['scripts/internal/new-caller.ps1'] = $Code
+        @(Get-StopCallerProblems -Files $copy | Where-Object { $_ -like "${Says}: scripts/internal/new-caller.ps1*" }).Count | Should -Be 1
+    }
+
+    It 'notices a clean-up from a record that claims the process as its own (the guard''s own check)' {
+        $copy = [ordered]@{}; foreach ($k in $script:CallerFiles.Keys) { $copy[$k] = $script:CallerFiles[$k] }
+        $reaper = 'scripts/internal/agent-tasks/isolated-task-launcher.ps1'
+        $changed = $copy[$reaper].Replace('Stop-SpecrewProcessContainment -Containment $desc', 'Stop-SpecrewProcessContainment -StartedByThisRun -Containment $desc')
+        $changed | Should -Not -Be $copy[$reaper]
+        $copy[$reaper] = $changed
+        @(Get-StopCallerProblems -Files $copy | Where-Object { $_ -like 'WORKS FROM A RECORD*isolated-task-launcher.ps1*' }).Count | Should -Be 1
     }
 }
 

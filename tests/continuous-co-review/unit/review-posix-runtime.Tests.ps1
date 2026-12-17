@@ -279,3 +279,248 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
         $published.result.termination_verified | Should -BeTrue
     }
 }
+
+# Feature 207, E116: Specrew stops a process group only when it can prove the group is still the review's.
+#
+# A group's number is the number of its first process (the leader). The operating system does not give that number out
+# while the group exists, so a living leader with the recorded start time proves the group, and a process of the group
+# seen a moment ago that is still there proves that the group never ended in between. Nothing else proves it.
+#   - A clean-up from a stored record (the recovery of an interrupted review, the two reapers) signals only behind a
+#     living, matching leader. Otherwise it stops nothing and says which processes are still there.
+#   - The run that started the leader itself still closes its group after the leader has ended, as it always did.
+#   - Every stop looks again between TERM and KILL, and sends KILL only while that chain of looks holds.
+Describe 'E116: a process group is signalled only while it is provably the review''s' {
+    BeforeAll {
+        $script:E116Root = (Resolve-Path "$PSScriptRoot/../../..").Path
+        $pwsh = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
+        # A process of its own: it replaces `ps`, Get-Process, the kill program and killpg by a table the test owns.
+        $output = @(& $pwsh -NoProfile -NonInteractive -File (Join-Path $script:E116Root 'tests/support/fake-process-groups.ps1') -RepoRoot $script:E116Root 2>&1)
+        $line = $output | Where-Object { [string]$_ -like 'E116-RESULTS *' } | Select-Object -First 1
+        if (-not $line) { throw ("the fake process table gave no results:`n" + ($output -join "`n")) }
+        $script:E116 = ([string]$line).Substring('E116-RESULTS '.Length) | ConvertFrom-Json -Depth 12
+
+        function script:Get-E116 {
+            param([Parameter(Mandatory)][string]$Scenario)
+            $found = $script:E116.PSObject.Properties[$Scenario]
+            if ($null -eq $found) { throw "no scenario '$Scenario'" }
+            $found.Value.error | Should -BeNullOrEmpty -Because "$Scenario must run to its end"
+            return $found.Value
+        }
+        function script:Get-E116Message { param($Result) if ($Result.returned.PSObject.Properties['message']) { return [string]$Result.returned.message } return '' }
+    }
+
+    Context 'macOS: closing an interrupted review from its record' {
+        It 'leaves a group alone when the reviewer''s first process is gone (R1)' {
+            $r = Get-E116 'recover-leader-gone-group-not-empty'
+            $r.sent | Should -BeNullOrEmpty -Because 'any program may have that number by now'
+            @($r.left) | Should -Be @('stranger')
+            $r.returned.termination_verified | Should -BeFalse
+        }
+
+        It 'leaves a group alone when the leader ends just before the stop, and its number goes to a stranger (R1)' {
+            $r = Get-E116 'recover-leader-ends-before-the-stop'
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left) | Should -Be @('stranger')
+            $r.returned.termination_verified | Should -BeFalse
+        }
+
+        It 'reads an empty group as ended' {
+            $r = Get-E116 'recover-leader-gone-group-empty'
+            $r.sent | Should -BeNullOrEmpty
+            $r.returned.termination_verified | Should -BeTrue
+        }
+
+        It 'leaves a group alone when <Case> (R3, R4)' -TestCases @(
+            @{ Case = 'another process has the leader''s number'; Scenario = 'recover-number-held-by-another' }
+            @{ Case = 'the leader''s start time differs a little'; Scenario = 'recover-start-differs-a-little' }
+            @{ Case = 'the leader''s start time cannot be read'; Scenario = 'recover-start-unreadable' }
+            @{ Case = 'the process list cannot be read'; Scenario = 'recover-group-unreadable' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left).Count | Should -BeGreaterThan 0
+            $r.returned.termination_verified | Should -BeFalse -Because 'a process that may be the reviewer is not declared dead'
+        }
+
+        It 'ends the whole group of a living leader with the recorded start time, and nothing else (R5)' {
+            $r = Get-E116 'recover-leader-alive'
+            @($r.left) | Should -Be @('bystander')
+            $r.returned.termination_verified | Should -BeTrue
+        }
+
+        It 'names the processes it could not prove, with number and name, when <Case> (R9)' -TestCases @(
+            @{ Case = 'the leader is gone'; Scenario = 'recover-leader-gone-group-not-empty'; Names = @('900002 stranger') }
+            @{ Case = 'another process has the leader''s number'; Scenario = 'recover-number-held-by-another'; Names = @('900001 stranger', '900003 strangers-child') }
+            @{ Case = 'the start time differs a little'; Scenario = 'recover-start-differs-a-little'; Names = @('900001 reviewer-host') }
+        ) {
+            param($Case, $Scenario, $Names)
+            $message = Get-E116Message (Get-E116 $Scenario)
+            $message | Should -Match 'cannot be closed yet'
+            foreach ($name in $Names) { $message | Should -Match ([regex]::Escape($name) + ' \(since ') }
+            $message | Should -Match 'did not stop them'
+            $message | Should -Match 'stays reserved until it is closed' -Because 'an interrupted round is not used yet, but it holds its place'
+            $message | Should -Not -Match '(?i)\bkill\b|Stop-Process' -Because 'no command is offered that was not tested on a Mac'
+        }
+
+        It 'says that nothing was stopped when it could not read the process list (R9)' {
+            $message = Get-E116Message (Get-E116 'recover-group-unreadable')
+            $message | Should -Match 'cannot be closed yet'
+            $message | Should -Match 'could not read'
+            $message | Should -Match 'did not stop anything'
+        }
+    }
+
+    Context 'macOS: between asking a group to end and ending it' {
+        It 'sends no KILL to a group that ended, and does not wait out the grace time (R6)' {
+            $r = Get-E116 'stop-group-ends-on-term'
+            $r.sent | Should -Be 'TERM'
+            $r.seconds | Should -BeLessThan 4 -Because 'the grace time is 5 s, and the group was empty at once'
+            $r.returned.ended | Should -BeTrue
+        }
+
+        It 'sends no KILL when <Case> (R7)' -TestCases @(
+            @{ Case = 'the number went to a stranger'; Scenario = 'stop-number-goes-to-a-stranger' }
+            @{ Case = 'the stranger also has the number of a process of ours'; Scenario = 'stop-stranger-has-a-members-number' }
+            @{ Case = 'the clean-up asks a second time'; Scenario = 'stop-twice-number-goes-to-a-stranger' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -Be 'TERM'
+            @($r.left) | Should -Be @('stranger')
+        }
+
+        It 'sends KILL to a process that ignores TERM, <Case> (R8)' -TestCases @(
+            @{ Case = 'after the grace time'; Scenario = 'stop-member-ignores-term' }
+            @{ Case = 'with no grace time'; Scenario = 'stop-member-ignores-term-no-grace' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -Be 'TERM KILL'
+            @($r.left).Count | Should -Be 0
+        }
+
+        It 'sends nothing blindly when the process list cannot be read <Case>' -TestCases @(
+            @{ Case = 'before TERM'; Scenario = 'stop-list-unreadable'; Sent = '' }
+            @{ Case = 'before KILL'; Scenario = 'stop-list-unreadable-after-term'; Sent = 'TERM' }
+        ) {
+            param($Case, $Scenario, $Sent)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -Be $Sent
+            $r.returned.ended | Should -BeFalse -Because 'the caller must hear that the group may still be there'
+        }
+
+        It 'also ends a child that was born during the wait (R13)' {
+            $r = Get-E116 'stop-child-born-during-the-wait'
+            $r.sent | Should -Be 'TERM KILL'
+            @($r.left).Count | Should -Be 0 -Because 'its parent, seen in the look before, was still there when the child was first seen'
+        }
+    }
+
+    Context 'the shared stop and close' {
+        It 'signals nothing for <Case> when the leader is gone (R10, R14)' -TestCases @(
+            @{ Case = 'a stop from a stored record'; Scenario = 'shared-stop-from-a-record-leader-gone' }
+            @{ Case = 'a close from a stored record'; Scenario = 'shared-close-from-a-record-leader-gone' }
+            @{ Case = 'a record that claims this run started the process'; Scenario = 'shared-record-claims-own-run' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left) | Should -Be @('stranger')
+        }
+
+        It 'writes down that it left the group alone' {
+            $records = @((Get-E116 'shared-stop-from-a-record-leader-gone').returned)
+            @($records | Where-Object { $_.event -eq 'process-spared' -and $_.reason -eq 'leader-not-running' -and [int]$_.pid -eq 900002 -and $_.image -eq 'stranger' }).Count | Should -Be 1
+            @($records | Where-Object { $_.event -eq 'group-signal' }).Count | Should -Be 0
+        }
+
+        It 'still ends what the run''s own process left behind: <Case> (R11)' -TestCases @(
+            @{ Case = 'stop, leader gone'; Scenario = 'shared-own-stop-leader-gone' }
+            @{ Case = 'close, leader gone'; Scenario = 'shared-own-close-leader-gone' }
+            @{ Case = 'stop from a record, leader alive and proven'; Scenario = 'shared-stop-from-a-record-leader-alive' }
+        ) {
+            param($Case, $Scenario)
+            @((Get-E116 $Scenario).left).Count | Should -Be 0
+        }
+
+        It 'sends no KILL when the number went to a stranger after TERM: <Case> (R7, R15)' -TestCases @(
+            @{ Case = 'the run''s own stop'; Scenario = 'shared-own-stop-number-goes-to-a-stranger' }
+            @{ Case = 'the close that follows the stop'; Scenario = 'shared-own-stop-then-close-number-goes-to-a-stranger' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -Be 'TERM'
+            @($r.left) | Should -Be @('stranger')
+        }
+    }
+}
+
+Describe 'E116 with real processes: a leader that ended and left a child in its group' -Skip:$IsWindows {
+    BeforeAll {
+        $script:E116Repo = (Resolve-Path "$PSScriptRoot/../../..").Path
+        . (Join-Path $script:E116Repo 'tests/support/owned-process.ps1')
+        . (Join-Path $script:E116Repo 'scripts/internal/agent-tasks/isolated-task-launcher.ps1')
+        . (Join-Path $script:E116Repo 'scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1')
+
+        function script:Start-E116Orphan {
+            # A real process makes a group of its own, leaves `sleep` in it and ends. Returns both, as they were recorded.
+            param([Parameter(Mandatory)][string]$Root)
+            New-Item -ItemType Directory -Path $Root -Force | Out-Null
+            $leaderFile = Join-Path $Root 'leader.txt'; $childFile = Join-Path $Root 'child.txt'; $body = Join-Path $Root 'leader.ps1'
+            [IO.File]::WriteAllText($body, @"
+Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class E116Session { [DllImport("libc", SetLastError = true)] public static extern int setsid(); }'
+if ([E116Session]::setsid() -ne `$PID) { exit 3 }
+$(Get-OwnedProcessRecorder -Path $leaderFile)
+`$child = Start-Process -FilePath sleep -ArgumentList 120 -PassThru
+$(Get-OwnedProcessRecorder -Path $childFile -Variable child)
+"@, [Text.UTF8Encoding]::new($false))
+            $p = Start-Process -FilePath (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $body) -PassThru
+            $p.WaitForExit(60000) | Should -BeTrue
+            $leader = Read-OwnedProcess -Path $leaderFile; $child = Read-OwnedProcess -Path $childFile
+            $deadline = [DateTime]::UtcNow.AddSeconds(5)
+            while ((Test-OwnedProcessAlive -Owned $leader) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
+            Test-OwnedProcessAlive -Owned $leader | Should -BeFalse -Because 'the leader has ended'
+            Test-OwnedProcessAlive -Owned $child | Should -BeTrue -Because 'its child is still running'
+            Get-SpecrewProcessGroupId -TargetPid $child.pid | Should -Be $leader.pid -Because 'the child is in the leader''s group'
+            return [pscustomobject]@{ leader = $leader; child = $child; root = $Root }
+        }
+    }
+
+    AfterEach { Assert-OwnedProcessesEnded }
+
+    It 'is left alone by <Reaper>, which works from a stored record (R10)' -TestCases @(
+        @{ Reaper = 'the launcher''s reaper' }
+        @{ Reaper = 'the navigator''s reaper' }
+    ) {
+        param($Reaper)
+        $o = Start-E116Orphan -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
+        try {
+            $registryPath = Join-Path $o.root 'registry.json'
+            $registry = [ordered]@{ run_id = 'e116-r10'; status = 'running'; run_dir = $o.root; worktree_path = (Join-Path $o.root 'no-such-worktree')
+                child_pid = $o.leader.pid; child_pgid = $o.leader.pid; child_started_at = $o.leader.started_at.ToString('o') }
+            [IO.File]::WriteAllText($registryPath, ($registry | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+            if ($Reaper -match 'launcher') { $null = Stop-SpecrewIsolatedTask -RegistryPath $registryPath -Reason 'crashed' }
+            else { Invoke-ContinuousCoReviewNavigatorInlineReap -RegistryPath $registryPath -Registry ([IO.File]::ReadAllText($registryPath) | ConvertFrom-Json) -Reason 'crashed' }
+            Start-Sleep -Milliseconds 500
+            Test-OwnedProcessAlive -Owned $o.child | Should -BeTrue -Because 'from a record alone, a group without its leader may be anyone''s'
+            [string]([IO.File]::ReadAllText($registryPath) | ConvertFrom-Json).status | Should -Be 'crashed' -Because 'the entry is still closed'
+            $spared = @([IO.File]::ReadAllLines((Join-Path $o.root 'process-kills.jsonl')) | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event -eq 'process-spared' -and [int]$_.pid -eq $o.child.pid })
+            $spared.Count | Should -Be 1 -Because 'what was left running is written down'
+        }
+        finally { Stop-OwnedProcess -Owned @($o.child) }
+    }
+
+    It 'is ended by the <Call> of the run that started it (R11)' -TestCases @(@{ Call = 'stop' }, @{ Call = 'close' }) {
+        param($Call)
+        $o = Start-E116Orphan -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
+        try {
+            $own = @{}
+            if ((Get-Command Stop-SpecrewProcessContainment).Parameters.ContainsKey('StartedByThisRun')) { $own = @{ StartedByThisRun = $true } }
+            $containment = [pscustomobject]@{ mode = 'pgid'; child_pid = $o.leader.pid; child_pgid = $o.leader.pid; job_handle = $null; child_started_at = $o.leader.started_at }
+            if ($Call -eq 'stop') { Stop-SpecrewProcessContainment -Containment $containment -GraceSeconds 1 @own } else { Close-SpecrewProcessContainment -Containment $containment @own }
+            Wait-OwnedProcessEnd -Owned @($o.child) | Should -BeTrue -Because 'a run leaves nothing behind'
+        }
+        finally { Stop-OwnedProcess -Owned @($o.child) }
+    }
+}
