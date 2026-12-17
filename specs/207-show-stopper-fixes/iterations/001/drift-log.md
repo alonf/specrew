@@ -2473,6 +2473,98 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   `review-signoff-lists-findings.Tests.ps1` that compares the two lists. E122 and E124 to E126: NONE, still open.
 - **Effort**: rework, outside the cap; not yet rated.
 
+### DRIFT-055 — E84b, a workshop answer recorded for a question the human was not shown, and E103, the boundary an approval is for (rework, iteration 1)
+
+- **E84b**: the open-question record says which lens is open, not that its question was on screen. After a message that asked
+  something else, the next reply was recorded as that lens's answer; a forged record passed; and one message delivered twice
+  answered two lenses. Red: 29 of 41 checks in `workshop-question-marker.tests.ps1`, 19 of 25 in `workshop-question-hosts.tests.ps1`.
+- **The fix**: a workshop question ends with a line for the human and a marker for the hooks. The prompt hook finds the newest
+  marked question after the human's previous typed message, in the host's own transcript, and records the answer only when
+  that is the open question. If not, the turn says why, and that nothing is lost. A recorded answer names its question.
+  - The turn end records a question as shown from the same search. A forgotten marker gives a reminder and holds nothing.
+  - One message (the same id and the same text) answers one question. A delegation of all remaining lenses covers them all.
+  - A question left open by an earlier version has no such field; its message must be the last one the human saw.
+  - Claude: without a readable transcript the answer is not used. Codex: strict whenever its transcript can be read.
+- **Decisions in the fix that the brief does not spell out**:
+  - A turn end that sees an unmarked message when no record exists writes one that says the marker is missing. Without it the
+    reply would be dropped with no explanation.
+  - The agent's reminder is given only when its message holds a question mark (the full-width and Arabic ones included).
+  - A call that names no transcript counts as a host that has none: Claude refuses, the others say the answer was not checked.
+  - A reply that was not recorded is said once for each open question, as a possibility, whatever the message before it said.
+    A first version decided by English asking words and dropped such a reply in any other language without a word.
+  - One delivered message used for a second question is refused, and the human is told to name the lens in a new message.
+- **Found by our own runs and review, before the push**:
+  - The first fix loaded the workshop store for every open workshop. The state reader is stricter then, so a file from before
+    typed answers read as invalid and its question was not recorded (case 16pa of `conformance-detection`).
+  - The repair of that looked for the marker only when the workshop file said it records typed answers. The agent can write
+    that file. The marker is now looked for in every open workshop (red: 4).
+  - A question record without its `presentation` field passed as one from before this rule. A turn end now replaces it (red: 2).
+- **F4**: with a confirmed agenda the workshop repair refused every case, so a question left open on a closed lens, or on one
+  off the agenda, stayed. It now clears that record, and only that, so it asks for no approval. It prints the
+  question it clears and keeps the record in the repair history. Red: 7 of 10, then 1.
+- **E103**: the boundary an approval goes to was named only in an invisible marker. The packet now ends with a visible
+  `Boundary: <from> -> <to>` line above it. When the two differ the approval is not recorded and the human is told both names.
+  The refusal names both and tells the agent to show the packet again. Red: 7, then 3. A packet without the line is
+  read as before. The turn end does not compare the two; only the approval does.
+- **What remains, by design or not measured**:
+  - The one line about an unrecorded reply can be used up by a status message. A later unmarked question on the same lens then
+    gets none. The question stays open and the agent asks it again.
+  - The question record is not signed. One written after the turn end, outside the agent's turn, is not detected.
+  - A message that asks something else after a marked question is not detected. A short reply to it goes to the lens, and the
+    line that names the lens is what lets the human see it.
+  - Cursor and Antigravity: not measured. Their answers are used, and the turn says they could not be checked.
+  - Codex: its question has not been matched in a real transcript yet.
+  - Copilot names no transcript on a prompt, so it is found from the session id. That layout was observed, not documented: 14
+    of 16 recorded paths, the other two being subagent stops. A file that names no session is accepted. It is not known
+    whether Copilot passes `COPILOT_HOME` to its hooks; if not, the file is not found and the turn says so.
+  - In the repair, the order in `lens-applicability.json` chooses the next lens. It cannot close one.
+- **Release notes owed**: after the update an open question still works; new questions end with the two lines; Cursor and
+  Antigravity are "not measured"; a boundary packet shows its boundary line.
+- **E127, filed (major, not a blocker), not fixed here**: at the specify gate the workshop file itself decides whether typed
+  receipts are asked for. Measured on a project with made-up answers and no receipts: the gate refuses the file as Specrew
+  writes it and accepts it when the field that names the typed-answer contract is missing. The same on dfe851f24. The human
+  still approves the boundary. Its own brief, after this push.
+- **E128, filed (major), not fixed here**: other checks also relax when a file the agent can write looks old or is missing. All
+  were there before E84b. Measured at the specify gate: the words of `spec.md` decide whether a feature is large enough for the
+  gates; a missing `applicability-map.json` or `product-domain.md` in the project's lens folder ends a check; and the receipt
+  check is loaded from the project's own copy. Read in the code only: the plan gate (lens coverage, co-design, and whether it
+  applies at all), the arrival time of an approval when `pending_crossing` is missing, two checks in
+  `validate-governance.ps1`, and the workshop state reader. Proposal 190 (governance self-modification guard) covers the
+  project's copies of the engine and the lens folder; Proposal 196 (event-backed workshop provenance) covers workshop evidence.
+  Neither covers a check that relaxes when a state field is missing. The reviewer session takes it to the maintainer.
+- **E120, confirmed by the CI crew's census** (their report, run 49910714192 on 304c5d36c, which contains 1697d4ff6):
+  `inline-reviewer-containment` and `bounded-verification` overlapped for 14 s on one Windows runner and both passed. The run
+  is red for another reason: `start-command.ps1` reached its 420 s census limit. That is the CI crew's item.
+- **Checks**: Windows, private home for each suite.
+  - 211 suites on fa91c91e6, then 18 more. The list was put together from the neighbours of the workshop change; nobody searched
+    again for what reads the boundary text when E103 was added. The list is now built by a search of `tests/` for the two
+    markers, the pending-verdict file, the turn-end script, the gate-stop skill and the workshop records.
+  - Two suites were red from E103 itself: `presented-check` and `turn-end-update-transition` still compared the turn-end
+    script's return with the text from before it. Both now compare the whole return with the boundary line (6d659672e). Each
+    fails again when the line is missing or names another boundary.
+  - 51 deliberate breaks on fa91c91e6: 46 turned their suite red. Of the other five, one ("no one-turn rule") is caught by the
+    hosts suite, where the rule is tested. One removed the two lines in one of the two places that do it; moved to cover both,
+    it is caught. Three showed rules no check noticed (HC2, WD1, TY1); each has a case now (1abec2224). The cases are green on
+    the code as it was, and each break turns exactly its own check red.
+  - The structural set (16 of 16) and 13 suites on Linux: green on 1abec2224, test-only since fa91c91e6. The home hook files
+    match. Cost of the search in a 3.3 MB transcript: 180 ms the first time in a process when the question was
+    just asked, and 0.7 to 1.1 s when that much tool work lies between.
+  - `start-recovery-flow` ends red at the same FR-024 check on dfe851f24 (E67).
+  - `position-key-identity` went red once in the run of 18 with 2 failed checks; the one our output kept is E111's (a slow
+    machine passes the 5 s window). Alone it is green, 3 of 3 on both commits. With 14 copies at once 9 are red on dfe851f24 and 12 on
+    the tip; with 20, all are red on both; always the same two "one after
+    the other" checks. One prompt hook takes 3.05 s on dfe851f24 and 2.97 s
+    on the tip (median of 12), so E84b did not slow it. At 3 s on a quiet machine the 5 s window has little room: noted for E111.
+  - Honesty runs alone on the commit that holds this record, before the push.
+- **Suites that end non-zero with every check passed**: seven, in our local runner only, and the same on
+  dfe851f24: `JournalAssertion` and `WritePathRepoRootGate` (128), `governed-feature-workshop-controller`,
+  `workshop-lens-checkpoint`, `refusal-names-what-failed`, `full-sweep-direct-exit` and `slash-command-arg-whitelist` (1). Each
+  ends without `exit` after a command that is meant to fail, and our runner passed that command's exit code on. Started with
+  `pwsh -File`, all seven exit 0 on both commits. The runner now starts suites that way.
+- **Class closure**: one search decides what the human was shown, for the turn end and the prompt hook alike, and the new lane
+  `f207-i001-workshop-question` runs its three suites. Records trusted because they look old: closed for E84b, open in E127.
+- **Effort**: rework, outside the cap; not yet rated.
+
 <!--
   Every new ### DRIFT-... event includes:
 
