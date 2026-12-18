@@ -278,6 +278,20 @@ Consequences, stated as commitments:
 - F-199 iteration 001 retro, lesson 7 — "authored counts drift; derived counts
   do not."
 
+## Field evidence (18 Dec 2026)
+
+A downstream project (physical device controller) adopted OpenSpec 2.1.1 on 24 Nov 2026. OpenSpec keeps current behaviour in `openspec/specs/` and fills
+it only when a finished change is archived. No change was archived up to 18 Dec, so `openspec/specs/` is still
+empty. The project has one planned change, with four capability delta specs and 35 of its 67 tasks checked, but no
+statement of what the system is meant to do now. The roughly 55 commits after 28 Nov never reached the planned
+change either.
+
+This supports section 3, "Derived, with a truth gate". A projection that Specrew computes does not depend on
+someone remembering a merge step. A merge step that is never run leaves the current view empty, and nothing says so.
+It does not answer the open questions above, requirement identity least of all.
+
+Evidence only. It adds no requirement and changes neither the scope nor the status of this proposal.
+
 ## Status history
 
 - 2026-08-29: drafted from a maintainer conference-slide discussion. Empirical
