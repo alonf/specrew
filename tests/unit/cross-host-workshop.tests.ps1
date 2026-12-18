@@ -110,7 +110,9 @@ function Send-TypedReply {
     $psi.Environment['SPECREW_MODULE_PATH'] = $repoRoot
     $psi.Environment.Remove('SPECREW_REFOCUS_DISABLE') | Out-Null
     $psi.Environment.Remove('SPECREW_DISABLE_EVENTS') | Out-Null
-    if ($PSBoundParameters.ContainsKey('CopilotHome')) { $psi.Environment['COPILOT_HOME'] = $CopilotHome }
+    # E149: the hook sees this fixture's own Copilot folder, never the one the suite inherited (the machine's ~/.copilot, or
+    # whatever COPILOT_HOME names), so a session folder that happens to carry a recorded payload's id cannot answer for it.
+    $psi.Environment['COPILOT_HOME'] = if ($PSBoundParameters.ContainsKey('CopilotHome')) { $CopilotHome } else { Join-Path $Fixture.Home '.copilot' }
     $proc = [System.Diagnostics.Process]::Start($psi)
     $outTask = $proc.StandardOutput.ReadToEndAsync(); $errTask = $proc.StandardError.ReadToEndAsync()
     $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
