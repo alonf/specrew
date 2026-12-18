@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 64
-**Resolution rate**: 88% (56/64 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 65
+**Resolution rate**: 86% (56/65 resolved; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -35,7 +35,7 @@ DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040, DRIFT-051 and DRIFT-064, records; 
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
 and 1.75 (round 3: T010 0.75 and 0.75 for the CI regression, T007 0.25), 1.0 (round 4: T010) and 8.0 (round 5: T010,
-the git-path sweep, DRIFT-038), and 3.0 (round 6: T010, the nested-project sweep, DRIFT-039), and 2.0 (round 7: T010, the case sweep, DRIFT-041), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
+the git-path sweep, DRIFT-038), and 3.0 (round 6: T010, the nested-project sweep, DRIFT-039), and 2.0 (round 7: T010, the case sweep, DRIFT-041), and 0.5 (E149, the test that stopped round 8's checks, DRIFT-065), outside the cap. The cap counts actual task points: 21.0 against this iteration's cap of 22, raised from 20 by the
 maintainer at 14:00 local on 2026-12-07 (DRIFT-034).
 **Specification drift**: Amendment 1 (2026-12-05), approved with the plan
 
@@ -2940,6 +2940,59 @@ The following resolution strategies remain available if drift is detected later 
   only with a longer limit, on a slow machine. The 600 s limit stays in this branch.
 - **Class closure**: NONE — no check warns when a lane nears its limit, because the times depend on the machine. Until there is one, every lane is timed
   in the round's layout before a round is requested. A suite lost in a split is caught: `tests/unit/every-suite-is-named-by-a-lane.tests.ps1`.
+
+### DRIFT-065 — Round 8 stopped in its checks: E149, a test that read this machine's Copilot folder, and six findings filed (rework, iteration 1)
+
+- **Found** (18 Dec): round 8 started at 19:17 local on `2e1aed82b` after the maintainer's typed go-ahead in the crew window (run
+  `run-20261218-171754431-cbbb7560`). After 5,421 s its preflight ended on one lane: `verification-command-failed:f203-i001-carried:diagnostics-require-command-scoped-disclosure`.
+  No reviewer started and no finding exists. The reservation was released and no spend was written, so by the engine's records no round
+  was used. The home hook files and the user profile were unchanged before and after.
+- **Which suite**: the engine shows no command output, so the lane was run once more, alone, in the round's layout with the real home:
+  `tests/unit/cross-host-workshop.tests.ps1`, Copilot only, 5 failures ("one typed reply yields exactly one receipt (expected '1', got '0')"
+  at each checkpoint, the walk total and the host-injected count).
+- **Cause**: since E84b (`3df92de2f`) the store looks a Copilot prompt's session up in `COPILOT_HOME`, else `~/.copilot`, under
+  `session-state/<sessionId>/events.jsonl`, and refuses the reply when the open question is not in that conversation. The suite replays
+  recorded Copilot payloads whose session (`8bccf0e2-7b62-4f53-bfac-6307adf716d0`) was recorded on the maintainer's machine, and that
+  session's folder is still there. The suite started the deployed hook with the inherited environment, so the store found the old
+  conversation and refused every Copilot reply. Green before: CI and the honesty run have no such folder, the lanes timed on 17 Dec ran with a
+  private home, and round 7 predates E84b. The product is right: the lookup is E84b's intended behaviour.
+- **Our miss**: the rule for a round request is that every lane is green in the round's layout with the real home. On 17 Dec the lanes were
+  timed with a private home. Lanes for a request are run with the real home from now on.
+- **Fix (E149, test only)**: `c0417475a` red, 6 failures: a stand-in Copilot folder holding that session, inherited by every process the suite
+  starts, gives every machine this machine's state; a guard case shows the lookup is live (shown that folder on purpose, the reply is refused as
+  `question-not-on-screen`). `72c69cc04` fix: the hook the suite starts gets the fixture's own Copilot folder as `COPILOT_HOME`, never the
+  inherited one. Green, 122 checks.
+- **Sweep of the class, by reading**: the only product read of a host's own folder keyed by a payload's id is this lookup
+  (`Resolve-SpecrewCopilotTranscript`, reached from `Write-SpecrewWorkshopAuthorityReceipt` for a Copilot prompt with a session id in UUID form and
+  an open workshop question). Six recorded Copilot session ids exist as real folders on this machine. Checked:
+  - `cross-host-workshop` (replays them with a question open): the fault, fixed above.
+  - `turn-record-contract` and `codex-capture-line-agrees-with-record` replay the same payloads but open no workshop question, so the lookup is
+    not reached. Clean; `turn-record-contract` passed in the failing lane with the real home.
+  - `workshop-question-hosts` and `specify-workshop-evidence` set `COPILOT_HOME` themselves. Clean.
+  - `workshop-typed-turn-authority`, `workshop-delegation`, `workshop-agenda-confirmation`, `workshop-material-packet-language`,
+    `receipt-disclosure`, `workshop-agenda-grouping`, `workshop-repair-stale-question` and `authorization-consumers`: no Copilot prompt with a
+    session id in UUID form reaches the store. Clean.
+  - No product code in the hook path reads `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; Claude and Codex payloads name their transcript, which the
+    suites write themselves.
+- **Lanes 9 to 16**: the round stopped at lane 9 of 16, so the lanes after it have not run with the real home since E84b. They are run alone
+  in the round's layout with the real home on the fix before the new request; lanes 1 to 8 passed in the round itself.
+- **Filed**:
+  - **E146** (minor, iteration 2): a green lane above 80 % of its limit could say so in one line. No code.
+  - **E147** (major): Specrew's own status write into `plan.md` voids the review it rests on, and the validator reads task status only from
+    the plan's task table, which no writer keeps. It blocks the closing of every downstream iteration on beta42 (found in a downstream project
+    after its review sign-off). The fix: a change to `plan.md` that differs only in Specrew's own `**Status**:` and `**Completed**:` lines is a
+    record change, and the validator takes a task's status from `tasks-progress.yml`. About 5 points with the update test and a half-updated
+    project case. The maintainer, relayed by the reviewer session, 20:00 local, 18 Dec: "Between rounds 8 and 9 (Recommended)"; for the
+    downstream project: "Wait for the fix (Recommended)". A project needs both steps: the new module, then `specrew update`.
+  - **E148** (minor, iteration 2, beside E132): the traceability directive and the planner charter tell agents to keep task status and actual
+    effort in the plan's table; they should name the ledger, and the table becomes a view or is dropped.
+  - **E150** (minor): a failing preflight lane names only its command id. A lane of 11 suites cannot be traced to a suite without a second
+    run (here 6 minutes). The output stays private by design; naming the failing suite's path would not break that.
+  - **E151** (minor): `tests/unit/approval-form.tests.ps1:28` and `tests/unit/message-identity.tests.ps1:23` leave a temp folder for every case
+    (19,742 `f202-form-*` and 7,288 `f202-msgid-*` on this machine since 18 Oct). Not the cause of this machine's slowness, as far as measured:
+    listing the 45,172 entries took 30 ms raw and 503 ms through `Get-ChildItem`, and one suite lists the folder. Nothing was deleted.
+- **Class closure**: E149 closed for this suite; the sweep found no other suite in the class. What would have caught it earlier is the rule
+  above: lanes for a request run with the real home.
 
 ### Notes
 
