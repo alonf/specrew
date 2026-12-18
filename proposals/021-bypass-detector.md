@@ -54,6 +54,15 @@ Phase 2 — graduation candidate. One of two graduation candidates (alongside Sp
 - Composes with: Proposal 022 (Spec-Reconciliation Detector) — pair of graduation candidates
 - Composes with: Feature 016 boundary-discipline rules
 
+## Field evidence (18 Dec 2026)
+
+A downstream project (physical device controller) planned one OpenSpec change on 24 Nov 2026, with 67 tasks. After 28 Nov, about 55 commits, up to 18 Dec,
+went to branches and pull requests outside that change, and nothing noticed. No task was linked to them, the task
+list stayed at 35 of 67 checked, and the plan and the code drifted apart without a signal. This is the bypass named
+in "Why", in a project that does not use Specrew: without enforcement, work leaves the lifecycle and nothing says so.
+
+Evidence only. It adds no requirement and changes neither the scope nor the status of this proposal.
+
 ## Status history
 
 - 2026-05-12: candidate captured following validator-hardening retro
