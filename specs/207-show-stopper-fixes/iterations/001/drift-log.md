@@ -22,15 +22,15 @@
 
 ## Summary
 
-**Total drift events**: 63
-**Resolution rate**: 87% (55/63 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 64
+**Resolution rate**: 88% (56/64 resolved; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
 closed by T005; DRIFT-004 to DRIFT-006, DRIFT-008, DRIFT-010 to DRIFT-016, DRIFT-018, DRIFT-020 to DRIFT-028,
 DRIFT-031 to DRIFT-033, DRIFT-037 to DRIFT-039 and DRIFT-041, implementation records; DRIFT-042 to DRIFT-048, DRIFT-050, DRIFT-052, DRIFT-053, DRIFT-058 and DRIFT-060, rework
 with its fixes in, the effort rated at the round-8 scope; DRIFT-007, DRIFT-009, DRIFT-017, DRIFT-019, DRIFT-029,
-DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040 and DRIFT-051, records; DRIFT-056, test-only)
+DRIFT-030, DRIFT-034 to DRIFT-036, DRIFT-040, DRIFT-051 and DRIFT-064, records; DRIFT-056, test-only)
 **Effort so far**: T001 to T012 took 20.5 points against 19.0 planned (T008, the release notes, 0.5 as planned, in
 `871211352`; T010, T011 and T012 2.0 each, as planned), and E54 0.5, for 21.0. Task overrun 2.0 (T005 0.5, T006 0.5,
 T007 0.5, E54 0.5); review rework 1.5 (round 1), 5.0 (round 2: T005 0.5, T011 4.25 with the sweep and the harness, T010 0.25)
@@ -2916,6 +2916,30 @@ The following resolution strategies remain available if drift is detected later 
   - **What follows**: nothing here contradicts the fix. Both blocked cases go to iteration 2 with their own brief, and stay blocked until then.
 - **Class closure**: every caller is on the guarded list; the kill-site guard holds the signals themselves.
 - **Effort**: 2.0 points of rework, outside the cap, as DRIFT-053. The estimate was 1.0 to 1.5, plus 0.5 for the reviewer session's additions.
+
+### DRIFT-064 — The suite lane of feature 207 no longer fitted its limit, and is split in three (records, iteration 1)
+
+- **Found** (17 Dec, before round 8's request): in the round's layout `f207-i001-suites` ended at its 1,900 s limit twice. Run one by one there,
+  its 41 suites took 2,256 s.
+- **Cause**: on 15 Dec 39 suites took 1,259 s. The same 39 now took 2,001 s, and two newer suites add 255 s. Four suites were run in turn on
+  `90fbd5a96` and on 15 Dec's `e499ddc74`, twice each: the old code is as slow today as the new code. For these four a product cause for the growth is ruled
+  out; a difference of a few percent is not. For the other suites the same is inferred. Why the machine is slower: not known.
+- **The split**: `f207-i001-suites` (plan, validator, lint, git paths, task progress: 19 suites, 1,200 s), `f207-i001-turns` (hooks, typed turns, workshop
+  record: 14, 1,260 s) and `f207-i001-review-engine` (starting, paying for, replacing and ending a review: 7, 1,500 s). Two lanes would each have
+  needed a limit above the old one. The rule was about 60 % of the limit at the slowest times, and no lane above 80 %.
+- **The limits**: the maintainer's word, relayed by the reviewer session: "yes" (02:34 local, 18 Dec), to the three lane limits of 1,200, 1,260 and 1,500 s. No other limit changes.
+- **Nothing lost**: 41 suites before, 40 after, none twice. `runtime-hash-file-blobs` (E92) left the lane: it compares the deployed extension under
+  `.specify` with the bytes git has committed, and the layout does not track `.specify`, so there it can only fail. CI runs it on every push on a full
+  checkout (`specrew-ci.yml`, the deterministic gate).
+- **Measured with the split**: all 16 lanes green in the round's layout, 19:48 to 21:43, 6,742 s together. The three: 739, 719 and 921 s (62, 57 and
+  61 %). The highest of all is `f199-class-guards-a`, 184 of 270 s (68 %). The 13 unchanged lanes took 3,300 s in the afternoon and 4,363 s in the evening.
+- **Also checked**: `crew-charter-ownership` creates `~/.specrew/user-profile.yml` when there is none, and leaves an existing one with the same bytes and
+  the same write time.
+- **The honesty suite before the push** (17 Dec, on a trial copy of this commit's files): 134 of 135 suites green in 1,998 s. `conformance-detection` was
+  stopped at its 600 s limit (600.2 s); run once more, alone, with 900 s it was green in 614.3 s. It took 460 s twice earlier that day. So it is green
+  only with a longer limit, on a slow machine. The 600 s limit stays in this branch.
+- **Class closure**: NONE — no check warns when a lane nears its limit, because the times depend on the machine. Until there is one, every lane is timed
+  in the round's layout before a round is requested. A suite lost in a split is caught: `tests/unit/every-suite-is-named-by-a-lane.tests.ps1`.
 
 ### Notes
 
