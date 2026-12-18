@@ -1,5 +1,5 @@
-# Feature 207 iteration 001: files changed in the whole iteration, from the before-implement baseline c06728c14, to 0e81f4484
-# git diff --numstat c06728c14..0e81f4484 (added, deleted, path)
+# Feature 207 iteration 001: files changed in the whole iteration, from the before-implement baseline c06728c14, to be1311470
+# git diff --numstat c06728c14..be1311470 (added, deleted, path)
 23	0	.agents/skills/specrew-design-workshop/SKILL.md
 23	0	.claude/skills/specrew-design-workshop/SKILL.md
 5	1	.claude/skills/specrew-gate-stop/SKILL.md
@@ -62,6 +62,9 @@
 22	0	docs/review-scope/207-i001-round-7-changed-files.txt
 138	0	docs/review-scope/207-i001-round-7-iteration-files.txt
 168	0	docs/review-scope/207-i001-round-7.md
+202	0	docs/review-scope/207-i001-round-8-changed-files.txt
+308	0	docs/review-scope/207-i001-round-8-iteration-files.txt
+107	0	docs/review-scope/207-i001-round-8.md
 326	0	docs/review-scope/207-i001-verification-plan.diff
 6	2	docs/user-guide.md
 117	33	extensions/specrew-speckit/scripts/conformance-turn-delta.ps1
@@ -140,7 +143,7 @@
 1	0	scripts/specrew.ps1
 7	1	scripts/t060-local-macos-smoke.ps1
 7	1	scripts/t060-local-platform-smoke.ps1
-2842	2	specs/207-show-stopper-fixes/iterations/001/drift-log.md
+2895	2	specs/207-show-stopper-fixes/iterations/001/drift-log.md
 21	15	specs/207-show-stopper-fixes/iterations/001/plan.md
 63	3	specs/207-show-stopper-fixes/iterations/001/quality/quality-evidence.md
 215	0	specs/207-show-stopper-fixes/iterations/001/review.md
@@ -245,7 +248,7 @@
 33	7	tests/unit/closeout-dashboard-redraw.tests.ps1
 29	6	tests/unit/closeout-gate-git-warnings.tests.ps1
 74	0	tests/unit/coverage-delta-paths.tests.ps1
-4	0	tests/unit/cross-host-workshop.tests.ps1
+40	1	tests/unit/cross-host-workshop.tests.ps1
 5	1	tests/unit/crossing-mint-gate.tests.ps1
 6	4	tests/unit/crossing-presentation.tests.ps1
 499	0	tests/unit/deployed-engine-launch.tests.ps1

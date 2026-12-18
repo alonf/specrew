@@ -1,5 +1,5 @@
-# Feature 207 iteration 001, round 8: files changed since round 7's head 45f61ee06, to 0e81f4484
-# git diff --numstat 45f61ee06..0e81f4484 (added, deleted, path)
+# Feature 207 iteration 001, round 8: files changed since round 7's head 45f61ee06, to be1311470
+# git diff --numstat 45f61ee06..be1311470 (added, deleted, path)
 23	0	.agents/skills/specrew-design-workshop/SKILL.md
 23	0	.claude/skills/specrew-design-workshop/SKILL.md
 5	1	.claude/skills/specrew-gate-stop/SKILL.md
@@ -29,6 +29,9 @@
 4	4	docs/beta5-findings.md
 3	1	docs/getting-started.md
 146	0	docs/release-notes-v0.40.0-beta42.md
+202	0	docs/review-scope/207-i001-round-8-changed-files.txt
+308	0	docs/review-scope/207-i001-round-8-iteration-files.txt
+107	0	docs/review-scope/207-i001-round-8.md
 6	2	docs/user-guide.md
 75	11	extensions/specrew-speckit/scripts/conformance-turn-delta.ps1
 46	1	extensions/specrew-speckit/scripts/declare-turn-end.ps1
@@ -84,7 +87,7 @@
 13	2	scripts/specrew-review.ps1
 110	9	scripts/specrew-update.ps1
 1	0	scripts/specrew.ps1
-1708	5	specs/207-show-stopper-fixes/iterations/001/drift-log.md
+1761	5	specs/207-show-stopper-fixes/iterations/001/drift-log.md
 3	0	specs/207-show-stopper-fixes/iterations/001/plan.md
 0	46	templates/squad/agents/data/charter.md
 0	611	templates/squad/agents/data/history.md
@@ -155,7 +158,7 @@
 153	0	tests/unit/cited-turn-window-parse.tests.ps1
 397	0	tests/unit/cited-typed-act-proof.tests.ps1
 33	7	tests/unit/closeout-dashboard-redraw.tests.ps1
-4	0	tests/unit/cross-host-workshop.tests.ps1
+40	1	tests/unit/cross-host-workshop.tests.ps1
 5	1	tests/unit/crossing-mint-gate.tests.ps1
 6	4	tests/unit/crossing-presentation.tests.ps1
 499	0	tests/unit/deployed-engine-launch.tests.ps1
