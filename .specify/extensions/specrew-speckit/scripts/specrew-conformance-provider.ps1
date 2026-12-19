@@ -849,6 +849,10 @@ $structuredQuestionTextArg = $null
 $lastUserMessageArg = $null
 $turnOriginArg = $null
 $sessionStartSourceArg = $null
+# Feature 207 E154: the prompt event's message id and its kind, from the dispatcher's turn record, so the turn token tells
+# a second delivery of one prompt from a new prompt with the same words.
+$messageIdArg = $null
+$messageIdentityArg = $null
 for ($i = 0; $i -lt $args.Count; $i++) {
     if ($args[$i] -eq '--host-kind' -and ($i + 1) -lt $args.Count) { $hostKindArg = [string]$args[$i + 1] }
     elseif ($args[$i] -eq '--source-event' -and ($i + 1) -lt $args.Count) { $sourceEventArg = [string]$args[$i + 1] }
@@ -860,6 +864,8 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     elseif ($args[$i] -eq '--last-user-message' -and ($i + 1) -lt $args.Count) { $lastUserMessageArg = [string]$args[$i + 1] }
     elseif ($args[$i] -eq '--turn-origin' -and ($i + 1) -lt $args.Count) { $turnOriginArg = [string]$args[$i + 1] }
     elseif ($args[$i] -eq '--session-start-source' -and ($i + 1) -lt $args.Count) { $sessionStartSourceArg = [string]$args[$i + 1] }
+    elseif ($args[$i] -eq '--message-id' -and ($i + 1) -lt $args.Count) { $messageIdArg = [string]$args[$i + 1] }
+    elseif ($args[$i] -eq '--message-identity' -and ($i + 1) -lt $args.Count) { $messageIdentityArg = [string]$args[$i + 1] }
 }
 
 try {
@@ -962,8 +968,11 @@ try {
             if ($null -ne $turnEndPaths -and (Get-Command Write-SpecrewTurnToken -ErrorAction SilentlyContinue)) {
                 # Feature 207 E98 (R-a): a prompt event names its prompt, so the store can tell a second delivery of this
                 # prompt (keep the token) from the next prompt (a new token, even while the last turn's Stop still runs).
+                # E154: by the host's message identity where it gives one, not by the words.
                 $tokenPromptEvent = ($eventLower -ne 'sessionstart')
-                $tokenPromptKey = if ($tokenPromptEvent -and (Get-Command Get-SpecrewTurnPromptKey -ErrorAction SilentlyContinue)) { [string](Get-SpecrewTurnPromptKey -PromptText $lastUserMessageArg) } else { '' }
+                $tokenPromptKey = if ($tokenPromptEvent -and (Get-Command Get-SpecrewTurnPromptKey -ErrorAction SilentlyContinue)) {
+                    [string](Get-SpecrewTurnPromptKey -PromptText $lastUserMessageArg -MessageId $messageIdArg -MessageIdentity $messageIdentityArg -HostKind $hostKindArg)
+                } else { '' }
                 $issuedToken = [string](Write-SpecrewTurnToken -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -ReuseUnconsumed -PromptEvent:$tokenPromptEvent -PromptKey $tokenPromptKey)
                 if (-not [string]::IsNullOrWhiteSpace($issuedToken)) {
                     Write-Output ("[specrew-turn] Last tool call; return is for you, author the reply: pwsh -File .specify/extensions/specrew-speckit/scripts/declare-turn-end.ps1 -Kind <boundary|in-flight|conversational> -Token {0}" -f $issuedToken)

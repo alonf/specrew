@@ -118,7 +118,8 @@ function Write-SpecrewTurnToken {
     # (-PromptEvent) reuses a token only when the token belongs to this same prompt (its prompt_key matches: one prompt
     # delivered twice) or no prompt has taken it yet (it was issued at the session's opening); any other prompt is a new
     # turn and gets a new token. A SessionStart keeps reusing, because one in the middle of a turn is compaction. And a
-    # token the history names as used is never reused by either event.
+    # token the history names as used is never reused by either event. Which prompt is "this same prompt" is decided by
+    # the host's identity where it gives one (E154, Get-SpecrewTurnPromptKey), not by the words.
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][string] $StateRoot, [AllowNull()][string] $TurnId, [switch] $ReuseUnconsumed,
@@ -189,14 +190,40 @@ function Read-SpecrewTurnToken {
 }
 
 function Get-SpecrewTurnPromptKey {
-    # Which prompt a token was issued for: a hash of the typed text, so a second delivery of the same prompt is told
-    # apart from the next prompt. Empty when the host passed no text.
+    # Which prompt a token was issued for, so a second delivery of the same prompt is told apart from the next prompt.
+    #
+    # Feature 207 E154 (round 8, finding-1614c3b5cefa8e7f): BY THE HOST'S IDENTITY, NOT BY THE TEXT. A key made of the text
+    # alone gave a second, separately typed prompt with the same words the earlier turn's token while that turn's Stop still
+    # ran; the late Stop used it up and the new turn's declaration was refused. The identity is the one the dispatcher's
+    # turn record carries for the prompt event (-MessageId, -MessageIdentity), read per host from its binding:
+    #   stand-in  Copilot: the session, the prompt's instant and the text, hashed. Both of its channels carry all three
+    #             identically for one prompt (feature 203 R1), and a prompt typed again has another instant.
+    #   declared  the host's own id. Codex turn_id: one per turn. Claude prompt_id is NOT one per message: Claude hands a
+    #             message typed while the turn ends the running turn's prompt_id. But Claude fires one prompt event per
+    #             message (feature 203 T001), so on Claude every prompt event is a new turn: its key is new each time.
+    # A host that gives no identity (Cursor and Antigravity, 'position-key', or a binding with none) keeps the text, the
+    # unverified one-event-per-message assumption of their bindings; a repeat of the same words there can still be
+    # refused at its declaration, towards refusal. Empty when there is neither an identity nor text.
     [OutputType([string])]
-    param([AllowNull()][AllowEmptyString()][string] $PromptText)
-    if ([string]::IsNullOrWhiteSpace($PromptText)) { return '' }
+    param(
+        [AllowNull()][AllowEmptyString()][string] $PromptText,
+        [AllowNull()][AllowEmptyString()][string] $MessageId,
+        [AllowNull()][AllowEmptyString()][string] $MessageIdentity,
+        [AllowNull()][AllowEmptyString()][string] $HostKind
+    )
+    $sha = { param([string]$s) -join ([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($s)) | ForEach-Object { $_.ToString('x2') }) }
     try {
-        $bytes = [System.Text.Encoding]::UTF8.GetBytes($PromptText.Trim())
-        return (-join ([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }))
+        $id = ([string]$MessageId).Trim()
+        $kind = ([string]$MessageIdentity).Trim().ToLowerInvariant()
+        if (-not [string]::IsNullOrWhiteSpace($id)) {
+            if ($kind -ceq 'stand-in') { return (& $sha ('stand-in|' + $id)) }
+            if ($kind -ceq 'declared') {
+                if (([string]$HostKind).Trim().ToLowerInvariant() -ceq 'claude') { return (& $sha ('claude-event|' + [guid]::NewGuid().ToString('N'))) }
+                return (& $sha ('declared|' + $id))
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($PromptText)) { return '' }
+        return (& $sha $PromptText.Trim())
     }
     catch { return '' }
 }

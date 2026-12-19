@@ -432,7 +432,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "3f6ab130955e0c4f456aea4ea7c3854e0fc4154ae81c9160cc0f595aab762a67"
+      "sha256": "0d05fd87e27bf2ae285844687ac3a4e4de5f5eae7f07390ec8c2ba2d8ba1f579"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -440,7 +440,7 @@
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "fe56d6ec9fb47d5b8a4093d9ac668ff3eb59d62c78ad7fb2fa1c33a0866c3886"
+      "sha256": "46d72ff2f2abe06bcf63597a6ee040ed0125cd75c07d607c9674e1ead57885b0"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
@@ -464,7 +464,7 @@
     },
     {
       "path": "scripts/turn-end-store.ps1",
-      "sha256": "17d84f76c7407bf4c32ec97c542f8e60c4845affcbee4ebf4ad39c2f5314d43f"
+      "sha256": "79cb56555a08100cce61e8298e437ddf72b2d13f9d383128e5ee78aba59e0ed5"
     },
     {
       "path": "scripts/validate-governance.ps1",
