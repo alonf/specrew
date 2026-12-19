@@ -9502,6 +9502,110 @@ function Test-SpecrewLifecycleExecutionRecordPath {
     return $false
 }
 
+function Test-SpecrewIterationPlanPath {
+    # Feature 207 E147: an ITERATION's plan.md of the active feature (specs/<feature>/iterations/<n>/plan.md), the one
+    # file the crossing mirror writes its Status and Completed lines into. The feature-level plan.md is not one. Classified
+    # as given, like Test-SpecrewLifecycleExecutionRecordPath: never trimmed of spaces, never rewritten '\' -> '/'.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path,
+        [AllowNull()][AllowEmptyString()][string]$FeatureId
+    )
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
+    $normalized = ([string]$Path).Trim('/')
+    $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
+    if (-not $normalized.StartsWith($featurePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    return ($normalized.Substring($featurePrefix.Length) -match '^iterations/[^/]+/plan\.md$')
+}
+
+function Test-SpecrewPlanLifecycleOnlyChange {
+    # Feature 207 E147 (major, found in a downstream project on beta42): SPECREW'S OWN WORDS IN plan.md ARE A RECORD
+    # CHANGE; EVERYTHING ELSE IN plan.md IS NOT.
+    #
+    # The crossing mirror (Sync-SpecrewCrossingMirrors) writes two lines into an iteration's plan.md: **Status**, one word
+    # of the validator's iteration enum, at each iteration-scoped crossing, and **Completed**, a date, at closeout. plan.md
+    # is not an execution record (W51: its design is the standard the code was judged against), and the staleness check
+    # classified by path alone, so the mirror's write at review sign-off read as a design change and voided the review
+    # the sign-off rested on. This compares the file's two versions by content: $true only when every line is unchanged
+    # except a **Status** line whose value moved from one enum word to another, and a **Completed** line whose value moved
+    # from a placeholder (or no line at all) to a date. Anything else - free text in Status, a recorded date changed, a
+    # task row, a title, an effort, a line ending, any other line - answers $false and the file stays source.
+    #
+    # Reads both blobs from git by tree id; an unreadable side, a binary blob, or a missing git reader answers $false
+    # (fail closed: an unread change stales). The sign-off gate holds a standalone copy of this body
+    # (Test-ReviewCampaignPlanChangeIsLifecycleOnly); plan-lifecycle-write-keeps-review.tests.ps1 holds the two equal.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$OldTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$NewTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path
+    )
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    foreach ($tree in @($OldTree, $NewTree)) { if ([string]$tree -cnotmatch '^[0-9a-f]{40}(?:[0-9a-f]{24})?$') { return $false } }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $false }
+    $texts = [System.Collections.Generic.List[string]]::new()
+    foreach ($tree in @($OldTree, $NewTree)) {
+        $run = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('cat-file', 'blob', ($tree + ':' + $Path))
+        if (-not $run.Ok -or @($run.Records).Count -ne 1) { return $false }
+        $texts.Add([string]@($run.Records)[0])
+    }
+    $old = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[0], '(?<=\n)'))
+    $new = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[1], '(?<=\n)'))
+    $enum = @('planning', 'executing', 'reviewing', 'retro', 'complete', 'abandoned')
+    $placeholder = '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$'
+    $datePattern = '^\d{4}-\d{2}-\d{2}$'
+    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:[ \t]*)(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
+    # The one line the mirror adds: a Completed line with a date, in a plan that had none.
+    if ($new.Count -eq $old.Count + 1 -and @($old | Where-Object { $_ -cmatch '^\*\*Completed\*\*:' }).Count -eq 0) {
+        $added = @(for ($i = 0; $i -lt $new.Count; $i++) {
+                $m = [regex]::Match($new[$i], $linePattern)
+                if ($m.Success -and $m.Groups['label'].Value -ceq 'Completed' -and $m.Groups['value'].Value -cmatch $datePattern) { $i }
+            })
+        if ($added.Count -eq 1) { $new.RemoveAt($added[0]) }
+    }
+    if ($new.Count -ne $old.Count) { return $false }
+    for ($i = 0; $i -lt $old.Count; $i++) {
+        if ($old[$i] -ceq $new[$i]) { continue }
+        $a = [regex]::Match($old[$i], $linePattern)
+        $b = [regex]::Match($new[$i], $linePattern)
+        if (-not $a.Success -or -not $b.Success) { return $false }
+        if ($a.Groups['head'].Value -cne $b.Groups['head'].Value -or $a.Groups['eol'].Value -cne $b.Groups['eol'].Value) { return $false }
+        $before = $a.Groups['value'].Value.Trim()
+        $after = $b.Groups['value'].Value.Trim()
+        if ($a.Groups['label'].Value -ceq 'Status') {
+            if ($before.ToLowerInvariant() -cin $enum -and $after.ToLowerInvariant() -cin $enum) { continue }
+            return $false
+        }
+        if ($before -match $placeholder -and $after -cmatch $datePattern) { continue }
+        return $false
+    }
+    return $true
+}
+
+function Get-SpecrewLedgerTaskStatuses {
+    # Feature 207 E147: each task's status as tasks-progress.yml records it - the ledger Set-TaskStatus and
+    # Sync-IterationTaskProgress keep, and the one the boundary preflight's task-state check reads. The plan's Tasks table
+    # is written at planning and kept by no writer afterwards, so a terminal-state rule that reads only the table asks for
+    # a hand edit of the plan, which voids the review. Returns task id -> status (lower case); empty when there is no
+    # ledger. Read the same way as the preflight's reader (Get-SpecrewGatePreflightTaskState). Writes nothing.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$IterationDirectory)
+    $statuses = @{}
+    $path = Join-Path $IterationDirectory 'tasks-progress.yml'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $statuses }
+    $current = $null
+    foreach ($line in [IO.File]::ReadAllLines($path)) {
+        if ($line -match '^  (?<id>T\d+):\s*$') { $current = $Matches['id']; continue }
+        if ($null -ne $current -and $line -match '^    status:\s*["'']?(?<status>[^"''#\s]+)') {
+            $statuses[$current] = $Matches['status'].Trim().ToLowerInvariant()
+        }
+    }
+    return $statuses
+}
+
 function Get-SpecrewReviewedTreeSourceDrift {
     # DRIFT-007 (2026-08-22): WHETHER THE REVIEWED SURFACE MOVED, NOT WHETHER ANY BYTE MOVED.
     #
@@ -9573,7 +9677,11 @@ function Get-SpecrewReviewedTreeSourceDrift {
             if (Test-SpecrewReviewAuthorshipSourcePath -Path $path) { return $true }
             if ($null -ne $activeFeaturePrefix -and
                 ([string]$path).StartsWith($activeFeaturePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-                return (-not (Test-SpecrewLifecycleExecutionRecordPath -Path $path -FeatureId $activeFeature))
+                if (Test-SpecrewLifecycleExecutionRecordPath -Path $path -FeatureId $activeFeature) { return $false }
+                # Feature 207 E147: Specrew's own Status and Completed lines in an iteration's plan.md, read by content.
+                if ((Test-SpecrewIterationPlanPath -Path $path -FeatureId $activeFeature) -and
+                    (Test-SpecrewPlanLifecycleOnlyChange -ProjectRoot $ProjectRoot -OldTree $CitedTreeId -NewTree $CurrentTreeId -Path $path)) { return $false }
+                return $true
             }
             return $false
         })

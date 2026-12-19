@@ -147,3 +147,72 @@ Describe 'DRIFT-005 the marker is written by the command its own refusal names' 
         finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+
+Describe 'E147 (feature 207): specrew update delivers the fix to both halves, and a half-updated project cannot mix them' {
+    It 'replaces older copies of the three changed files with the module''s bytes, and both markers match what is on disk' {
+        # The fix touches shared-governance.ps1 and validate-governance.ps1 (deployed under .specify) and
+        # review-signoff-evidence-gate.ps1 (the review engine, deployed under scripts/internal/continuous-co-review when the
+        # project has a .squad). An older copy of each must be replaced by `specrew update`, with both hash files restamped.
+        $root = New-ManagedProject
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+            & pwsh -NoProfile -File (Join-Path $script:RepoRoot 'scripts/specrew-update.ps1') -ProjectPath $root *> $null
+            $LASTEXITCODE | Should -Be 0 -Because 'the first update deploys both halves'
+            $pairs = [ordered]@{
+                '.specify/extensions/specrew-speckit/scripts/shared-governance.ps1'   = 'extensions/specrew-speckit/scripts/shared-governance.ps1'
+                '.specify/extensions/specrew-speckit/scripts/validate-governance.ps1' = 'extensions/specrew-speckit/scripts/validate-governance.ps1'
+                'scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1' = 'scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1'
+            }
+            foreach ($target in $pairs.Keys) {
+                (Test-Path -LiteralPath (Join-Path $root $target) -PathType Leaf) | Should -BeTrue -Because "$target is deployed"
+                Set-Content -LiteralPath (Join-Path $root $target) -Value '# an older copy, before E147' -Encoding UTF8
+            }
+            & pwsh -NoProfile -File (Join-Path $script:RepoRoot 'scripts/specrew-update.ps1') -ProjectPath $root *> $null
+            $LASTEXITCODE | Should -Be 0
+            foreach ($target in $pairs.Keys) {
+                $deployed = [IO.File]::ReadAllText((Join-Path $root $target)).Replace("`r`n", "`n")
+                $module = [IO.File]::ReadAllText((Join-Path $script:RepoRoot $pairs[$target])).Replace("`r`n", "`n")
+                $deployed | Should -BeExactly $module -Because "specrew update replaces the older $target with the module's copy"
+            }
+            $errors = [System.Collections.Generic.List[string]]::new()
+            Test-DeployedExtensionIntegrity -ProjectRoot $root -Errors $errors
+            @($errors).Count | Should -Be 0 -Because 'the .specify hash file was restamped from what is on disk'
+            . (Join-Path $script:RepoRoot 'scripts/internal/review-engine-resolution.ps1')
+            $engine = Resolve-SpecrewReviewEngineRoot -ProjectRoot $root -InstalledRuntimeRoot (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review')
+            [string]$engine.source | Should -BeExactly 'project-deployed' -Because 'the engine hash file matches the deployed engine and the module'
+        }
+        finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'a project whose engine copy is older than the module refuses review until updated, and the validator reads only its own copy' {
+        # The one split state: the new module installed, `specrew update` not yet run. The project's engine copy and its
+        # hash file agree with each other (an older update wrote both), but not with the module: a review launch refuses
+        # and names the update. The validator cannot mix halves either: it loads shared-governance from its own folder.
+        $root = New-ManagedProject
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+            & pwsh -NoProfile -File (Join-Path $script:RepoRoot 'scripts/specrew-update.ps1') -ProjectPath $root *> $null
+            $LASTEXITCODE | Should -Be 0
+            . (Join-Path $script:RepoRoot 'scripts/internal/review-engine-resolution.ps1')
+            $runtime = Join-Path $root 'scripts/internal/continuous-co-review'
+            $gate = Join-Path $runtime 'review-signoff-evidence-gate.ps1'
+            $older = [IO.File]::ReadAllText($gate) -replace '(?s)function Test-ReviewCampaignPathIsIterationPlan \{.*?(?=function Test-ReviewCampaignPathIsRecordKind \{)', ''
+            [IO.File]::WriteAllText($gate, $older, [Text.UTF8Encoding]::new($false))
+            $markerPath = Join-Path $runtime '.specrew-runtime.json'
+            $marker = Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 12
+            $managed = @(ConvertTo-SpecrewReviewRuntimeManagedFileManifest -RuntimeRoot $runtime -ManagedFiles $marker.managed_files)
+            $marker.runtime_bundle_sha256 = Get-SpecrewReviewRuntimeBundleSha256 -RuntimeRoot $runtime -ManagedFiles $managed
+            [IO.File]::WriteAllText($markerPath, ($marker | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+            $refusal = $null
+            try { $null = Resolve-SpecrewReviewEngineRoot -ProjectRoot $root -InstalledRuntimeRoot (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review') } catch { $refusal = $_.Exception.Message }
+            $refusal | Should -BeLike 'review-engine-version-mismatch:*specrew update*' -Because 'an older engine copy never runs beside a newer module'
+            $validatorText = [IO.File]::ReadAllText((Join-Path $root '.specify/extensions/specrew-speckit/scripts/validate-governance.ps1'))
+            $validatorText | Should -Match ([regex]::Escape("Join-Path `$PSScriptRoot 'shared-governance.ps1'")) -Because 'the deployed validator loads the shared functions beside it, never the module''s'
+            & pwsh -NoProfile -File (Join-Path $script:RepoRoot 'scripts/specrew-update.ps1') -ProjectPath $root *> $null
+            $LASTEXITCODE | Should -Be 0
+            [string](Resolve-SpecrewReviewEngineRoot -ProjectRoot $root -InstalledRuntimeRoot (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review')).source |
+                Should -BeExactly 'project-deployed' -Because 'after the update both halves are the module''s'
+        }
+        finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}

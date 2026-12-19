@@ -5357,7 +5357,15 @@ function Test-IterationGovernance {
     Test-PlanEffortModel -PlanLines $planLines -Capacity $capacity -IterationConfig $iterationConfig -Errors $errors -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot
     Test-PlanningCapacity -IterationDirectory $IterationDirectory -Status $status -Capacity $capacity -Tasks $tasks -IterationConfig $iterationConfig -Errors $errors
 
-    $taskStatuses = $tasks | ForEach-Object { $_.Status.Trim().ToLowerInvariant() }
+    # Feature 207 E147: a task's status comes from tasks-progress.yml, the ledger every task writer keeps, when the ledger
+    # has the task; the plan's cell decides only for a task the ledger does not have (or when there is no ledger). The
+    # plan's table is written at planning and kept by no writer afterwards, and a hand edit of it after the last round
+    # voids the review.
+    $ledgerStatuses = if (Get-Command -Name 'Get-SpecrewLedgerTaskStatuses' -ErrorAction SilentlyContinue) { Get-SpecrewLedgerTaskStatuses -IterationDirectory $IterationDirectory } else { @{} }
+    $taskStatuses = $tasks | ForEach-Object {
+        $taskId = ([string]$_.Task).Trim()
+        if ($ledgerStatuses.ContainsKey($taskId)) { [string]$ledgerStatuses[$taskId] } else { $_.Status.Trim().ToLowerInvariant() }
+    }
     $hasNonTerminalTasks = [bool]($taskStatuses | Where-Object { $_ -notin $terminalTaskStatuses } | Select-Object -First 1)
 
     $driftPath = Join-Path -Path $IterationDirectory -ChildPath 'drift-log.md'
