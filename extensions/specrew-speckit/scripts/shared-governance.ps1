@@ -9029,9 +9029,12 @@ function Test-SpecrewIterationSealIntegrity {
     if ($null -eq $seal -or -not $seal.PSObject.Properties['sealed_files']) { return $result }
     if (-not (Test-Path -LiteralPath $IterationDirectory -PathType Container)) { return $result }
 
-    $actual = @{}
+    # Keyed ORDINALLY (E170, found by E156's sweep): a PowerShell hashtable folds case, so on a case-sensitive checkout a
+    # case twin of a sealed file, holding its sealed bytes, overwrote that file's entry and both its change and the
+    # addition went unreported. On a case-insensitive file system the two spellings are one file and one entry.
+    $actual = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in (Get-SpecrewIterationSealManifest -IterationDirectory $IterationDirectory)) { $actual[[string]$entry.path] = [string]$entry.sha256 }
-    $sealed = @{}
+    $sealed = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in @($seal.sealed_files)) { $sealed[[string]$entry.path] = [string]$entry.sha256 }
 
     $drifted = [System.Collections.Generic.List[string]]::new()
