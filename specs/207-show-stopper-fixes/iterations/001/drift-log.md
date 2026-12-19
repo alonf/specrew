@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 65
-**Resolution rate**: 86% (56/65 resolved; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 66
+**Resolution rate**: 85% (56/66 resolved; DRIFT-066, records, open on E152 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -1413,7 +1413,7 @@ Cross-Platform Validation 49094533190, Test 49094533185). This is the full text,
     them. The in-repository `scripts/internal/continuous-co-review/.specrew-runtime.json` is stale (it is not refreshed
     per commit); it is left for the self-host refresh chore, due before round 8. `specrew-review.ps1` `:982` and `:1284`
     keep the review command's own store, by the reviewer session's ruling. Moved on 17 Dec to the pin advance after the
-    sign-off (ruled by the reviewer session): rounds 8 and 9 run the pinned engine at `52d8c3ef1`, and its launch does not need this file.
+    sign-off (ruled by the reviewer session): rounds 8 and 9 run the pinned engine at `52d8c3ef1`, and its launch does not need this file. E147 changes `review-signoff-evidence-gate.ps1` (ruled 18 Dec), so the file stays behind that fix too until the pin advance.
   - E89, `b0be89cd8` / `e86786e4c`: `Test-SpecrewHookBindingPeerRule` assigned to the `$matches` automatic variable that
     its own `-match` repopulates. The guard that catches it (no-automatic-variable-collisions, in the repository since
     `efb5d0442`) was run by no CI lane, so CI was green at `2784b8716` with the offender (from `f7535b7eb`) in the tree.
@@ -2993,6 +2993,60 @@ The following resolution strategies remain available if drift is detected later 
     listing the 45,172 entries took 30 ms raw and 503 ms through `Get-ChildItem`, and one suite lists the folder. Nothing was deleted.
 - **Class closure**: E149 closed for this suite; the sweep found no other suite in the class. What would have caught it earlier is the rule
   above: lanes for a request run with the real home.
+
+### DRIFT-066 — Round 8's result: five major findings (E152 to E156), and three findings from a downstream project (E157 to E159) (records, iteration 1)
+
+- **The round**: run `run-20261219-034454205-03139db4`, started at 05:44 local on 19 Dec on `a0fb31653` (target digest
+  `cbdeb8254e9b8e0c5a0879d07355f3c3c53baaee`) after the maintainer's typed go-ahead in the crew window. All 16 preflight lanes passed in
+  6,492 s. The Codex reviewer ran from 07:33 to 07:44 local. Result: complete, validation valid, containment verified, verdict findings,
+  5 major, none lowered by the engine. The round 7 finding `finding-cfee449e4a05f2cf` (the digest's index-mode map folded case) is resolved.
+  The record is the run's `result.json`. The home hook files (19) and the user profile were unchanged before and after. No process outside
+  the reviewer's own tree was in reach of the end-of-round stop at any of 30 looks.
+- **Budget**: one round is left (round 9). It reads the six fixes below (E147 and E152 to E156) as well as its own areas.
+- **Filed, the round's findings** (all major; every finding in 207 is fixed, by the maintainer's standing word):
+  - **E152** (`finding-cb095654c75dc451`, `scripts/internal/bootstrap/HumanAuthorityStore.ps1:3272`): a proof file whose occurrence pins
+    were refreshed to the current transcript can select an older typed approval A, while the full reader selects a newer typed rejection B
+    bound through the same prompt event. The competitor search looks at A's message id and its citation, not at other user records bound
+    through that event. Fix: derive competition from the current hook-event bindings, or refuse an ambiguous binding. Sweep: the other routes
+    by which a competing record can be bound. About 1.5 points.
+  - **E153** (`finding-ee3563f12f35a484`, `scripts/internal/design-analysis-gate.ps1:1205`): the past-specify exception trusts the
+    `feature_ref` of a start-context history entry, which an agent can write and which the entry id does not cover. A genuine approval moved
+    to another feature lets that feature pass the specify gate without its typed workshop answers. Fix: bind the exception to a feature that
+    can be checked independently of that field. Sweep: every other field of a history entry that a gate trusts but the entry id does not
+    cover. About 2.0 points.
+  - **E154** (`finding-1614c3b5cefa8e7f`, `extensions/specrew-speckit/scripts/turn-end-store.ps1:142`): the prompt key is a hash of the
+    trimmed prompt text only. A second, separately typed prompt with the same text, sent before the earlier turn's Stop has committed,
+    inherits that turn's token; the late Stop then uses the token up and the new turn's declaration is refused. Fix: tell a new prompt from
+    a duplicate delivery by an identity, not by text. About 1.5 points.
+  - **E155** (`finding-0b6252889e9d4dd0`, `extensions/specrew-speckit/scripts/turn-end-store.ps1:532`): the Stop's compare-and-delete of
+    the turn token is a read, a counter update and an unconditional delete, with no lock shared with the token writer. A new token written
+    between the read and the delete is deleted. Fix: one synchronisation for issuing and consuming, or state that an earlier Stop cannot
+    delete. Sweep, with E154: every other read-then-write on `turn-token.json`. About 1.0 point.
+  - **E156** (`finding-904cecaf0412e15b`, `extensions/specrew-speckit/scripts/shared-governance.ps1:5371`): the lint repair keeps its
+    before-hashes in a case-insensitive `@{}`. On a case-sensitive checkout two paths that differ only in case share one baseline, a real
+    repair is missed and the boundary refuses on the lint step's own change. Fix: an ordinal path dictionary. Sweep: every other path-keyed
+    `@{}` in the product; this is the second finding of the class (the first was round 7's index-mode map). About 1.0 point.
+- **Filed, from a downstream project** (found in use on beta42, sent by the reviewer session on 19 Dec, checked here by reading):
+  - **E157** (major, part of E147): bookkeeping written into `plan.md` after the last round (its capacity lines: points used, a round
+    marked done) also voids the review, and the Stop hook calls `plan.md` "product source". E147's mask of Specrew's own Status and
+    Completed lines does not cover it. Open choice for the maintainer, asked by the reviewer session: the mask also covers the capacity and
+    actuals lines, or the agent instructions and the hook message say plainly that bookkeeping after the last round goes to `drift-log.md`,
+    `state.md` or `quality/`. Either way the "product source" wording for `plan.md` changes, and a red test takes the downstream shape.
+    About 0.5 to 1.0 point on top of E147, by the choice.
+  - **E158** (minor, iteration 2 or a proposal): a finding the owner left open (a minor finding in a round, not raised again later)
+    cannot be deferred afterwards: `defer finding <id>` answers that it is not open in this review and records nothing. Question to settle:
+    should a finding with no fix, disposition or deferral stay open across rounds until it gets one? No code in 207.
+  - **E159** (minor): the ignore rules for review records. `specrew update` never refreshes a project's ignore block (only init calls
+    `Update-GitignoreForSession`, `scripts/specrew-init.ps1:946`). The list written into projects (`scripts/internal/file-classification.ps1:23-50`)
+    lacks six folders this repository ignores: `.specrew/authority/` and, under `.specrew/review/`, `round-approval`, `allowance-reset`,
+    `coverage-disposition`, `pause-decision` and `stop-answer`. So those records are tracked downstream. Open: the deployed list ignores
+    `.specrew/review/inline/`, which this repository's `.gitignore:31` keeps tracked. Suggested: iteration 2, beside E132, since the fix
+    changes what update writes into a project's own `.gitignore`. The maintainer decides.
+- **Effort ahead**: E147 about 5.0, E152 to E156 about 7.0, E157 0.5 to 1.0: about 12.5 to 13.0 points of rework, outside the cap.
+- **Order**, ruled by the reviewer session: E147 first, then E152 and E153, then E154 and E155 (two bugs, two commits), then E156. Each finding
+  gets a failing test that reproduces the reviewer's scenario before any fix; a scenario that cannot be reproduced stops that finding. One
+  bug per commit, red first, never a test pushed without its fix. Then round 9.
+- **Class closure**: open until the fixes and their sweeps are in.
 
 ### Notes
 
