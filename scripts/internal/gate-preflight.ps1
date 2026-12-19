@@ -244,18 +244,55 @@ function Invoke-SpecrewGatePreflight {
         $tasks = Get-SpecrewGatePreflightTaskState -Path $taskPath
         $allowed = @('pending', 'in-progress', 'done', 'blocked', 'needs-rework', 'deferred')
         $bad = @($tasks.GetEnumerator() | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.Value) -or [string]$_.Value -notin $allowed })
-        $expectedRemaining = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -ne 'done' } | ForEach-Object { [string]$_.Key } | Sort-Object)
-        $expectedProgress = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -eq 'in-progress' } | ForEach-Object { [string]$_.Key } | Sort-Object)
+        # Feature 207 E162 (the reviewer session's ruling): ONLY WHAT EVERY WRITER OF state.md AGREES ON. Two writers write
+        # the two lists by different rules: task-progress.ps1 (Update-IterationStateFromTaskProgress, from the ledger) puts
+        # every status but done and in-progress under Tasks Remaining; resume-iteration.ps1 (from the plan's cells) leaves
+        # blocked and deferred in neither list, puts needs-rework under In Progress, and in continue mode moves a pending
+        # task into In Progress. No boundary sync rewrites state.md before this check (sync-boundary-state.ps1 runs it
+        # before any state write), so the file is what its last writer left. The check asks: every in-progress task is
+        # under In Progress; no done task is in either list; every pending task is in one of the two lists; both lists
+        # name only ledger tasks. Nothing about blocked, deferred or needs-rework. Before, it expected every task not done
+        # under Tasks Remaining, and the state.md task-progress.ps1 writes failed whenever a task was in progress.
         $remainingValue = Get-SpecrewGatePreflightMarkdownValue -Path $statePath -Label 'Tasks Remaining'
         $progressValue = Get-SpecrewGatePreflightMarkdownValue -Path $statePath -Label 'In Progress'
-        $actualRemaining = @(ConvertFrom-SpecrewGatePreflightIdList -Value $remainingValue | Sort-Object)
-        $actualProgress = @(ConvertFrom-SpecrewGatePreflightIdList -Value $progressValue | Sort-Object)
-        $consistent = $bad.Count -eq 0 -and ($expectedRemaining -join ',') -ceq ($actualRemaining -join ',') -and ($expectedProgress -join ',') -ceq ($actualProgress -join ',')
+        $actualRemaining = @(ConvertFrom-SpecrewGatePreflightIdList -Value $remainingValue)
+        $actualProgress = @(ConvertFrom-SpecrewGatePreflightIdList -Value $progressValue)
+        $disagreements = New-Object System.Collections.Generic.List[string]
+        foreach ($entry in $tasks.GetEnumerator()) {
+            $id = [string]$entry.Key; $taskStatus = [string]$entry.Value
+            $inRemaining = $actualRemaining -ccontains $id; $inProgress = $actualProgress -ccontains $id
+            if ($taskStatus -ceq 'in-progress' -and -not $inProgress) {
+                $disagreements.Add(('{0} (in-progress): expected under In Progress' -f $id)) | Out-Null
+            }
+            elseif ($taskStatus -ceq 'done' -and ($inRemaining -or $inProgress)) {
+                $disagreements.Add(('{0} (done): expected in neither list, named under {1}' -f $id, $(if ($inRemaining) { 'Tasks Remaining' } else { 'In Progress' }))) | Out-Null
+            }
+            elseif ($taskStatus -ceq 'pending' -and -not $inRemaining -and -not $inProgress) {
+                $disagreements.Add(('{0} (pending): expected under Tasks Remaining or In Progress' -f $id)) | Out-Null
+            }
+        }
+        foreach ($listed in $actualRemaining) {
+            if (-not $tasks.Contains($listed)) { $disagreements.Add(('{0}: named under Tasks Remaining but not in tasks-progress.yml' -f $listed)) | Out-Null }
+        }
+        foreach ($listed in $actualProgress) {
+            if (-not $tasks.Contains($listed)) { $disagreements.Add(('{0}: named under In Progress but not in tasks-progress.yml' -f $listed)) | Out-Null }
+        }
+        $consistent = $bad.Count -eq 0 -and $disagreements.Count -eq 0
         if ($consistent) {
             $checks.Add((New-SpecrewGatePreflightCheck -Name 'task-state' -Status pass -Message 'Task status values and state.md summaries agree.' -Evidence @{ task_count = $tasks.Count })) | Out-Null
         }
         else {
-            $checks.Add((New-SpecrewGatePreflightCheck -Name 'task-state' -Status fail -Message 'tasks-progress.yml contains an invalid status or disagrees with state.md Tasks Remaining/In Progress.' -Evidence @{ invalid = @($bad | ForEach-Object { "{0}:{1}" -f $_.Key, $_.Value }); expected_remaining = $expectedRemaining; actual_remaining = $actualRemaining; expected_in_progress = $expectedProgress; actual_in_progress = $actualProgress })) | Out-Null
+            # The repair: the two lines as task-progress.ps1 writes them from the ledger (no command rewrites them on its own;
+            # marking a task through the task writer does).
+            $writerProgress = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -ceq 'in-progress' } | ForEach-Object { [string]$_.Key })
+            $writerBlocked = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -ceq 'blocked' } | ForEach-Object { [string]$_.Key })
+            $writerPending = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -notin @('done', 'complete', 'in-progress', 'blocked') } | ForEach-Object { [string]$_.Key })
+            $asLine = { param([string[]]$Ids) if (@($Ids).Count -gt 0) { @($Ids) -join ', ' } else { '(none)' } }
+            $parts = New-Object System.Collections.Generic.List[string]
+            foreach ($b in $bad) { $parts.Add(("{0} has status '{1}', which is not one of {2}" -f $b.Key, $b.Value, ($allowed -join ', '))) | Out-Null }
+            foreach ($d in $disagreements) { $parts.Add($d) | Out-Null }
+            $message = ("tasks-progress.yml and state.md disagree: {0}. To repair, write these two lines in state.md, as the task writer writes them from tasks-progress.yml: '**Tasks Remaining**: {1}' and '**In Progress**: {2}' (marking a task through the task writer rewrites them too)." -f ($parts -join '; '), (& $asLine (@($writerPending) + @($writerBlocked))), (& $asLine $writerProgress))
+            $checks.Add((New-SpecrewGatePreflightCheck -Name 'task-state' -Status fail -Message $message -Evidence @{ invalid = @($bad | ForEach-Object { "{0}:{1}" -f $_.Key, $_.Value }); disagreements = @($disagreements); actual_remaining = $actualRemaining; actual_in_progress = $actualProgress })) | Out-Null
         }
     }
     else {
