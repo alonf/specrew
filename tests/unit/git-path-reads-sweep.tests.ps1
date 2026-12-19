@@ -2603,6 +2603,47 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
         return @($found)
     }
 
+    # Round 8, finding-904cecaf0412e15b (E156). The lint step keeps the hash of each file before its fix pass in a
+    # PowerShell hashtable, which compares its keys without case. On a case-sensitive checkout two files that differ only in
+    # case share one entry: the one listed last overwrites it. When the repaired file ends up with its twin's bytes, the
+    # repair is missed, and the boundary then refuses over the lint step's own change; listed the other way round, the
+    # untouched twin is named as repaired. A case-sensitive checkout cannot exist on Windows; the control, one file with no
+    # case twin, runs everywhere.
+    $specs34 = @(@{ Name = 'control: one repaired file, no case twin'; Files = @(, @('docs/Guide.md', "#Same heading`n")); Order = @('docs/Guide.md'); Repaired = @('docs/Guide.md') })
+    if (-not $IsWindows) {
+        # Pairs, not a hashtable literal: that folds the two names into one key as well.
+        $twins34 = @(@('docs/Guide.md', "#Same heading`n"), @('docs/guide.md', "# Same heading`n"))
+        $specs34 = @(
+            @{ Name = 'two files differing only in case, the repaired one listed first'; Files = $twins34; Order = @('docs/Guide.md', 'docs/guide.md'); Repaired = @('docs/Guide.md') },
+            @{ Name = 'two files differing only in case, the repaired one listed last'; Files = $twins34; Order = @('docs/guide.md', 'docs/Guide.md'); Repaired = @('docs/Guide.md') }
+        ) + $specs34
+    }
+    foreach ($spec34 in $specs34) {
+        Write-Host ("Case 34 ({0}): the lint step names exactly the files its fix pass changed" -f $spec34.Name)
+        $dir34 = [IO.Path]::Combine($work, 'g34-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($dir34, 'docs')) | Out-Null
+        foreach ($pair34 in $spec34.Files) { [IO.File]::WriteAllText([IO.Path]::Combine($dir34, [string]$pair34[0]), [string]$pair34[1], [Text.UTF8Encoding]::new($false)) }
+        $targets34 = @($spec34.Order | ForEach-Object { [IO.Path]::Combine($dir34, $_) })
+        $lint34 = & {
+            function npx {
+                $argList = @($args | ForEach-Object { [string]$_ })
+                $global:LASTEXITCODE = 0
+                if ($argList -contains '--fix') {
+                    foreach ($rel in @($argList | Where-Object { $_ -match '\.md$' })) {
+                        $full = [IO.Path]::Combine((Get-Location).Path, $rel)
+                        $text = [IO.File]::ReadAllText($full)
+                        $fixed = $text -replace '(?m)^#(?=[A-Za-z])', '# '
+                        if ($fixed -cne $text) { [IO.File]::WriteAllText($full, $fixed, [Text.UTF8Encoding]::new($false)) }
+                    }
+                }
+            }
+            Invoke-MarkdownLintAutoFix -MarkdownFiles $targets34 -ProjectRoot $dir34
+        }
+        $fixed34 = @(if ($null -ne $lint34) { @($lint34.AutoFixedFiles) })
+        $got34 = @($fixed34 | ForEach-Object { [IO.Path]::GetRelativePath($dir34, [string]$_).Replace([IO.Path]::DirectorySeparatorChar, '/') } | Sort-Object -CaseSensitive)
+        Assert-True ((@($got34) -join '|') -ceq (@($spec34.Repaired) -join '|')) ("{0}: the repaired files are exactly [{1}] (got: [{2}])" -f $spec34.Name, (@($spec34.Repaired) -join ' | '), (@($got34) -join ' | '))
+    }
+
     Write-Host 'Case 33a: the case-fold guard finds each shape the round 7 sweep fixed, and not its ordinal form'
     $guardDir33 = [IO.Path]::Combine($work, 'g33')
     [IO.Directory]::CreateDirectory($guardDir33) | Out-Null
