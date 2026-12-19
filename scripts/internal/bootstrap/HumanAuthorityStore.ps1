@@ -3241,6 +3241,7 @@ function Get-SpecrewCitedTurnProofContext {
     $inChain = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal); [void]$inChain.Add($RecordUuid)
     $hookEvents = [System.Collections.Generic.List[object]]::new()
     $seenLines = [System.Collections.Generic.HashSet[long]]::new()
+    $chainLines = [System.Collections.Generic.HashSet[long]]::new()
     for ($n = 0; $n -lt $chain.Count; $n++) {
         if ($chain.Count -gt 64) { return (& $refuse 'chain') }
         foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $chain[$n])) {
@@ -3255,6 +3256,7 @@ function Get-SpecrewCitedTurnProofContext {
             $parent = [string](& $prop $r 'parentUuid')
             if (-not $inChain.Contains($parent)) { continue }
             if (-not (& $isAscii $childUuid)) { return (& $refuse 'chain') }
+            [void]$chainLines.Add($line.Start)
             if ($inChain.Add($childUuid)) { $chain.Add($childUuid) }
             if ($attachmentType -ceq 'hook_additional_context' -and [string](& $prop $attachment 'hookEvent') -ceq 'UserPromptSubmit') {
                 $content = (@(& $prop $attachment 'content') | ForEach-Object { [string]$_ }) -join "`n"
@@ -3278,6 +3280,16 @@ function Get-SpecrewCitedTurnProofContext {
             $other = New-SpecrewCitedTurnEntryTemplate -Object $line.Record -EntryType ([string](& $prop $line.Record 'type')) -Uuid ([string](& $prop $line.Record 'uuid')) -HostKey $HostKey -IdentityKind 'declared' -CodexTurnId ''
             if ($null -eq $other) { continue }
             if ([string]$other.Base -ceq $Citation -or [string]$other.AsCited -ceq $Citation -or [string]$other.Props['message_id'] -ceq $Citation) { return (& $refuse 'competitor') }
+        }
+    }
+    # Feature 207 E152 (round 8, finding-cb095654c75dc451): a record is also bound through any hook output that carries one of
+    # this record's prompt events, whatever its message ID, and the first ledger row for that event gives it this record's
+    # identity; the lookup then takes the newer of the two. So one of these prompt events on any line outside this record's
+    # own line and hook chain means no proof, and the full path decides. (The events are hex, so the escape guard covers them.)
+    foreach ($pe in $promptEvents) {
+        foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $pe)) {
+            $line = Get-SpecrewCitedTurnProofLine -Bytes $Bytes -Text $Text -Offset $at
+            if ($line.Start -ne $chosen.Start -and -not $chainLines.Contains($line.Start)) { return (& $refuse 'competitor') }
         }
     }
 

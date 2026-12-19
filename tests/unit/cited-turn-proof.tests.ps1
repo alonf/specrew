@@ -409,6 +409,7 @@ try {
     $wrote23 = $false
     if ([bool]$contextA.Ok) { $wrote23 = New-SpecrewCitedTurnProof -ProjectRoot $s.Root -HostKind 'claude' -Citation $s.Citation -TranscriptPath $s.Transcript -Turn $contextA.Turn }
     Write-Host ("INFO 23: a proof for A against the current bytes: context ok {0} (reason '{1}'), row written {2}" -f [bool]$contextA.Ok, [string]$contextA.Reason, $wrote23)
+    Check (-not [bool]$contextA.Ok -and [string]$contextA.Reason -ceq 'competitor') ("23 (with the fix): the newer record bound through the same prompt event refuses a proof for A as a competitor (reason '{0}')" -f [string]$contextA.Reason)
     $c23 = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '23 a newer typed rejection bound through the cited prompt event, the proof refreshed'
     Check ([string]$c23.Result.record_uuid -ceq $rejection) ('23: the newer typed rejection is the match, as the full path decides (chosen {0}, the rejection {1})' -f [string]$c23.Result.record_uuid, $rejection)
 }
