@@ -3199,6 +3199,23 @@ function Get-SpecrewCitedTurnProofContext {
     # ChosenOffset, its hook chain and prompt events, every occurrence of the ids that could make another record compete,
     # the ledger rows that could name it, and its act identity rebuilt alone by Resolve-SpecrewTranscriptEntryActIdentity's
     # rules. Used to make a proof and to check one, so the two can never disagree about what is checked.
+    #
+    # The invariant (Feature 207 E152 and E167): a proof may only ever return what the full reader would return on the same
+    # bytes, or be refused. A proof row carries no authority (anyone can write one, pinned to the current bytes), so every
+    # way the full reader can give ANOTHER record this citation - after which it takes the newest match - must refuse here.
+    # The routes, from Resolve-SpecrewTranscriptEntryActIdentity and the lookup, each with the rule that covers it:
+    #   - bound through one of this record's prompt events (hook output under another record, at any depth): the prompt
+    #     event on any line outside this record's line and hook chain refuses ('competitor', E152);
+    #   - bound through another prompt event whose first ledger row names the citation, and pending (a reservation naming
+    #     the citation, which carries some other prompt event): any row naming the citation, the identity or the record's
+    #     keys with a prompt event not its own refuses ('ledger-elsewhere');
+    #   - history (a ledger row without a prompt event under the record's base key) and the id-and-text key itself: the
+    #     key carries the message ID, so the message-ID scan finds the record and refuses ('competitor');
+    #   - the uuid: a newer user line with this record's uuid sits under the same hook output and is bound with it; any
+    #     user line with the uuid after the chosen one refuses ('competitor', E167). An exact duplicate is refused by the
+    #     message-ID scan as well, so a duplicated line is never proved (it costs a transcript read, never a wrong answer);
+    #   - a key written with a \u escape, which a byte scan cannot see: the escape guards refuse ('escaped').
+    # tests/unit/cited-turn-proof.tests.ps1 case 24 holds one row per route; a route found later is one more row there.
     param(
         [Parameter(Mandatory)][string]$ProjectRoot,
         [Parameter(Mandatory)][string]$HostKey,
@@ -3248,6 +3265,8 @@ function Get-SpecrewCitedTurnProofContext {
             $line = Get-SpecrewCitedTurnProofLine -Bytes $Bytes -Text $Text -Offset $at
             if (-not $seenLines.Add($line.Start)) { continue }
             $r = $line.Record
+            # E167: a newer user line with this record's uuid is bound through the same hook output, and the lookup takes it.
+            if ($null -ne $r -and $line.Start -gt $chosen.Start -and [string](& $prop $r 'type') -ceq 'user' -and [string](& $prop $r 'uuid') -ceq $RecordUuid) { return (& $refuse 'competitor') }
             if ($null -eq $r -or [string](& $prop $r 'type') -cne 'attachment') { continue }
             $attachment = & $prop $r 'attachment'
             $attachmentType = [string](& $prop $attachment 'type')
