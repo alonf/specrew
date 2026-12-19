@@ -2672,6 +2672,31 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
         }
     }
 
+    # E171, found by E156's sweep (round 8): the deployed extension's integrity marker (Test-SpecrewDeployedExtensionIntegrity)
+    # builds the extension folder's current file list in a PowerShell hashtable, which folds case. On a case-sensitive
+    # checkout a case twin of a managed file, holding that file's recorded bytes, overwrites its entry when it is listed
+    # after it, and the managed file's own change is not reported: a changed governance script reads as intact. The
+    # control, one file changed with no twin, runs everywhere.
+    $specs36 = @(@{ Name = 'control: one file changed, no case twin'; Changed = 'Gate.ps1'; Twin = $null })
+    if (-not $IsWindows) {
+        $specs36 = @(
+            @{ Name = 'the upper-case spelling changed, its lower-case twin holds the original'; Changed = 'Gate.ps1'; Twin = 'gate.ps1' },
+            @{ Name = 'the lower-case spelling changed, its upper-case twin holds the original'; Changed = 'gate.ps1'; Twin = 'Gate.ps1' }
+        ) + $specs36
+    }
+    foreach ($spec36 in $specs36) {
+        Write-Host ("Case 36 ({0}): the extension marker reports a changed file" -f $spec36.Name)
+        $dir36 = [IO.Path]::Combine($work, 'g36-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $ext36 = [IO.Path]::Combine($dir36, '.specify', 'extensions', 'specrew-speckit', 'scripts')
+        [IO.Directory]::CreateDirectory($ext36) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($ext36, $spec36.Changed), "original`n")
+        $null = Write-SpecrewDeployedExtensionMarker -ProjectRoot $dir36 -SpecrewVersion 'test'
+        if ($spec36.Twin) { [IO.File]::WriteAllText([IO.Path]::Combine($ext36, $spec36.Twin), "original`n") }
+        [IO.File]::WriteAllText([IO.Path]::Combine($ext36, $spec36.Changed), "changed`n")
+        $integrity36 = Test-SpecrewDeployedExtensionIntegrity -ProjectRoot $dir36
+        Assert-True ([bool]$integrity36.checked -and (@($integrity36.drifted) -ccontains ('scripts/' + $spec36.Changed))) ("{0}: the extension marker reports scripts/{1} as changed (drifted: [{2}]; missing: [{3}])" -f $spec36.Name, $spec36.Changed, (@($integrity36.drifted) -join ' | '), (@($integrity36.missing) -join ' | '))
+    }
+
     Write-Host 'Case 33a: the case-fold guard finds each shape the round 7 sweep fixed, and not its ordinal form'
     $guardDir33 = [IO.Path]::Combine($work, 'g33')
     [IO.Directory]::CreateDirectory($guardDir33) | Out-Null
