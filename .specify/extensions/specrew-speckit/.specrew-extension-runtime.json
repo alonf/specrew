@@ -464,7 +464,7 @@
     },
     {
       "path": "scripts/turn-end-store.ps1",
-      "sha256": "79cb56555a08100cce61e8298e437ddf72b2d13f9d383128e5ee78aba59e0ed5"
+      "sha256": "a8c6a9b8b961d15a64cfa30cf3150f088b9502f4bc0cb2783c267e7e2fe0276e"
     },
     {
       "path": "scripts/validate-governance.ps1",
