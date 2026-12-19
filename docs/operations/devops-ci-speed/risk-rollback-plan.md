@@ -271,7 +271,8 @@ Revert its commit. The comment then names beta42 again; the census runs the same
 
 ## Change 11: a limit for workshop-question-marker
 
-The maintainer's "Yes, 900 s for this file (Recommended)" of about 00:10 on 20 December, after dry run 13
+The maintainer's "Yes, 900 s for this file (Recommended)" of about 23:55 on 19 December (00:10 in the commit
+message and the sweep's comment, corrected by the reviewer), after dry run 13
 was red on it (`dry-run-evidence.md`). One line in the sweep's limit table: 420 s to 900 s, about 63 % of its
 estimated time on the slowest runner seen.
 

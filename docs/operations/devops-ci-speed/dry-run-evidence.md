@@ -745,3 +745,22 @@ The speeds are the median ratio of each file's time to `census-durations.json`. 
 - **The other nine new files** passed, the longest in 210.5 s (`specify-workshop-evidence`, 52 % of 420 at 1.56).
 - **Each shard ran exactly its listed files**, except the two start files left out for beta43.
 - **Nothing else came within 80 %** of its limit. The highest were `approval-reuse` at 77 % and `over-claim` at 73 %.
+
+## Dry run 14: the limit for workshop-question-marker, green
+
+Run 50549481039 on 9851cd702 (207 at e252e2134 and the limit), 19 December 22:43 to 23:16 UTC,
+`release_mode=dry-run`, one attempt. All 620 files passed, and every job succeeded. `publish-module` ended in
+`Publish-Module -WhatIf` and published nothing. The whole run took 32.6 min.
+
+| Shard | Result | First start to last end | Runner speed |
+| --- | --- | --- | --- |
+| 1 | passed | 16.9 min | 1.22 |
+| 2 | passed | 28.7 min | 1.46 |
+| 3 | passed | 27.6 min | 1.21 |
+| 4 | passed | 25.3 min | 1.08 |
+
+- **The slow file** passed in 387.0 s in shard 4, on a runner at 1.08: 43 % of its 900 s. At 1.56 that is about
+  559 s, 62 %, close to the estimate of 565 s.
+- **The new split** held: each shard ran exactly its listed files, except the two start files left out for beta43.
+- **Nothing came within 80 %** of its limit. The highest were `presented-check` at 68 % (287 of 420) and
+  `codex-capture-line-agrees-with-record` at 61 %.
