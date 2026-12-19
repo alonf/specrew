@@ -390,6 +390,27 @@ try {
     $context22 = Get-SpecrewCitedTurnProofContext -ProjectRoot $s.Root -HostKey 'claude' -Citation $s.Citation -Bytes $bytes22 -Text ([Text.Encoding]::Latin1.GetString($bytes22)) `
         -ChosenOffset ([long]$proofRow.chosen_offset) -RecordUuid ([string]$proofRow.record_uuid)
     Check (-not [bool]$context22.Ok -and [string]$context22.Reason -ceq 'escaped') ("22: the escape guard is what refuses it, ahead of the competitor check (reason {0})" -f [string]$context22.Reason)
+
+    # --- 23. E152 (round 8, finding-cb095654c75dc451): a newer typed rejection bound through the same prompt event, and a proof
+    # whose pins are refreshed to the transcript as it now is. The older typed approval A is cited (X, the ledger's identity
+    # for prompt event P); a newer typed record B with other text gets a hook attachment carrying P. The full path resolves X
+    # to the newer of the two records bound through P, which is B. A proof row carries no authority, so anyone can write one:
+    # here it is written for A against the current bytes (New-SpecrewCitedTurnProof, which re-derives every pin), and the check
+    # with that proof must still answer as the full path does. ---
+    $s = New-BoundScenario -Text 'approved, the agenda is right'
+    $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+    $rejection = New-Id
+    Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $rejection -PromptId (New-PromptId) -Text 'no, change the agenda'))
+    Add-Line $s.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $rejection -PromptEvent $s.Cited.PromptEvent))
+    $proofA = @(Get-ProofRows -Root $s.Root -Citation $s.Citation)[0]
+    $bytes23 = [IO.File]::ReadAllBytes($s.Transcript)
+    $contextA = Get-SpecrewCitedTurnProofContext -ProjectRoot $s.Root -HostKey 'claude' -Citation $s.Citation -Bytes $bytes23 -Text ([Text.Encoding]::Latin1.GetString($bytes23)) `
+        -ChosenOffset ([long]$proofA.chosen_offset) -RecordUuid $s.Cited.Uuid
+    $wrote23 = $false
+    if ([bool]$contextA.Ok) { $wrote23 = New-SpecrewCitedTurnProof -ProjectRoot $s.Root -HostKind 'claude' -Citation $s.Citation -TranscriptPath $s.Transcript -Turn $contextA.Turn }
+    Write-Host ("INFO 23: a proof for A against the current bytes: context ok {0} (reason '{1}'), row written {2}" -f [bool]$contextA.Ok, [string]$contextA.Reason, $wrote23)
+    $c23 = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '23 a newer typed rejection bound through the cited prompt event, the proof refreshed'
+    Check ([string]$c23.Result.record_uuid -ceq $rejection) ('23: the newer typed rejection is the match, as the full path decides (chosen {0}, the rejection {1})' -f [string]$c23.Result.record_uuid, $rejection)
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
