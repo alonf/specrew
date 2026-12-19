@@ -392,7 +392,7 @@ function Test-SpecrewLensWorkshopRecords {
         [Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][string]$ArtifactPath,
         # Feature 207 E127: THE SPECIFY GATE ASKS FOR THE TYPED ANSWERS WHATEVER THE FILE SAYS ABOUT ITS OWN AGE. The file is one the
         # agent writes, so a missing field, an empty agenda or the exemption below cannot be what ends the check. Left out, the
-        # exits for older files stay: a feature already approved past specify is read that way.
+        # exits for older files stay. (E153: the specify gate always passes it; no caller in the product leaves it out.)
         [switch]$RequireTypedAnswers
     )
 
@@ -1182,36 +1182,6 @@ function Test-SpecrewSpecifyLensIntakeRequired {
     return (Test-SpecrewDesignAnalysisSubstantiveFeature -ProjectRoot $ProjectRoot -FeatureRef $feature)
 }
 
-function Get-SpecrewFeatureApprovalPastSpecify {
-    # Feature 207 E127: whether the human already approved a later boundary of this same feature. 'typed' when one names the
-    # message they typed: such a feature is not stopped when its specification is synced again. 'older-version' when the only
-    # ones were recorded by a version that did not keep which message it was; they prove nothing here. '' when there is none.
-    [OutputType([string])]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$FeatureRef)
-    foreach ($needed in @('Get-SpecrewBoundaryEnforcementState', 'Get-SpecrewBoundaryOrder', 'Normalize-SpecrewCanonicalBoundaryType', 'Test-SpecrewAuthorizationSenderForUse')) {
-        if (-not (Get-Command $needed -ErrorAction SilentlyContinue)) { return '' }
-    }
-    $found = ''
-    try {
-        $state = Get-SpecrewBoundaryEnforcementState -ProjectRoot $ProjectRoot
-        if ($null -eq $state -or $null -eq $state.EffectiveState) { return '' }
-        $order = @(Get-SpecrewBoundaryOrder)
-        $specify = [Array]::IndexOf($order, 'specify')
-        # Newest first. Read only: an old approval that does not count writes nothing and tells the human nothing.
-        $history = @($state.EffectiveState['verdict_history'] | Where-Object { $null -ne $_ })
-        [Array]::Reverse($history)
-        foreach ($entry in $history) {
-            $map = if ($entry -is [System.Collections.IDictionary]) { $entry } else { $entry | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 }
-            if ([string]$map['feature_ref'] -cne $FeatureRef -or [string]$map['evidence_source'] -notmatch '^hook-captured') { continue }
-            if ([Array]::IndexOf($order, [string](Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$map['to_boundary']))) -le $specify) { continue }
-            if ([string]::IsNullOrWhiteSpace([string]$map['turn_identity'])) { $found = 'older-version'; continue }
-            if (Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $map -Purpose 'approval past specify' -ReadOnly) { return 'typed' }
-        }
-    }
-    catch { $null = $_ }
-    return $found
-}
-
 function Invoke-SpecrewSpecifyBoundaryLensGate {
     # FR-027 (Amendment A3): the lens-applicability intake MUST complete before the specify boundary
     # is finalized/synced, so the ACCEPTED spec is lens-informed. This is ENFORCED, not prompt-only:
@@ -1249,16 +1219,17 @@ function Invoke-SpecrewSpecifyBoundaryLensGate {
     # true`), each selected lens MUST carry a non-placeholder workshop record (agenda + decision/agreement
     # + depth + moved_on). Presence-only, marker-gated so a pre-A4 questionnaire artifact no-ops; the
     # workshop's QUALITY is SC-020's runtime dogfood, not this gate.
-    # Feature 207 E127: the typed answers are asked for, whatever the file says, unless the human already approved this feature past
-    # specify. Asked only when the stricter reading refuses, so a finished workshop costs no extra lookup.
+    # Feature 207 E127: the typed answers are asked for, whatever the file says. Feature 207 E153 (round 8,
+    # finding-ee3563f12f35a484; the reviewer session's ruling, 19 Dec): whatever the approvals on record say, too. An exception
+    # for a feature already approved past specify read a history entry's feature_ref and to_boundary, which an agent can write and
+    # nothing checks (the entry id is a hash anyone can recompute; the sender check binds only the verdict text and its kind to the
+    # typed turn), so a genuine approval relabelled to another feature or boundary passed this gate. It is removed: only the typed
+    # workshop answers, or the human's own line that skips the workshop, end this refusal. The refusal changes no file and does
+    # not move the recorded boundary.
     $workshopErrors = @(Test-SpecrewLensWorkshopRecords -ArtifactPath $artifact -RequireTypedAnswers)
-    $approvedPast = if ($workshopErrors.Count -gt 0) { Get-SpecrewFeatureApprovalPastSpecify -ProjectRoot $ProjectRoot -FeatureRef (Split-Path -Leaf $feature) } else { '' }
-    if ($approvedPast -ceq 'typed') { $workshopErrors = @(Test-SpecrewLensWorkshopRecords -ArtifactPath $artifact) }
     if ($workshopErrors.Count -gt 0) {
         $lines = New-Object System.Collections.Generic.List[string]
-        $lines.Add(("[specify-lens-gate] Cannot finalize the specify boundary for substantive feature '{0}': its design workshop is not complete (see {1}). Nothing written is lost. {2}" -f $feature, $artifact, $(
-                    if ($approvedPast -ceq 'older-version') { 'This feature already passed specify with approvals from an older version. Nothing needs to be redone now: the next boundary approval the human types ends this refusal. Only if specify must be recorded again before that:' }
-                    else { 'What is still open:' }))) | Out-Null
+        $lines.Add(("[specify-lens-gate] Cannot finalize the specify boundary for substantive feature '{0}': its design workshop is not complete (see {1}). Nothing written is lost. What is still open:" -f $feature, $artifact)) | Out-Null
         foreach ($wsErr in $workshopErrors) { $lines.Add(("  - {0}" -f $wsErr)) | Out-Null }
         throw ($lines -join [Environment]::NewLine)
     }
