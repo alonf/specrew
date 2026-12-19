@@ -487,6 +487,8 @@ Goal: produce a requirement-traceable plan before execution starts.
 
 > **Before the plan: the Design Workshop.** For substantive features, planning does not start from a blank page. The Crew facilitates a [Design Workshop](methodology/design-workshop-methodology.md) at intake (selecting the design lenses that matter) and again at the design-analysis stop (co-designing the component map, responsibilities, and flows with you before alternatives are compared). The human-selected design option recorded in `design-analysis.md` is authoritative plan input — `plan.md` must consume it, not re-decide it.
 >
+> **If you do not want the workshop for a feature**, type `skip the design workshop` as the whole message while the product-domain or agenda question is on screen. Specrew records it for that feature only and says so. The product-domain questions are still asked. If you change your mind, ask for the agenda: showing it opens the workshop again. Without your typed answers or this line, `specify` does not complete, and nothing already written is lost.
+>
 > The workshop persists durable artifacts you can review: the product & problem domain record at `specs/<feature>/workshop/product-domain.{md,yml}` (users, pain, MVP, constraints — captured before any technical lens), and, for code-writing features, a per-feature `specs/<feature>/implementation-rules.yml` manifest of the implementation-craft rules selected from Specrew's shipped `code-rules.yml` catalog. At implement time, the code-implementation lens's implement-time guidance skill reads that manifest — plus an optional project-wide `code-rules.local.yml` overlay for your company/org rules — and guides the coding agent as it writes. It is guidance, not a review-time gate.
 
 Minimum artifact: `plan.md`
@@ -826,13 +828,15 @@ Run init again when any of these are true:
 - `specrew start` reports a missing skill-catalog or runtime deployment gap.
 - You intentionally want to refresh managed Specrew project files after a module update.
 
-`specrew start` repairs missing skill catalogs on the normal launch path. Use `specrew init` when you want the explicit redeploy pass for the whole project-local Specrew surface, especially after a module update. Use `specrew init -Force` only when you intentionally want a forced redeploy of managed surfaces; it still preserves conflict checks and brownfield safety rules.
+`specrew start` repairs missing skill catalogs on the normal launch path. Use `specrew init` when you want the explicit redeploy pass for the whole project-local Specrew surface, especially after a module update. Use `specrew init -Force` only when you intentionally want a forced redeploy of managed surfaces; the brownfield conflict checks still run.
+
+**Commit your work first: `-Force` overwrites your edits to the bundled templates and keeps no copy.** That covers the agents' `charter.md` files, `.squad/identity/now.md` and `wisdom.md`, the Spec Kit templates in `.specify/templates/`, the Specrew workflows in `.github/workflows/` and `.github/agents/squad.agent.md`. An agent's `history.md` is yours: Specrew does not overwrite or delete it, also not with `-Force`.
 
 ## Brownfield Bootstrap
 
 When `specrew init` detects an existing `.specify/` or `.squad/` directory in the project, it operates in brownfield mode:
 
-1. **Preserves existing configuration**: Existing specs, governance artifacts, and user customizations are never overwritten.
+1. **Preserves existing configuration**: Without `-Force`, existing specs, governance artifacts, and user customizations are not overwritten. With `-Force`, edits to the bundled templates are lost; see the warning above.
 2. **Merges baseline roles**: Specrew's five baseline roles (Spec Steward, Planner, Implementer, Reviewer, Retro Facilitator) are merged into `.squad/team.md` only if they don't already exist.
 3. **Reports conflicts**: If existing roles or ceremonies conflict with Specrew's baseline, the script reports them and provides resolution guidance.
 4. **Blocks deployment on conflicts**: When conflicts are detected, bootstrap exits with code 5 and deployment is blocked until conflicts are manually resolved.

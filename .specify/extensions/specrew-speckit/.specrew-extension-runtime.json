@@ -264,7 +264,7 @@
     },
     {
       "path": "scripts/declare-turn-end.ps1",
-      "sha256": "b2ff48a908f7923c658c04e3a2b5f1bbf90dcaf5b6b8de506dc47f0df9338efb"
+      "sha256": "f4fdfffee3244d62e6d4aed822b81e68f6d965be5461612aa5aabdda9a6ce469"
     },
     {
       "path": "scripts/deploy-refocus-hooks.ps1",
@@ -276,7 +276,7 @@
     },
     {
       "path": "scripts/deploy-squad-runtime.ps1",
-      "sha256": "e4d2a4f34b9f0428db224261bba14c6f486baec354a26153109a85837832885d"
+      "sha256": "4ed27a46a8fae0384c245217bb5662e477470cfc632049dcd055a93126d9caf8"
     },
     {
       "path": "scripts/design-decision-store.ps1",
@@ -343,6 +343,10 @@
       "sha256": "2413eabf2a894644c25f52c339c02ac2ad9727274667ce70dc9e09698e45f4c0"
     },
     {
+      "path": "scripts/managed-file-hash.ps1",
+      "sha256": "14c729b65607706b74db98d810b3896708c62c85e0b730743b958d4fd2e98fd2"
+    },
+    {
       "path": "scripts/provider-adapter.ps1",
       "sha256": "4d808366c0ccb1ae75f523a94d27061e95bb5b5161068d1d21591b5b0a6f4c71"
     },
@@ -368,7 +372,7 @@
     },
     {
       "path": "scripts/repair-workshop-controller-state.ps1",
-      "sha256": "3c75aef31d9328fedc52b0f8f104443dfe6ca1735a83f07892ced4bb27fc96de"
+      "sha256": "b9ee63e2b025bf11895f8c49aef6e541faaabbb40b984d3b8ceccb242a0681a1"
     },
     {
       "path": "scripts/resolve-quality-profile.ps1",
@@ -416,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "922ffb4f55548178e8d0588867856d1f8bc156ca5774c3acef42e345546285e5"
+      "sha256": "c6b2be7f791e36c286da37fec12620f730ea4c180891360036fd4e82557a2c5a"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -428,7 +432,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "ceb9070b75c29d009e440d1a5e0aa244939dff45486dce1e9f5ca8a9fd9502a3"
+      "sha256": "3f6ab130955e0c4f456aea4ea7c3854e0fc4154ae81c9160cc0f595aab762a67"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -464,7 +468,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "e3f9c5342772dcff204b709e966898834cfc2ea94e6eeae364b12ac735580802"
+      "sha256": "926b418ee49204f912b037d159e1294fa91366400050676149c5d954a6148118"
     },
     {
       "path": "scripts/validate-versions.ps1",
@@ -484,7 +488,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "6f6758fb84b353de8e51ef412f5acb4f1c65490a9981a3f7dd31a7eec550c972"
+      "sha256": "45bbaa4bea812aae1e2409ba1236f4751c3f9a4cb3536c8e7c78213101f87f7c"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",
@@ -560,7 +564,7 @@
     },
     {
       "path": "squad-templates/skills/design-workshop.md",
-      "sha256": "ff4b2e3638c098058664d70730f406d42a52d8dd3630d12305dcf644a4576d8c"
+      "sha256": "5525bebf5ddc1a5cbae951294b8ea73e2a3f79da61550c7dc637eb44dc2dd822"
     },
     {
       "path": "squad-templates/skills/drift-check.md",
@@ -568,7 +572,7 @@
     },
     {
       "path": "squad-templates/skills/gate-stop.md",
-      "sha256": "f257fa2848af411ff88f18a15948ad4b1208a646fdd4695af7e0a5075d61a28f"
+      "sha256": "57c89725844eceb3d2f9e67006075a12bc310ccbff0217810b97f44475792470"
     },
     {
       "path": "squad-templates/skills/iteration-resume.md",

@@ -94,6 +94,9 @@ E37, E38, E45, E46) are not in this iteration; their requirements are listed und
   raised this iteration's cap to 22: "207: raise iteration 1's cap to 22" (14:00 local, 2026-12-07, relayed by the
   reviewer session; DRIFT-034). The Effort Model keeps 20, the project default in `.specrew/iteration-config.yml`,
   which the validator requires that field to match. Review rework stays outside the cap.
+- **Before 0.40.0 stable, found after this plan** (DRIFT-059, DRIFT-062; estimates in story points): E136 0.5, E134 0.5, E132 2.0,
+  E137 1.0, E135 1.0, together 5.0. With 21.0 of 22 used they do not fit in this iteration. The maintainer decided on 17 Dec:
+  they are the first work of the next iteration, and the cap stays at 22 (DRIFT-062). They are not tasks of this plan.
 - **The split is the maintainer's choice at the plan verdict** (feature plan, Capacity and Iterations). If they keep
   the amended four-iteration split instead, this plan is redrawn at 26.5 planned with a recorded cap override.
 - **Design**: Option B, `design-analysis.md` in this folder; the reviewer session's twelve answers are its decisions.

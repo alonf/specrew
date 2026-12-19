@@ -20,6 +20,7 @@ if (-not (Test-Path -LiteralPath $sharedGovernancePath -PathType Leaf)) {
     throw "Missing shared governance helper '$sharedGovernancePath'."
 }
 . $sharedGovernancePath
+. (Join-Path $PSScriptRoot 'managed-file-hash.ps1')
 
 function Add-DeploymentAction {
     param(
@@ -430,7 +431,8 @@ function Set-ManagedBlock {
     }
 
     $updatedContent = $updatedContent.TrimEnd() + [Environment]::NewLine
-    if ($updatedContent -eq $existingContent) {
+    # A file that git wrote with CRLF is not written again only because of its line endings (feature 207 E133).
+    if ($updatedContent.Replace("`r`n", "`n") -eq $existingContent.Replace("`r`n", "`n")) {
         Add-DeploymentAction -Actions $Actions -Action 'preserved' -Path $TargetPath
         return
     }
@@ -1103,7 +1105,7 @@ foreach ($baselineRole in $baselineRoles) {
         if (Test-Path -LiteralPath $priorSidecar -PathType Leaf) {
             foreach ($sidecarLine in @(Get-Content -LiteralPath $priorSidecar -Encoding UTF8)) { if ($sidecarLine -match '^\s*sha256:\s*([0-9a-fA-F]{64})\s*$') { $priorHash = $Matches[1].ToLowerInvariant() } }
         }
-        $charterUntouched = (-not [string]::IsNullOrWhiteSpace($priorHash) -and $priorHash -ceq ((Get-FileHash -LiteralPath $charterPath -Algorithm SHA256).Hash).ToLowerInvariant())
+        $charterUntouched = Test-SpecrewManagedFileUnchanged -Path $charterPath -RecordedHash $priorHash
     }
     if ($ClaimCharterOwnership -and $charterExisted -and -not $DryRun) {
         # PRED-BETA4-036: THE BASE IS THE CANONICAL CHARTER, NOT WHAT `squad init` WROTE. A .squad this run
@@ -1119,7 +1121,7 @@ foreach ($baselineRole in $baselineRoles) {
     Set-ManagedBlock -TargetPath $charterPath -BlockName 'directives' -ManagedContent $directiveContent -BaseContentIfMissing $charterTemplate -Actions $actions
     if (-not $DryRun -and (Test-Path -LiteralPath $charterPath -PathType Leaf) -and (-not $charterExisted -or $charterUntouched -or $ClaimCharterOwnership)) {
         # The SAME sidecar text hosts/_team-canonical.ps1's Write-SpecrewManagedSidecar writes (asserted by test).
-        $charterHash = ((Get-FileHash -LiteralPath $charterPath -Algorithm SHA256).Hash).ToLowerInvariant()
+        $charterHash = Get-SpecrewManagedFileHash -Path $charterPath
         [System.IO.File]::WriteAllText(("{0}.specrew-managed" -f $charterPath), ("Specrew wrote $charterPath from .specrew/team/agents/ and keeps it in sync while it hashes to the value below; an edit is preserved and reported (specrew team own $($baselineRole.AgentDirectory) keeps it yours, specrew team resync $($baselineRole.AgentDirectory) returns it to canonical).`nsha256: {0}`n" -f $charterHash), [System.Text.UTF8Encoding]::new($false))
     }
 
@@ -1133,6 +1135,8 @@ Project-specific learnings and patterns discovered during work.
 ## Patterns
 
 <!-- Append entries below. Format: **Pattern:** description. **Context:** when it applies. -->
+
+## Learnings
 "@
     Write-MissingFile -TargetPath $historyPath -Content $historyContent -Actions $actions
 }

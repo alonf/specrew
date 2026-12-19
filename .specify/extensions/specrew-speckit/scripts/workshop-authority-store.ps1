@@ -66,6 +66,75 @@ function Test-SpecrewWorkshopWideDelegation {
     return ($normalized -match '^(?:please\s+)?(?:you decide|decide for me|choose for me|use your (?:best )?judg(?:e)?ment)(?:\s+(?:on|for))?\s+(?:the|all(?:\s+the)?)\s+remaining\s+lenses(?:\s+please)?\s*[.!]?$')
 }
 
+# Feature 207 E127 (the maintainer's word, 17 Dec): the one phrase that skips a design workshop.
+$script:SpecrewWorkshopSkipPhrase = 'skip the design workshop'
+
+function Get-SpecrewWorkshopSkipRequest {
+    # 'whole' when the reply is the phrase and nothing else, 'part' when it only contains it, '' otherwise. Only 'whole' skips.
+    param([AllowNull()][string] $Response)
+    $normalized = ([string]$Response -replace '\s+', ' ').Trim().ToLowerInvariant()
+    if (($normalized -replace '\s*[.!]$', '') -ceq $script:SpecrewWorkshopSkipPhrase) { return 'whole' }
+    if ($normalized.Contains($script:SpecrewWorkshopSkipPhrase)) { return 'part' }
+    return ''
+}
+
+function Get-SpecrewWorkshopSkipReceipt {
+    # THE RECEIPT OF THE HUMAN'S OWN SKIP for this feature, or $null. A workshop held afterwards replaces it: an agenda confirmed
+    # later in the file wins. Used only when the human typed it (Test-SpecrewWorkshopRecordSender).
+    param([Parameter(Mandatory)][string] $ProjectRoot, [Parameter(Mandatory)][string] $FeatureRef)
+    $path = Get-SpecrewWorkshopAuthorityReceiptPath -ProjectRoot $ProjectRoot
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $skip = $null
+    foreach ($line in [IO.File]::ReadLines($path, [Text.Encoding]::UTF8)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        try { $record = [string]$line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { throw 'workshop-authority-store-invalid:workshop-authority-record-json-invalid' }
+        if ([string]$record.schema_version -cne '1' -or [string]$record.feature_ref -cne $FeatureRef) { continue }
+        if ([string]$record.phase -ceq 'workshop-skip' -and [string]$record.confirmation -ceq 'human-skipped' -and [string]$record.confirmation_scope -ceq 'explicit-workshop-skip') { $skip = $record }
+        elseif ([string]$record.phase -ceq 'agenda' -and [string]$record.confirmation -ceq 'human-confirmed') { $skip = $null }
+    }
+    if ($null -eq $skip) { return $null }
+    # The sender check below ties the hash to the message the human typed; the text with that hash must be the phrase.
+    $text = if ($skip.PSObject.Properties['response_text']) { [string]$skip.response_text } else { '' }
+    if ((Get-SpecrewWorkshopSkipRequest -Response $text) -cne 'whole' -or (Get-SpecrewWorkshopAuthorityHash -Text $text) -cne [string]$skip.response_hash) { return $null }
+    if (-not (Test-SpecrewWorkshopRecordSender -ProjectRoot $ProjectRoot -Record $skip -Purpose 'design workshop skip')) { return $null }
+    return $skip
+}
+
+function Test-SpecrewWorkshopAgendaShownSince {
+    # Whether an agenda for this feature was shown after the given receipt. Showing one opens a skipped workshop again.
+    param([Parameter(Mandatory)][string] $ProjectRoot, [Parameter(Mandatory)][string] $FeatureRef, [Parameter(Mandatory)]$Receipt)
+    $proposalPath = Join-Path $ProjectRoot '.specrew/handover/workshop-agenda-proposal.json'
+    if (-not (Test-Path -LiteralPath $proposalPath -PathType Leaf)) { return $false }
+    try {
+        $proposal = Get-Content -LiteralPath $proposalPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 12 -ErrorAction Stop
+        return ([string]$proposal.feature_ref -ceq $FeatureRef -and (ConvertTo-SpecrewWorkshopInstant $proposal.recorded_at) -gt (ConvertTo-SpecrewWorkshopInstant $Receipt.recorded_at))
+    }
+    catch { return $false }
+}
+
+function Get-SpecrewWorkshopSkipPacketLine {
+    # The line the specify approval carries when the skip was typed on a host whose conversation could not be read; '' otherwise.
+    param([Parameter(Mandatory)][string] $ProjectRoot, [Parameter(Mandatory)][string] $FeatureRef)
+    $skip = Get-SpecrewWorkshopSkipReceipt -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef
+    if ($null -eq $skip -or -not $skip.PSObject.Properties['question_check'] -or [string]::IsNullOrWhiteSpace([string]$skip.question_check)) { return '' }
+    return "The design workshop of feature $FeatureRef was skipped by your typed message. Specrew could not check that the workshop question was on your screen then. If you did not mean to skip it, ask for the workshop before you approve."
+}
+
+function Test-SpecrewWorkshopSkipStands {
+    # Whether the skipped workshop is over: the phrase was typed, the product-domain answer is recorded, and no agenda was shown
+    # since. Showing an agenda opens the workshop again.
+    param([Parameter(Mandatory)][string] $ProjectRoot, [Parameter(Mandatory)][string] $FeatureRef)
+    $skip = Get-SpecrewWorkshopSkipReceipt -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef
+    if ($null -eq $skip) { return $false }
+    foreach ($name in @('product-domain.md', 'product-domain.yml')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot "specs/$FeatureRef/workshop/$name") -PathType Leaf)) { return $false }
+    }
+    $product = Get-SpecrewWorkshopAuthorityReceipt -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -Phase 'product-domain'
+    if ($null -eq $product -or [string]$product.confirmation -ceq 'invalid') { return $false }
+    if (Test-SpecrewWorkshopAgendaShownSince -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -Receipt $skip) { return $false }
+    return $true
+}
+
 function Get-SpecrewWorkshopAuthorityHash {
     param([AllowEmptyString()][string] $Text)
     $bytes = [Text.Encoding]::UTF8.GetBytes([string]$Text)
@@ -639,7 +708,13 @@ function Get-SpecrewWorkshopRefusalCauseText {
     # One sentence naming the actual cause, in project terms (FR-010; no internal nouns, never a channel the
     # human did not use).
     param([Parameter(Mandatory)][string]$Reason)
+    if ($Reason -clike 'reply-already-used:*') { return ('that message was already used for {0}' -f ($Reason -split ':')[1]) }
     switch ($Reason) {
+        'question-marker-missing'          { return 'the question was not shown with its marker' }
+        'question-marker-mismatch'         { return 'the last question shown to you is not the one that is open' }
+        'question-not-on-screen'           { return 'the message before it did not show the open question' }
+        'question-span-not-read'           { return 'the conversation since your previous message is too long for Specrew to find the question in' }
+        'question-not-checkable'           { return 'Specrew could not read the conversation to check which question you were shown' }
         'matches-hook-output'              { return 'it repeats text Specrew itself showed, not an answer typed by you' }
         'not-typed-by-human'               { return 'it was added by the assistant''s host, not typed by you' }
         'record-check-unavailable'         { return 'Specrew could not read its own records to check the reply this turn' }
@@ -655,6 +730,8 @@ function Get-SpecrewWorkshopRefusalCauseText {
         'workshop-records-missing'         { return 'the feature''s workshop records are missing' }
         'workshop-records-incompatible'    { return 'the feature''s workshop records were written by an incompatible version' }
         'reply-write-failed'               { return 'Specrew could not write the record of the reply' }
+        'workshop-skip-not-alone'          { return 'it contains the phrase that skips the design workshop, and that phrase counts only when it is typed alone' }
+        'workshop-skip-at-lens'            { return 'the design workshop can be skipped only before its agenda is confirmed, and this one is open on a lens' }
         'question-check-skipped'           { return 'Specrew''s check of the last question did not finish in time, so the question was not recorded' }
         default                           { return 'Specrew could not match it to the open workshop question' }
     }
@@ -666,7 +743,14 @@ function Get-SpecrewWorkshopReceiptOutcomeDisclosure {
     # outcome that needs no disclosure (recorded, or not a workshop reply at all).
     param([AllowNull()]$Outcome)
     if ($null -eq $Outcome -or [string]$Outcome.status -notin @('refused', 'degraded')) { return $null }
+    if ($Outcome.PSObject.Properties['quiet'] -and [bool]$Outcome.quiet) { return $null }
     $cause = Get-SpecrewWorkshopRefusalCauseText -Reason ([string]$Outcome.reason)
+    # Feature 207 E84b: the message before this reply did not show the open question, so the reply may be ordinary talk. What
+    # is said is a possibility, never a claim that an answer was lost.
+    if ([string]$Outcome.reason -cin @('question-marker-missing', 'question-marker-mismatch', 'question-not-on-screen', 'question-span-not-read')) {
+        return (("Specrew: If you were answering the workshop question, it was not recorded, because {0}; the agent will ask it again. Nothing you wrote is lost, and your earlier answers are unchanged." -f $cause) + "`n" +
+            'Tell the human this in your reply. If they were answering the workshop question, ask it again, ending with the two lines the turn-end script prints; if they were talking about something else, go on with that.')
+    }
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add(("Specrew: your last reply was not used as your workshop answer, because {0}. The question is still open, and your earlier answers are unchanged." -f $cause)) | Out-Null
     switch ([string]$Outcome.reason) {
@@ -677,6 +761,11 @@ function Get-SpecrewWorkshopReceiptOutcomeDisclosure {
         # Feature 207 E79 part B (the reviewer session's ruling, 12 Dec; the refusal standard): what could not be done, that
         # the answers are safe, one recovery, asked before it is taken.
         'question-check-skipped'   { $lines.Add('Your answer is safe and nothing is deleted. Tell the human this in your reply, and offer to ask the question again so it is recorded; ask it again only after they agree, then wait for their typed answer.') | Out-Null }
+        # Feature 207 E127: what the phrase does, and the way on, without choosing for the human.
+        'workshop-skip-not-alone'  { $lines.Add("Tell the human this in your reply: to skip the design workshop, type only this as the message: $($script:SpecrewWorkshopSkipPhrase). To answer the question instead, send the answer without that phrase.") | Out-Null }
+        'workshop-skip-at-lens'    { $lines.Add("Tell the human this in your reply: 'skip' skips this lens, and 'you decide the remaining lenses' closes all that are open.") | Out-Null }
+        # Feature 207 E84b: one message answers one question, so the way on is another message.
+        { $_ -clike 'reply-already-used:*' } { $lines.Add(("To answer {0}, send a new message that names it, for example '{0}: ' and your answer. Tell the human this in your reply." -f ($_ -split ':')[2])) | Out-Null }
         default                   { $lines.Add('Tell the human this in your reply, in these words, before anything else.') | Out-Null }
     }
     return ($lines -join "`n")
@@ -687,6 +776,7 @@ function Get-SpecrewWorkshopReceiptOutcomeDisclosure {
 $script:SpecrewReplyRecordingRecoveryAfterMinutes = 10
 $script:SpecrewWorkshopReceiptSessionId = $null
 $script:SpecrewWorkshopReceiptHostKind = $null
+$script:SpecrewWorkshopLastRecorded = $null
 $script:SpecrewReplyRecordingRecoveryQuestion = "Specrew couldn't record your reply safely. May I clear the stuck error so it can record again? Nothing is deleted."
 
 function Get-SpecrewReplyRecordingDegradedSince {
@@ -902,6 +992,7 @@ function Get-SpecrewReplyUsedText {
     # Whether the human's reply was used, from its receipt outcome - the clause every recording disclosure carries.
     param([AllowNull()]$Outcome)
     if ($null -ne $Outcome -and [string]$Outcome.status -eq 'recorded') { return 'your reply was used as your workshop answer' }
+    if ($null -ne $Outcome -and $Outcome.PSObject.Properties['quiet'] -and [bool]$Outcome.quiet) { return 'your reply was handled normally' }
     if ($null -ne $Outcome -and [string]$Outcome.status -in @('refused', 'degraded')) { return 'your reply was not used as your workshop answer' }
     return 'your reply was handled normally'
 }
@@ -982,6 +1073,263 @@ function Test-SpecrewWorkshopQuestionCheckSkipped {
     catch { return $false }
 }
 
+# Feature 207 E84b: A WORKSHOP ANSWER BELONGS TO THE QUESTION THE HUMAN WAS SHOWN. Every workshop question ends with two
+# lines: one the human reads and one the hooks read. The open-question record alone never proved that its question was on
+# screen, so a message asking something else put the next reply on the open lens.
+function Get-SpecrewWorkshopQuestionLines {
+    # The two lines a workshop question ends with, in order.
+    param([Parameter(Mandatory)][string]$FeatureRef, [Parameter(Mandatory)][string]$Phase, [Parameter(Mandatory)][string]$Lens)
+    return @(
+        ('Workshop question: {0} / {1}' -f $Phase, $Lens),
+        ('<!-- SPECREW-WORKSHOP-QUESTION: {0} {1}/{2} -->' -f $FeatureRef, $Phase, $Lens)
+    )
+}
+
+function Read-SpecrewWorkshopQuestionMarker {
+    # The question a message shows, or $null when its last line is not the marker (a marker quoted higher up asks nothing).
+    # `agrees` is $false when the visible line above it is missing or names another question: the human read that line.
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text) -or -not $Text.Contains('SPECREW-WORKSHOP-QUESTION')) { return $null }
+    $lines = @($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $marker = [regex]::Match($lines[-1], '^<!--\s*SPECREW-WORKSHOP-QUESTION:\s*(?<feature>\S+)\s+(?<phase>[a-z-]+)/(?<lens>[a-z][a-z0-9-]*)\s*-->$')
+    if (-not $marker.Success) { return $null }
+    $visible = if ($lines.Count -gt 1) { [regex]::Match($lines[-2].Trim('*', '_', '`', ' '), '^Workshop question:\s*(?<phase>[a-z-]+)\s*/\s*(?<lens>[a-z][a-z0-9-]*)$') } else { [regex]::Match('', 'x') }
+    return [pscustomobject]@{
+        feature_ref = $marker.Groups['feature'].Value
+        phase       = $marker.Groups['phase'].Value
+        lens        = $marker.Groups['lens'].Value
+        agrees      = ($visible.Success -and $visible.Groups['phase'].Value -ceq $marker.Groups['phase'].Value -and $visible.Groups['lens'].Value -ceq $marker.Groups['lens'].Value)
+    }
+}
+
+function Test-SpecrewWorkshopMarkerNames {
+    param([AllowNull()]$Marker, [AllowNull()][string]$FeatureRef, [AllowNull()][string]$Phase, [AllowNull()][string]$Lens)
+    return ($null -ne $Marker -and [bool]$Marker.agrees -and [string]$Marker.feature_ref -ceq $FeatureRef -and [string]$Marker.phase -ceq $Phase -and [string]$Marker.lens -ceq $Lens)
+}
+
+function Remove-SpecrewWorkshopQuestionLines {
+    # The question without its two lines, for readers of the question itself. Works on flattened text too.
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    return ($Text -replace '(?s)\s*[*_`]*Workshop question:\s*[a-z-]+\s*/\s*[a-z0-9-]+[*_`]*\s*<!--\s*SPECREW-WORKSHOP-QUESTION:[^>]*-->\s*$', '')
+}
+
+function Test-SpecrewWorkshopTypedRecord {
+    # $true for a message the human typed. Claude names the origin on every typed message and on most of the ones the host
+    # adds; an interrupt, a `!` command and a slash command's output are host records that carry none. A tool result has no
+    # text and never reaches this function.
+    param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)]$Turn)
+    if ([string]$Turn.role -ne 'user' -or [string]$Turn.verdict_evidence -ne 'human') { return $false }
+    $origin = $Record.PSObject.Properties['origin']
+    if ($origin -and $null -ne $origin.Value -and $origin.Value -is [pscustomobject] -and $origin.Value.PSObject.Properties['kind']) { return ([string]$origin.Value.kind -ceq 'human') }
+    return (-not ([string]$Turn.text -match '^\s*(?:\[Request interrupted by user|<(?:bash-input|bash-stdout|bash-stderr|local-command-[a-z]+|command-name|command-message)\b)'))
+}
+
+function Find-SpecrewWorkshopShownQuestion {
+    # THE NEWEST MARKED QUESTION SHOWN AFTER THE HUMAN'S PREVIOUS TYPED MESSAGE, read from the host's own transcript.
+    # status: marked | unmarked | no-assistant-message | not-read (no file, or no reader) | start-not-read (the previous typed
+    # message lies before the part that is read, and no marked question was found in that part).
+    # -MessageId / -Response name the message being answered with, when the host already wrote it: the search starts before
+    # it, so a message delivered again later cannot answer a question shown after it.
+    param([AllowNull()][string]$TranscriptPath, [AllowNull()][string]$MessageId, [AllowNull()][string]$Response, [int]$MaxBytes = 2097152)
+    $result = [pscustomobject]@{ status = 'not-read'; marker = $null; text = $null; record_id = ''; last_text = $null }
+    if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not (Test-Path -LiteralPath $TranscriptPath -PathType Leaf)) { return $result }
+    if (-not (Get-Command Get-SpecrewTranscriptTailLines -ErrorAction SilentlyContinue) -or -not (Get-Command Get-SpecrewConversationTurnRolePartsFromObject -ErrorAction SilentlyContinue)) { return $result }
+    $lines = @(Get-SpecrewTranscriptTailLines -Path $TranscriptPath -MaxLines ([int]::MaxValue) -MaxBytes $MaxBytes)
+    $whole = ([IO.FileInfo]::new($TranscriptPath).Length -le $MaxBytes)
+    $read = {
+        param([string]$Line)
+        if ([string]::IsNullOrWhiteSpace($Line)) { return $null }
+        $record = $null
+        try { $record = $Line | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { return $null }
+        $turn = Format-SpecrewConversationTurnText -Turn (Get-SpecrewConversationTurnRolePartsFromObject -Object $record) -Raw
+        if ($null -eq $turn) { return $null }
+        return [pscustomobject]@{ record = $record; turn = $turn }
+    }
+    $start = $lines.Count - 1
+    if (-not [string]::IsNullOrWhiteSpace($MessageId)) {
+        for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+            if (-not $lines[$i].Contains($MessageId)) { continue }
+            $entry = & $read $lines[$i]
+            if ($null -ne $entry -and (Test-SpecrewWorkshopTypedRecord -Record $entry.record -Turn $entry.turn)) { $start = $i - 1; break }
+        }
+    }
+    $sawTyped = $false; $sawAssistant = $false
+    for ($i = $start; $i -ge 0; $i--) {
+        $entry = & $read $lines[$i]
+        if ($null -eq $entry) { continue }
+        if ([string]$entry.turn.role -eq 'assistant') {
+            if (-not $sawAssistant) { $sawAssistant = $true; $result.last_text = [string]$entry.turn.text }
+            $marker = Read-SpecrewWorkshopQuestionMarker -Text ([string]$entry.turn.text)
+            if ($null -eq $marker) { continue }
+            $result.status = 'marked'; $result.marker = $marker; $result.text = [string]$entry.turn.text
+            $entryId = ''
+            foreach ($name in @('uuid', 'id')) { $property = $entry.record.PSObject.Properties[$name]; if ([string]::IsNullOrWhiteSpace($entryId) -and $property) { $entryId = [string]$property.Value } }
+            $result.record_id = if ([string]::IsNullOrWhiteSpace($entryId)) { 'sha256:' + (Get-SpecrewWorkshopAuthorityHash -Text $result.text) } else { $entryId }
+            return $result
+        }
+        if (-not (Test-SpecrewWorkshopTypedRecord -Record $entry.record -Turn $entry.turn)) { continue }
+        # A host that gives no message id: the reply itself may already be the last record.
+        if (-not $sawAssistant -and [string]::IsNullOrWhiteSpace($MessageId) -and -not [string]::IsNullOrWhiteSpace($Response) -and ([string]$entry.turn.text).Trim() -ceq $Response.Trim()) { continue }
+        $sawTyped = $true
+        break
+    }
+    $result.status = if (-not $sawTyped -and -not $whole) { 'start-not-read' } elseif ($sawAssistant -or $sawTyped) { 'unmarked' } else { 'no-assistant-message' }
+    return $result
+}
+
+function Test-SpecrewWorkshopReplyWorthSaying {
+    # Feature 207 E84b: A REPLY THAT WAS NOT RECORDED IS SAID, ONCE FOR EACH OPEN QUESTION. Whatever the message before it looked
+    # like: whether a message asks something cannot be read from its words in every language, and a lost answer must not pass
+    # in silence. The question record remembers that it was said until the question is shown again.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$QuestionPath, [Parameter(Mandatory)]$Question, [Parameter(Mandatory)]$Shown)
+    if ([string]$Shown.reason -cnotin @('question-marker-missing', 'question-not-on-screen', 'question-span-not-read')) { return $true }
+    $topic = $null
+    try { $topic = Get-SpecrewWorkshopOpenTopic -ProjectRoot $ProjectRoot } catch { $topic = $null }
+    if ($null -eq $topic) { $topic = $Question }
+    $name = '{0}|{1}|{2}' -f $topic.feature_ref, $topic.phase, $topic.lens
+    if ($Question.PSObject.Properties['unmarked_reply_told'] -and [string]$Question.unmarked_reply_told -ceq $name) { return $false }
+    $temp = $QuestionPath + '.tmp-' + [guid]::NewGuid().ToString('N')
+    try {
+        $Question | Add-Member -NotePropertyName 'unmarked_reply_told' -NotePropertyValue $name -Force
+        [IO.File]::WriteAllText($temp, ($Question | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temp, $QuestionPath, $true)
+    }
+    catch { $null = $_ }  # said again next time rather than not at all
+    finally { if (Test-Path -LiteralPath $temp -PathType Leaf) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+    return $true
+}
+
+function Get-SpecrewCopilotHome {
+    # Copilot's own folder: COPILOT_HOME when set, else ~/.copilot. Used only to find a session's transcript.
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:COPILOT_HOME)) { return [string]$env:COPILOT_HOME }
+    $userHome = if ($IsWindows) { [string]$env:USERPROFILE } else { [string]$env:HOME }
+    if ([string]::IsNullOrWhiteSpace($userHome)) { $userHome = [string]$HOME }
+    return (Join-Path $userHome '.copilot')
+}
+
+function Resolve-SpecrewCopilotTranscript {
+    # Copilot names the transcript when its turn ends but not on a prompt, so it is found from the prompt's session id.
+    # $null unless the id has the form Copilot uses, the file really lies in that session's own folder, and the session it
+    # names inside is this one. The folder layout was observed, not documented.
+    param([AllowNull()][string]$SessionId)
+    if ([string]::IsNullOrWhiteSpace($SessionId) -or $SessionId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $null }
+    try {
+        $sessionFolder = Join-Path (Join-Path (Get-SpecrewCopilotHome) 'session-state') $SessionId
+        $path = Join-Path $sessionFolder 'events.jsonl'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+        foreach ($item in @($sessionFolder, $path)) { if (([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $null } }
+        $reader = [IO.StreamReader]::new([IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)))
+        try { $first = $reader.ReadLine() } finally { $reader.Dispose() }
+        $opening = $null
+        try { $opening = $first | ConvertFrom-Json -Depth 20 -ErrorAction Stop } catch { $opening = $null }
+        $data = if ($null -ne $opening -and $opening.PSObject.Properties['data']) { $opening.data } else { $null }
+        if ($data -is [pscustomobject] -and $data.PSObject.Properties['sessionId'] -and [string]$data.sessionId -cne $SessionId) { return $null }
+        return $path
+    }
+    catch { return $null }
+}
+
+function Test-SpecrewWorkshopQuestionShown {
+    # Whether the open question was on screen before this reply. `reason` is empty when the reply may be used; `unchecked` then
+    # says why the transcript could not be asked, if it could not. Decided by this search alone: what the question record says
+    # about its own presentation can only refuse, never allow.
+    param([Parameter(Mandatory)]$Question, [AllowNull()][string]$TranscriptPath, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId,
+        [AllowNull()][string]$MessageId, [AllowNull()][string]$Response)
+    $answer = { param([string]$Reason, [string]$Unchecked) [pscustomobject]@{ reason = $Reason; unchecked = $Unchecked } }
+    if ([string]::IsNullOrWhiteSpace($TranscriptPath) -and $HostKind -ceq 'copilot') { $TranscriptPath = [string](Resolve-SpecrewCopilotTranscript -SessionId $SessionId) }
+    $shown = Find-SpecrewWorkshopShownQuestion -TranscriptPath $TranscriptPath -MessageId $MessageId -Response $Response
+    $presentation = if ($Question.PSObject.Properties['presentation']) { [string]$Question.presentation } else { $null }
+    switch ([string]$shown.status) {
+        'marked' {
+            if (Test-SpecrewWorkshopMarkerNames -Marker $shown.marker -FeatureRef ([string]$Question.feature_ref) -Phase ([string]$Question.phase) -Lens ([string]$Question.lens)) { return (& $answer '' '') }
+            return (& $answer 'question-marker-mismatch' '')
+        }
+        'start-not-read' { return (& $answer 'question-span-not-read' '') }
+        'unmarked' {
+            # A record from before this rule has no presentation field. Its question carries no marker, so the last message
+            # itself must be the one the record was made from.
+            if ($null -eq $presentation) {
+                $flat = ([string]$shown.last_text -replace '\s+', ' ').Trim()
+                $identity = Get-SpecrewWorkshopQuestionIdentity -Scope ([string]$Question.scope) -FeatureRef ([string]$Question.feature_ref) -Iteration ([string]$Question.iteration_number) -Lens ([string]$Question.lens) -Text $flat
+                if ($identity -ceq [string]$Question.message_hash) { return (& $answer '' '') }
+                return (& $answer 'question-not-on-screen' '')
+            }
+            return (& $answer 'question-marker-missing' '')
+        }
+    }
+    # The transcript could not be asked. Claude always names its transcript, so there this is a fault, not a missing feature.
+    $unchecked = if ([string]$shown.status -eq 'no-assistant-message') { 'transcript-no-assistant-message' } else { 'transcript-not-found' }
+    if ([string]::IsNullOrWhiteSpace($HostKind) -or $HostKind -ceq 'claude') { return (& $answer 'question-not-checkable' $unchecked) }
+    if ($presentation -ceq 'marker-missing') { return (& $answer 'question-marker-missing' $unchecked) }
+    return (& $answer '' $unchecked)
+}
+
+function Get-SpecrewWorkshopQuestionIdentity {
+    # The identity of a shown question: the record's message_hash. One definition for the hook that records the question and
+    # the one that reads the answer.
+    param([AllowNull()][string]$Scope, [AllowNull()][string]$FeatureRef, [AllowNull()][string]$Iteration, [AllowNull()][string]$Lens, [AllowNull()][string]$Text)
+    return (Get-SpecrewWorkshopAuthorityHash -Text (@($Scope, $FeatureRef, $Iteration, $Lens, $Text) -join '|'))
+}
+
+function Get-SpecrewWorkshopOpenTopic {
+    # The one workshop topic open in this project - { feature_ref; phase; lens } - from the workshops' own files, or $null when
+    # there is none or more than one that the start context does not settle. For the turn-end script, which hands the agent the
+    # two lines; the hooks decide from their own reading.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $specs = Join-Path $ProjectRoot 'specs'
+    if (-not (Test-Path -LiteralPath $specs -PathType Container)) { return $null }
+    $open = New-Object System.Collections.Generic.List[object]
+    foreach ($featureDir in @(Get-ChildItem -LiteralPath $specs -Directory | Where-Object { $_.Name -cmatch '^[0-9]{3}-[a-z0-9][a-z0-9-]{0,63}$' })) {
+        $files = @(Join-Path $featureDir.FullName 'lens-applicability.json') + @(Get-ChildItem -Path (Join-Path $featureDir.FullName 'iterations/*/lens-applicability.json') -File -ErrorAction SilentlyContinue | ForEach-Object FullName)
+        foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+            try {
+                $state = Get-Content -LiteralPath $file -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 20 -ErrorAction Stop
+                if ([string]$state.human_turn_contract -cne 'typed-turns-v1') { continue }
+                if ([string]$state.agenda_status -ceq 'pending-confirmation') {
+                    if (Test-SpecrewWorkshopSkipStands -ProjectRoot $ProjectRoot -FeatureRef $featureDir.Name) { continue }
+                    $recorded = (Test-Path -LiteralPath (Join-Path $featureDir.FullName 'workshop/product-domain.md') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $featureDir.FullName 'workshop/product-domain.yml') -PathType Leaf)
+                    $open.Add([pscustomobject]@{ feature_ref = $featureDir.Name; phase = $(if ($recorded) { 'agenda' } else { 'product-domain' }); lens = 'product-domain' })
+                    continue
+                }
+                foreach ($lens in @($state.selected)) {
+                    $record = if ($state.PSObject.Properties['workshop'] -and $null -ne $state.workshop) { $state.workshop.PSObject.Properties[[string]$lens] } else { $null }
+                    if ($record -and $record.Value.PSObject.Properties['moved_on'] -and [bool]$record.Value.moved_on) { continue }
+                    $open.Add([pscustomobject]@{ feature_ref = $featureDir.Name; phase = 'lens'; lens = [string]$lens }); break
+                }
+            }
+            catch { continue }
+        }
+    }
+    if ($open.Count -eq 1) { return $open[0] }
+    if ($open.Count -eq 0) { return $null }
+    try {
+        $context = Get-Content -LiteralPath (Join-Path $ProjectRoot '.specrew/start-context.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 20 -ErrorAction Stop
+        $ref = Split-Path -Leaf ([string]$context.session_state.feature_ref)
+        $named = @($open | Where-Object { $_.feature_ref -ceq $ref })
+        if ($named.Count -eq 1) { return $named[0] }
+    }
+    catch { $null = $_ }
+    return $null
+}
+
+function Get-SpecrewWorkshopRecordedLine {
+    # What the human is told when an answer is recorded: for which question. $null when nothing was recorded.
+    $recorded = $script:SpecrewWorkshopLastRecorded
+    if ($null -eq $recorded) { return $null }
+    $line = if ([string]$recorded.phase -ceq 'workshop-skip') {
+        "Specrew: recorded that you skip the design workshop for feature {0}. {1} To hold the workshop after all, ask for its agenda." -f $recorded.feature_ref,
+        $(if ([bool]$recorded.product_recorded) { 'The product-domain answers are already recorded.' } else { 'The product-domain questions are still needed.' })
+    }
+    else { "Specrew: your answer was recorded for {0} / {1}." -f $recorded.phase, $recorded.lens }
+    if (-not [string]::IsNullOrWhiteSpace([string]$recorded.unchecked)) {
+        $why = if ([string]$recorded.unchecked -eq 'transcript-no-assistant-message') { 'the host''s conversation file had no message it could read' } else { 'the host''s conversation file was not found' }
+        $line += " Specrew could not check that this question was on your screen, because $why; if you were answering something else, say so."
+    }
+    return ($line + "`nInclude that line in your reply, as written.")
+}
+
 function Write-SpecrewWorkshopAuthorityReceipt {
     # SPECREW-AUTHORITY-CONTROL: workshop-agenda-question-identity
     [CmdletBinding()]
@@ -998,9 +1346,13 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         # T020 (FR-031, DA-2): the host's ID for this message, so every receipt one message produces is bound to it.
         [AllowNull()][string] $MessageId,
         # Feature 203 T013 (B5F-066): the typed turn, so the receipt can be checked against its transcript record when used.
-        [AllowNull()][string] $TurnIdentity
+        [AllowNull()][string] $TurnIdentity,
+        # Feature 207 E84b: the host's transcript, to check that the open question was on screen. Left out or empty means the
+        # host named none, never that the check is skipped: Claude refuses, and another host's answer is marked as not checked.
+        [AllowNull()][AllowEmptyString()][string] $TranscriptPath
     )
 
+    $script:SpecrewWorkshopLastRecorded = $null
     $script:SpecrewWorkshopLastReceiptOutcome = $null
     $script:SpecrewWorkshopLastDelegation = $null
     $script:SpecrewWorkshopReceiptSessionId = $SessionId
@@ -1063,6 +1415,15 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         return $null
     }
 
+    # Feature 207 E84b: the reply is used only when the open question is the one the human was shown.
+    $shown = Test-SpecrewWorkshopQuestionShown -Question $question -TranscriptPath $TranscriptPath -HostKind $HostKind -SessionId $SessionId -MessageId $MessageId -Response $Response
+    if (-not [string]::IsNullOrWhiteSpace([string]$shown.reason)) {
+        $refusal = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason ([string]$shown.reason) -FeatureRef $featureRef -Phase $phase -Response $Response
+        $refusal | Add-Member -NotePropertyName 'quiet' -NotePropertyValue (-not (Test-SpecrewWorkshopReplyWorthSaying -ProjectRoot $root -QuestionPath $questionPath -Question $question -Shown $shown)) -Force
+        return $null
+    }
+    $unchecked = [string]$shown.unchecked
+
     try {
         $lens = [string]$question.lens
         $questionHash = [string]$question.message_hash
@@ -1071,8 +1432,13 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         if ($featureRef -cnotmatch '^[0-9]{3}-[a-z0-9][a-z0-9-]{0,63}$' -or
             $phase -cnotin @('product-domain', 'agenda', 'lens') -or
             [string]::IsNullOrWhiteSpace($questionHash)) { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'question-record-invalid' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
+        # Feature 207 E127: the phrase that skips the workshop is never an answer to the open question.
+        $skipRequest = Get-SpecrewWorkshopSkipRequest -Response $Response
+        $skipsWorkshop = ($skipRequest -ceq 'whole' -and $phase -cin @('product-domain', 'agenda'))
+        if ($skipRequest -ceq 'whole' -and $phase -ceq 'lens') { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'workshop-skip-at-lens' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
+        if ($skipRequest -ceq 'part' -and $phase -cin @('product-domain', 'agenda')) { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'workshop-skip-not-alone' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
         if ($phase -eq 'lens' -and $lens -cnotmatch '^[a-z][a-z0-9-]{1,63}$') { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'question-record-invalid' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
-        if ($phase -eq 'agenda') {
+        if ($phase -eq 'agenda' -and -not $skipsWorkshop) {
             $digestProperty = $question.PSObject.Properties['agenda_digest']
             $bindingProperty = $question.PSObject.Properties['agenda_binding']
             if (-not $digestProperty -or [string]$digestProperty.Value -cnotmatch '^[a-f0-9]{64}$' -or
@@ -1092,8 +1458,8 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         $hasProductMarkdown = Test-Path -LiteralPath (Join-Path $featureRoot 'workshop/product-domain.md') -PathType Leaf
         $hasProductStructured = Test-Path -LiteralPath (Join-Path $featureRoot 'workshop/product-domain.yml') -PathType Leaf
         # The product-records refusal (T004 acceptance): disclosed with its cause, not silent.
-        if ($phase -eq 'product-domain' -and $hasProductMarkdown -and $hasProductStructured) { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'product-answers-already-recorded' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
-        if ($phase -eq 'agenda' -and (-not $hasProductMarkdown -or -not $hasProductStructured)) { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'product-answers-missing' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
+        if (-not $skipsWorkshop -and $phase -eq 'product-domain' -and $hasProductMarkdown -and $hasProductStructured) { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'product-answers-already-recorded' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
+        if (-not $skipsWorkshop -and $phase -eq 'agenda' -and (-not $hasProductMarkdown -or -not $hasProductStructured)) { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'product-answers-missing' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
         if ($phase -eq 'lens') {
             if ([string]$controller.agenda_status -cne 'confirmed' -or @($controller.selected) -cnotcontains $lens) { $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason 'lens-not-on-agenda' -FeatureRef $featureRef -Phase $phase -Response $Response; return $null }
             $recordProperty = if ($controller.PSObject.Properties['workshop']) { $controller.workshop.PSObject.Properties[$lens] } else { $null }
@@ -1101,6 +1467,11 @@ function Write-SpecrewWorkshopAuthorityReceipt {
         }
 
         $authority = Get-SpecrewWorkshopResponseAuthority -Phase $phase -Response $Response
+        if ($skipsWorkshop) {
+            # A receipt of its own phase: it answers neither question, and the product-domain one stays open.
+            $phase = 'workshop-skip'; $lens = ''
+            $authority = [pscustomobject]@{ confirmation = 'human-skipped'; confirmation_scope = 'explicit-workshop-skip' }
+        }
         $responseHash = Get-SpecrewWorkshopAuthorityHash -Text $Response
         # T020 (FR-031, DA-4; B4F-130): which lenses this reply answers. Normally the open one. A delegation in one of
         # the exact wide forms answers every lens still open on the confirmed agenda, the open one first; lenses added
@@ -1139,7 +1510,9 @@ function Write-SpecrewWorkshopAuthorityReceipt {
             }
             if (-not [string]::IsNullOrWhiteSpace($MessageId)) { $record['message_id'] = [string]$MessageId }
             if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $record['turn_identity'] = $TurnIdentity.Trim() }
+            if ($skipsWorkshop) { $record['response_text'] = $Response }
             if ($wideDelegation) { $record['delegation_breadth'] = 'remaining-lenses' }
+            if ($unchecked) { $record['question_check'] = $unchecked }
             if ($phase -eq 'lens' -and [string]$authority.confirmation -ceq 'human-confirmed' -and (Test-SpecrewWorkshopReviewerPick -Response $Response -Question $(if ($question.PSObject.Properties['question']) { [string]$question.question } else { '' }))) { $record['answer_kind'] = 'reviewer-pick' }
             if ($phase -eq 'agenda') {
                 $record['agenda_digest'] = $agendaDigest
@@ -1182,6 +1555,25 @@ function Write-SpecrewWorkshopAuthorityReceipt {
                 try { $existingRecord = $existingLine | ConvertFrom-Json -ErrorAction Stop } catch { $existingRecord = $null }
                 if ($null -ne $existingRecord -and $existingRecord.PSObject.Properties['receipt_id']) { $existingRecords.Add($existingRecord) | Out-Null }
             }
+            # Feature 207 E84b: ONE TYPED MESSAGE ANSWERS ONE QUESTION. The question record can move on between two deliveries
+            # of the same message, and the second was then recorded for the next lens too. Only a delegation of all remaining
+            # lenses covers more than one, and it names them all in its first delivery.
+            # A delivery is the same message when its id AND its text are: Codex puts every message typed during one turn under
+            # that turn's id.
+            $usedFor = $null
+            foreach ($existingRecord in $existingRecords) {
+                if ([string]$existingRecord.response_hash -cne $responseHash) { continue }
+                $sameMessage = (-not [string]::IsNullOrWhiteSpace($MessageId) -and $existingRecord.PSObject.Properties['message_id'] -and [string]$existingRecord.message_id -ceq $MessageId) -or
+                    (-not [string]::IsNullOrWhiteSpace($TurnIdentity) -and $existingRecord.PSObject.Properties['turn_identity'] -and [string]$existingRecord.turn_identity -ceq $TurnIdentity.Trim())
+                if (-not $sameMessage) { continue }
+                if ([string]$existingRecord.feature_ref -ceq $featureRef -and [string]$existingRecord.phase -ceq $phase -and [string]$existingRecord.lens -ceq $lens) { $usedFor = $null; break }
+                if ($null -eq $usedFor) { $usedFor = $existingRecord }
+            }
+            if ($null -ne $usedFor) {
+                $script:SpecrewWorkshopLastDelegation = $null
+                $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'refused' -Reason ('reply-already-used:' + $(if ([string]$usedFor.phase -ceq 'lens') { [string]$usedFor.lens } else { [string]$usedFor.phase }) + ':' + $(if ($phase -ceq 'lens') { $lens } else { $phase })) -FeatureRef $featureRef -Phase $phase -Response $Response
+                return $null
+            }
             $toWrite = New-Object System.Text.StringBuilder
             $openExisting = $null
             foreach ($candidate in $records) {
@@ -1216,6 +1608,7 @@ function Write-SpecrewWorkshopAuthorityReceipt {
                 [void]$toWrite.Append((($candidate | ConvertTo-Json -Depth 5 -Compress) + [Environment]::NewLine))
             }
             if ($toWrite.Length -gt 0) { [IO.File]::AppendAllText($path, $toWrite.ToString(), [Text.UTF8Encoding]::new($false)) }
+            $script:SpecrewWorkshopLastRecorded = [pscustomobject]@{ phase = $phase; lens = $lens; unchecked = $unchecked; feature_ref = $featureRef; product_recorded = ($hasProductMarkdown -and $hasProductStructured) }
             if ($null -ne $openExisting) {
                 $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'recorded' -Reason 'recorded' -FeatureRef $featureRef -Phase $phase -Response $Response
                 return $openExisting

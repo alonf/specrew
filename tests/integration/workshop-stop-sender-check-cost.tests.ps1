@@ -59,6 +59,7 @@ function Declare([string]$Kind = 'conversational') {
     $out = @(& pwsh -NoProfile -File $declarer -ProjectRoot $root -Kind $Kind -Token $script:token -AsJson 2>&1) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Declaration failed: $out" }
 }
+function Marked([string]$Body, [string]$Phase, [string]$Lens = 'product-domain') { return ("{0}`n`nWorkshop question: {1} / {2}`n<!-- SPECREW-WORKSHOP-QUESTION: {3} {1}/{2} -->" -f $Body, $Phase, $Lens, $feature) }
 function Stop-With([string]$Text) { Add-Turn assistant $Text; return Invoke-Conformance Stop }
 function Close-Lens([string]$Lens, [string]$Decision) {
     Set-Content -LiteralPath (Join-Path $featureDir "workshop/$Lens.md") -Value "# $Lens`n`n$Decision" -Encoding UTF8
@@ -154,7 +155,7 @@ HTTP, auto-fix, CI and UI are out of scope. PowerShell 7, one script, no depende
 This familiar tiny utility needs no deeper discovery. Does this record stand? Type move on or a correction.
 '@
     Declare
-    $null = Stop-With $opening
+    $null = Stop-With (Marked $opening 'product-domain')
     $null = Prompt 'move on'
     Copy-Item -LiteralPath (Join-Path $ModuleRoot 'tests/fixtures/beta4-agenda-clearing/001-mdlink-checker/workshop/product-domain.yml') -Destination (Join-Path $featureDir 'workshop/product-domain.yml')
     $closed = Close-Lens product-domain 'The supplied user, pain, MVP, non-goals and PowerShell constraints stand; light depth.'
@@ -174,7 +175,7 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
     } | ConvertTo-Json -Depth 8 -Compress
     $agenda = @(& (Join-Path $scripts 'confirm-workshop-agenda.ps1') -ProjectRoot $root -FeatureRef $feature -AgendaJson $agendaBinding -RenderOnly) -join "`n"
     Declare
-    $null = Stop-With $agenda
+    $null = Stop-With (Marked $agenda 'agenda')
     $null = Prompt 'yes'
     $null = @(& (Join-Path $scripts 'confirm-workshop-agenda.ps1') -ProjectRoot $root -FeatureRef $feature -AgendaJson $agendaBinding)
     $controller = Get-Content (Join-Path $featureDir 'lens-applicability.json') -Raw | ConvertFrom-Json
@@ -224,7 +225,7 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
     $questionPath = Join-Path $root '.specrew/handover/workshop-question.json'
     $architecture = 'Architecture-core, light: one script with enumerate files -> extract links -> resolve and check. No shared state or configuration. Does this match your pre-answer? Type move on.'
     Declare
-    Add-Turn assistant $architecture
+    Add-Turn assistant (Marked $architecture 'lens' 'architecture-core')
     $stderrPath = Join-Path $root '.specrew/runtime/dispatcher-stop-stderr.txt'
     $stopEvent = @{ session_id = 'replay'; transcript_path = $transcript; hook_event_name = 'Stop'; cwd = $root; stop_hook_active = $false } | ConvertTo-Json -Compress
     $clock = [Diagnostics.Stopwatch]::StartNew()

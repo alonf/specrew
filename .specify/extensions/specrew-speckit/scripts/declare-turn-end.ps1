@@ -3,7 +3,8 @@
 .SYNOPSIS
   Record this turn and verify the agent-authored message. Call as the turn's last tool.
 .DESCRIPTION
-  Returns information to the agent, never a replacement reply. Ordinary turns emit no text.
+  Returns information to the agent, never a replacement reply. Ordinary turns emit no text, except that a
+  conversational turn during a workshop returns the two lines a workshop question ends with.
   A boundary declaration returns the four response lines and the marker from the pending-verdict record; the Stop
   reads the packet from the reply itself (203 T011 follow-up). No draft is read.
   Token ownership, missing-artifact withholding and the pending crossing remain authoritative.
@@ -144,8 +145,38 @@ if ($Kind -eq 'boundary') {
         $declaredMarker = [string]$stop.marker
         $approvalPhrase = [string]$stop.approval_phrase
         # The lines the reply must carry, from the record: the four responses, then the marker last.
+        # Feature 207 E127: an approval of specify says when the workshop was skipped and that skip could not be checked, or when
+        # Specrew could not look it up.
+        if ($declaredBoundary -cmatch '(?:->|\u2192)\s*specify\s*$') {
+            try {
+                . (Join-Path $PSScriptRoot 'workshop-authority-store.ps1')
+                $skipLine = Get-SpecrewWorkshopSkipPacketLine -ProjectRoot $root -FeatureRef ([string]$stop.feature)
+                if ($skipLine) { $machineLines.Add($skipLine); $machineLines.Add('') }
+            }
+            catch {
+                # The approval lines stand, and the human is told that this was not checked.
+                $machineLines.Add(('Specrew could not check whether the design workshop of feature {0} was skipped.' -f [string]$stop.feature)); $machineLines.Add('')
+            }
+        }
         foreach ($line in @(Get-SpecrewVerdictResponseLines -ApprovalPhrase $approvalPhrase)) { $machineLines.Add($line) }
+        # Feature 207 E103: the marker is invisible, so the line above it says which boundary the approval is for.
+        if (-not [string]::IsNullOrWhiteSpace($declaredBoundary)) { $machineLines.Add(('Boundary: {0}' -f $declaredBoundary.Trim())) }
         $machineLines.Add($declaredMarker)
+    }
+}
+if ($Kind -eq 'conversational') {
+    # Feature 207 E84b: the two lines a workshop question ends with, for the topic that is open now.
+    $workshopStore = Join-Path $PSScriptRoot 'workshop-authority-store.ps1'
+    if (Test-Path -LiteralPath $workshopStore -PathType Leaf) {
+        try {
+            . $workshopStore
+            $topic = Get-SpecrewWorkshopOpenTopic -ProjectRoot $root
+            if ($null -ne $topic) {
+                $machineLines.Add('A workshop question is open. If your reply asks it, end the reply with these two lines exactly, the question just above them:')
+                foreach ($line in @(Get-SpecrewWorkshopQuestionLines -FeatureRef $topic.feature_ref -Phase $topic.phase -Lens $topic.lens)) { $machineLines.Add($line) }
+            }
+        }
+        catch { $null = $_ }  # the declaration stands without them; the Stop reminds the agent
     }
 }
 $record = [pscustomobject][ordered]@{

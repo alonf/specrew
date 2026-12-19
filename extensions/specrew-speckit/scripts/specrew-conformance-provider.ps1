@@ -719,7 +719,9 @@ function Resolve-SpecrewWorkshopQuestionPause {
 
         $question = $null
         if (-not [string]::IsNullOrWhiteSpace($LastAssistantText)) {
-            $questionLines = @($LastAssistantText -split "`r?`n" | Where-Object { $_.TrimEnd().EndsWith('?') } | Select-Object -Last 1)
+            # Feature 207 E84b: the question is read without the two lines it now ends with.
+            $questionText = if (Get-Command Remove-SpecrewWorkshopQuestionLines -ErrorAction SilentlyContinue) { Remove-SpecrewWorkshopQuestionLines -Text $LastAssistantText } else { $LastAssistantText }
+            $questionLines = @($questionText -split "`r?`n" | Where-Object { $_.TrimEnd().EndsWith('?') } | Select-Object -Last 1)
             if ($questionLines.Count -eq 1 -and -not [string]::IsNullOrWhiteSpace([string]$questionLines[0])) { $question = ([string]$questionLines[0]).Trim() }
         }
         $result.valid = $true
@@ -781,12 +783,23 @@ function Test-SpecrewScopedFeatureRef {
 function Update-SpecrewWorkshopQuestionHandover {
     # A small local projection makes an interrupted workshop resumable without becoming authority. Classification
     # never reads this file; the exact, strict feature/iteration applicability artifact decides.
-    param([string]$ProjectRoot, $Decision)
+    #
+    # Feature 207 E84b, -Presentation: 'marker-v1' - the question was shown with its two lines, in the message
+    # -PresentedRecord names; 'marker-missing' - this turn showed no marked question, so an existing record stays as it is;
+    # 'transcript-unavailable' - the host gave nothing to read. The prompt hook makes its own check and never relies on this.
+    param([string]$ProjectRoot, $Decision, [string]$Presentation = 'transcript-unavailable', [string]$PresentedRecord = '')
     $path = Join-Path $ProjectRoot '.specrew/handover/workshop-question.json'
     try {
         if ($null -eq $Decision -or -not [bool]$Decision.valid) {
             if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
             return
+        }
+        if ($Presentation -eq 'marker-missing' -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+            # The prompt hook trusts a record without a presentation when the last message is its question: an update left it,
+            # and no turn end of this version has run since. This is one, so a record still without it did not come that way.
+            $kept = $null
+            try { $kept = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 20 -ErrorAction Stop } catch { $kept = $null }
+            if ($null -ne $kept -and $kept.PSObject.Properties['presentation'] -and -not [string]::IsNullOrWhiteSpace([string]$kept.presentation)) { return }
         }
         $dir = Split-Path -Parent $path
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -797,6 +810,7 @@ function Update-SpecrewWorkshopQuestionHandover {
             phase = $phase; agenda_status = [string]$Decision.agenda_status
             question = [string]$Decision.question; message_hash = [string]$Decision.message_hash
             artifact_path = [string]$Decision.artifact_path
+            presentation = $Presentation; presented_record = $PresentedRecord
             recorded_at = [DateTimeOffset]::UtcNow.ToString('o')
         }
         if ($phase -eq 'agenda' -and $Decision.PSObject.Properties['agenda_digest'] -and
@@ -1451,6 +1465,20 @@ try {
         }
         catch { $null = $_ }
     }
+    # Feature 207 E84b: the store that reads a shown question, from beside this provider, before the question text is read. Here
+    # only for a workshop file that says it records typed answers: the state reader is stricter once the store is loaded, so a
+    # file from before that contract would read as invalid and its question would not be recorded at all. This decides where the
+    # store is loaded and nothing else: the marker is looked for either way, because the agent can write that file.
+    $questionStore = Join-Path $PSScriptRoot 'workshop-authority-store.ps1'
+    if ($null -ne $workshopQuestion -and -not [string]::IsNullOrWhiteSpace([string]$workshopQuestion.artifact_path) -and
+        -not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $questionStore -PathType Leaf)) {
+        try {
+            $workshopFile = Get-Content -LiteralPath ([string]$workshopQuestion.artifact_path) -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 20 -ErrorAction Stop
+            if ($workshopFile.PSObject.Properties['human_turn_contract'] -and [string]$workshopFile.human_turn_contract -ceq 'typed-turns-v1') { . $questionStore }
+        }
+        catch { $null = $_ }
+        Set-StrictMode -Off  # the store turns it on where it is loaded; this hook runs without it
+    }
     # Re-resolve only to enrich the non-authoritative handover projection with the visible question, if one exists.
     # Artifact classification remains identical whether the host emitted plain prose, a question tool, or a comment.
     $workshopQuestion = Resolve-SpecrewWorkshopQuestionPause -ProjectRoot $projectRoot -BootstrapDir $bootstrapDir -ActiveFeatureRef $activeFeatureRef -ActiveIterationNumber $activeIterationNumber -HasActiveLifecycleBoundary $hasActiveLifecycleBoundary -StartContextState $startContextState -LastAssistantText $lastAssistantText -HasPendingVerdict $hasPending -WorkshopFeatureCandidates $workshopIntakeCandidates
@@ -1464,7 +1492,37 @@ try {
     # as strict as before: it comes from the workshop state read, which verifies the typed receipts, never from the agent's
     # own text. A duplicate delivery of the same Stop reaches the same decision, and the writer leaves an identical record
     # as it is, so a duplicate still rewrites nothing.
-    Update-SpecrewWorkshopQuestionHandover -ProjectRoot $projectRoot -Decision $(if ($workshopIntermediate) { $workshopQuestion } else { $null })
+    #
+    # Feature 207 E84b: ONLY A QUESTION THAT WAS SHOWN IS RECORDED AS SHOWN. The newest marked question since the human's last
+    # typed message decides, wherever this Stop falls: a Stop that was blocked, or that came after a follow-up message, reaches
+    # the same record. A message without the two lines leaves an open record alone.
+    $workshopPresentation = 'transcript-unavailable'; $workshopPresentedRecord = ''; $workshopQuestionLines = @()
+    if ($workshopIntermediate) {
+        try {
+            # In a scope of its own, so a store loaded here reaches nothing after it.
+            $look = & {
+                param([string]$Store, $Question, [AllowNull()][string]$Transcript)
+                if (-not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue)) { . $Store }
+                $name = @{ FeatureRef = [string]$Question.feature_ref; Phase = [string]$Question.phase; Lens = [string]$Question.lens }
+                $found = Find-SpecrewWorkshopShownQuestion -TranscriptPath $Transcript
+                if ($found.text) { $found.text = Remove-SpecrewWorkshopQuestionLines -Text ([string]$found.text) }
+                [pscustomobject]@{ lines = @(Get-SpecrewWorkshopQuestionLines @name); found = $found; named = [bool](Test-SpecrewWorkshopMarkerNames -Marker $found.marker @name) }
+            } $questionStore $workshopQuestion $transcriptPathArg
+            $workshopQuestionLines = @($look.lines); $shownQuestion = $look.found
+            if ([string]$shownQuestion.status -in @('marked', 'unmarked', 'start-not-read')) { $workshopPresentation = 'marker-missing' }
+            if ($look.named) {
+                $workshopPresentation = 'marker-v1'; $workshopPresentedRecord = [string]$shownQuestion.record_id
+                $shownText = ([string]$shownQuestion.text -replace '\s+', ' ').Trim()
+                if ($shownText -cne [string]$workshopQuestion.question) {
+                    # The question came before this last message, so the record is made from the question's own text.
+                    $workshopQuestion = Resolve-SpecrewWorkshopQuestionPause -ProjectRoot $projectRoot -BootstrapDir $bootstrapDir -ActiveFeatureRef $activeFeatureRef -ActiveIterationNumber $activeIterationNumber -HasActiveLifecycleBoundary $hasActiveLifecycleBoundary -StartContextState $startContextState -LastAssistantText $shownText -HasPendingVerdict $hasPending -WorkshopFeatureCandidates $workshopIntakeCandidates
+                    $workshopIntermediate = ($null -ne $workshopQuestion -and [bool]$workshopQuestion.valid)
+                }
+            }
+        }
+        catch { $null = $_ }
+    }
+    Update-SpecrewWorkshopQuestionHandover -ProjectRoot $projectRoot -Decision $(if ($workshopIntermediate) { $workshopQuestion } else { $null }) -Presentation $workshopPresentation -PresentedRecord $workshopPresentedRecord
     $preScaffoldWorkshopAttempt = ($preScaffoldWorkshopCandidate -and
         -not [string]::IsNullOrWhiteSpace($lastAssistantText) -and
         $lastAssistantText -match '(?i)\bproduct[- ]domain\b' -and
@@ -2440,6 +2498,10 @@ try {
                 $corrections.Add("[specrew-conformance] BOUNDARY VERDICT MARKER still missing or wrong - run declare-turn-end.ps1 -Kind boundary -Token <the token from the latest [specrew-turn] line> and include your packet with the four response lines and the SPECREW-VERDICT-BOUNDARY marker it returns in your reply.") | Out-Null
             }
         }
+        # Feature 207 E84b: a forgotten marker never holds the turn; the agent is told, and asks again with it.
+        if ($workshopPresentation -eq 'marker-missing' -and $workshopQuestionLines.Count -eq 2 -and -not [string]::IsNullOrWhiteSpace($lastAssistantText) -and $lastAssistantText -match '[?\uFF1F\u061F]') {
+            $corrections.Add(("[specrew-conformance] If this was a workshop question, ask it again, and end the message with these two lines exactly, or the human's answer cannot be recorded:`n{0}" -f ($workshopQuestionLines -join "`n"))) | Out-Null
+        }
         if ($intakeHit) { $corrections.Add(("[specrew-conformance] INTAKE QUESTION while an active feature exists`n`nYou asked the human what to build, but a feature is already in flight (spec exists at {0}). Do NOT restart intake - read it and continue the active feature." -f $specPath)) | Out-Null }
         if ($rawHit) { $corrections.Add("[specrew-conformance] RAW SPEC KIT invocation detected`n`nDo NOT run the un-governed 'specify workflow' automation - route through the Specrew design workshop and the governed /speckit.* commands so the gates are honored.") | Out-Null }
     }
@@ -2516,6 +2578,10 @@ try {
 
     # --- emit: a block sentinel (the dispatcher force-continues), else the plain inject nudges, else nothing ---
     if (-not [string]::IsNullOrWhiteSpace($blockReason)) {
+        # Feature 207 E84b: the answer to this block becomes the last thing on screen, so it carries the open question on.
+        if ($workshopPresentation -eq 'marker-v1' -and $workshopQuestionLines.Count -eq 2) {
+            $blockReason += ("`n`nThe workshop question you asked is still open. End your next message with the same question and these two lines exactly:`n{0}" -f ($workshopQuestionLines -join "`n"))
+        }
         Write-Output ("<<<SPECREW-STOP-BLOCK>>>`n" + $blockReason)
     }
     elseif ($corrections.Count -gt 0) {

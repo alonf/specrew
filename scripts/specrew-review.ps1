@@ -896,8 +896,12 @@ if (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.ReconcileRunId)) {
             -TargetLineage $identity.target_lineage -TargetPort $target -RuntimePort $runtime -ClockPort (New-ReviewSystemClockPort)
         if ($Json) { $reconciled | ConvertTo-Json -Depth 30 }
         else {
-            Write-Host ("review-reconciliation campaign={0} run_id={1} status={2} reason={3}" -f $identity.campaign_id, $identity.run_id, $reconciled.status, $reconciled.reason)
-            if ($null -ne $reconciled.result) { Write-Host ("verdict={0} completion={1} runtime_outcome={2}" -f $reconciled.result.verdict, $reconciled.result.completion, $reconciled.result.runtime_outcome) }
+            # A pinned engine from before E116 has no line builder; the status line is then the whole answer, as it was.
+            $lines = if (Get-Command -Name 'Get-ReviewReconciliationLines' -CommandType Function -ErrorAction SilentlyContinue) {
+                Get-ReviewReconciliationLines -Reconciled $reconciled -CampaignId ([string]$identity.campaign_id) -RunId ([string]$identity.run_id)
+            }
+            else { 'review-reconciliation campaign={0} run_id={1} status={2} reason={3}' -f $identity.campaign_id, $identity.run_id, $reconciled.status, $reconciled.reason }
+            foreach ($line in @($lines)) { Write-Host $line }
         }
         if ([string]$reconciled.status -notin @('complete', 'terminal')) { exit 1 }
         exit 0

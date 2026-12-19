@@ -57,6 +57,8 @@ function Declare([string]$Text, [string]$Kind = 'conversational', [string[]]$Owe
     if ($LASTEXITCODE -ne 0) { throw "Declaration failed: $out" }
     return ($out | ConvertFrom-Json)
 }
+# Feature 207 E84b: a workshop question ends with its two lines, which the declaration hands out.
+function Marked([string]$Text, [string]$Phase, [string]$Lens) { return ("{0}`n`nWorkshop question: {1} / {2}`n<!-- SPECREW-WORKSHOP-QUESTION: {3} {1}/{2} -->" -f $Text, $Phase, $Lens, $feature) }
 function Stop-With([string]$Text) { Add-Turn assistant $Text; return Invoke-Conformance Stop }
 function Close-Lens([string]$Lens, [string]$Decision) {
     Set-Content -LiteralPath (Join-Path $featureDir "workshop/$Lens.md") -Value "# $Lens`n`n$Decision" -Encoding UTF8
@@ -93,9 +95,10 @@ MVP: recursively scan .md files, check local links and headings, print path/line
 HTTP, auto-fix, CI and UI are out of scope. PowerShell 7, one script, no dependencies, no false positives.
 This familiar tiny utility needs no deeper discovery. Does this record stand? Type move on or a correction.
 '@
+    $opening = Marked $opening 'product-domain' 'product-domain'
     $withoutDials = $opening -replace '(?m)^What I know about you:.*\r?\n', ''
     $declared = Declare $withoutDials
-    Check ($declared.text -eq '' -and -not $declared.orientation) 'opening declaration does not repeat orientation or replace the question'
+    Check ($declared.text.Trim().EndsWith((Marked '' 'product-domain' 'product-domain').Trim().Replace("`n", [Environment]::NewLine)) -and @($declared.text.Trim() -split '\r?\n').Count -eq 3 -and -not $declared.orientation) 'opening declaration does not repeat orientation or replace the question'
     # 202 T007 (FR-013, B4F-106): the dials line is filled in by the system - supplied on the first prompt, marked as
     # system output - and an opening without it costs no Stop cycle.
     Check ($script:firstStart -match '\[specrew-system\]' -and $script:firstStart -match 'expert on Software Architecture' -and $script:firstStart -notmatch '\b[a-z_]+=\d') 'the first prompt supplies the shared adaptation sentence from the profile, marked as system output (no key=number text, T009)'
@@ -117,8 +120,9 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
         skipped=@('component-design','requirements-nfr','ui-ux','data-storage','security-compliance','integration-api','devops-operations','observability-resilience' | ForEach-Object { @{lens=$_;reason='single-script CLI; nothing to decide at this size.'} })
     } | ConvertTo-Json -Depth 8 -Compress
     $agenda = @(& (Join-Path $scripts 'confirm-workshop-agenda.ps1') -ProjectRoot $root -FeatureRef $feature -AgendaJson $agendaBinding -RenderOnly) -join "`n"
+    $agenda = Marked $agenda 'agenda' 'product-domain'
     $declared = Declare $agenda
-    Check ($declared.text -eq '') 'agenda declaration emits no status-only replacement'
+    Check ($declared.text -match 'Workshop question: agenda / product-domain' -and @($declared.text.Trim() -split '\r?\n').Count -eq 3) 'agenda declaration hands out the two lines and no status-only replacement'
     $blocked = Stop-With 'In flight; continuing when agenda awaiting the human typed confirmation lands; nothing needed.'
     Check ($blocked -match 'SPECREW-STOP-BLOCK' -and $blocked -match 'include the complete workshop agenda') 'current failing reply is blocked with the agenda remedy'
     Check ((Stop-With $agenda) -notmatch 'SPECREW-STOP-BLOCK') 'the same turn completes when its agenda reaches the assistant message'
@@ -127,6 +131,7 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
     $controller = Get-Content (Join-Path $featureDir 'lens-applicability.json') -Raw | ConvertFrom-Json
     Check ($controller.agenda_status -eq 'confirmed') 'yes binds and persists the complete agenda once'
     $architecture = 'Architecture-core, light: one script with enumerate files -> extract links -> resolve and check. No shared state or configuration. Does this match your pre-answer? Type move on.'
+    $architecture = Marked $architecture 'lens' 'architecture-core'
     $declared = Declare $architecture
     # 203 T011 follow-up (ruling 2026-11-11, item 1): this was held by the declared draft, which is gone. A status line in
     # place of a lens question is no longer blocked; the workshop agenda above keeps its own check.
@@ -135,6 +140,7 @@ This familiar tiny utility needs no deeper discovery. Does this record stand? Ty
     $null = Prompt 'move on'
     Close-Lens architecture-core 'One script: enumerate files, extract links, resolve and check. No shared state or configuration.'
     $code = 'Code-implementation, light: K1 Specrew defaults; K2 PowerShell 7 and local fixture invocation; K3 zero dependencies; K4 Codex reviewer, default authorization reference. Does this record stand? Type move on.'
+    $code = Marked $code 'lens' 'code-implementation'
     $declared = Declare $code
     Check ((Stop-With $code) -notmatch 'SPECREW-STOP-BLOCK') 'the code lens has its own visible turn'
     $null = Prompt 'move on'
@@ -192,7 +198,7 @@ Approve this specify scope or identify a correction to the linked requirements.
     $packet = $packet + "Type one of these:`n`n" + $responses + "`n"
     $generic = $packet.Replace("Read $specUrl for anchor handling, output fields and the zero-false-positive constraint.", 'The work named above.').Replace('Clarify checks remaining ambiguities in the spec in the same turn after your approval; it produces no code.', 'On approval the next stage starts.').Replace('1. I recommend keeping HTTP links out of scope; adding them would require timeout and network-error decisions.', '1. Anything above you want changed, questioned, or done differently.')
     $declared = Declare $generic boundary
-    Check ($declared.text -eq ($responses.Replace("`n", [Environment]::NewLine) + [Environment]::NewLine + $marker)) ("boundary return is the four response lines and the marker: $($declared.text)")
+    Check ($declared.text -eq ($responses.Replace("`n", [Environment]::NewLine) + [Environment]::NewLine + 'Boundary: intake -> specify' + [Environment]::NewLine + $marker)) ("boundary return is the four response lines, the boundary line and the marker: $($declared.text)")
     $stopGeneric = Stop-With ($generic + "`n" + $marker)
     Check ($stopGeneric -match 'SPECREW-STOP-BLOCK' -and $stopGeneric.Contains('empty section: What Needs Your Review') -and $stopGeneric.Contains('empty section: What Happens Next') -and $stopGeneric.Contains('empty section: Discussion Prompts')) ("the generic packet blocks, naming each placeholder-only section: $stopGeneric")
     $null = Declare $packetWithoutResponses boundary

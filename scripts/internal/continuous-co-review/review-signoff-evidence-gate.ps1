@@ -422,11 +422,86 @@ function Get-SpecrewCarriedSignoffOverrideAuthorization {
         }
         catch { continue }
         if (@($changed).Count -eq 0) { continue }
-        if (-not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $changed -RepoRoot $ProjectRoot -FeatureId $FeatureId)) { continue }
+        if (-not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $changed -RepoRoot $ProjectRoot -FeatureId $FeatureId -ReviewedTree $accepted -CurrentTree ([string]$CurrentTreeId))) { continue }
         # Newest acceptance wins, so a later one supersedes an earlier carry.
         if ($null -eq $best -or [string]$fact.observed_at -gt [string]$best.observed_at) { $best = $fact }
     }
     return $best
+}
+
+function Test-ReviewCampaignPathIsIterationPlan {
+    # Feature 207 E147: an iteration's plan.md of the active feature (specs/<feature>/iterations/<n>/plan.md), compared
+    # under the project volume's rule, like the gate's other path checks. The feature-level plan.md is not one.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path,
+        [AllowNull()][AllowEmptyString()][string]$FeatureId,
+        [Parameter(Mandatory)][StringComparison]$Comparison
+    )
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
+    $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
+    if (-not $Path.StartsWith($featurePrefix, $Comparison)) { return $false }
+    $segments = $Path.Substring($featurePrefix.Length).Split('/')
+    return ($segments.Count -eq 3 -and $segments[0].Equals('iterations', $Comparison) -and
+        -not [string]::IsNullOrEmpty($segments[1]) -and $segments[2].Equals('plan.md', $Comparison))
+}
+function Test-ReviewCampaignPlanChangeIsLifecycleOnly {
+    # Feature 207 E147: the gate's standalone copy of shared-governance's Test-SpecrewPlanLifecycleOnlyChange, for a gate
+    # loaded without it (or beside an older shared-governance that lacks it). Delegates when the shared function is
+    # loaded; the body below is the same logic, held equal by plan-lifecycle-write-keeps-review.tests.ps1. Specrew's own
+    # Status and Completed lines in an iteration's plan.md are a record change; anything else in plan.md is not.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$OldTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$NewTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path
+    )
+    if (Get-Command -Name 'Test-SpecrewPlanLifecycleOnlyChange' -ErrorAction SilentlyContinue) {
+        return [bool](Test-SpecrewPlanLifecycleOnlyChange -ProjectRoot $ProjectRoot -OldTree $OldTree -NewTree $NewTree -Path $Path)
+    }
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    foreach ($tree in @($OldTree, $NewTree)) { if ([string]$tree -cnotmatch '^[0-9a-f]{40}(?:[0-9a-f]{24})?$') { return $false } }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $false }
+    $texts = [System.Collections.Generic.List[string]]::new()
+    foreach ($tree in @($OldTree, $NewTree)) {
+        $run = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('cat-file', 'blob', ($tree + ':' + $Path))
+        if (-not $run.Ok -or @($run.Records).Count -ne 1) { return $false }
+        $texts.Add([string]@($run.Records)[0])
+    }
+    $old = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[0], '(?<=\n)'))
+    $new = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[1], '(?<=\n)'))
+    $enum = @('planning', 'executing', 'reviewing', 'retro', 'complete', 'abandoned')
+    $placeholder = '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$'
+    $datePattern = '^\d{4}-\d{2}-\d{2}$'
+    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:[ \t]*)(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
+    # The one line the mirror adds: a Completed line with a date, in a plan that had none.
+    if ($new.Count -eq $old.Count + 1 -and @($old | Where-Object { $_ -cmatch '^\*\*Completed\*\*:' }).Count -eq 0) {
+        $added = @(for ($i = 0; $i -lt $new.Count; $i++) {
+                $m = [regex]::Match($new[$i], $linePattern)
+                if ($m.Success -and $m.Groups['label'].Value -ceq 'Completed' -and $m.Groups['value'].Value -cmatch $datePattern) { $i }
+            })
+        if ($added.Count -eq 1) { $new.RemoveAt($added[0]) }
+    }
+    if ($new.Count -ne $old.Count) { return $false }
+    for ($i = 0; $i -lt $old.Count; $i++) {
+        if ($old[$i] -ceq $new[$i]) { continue }
+        $a = [regex]::Match($old[$i], $linePattern)
+        $b = [regex]::Match($new[$i], $linePattern)
+        if (-not $a.Success -or -not $b.Success) { return $false }
+        if ($a.Groups['head'].Value -cne $b.Groups['head'].Value -or $a.Groups['eol'].Value -cne $b.Groups['eol'].Value) { return $false }
+        $before = $a.Groups['value'].Value.Trim()
+        $after = $b.Groups['value'].Value.Trim()
+        if ($a.Groups['label'].Value -ceq 'Status') {
+            if ($before.ToLowerInvariant() -cin $enum -and $after.ToLowerInvariant() -cin $enum) { continue }
+            return $false
+        }
+        if ($before -match $placeholder -and $after -cmatch $datePattern) { continue }
+        return $false
+    }
+    return $true
 }
 
 function Test-ReviewCampaignPathIsRecordKind {
@@ -540,7 +615,12 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
         [AllowNull()][AllowEmptyString()][string]$RepoRoot,
         # The ACTIVE feature. Only ITS records tree can be records-only; another feature's tree is
         # ordinary content. Absent, no specs/ path counts as records - fail closed.
-        [AllowNull()][AllowEmptyString()][string]$FeatureId
+        [AllowNull()][AllowEmptyString()][string]$FeatureId,
+        # Feature 207 E147: the reviewed tree and the current tree the changed paths were read between. Given both, an
+        # iteration's plan.md whose change is only Specrew's own Status and Completed lines is read by content and counts
+        # as records. Absent, plan.md stays source, as before (fail closed).
+        [AllowNull()][AllowEmptyString()][string]$ReviewedTree,
+        [AllowNull()][AllowEmptyString()][string]$CurrentTree
     )
 
     if ($null -eq $ChangedPaths -or @($ChangedPaths).Count -eq 0) { return $false }
@@ -614,6 +694,13 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
     foreach ($raw in @($ChangedPaths)) {
         $path = ([string]$raw).Trim('/')
         if ([string]::IsNullOrEmpty($path)) { continue }
+        # Feature 207 E147: the crossing mirror's own Status and Completed write into an iteration's plan.md is a record
+        # change, read by content between the two trees; any other change to plan.md falls through and stays source.
+        if (-not [string]::IsNullOrWhiteSpace($ReviewedTree) -and -not [string]::IsNullOrWhiteSpace($CurrentTree) -and
+            (Test-ReviewCampaignPathIsIterationPlan -Path $path -FeatureId $FeatureId -Comparison $comparison) -and
+            (Test-ReviewCampaignPlanChangeIsLifecycleOnly -ProjectRoot $resolvedRoot -OldTree $ReviewedTree -NewTree $CurrentTree -Path $path)) {
+            continue
+        }
         # Feature 203 T022: in the source repo, text is records only in named places; .specify and
         # non-Markdown docs are source. Wrong "records" is unread text that agents execute;
         # wrong "source" costs one review round. Apply this before machinery or shared classification.
@@ -982,7 +1069,7 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         # terminal path: the exemption exists so that WRITING DOWN what a review is about cannot
         # invalidate that review, and a round in flight has exactly the same claim to it.
         if ($null -ne $ChangedPathsSinceActiveRun -and
-            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceActiveRun -RepoRoot $RepoRoot -FeatureId $FeatureId)) {
+            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceActiveRun -RepoRoot $RepoRoot -FeatureId $FeatureId -ReviewedTree ([string]$ActiveRun.target_digest) -CurrentTree $CurrentDigest)) {
             return New-ReviewCampaignVerdictPacketDecision -Route 'review-running' -Reason 'current-review-in-flight-records-only-delta' -Message 'A review of your files is still running; only governance and records files have changed since it started, so it still covers your project. There is nothing for you to decide yet.' -CampaignId $CampaignId -RunId $activeRunId -TargetDigest $CurrentDigest -ImplementerAction 'poll-existing-run'
         }
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-stale' -Reason 'in-flight-review-target-moved' -Message 'The review that is running started from an earlier version of your files, so it cannot sign off what you have now.' -CampaignId $CampaignId -RunId $activeRunId -TargetDigest $CurrentDigest -ImplementerAction 'complete-or-reconcile-then-rerun-current'
@@ -1070,7 +1157,7 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         # FR-009: only reviewable content stales a review. Machinery and the lifecycle records tree
         # are not reviewable content, so recording what a review found cannot invalidate it.
         if ($null -ne $ChangedPathsSinceResult -and
-            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceResult -RepoRoot $RepoRoot -FeatureId $FeatureId)) {
+            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceResult -RepoRoot $RepoRoot -FeatureId $FeatureId -ReviewedTree ([string]$latest.target_digest) -CurrentTree $CurrentDigest)) {
             # THE EXEMPTION PRESERVES AN ALREADY-AUTHORIZING RESULT; IT NEVER PROMOTES ONE.
             #
             # My own regression, found by round 5. Setting GateAllows here unconditionally meant a

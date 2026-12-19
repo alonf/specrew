@@ -152,7 +152,7 @@ try {
             # the harness pwsh, so a single-pid kill ORPHANS it (T091/FR-037, WSL-gated). T100 makes
             # the kill OS-native-atomic: TerminateJobObject (Win) / group signal (Unix), graceful
             # TERM -> flush window -> hard kill, with the snapshot walk as the final sweep.
-            Stop-SpecrewProcessContainment -Containment $containment -GraceSeconds 5 -JournalPath $killJournal -Reason 'supervisor: hard timeout'
+            Stop-SpecrewProcessContainment -StartedByThisRun -Containment $containment -GraceSeconds 5 -JournalPath $killJournal -Reason 'supervisor: hard timeout'
             $timedOut = $true
             break
         }
@@ -210,7 +210,7 @@ finally {
     # (clean exit included) dies here (Win: the closing job handle IS the reap via KILL_ON_JOB_CLOSE;
     # Unix: one silent group-KILL sweep), so nothing can hold the worktree open or outlive the run.
     if ($null -ne $containment) {
-        try { Close-SpecrewProcessContainment -Containment $containment -JournalPath (Join-Path $runDir 'process-kills.jsonl') } catch { $null = $_ }
+        try { Close-SpecrewProcessContainment -StartedByThisRun -Containment $containment -JournalPath (Join-Path $runDir 'process-kills.jsonl') } catch { $null = $_ }
     }
     # 4) DISPOSE in a finally - even a timed-out/killed/failed run deletes the worktree. This is the
     #    orphan-safety-by-construction guarantee. (discard = delete; merge/preserve are seams.)

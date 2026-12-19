@@ -33,6 +33,12 @@ if (-not (Test-Path -LiteralPath $squadInstallHelperPath -PathType Leaf)) {
 }
 . $squadInstallHelperPath
 
+$templateDeployHelperPath = Join-Path $PSScriptRoot 'init\template-deploy.ps1'
+if (-not (Test-Path -LiteralPath $templateDeployHelperPath -PathType Leaf)) {
+    throw "Missing init/template-deploy.ps1 helper at '$templateDeployHelperPath'."
+}
+. $templateDeployHelperPath
+
 function Get-NativeExitCode {
     if (Get-Variable -Name LASTEXITCODE -Scope Global -ErrorAction SilentlyContinue) {
         return $global:LASTEXITCODE
@@ -788,7 +794,10 @@ function Get-NullableFileContent {
         return $null
     }
 
-    return Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    # Get-Content -Raw gives nothing for an empty file; only a file that is not there may read as $null (feature 207 E131).
+    $text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    if ($null -eq $text) { return '' }
+    return $text
 }
 
 function Get-FileSha256 {
@@ -801,7 +810,50 @@ function Get-FileSha256 {
         return $null
     }
 
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    # CRLF counts as LF, as in Test-SameTemplateText; any other byte counts (Latin-1 keeps each byte as one character).
+    $bytes = [System.Text.Encoding]::Latin1.GetBytes([System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($Path)).Replace("`r`n", "`n"))
+    return [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))
+}
+
+function Test-SameTemplateText {
+    # Git may write the project's files with CRLF (core.autocrlf, which specrew init sets on Windows) while the module ships LF, so CRLF
+    # and LF are the same here (feature 207 E133). Everything else is compared character by character: -eq ignores the letter case, and
+    # -ceq still ignores characters that do not show. $null (no file) is not an empty text.
+    param(
+        [AllowNull()]
+        $Left,
+
+        [AllowNull()]
+        $Right
+    )
+
+    if ($null -eq $Left -or $null -eq $Right) {
+        return ($null -eq $Left -and $null -eq $Right)
+    }
+
+    return [string]::Equals(([string]$Left).Replace("`r`n", "`n"), ([string]$Right).Replace("`r`n", "`n"), [StringComparison]::Ordinal)
+}
+
+function ConvertTo-ProjectLineEndings {
+    # The text with the line ending that most lines of the project's file have; LF when there are as many of each.
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$Text,
+
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$ProjectContent
+    )
+
+    $withLf = $Text.Replace("`r`n", "`n")
+    $crlfCount = [regex]::Matches($ProjectContent, "`r`n").Count
+    $lfCount = [regex]::Matches($ProjectContent, "(?<!`r)`n").Count
+    if ($crlfCount -gt $lfCount) {
+        return $withLf.Replace("`n", "`r`n")
+    }
+
+    return $withLf
 }
 
 function Resolve-PreviousSpecrewRoot {
@@ -869,9 +921,11 @@ function Ensure-ParentDirectory {
 function Format-ConflictArtifactContent {
     param(
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$UserContent,
 
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$ModuleContent,
 
         [Parameter(Mandatory = $true)]
@@ -935,15 +989,17 @@ function Format-DeletionArtifactContent {
 }
 
 function Get-TemplateChangeClassification {
+    # $null means the file is not there. The three contents have no type: [string] would turn that into an empty text, and a file the
+    # project does not have would read as one it emptied (feature 207 E131).
     param(
         [AllowNull()]
-        [string]$BaselineContent,
+        $BaselineContent,
 
         [AllowNull()]
-        [string]$ProjectContent,
+        $ProjectContent,
 
         [AllowNull()]
-        [string]$CurrentContent,
+        $CurrentContent,
 
         [Parameter(Mandatory = $true)]
         [string]$CurrentVersion,
@@ -960,12 +1016,16 @@ function Get-TemplateChangeClassification {
         if ($null -eq $BaselineContent) {
             return 'new-template'
         }
+        # Someone removed it. It comes back only when the template itself changed.
+        if (Test-SameTemplateText $CurrentContent $BaselineContent) {
+            return 'user-only'
+        }
 
         return 'module-only'
     }
 
     if ($null -eq $BaselineContent) {
-        if ($ProjectContent -eq $CurrentContent) {
+        if (Test-SameTemplateText $ProjectContent $CurrentContent) {
             return 'no-change'
         }
 
@@ -976,8 +1036,8 @@ function Get-TemplateChangeClassification {
         return 'both-modified'
     }
 
-    $userChanged = ($ProjectContent -ne $BaselineContent)
-    $moduleChanged = ($CurrentContent -ne $BaselineContent)
+    $userChanged = -not (Test-SameTemplateText $ProjectContent $BaselineContent)
+    $moduleChanged = -not (Test-SameTemplateText $CurrentContent $BaselineContent)
 
     if (-not $userChanged -and -not $moduleChanged) {
         return 'no-change'
@@ -990,6 +1050,32 @@ function Get-TemplateChangeClassification {
     }
 
     return 'both-modified'
+}
+
+function Get-MissingTemplateDecision {
+    # A template file the project does not have: 'write' it, leave it 'absent', or leave it absent and say so ('not-restored'). What
+    # someone removed does not come back on every update (feature 207 E131; the reviewer session's ruling, 17 Dec).
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectPath,
+        [Parameter(Mandatory = $true)][string]$ProjectRelativePath,
+        [Parameter(Mandatory = $true)][hashtable]$PreviousInventory,
+        [Parameter(Mandatory = $true)][string]$Classification
+    )
+    $parts = $ProjectRelativePath.Split('\')
+    # The run says elsewhere that .squad or .specify is absent; its templates do not create it.
+    if ($parts[0] -cin @('.squad', '.specify') -and -not (Test-Path -LiteralPath (Join-Path $ProjectPath $parts[0]) -PathType Container)) { return 'absent' }
+    # init does not give a project on another forge the GitHub workflows, so update does not either.
+    if ($ProjectRelativePath.StartsWith('.github\workflows\', [StringComparison]::Ordinal)) {
+        $provider = Get-SpecrewTemplateDeploymentProvider -ProjectPath $ProjectPath
+        if (-not [string]::IsNullOrWhiteSpace($provider) -and $provider -cne 'github') { return 'absent' }
+    }
+    # An agent someone removed as a whole stays removed, also when one of its files changed: no lone history.
+    if ($parts.Count -ge 4 -and $parts[0] -ceq '.squad' -and $parts[1] -ceq 'agents' -and -not (Test-Path -LiteralPath (Join-Path $ProjectPath ('.squad/agents/{0}' -f $parts[2])) -PathType Container)) {
+        $agentRoot = '.squad\agents\{0}\' -f $parts[2]
+        if (@($PreviousInventory.Keys | Where-Object { $_.StartsWith($agentRoot, [StringComparison]::Ordinal) }).Count -gt 0) { return 'not-restored' }
+    }
+    if ($Classification -eq 'user-only') { return 'not-restored' }
+    return 'write'
 }
 
 function Invoke-TemplateRefresh {
@@ -1034,9 +1120,23 @@ function Invoke-TemplateRefresh {
                 -CurrentVersion $CurrentVersion `
                 -ProjectVersion $ProjectVersion
 
+            if ($null -eq $projectContent) {
+                $decision = Get-MissingTemplateDecision -ProjectPath $ProjectPath -ProjectRelativePath $currentTemplate.ProjectRelativePath -PreviousInventory $previousInventory -Classification $classification
+                if ($decision -eq 'not-restored') {
+                    $null = $actions.Add([pscustomobject]@{
+                            Action   = 'template-not-restored'
+                            Detail   = ('{0} is missing in this project and was not restored' -f $currentTemplate.ProjectRelativePath)
+                            Template = $currentTemplate.ProjectRelativePath
+                        })
+                }
+                if ($decision -ne 'write') { continue }
+            }
+            elseif (Test-SpecrewProjectAgentFile -TargetPath $currentTemplate.TargetPath) { continue }
+
             switch ($classification) {
                 'module-only' {
                     Ensure-ParentDirectory -Path $currentTemplate.TargetPath
+                    if ($null -ne $projectContent) { $currentContent = ConvertTo-ProjectLineEndings -Text $currentContent -ProjectContent $projectContent }
                     Write-Utf8FileAtomic -Path $currentTemplate.TargetPath -Content $currentContent
                     $null = $actions.Add([pscustomobject]@{
                             Action   = 'template-updated'
@@ -1063,6 +1163,7 @@ function Invoke-TemplateRefresh {
                         -PreservedAt $preservedAt `
                         -ModuleVersion $CurrentVersion `
                         -SourceTemplatePath $currentTemplate.SourceTemplatePath
+                    $conflictContent = ConvertTo-ProjectLineEndings -Text $conflictContent -ProjectContent $projectContent
 
                     Write-Utf8FileAtomic -Path $artifactPath -Content $conflictContent
                     Write-Utf8FileAtomic -Path $currentTemplate.TargetPath -Content $conflictContent
@@ -1081,7 +1182,7 @@ function Invoke-TemplateRefresh {
             }
 
             $previousTemplate = $previousInventory[$projectRelativePath]
-            if (-not (Test-Path -LiteralPath $previousTemplate.TargetPath -PathType Leaf)) {
+            if (-not (Test-Path -LiteralPath $previousTemplate.TargetPath -PathType Leaf) -or (Test-SpecrewProjectAgentFile -TargetPath $previousTemplate.TargetPath)) {
                 continue
             }
 

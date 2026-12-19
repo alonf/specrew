@@ -389,7 +389,11 @@ function Test-SpecrewLensWorkshopRecords {
     # the feature-level workshop artifact, so the floor never fired.) Returns a string[] of errors
     # (empty = OK / not applicable).
     param(
-        [Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][string]$ArtifactPath
+        [Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][string]$ArtifactPath,
+        # Feature 207 E127: THE SPECIFY GATE ASKS FOR THE TYPED ANSWERS WHATEVER THE FILE SAYS ABOUT ITS OWN AGE. The file is one the
+        # agent writes, so a missing field, an empty agenda or the exemption below cannot be what ends the check. Left out, the
+        # exits for older files stay. (E153: the specify gate always passes it; no caller in the product leaves it out.)
+        [switch]$RequireTypedAnswers
     )
 
     $errors = New-Object System.Collections.Generic.List[string]
@@ -397,21 +401,25 @@ function Test-SpecrewLensWorkshopRecords {
 
     $doc = $null
     try { $doc = Get-Content -LiteralPath $ArtifactPath -Raw -Encoding UTF8 | ConvertFrom-Json }
-    catch { return @() }
-    if ($null -eq $doc) { return @() }
+    catch { $doc = $null }
+    if ($null -eq $doc) { return @(if ($RequireTypedAnswers) {
+            $aside = 'lens-applicability.unreadable.json'
+            for ($n = 2; Test-Path -LiteralPath (Join-Path (Split-Path -Parent $ArtifactPath) $aside); $n++) { $aside = "lens-applicability.unreadable-$n.json" }
+            "the workshop file '$ArtifactPath' cannot be read. First copy it to $aside beside it, then restore it from the last commit, and compare the two: answers that are only in the copy are newer and have to be put back."
+        }) }
 
-    if ($doc.PSObject.Properties['fr026_grandfathered'] -and [bool]$doc.fr026_grandfathered) { return @() }
+    if (-not $RequireTypedAnswers -and $doc.PSObject.Properties['fr026_grandfathered'] -and [bool]$doc.fr026_grandfathered) { return @() }
     # SC-021 enforces ONLY for A4 workshop-era artifacts (explicit marker). A pre-A4 questionnaire
     # artifact (no marker) no-ops, so it is never retroactively failed. An A4 artifact that sets the
     # marker but omits the records CANNOT bypass the gate (the records are required below).
     $isWorkshop = $doc.PSObject.Properties['workshop_intake'] -and [bool]$doc.workshop_intake
-    if (-not $isWorkshop) { return @() }
+    if (-not $isWorkshop -and -not $RequireTypedAnswers) { return @() }
 
     $selected = @()
     if ($doc.PSObject.Properties['selected']) {
         $selected = @($doc.selected | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     }
-    if ($selected.Count -eq 0) { return @() }
+    if ($selected.Count -eq 0 -and -not $RequireTypedAnswers) { return @() }
 
     $workshop = if ($doc.PSObject.Properties['workshop']) { $doc.workshop } else { $null }
     # SC-026 (Amendment A7, #2212): when the artifact opts in via `confirmation_required: true`, each selected
@@ -422,7 +430,9 @@ function Test-SpecrewLensWorkshopRecords {
     # claimed agreement to the hook-owned receipt store, so picker dismissal or model-authored provenance cannot
     # satisfy the gate; behavioral quality beyond that authority join remains a dogfood/review concern.
     $confirmationRequired = $doc.PSObject.Properties['confirmation_required'] -and [bool]$doc.confirmation_required
-    $typedTurnRequired = $doc.PSObject.Properties['human_turn_contract'] -and [string]$doc.human_turn_contract -eq 'typed-turns-v1'
+    $typedTurnDeclared = $doc.PSObject.Properties['human_turn_contract'] -and [string]$doc.human_turn_contract -eq 'typed-turns-v1'
+    $typedTurnRequired = $typedTurnDeclared -or $RequireTypedAnswers
+    $restoreAgenda = "Restore only its 'agenda', 'selected' and 'skipped' from the last commit that had the confirmed ones, and keep everything else in the file: it can hold newer answers."
     $typedTurnProjectRoot = $null
     if ($typedTurnRequired) {
         $featureDir = Split-Path -Parent $ArtifactPath
@@ -440,9 +450,43 @@ function Test-SpecrewLensWorkshopRecords {
             $featureRef = Split-Path -Leaf $featureDir
             $agendaReceipt = if ($doc.PSObject.Properties['agenda_turn_receipt']) { [string]$doc.agenda_turn_receipt } else { '' }
             $agendaDigest = if ($doc.PSObject.Properties['agenda_digest']) { [string]$doc.agenda_digest } else { '' }
-            if ([string]::IsNullOrWhiteSpace($agendaReceipt) -or $agendaDigest -cnotmatch '^[a-f0-9]{64}$' -or
+            $confirmedAgenda = if ($RequireTypedAnswers) { Get-SpecrewWorkshopAuthorityReceipt -ProjectRoot $typedTurnProjectRoot -FeatureRef $featureRef -Phase 'agenda' -Confirmation 'human-confirmed' } else { $null }
+            if ($RequireTypedAnswers -and $selected.Count -eq 0) {
+                # No lens on the agenda. Only the human's own skip makes that a finished workshop.
+                $skipReceipt = if (Get-Command Get-SpecrewWorkshopSkipReceipt -ErrorAction SilentlyContinue) { Get-SpecrewWorkshopSkipReceipt -ProjectRoot $typedTurnProjectRoot -FeatureRef $featureRef } else { $null }
+                if ($null -ne $skipReceipt -and (Test-SpecrewWorkshopAgendaShownSince -ProjectRoot $typedTurnProjectRoot -FeatureRef $featureRef -Receipt $skipReceipt)) {
+                    $errors.Add("the design workshop of '$featureRef' was skipped and then opened again by showing its agenda. Ask the human to confirm the agenda, or to type only this again as their message: skip the design workshop") | Out-Null
+                }
+                elseif ($null -eq $skipReceipt) {
+                    $errors.Add($(if ($null -ne $confirmedAgenda) { 'the human confirmed a workshop agenda, and the workshop file lists no selected lens. ' + $restoreAgenda + ' Or show the agenda again and wait for a typed confirmation.' }
+                            else { "no design workshop is recorded for '$featureRef'. Ask the human whether to hold it, in a message that ends with the two lines of the open workshop question. If they do not want one, they type only this as their message: skip the design workshop" })) | Out-Null
+                }
+            }
+            elseif ($RequireTypedAnswers -and -not $typedTurnDeclared) {
+                # The earlier records are kept inside the feature, each time in a folder that does not exist yet.
+                $earlier = 'workshop-earlier'
+                for ($n = 2; Test-Path -LiteralPath (Join-Path $featureDir $earlier); $n++) { $earlier = "workshop-earlier-$n" }
+                $errors.Add(("the workshop file does not record that its answers were typed, so they have to be confirmed again: product-domain, the agenda, and {0}. In specs/{1}: move lens-applicability.json and the files in workshop/ into a new folder {2}/ beside them, run .specify/extensions/specrew-speckit/scripts/initialize-workshop-controller-state.ps1 -ProjectRoot . -FeatureRef {1}, then ask each question again and show the earlier answer with it." -f (($selected | ForEach-Object { "'$_'" }) -join ', '), $featureRef, $earlier)) | Out-Null
+                return $errors.ToArray()
+            }
+            elseif ([string]::IsNullOrWhiteSpace($agendaReceipt) -or $agendaDigest -cnotmatch '^[a-f0-9]{64}$' -or
                 -not (Test-SpecrewWorkshopAuthorityReceipt -ProjectRoot $typedTurnProjectRoot -FeatureRef $featureRef -Phase 'agenda' -ReceiptId $agendaReceipt -Confirmation 'human-confirmed' -ConfirmationScope 'lens-selection' -AgendaDigest $agendaDigest)) {
                 $errors.Add('the workshop agenda has no matching typed human confirmation receipt; a picker result or model-authored agenda cannot authorize lens selection.') | Out-Null
+            }
+            elseif ($RequireTypedAnswers) {
+                # The agenda in the file is the one the human confirmed: the file's own digest says nothing about its lists.
+                $agendaMap = [ordered]@{}; $skippedMap = [ordered]@{}
+                if ($doc.PSObject.Properties['agenda'] -and $null -ne $doc.agenda) { foreach ($entry in $doc.agenda.PSObject.Properties) { $agendaMap[[string]$entry.Name] = $entry.Value } }
+                if ($doc.PSObject.Properties['skipped'] -and $null -ne $doc.skipped) { foreach ($entry in $doc.skipped.PSObject.Properties) { $skippedMap[[string]$entry.Name] = [string]$entry.Value } }
+                $sameAgenda = $false
+                try {
+                    $binding = ConvertTo-SpecrewWorkshopAgendaBinding -Agenda $agendaMap -Skipped $skippedMap
+                    $sameAgenda = ((Get-SpecrewWorkshopAgendaDigest -Binding $binding) -ceq $agendaDigest -and (@($selected) -join '|') -ceq (@($agendaMap.Keys) -join '|'))
+                }
+                catch { $sameAgenda = $false }
+                if (-not $sameAgenda) {
+                    $errors.Add('the agenda in the workshop file is not the one the human confirmed. ' + $restoreAgenda + ' Or show the changed agenda and wait for a typed confirmation.') | Out-Null
+                }
             }
             $productReceipt = Get-SpecrewWorkshopAuthorityReceipt -ProjectRoot $typedTurnProjectRoot -FeatureRef $featureRef -Phase 'product-domain'
             if ($null -eq $productReceipt -or [string]$productReceipt.confirmation -eq 'invalid') {
@@ -520,7 +564,7 @@ function Test-SpecrewLensWorkshopRecords {
             $receiptId = if ($rec.PSObject.Properties['human_turn_receipt']) { [string]$rec.human_turn_receipt } else { '' }
             $confirmation = if ($rec.PSObject.Properties['confirmation']) { [string]$rec.confirmation } else { '' }
             $confirmationScope = if ($rec.PSObject.Properties['confirmation_scope']) { [string]$rec.confirmation_scope } else { '' }
-            if ([string]::IsNullOrWhiteSpace($receiptId) -or
+            if ([string]::IsNullOrWhiteSpace($receiptId) -or [string]::IsNullOrWhiteSpace($confirmation) -or [string]::IsNullOrWhiteSpace($confirmationScope) -or
                 -not (Test-SpecrewWorkshopAuthorityReceipt -ProjectRoot $typedTurnProjectRoot -FeatureRef $featureRef -Phase 'lens' -Lens $id -ReceiptId $receiptId -Confirmation $confirmation -ConfirmationScope $confirmationScope)) {
                 $errors.Add(("workshop record for selected lens '{0}' has no matching typed human reply receipt; dismissed/skipped picker output cannot become human-confirmed or human-delegated." -f $id)) | Out-Null
             }
@@ -1175,10 +1219,17 @@ function Invoke-SpecrewSpecifyBoundaryLensGate {
     # true`), each selected lens MUST carry a non-placeholder workshop record (agenda + decision/agreement
     # + depth + moved_on). Presence-only, marker-gated so a pre-A4 questionnaire artifact no-ops; the
     # workshop's QUALITY is SC-020's runtime dogfood, not this gate.
-    $workshopErrors = @(Test-SpecrewLensWorkshopRecords -ArtifactPath $artifact)
+    # Feature 207 E127: the typed answers are asked for, whatever the file says. Feature 207 E153 (round 8,
+    # finding-ee3563f12f35a484; the reviewer session's ruling, 19 Dec): whatever the approvals on record say, too. An exception
+    # for a feature already approved past specify read a history entry's feature_ref and to_boundary, which an agent can write and
+    # nothing checks (the entry id is a hash anyone can recompute; the sender check binds only the verdict text and its kind to the
+    # typed turn), so a genuine approval relabelled to another feature or boundary passed this gate. It is removed: only the typed
+    # workshop answers, or the human's own line that skips the workshop, end this refusal. The refusal changes no file and does
+    # not move the recorded boundary.
+    $workshopErrors = @(Test-SpecrewLensWorkshopRecords -ArtifactPath $artifact -RequireTypedAnswers)
     if ($workshopErrors.Count -gt 0) {
         $lines = New-Object System.Collections.Generic.List[string]
-        $lines.Add(("[specify-lens-gate] Cannot finalize the specify boundary for substantive feature '{0}': the per-lens workshop records are incomplete. Record agenda + decision/agreement + depth + a moved_on marker for each selected lens in {1} before sync-specify." -f $feature, $artifact)) | Out-Null
+        $lines.Add(("[specify-lens-gate] Cannot finalize the specify boundary for substantive feature '{0}': its design workshop is not complete (see {1}). Nothing written is lost. What is still open:" -f $feature, $artifact)) | Out-Null
         foreach ($wsErr in $workshopErrors) { $lines.Add(("  - {0}" -f $wsErr)) | Out-Null }
         throw ($lines -join [Environment]::NewLine)
     }

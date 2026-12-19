@@ -127,6 +127,14 @@ function ConvertTo-ReviewRecoveryTimestampString {
     return [string]$Value
 }
 
+function Get-ReviewReconciliationLines {
+    # What `specrew review --reconcile-run` prints: the sentence for the person first, when there is one, then the record.
+    param([Parameter(Mandatory)]$Reconciled, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$RunId)
+    if ($Reconciled.PSObject.Properties['message'] -and -not [string]::IsNullOrWhiteSpace([string]$Reconciled.message)) { [string]$Reconciled.message }
+    'review-reconciliation campaign={0} run_id={1} status={2} reason={3}' -f $CampaignId, $RunId, $Reconciled.status, $Reconciled.reason
+    if ($null -ne $Reconciled.result) { 'verdict={0} completion={1} runtime_outcome={2}' -f $Reconciled.result.verdict, $Reconciled.result.completion, $Reconciled.result.runtime_outcome }
+}
+
 function Invoke-ReviewRunReconciliation {
     [CmdletBinding()]
     param(
@@ -175,7 +183,9 @@ function Invoke-ReviewRunReconciliation {
     $termination = & $RuntimePort.recover $recovery
     if ($null -eq $termination -or -not [bool]$termination.termination_verified) {
         $why = if ($null -ne $termination -and $termination.PSObject.Properties['failure_reason']) { [string]$termination.failure_reason } else { 'termination-not-verified' }
-        return [pscustomobject]@{ status = 'blocked'; reason = ('reconciliation-' + $why); actions = $actions; result = $null }
+        # E116: the runtime's own sentence for the person (which processes it left alone, and what to do) goes with it.
+        $message = if ($null -ne $termination -and $termination.PSObject.Properties['message']) { [string]$termination.message } else { '' }
+        return [pscustomobject]@{ status = 'blocked'; reason = ('reconciliation-' + $why); actions = $actions; result = $null; message = $message }
     }
 
     $snapshot = Get-ReviewRecoverySnapshot -Fact $recovery

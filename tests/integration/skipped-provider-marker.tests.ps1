@@ -107,7 +107,8 @@ function Set-Marker {
     $marker = [ordered]@{ provider = $Provider; event = 'Stop'; session_id = $Session; time = $Time.ToUniversalTime().ToString('o'); reason = 'timed-out'; budget_ms = 20000; elapsed_ms = 20000 }
     [IO.File]::WriteAllText((Join-Path $Root ".specrew/runtime/skipped-providers/$Provider.json"), ($marker | ConvertTo-Json -Compress), $script:utf8)
 }
-function Invoke-Handover { param([string]$Root, [string]$Reply, [string]$Session) return ((& pwsh -NoProfile -File $script:handoverProvider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply --session-id $Session 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
+. (Join-Path $PSScriptRoot '../support/workshop-shown-question.ps1')
+function Invoke-Handover { param([string]$Root, [string]$Reply, [string]$Session) $shown = Add-SpecrewTestShownQuestion -ProjectRoot $Root; return ((& pwsh -NoProfile -File $script:handoverProvider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply --session-id $Session --transcript-path $shown 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
 function Read-LastOutcome { param([string]$Root, [string]$Session) $p = Get-SpecrewWorkshopReceiptOutcomePath -ProjectRoot $Root -HostKind 'claude' -SessionId $Session; if (-not (Test-Path -LiteralPath $p)) { return $null }; return (Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json).last }
 function Get-ReceiptCount { param([string]$Root) $p = Join-Path $Root '.specrew/runtime/workshop-authority.jsonl'; if (-not (Test-Path -LiteralPath $p)) { return 0 }; return @(Get-Content -LiteralPath $p | Where-Object { $_.Trim() }).Count }
 

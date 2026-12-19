@@ -399,6 +399,29 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
             Should -Be @('complete')
     }
 
+    It 'hands the person the sentence of a recovery that could not prove whose the processes are (E116)' {
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'crash-unproven')
+        $target = New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one
+        $run = Invoke-OrchestratorFixture -Context $context -Target $target -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) `
+            -Runtime (New-ReviewFixtureRuntimePort -Outcome abandoned -TerminationVerified $false -Containment unknown -FailureReason 'fixture controller crash')
+        $run.status | Should -Be 'awaiting-termination-verification'
+        $sentence = 'The interrupted review cannot be closed yet. 4711 node (since 14:03)'
+        $runtime = New-ReviewFixtureRuntimePort
+        $runtime.recover = { param($receipt) [pscustomobject]@{ termination_verified = $false; containment = 'unknown'; process_tree_live = $null; failure_reason = 'fixture-unproven'; message = $sentence } }.GetNewClosure()
+
+        $recovered = Invoke-ReviewRunReconciliation -StoreRoot $context.store -CampaignId cmp-demo -RunId run-one -TargetLineage lin-code -TargetPort $target -RuntimePort $runtime -ClockPort (New-OrchestratorClock)
+        $recovered.status | Should -Be 'blocked'
+        $recovered.reason | Should -Be 'reconciliation-fixture-unproven'
+        $recovered.message | Should -BeExactly $sentence
+        Test-Path -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-one/result.json') | Should -BeFalse -Because 'a blocked run changes nothing'
+        [int](Get-ReviewCampaignRoundBudgetState -StoreRoot $context.store -CampaignId cmp-demo).rounds_used | Should -Be 0 -Because 'a blocked run uses no round'
+
+        $lines = @(Get-ReviewReconciliationLines -Reconciled $recovered -CampaignId cmp-demo -RunId run-one)
+        $lines[0] | Should -BeExactly $sentence -Because 'the person reads the sentence first'
+        $lines[1] | Should -BeExactly 'review-reconciliation campaign=cmp-demo run_id=run-one status=blocked reason=reconciliation-fixture-unproven'
+        [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'scripts/specrew-review.ps1')) | Should -Match 'Get-ReviewReconciliationLines -Reconciled \$reconciled' -Because 'the command prints these lines'
+    }
+
     It 'fails restart reconciliation closed when the immutable recovery receipt is unavailable' {
         $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'crash-no-receipt')
         $fixtureTarget = New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one

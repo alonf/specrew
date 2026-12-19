@@ -168,6 +168,8 @@ function New-ScratchProject {
     & (Join-Path $RepoRoot $script:InitializerRelative) -ProjectRoot $scratch -FeatureRef $script:FeatureRef | Out-Null
 
     . (Join-Path $RepoRoot $script:AuthorityRelative)
+    . (Join-Path $repoRoot 'tests\support\workshop-shown-question.ps1')
+    . (Join-Path $repoRoot 'scripts\internal\bootstrap\ConversationCaptureAccessor.ps1')
     $messageHash = Get-SpecrewWorkshopAuthorityHash -Text ('feature|' + $script:FeatureRef + '||product-domain|Fixture question?')
     [ordered]@{
         schema = 'v3'; status = 'workshop-active'; scope = 'feature'; feature_ref = $script:FeatureRef; iteration_number = ''
@@ -182,9 +184,10 @@ function New-ScratchProject {
         . $HelperPath
         Export-ModuleMember -Function New-SpecrewTypedTurnFixture
     }
-    $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text 'The product framing matches.'
+    $shown = Add-SpecrewTestShownQuestion -ProjectRoot $scratch
+    $turn = New-SpecrewTypedTurnFixture -ProjectRoot $scratch -Text 'The product framing matches.' -TranscriptPath $shown
     Remove-Module -ModuleInfo $typedTurnModule
-    $null = Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response 'The product framing matches.' -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity ([string]$turn.TurnIdentity)
+    $null = Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $scratch -Response 'The product framing matches.' -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -MessageId $turn.MessageId -TurnIdentity ([string]$turn.TurnIdentity) -TranscriptPath $shown
     Set-Content -LiteralPath (Join-Path $feature 'workshop/product-domain.md') -Value '# Product domain' -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $feature 'workshop/product-domain.yml') -Value 'depth: light' -Encoding UTF8
     return $scratch

@@ -55,6 +55,19 @@ Its return is for you, never the reply. Send the complete question or agenda in 
 for the human. Do not classify a human-answer wait as background work or replace the question with status.
 Stop blocks prepared content that did not reach the assistant message.
 
+**End every workshop question with its two lines.** The last two lines of a message that asks a product-domain,
+agenda or lens question are these, with the question just above them:
+
+```text
+Workshop question: <phase> / <lens>
+<!-- SPECREW-WORKSHOP-QUESTION: <feature-ref> <phase>/<lens> -->
+```
+
+The turn-end script above prints both for the topic that is open; copy them as printed. The human's answer is recorded
+only for a question shown with them, so a question without them has to be asked again. Put them under no other
+message. If another message has to follow the question before the human answers, repeat the question and its two lines
+at the end of it. When the hook says an answer was recorded, or was not, include that line in your reply as written.
+
 **Typed-turn authority rule — every host:** workshop questions are visible prose and the human answers by typing.
 Offer known choices as a **numbered prose list answered by typing** (or ask concise free-form prose); do not call a
 structured question/menu tool anywhere in the product-domain phase, agenda confirmation, or lens work. A picker
@@ -89,6 +102,12 @@ Before the lens applicability agenda (The Method below), run the **product-domai
 phase — the pre-technical product/problem grounding. It is **always applicable** and runs FIRST,
 before any technical lens or the applicability questionnaire. It is NOT a row in
 `applicability-map.json`; it is the first-stage phase ahead of the deterministic selector.
+
+**Skipping the whole workshop is the human's own typed line.** Only when you ask whether to hold the workshop, or when the
+specify gate refuses because none is recorded, say that a human who does not want one can type only this as the message:
+`skip the design workshop`. Never recommend it and never type or record it yourself. It counts only when typed alone, while a
+product-domain or agenda question is on screen with its two lines, and only for that feature. The product-domain questions are
+still asked. After a skip, show an agenda only when the human asks for the workshop: showing it opens the workshop again.
 
 0. **Establish durable pre-agenda controller state before the first product-domain question.** Immediately
    after the feature scaffold creates its nonempty `spec.md`, and only when the feature-level
@@ -266,6 +285,10 @@ coding agent writes code and surfaces the rules task-scoped. The acceptance gate
    render its complete proposal, and wait for the exact typed authorization it names. Only after that reply has
    been captured may you run the same command with `-Apply`. The repair is state-hash-bound, preserves the saved
    product-domain records, writes an audit record, and refuses if anything changed after authorization.
+   A confirmed agenda has one repair too: when replies keep going to a lens that is already closed, or that is not on
+   the agenda, run the same command with `-Request`, then with `-Apply`. It clears only that stale open question and
+   prints the next lens with the two lines its question ends with; no typed authorization is needed, because the
+   agenda, the decisions and the saved answers stay as they are.
    **Agenda confirmation is not lens-question confirmation.** This confirm point approves only the selected
    lens list and depths. It does NOT answer the lenses. Do NOT offer or accept a batch shortcut such as "Confirm
    all as proposed", "approve all lens decisions", or "use the proposed decisions for every lens" as

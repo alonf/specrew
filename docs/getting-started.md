@@ -455,7 +455,7 @@ Same arguments, different invocation. Loses the alias surface (`specrew`, `specr
 
 ## Brownfield — adding Specrew to an existing project
 
-`specrew init` is non-destructive. Running it inside an existing repo:
+Without `-Force`, `specrew init` is non-destructive. Running it inside an existing repo:
 
 1. Detects existing files and merges configuration rather than overwriting
 2. Walks the codebase for stack/domain signals (manifests, configs, docs)
@@ -470,6 +470,8 @@ specrew start
 ```
 
 Use `specrew init -Force` only when you have decided to redeploy managed Specrew surfaces in that existing project. It does not bypass brownfield conflict checks; conflicts must still be resolved or intentionally preserved by the self-hosting ownership rules.
+
+**Commit your work first: `-Force` overwrites your edits to the bundled templates and keeps no copy.** That covers the agents' `charter.md` files, `.squad/identity/now.md` and `wisdom.md`, the Spec Kit templates in `.specify/templates/`, the Specrew workflows in `.github/workflows/` and `.github/agents/squad.agent.md`. An agent's `history.md` is yours: Specrew does not overwrite or delete it, also not with `-Force`.
 
 When `specrew start` runs without a feature description in an existing project, the Crew runs brownfield discovery first and asks targeted intake questions before invoking `/speckit.specify`.
 
