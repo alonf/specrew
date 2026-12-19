@@ -4,6 +4,45 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
+## [0.40.0-beta43] - 2026-12-19
+
+Feature 207, the show-stopper fixes, iteration 1, after beta42. **BETA** - this prerelease is not a stable promotion. The
+full notes, including the known open issues, are in
+[docs/release-notes-v0.40.0-beta43.md](https://github.com/alonf/specrew/blob/v0.40.0-beta43/docs/release-notes-v0.40.0-beta43.md).
+
+### Install the module, then update each project
+
+Install `0.40.0-beta43`, then in each project commit or stash your work and run `specrew update`. A project that skips
+the update has its next review refused with `review-engine-version-mismatch` until it runs it. The update delivers the
+changed skill texts too, although beta42 and beta43 share the version 0.40.0; it does not deliver changed templates
+(see the known issues).
+
+### Fixed
+
+- **A finished review no longer looks out of date because of Specrew's own writes** to the plan's `Status` line and
+  `Completed` date. The governance check reads task status for every task id Specrew writes, and the boundary task check
+  asks only what every writer of `state.md` agrees on.
+- **`specify` needs your typed workshop answers, or the line `skip the design workshop`**, whatever the workshop file
+  says, and also for a feature already approved past specify. The refusal loses nothing and blocks no later boundary.
+- **A workshop answer is recorded only for the question that was on screen**, and one message answers one question.
+- **A boundary packet shows its boundary** in a visible `Boundary: <from> -> <to>` line.
+- **Specrew's shortcut for an approval it already read can no longer return an older approval** where a newer message
+  should be read.
+- The review stop and sign-off name findings marked down to minor; review recovery on Linux and macOS no longer stops a
+  process group that is no longer the review's.
+- New projects no longer get Specrew's own development team and history; `specrew update` no longer stops on a missing
+  template; a line-ending difference is no longer an edit; `specrew init` keeps your git line-ending settings.
+
+### Known issues
+
+- Approvals on record are checked only for the words you typed, not for the boundary, feature or iteration they are filed
+  under (as in beta42).
+- Notes written into an iteration's `plan.md` after its last review round make the review look out of date; keep them in
+  `state.md`, `drift-log.md` or `quality/`.
+- Templates are not delivered between two builds of the same version; `specrew update` does not refresh a project's ignore
+  rules (the lines to add are in the release notes); five agent folders from earlier betas stay.
+- Three narrow refusals of a turn end or a boundary, each failing towards refusal; see the release notes.
+
 ## [0.40.0-beta42] - 2026-12-16
 
 Feature 207, the show-stopper fixes, iteration 1, with features 206, 205 and 203. **BETA** - this prerelease is not a
