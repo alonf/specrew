@@ -83,6 +83,48 @@ Describe 'Boundary gate preflight' {
         ($result.checks | Where-Object name -eq task-state).status | Should -Be fail
     }
 
+    Context 'E161 (feature 207): the task-state check reads every task id the ledger writer writes' {
+        BeforeAll {
+            function New-TaskStateRepo {
+                # The ledger as Specrew's own writer writes it (ConvertTo-TaskProgressContent, loaded in this function's
+                # scope only) and state.md's two lists in the writer's own list form (ConvertTo-TaskProgressIdList).
+                param([string]$Name, [string[]]$Tasks, [string[]]$Remaining, [string[]]$InProgress)
+                . (Join-Path $repoRoot 'scripts/internal/task-progress.ps1')
+                $root = New-PreflightRepo $Name
+                $iteration = Join-Path $root 'specs/001-demo/iterations/001'
+                $null = New-Item -ItemType Directory -Path (Join-Path $iteration 'quality') -Force
+                Set-Content -LiteralPath (Join-Path $iteration 'plan.md') -Value '# Plan'
+                Set-Content -LiteralPath (Join-Path $iteration 'quality/hardening-gate.md') -Value '# Gate'
+                $map = [ordered]@{}
+                foreach ($t in $Tasks) { $at = $t.LastIndexOf('='); $map[$t.Substring(0, $at)] = [ordered]@{ title = 'task'; status = $t.Substring($at + 1); started_at = $null; completed_at = $null; blocked_reason = $null } }
+                [IO.File]::WriteAllText((Join-Path $iteration 'tasks-progress.yml'), (ConvertTo-TaskProgressContent -FeatureRef '001-demo' -IterationNumber '001' -Tasks $map))
+                Set-Content -LiteralPath (Join-Path $iteration 'state.md') -Value ("# State`n`n**Tasks Remaining**: {0}`n**In Progress**: {1}`n" -f (ConvertTo-TaskProgressIdList -TaskIds $Remaining), (ConvertTo-TaskProgressIdList -TaskIds $InProgress))
+                & git -C $root add .
+                & git -C $root commit -qm tasks
+                return (Invoke-SpecrewGatePreflight -ProjectRoot $root -BoundaryType before-implement -FeatureRef 001-demo -IterationNumber 001)
+            }
+        }
+
+        It 'reads ids such as D01, RV and V02 and finds state.md in agreement' {
+            $result = New-TaskStateRepo -Name 'ids-agree' -Tasks @('D01=done', 'RV=pending', 'V02=blocked', 'RW=done') -Remaining @('RV', 'V02') -InProgress @()
+            $check = $result.checks | Where-Object name -eq task-state
+            $check.status | Should -Be pass
+            $check.evidence.task_count | Should -Be 4
+        }
+
+        It 'fails when state.md names no remaining task while RV is still pending' {
+            $result = New-TaskStateRepo -Name 'ids-disagree' -Tasks @('D01=done', 'RV=pending', 'RW=done') -Remaining @() -InProgress @()
+            ($result.checks | Where-Object name -eq task-state).status | Should -Be fail
+        }
+
+        It 'never gives the status under V02 to the T task before it' {
+            $result = New-TaskStateRepo -Name 'ids-mixed' -Tasks @('T001=pending', 'V02=done') -Remaining @('T001') -InProgress @()
+            $check = $result.checks | Where-Object name -eq task-state
+            $check.status | Should -Be pass
+            $check.evidence.task_count | Should -Be 2
+        }
+    }
+
     It 'fails before a review-signoff packet when review.md is absent' {
         $root = New-PreflightRepo 'missing-review'
         $iteration = Join-Path $root 'specs/001-demo/iterations/001'
