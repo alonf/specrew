@@ -23,7 +23,8 @@ changed skill texts too, although beta42 and beta43 share the version 0.40.0; it
   `Completed` date. The governance check reads task status for every task id Specrew writes, and the boundary task check
   asks only what every writer of `state.md` agrees on.
 - **`specify` needs your typed workshop answers, or the line `skip the design workshop`**, whatever the workshop file
-  says, and also for a feature already approved past specify. The refusal loses nothing and blocks no later boundary.
+  says, and also for a feature already approved past specify: its approvals on record do not replace them. The refusal
+  loses nothing and blocks no later boundary.
 - **A workshop answer is recorded only for the question that was on screen**, and one message answers one question.
 - **A boundary packet shows its boundary** in a visible `Boundary: <from> -> <to>` line.
 - **Specrew's shortcut for an approval it already read can no longer return an older approval** where a newer message
@@ -36,12 +37,14 @@ changed skill texts too, although beta42 and beta43 share the version 0.40.0; it
 ### Known issues
 
 - Approvals on record are checked only for the words you typed, not for the boundary, feature or iteration they are filed
-  under (as in beta42).
+  under (as in beta42). This is not fixed in beta43.
 - Notes written into an iteration's `plan.md` after its last review round make the review look out of date; keep them in
   `state.md`, `drift-log.md` or `quality/`.
 - Templates are not delivered between two builds of the same version; `specrew update` does not refresh a project's ignore
-  rules (the lines to add are in the release notes); five agent folders from earlier betas stay.
+  rules (the full set of lines a project should have is in the release notes); five agent folders from earlier betas stay.
 - Three narrow refusals of a turn end or a boundary, each failing towards refusal; see the release notes.
+- By the maintainer's decision, as for beta42, the release check leaves out two `specrew start` test files (207 E67 and
+  E105); the release notes name them.
 
 ## [0.40.0-beta42] - 2026-12-16
 

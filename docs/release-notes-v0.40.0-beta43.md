@@ -44,9 +44,9 @@ folders.
   says about its own age or shape. The line is `skip the design workshop`, typed as the whole message while a
   product-domain or agenda question is on screen. It is recorded for that feature only, and the product-domain questions
   are still asked.
-- **A feature already approved past specify is refused when its specification is synced again**, until its workshop
-  answers or the skip line are typed. Beta42 let such a feature through on its approvals on record. Those approvals can
-  be edited in a way nothing detects, so they no longer count here. The refusal changes no file, does not move the
+- **This holds for a feature already approved past specify, too.** Beta42 believed the workshop file as it described
+  itself. Now, when such a feature's specification is synced again, it is refused until its workshop answers or the
+  skip line are typed; its approvals on record do not replace them. The refusal changes no file, does not move the
   recorded boundary, and does not block later boundaries. It says that nothing written is lost and what is still open.
 - A workshop from beta2 or earlier is refused with the way on: Specrew moves the older file into a new folder inside the
   feature, and the workshop is held again. Nothing is lost.
@@ -105,23 +105,34 @@ Other open issues:
 - **Approvals on record are checked only for the words you typed.** Specrew checks that you typed an approval sentence,
   such as `approved for plan`. It does not check which boundary, feature or iteration the approval is filed under in
   `.specrew/start-context.json`. An agent that edits that file can make one approval count for another crossing. Beta42
-  was the same; binding each approval to the packet it answered is being designed.
+  was the same. This is not fixed in beta43.
 - **Notes written into an iteration's `plan.md` after its last review round make the review look out of date**, for
   example capacity lines or a round marked done. Keep such notes in `state.md`, `drift-log.md` or the `quality/` folder.
 - **Templates are not delivered between two builds of the same version.** Every 0.40.0 beta has version 0.40.0, so
   `specrew update` from beta42 to beta43 compares the templates with themselves and delivers no changed or new template.
   The skills are not affected (see above).
-- **`specrew update` does not refresh a project's ignore rules.** Review records are tracked in a project set up
-  earlier. Add these lines to the project's `.gitignore` by hand:
+- **`specrew update` does not refresh a project's ignore rules.** Only `specrew init` writes them, so a project set up
+  earlier tracks review records it should not. Its `.gitignore` should hold all of these lines; add the ones it lacks by
+  hand:
 
   ```text
+  .specrew/version-check-cache.json
   .specrew/authority/
+  .specrew/review/authority/
+  .specrew/review/inline/
+  .specrew/review/pending/
+  .specrew/review/runs/
+  .specrew/review/signoff-gate/
+  .specrew/review/test-evidence/
   .specrew/review/round-approval/
   .specrew/review/allowance-reset/
   .specrew/review/coverage-disposition/
   .specrew/review/pause-decision/
   .specrew/review/stop-answer/
   ```
+
+  Lines already present need no change. A file git already tracks stays tracked after its line is added, until you
+  remove it from git yourself (`git rm --cached <path>` keeps the file on disk).
 
 - **Five agent folders stay in projects that have them**: `.squad/agents/data`, `laforge`, `picard`, `troi` and `worf`
   are Specrew's own team, no longer shipped and no longer updated. The update says nothing about them. If you do not use
@@ -141,3 +152,11 @@ The 207 branch with E153 as its last fix and this release's documentation on top
 neighbours run alone on Windows with the home hook files unchanged before and after, and the three CI workflows (Test,
 Specrew CI, Cross-Platform Validation) green on every push. The release is that branch merged with the work that makes
 CI faster. The package is published only if the release check passes on the tagged commit.
+
+By the maintainer's decision, as for beta42, the release check leaves out two `specrew start` test files:
+
+- `tests/integration/start-recovery-flow.tests.ps1`, for the known issue above: `specrew start` cannot clear a stale
+  session without a console (207 E67).
+- `tests/integration/start-command-non-interactive-first-run.tests.ps1`: its own fixed 300-second limit on a whole
+  `specrew start` run is crossed when the release check runs four test files at a time (207 E105). The run takes about
+  75 seconds on its own; no hang was found.
