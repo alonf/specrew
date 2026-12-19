@@ -59,10 +59,15 @@ function Invoke-Provider {
     # The conformance provider, called the way the dispatcher calls it: on a prompt event with the typed text and its origin,
     # on a Stop with a transcript whose last reply is -Reply. Two Stops of different turns carry different replies, as they
     # do on a host; with none, the second would be the same observable state as the first and skipped as a repeat.
-    param([string]$ProjectRoot, [string]$Event, [string]$SessionId, [string]$Prompt, [string]$Reply)
+    # E154: -MessageId and -MessageIdentity are what the dispatcher's turn record carries for a prompt event (Claude
+    # prompt_id and Codex turn_id 'declared', Copilot's 'stand-in').
+    param([string]$ProjectRoot, [string]$Event, [string]$SessionId, [string]$Prompt, [string]$Reply, [string]$HostKind = 'claude',
+        [string]$MessageId, [string]$MessageIdentity)
     Push-Location $ProjectRoot
     try {
-        $argList = @('-NoProfile', '-File', $provider, '--host-kind', 'claude', '--source-event', $Event, '--session-id', $SessionId)
+        $argList = @('-NoProfile', '-File', $provider, '--host-kind', $HostKind, '--source-event', $Event, '--session-id', $SessionId)
+        if (-not [string]::IsNullOrWhiteSpace($MessageId)) { $argList += @('--message-id', $MessageId) }
+        if (-not [string]::IsNullOrWhiteSpace($MessageIdentity)) { $argList += @('--message-identity', $MessageIdentity) }
         if (-not [string]::IsNullOrWhiteSpace($Reply)) {
             $tx = Join-Path $ProjectRoot ('transcript-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jsonl')
             $entry = [ordered]@{ type = 'assistant'; uuid = [guid]::NewGuid().ToString(); timestamp = [DateTimeOffset]::UtcNow.ToString('o'); message = [ordered]@{ role = 'assistant'; content = @([ordered]@{ type = 'text'; text = $Reply }) } }
@@ -206,6 +211,66 @@ try {
     $tokB = Get-HandedToken $d3
     Assert-True (-not [string]::IsNullOrWhiteSpace($tokA) -and (Get-HandedToken $d2) -ceq $tokA) 'T7: through the dispatcher, the same prompt delivered twice keeps one token'
     Assert-True (-not [string]::IsNullOrWhiteSpace($tokB) -and $tokB -cne $tokA -and (Read-SpecrewTurnToken -StateRoot $s7.StateRoot) -ceq $tokB) ('T7: and a new prompt while the earlier token is still on disk is handed a new one (alpha {0}, beta {1})' -f $tokA, $tokB)
+
+    # ============ E154: a prompt is told from a second delivery by the host's identity, not by its text ==============
+    # Round 8 (finding-1614c3b5cefa8e7f): the prompt key was a hash of the trimmed text only. A second, separately typed
+    # prompt with the same text, sent before the earlier turn's Stop committed, inherited that turn's token; the late
+    # Stop then used it up and the new turn's declaration was refused. The identity per host, from its binding:
+    #   Claude  prompt_id ('declared'). Claude fires one prompt event per message (feature 203 T001), and hands a message
+    #           typed while the turn ends the running turn's prompt_id, so on Claude every prompt event is a new turn;
+    #   Codex   turn_id ('declared'), one per turn;
+    #   Copilot the stand-in (session, the prompt's instant, the text), the same on both of its channels for one prompt.
+    # A host that gives no identity (Cursor, Antigravity: 'position-key', or none) keeps the text rule; T4 and T7 above.
+    Write-Host '  --- E154: the same words typed again while the earlier Stop still runs get a new token ---'
+    $root8 = New-ProjectRoot
+    $s8 = Get-SpecrewTurnEndPaths -ProjectRoot $root8 -HostKind 'claude' -SessionId 'E154-1'
+    $a = Invoke-Provider -ProjectRoot $root8 -Event 'UserPromptSubmit' -SessionId 'E154-1' -Prompt 'continue' -MessageId 'prompt-1' -MessageIdentity 'declared'
+    $tokA8 = Get-HandedToken $a.Out
+    $null = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'turn A', '-ProjectRoot', $root8, '-Token', $tokA8, '-AsJson')
+    $null = Invoke-Provider -ProjectRoot $root8 -Event 'Stop' -SessionId 'E154-1' -Reply 'the reply of turn A'
+    # The same words typed again before A's commit; Claude hands it the running turn's prompt_id.
+    $b = Invoke-Provider -ProjectRoot $root8 -Event 'UserPromptSubmit' -SessionId 'E154-1' -Prompt 'continue' -MessageId 'prompt-1' -MessageIdentity 'declared'
+    $tokB8 = Get-HandedToken $b.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokA8) -and -not [string]::IsNullOrWhiteSpace($tokB8) -and $tokB8 -cne $tokA8) ('E154 Claude: a second message with the same words and the same prompt_id is handed a NEW token (A {0}, B {1})' -f $tokA8, $tokB8)
+    $null = Complete-SpecrewTurnEnd -StateRoot $s8.StateRoot -Blocked $false
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'turn B', '-ProjectRoot', $root8, '-Token', $tokB8, '-AsJson')
+    Assert-True ($r.Code -eq 0 -and (Read-SpecrewTurnToken -StateRoot $s8.StateRoot) -ceq $tokB8) ('E154 Claude: after A''s late commit, B''s token is still live and B''s declaration is accepted (refusal: {0})' -f (($r.Err -replace '\s+', ' ').Trim()))
+
+    $root9 = New-ProjectRoot
+    $c1 = Invoke-Provider -ProjectRoot $root9 -Event 'UserPromptSubmit' -SessionId 'E154-2' -HostKind 'copilot' -Prompt 'continue' -MessageId 'standin-1' -MessageIdentity 'stand-in'
+    $c1b = Invoke-Provider -ProjectRoot $root9 -Event 'UserPromptSubmit' -SessionId 'E154-2' -HostKind 'copilot' -Prompt 'continue' -MessageId 'standin-1' -MessageIdentity 'stand-in'
+    $c2 = Invoke-Provider -ProjectRoot $root9 -Event 'UserPromptSubmit' -SessionId 'E154-2' -HostKind 'copilot' -Prompt 'continue' -MessageId 'standin-2' -MessageIdentity 'stand-in'
+    $tokC1 = Get-HandedToken $c1.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokC1) -and (Get-HandedToken $c1b.Out) -ceq $tokC1) 'E154 Copilot: one prompt on its two channels (one stand-in id) keeps one token'
+    Assert-True (-not [string]::IsNullOrWhiteSpace((Get-HandedToken $c2.Out)) -and (Get-HandedToken $c2.Out) -cne $tokC1) 'E154 Copilot: the same words typed again (another instant, another stand-in id) get a new token'
+
+    $root10 = New-ProjectRoot
+    $x1 = Invoke-Provider -ProjectRoot $root10 -Event 'UserPromptSubmit' -SessionId 'E154-3' -HostKind 'codex' -Prompt 'continue' -MessageId 'turn-1' -MessageIdentity 'declared'
+    $x1b = Invoke-Provider -ProjectRoot $root10 -Event 'UserPromptSubmit' -SessionId 'E154-3' -HostKind 'codex' -Prompt 'continue' -MessageId 'turn-1' -MessageIdentity 'declared'
+    $x2 = Invoke-Provider -ProjectRoot $root10 -Event 'UserPromptSubmit' -SessionId 'E154-3' -HostKind 'codex' -Prompt 'continue' -MessageId 'turn-2' -MessageIdentity 'declared'
+    $tokX1 = Get-HandedToken $x1.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokX1) -and (Get-HandedToken $x1b.Out) -ceq $tokX1) 'E154 Codex: one turn_id delivered twice keeps one token'
+    Assert-True (-not [string]::IsNullOrWhiteSpace((Get-HandedToken $x2.Out)) -and (Get-HandedToken $x2.Out) -cne $tokX1) 'E154 Codex: the same words in another turn (another turn_id) get a new token'
+
+    Write-Host '  --- E154: the same through the real dispatcher, with the hosts'' own payloads ---'
+    $dispatchHost = {
+        param([string]$HostKind, [hashtable]$Payload)
+        $evtJson = ($Payload | ConvertTo-Json -Compress)
+        Push-Location $root7
+        try { return (& pwsh -NoProfile -File $deployedDispatcher -Event 'UserPromptSubmit' -HostKind $HostKind -EventJson $evtJson 2>&1 | Out-String) }
+        finally { Pop-Location }
+    }
+    $claudePayload = @{ hook_event_name = 'UserPromptSubmit'; session_id = 'E154-7'; prompt_id = 'p-77'; prompt = 'continue'; permission_mode = 'default' }
+    $dc1 = Get-HandedToken (& $dispatchHost 'claude' $claudePayload)
+    $dc2 = Get-HandedToken (& $dispatchHost 'claude' $claudePayload)
+    Assert-True (-not [string]::IsNullOrWhiteSpace($dc1) -and -not [string]::IsNullOrWhiteSpace($dc2) -and $dc2 -cne $dc1) ('E154 dispatcher, Claude: two prompt events with the same words and prompt_id are two turns (first {0}, second {1})' -f $dc1, $dc2)
+    $copilotFirst = @{ sessionId = 'E154-8'; timestamp = 1793629006802; prompt = 'continue' }
+    $copilotAgain = @{ sessionId = 'E154-8'; timestamp = 1793629009115; prompt = 'continue' }
+    $dp1 = Get-HandedToken (& $dispatchHost 'copilot' $copilotFirst)
+    $dp1b = Get-HandedToken (& $dispatchHost 'copilot' $copilotFirst)
+    $dp2 = Get-HandedToken (& $dispatchHost 'copilot' $copilotAgain)
+    Assert-True (-not [string]::IsNullOrWhiteSpace($dp1) -and $dp1b -ceq $dp1) 'E154 dispatcher, Copilot: one prompt delivered twice (same instant) keeps one token'
+    Assert-True (-not [string]::IsNullOrWhiteSpace($dp2) -and $dp2 -cne $dp1) ('E154 dispatcher, Copilot: the same words typed again at another instant get a new token (first {0}, again {1})' -f $dp1, $dp2)
 }
 finally {
     foreach ($r in $roots) { if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue } }
