@@ -271,6 +271,67 @@ try {
     $dp2 = Get-HandedToken (& $dispatchHost 'copilot' $copilotAgain)
     Assert-True (-not [string]::IsNullOrWhiteSpace($dp1) -and $dp1b -ceq $dp1) 'E154 dispatcher, Copilot: one prompt delivered twice (same instant) keeps one token'
     Assert-True (-not [string]::IsNullOrWhiteSpace($dp2) -and $dp2 -cne $dp1) ('E154 dispatcher, Copilot: the same words typed again at another instant get a new token (first {0}, again {1})' -f $dp1, $dp2)
+
+    # ============ E155: the Stop's compare-and-delete and the prompt hook's write share one lock ======================
+    # Round 8 (finding-0b6252889e9d4dd0): the Stop read the token, stepped the counter, then deleted the file without
+    # looking again, and nothing it did was synchronised with the prompt hook's write. A new prompt's token written in
+    # between was deleted, and the new turn's declaration was refused. Each case lets the real prompt hook's writer run in
+    # another runspace at one point inside the Stop's window, waits up to 3 s for it, then lets the Stop go on. Without a
+    # shared lock the writer finishes inside the window; with one it waits until the Stop has decided, and writes after.
+    Write-Host '  --- E155: a prompt''s token written while the Stop uses up the previous one is kept ---'
+    $realStep = ${function:Step-SpecrewTurnCounter}
+    $realRemove = ${function:Remove-SpecrewTurnToken}
+    # The control: both functions wrapped, nothing injected. The wrapped Stop must do exactly what the unwrapped one does.
+    $rootC = New-ProjectRoot
+    $stC = (Get-SpecrewTurnEndPaths -ProjectRoot $rootC -HostKind 'claude' -SessionId 'E155-control').StateRoot
+    $tokC = Write-SpecrewTurnToken -StateRoot $stC -TurnId 'turn-1' -ReuseUnconsumed -PromptEvent -PromptKey 'only-prompt'
+    $null = Write-SpecrewTurnCommitPending -StateRoot $stC -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tokC
+    $noop = {}
+    Set-Item -Path function:Step-SpecrewTurnCounter -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot) & $noop; & $realStep @PSBoundParameters').GetNewClosure())
+    Set-Item -Path function:Remove-SpecrewTurnToken -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot, [AllowNull()][AllowEmptyString()][string] $ExpectedToken) & $noop; & $realRemove @PSBoundParameters').GetNewClosure())
+    try { $lineC = Complete-SpecrewTurnEnd -StateRoot $stC -Blocked $false }
+    finally {
+        Set-Item -Path function:Step-SpecrewTurnCounter -Value $realStep
+        Set-Item -Path function:Remove-SpecrewTurnToken -Value $realRemove
+    }
+    Assert-True ($null -ne $lineC -and [string]$lineC.token -ceq 'consumed' -and [bool]$lineC.counter_stepped -and [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $stC))) 'E155 control: with the functions wrapped and nothing injected, the Stop uses up its token and steps the counter, as unwrapped'
+    foreach ($point in @('Step-SpecrewTurnCounter', 'Remove-SpecrewTurnToken')) {
+        $rootR = New-ProjectRoot
+        $stR = (Get-SpecrewTurnEndPaths -ProjectRoot $rootR -HostKind 'claude' -SessionId ('E155-' + $point)).StateRoot
+        $tok1 = Write-SpecrewTurnToken -StateRoot $stR -TurnId 'turn-1' -ReuseUnconsumed -PromptEvent -PromptKey 'first-prompt'
+        $null = Write-SpecrewTurnCommitPending -StateRoot $stR -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tok1
+        # One reference the injected closures share: they run in their own module scope, so $script: would not reach here.
+        $race = @{ Writer = [powershell]::Create(); Async = $null }
+        $null = $race.Writer.AddScript({
+                param($StorePath, $StateRoot)
+                . $StorePath
+                Write-SpecrewTurnToken -StateRoot $StateRoot -TurnId 'turn-2' -ReuseUnconsumed -PromptEvent -PromptKey 'second-prompt'
+            }).AddArgument($store).AddArgument($stR)
+        $inject = {
+            if ($null -eq $race.Async) {
+                $race.Async = $race.Writer.BeginInvoke()
+                $null = $race.Async.AsyncWaitHandle.WaitOne(3000)
+            }
+        }.GetNewClosure()
+        if ($point -eq 'Step-SpecrewTurnCounter') {
+            Set-Item -Path function:Step-SpecrewTurnCounter -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot) & $inject; & $realStep @PSBoundParameters').GetNewClosure())
+        }
+        else {
+            Set-Item -Path function:Remove-SpecrewTurnToken -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot, [AllowNull()][AllowEmptyString()][string] $ExpectedToken) & $inject; & $realRemove @PSBoundParameters').GetNewClosure())
+        }
+        try { $null = Complete-SpecrewTurnEnd -StateRoot $stR -Blocked $false }
+        finally {
+            Set-Item -Path function:Step-SpecrewTurnCounter -Value $realStep
+            Set-Item -Path function:Remove-SpecrewTurnToken -Value $realRemove
+        }
+        $tok2 = ''
+        if ($null -ne $race.Async) { $tok2 = [string](@($race.Writer.EndInvoke($race.Async)) | Select-Object -Last 1) }
+        $race.Writer.Dispose()
+        $onDisk = Read-SpecrewTurnToken -StateRoot $stR
+        Assert-True (-not [string]::IsNullOrWhiteSpace($tok2) -and $tok2 -cne $tok1 -and $onDisk -ceq $tok2) ('E155 ({0}): the next prompt''s token, written while the Stop uses up the previous one, is still on disk (previous {1}, next {2}, on disk "{3}")' -f $point, $tok1, $tok2, $onDisk)
+        $hR = @(Get-History -StateRoot $stR)
+        Assert-True ($hR.Count -eq 1 -and [string]$hR[0].used_token -ceq $tok1) ('E155 ({0}): and the history names the previous turn''s token as used' -f $point)
+    }
 }
 finally {
     foreach ($r in $roots) { if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue } }
