@@ -36,7 +36,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $temps = [Collections.Generic.List[string]]::new()
 
 function New-PlanText {
-    param([string]$Status = 'executing', [string]$Completed = $null, [string[]]$Rows, [string]$Eol = "`n", [string]$Approach = 'Read the input, then write the report.')
+    param([string]$Status = 'executing', [AllowNull()][object]$Completed = $null, [string[]]$Rows, [string]$Eol = "`n", [string]$Approach = 'Read the input, then write the report.')
     if (-not $Rows) { $Rows = @('| T001 | Read the input | FR-001 | US1 | 1 | Implementer | src/** | in-progress | — | — | — |', '| T002 | Write the report | FR-002 | US1 | 2 | Implementer | src/** | in-progress | — | — | — |') }
     $lines = [Collections.Generic.List[string]]::new()
     foreach ($l in @('# Iteration Plan: 001', '', '**Schema**: v1', "**Status**: $Status", '**Capacity**: 3/10 points', '**Started**: 2026-12-01')) { $lines.Add($l) }
@@ -128,6 +128,9 @@ try {
     }
     Assert-True ($r.Source.Count -eq 0) ('Status retro -> complete and a placeholder Completed filled with a date is not source (source: {0})' -f ($r.Source -join ','))
 
+    # The plan before has no Completed line at all (the helper's Completed stays $null; a [string] parameter would make it ''
+    # and write an empty Completed line, which is the placeholder case above, not this one).
+    Assert-True ((New-PlanText -Status 'retro') -notmatch 'Completed') 'the plan before the write has no Completed line'
     $r = Get-SourceAfter -PlanText (New-PlanText -Status 'retro') -Change {
         param($root)
         $p = Join-Path $root $planRel
@@ -224,6 +227,23 @@ try {
     Assert-True ([bool]$covers.covers) ('the review of the earlier tree still covers the project after the write (reason: {0}; source: {1})' -f $covers.reason, (@($covers.source) -join ','))
     $out = Invoke-ValidatorText -Root $root
     Assert-True ($out -notmatch [regex]::Escape($terminalError)) 'the validator does not ask for terminal task states that the ledger already records'
+
+    Write-Host '  --- case 8: the retro and closeout crossings, written by the mirror itself, do not stale the review ---'
+    $r = Get-SourceAfter -PlanText (New-PlanText -Status 'reviewing') -Change {
+        param($root) $script:mirror = Sync-SpecrewCrossingMirrors -ProjectRoot $root -AuthorizedBoundary 'retro' -FeatureRef $feature -IterationNumber '001'
+    }
+    Assert-True (@(@($script:mirror.Wrote) -match 'plan\.md Status: reviewing -> retro').Count -eq 1) ('the retro crossing''s mirror wrote plan.md Status (wrote: {0})' -f (@($script:mirror.Wrote) -join '; '))
+    Assert-True ($r.Source.Count -eq 0) ('Status reviewing -> retro, written by the mirror, is not source (source: {0})' -f ($r.Source -join ','))
+    foreach ($completed in @('—', $null)) {
+        $label = if ($null -eq $completed) { 'no Completed line' } else { 'a placeholder Completed line' }
+        $r = Get-SourceAfter -PlanText (New-PlanText -Status 'retro' -Completed $completed) -Change {
+            param($root) $script:mirror = Sync-SpecrewCrossingMirrors -ProjectRoot $root -AuthorizedBoundary 'iteration-closeout' -FeatureRef $feature -IterationNumber '001' -NowUtc '2026-12-19T10:00:00Z'
+        }
+        $wrote = @($script:mirror.Wrote)
+        Assert-True (@($wrote -match 'plan\.md Status: retro -> complete').Count -eq 1 -and @($wrote -match 'plan\.md Completed: 2026-12-19').Count -eq 1) ("the closeout crossing's mirror wrote Status and Completed into a plan with $label (wrote: {0})" -f ($wrote -join '; '))
+        Assert-True ($r.Source.Count -eq 0) ("those two writes into a plan with $label are not source (source: {0})" -f ($r.Source -join ','))
+    }
+
 }
 finally {
     foreach ($t in $temps) { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue } }
