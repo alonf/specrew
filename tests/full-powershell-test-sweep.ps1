@@ -113,6 +113,10 @@ $fileTimeoutOverrides = @{
     # (352 s), review-budget-loop (316 s), message-identity (720 s), overclaim-dirty-check-separator (676 s) and
     # git-path-reads-sweep (450 s). The maintainer's "1. YES" of 17 Dec 2026, for the census; the registry keeps its own.
     'tests\integration\start-command.ps1' = 900
+    # devops/ci-speed: the beta43 dry run (50539755382) cut it at the default 420 s on a runner at about 1.48, after 47 of
+    # its 60 checks, all passed; alone on a laptop 244 s. About 565 s on the slowest runner seen (1.56), by estimate.
+    # The maintainer's "Yes, 900 s for this file (Recommended)" of about 00:10 on 20 Dec 2026.
+    'tests\integration\workshop-question-marker.tests.ps1' = 900
     'tests\integration\codex-capture-line-agrees-with-record.tests.ps1' = 600
     'tests\unit\review-loop-stops.Tests.ps1' = 600
     'tests\unit\review-budget-loop.Tests.ps1' = 600

@@ -724,3 +724,24 @@ What the reviewer asked to confirm after the move to `release-census.yml`:
 - **Nothing was lost.** Each shard ran the files it lists, except the two beta42 exceptions.
 
 No file was above 60 % of its limit.
+
+## Dry run 13: the beta43 candidate, red on one file
+
+Run 50539755382 on 43b0ecf89 (207 at e252e2134 merged), 19 December 21:06 to 21:43 UTC, `release_mode=dry-run`.
+620 files ran and 619 passed. `publish-module` was skipped and nothing was published. No rerun.
+
+| Shard | Result | First start to last end | Runner speed |
+| --- | --- | --- | --- |
+| 1 | failed: 1 file | 23.4 min | 1.48 |
+| 2 | passed | 25.7 min | 1.35 |
+| 3 | passed | 33.7 min | 1.46 |
+| 4 | passed | 33.2 min | 1.50 |
+
+The speeds are the median ratio of each file's time to `census-durations.json`. All four runners were slow.
+
+- **The red.** `workshop-question-marker.tests.ps1`, new in 207, was stopped at the default 420 s, after 47 of its
+  60 checks, all passed. It was not hanging. Alone on a laptop it passes in 244 s. At an even pace it needs about
+  536 s on that runner and about 565 s at 1.56, by estimate. No push workflow runs it; 207's lane runs it alone.
+- **The other nine new files** passed, the longest in 210.5 s (`specify-workshop-evidence`, 52 % of 420 at 1.56).
+- **Each shard ran exactly its listed files**, except the two start files left out for beta43.
+- **Nothing else came within 80 %** of its limit. The highest were `approval-reuse` at 77 % and `over-claim` at 73 %.

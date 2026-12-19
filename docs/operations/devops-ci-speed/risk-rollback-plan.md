@@ -268,3 +268,20 @@ and 207's own record still has `start-recovery-flow` red at its FR-024 check. On
 ### Rollback of change 10
 
 Revert its commit. The comment then names beta42 again; the census runs the same files either way.
+
+## Change 11: a limit for workshop-question-marker
+
+The maintainer's "Yes, 900 s for this file (Recommended)" of about 00:10 on 20 December, after dry run 13
+was red on it (`dry-run-evidence.md`). One line in the sweep's limit table: 420 s to 900 s, about 63 % of its
+estimated time on the slowest runner seen.
+
+### Risks and blast radius of change 11
+
+- **The split moves.** A file without a measurement is priced at half its limit, so this file moves from shard 1
+  to shard 4 and 407 files change shard. The total stays the same. The next dry run tests the new split.
+- **A real hang in this file costs up to 900 s** before it is reported, instead of 420.
+- **Blast radius.** The release census and the nightly. No product code.
+
+### Rollback of change 11
+
+Revert its commit. The file then has 420 s again and is red on a slow runner, as in dry run 13.
