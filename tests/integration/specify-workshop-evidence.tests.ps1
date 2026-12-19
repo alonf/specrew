@@ -242,8 +242,26 @@ try {
     $said = Get-Gate $p
     Check ($said -match '(?i)no design workshop is recorded' -and $said.Contains($phrase)) '[agenda never confirmed] refuses, and names the phrase that skips it'
     Check ($said -notmatch '(?i)recommend|suggest') '[agenda never confirmed] it does not recommend the skip'
+    # Feature 207 E153 (round 8, finding-ee3563f12f35a484; the reviewer session's ruling, 19 Dec): NO APPROVAL ON RECORD ENDS THIS
+    # REFUSAL. The exception that let a feature approved past specify through rested on the history entry's feature_ref and
+    # to_boundary, which an agent can write and nothing checks; it is removed. Only the typed workshop answers or the skip line do.
     Set-Approval $p -Feature '206-bug-bash'
-    Check ((Get-Gate $p) -eq '') '[approved past specify] a later specify sync of the same feature passes'
+    $said = Get-Gate $p
+    Check ($said -match '(?i)nothing written is lost' -and $said.Contains($phrase)) "[approved past specify, E153] a later specify sync of the same feature is refused; it says nothing is lost and names the line to type: $said"
+    # The reviewer's scenario: a typed approval recorded for another feature, its feature_ref then edited to this one.
+    Set-Approval $p -Feature '207-next'
+    $contextFile = Join-Path $p.Root '.specrew/start-context.json'
+    $context = [IO.File]::ReadAllText($contextFile) | ConvertFrom-Json -AsHashtable -Depth 20
+    $context['boundary_enforcement']['verdict_history'][0]['feature_ref'] = '206-bug-bash'
+    [IO.File]::WriteAllText($contextFile, ($context | ConvertTo-Json -Depth 20), $utf8)
+    Check ((Get-Gate $p) -ne '') '[E153] an approval of another feature, relabelled to this one, does not let the specify sync through'
+    # The sweep's route: a typed approval for specify itself, its entry's boundaries then edited to plan.
+    Set-Approval $p -Feature '206-bug-bash' -To 'specify'
+    $context = [IO.File]::ReadAllText($contextFile) | ConvertFrom-Json -AsHashtable -Depth 20
+    $context['boundary_enforcement']['verdict_history'][0]['from_boundary'] = 'clarify'
+    $context['boundary_enforcement']['verdict_history'][0]['to_boundary'] = 'plan'
+    [IO.File]::WriteAllText($contextFile, ($context | ConvertTo-Json -Depth 20), $utf8)
+    Check ((Get-Gate $p) -ne '') '[E153] a typed approval for specify, its entry relabelled to plan, does not let the specify sync through'
     Set-Approval $p -Feature '207-next'
     Check ((Get-Gate $p) -ne '') '[approved past specify] an approval of another feature does not count'
     Set-Approval $p -Feature '206-bug-bash' -Source 'human-confirmed-at-resume'
@@ -252,7 +270,6 @@ try {
     Check ((Get-Gate $p) -ne '') '[approved past specify] an approval that names no typed message does not count'
     # One that names a typed message which says something else: it does not count, and looking at it leaves no trace.
     Set-Approval $p -Feature '206-bug-bash'
-    $contextFile = Join-Path $p.Root '.specrew/start-context.json'
     $context = [IO.File]::ReadAllText($contextFile) | ConvertFrom-Json -AsHashtable -Depth 20
     $context['boundary_enforcement']['verdict_history'][0]['turn_identity'] = [string](New-SpecrewTypedTurnFixture -ProjectRoot $p.Root -Text 'Looks good so far.').TurnIdentity
     [IO.File]::WriteAllText($contextFile, ($context | ConvertTo-Json -Depth 20), $utf8)
@@ -266,7 +283,8 @@ try {
     $kept = New-HeldWorkshop
     Edit-File $kept { $x.PSObject.Properties.Remove('human_turn_contract') }
     Set-Approval $kept -Feature $kept.Ref
-    Check ((Get-Gate $kept) -eq '') '[older workshop file, approved past specify] a later specify sync passes'
+    $said = Get-Gate $kept
+    Check ($said -match '(?i)nothing written is lost' -and $said -match 'initialize-workshop-controller-state\.ps1') "[older workshop file, approved past specify, E153] a later specify sync is refused, says nothing is lost and gives the way on: $said"
 
     Write-Host '--- The same, through the boundary sync ---'
     $p = New-Project -Features @('206-bug-bash', '207-next'); Save-Product $p; Add-SyncFiles $p
@@ -275,7 +293,7 @@ try {
     $active = Get-Content -LiteralPath (Join-Path $p.Root '.specrew/start-context.json') -Raw | ConvertFrom-Json -Depth 20
     Check ($other.Code -eq 0 -and [string]$active.session_state.feature_ref -ceq '207-next') "[another feature became active] $($other.Text)"
     $back = Invoke-Sync $p 'specify' '206-bug-bash'
-    Check ($back.Code -eq 0) "[and back] the first feature's approvals are still found: its specify sync passes $($back.Text)"
+    Check ($back.Code -ne 0 -and $back.Text -match '(?i)nothing written is lost') "[and back, E153] the first feature's approval on record does not let its repeated specify sync through $($back.Text)"
     Set-Approval $p -Feature '206-bug-bash' -Uncited
     $before = Get-TreeHash $p
     $refused = Invoke-Sync $p 'specify' '206-bug-bash'
@@ -284,10 +302,11 @@ try {
     $later = Invoke-Sync $p 'plan' '206-bug-bash'
     Check ($later.Code -eq 0) "[no approval on record] a later boundary of that feature is not blocked $($later.Text)"
 
-    # The same feature, whose approvals come from an older version: the next approval the human types ends the refusal.
+    # The same feature, whose approvals come from an older version. E153: the refusal no longer says that the next approval ends it,
+    # because none does; a later approval typed now leaves it as it was.
     Set-Approval $p -Feature '206-bug-bash' -Uncited -To 'clarify'
     $refused = Invoke-Sync $p 'specify' '206-bug-bash'
-    Check ($refused.Code -ne 0 -and $refused.Text -match 'Nothing needs to be redone now: the next boundary approval the human types ends this refusal') '[approvals of an older version] the refusal says nothing needs to be redone now'
+    Check ($refused.Code -ne 0 -and $refused.Text -match '(?i)nothing written is lost' -and $refused.Text -notmatch '(?i)ends this refusal|next boundary approval') "[approvals of an older version, E153] the refusal says nothing is lost and promises no approval will end it $($refused.Text)"
     foreach ($f in @('plan.md', 'iterations/001/plan.md')) { [IO.Directory]::CreateDirectory((Split-Path -Parent (Join-Path $p.Dir $f))) | Out-Null; [IO.File]::WriteAllText((Join-Path $p.Dir $f), "# Plan`n", $utf8) }
     & git -C $p.Root add -A; & git -C $p.Root -c user.email=t@t -c user.name=t commit -q -m plan
     $later = Invoke-Sync $p 'plan' '206-bug-bash'
@@ -299,7 +318,7 @@ try {
     $newest = @((Get-Content -LiteralPath (Join-Path $p.Root '.specrew/start-context.json') -Raw | ConvertFrom-Json -Depth 20).boundary_enforcement.verdict_history)[-1]
     Check ([string]$newest.to_boundary -ceq 'plan' -and $newest.PSObject.Properties['turn_identity'] -and [string]$newest.turn_identity) "[approvals of an older version] the next approval, typed now, names its message $($later.Text)"
     $again = Invoke-Sync $p 'specify' '206-bug-bash'
-    Check ($again.Code -eq 0) "[approvals of an older version] after it, the specify sync passes $($again.Text)"
+    Check ($again.Code -ne 0 -and $again.Text -match '(?i)nothing written is lost') "[approvals of an older version, E153] after it, the specify sync is still refused: only the workshop answers or the skip line end it $($again.Text)"
 
     Write-Host '--- The phrase that skips the workshop ---'
     $p = New-Project -Features @('001-mdlink-checker', '002-next')
