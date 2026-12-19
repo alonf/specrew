@@ -251,3 +251,20 @@ Plan A, the maintainer's "1. yes" of 17 December. What was built is in `plans-af
 ### Rollback of change 9
 
 The nightly alone: disable it on its page in "Actions". All of it: revert 55f4c9888 and then 625b5f981. Not tested.
+
+## Change 10: the census exception renewed for beta43
+
+The maintainer renewed the exception of the two start test files for beta43 alone, at about 15:35 on 19 December:
+"Keep both out (Recommended)". Neither E67 nor E105 is fixed in 207: both test files are unchanged since beta42,
+and 207's own record still has `start-recovery-flow` red at its FR-024 check. Only the comment in
+`release-census.yml` changes, to name beta43. The list of files, the limits and the shards stay as they are.
+
+### Risks and blast radius of change 10
+
+- **The exception outlives beta43.** The comment says to remove it after beta43, and the release notes list both
+  files as known issues.
+- **Blast radius.** One comment. The release and the nightly leave out the same two files as before.
+
+### Rollback of change 10
+
+Revert its commit. The comment then names beta42 again; the census runs the same files either way.

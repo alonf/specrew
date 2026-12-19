@@ -125,10 +125,11 @@ jobs:
           PROGRESS_PREFERENCE_NOTE: 'set below in the step body'
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          # ONE-TIME EXCEPTION FOR BETA42 ONLY - REMOVE AFTER BETA42 (the maintainer's exception, 11:07 on 14 Dec 2026:
-          # "Yes, exception for beta42 (Recommended)"). Both files test `specrew start` only; sessions opened through
-          # the SessionStart hook reach neither path. Each stays a listed known issue in the beta42 release notes and
-          # is fixed in feature 207 afterwards:
+          # EXCEPTION FOR BETA43 ONLY - REMOVE AFTER BETA43. First given for beta42 (the maintainer's exception, 11:07 on
+          # 14 Dec 2026: "Yes, exception for beta42 (Recommended)"); renewed for beta43 alone at about 15:35 on 19 Dec 2026:
+          # "Keep both out (Recommended)". Neither fault is fixed yet. Both files test `specrew start` only; sessions
+          # opened through the SessionStart hook reach neither path. Each stays a listed known issue in the release notes
+          # until feature 207 fixes it:
           #   start-recovery-flow.tests.ps1 - E67, the stale-session cleanup confirmation has no path without a console.
           #   start-command-non-interactive-first-run.tests.ps1 - E105, its own 300-second limit on a whole
           #   start-command.ps1 run (about 75 seconds alone) is crossed under this census's four-way overlap.
