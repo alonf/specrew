@@ -412,6 +412,80 @@ try {
     Check (-not [bool]$contextA.Ok -and [string]$contextA.Reason -ceq 'competitor') ("23 (with the fix): the newer record bound through the same prompt event refuses a proof for A as a competitor (reason '{0}')" -f [string]$contextA.Reason)
     $c23 = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '23 a newer typed rejection bound through the cited prompt event, the proof refreshed'
     Check ([string]$c23.Result.record_uuid -ceq $rejection) ('23: the newer typed rejection is the match, as the full path decides (chosen {0}, the rejection {1})' -f [string]$c23.Result.record_uuid, $rejection)
+
+    # --- 24. E167 (the reviewer session's ruling after E152): the differential table. The invariant: a proof may only return
+    # what the full reader returns on the same bytes, or be refused. For every identity by which the full reader
+    # (Resolve-SpecrewTranscriptEntryActIdentity, then the newest-match choice) can give another record the citation, a newer
+    # competing user record is added by that route, and a proof row for the cited record is written by hand against the
+    # current bytes, as anyone could (its occurrences and ledger rows re-derived; nothing else changes, since the cited line
+    # did not move). The proof path must then refuse or answer exactly as the full path does. A route found later is one
+    # more row. ---
+    $routes = @(
+        @{ Name = 'bound through the cited prompt event (E152)'; Fixture = 'bound'; Add = {
+                param($s) $u = New-Id
+                Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $u -PromptId (New-PromptId) -Text 'no, change the agenda'))
+                Add-Line $s.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $u -PromptEvent $s.Cited.PromptEvent)) } }
+        @{ Name = 'bound through the cited prompt event, two attachments deep'; Fixture = 'bound'; Add = {
+                param($s) $u = New-Id; $mid = New-Id
+                Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $u -PromptId (New-PromptId) -Text 'no, change the agenda'))
+                Add-Line $s.Transcript (ConvertTo-Line ([ordered]@{ type = 'attachment'; uuid = $mid; parentUuid = $u; sessionId = 's'; timestamp = '2026-12-12T10:00:00.100Z'; attachment = [ordered]@{ type = 'skill_listing'; content = 'x' } }))
+                Add-Line $s.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $s.Cited.PromptEvent)) } }
+        @{ Name = 'bound through another prompt event whose first ledger row names the citation'; Fixture = 'bound'; Add = {
+                param($s) $u = New-Id; $q = New-PromptEvent; $p = New-PromptId
+                Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $u -PromptId $p -Text 'no, change the agenda'))
+                Add-Line $s.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $u -PromptEvent $q))
+                Register-Row -Root $s.Root -TurnId $s.Citation -Text 'no, change the agenda' -Transcript $s.Transcript -PromptId $p -PromptEvent $q } }
+        @{ Name = 'pending: an unbound record with the cited text claims a reservation naming the citation'; Fixture = 'bound'; Add = {
+                param($s) $u = New-Id; $p = New-PromptId
+                Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $u -PromptId $p -Text $s.Cited.Text))
+                Register-Row -Root $s.Root -TurnId $s.Citation -Text $s.Cited.Text -Transcript $s.Transcript -PromptId $p -PromptEvent (New-PromptEvent) } }
+        @{ Name = 'history: a record with the cited base key and a ledger row under it without a prompt event'; Fixture = 'bound'; Add = {
+                param($s)
+                Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid (New-Id) -PromptId $s.Cited.PromptId -Text $s.Cited.Text))
+                Register-Row -Root $s.Root -TurnId $s.Citation -Text $s.Cited.Text -Transcript $s.Transcript -PromptId $s.Cited.PromptId } }
+        @{ Name = 'uuid: a newer copy of the cited record with other text and another prompt ID'; Fixture = 'bound'; Add = {
+                param($s) Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId (New-PromptId) -Text 'no, change the agenda')) } }
+        @{ Name = 'uuid: a newer copy of the cited record with other text and the same prompt ID'; Fixture = 'bound'; Add = {
+                param($s) Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text 'no, change the agenda')) } }
+        @{ Name = 'uuid: a newer copy of a missed record with other text'; Fixture = 'missed'; Add = {
+                param($s) Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text 'no, one service is wrong')) } }
+        @{ Name = 'uuid: a newer copy of the cited record, same text, another session'; Fixture = 'bound'; Add = {
+                param($s) Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text $s.Cited.Text -Session 'other')) } }
+    )
+    foreach ($route in $routes) {
+        $s = if ($route.Fixture -eq 'missed') { New-MissedScenario } else { New-BoundScenario -Text 'approved, the agenda is right' }
+        $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+        $honest = @(Get-ProofRows -Root $s.Root -Citation $s.Citation)
+        & $route.Add $s
+        $written = 'no proof row before the change'
+        if ($honest.Count -gt 0) {
+            $row0 = $honest[-1]
+            $b = [IO.File]::ReadAllBytes($s.Transcript)
+            $ctx = Get-SpecrewCitedTurnProofContext -ProjectRoot $s.Root -HostKey 'claude' -Citation $s.Citation -Bytes $b -Text ([Text.Encoding]::Latin1.GetString($b)) `
+                -ChosenOffset ([long]$row0.chosen_offset) -RecordUuid ([string]$row0.record_uuid)
+            if ([bool]$ctx.Ok) {
+                $forged = [ordered]@{}
+                foreach ($p in $row0.PSObject.Properties) { $forged[$p.Name] = $p.Value }
+                $forged['occurrences'] = [string[]]$ctx.Occurrences; $forged['ledger_rows'] = [string[]]$ctx.LedgerRows
+                Add-Line (Get-ProofPath $s.Root) ($forged | ConvertTo-Json -Depth 6 -Compress)
+                $written = 'a re-pinned proof row written'
+            }
+            else { $written = "refused by the proof context ('" + [string]$ctx.Reason + "')" }
+        }
+        $c24 = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label ('24 ' + $route.Name + ' [' + $written + ']')
+    }
+
+    # The honest cases the table must leave alone. An exact duplicate of the cited line (case 20's shape) is NOT provable, and
+    # never was: each copy carries the message ID and the cited base key, so the competitor scan refuses the other. It falls
+    # back to the full path with the same outcome (the cost is filed for iteration 2). An untouched transcript is still not read.
+    $s = New-BoundScenario
+    Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text $s.Cited.Text))
+    $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+    $null = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '24 honest, not provable: an exact duplicate of the cited line falls back to the full path'
+    $s = New-BoundScenario -Text 'approved, the agenda is right'
+    $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+    $c24u = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '24 honest: an untouched transcript after the table'
+    Check ($c24u.Reads -eq 0) ("24 honest: an untouched transcript is still proved without a transcript read (read {0})" -f $c24u.Reads)
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
