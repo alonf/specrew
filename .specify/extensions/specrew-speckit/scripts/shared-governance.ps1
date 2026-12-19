@@ -5368,7 +5368,11 @@ function Invoke-MarkdownLintAutoFix {
     # finding-f2ddb1d3c354dc5f), the violations (round 4, finding-47ea153bdf4733aa). A return that builds its own subset
     # is how each was lost, so no return does.
     $launchable = New-Object System.Collections.Generic.List[string]
-    $hashesBefore = @{}
+    # Keyed ORDINALLY (round 8, finding-904cecaf0412e15b, E156): a PowerShell hashtable compares keys without case, so on a
+    # case-sensitive checkout 'docs/Guide.md' and 'docs/guide.md' shared one entry and the one listed last overwrote it: a
+    # real repair was missed, or an untouched twin named as repaired. On a case-insensitive file system the two spellings
+    # are one file, and each key then holds that one file's hash, so ordinal keys are right there too.
+    $hashesBefore = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     $violations = New-Object System.Collections.Generic.List[string]
     $unchecked = New-Object System.Collections.Generic.List[object]
     $complete = {
