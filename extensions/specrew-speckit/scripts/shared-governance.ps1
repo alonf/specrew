@@ -8199,7 +8199,10 @@ function Test-SpecrewDeployedExtensionIntegrity {
 
     $extensionRoot = Join-Path $ProjectRoot '.specify/extensions/specrew-speckit'
     if (-not (Test-Path -LiteralPath $extensionRoot -PathType Container)) { return $result }
-    $actual = @{}
+    # Keyed ORDINALLY (E171, found by E156's sweep): a PowerShell hashtable folds case, so on a case-sensitive checkout a
+    # case twin of a managed file, holding its recorded bytes, overwrote that file's entry and its change went unreported.
+    # On a case-insensitive file system the two spellings are one file and one entry.
+    $actual = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in (Get-SpecrewDeployedExtensionManifest -ExtensionRoot $extensionRoot)) { $actual[[string]$entry.path] = [string]$entry.sha256 }
 
     $drifted = [System.Collections.Generic.List[string]]::new()
