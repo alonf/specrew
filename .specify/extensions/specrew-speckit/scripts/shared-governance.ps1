@@ -9590,7 +9590,13 @@ function Get-SpecrewLedgerTaskStatuses {
     # Sync-IterationTaskProgress keep, and the one the boundary preflight's task-state check reads. The plan's Tasks table
     # is written at planning and kept by no writer afterwards, so a terminal-state rule that reads only the table asks for
     # a hand edit of the plan, which voids the review. Returns task id -> status (lower case); empty when there is no
-    # ledger. Read the same way as the preflight's reader (Get-SpecrewGatePreflightTaskState). Writes nothing.
+    # ledger. Writes nothing.
+    # Feature 207 E160 (the reviewer session, on efc45504e): A TASK ID IS WHAT THE WRITER WRITES, not T and digits. The
+    # writer (ConvertTo-TaskProgressContent) writes each Task cell of the plan's table as it is, and both plan-table parsers
+    # take the cell trimmed with no other rule, so a project's ids may be D01, RV or 'RV 2'; the writer's own reader
+    # (Get-TaskProgressState) takes any key without a colon. This reader takes the same keys (a key with a colon cannot be
+    # read back by any reader). Any other line at a task key's depth or shallower ends the task before it, so a status line
+    # under a key not taken is given to no task, never to the one before it.
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$IterationDirectory)
     $statuses = @{}
@@ -9598,7 +9604,8 @@ function Get-SpecrewLedgerTaskStatuses {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $statuses }
     $current = $null
     foreach ($line in [IO.File]::ReadAllLines($path)) {
-        if ($line -match '^  (?<id>T\d+):\s*$') { $current = $Matches['id']; continue }
+        if ($line -match '^  (?<id>[^\s:](?:[^:]*[^\s:])?):\s*$') { $current = $Matches['id']; continue }
+        if ($line -match '^ {0,2}\S') { $current = $null; continue }
         if ($null -ne $current -and $line -match '^    status:\s*["'']?(?<status>[^"''#\s]+)') {
             $statuses[$current] = $Matches['status'].Trim().ToLowerInvariant()
         }
