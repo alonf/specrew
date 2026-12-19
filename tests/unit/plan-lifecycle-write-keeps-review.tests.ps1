@@ -107,6 +107,31 @@ function Invoke-ValidatorText {
     return (@(& pwsh -NoProfile -NonInteractive -File $validator -ProjectPath $Root -IterationPath $iter -NoCacheRead -NoParallel 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
 }
 
+$taskProgress = Join-Path $repoRoot 'scripts/internal/task-progress.ps1'
+
+function New-WriterLedger {
+    # The ledger as Specrew's own writer writes it (ConvertTo-TaskProgressContent). task-progress.ps1 is loaded in this
+    # function's scope only. Tasks: 'id=status'.
+    param([string[]]$Tasks)
+    . $taskProgress
+    $map = [ordered]@{}
+    foreach ($t in $Tasks) {
+        $at = $t.LastIndexOf('=')
+        $map[$t.Substring(0, $at)] = [ordered]@{ title = ('task ' + $t.Substring(0, $at)); status = $t.Substring($at + 1); started_at = $null; completed_at = $null; blocked_reason = $null }
+    }
+    return (ConvertTo-TaskProgressContent -FeatureRef $feature -IterationNumber '001' -Tasks $map)
+}
+
+function Get-WriterReading {
+    # The ledger as the writer's own reader reads it (Get-TaskProgressState): id -> status, in ledger order.
+    param([string]$Path)
+    . $taskProgress
+    $state = Get-TaskProgressState -Path $Path
+    $out = [ordered]@{}
+    foreach ($k in $state.Tasks.Keys) { $out[$k] = [string]$state.Tasks[$k].status }
+    return $out
+}
+
 $terminalError = 'require all tasks to be in terminal states'
 
 Write-Host 'plan-lifecycle-write-keeps-review'
@@ -244,6 +269,51 @@ try {
         Assert-True ($r.Source.Count -eq 0) ("those two writes into a plan with $label are not source (source: {0})" -f ($r.Source -join ','))
     }
 
+    Write-Host '  --- case 9: E160 - the ledger is read for every task id its writer writes, not only T and digits (red before the fix) ---'
+    # A downstream project on beta42: its plan's task ids are of the forms D01, C01, U01, A01, V02, RV and RW, and Specrew's
+    # own writer keeps its ledger. The validator found none of them in the ledger and read the plan's cells.
+    $ids = @('D01', 'D02', 'C01', 'C02', 'U01', 'U02', 'U03', 'A01', 'A02', 'V01', 'V02', 'RV', 'RW')
+    $rows = @($ids | ForEach-Object { '| {0} | Task {0} | FR-001 | US1 | 1 | Implementer | src/** | in-progress | — | — | — |' -f $_ })
+    $root = New-Fixture -PlanText (New-PlanText -Status 'reviewing' -Rows $rows) -Ledger (New-WriterLedger -Tasks @($ids | ForEach-Object { "$_=done" }))
+    $out = Invoke-ValidatorText -Root $root
+    Assert-True ($out -notmatch [regex]::Escape($terminalError)) 'ids D01 to RW, plan rows in-progress, the writer''s ledger all done: no terminal-states error'
+    $root = New-Fixture -PlanText (New-PlanText -Status 'reviewing' -Rows $rows) -Ledger (New-WriterLedger -Tasks @($ids | ForEach-Object { if ($_ -ceq 'RV') { "$_=in-progress" } else { "$_=done" } }))
+    $out = Invoke-ValidatorText -Root $root
+    Assert-True ($out -match [regex]::Escape($terminalError)) 'the same with RV still in-progress in the ledger: the terminal-states error stays'
+
+    Write-Host '  --- case 10: E160 - the reader takes what the writer''s own reader takes, and never gives one task''s status to another (red before the fix) ---'
+    $mixed = @('T001=in-progress', 'V02=done', 'RV 2=blocked', 'T002=done', 'RW=needs-rework')
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('plw-ledger-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $temps.Add($dir)
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $ledgerPath = Join-Path $dir 'tasks-progress.yml'
+    [IO.File]::WriteAllText($ledgerPath, (New-WriterLedger -Tasks $mixed), $utf8)
+    $writerReading = Get-WriterReading -Path $ledgerPath
+    $ours = Get-SpecrewLedgerTaskStatuses -IterationDirectory $dir
+    $writerText = (@($writerReading.Keys | ForEach-Object { '{0}={1}' -f $_, $writerReading[$_] }) -join ', ')
+    $oursText = (@($writerReading.Keys | ForEach-Object { '{0}={1}' -f $_, $(if ($ours.ContainsKey($_)) { $ours[$_] } else { '(absent)' }) }) -join ', ')
+    Assert-True ($writerText -ceq ($mixed -join ', ')) ('the writer''s own reader reads its ledger back as written ({0})' -f $writerText)
+    Assert-True ($oursText -ceq $writerText -and $ours.Count -eq $writerReading.Count) ('the validator''s reader reads the same ledger the same way (writer: {0}; ours: {1}; count {2})' -f $writerText, $oursText, $ours.Count)
+    # A key line no writer can read back (a colon inside it) belongs to no task: the status under it is given to nobody.
+    [IO.File]::WriteAllText($ledgerPath, "schema: `"v1`"`ntasks:`n  T001:`n    status: `"in-progress`"`n  A:B:`n    status: `"done`"`n", $utf8)
+    $ours = Get-SpecrewLedgerTaskStatuses -IterationDirectory $dir
+    Assert-True ($ours.Count -eq 1 -and [string]$ours['T001'] -ceq 'in-progress') ('the status under an unreadable key is not carried to the task before it (read: {0})' -f (@($ours.Keys | ForEach-Object { '{0}={1}' -f $_, $ours[$_] }) -join ', '))
+    $rows = @('| T001 | Task 1 | FR-001 | US1 | 1 | Implementer | src/** | in-progress | — | — | — |', '| V02 | Task 2 | FR-001 | US1 | 1 | Implementer | src/** | done | — | — | — |')
+    $root = New-Fixture -PlanText (New-PlanText -Status 'reviewing' -Rows $rows) -Ledger (New-WriterLedger -Tasks @('T001=in-progress', 'V02=done'))
+    $out = Invoke-ValidatorText -Root $root
+    Assert-True ($out -match [regex]::Escape($terminalError)) 'a mixed ledger, T001 in-progress before V02 done: the terminal-states error (V02''s status is not T001''s)'
+
+    Write-Host '  --- case 11: E160 - the downstream shape with its own ids, end to end (red before the fix) ---'
+    $ids = @('D01', 'C01', 'U01', 'A01', 'V02', 'RV', 'RW')
+    $rows = @($ids | ForEach-Object { '| {0} | Task {0} | FR-001 | US1 | 1 | Implementer | src/** | in-progress | — | — | — |' -f $_ })
+    $root = New-Fixture -PlanText (New-PlanText -Rows $rows) -Ledger (New-WriterLedger -Tasks @($ids | ForEach-Object { "$_=done" })) -Name 'plw-downstream-ids'
+    $t1 = Get-Tree -Root $root -Message 'the reviewed tree'
+    $mirror = Sync-SpecrewCrossingMirrors -ProjectRoot $root -AuthorizedBoundary 'review-signoff' -FeatureRef $feature -IterationNumber '001'
+    $t2 = Get-Tree -Root $root -Message 'the mirror write'
+    $covers = Get-SpecrewReviewRunCoversCurrentSource -ProjectRoot $root -Result ([pscustomobject]@{ target_digest = $t1 }) -CurrentTreeId $t2
+    Assert-True ([bool]$covers.covers) ('the review still covers the project after the mirror''s write (reason: {0})' -f $covers.reason)
+    $out = Invoke-ValidatorText -Root $root
+    Assert-True ($out -notmatch [regex]::Escape($terminalError)) 'the validator does not ask for terminal task states that the ledger records under ids D01 to RW'
 }
 finally {
     foreach ($t in $temps) { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue } }
