@@ -50,16 +50,26 @@ function Get-SpecrewGatePreflightStatus {
     return $records.ToArray()
 }
 
+# Feature 207 E161 (the reviewer session, beside E160): A TASK ID IS WHAT THE LEDGER WRITER WRITES, not T and digits. The
+# writer (ConvertTo-TaskProgressContent) writes each Task cell of the plan's table as it is (both plan-table parsers take
+# the cell trimmed, with no other rule), and its own reader (Get-TaskProgressState) takes any key without a colon; so a
+# project's ids may be D01, RV or 'RV 2'. Both readers below take the same ids as the validator's ledger reader
+# (Get-SpecrewLedgerTaskStatuses, E160): no colon, no space at either end.
+function Get-SpecrewGatePreflightTaskIdPattern { return '[^\s:](?:[^:]*[^\s:])?' }
+
 function Get-SpecrewGatePreflightTaskState {
     param([Parameter(Mandatory)][string]$Path)
     $tasks = [ordered]@{}
     $current = $null
     foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
-        if ($line -match '^  (?<id>T\d+):\s*$') {
+        if ($line -match ('^  (?<id>' + (Get-SpecrewGatePreflightTaskIdPattern) + '):\s*$')) {
             $current = $Matches['id']
             $tasks[$current] = $null
             continue
         }
+        # Any other line at a task key's depth or shallower ends the task before it: a status line under a key not taken
+        # is given to no task.
+        if ($line -match '^ {0,2}\S') { $current = $null; continue }
         if ($null -ne $current -and $line -match '^    status:\s*["'']?(?<status>[^"''#\s]+)') {
             $tasks[$current] = $Matches['status'].Trim().ToLowerInvariant()
         }
@@ -70,7 +80,7 @@ function Get-SpecrewGatePreflightTaskState {
 function ConvertFrom-SpecrewGatePreflightIdList {
     param([AllowNull()][string]$Value)
     if ([string]::IsNullOrWhiteSpace($Value) -or $Value -match '^\(?none\)?$') { return @() }
-    return @($Value -split '\s*,\s*' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^T\d+$' })
+    return @($Value -split '\s*,\s*' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match ('^' + (Get-SpecrewGatePreflightTaskIdPattern) + '$') })
 }
 
 function Get-SpecrewGatePreflightEnforcementMode {
