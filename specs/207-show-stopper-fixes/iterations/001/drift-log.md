@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 68
-**Resolution rate**: 84% (57/68 resolved; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E152 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 69
+**Resolution rate**: 83% (57/69 resolved; DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E153 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3146,6 +3146,56 @@ The following resolution strategies remain available if drift is detected later 
     lists from the ledger on its own (the boundary sync does not, and the task writer has no command): that is why E162's message gives
     the two lines to write by hand.
 - **Class closure**: E162 closed by its fix; E163 to E166 are open for iteration 2. Next in the order: E152.
+
+### DRIFT-069 — E152 and E167: a proof row could return a typed record the full reader passes over; the invariant, the routes and a table for them; E168 filed (fix, iteration 1)
+
+- **The invariant** (the reviewer session's ruling after E152): a proof may only ever return what the full reader would return on the
+  same bytes, or be refused. A proof row carries no authority, and anyone can write one pinned to the current bytes, so every way the
+  full reader can give another record the cited identity, and then take it as the newest match, must refuse the proof. The rule is
+  written once in `Get-SpecrewCitedTurnProofContext`'s comment (`scripts/internal/bootstrap/HumanAuthorityStore.ps1`).
+- **E152** (round 8, finding-cb095654c75dc451; major): the proof's competitor search looked only at the cited record's message ID and
+  the citation. The full reader also binds any user record whose hook output carries one of the cited record's prompt events, whatever
+  its message ID. The first ledger row for that event gives that record the same identity, and the lookup takes the newer of the two.
+  Reproduced as the reviewer wrote it: an older typed approval, a newer typed rejection with a hook attachment carrying the same prompt
+  event, and a proof written for the approval against the current bytes (the proof context answered Ok and the row was written). With
+  the proof the check returned the approval; the full path returned the rejection. Red `8de8166d8` (2 failures), fix `330463c20`: one of
+  the record's prompt events on any line outside the record's own line and hook chain refuses the proof.
+- **E167** (found by E152's sweep; major; fixed now by the reviewer session's ruling): a newer user line with the cited record's uuid
+  and other text sits under the same hook output, so the full reader binds it to the same identity and takes it as the newest. Its
+  base key differs (other text), and its message ID is not the citation, so the competitor search missed it; a proof row for the older
+  line, re-pinned by hand, held with no transcript read. Reproduced with the copy's prompt ID changed and unchanged. Red `58555449a`
+  (2 failures), fix `852c98543`: a user line with the cited uuid after the chosen line refuses the proof.
+- **The routes**, from `Resolve-SpecrewTranscriptEntryActIdentity` and the newest-match choice, each with the rule that covers it:
+  - bound through one of the record's prompt events, at any depth of attachments: E152's rule ('competitor');
+  - bound through another prompt event whose first ledger row names the citation, and pending (a reservation naming the citation
+    carries some other prompt event): a row naming the citation, the identity or the record's keys with a prompt event not its own
+    refuses ('ledger-elsewhere');
+  - history (a ledger row without a prompt event under the base key) and the id-and-text key itself: the key carries the message ID,
+    so the message-ID scan finds the record ('competitor');
+  - the uuid: E167's rule ('competitor');
+  - a key written with a `\u` escape that a byte scan cannot see: the escape guards ('escaped').
+- **The table** (case 24 of `tests/unit/cited-turn-proof.tests.ps1`): for each route a fixture, a newer competing user record added by
+  that route, a proof row written by hand against the current bytes (the honest row with its occurrences and ledger rows re-derived;
+  none when the context refuses), and the assertion that the outcome equals the full path's. Nine rows: the cited prompt event, directly
+  and two attachments deep; another prompt event with a row naming the citation; pending; history; and four uuid rows (other text with
+  another prompt ID and with the same one, a missed record's copy with other text, the same text in another session). Before the fix
+  the two uuid rows with other text failed and the rest passed; after it all nine are refused. A route found later is one more row.
+- **What case 20 really asserts**: only that a duplicate of the cited line gives the same outcome with the proof as without it. It
+  never asserted that the duplicate is proved. An earlier reading (the reviewer session's, withdrawn) that case 20's duplicate stays
+  provable was wrong. Measured before and after the E152 fix: with two identical lines, the proof context refuses both offsets, because
+  each copy carries the message ID and the cited base key and the competitor search refuses the other. The table's honest rows now say
+  what holds: an exact duplicate falls back to the full path with the same outcome, and an untouched transcript after the table is still
+  proved with no transcript read (cases 1 and 1b cover the same for a bound and a missed turn).
+- **Filed for iteration 2: E168** (minor, cost): a duplicated cited line is never provable, so every check on it reads the transcript.
+  It costs a read, never a wrong answer, and loosening the competitor search inside an authority fix was ruled out. How often it is
+  paid: the code's comments say a host can copy a record on resume, but no fixture records a host doing so. Measured on this crew's own
+  Claude session transcript (99,520 lines, 8,558 user records, through several compactions and resumes): no user record uuid repeats.
+  So on Claude in normal use the cost is not paid; the other hosts are not measured.
+- **Tests**: cited-turn-proof 56 passed, 0 failed. Neighbours green, each in a private home: cited-typed-act-proof,
+  authorization-sender, authorization-consumers, cited-turn-entry-build, hook-handoff-integrity, mint-path-fixtures,
+  review-replay-host-order, transcript-turn-author. Governance -ChangedOnly and the structural set green; the home hook files matched
+  before and after every run.
+- **Class closure**: E152 and E167 closed by their fixes; E168 open for iteration 2. Next in the order: E153.
 
 ### Notes
 
