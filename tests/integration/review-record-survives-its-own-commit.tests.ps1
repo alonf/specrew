@@ -178,6 +178,55 @@ Describe 'DRIFT-007 a project that records a review can still validate' {
         finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    It 'E157: a plan written after the round still goes stale, is called a reviewed file, and the message says where notes go' {
+        # Feature 207 E157 (found in a downstream project on beta42): bookkeeping written into an iteration's plan.md after
+        # the last round counts against the review - that stays - but the message called it "source file(s)" and said
+        # nothing about where such notes belong. A code change beside it is still named as source.
+        $root = New-ReviewedProject
+        try {
+            $plan = 'specs/001-fixture/iterations/001/plan.md'
+            New-Item -ItemType Directory -Path (Join-Path $root '.specify'), (Join-Path $root '.specrew') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $root 'specs/001-fixture/spec.md') -Value "# Feature Specification: Fixture`n`nBody." -Encoding UTF8
+            Set-Content -LiteralPath (Join-Path $root $plan) -Value "# Iteration Plan: 001`n`n**Status**: executing`n**Capacity**: 3/10 points`n" -Encoding UTF8 -NoNewline
+            Set-Content -LiteralPath (Join-Path $root '.specify/feature.json') -Value '{"feature":"001-fixture","feature_directory":"specs/001-fixture"}' -Encoding UTF8
+            Set-Content -LiteralPath (Join-Path $root '.specrew/start-context.json') -Value '{"schema":"v2","session_state":{"active":true,"feature_ref":"001-fixture","iteration_number":"001","boundary_type":"review"}}' -Encoding UTF8
+            Invoke-Git -Root $root -GitArgs @('add', '-A') | Out-Null
+            Invoke-Git -Root $root -GitArgs @('commit', '--quiet', '-m', 'the active feature and its plan') | Out-Null
+            $reviewed = Get-CurrentTree -Root $root
+            $null = Write-StoreResult -Root $root -TargetDigest $reviewed
+            $null = Write-ReviewRecord -Root $root
+            Invoke-Git -Root $root -GitArgs @('add', '-A') | Out-Null
+            Invoke-Git -Root $root -GitArgs @('commit', '--quiet', '-m', 'record the review') | Out-Null
+
+            Set-Content -LiteralPath (Join-Path $root $plan) -Value "# Iteration Plan: 001`n`n**Status**: executing`n**Capacity**: 3/10 points (used: 3)`n`nReview round 2: done.`n" -Encoding UTF8 -NoNewline
+            Invoke-Git -Root $root -GitArgs @('add', '-A') | Out-Null
+            Invoke-Git -Root $root -GitArgs @('commit', '--quiet', '-m', 'bookkeeping after the last round') | Out-Null
+            $errors = @(Get-StaleErrors -Root $root)
+            @($errors).Count | Should -Be 1 -Because 'the changed plan still counts against the review'
+            $errors[0] | Should -Match ([regex]::Escape("1 reviewed file(s) (the iteration's plan.md) have changed since"))
+            $errors[0] | Should -Not -Match 'source file' -Because 'a plan is not product source'
+            $errors[0] | Should -Match ([regex]::Escape('belong in state.md, drift-log.md or the quality/ folder'))
+            $errors[0] | Should -Match ([regex]::Escape('restoring plan.md to its reviewed content clears that change'))
+
+            Set-Content -LiteralPath (Join-Path $root 'src/app.ts') -Value 'export const hello = () => "CHANGED";' -Encoding UTF8
+            Invoke-Git -Root $root -GitArgs @('add', '-A') | Out-Null
+            Invoke-Git -Root $root -GitArgs @('commit', '--quiet', '-m', 'and a code change') | Out-Null
+            $both = @(Get-StaleErrors -Root $root)
+            @($both).Count | Should -Be 1
+            $both[0] | Should -Match ([regex]::Escape("1 source file(s) and the iteration's plan.md have changed since")) -Because 'a code change is never described as only a plan change'
+            $both[0] | Should -Match 'src/app\.ts'
+
+            # Restoring the plan to its reviewed content clears the plan's part, as the advice says; the code change stays.
+            Invoke-Git -Root $root -GitArgs @('checkout', 'HEAD~2', '--', $plan) | Out-Null
+            Invoke-Git -Root $root -GitArgs @('commit', '--quiet', '-m', 'restore the plan') | Out-Null
+            $restored = @(Get-StaleErrors -Root $root)
+            @($restored).Count | Should -Be 1
+            $restored[0] | Should -Match '1 source file\(s\) have changed since'
+            $restored[0] | Should -Not -Match 'plan\.md'
+        }
+        finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     It 'W48: a review recorded alongside a bundle refresh still validates' {
         # PINS EXISTING PROTECTION, found by a failed mutation proof: this detector needs no machinery
         # overlay, because both tree-ids are reviewed-state DIGEST trees and the digest's machinery
