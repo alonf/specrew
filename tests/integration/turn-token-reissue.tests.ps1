@@ -332,6 +332,78 @@ try {
         $hR = @(Get-History -StateRoot $stR)
         Assert-True ($hR.Count -eq 1 -and [string]$hR[0].used_token -ceq $tok1) ('E155 ({0}): and the history names the previous turn''s token as used' -f $point)
     }
+
+    # ============ E155, the lock itself (the reviewer session's three questions, 19 Dec 23:58) =======================
+    # The lock is an open handle on turn-token.lock with FileShare.None, never the file's presence: the system releases the
+    # handle when its process ends, and a file left on disk locks nothing. Each side waits up to 10 s, then calls it busy.
+    Write-Host '  --- E155 lock: a lock file left on disk, by nobody or by a process that was killed, blocks nothing ---'
+    $rootL = New-ProjectRoot
+    $stL = (Get-SpecrewTurnEndPaths -ProjectRoot $rootL -HostKind 'claude' -SessionId 'E155-leftover').StateRoot
+    New-Item -ItemType Directory -Path $stL -Force | Out-Null
+    $lockL = Join-Path $stL 'turn-token.lock'
+    [IO.File]::WriteAllText($lockL, '')
+    $swL = [Diagnostics.Stopwatch]::StartNew()
+    $tokL = Write-SpecrewTurnToken -StateRoot $stL -TurnId 'turn-1' -ReuseUnconsumed -PromptEvent -PromptKey 'after-leftover'
+    $msL = $swL.ElapsedMilliseconds
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokL) -and $msL -lt 2000) ('E155 lock: with a lock file on disk and no process holding it, the prompt hook issues a token at once ({0} ms)' -f $msL)
+    $null = Write-SpecrewTurnCommitPending -StateRoot $stL -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tokL
+    $lineL = Complete-SpecrewTurnEnd -StateRoot $stL -Blocked $false
+    Assert-True ([string]$lineL.token -ceq 'consumed' -and [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $stL))) 'E155 lock: and the Stop uses that token up'
+    # A process that held the lock and was killed: its handle goes with it, the file stays.
+    $holderArgs = @{ FilePath = 'pwsh'; PassThru = $true; ArgumentList = @('-NoProfile', '-NonInteractive', '-Command', ("`$h = [IO.File]::Open('{0}', 'OpenOrCreate', 'ReadWrite', 'None'); Start-Sleep -Seconds 120" -f $lockL.Replace("'", "''"))) }
+    if ($IsWindows) { $holderArgs['WindowStyle'] = 'Hidden' }  # Start-Process takes -WindowStyle on Windows only
+    $holderProc = Start-Process @holderArgs
+    $held = $false
+    $swH = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $held -and $swH.Elapsed.TotalSeconds -lt 30) {
+        try { $probe = [IO.File]::Open($lockL, 'OpenOrCreate', 'ReadWrite', 'None'); $probe.Dispose(); Start-Sleep -Milliseconds 100 } catch { $held = $true }
+    }
+    Assert-True $held 'E155 lock: (setup) another process holds the lock'
+    $holderProc.Kill(); $holderProc.WaitForExit()
+    Assert-True (Test-Path -LiteralPath $lockL -PathType Leaf) 'E155 lock: (setup) the killed process left the lock file on disk'
+    $swK = [Diagnostics.Stopwatch]::StartNew()
+    $tokK = Write-SpecrewTurnToken -StateRoot $stL -TurnId 'turn-2' -ReuseUnconsumed -PromptEvent -PromptKey 'after-kill'
+    $msK = $swK.ElapsedMilliseconds
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokK) -and $msK -lt 2000) ('E155 lock: after the holder is killed, the next prompt hook issues a token at once ({0} ms)' -f $msK)
+
+    Write-Host '  --- E155 lock: a busy lock at the prompt hook gives no token line, and the next prompt recovers ---'
+    $rootW = New-ProjectRoot
+    $stW = (Get-SpecrewTurnEndPaths -ProjectRoot $rootW -HostKind 'claude' -SessionId 'E155-busy-writer').StateRoot
+    New-Item -ItemType Directory -Path $stW -Force | Out-Null
+    $holdW = [IO.File]::Open((Join-Path $stW 'turn-token.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        $swW = [Diagnostics.Stopwatch]::StartNew()
+        $busyPrompt = Invoke-Provider -ProjectRoot $rootW -Event 'UserPromptSubmit' -SessionId 'E155-busy-writer' -Prompt 'while busy' -MessageId 'pb-1' -MessageIdentity 'declared'
+        $sW = [int]$swW.Elapsed.TotalSeconds
+    }
+    finally { $holdW.Dispose() }
+    Assert-True ([string]::IsNullOrWhiteSpace((Get-HandedToken $busyPrompt.Out)) -and [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $stW)) -and $sW -ge 9) ('E155 lock: a prompt hook that cannot take the lock in 10 s prints no token line and writes no token ({0} s)' -f $sW)
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'no token this turn', '-ProjectRoot', $rootW, '-AsJson')
+    $identityW = try { [string]($r.Out | ConvertFrom-Json).identity } catch { '' }
+    Assert-True ($r.Code -eq 0 -and $identityW -ceq 'absent') ('E155 lock: the agent''s declaration without a token is the host-without-token case, written unanchored (exit {0}, identity "{1}")' -f $r.Code, $identityW)
+    $stopW = Invoke-Provider -ProjectRoot $rootW -Event 'Stop' -SessionId 'E155-busy-writer' -Reply 'the reply of the busy turn'
+    Assert-True (-not $stopW.Out.Contains('<<<SPECREW-STOP-BLOCK>>>')) 'E155 lock: and that turn''s Stop does not block'
+    $null = Complete-SpecrewTurnEnd -StateRoot $stW -Blocked $false
+    $nextW = Invoke-Provider -ProjectRoot $rootW -Event 'UserPromptSubmit' -SessionId 'E155-busy-writer' -Prompt 'lock free again' -MessageId 'pb-2' -MessageIdentity 'declared'
+    $tokW = Get-HandedToken $nextW.Out
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'next turn', '-ProjectRoot', $rootW, '-Token', $tokW, '-AsJson')
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokW) -and $r.Code -eq 0) ('E155 lock: the next prompt, with the lock free, is handed a token by itself and its declaration is accepted (refusal: {0})' -f (($r.Err -replace '\s+', ' ').Trim()))
+
+    Write-Host '  --- E155 lock: a busy lock at the Stop leaves the token, which is then refused as used and replaced ---'
+    $rootS = New-ProjectRoot
+    $stS = (Get-SpecrewTurnEndPaths -ProjectRoot $rootS -HostKind 'claude' -SessionId 'E155-busy-stop').StateRoot
+    $pS = Invoke-Provider -ProjectRoot $rootS -Event 'UserPromptSubmit' -SessionId 'E155-busy-stop' -Prompt 'a turn' -MessageId 'ps-1' -MessageIdentity 'declared'
+    $tokS = Get-HandedToken $pS.Out
+    $null = Write-SpecrewTurnCommitPending -StateRoot $stS -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tokS
+    $holdS = [IO.File]::Open((Join-Path $stS 'turn-token.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { $lineS = Complete-SpecrewTurnEnd -StateRoot $stS -Blocked $false 2>$null }
+    finally { $holdS.Dispose() }
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokS) -and [string]$lineS.token -ceq 'kept' -and [string]$lineS.used_token -ceq $tokS -and (Read-SpecrewTurnToken -StateRoot $stS) -ceq $tokS) ('E155 lock: a Stop that cannot take the lock leaves the token on disk and its history line names it as used (token "{0}", used "{1}")' -f [string]$lineS.token, [string]$lineS.used_token)
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'late', '-ProjectRoot', $rootS, '-Token', $tokS, '-AsJson')
+    Assert-True ($r.Code -ne 0 -and (($r.Err -replace '\s+', ' ') -match 'was used: it ended an earlier turn')) ('E155 lock: a later declaration with that token is refused as used (got: {0})' -f (($r.Err -replace '\s+', ' ').Trim()))
+    $nS = Invoke-Provider -ProjectRoot $rootS -Event 'UserPromptSubmit' -SessionId 'E155-busy-stop' -Prompt 'the next turn' -MessageId 'ps-2' -MessageIdentity 'declared'
+    $tokS2 = Get-HandedToken $nS.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokS2) -and $tokS2 -cne $tokS -and (Read-SpecrewTurnToken -StateRoot $stS) -ceq $tokS2) 'E155 lock: and the next prompt''s writer replaces it with a new token'
 }
 finally {
     foreach ($r in $roots) { if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue } }
