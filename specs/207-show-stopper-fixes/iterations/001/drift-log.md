@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 66
-**Resolution rate**: 85% (56/66 resolved; DRIFT-066, records, open on E152 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 67
+**Resolution rate**: 84% (56/67 resolved; DRIFT-067, E160 and E161 fixed, open on two sweep items brought for a ruling; DRIFT-066, records, open on E152 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3047,6 +3047,63 @@ The following resolution strategies remain available if drift is detected later 
   gets a failing test that reproduces the reviewer's scenario before any fix; a scenario that cannot be reproduced stops that finding. One
   bug per commit, red first, never a test pushed without its fix. Then round 9.
 - **Class closure**: open until the fixes and their sweeps are in.
+
+### DRIFT-067 — E147 is in; the reviewer's reading of it finds E160 (the validator's ledger reader) and E161 (the preflight's twin), both fixed (fix, iteration 1)
+
+- **E147**, fixed in `efc45504e` (CI green: Specrew CI 50455779076, Test 50455779179, Cross-Platform 50455779101). The reviewer session
+  accepted the `plan.md` mask and asked for three things in the record:
+  - **A deliberate difference from the brief.** The brief said the Status move is forward; the mask accepts any value of the validator's
+    enum to any other. The mask decides whether a change can be a change of design, and a move between two lifecycle words is not one in
+    either direction. Forward-only is the writer's rule (the mirror never moves Status back); a backward word written by hand still says
+    nothing about the design. The reviewer session accepted this.
+  - **The mirror's real writers.** Cases 1 and 2 call the two writers the mirror calls (`Set-SpecrewMarkdownMetadataLine`,
+    `Set-SpecrewPlanCompletedDate`); case 7 runs the review-signoff crossing. `373467b16` adds case 8, the retro and closeout crossings run
+    through `Sync-SpecrewCrossingMirrors` itself. It also corrects the Completed-added case: the plan helper took Completed as a `[string]`,
+    which turns `$null` into an empty string, so that case had an empty Completed line (the placeholder case again). Corrected, it passes
+    against `efc45504e`: the fix handled the added line, and only the test was weak.
+  - **The half-updated install.** The test covers the engine half only; there is no fixture of beta42 validator bytes. Both mixes fail
+    toward the old behaviour: an old gate classifies `plan.md` by path, and a gate without the two trees keeps `plan.md` as source. The
+    remaining proof is the real old-to-new run: the downstream projects after the next beta.
+- **Lane**, ruled by the reviewer session: the suite stays in `f207-i001-suites` (about 205 s now with E160's cases); no limit changed and no
+  lane added. After the last fix of this rework every lane is timed once with the real home, with one proposal for the maintainer for any
+  lane above 80%.
+- **E160** (major, found by the reviewer session on `efc45504e`): E147's ledger reader (`Get-SpecrewLedgerTaskStatuses`) took a task key
+  only as T and digits. A downstream project on beta42 keeps a ledger written by Specrew's own writer whose 13 task ids are of the forms
+  D01, C01, U01, A01, V02, RV and RW; none matched, so the validator kept reading the plan's cells and E147's validator fault stayed. In a
+  mixed ledger the reader also gave the status under a key it did not take to the T task before it. What a task id is, measured: the writer
+  writes each Task cell of the plan's table as it is, both plan-table parsers take the cell trimmed with no other rule, and the writer's own
+  reader takes any key without a colon. Red `56f0af2cc` (5 failures), fix `ee059b08d`: the reader takes the writer's keys (no colon, no
+  space at either end), and any other line at a key's depth ends the task before it.
+- **E161** (found with E160, older than this feature's fixes): the boundary preflight's task-state check had the same reader and the same
+  carry-over (`Get-SpecrewGatePreflightTaskState`), and its list reader for state.md (`ConvertFrom-SpecrewGatePreflightIdList`) kept only
+  T-and-digits ids. For such a project the check saw no task and passed whatever state.md said. Red `9ff1e635c` (3 failures), fix
+  `49a5cb3ae`: both readers take the same ids as E160's.
+- **Sweep**, every other place in the product that assumes T and digits, and what it means for a project with ids such as D01:
+  1. `scripts/internal/task-progress.ps1:259` (`Get-TaskProgressDerivedStatusHints`, iteration 1 only): tasks.md checkboxes are read only
+     for T-and-digits ids. For D01 ids no hint is taken, so a sync that creates a missing ledger entry starts it at pending even when
+     tasks.md marks it done, and the Last Completed Task divergence note is never given. The ledger, kept by `Set-TaskStatus`, is not
+     affected. Minor.
+  2. `scripts/internal/bootstrap/HandoverStore.ps1:503` (`Get-SpecrewIterationLedgerProgress`): a fallback reader; both callers load the
+     task-progress helpers and take the in-memory derivation first. It is reached for iteration 2 or later with no `plan.md`, or when the
+     file is loaded alone. For D01 ids the handover shows no progress line; in a mixed ledger it gives a D01 entry's title and status to the
+     T task before it. Minor, display only.
+  3. `scripts/internal/bootstrap/HandoverStore.ps1:562` (`Get-SpecrewTaskListProgress`, the tasks.md fallback for iteration 1): for D01
+     ids no progress line. Minor, display only.
+  4. `scripts/internal/continuous-co-review/tracker-honesty-check.ps1:96, 125, 168, 189` (the sign-off gate's tracker-only bypass,
+     F-198 FR-020): Last Completed Task and the review's verdict rows must be T and three digits, and the ledger is read only as flat
+     `T001: done` lines, so the real writer's nested ledger is never honest, for any ids. It fails closed: the gate falls through to the
+     stale block as before (its own comment says so), so the cost is at worst a re-review, never a false green. No change.
+  5. `scripts/internal/specrew-consumer-language.ps1:41` and `extensions/specrew-speckit/validators/handoff-governance-validator.ps1:339`
+     to 408: detectors of unglossed ids in human-facing prose, narrow on purpose (T and three digits, FR, SC, NFR, US). For D01 ids an
+     unglossed id is not flagged. A detection gap, not task data. No change.
+  6. The same class without T and digits, in the writer's own reader (`Get-TaskProgressState`, `scripts/internal/task-progress.ps1:324`):
+     the validator accepts a Task cell with a colon, the writer writes it as it is, and its own reader reads that key as nothing and gives
+     the fields under it to the task before. Not filed; brought to the reviewer session.
+  7. Measured beside the sweep (a probe on a temp project, private home): the writer puts every task that is neither done nor in progress
+     under state.md's Tasks Remaining, while the preflight expects every task that is not done. With one task in progress, the state.md the
+     real writer writes fails the task-state check (expected remaining T002 and T003, actual T003). Older than 207, for any ids. Not filed;
+     brought to the reviewer session for a ruling.
+- **Class closure**: E160 and E161 are closed by their fixes; items 6 and 7 wait for a ruling. Next in the order: E152.
 
 ### Notes
 
