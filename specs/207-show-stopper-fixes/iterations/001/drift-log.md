@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 69
-**Resolution rate**: 83% (57/69 resolved; DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E153 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 70
+**Resolution rate**: 81% (57/70 resolved; DRIFT-070, E153 fixed, open on E169, a known issue beyond 207; DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E154 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -2647,7 +2647,8 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   - Measured on the approvals recorded in four features here: 205 and 206 have none that name their message, 203 has 10 of 15, 207
     has 5 of 5. Approvals from a version without that field do not count, so a repeated specify sync of such a feature refuses.
   - That refusal changes no file and not the recorded boundary, and later boundaries are not blocked. It says that nothing needs to
-    be redone now. Measured: the next approval the human types, for a later boundary, ends it.
+    be redone now. Measured: the next approval the human types, for a later boundary, ends it. (No longer so: E153, DRIFT-070, removed the
+    exception; only the typed answers or the skip line end the refusal.)
 - **The way on loses no answers**: an older file is moved inside the feature's folder, each time to a folder that does not exist yet;
   a lost agenda is restored alone, because the file can hold newer lens answers than the last commit; an unreadable file is copied
   aside first.
@@ -2661,7 +2662,8 @@ eview-stop-answers.Tests.ps1 case "a line typed for one
   showing another feature's agenda hides that a skipped workshop was opened again; the gate and the state reader still agree. E128 stays as filed.
 - **Release notes owed**: that `specify` now needs the typed workshop answers or the one line that skips the workshop, with the line;
   what a person with a workshop from beta2 or earlier sees, and that nothing is lost; and that a feature approved past specify with an
-  older version may be refused when its specification is synced again, until the next approval is typed. The E129 known-issue line gets
+  older version may be refused when its specification is synced again, until the next approval is typed (superseded by E153, DRIFT-070:
+  until the typed answers or the skip line). The E129 known-issue line gets
   a second sentence for E111 (the reviewer session's answer, 17 Dec): "One typed line that resets the review allowance can count twice
   there. Both were measured with simulated payloads; no real host was checked."
 - **Class closure**: `tests/integration/specify-workshop-evidence.tests.ps1`, through the shipped workshop scripts, the prompt hook, the
@@ -3196,6 +3198,68 @@ The following resolution strategies remain available if drift is detected later 
   review-replay-host-order, transcript-turn-author. Governance -ChangedOnly and the structural set green; the home hook files matched
   before and after every run.
 - **Class closure**: E152 and E167 closed by their fixes; E168 open for iteration 2. Next in the order: E153.
+
+### DRIFT-070 — E153: the past-specify exception removed; E169 filed, approvals on record are bound to the typed words only; skill delivery measured (fix, iteration 1)
+
+- **E153** (round 8, finding-ee3563f12f35a484; major): the specify gate's exception for a feature already approved past specify
+  (`Get-SpecrewFeatureApprovalPastSpecify`, `scripts/internal/design-analysis-gate.ps1`, from DRIFT-058) read a history entry's
+  `feature_ref` and `to_boundary`. An agent can write both, and nothing checks them against the typed turn. Reproduced through the
+  E127 suite's helpers: an approval written for another feature with its `feature_ref` edited, and the route the sweep found beside
+  it, a typed `approved for specify` with its entry's boundaries edited to clarify -> plan. Both let the feature through without its
+  typed workshop answers.
+  - **Ruled** (the reviewer session, 19 Dec, option 3 of three): remove the exception rather than bind it. Binding to the packet the
+    human answered is about two points of new code with weaknesses of its own, and a convenience that can be forged is worse than
+    none at this gate. Without it the gate asks for what DRIFT-058 defines: the typed answers, or the human's own line that skips the
+    workshop. The refusal changes no file, does not move the recorded boundary and blocks no later boundary.
+  - Red `f1ea2195b` (7 failures), fix `ec9728134`. In `tests/integration/specify-workshop-evidence.tests.ps1`: two new cases (the
+    relabel to another feature, the relabel to plan), both refused; four cases changed from the exception to the refusal:
+    `[approved past specify]`, `[older workshop file, approved past specify]`, `[and back]` through the boundary sync, and
+    `[approvals of an older version]`, which now asserts that the refusal promises no approval will end it and that a later typed
+    approval leaves it as it was. The other E127 suites never relied on the exception.
+  - The refusal keeps "Nothing written is lost. What is still open:" and its list; the sentence for approvals of an older version is
+    removed.
+  - **DRIFT-058 corrected**: its sentence "Measured: the next approval the human types, for a later boundary, ends it" and its
+    release note "until the next approval is typed" no longer hold; both now point here.
+- **E169, filed (major, not fixed in 207; a known issue for beta43; the reviewer session takes the class to the maintainer with a
+  proposal to bind approvals to what was shown)**: the gates that read `.specrew/start-context.json`'s approval history trust fields
+  that only the entry itself states. Found by E153's sweep: a read-only audit, then each main point checked by the crew. The causes:
+  - the sender check binds only the verdict text and its act kind to the typed turn. `to_boundary`, `from_boundary`, `feature_ref`,
+    the crossing and the iteration are the entry's own text, and one typed turn can back any number of copied entries;
+  - the readers run the sender check only when `evidence_source` starts with `hook-captured`, so a hand-written entry with another
+    source is not checked at all;
+  - the shape validator checks `authorization_id` only when the field is present, and the id is a hash anyone can recompute.
+  The decision points, most severe first. Each function's text is byte-identical at `v0.40.0-beta42` (hashed); the sender check
+  differs only by E127's read-only switch, which does not change its answer:
+  1. `Find-SpecrewCycleScopedAuthorization` (`shared-governance.ps1`), behind `Test-SpecrewBoundaryAuthorization` (every boundary
+     sync and before-implement) and `Get-SpecrewUnreconciledBoundary` (the sync ratchet and the validator's state-advance check): it
+     matches on the entry's own boundaries and position. A genuine approval copied with another `to_boundary` covers that crossing;
+     an earlier cycle's or another feature's approval copied to the end counts as current. Read and quoted; not run.
+  2. The review round launch floor (`Resolve-ReviewCampaignLaunchAuthority`, `Get-ReviewCampaignBeforeImplementVerdict`): it
+     trusts `to_boundary` and `feature_ref`, not the iteration, and accepts non-hook entries and hook entries with no
+     `turn_identity`. Whether another launch check asks for an approval of the current cycle was not verified.
+  3. The ratchet's shortcut on `last_authorized_boundary`, and `correction_history` invalidations, which set the effective cursor
+     from a parsed verdict text with no turn.
+  4. `Get-SpecrewUnauthorizedSourceDrift` (the Stop hook's source-write guard and the validator's stop): it trusts the cursor and
+     the newest entry's `auth_commit_hash`.
+  5. `readiness-verdict.ps1`: READY from any entry to before-implement (advisory, quoted in the packet).
+  6. `Test-ApprovedFeatureStatusVerdictEvidence`: any entry with an authorizing human and "approv" in its text satisfies a spec's
+     `Status: Approved`.
+  7. `Get-SpecrewClosedFeatureRef`: the newest feature-closeout entry's `feature_ref` decides whether a closed feature reopens at
+     specify (a typed approval for specify is still needed).
+  8. Deny direction only: a forged `crossing_id` makes a real new approval read as a duplicate and not be written.
+  Display and advisory readers grant nothing. In the conformance provider, `$hasBoundaryAuthorization` is assigned and never read.
+- **Skill delivery, measured** for the beta43 notes: five skill files seeded from `v0.40.0-beta42` into a temp project (the
+  design-workshop skill on four hosts, the gate-stop skill on Claude, the only host beta42 had it on), with a private home. This
+  head's `deploy-squad-runtime.ps1`, the step `specrew update` runs from the module (`scripts/specrew-update.ps1:1264`), reported
+  would-update in a dry run, then updated all five; each then equals this head's copy. The skill writer compares content, never the
+  version, so E132 (no delivery between builds of one version) is about templates only.
+- **Tests**: specify-workshop-evidence 93 passed, 0 failed. Neighbours green, each in a private home: design-gate-runtime-hardening
+  (integration and unit), spec-not-yet-authored, design-analysis-gate-refusal, design-analysis-gate,
+  design-gate-code-implementation-artifact, design-gate-v2-startcontext, product-domain-lens, specify-workshop-routing. Governance
+  -ChangedOnly and the structural set green; home hook files matched before and after every run. CI on `ec9728134` green at attempt
+  1 (Specrew CI 50488764206, Test 50488764179, Cross-Platform Validation 50488764108).
+- **Class closure**: E153 closed by its fix. E169 open, beyond 207's remaining budget. Next: the beta43 label and notes; after the
+  beta, E154 to E156 and E157, before round 9.
 
 ### Notes
 
