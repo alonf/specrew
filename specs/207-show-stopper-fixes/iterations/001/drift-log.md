@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 67
-**Resolution rate**: 84% (56/67 resolved; DRIFT-067, E160 and E161 fixed, open on two sweep items brought for a ruling; DRIFT-066, records, open on E152 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 68
+**Resolution rate**: 84% (57/68 resolved; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E152 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3103,7 +3103,49 @@ The following resolution strategies remain available if drift is detected later 
      under state.md's Tasks Remaining, while the preflight expects every task that is not done. With one task in progress, the state.md the
      real writer writes fails the task-state check (expected remaining T002 and T003, actual T003). Older than 207, for any ids. Not filed;
      brought to the reviewer session for a ruling.
-- **Class closure**: E160 and E161 are closed by their fixes; items 6 and 7 wait for a ruling. Next in the order: E152.
+- **Class closure**: E160 and E161 are closed by their fixes. Items 6 and 7 were ruled in DRIFT-068: item 7 fixed as E162, item 6 filed as E163,
+  items 1 to 3 as E164 and item 4 as E165, all three for iteration 2.
+
+### DRIFT-068 — The reviewer session's rulings on the E160 sweep: E162 fixed (the preflight's task-state rule); E163 to E166 filed for iteration 2 (fix, iteration 1)
+
+- **E162** (sweep item 7 of DRIFT-067; fixed now, by the reviewer session's ruling): the boundary preflight's task-state check expected
+  every task not done under state.md's Tasks Remaining, while task-progress.ps1's summary writer (`Update-IterationStateFromTaskProgress`)
+  leaves an in-progress task out of it. Whenever a task was in progress, the state.md Specrew writes failed the check. It could not wait:
+  E161 turns the check on for the downstream project with D01-style ids, whose state.md says Remaining none with three tasks in progress,
+  so a beta with E161 and without this fix would newly block that project's next boundary.
+  - **The two writers**, measured: task-progress.ps1 (from the ledger) puts done and complete in neither list, in-progress under In
+    Progress and every other status under Tasks Remaining. `resume-iteration.ps1` (from the plan's cells) leaves blocked and deferred in
+    neither list, puts needs-rework under In Progress, moves a pending task into In Progress in continue mode, and empties In Progress in
+    replan mode. No product document defines which tasks belong in which list.
+  - **The condition the reviewer session set, answered**: no boundary sync rewrites state.md before its preflight.
+    `sync-boundary-state.ps1` runs the preflight before any state write and calls no task-summary writer, so state.md reaches the check
+    as its last writer left it (the task writer, the resume helper or a hand edit). That holds for all nine boundaries.
+  - **The rule, as ruled**: every in-progress task under In Progress; no done task in either list; every pending task in one of the
+    two lists; both lists name only ledger tasks; nothing about blocked, deferred or needs-rework. Invalid statuses still fail.
+  - **The message** names each disagreeing id with its ledger status and the list it was expected in, then gives the repair as the
+    two lines task-progress.ps1 would write from the ledger.
+  - Red `0fe4d982d` (8 failures), fix `4d0ff2f73`. The tests: the task writer's own state.md for done, in-progress and pending, for
+    the downstream shape, and for blocked, deferred and needs-rework; the three unasserted statuses in either list or neither; one file
+    with all four disagreements; the resume helper's writes (with a blocked task, continue mode writes nothing; continue mode with five
+    statuses and the continue-mode move pass; replan mode fails, naming the in-progress task); and a structural guard that the sync calls
+    no task-summary writer before its preflight, so a later change there would show that the strict rule could be reconsidered.
+- **Filed for iteration 2** (all minor):
+  - **E163** (sweep item 6): a plan Task cell containing a colon is accepted by the validator, written as it is by the ledger writer,
+    then read back as nothing by the writer's own reader (`Get-TaskProgressState`), which gives the fields under it to the task before.
+    The refusing side should be the validator, at planning, so the writer never sees such an id (the reviewer session's reading).
+  - **E164** (sweep items 1 to 3): other task id forms in three readers. The iteration 1 hints from tasks.md checkboxes
+    (`Get-TaskProgressDerivedStatusHints`) and the two handover progress fallbacks (`Get-SpecrewIterationLedgerProgress`,
+    `Get-SpecrewTaskListProgress`) take only T and digits; the ledger fallback also gives an untaken key's title and status to the task
+    before it.
+  - **E165** (sweep item 4): the sign-off gate's tracker-only bypass (`tracker-honesty-check.ps1`, F-198 FR-020) reads the ledger only
+    as flat `T001: done` lines, so it can never apply to the nested ledger Specrew writes, for any ids. It fails closed, but a bypass
+    nobody can take is a broken feature: repair it to read the real ledger, or remove it.
+  - **E166**: `resume-iteration.ps1` and the `resume-state-repair` skill write state.md's two lists from the plan's cells, which E147
+    found no writer keeps, by a rule of their own (above); replan mode empties In Progress while the ledger still has a task in progress.
+    They should follow task-progress.ps1's rule from the ledger. The same entry carries the gap that no command rewrites state.md's two
+    lists from the ledger on its own (the boundary sync does not, and the task writer has no command): that is why E162's message gives
+    the two lines to write by hand.
+- **Class closure**: E162 closed by its fix; E163 to E166 are open for iteration 2. Next in the order: E152.
 
 ### Notes
 
