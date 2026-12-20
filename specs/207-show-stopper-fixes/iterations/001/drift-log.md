@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 74
-**Resolution rate**: 78% (58/74 resolved; DRIFT-074, records, E186 filed for proposal 222; DRIFT-073, E169 partly fixed in 207 (P1, E185, HF10, the answered mode built) and its reader binding moved to proposal 222; DRIFT-072, records, open on E181 to E184, to be fixed in 207; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, E169 partly fixed in 207 and its binding moved to proposal 222 (DRIFT-073); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 75
+**Resolution rate**: 79% (59/75 resolved; DRIFT-075, E181, E182 and E184 fixed, E183 open on its notes line; DRIFT-074, records, E186 filed for proposal 222; DRIFT-073, E169 partly fixed in 207 (P1, E185, HF10, the answered mode built) and its reader binding moved to proposal 222; DRIFT-072, records, E181, E182 and E184 fixed (DRIFT-075), open on E183; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, E169 partly fixed in 207 and its binding moved to proposal 222 (DRIFT-073); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3473,6 +3473,33 @@ The following resolution strategies remain available if drift is detected later 
     in the hooks, a reader and location rule for Grok's log, and the Cursor-detection rename belong to 222 and the
     host-support follow-up.
 - **Class closure**: records only. E186 open, for proposal 222.
+
+### DRIFT-075 — E181, E182 and E184 fixed; E183's notes line open on two facts found for it (fix and records, iteration 1)
+
+- **E182 fixed** (major downstream): red 36d859b16 (2), fix 0885392c1, follow-up fad131bd4.
+  - The coordinator fragment's rules 14A and 14B are list items, so the composed Squad coordinator file passes MD046. This
+    repository's composed copy now lints clean.
+  - The boundary lint step skips `.github/agents/squad.agent.md` by its exact path. Every other agent file is still linted.
+  - fad131bd4 (the reviewer session, 00:10 on 21 Dec) drops this repository's `.markdownlintignore` entry for the file
+    (B4F-161), so this repository's lint covers the composed block.
+- **E184 fixed** (minor, wording): red 3ee612d45 (crew, 2) and 2bee9f588 (human, 2), fix a92d9b8d0.
+  - A line naming a follow-up is told it is a follow-up, with its severity. An id no finding in the review has is told it is
+    unknown, with the id shape. Both use the accepted wording.
+  - This applies to the crew's `--propose-defer` and `--dispute`, and to the human's typed defer, drop or fix line, which said
+    "the finding it names is not open" (the reviewer session, 00:10 on 21 Dec).
+  - A blocking or major finding already closed keeps the "not open" text.
+- **E181 fixed** (minor): red 4e74c58ad (1), fix 57837d230. The governance check also tests the event's stored response text,
+  read from the hashtable, so an event holding the handoff block no longer warns `handoff-block-missing`.
+- **E183, open on two facts** found while checking the "other files" the filing left unchecked:
+  - The update also rewrites `scripts/internal/atomic-write.ps1` (`deploy-squad-runtime.ps1:998-1000`). The digest strips it
+    downstream with the other two (`worktree-reviewer.ps1:144-146`), so the accepted line's review sentence holds, but the
+    file is not named.
+  - The update rewrites the `specrew-governance` block of a project's `.github/agents/squad.agent.md` (`deploy-squad-runtime.ps1`,
+    `Set-ManagedBlock`). That file is not in the digest's machinery list, and no `.specrew-managed` marker covers it.
+    Beta44 changes that block (E182), so after the update the file shows as changed, and most likely a finished review
+    reads as out of date. This was read from the code, not run.
+  - Both were sent to the reviewer session for a ruling on the notes line. The line stays as accepted in DRIFT-072 until then.
+- **Class closure**: E181, E182 and E184 closed by their fixes. E183 stays open until the notes line is ruled.
 
 ### Notes
 
