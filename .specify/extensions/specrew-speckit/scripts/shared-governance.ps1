@@ -5368,7 +5368,11 @@ function Invoke-MarkdownLintAutoFix {
     # finding-f2ddb1d3c354dc5f), the violations (round 4, finding-47ea153bdf4733aa). A return that builds its own subset
     # is how each was lost, so no return does.
     $launchable = New-Object System.Collections.Generic.List[string]
-    $hashesBefore = @{}
+    # Keyed ORDINALLY (round 8, finding-904cecaf0412e15b, E156): a PowerShell hashtable compares keys without case, so on a
+    # case-sensitive checkout 'docs/Guide.md' and 'docs/guide.md' shared one entry and the one listed last overwrote it: a
+    # real repair was missed, or an untouched twin named as repaired. On a case-insensitive file system the two spellings
+    # are one file, and each key then holds that one file's hash, so ordinal keys are right there too.
+    $hashesBefore = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     $violations = New-Object System.Collections.Generic.List[string]
     $unchecked = New-Object System.Collections.Generic.List[object]
     $complete = {
@@ -8195,7 +8199,10 @@ function Test-SpecrewDeployedExtensionIntegrity {
 
     $extensionRoot = Join-Path $ProjectRoot '.specify/extensions/specrew-speckit'
     if (-not (Test-Path -LiteralPath $extensionRoot -PathType Container)) { return $result }
-    $actual = @{}
+    # Keyed ORDINALLY (E171, found by E156's sweep): a PowerShell hashtable folds case, so on a case-sensitive checkout a
+    # case twin of a managed file, holding its recorded bytes, overwrote that file's entry and its change went unreported.
+    # On a case-insensitive file system the two spellings are one file and one entry.
+    $actual = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in (Get-SpecrewDeployedExtensionManifest -ExtensionRoot $extensionRoot)) { $actual[[string]$entry.path] = [string]$entry.sha256 }
 
     $drifted = [System.Collections.Generic.List[string]]::new()
@@ -8666,8 +8673,15 @@ function Get-SpecrewReviewCoverageLine {
     } else { 'rounds remaining unknown' }
     $shortTree = ([string]$state.covered_tree)
     if ($shortTree.Length -gt 8) { $shortTree = $shortTree.Substring(0, 8) }
-    return ('Review coverage: last delivered review {0} covered tree {1}; {2} source file(s) changed since; {3}.' -f `
-            [string]$state.last_delivered_run, $shortTree, [int]$state.source_drift_count, $roundsText)
+    # Feature 207 E157: what moved, in words that never call a plan "source" nor code only a plan, and the advice when a
+    # plan moved. The count is the same drift as before.
+    $driftWording = $null
+    try { $driftWording = Get-SpecrewReviewDriftWording -Paths @($state.source_drift) -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $ProjectRoot) } catch { $driftWording = $null }
+    $countedText = if ($null -ne $driftWording) { [string]$driftWording.counted } else { '{0} source file(s)' -f [int]$state.source_drift_count }
+    $line = ('Review coverage: last delivered review {0} covered tree {1}; {2} changed since; {3}.' -f `
+            [string]$state.last_delivered_run, $shortTree, $countedText, $roundsText)
+    if ($null -ne $driftWording -and -not [string]::IsNullOrWhiteSpace([string]$driftWording.advice)) { $line = $line + ' ' + [string]$driftWording.advice }
+    return $line
 }
 
 # ---------------------------------------------------------------------------------------------------
@@ -9025,9 +9039,12 @@ function Test-SpecrewIterationSealIntegrity {
     if ($null -eq $seal -or -not $seal.PSObject.Properties['sealed_files']) { return $result }
     if (-not (Test-Path -LiteralPath $IterationDirectory -PathType Container)) { return $result }
 
-    $actual = @{}
+    # Keyed ORDINALLY (E170, found by E156's sweep): a PowerShell hashtable folds case, so on a case-sensitive checkout a
+    # case twin of a sealed file, holding its sealed bytes, overwrote that file's entry and both its change and the
+    # addition went unreported. On a case-insensitive file system the two spellings are one file and one entry.
+    $actual = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in (Get-SpecrewIterationSealManifest -IterationDirectory $IterationDirectory)) { $actual[[string]$entry.path] = [string]$entry.sha256 }
-    $sealed = @{}
+    $sealed = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($entry in @($seal.sealed_files)) { $sealed[[string]$entry.path] = [string]$entry.sha256 }
 
     $drifted = [System.Collections.Generic.List[string]]::new()
@@ -9517,6 +9534,42 @@ function Test-SpecrewIterationPlanPath {
     $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
     if (-not $normalized.StartsWith($featurePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
     return ($normalized.Substring($featurePrefix.Length) -match '^iterations/[^/]+/plan\.md$')
+}
+
+function Get-SpecrewReviewDriftWording {
+    # Feature 207 E157 (major, found in a downstream project on beta42, part of E147): bookkeeping written into an
+    # iteration's plan.md after the last review round (a capacity line, a round marked done) counts against that review,
+    # because the plan is part of what it judged - and that is unchanged here. What this gives is the words. Every message
+    # that counted such a change called it "product source" and said nothing about where such notes belong. Now: a
+    # plan-only change is a "reviewed file"; a change that holds code too names both, so a code change is never described
+    # as only a plan change; and when a plan moved, one line of advice says where such notes go and that restoring
+    # plan.md to its reviewed content clears that change. The paths are classified by Test-SpecrewIterationPlanPath, the
+    # classifier the drift itself uses (Get-SpecrewReviewedTreeSourceDrift).
+    [CmdletBinding()]
+    param(
+        [AllowNull()][AllowEmptyCollection()][string[]]$Paths,
+        [AllowNull()][AllowEmptyString()][string]$FeatureId
+    )
+    $plans = [System.Collections.Generic.List[string]]::new()
+    $sources = [System.Collections.Generic.List[string]]::new()
+    foreach ($path in @($Paths)) {
+        if ([string]::IsNullOrEmpty([string]$path)) { continue }
+        if (Test-SpecrewIterationPlanPath -Path ([string]$path) -FeatureId $FeatureId) { [void]$plans.Add([string]$path) }
+        else { [void]$sources.Add([string]$path) }
+    }
+    $planNoun = if ($plans.Count -eq 1) { "the iteration's plan.md" } else { ('{0} iteration plan.md files' -f $plans.Count) }
+    $planVerb = if ($plans.Count -eq 1) { 'has' } else { 'have' }
+    if ($plans.Count -eq 0) {
+        $counted = '{0} source file(s)' -f $sources.Count
+        $moved = 'product source has moved beyond the last delivered review'
+        $advice = ''
+    }
+    else {
+        $counted = if ($sources.Count -eq 0) { '{0} reviewed file(s) ({1})' -f $plans.Count, $planNoun } else { '{0} source file(s) and {1}' -f $sources.Count, $planNoun }
+        $moved = if ($sources.Count -eq 0) { '{0}, which the review judged, {1} changed since the last delivered review' -f $planNoun, $planVerb } else { 'product source and {0} have moved beyond the last delivered review' -f $planNoun }
+        $advice = 'A change to an iteration''s plan.md after the last review round counts against that review, because the plan is part of what it judged. Notes written after the last round, such as capacity lines or a round marked done, belong in state.md, drift-log.md or the quality/ folder; restoring plan.md to its reviewed content clears that change.'
+    }
+    return [pscustomobject]@{ plan_paths = @($plans); source_paths = @($sources); counted = $counted; moved = $moved; advice = $advice }
 }
 
 function Test-SpecrewPlanLifecycleOnlyChange {

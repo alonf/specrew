@@ -9,7 +9,7 @@ reviewed_at: 2026-06-07
 
 1. **Tests ride with code.** Every task's tests land in the same commit as its implementation — never deferred to a "testing task" at the end. Run them before claiming the task done; report actual results ("38 asserts green"), not intentions.
 2. **Commit per task, push per discipline.** `boundary(implement): T0NN <what>` — focused commits keep the audit trail and the lint/markdown gates functional. Batch-committing at iteration end silently bypasses every commit-scoped guardrail.
-3. **State truth after every task.** Update the iteration plan row (status, Actual) and state.md (Last Completed Task, Tasks Remaining) as you go — resume safety depends on disk truth, not your memory.
+3. **State truth after every task.** Update the iteration plan row (status, Actual) and state.md (Last Completed Task, Tasks Remaining) as you go — resume safety depends on disk truth, not your memory. After the iteration's last review round, leave plan.md as reviewed: a change to it counts against that review, so later notes (capacity lines, a round marked done) go in state.md, drift-log.md or the quality/ folder.
 4. **Drift is logged, not absorbed.** Any divergence from spec/plan/tasks (renamed file, changed format, added dependency, descoped detail) gets a drift-log.md entry with the requirement citation and the reconciliation path.
 5. **Scope creep goes to the ledger, not the diff.** Mid-implementation ideas become deferred follow-ups or human questions — never silent additions.
 6. **One progress sentence per major task.** Narrate outcomes ("T003 done — catalog + schema validation green"), not intentions ("let me now...").

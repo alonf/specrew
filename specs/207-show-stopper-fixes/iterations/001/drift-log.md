@@ -3261,6 +3261,85 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: E153 closed by its fix. E169 open, beyond 207's remaining budget. Next: the beta43 label and notes; after the
   beta, E154 to E156 and E157, before round 9.
 
+### DRIFT-071 — Round 8's turn-token and lint findings fixed (E154 to E156), E157 in its narrow form, and three fixes the sweeps found (E170 to E172); six entries filed (fix, iteration 1)
+
+- **Plan, as ruled** (the reviewer session, 22:22 on 19 Dec, with the maintainer's words of 22:19, "continue, we have a token
+  budget for the new week"): E154 and E155, each red first with the sweep of every other read-then-write on the turn token; E156
+  with the sweep of every other path-keyed hashtable; then E157 in the narrow form the maintainer chose at 15:35 on 19 Dec. The
+  maintainer's two dialog answers came at about 23:55 on 19 Dec: beta43 is built from the newest green head (not `e252e2134`), and
+  workshop-question-marker gets 900 seconds in the release run, not a split (filed below as E178).
+- **E154** (round 8, major): a second message with the same words, typed while the earlier Stop still ran, reused the earlier turn's
+  token, because the prompt key was the text. Red `db9f67243` (6 failures), fix `2fdccfdf2`: the key is the host's own identity of the
+  message where the host binding declares one (Claude `prompt_id`, one prompt event per message; Codex `turn_id`; Copilot's
+  session, timestamp and prompt as a stand-in), and the text only where none is declared (Cursor, Antigravity). The dispatcher
+  passes `--message-id` and `--message-identity` to the conformance provider. CI on `2fdccfdf2` green (Specrew CI 50540551854, Test
+  50540551818, Cross-Platform Validation 50540551946).
+- **E155** (round 8, major): the Stop's compare-and-delete of the turn token could delete a token the next prompt had just written.
+  Red `33b1fdeeb` (2 failures), fix `cc135f18b`: both sides hold one lock, an open handle on `turn-token.lock` with no sharing, 10
+  seconds' wait. The lock's own cases `90479e7bd`: a lock file left by nobody or by a killed process blocks nothing (the OS frees
+  the handle); a busy prompt hook prints no token line and the next prompt recovers; a busy Stop keeps the token, the history names
+  it used, and a declaration with it is refused. CI green on `cc135f18b` (50544138278, 50544138293, 50544138224) and on `90479e7bd`
+  (50548219984, 50548219987, 50548220073). The reviewer session accepted the three answers on the lock (00:15, 20 Dec).
+- **E156** (round 8, major): `Invoke-MarkdownLintAutoFix` kept its before-fix hashes in a hashtable that folds case. On a
+  case-sensitive checkout two files differing only in case shared one entry: a real repair was missed, or an untouched twin named.
+  Red `fb3cb1707` (2 of 414 on Linux, WSL), fix `c2ec9db51`: an ordinal dictionary, as round 7 used. CI green (Specrew CI
+  50552700909, Test 50552700922, Cross-Platform Validation 50552700912).
+- **E156's sweep**: an AST scan of the shipped `scripts`, `extensions`, `hosts` and `templates` for hashtables keyed by
+  path-like values found 31; most are keyed by names, roles, process ids or finding keys. Two compared a file list with a stored
+  one and failed open, and were fixed in this head, each with its own red case (ruled 00:15):
+  - **E170**: `Test-SpecrewIterationSealIntegrity` (the closed-iteration seal). A case twin holding a sealed file's bytes hid the
+    file's change and its own addition. Red `2a93c6a46` (3 of 419 on Linux), fix `fe79cc419`.
+  - **E171**: `Test-SpecrewDeployedExtensionIntegrity` (the deployed extension's marker). A case twin hid a managed file's change.
+    Red `552cd48be` (1 of 422 on Linux), fix `f368d8a67`. CI on `f368d8a67` green (Specrew CI 50556217084, Test 50556217100,
+    Cross-Platform Validation 50556217116).
+- **E157** (major, from a downstream project on beta42, part of E147), the narrow form: Specrew still sets aside only its own
+  Status and Completed writes in plan.md, and any other change to an iteration's plan.md after the last round counts. Red
+  `494799f70` (4 failures), fix `752bb6314`. `Get-SpecrewReviewDriftWording` names a plan-only change "reviewed file(s) (the
+  iteration's plan.md)" and a change that holds code too "N source file(s) and the iteration's plan.md". When a plan moved, it adds
+  one line of advice: notes written after the last round belong in `state.md`, `drift-log.md` or the `quality/` folder, and
+  restoring plan.md to its reviewed content clears that change. Used by the coverage-decision Stop block and its cap-release
+  correction, the coverage line and the validator's line; the three typed decisions are unchanged.
+  - The agent instructions: `refocus/implement.md` item 3 (the instruction to keep the plan row current) and the coordinator
+    template's artifact contract. `refocus/general.md` is unchanged: it sits 2 characters under its 600-token cap (deviation
+    accepted by the reviewer session, 02:20).
+  - The closeout part, `ab0f831b2`: measured first with the real validator on a fixture iteration at retro and complete (probe in
+    the crew's scratchpad). No rule asks for plan.md's Actual column, its Capacity arithmetic or a task cell at either status, so
+    `refocus/iteration-closeout.md` items 1 and 3 now settle the plan's numbers by the last review round and send a correction
+    after it to `state.md` or `drift-log.md`. Item 3 changed too, since it repeated the closeout recompute. Case 13 of
+    `plan-lifecycle-write-keeps-review` proves a closeout that follows this keeps the review.
+- **E172** (major, found by E157's measurement; ruled 02:48): `Test-ReviewArtifact` required a review row marked `deferred` to be
+  matched by plan.md's Status cell, read from the plan only, so a deferral decided at sign-off forced a plan.md edit after the
+  last round. A downstream project on beta42 is about to defer two tasks at its final review. Red `6dadbe52d` (3 failures, at
+  reviewing, retro and complete), fix `07bd2cf37`: the deferral is read from `tasks-progress.yml` first, a plan cell saying deferred
+  still counts, and a task the ledger lacks is read from the plan alone. Sweep of every other validator reader of a plan Status
+  cell after planning: none forces a plan edit after the last round (E177 below is the one that reads the wrong record).
+- **Filed for iteration 2** (minor unless said):
+  - **E173**: at a busy turn-token lock, the "was used" refusal for a reused token points at a newest `[specrew-turn]` line that
+    does not exist on that turn (E155's answer 2; ruled 00:15).
+  - **E174**: the start-written snapshot (`Get-SpecrewSessionLoadedFileSnapshot` and its record, `instruction-file-merge.ps1`)
+    folds case. Start's restart check skips a file only when its hash equals start's recorded one, so a fold hides a change only
+    when one twin holds exactly the bytes start wrote into the other; otherwise it gives an extra restart notice (ruled 02:05).
+  - **E175**: the derived independence block's sentence "source files have changed since it read them"
+    (`shared-governance.ps1`, `Get-SpecrewDerivedIndependenceBlock`) still says source for a plan-only change. Left as it is: the
+    block is written into review.md and recomputed and compared byte for byte, so a changed sentence makes every recorded block
+    mismatch after an update (ruled 02:20).
+  - **E176**: `Test-GovernanceGateConsistency` asks a plan's "Governance Consistency Check" verdicts to be terminal once the review
+    is accepted, so a pending verdict forces a plan.md edit after the last round. No shipped template writes that table. Ways out:
+    the verdicts are read from a record (`state.md` or `quality/`) or the table is treated as a plan-time record, about 0.5 to 1.0
+    point; or the check runs only at reviewing, before sign-off, about 0.3 point, which leaves a verdict found pending at sign-off
+    needing a plan edit (ruled 02:48).
+  - **E177**: `Get-DeclaredCompletedTaskCount` (the pre-review commit gate, at reviewing with a Baseline Ref) counts plan cells
+    reading done. With cells as planned it counts 0, so that gate's check never fires; it should read the ledger. Weakens a check,
+    forces no edit.
+  - **E178** (after the beta): split `workshop-question-marker` (about 250 seconds alone here, one setup and 24 independent cases)
+    into two files of 12 along its groups, with a shared support file and the lane registry change; measure the setup walk's
+    share first. Until then the CI crew gives it 900 seconds in the release run (maintainer, about 23:55 on 19 Dec).
+- **Tests and checks**: each fix's own suite and its neighbours green, each in a private home, with the home hook files matched
+  before and after every run; governance -ChangedOnly and the structural set (16 suites) green on every fix commit; the case-twin
+  cases red and then green on Linux (WSL), with their controls on Windows.
+- **Class closure**: E154 to E157 and E170 to E172 closed by their fixes; E173 to E178 open as filed; E169 open as before. Next:
+  the beta43 notes brought up to this head, then lane timing and round 9.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.

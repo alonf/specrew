@@ -32,6 +32,9 @@ folders.
 - When an iteration moves to review, retro or closeout, Specrew writes the plan's `Status` line and its `Completed` date.
   That write made the finished review look out of date, so the sign-off and the later boundaries refused. The review
   gate now sets those two lines aside, and only those two. Any other change to `plan.md` still counts.
+- A task deferred at the review is now read from `tasks-progress.yml`, so a deferral decided at sign-off no longer means
+  editing `plan.md` after the last review round. A deferral written only in the plan still counts, and the decision behind
+  it must still be on record.
 - The governance check reads task status from `tasks-progress.yml` for every task id Specrew writes there (`D01`, `RV`
   and the like, not only `T001`). Before, a project with such ids was checked against nothing.
 - The boundary preflight's task check asks only what every writer of `state.md` agrees on. An in-progress task belongs
@@ -66,6 +69,17 @@ folders.
   approval where a newer message, such as a rejection, should have been read. It now refuses whenever another message
   could be read in its place, and the full read decides.
 
+### Turn ends and the lint step
+
+- **Sending the same text twice in quick succession** no longer gets the second turn's end refused. Specrew tells the
+  two messages apart by the host's own identity of each message, where the host gives one, not by their words.
+- **A turn's end is no longer refused because an earlier Stop removed the next turn's token.** The two steps now take
+  turns. A lock left behind by a crashed process blocks nothing.
+- **On a case-sensitive checkout, the lint step names exactly the files it repaired**, also when two changed files differ
+  only in letter case, so a boundary no longer refuses over the lint step's own repair.
+- On such a checkout, the checks of a closed iteration's records and of Specrew's project scripts now see a changed
+  file even when another file's name differs from it only in letter case.
+
 ### Reviews
 
 - The review stop, and the sign-off after it, name findings that were marked down to minor, not only blocking and major
@@ -90,24 +104,17 @@ folders.
 
 ## Known open issues in beta43
 
-Three round-8 review findings, open, each failing towards refusal (a turn or a boundary is refused, nothing wrong is
-recorded):
-
-- **Two identical messages in quick succession**: if you send the same text twice before the first turn has finished,
-  the second turn's end can be refused. Send a different message, or wait for the turn to end.
-- **The turn token at Stop**: in a narrow timing window, a turn's end can be refused because an earlier Stop removed the
-  next turn's token. Declaring the turn end again fixes it.
-- **The lint repair on a case-sensitive checkout**: when two changed files differ only in letter case, a boundary can
-  refuse over the lint step's own repair. Commit the repair and sync again.
-
-Other open issues:
-
 - **Approvals on record are checked only for the words you typed.** Specrew checks that you typed an approval sentence,
   such as `approved for plan`. It does not check which boundary, feature or iteration the approval is filed under in
   `.specrew/start-context.json`. An agent that edits that file can make one approval count for another crossing. Beta42
   was the same. This is not fixed in beta43.
 - **Notes written into an iteration's `plan.md` after its last review round make the review look out of date**, for
-  example capacity lines or a round marked done. Keep such notes in `state.md`, `drift-log.md` or the `quality/` folder.
+  example capacity lines or a round marked done. This is by design: the plan is part of what the review judged. Keep such
+  notes in `state.md`, `drift-log.md` or the `quality/` folder; restoring `plan.md` to its reviewed content clears the
+  change. Beta43 says this where it matters. The agent instructions for implementation and closeout tell an agent to
+  leave `plan.md` as reviewed after the last round. When the plan has changed, Specrew's review messages call it a
+  reviewed file, not product source, and give the same advice. The decision to reset the review allowance is still
+  offered as before.
 - **Templates are not delivered between two builds of the same version.** Every 0.40.0 beta has version 0.40.0, so
   `specrew update` from beta42 to beta43 compares the templates with themselves and delivers no changed or new template.
   The skills are not affected (see above).
@@ -148,9 +155,9 @@ Other open issues:
 
 ## Validated on
 
-The 207 branch with E153 as its last fix and this release's documentation on top: each fix's own tests and its
-neighbours run alone on Windows with the home hook files unchanged before and after, and the three CI workflows (Test,
-Specrew CI, Cross-Platform Validation) green on every push. The release is that branch merged with the work that makes
+The 207 branch with E172 and the closeout instruction as its last fixes and this release's documentation on top: each
+fix's own tests and its neighbours run alone on Windows with the home hook files unchanged before and after, and the
+three CI workflows (Test, Specrew CI, Cross-Platform Validation) green on every push. The release is that branch merged with the work that makes
 CI faster. The package is published only if the release check passes on the tagged commit.
 
 By the maintainer's decision, as for beta42, the release check leaves out two `specrew start` test files:

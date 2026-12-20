@@ -33,16 +33,23 @@ changed skill texts too, although beta42 and beta43 share the version 0.40.0; it
   process group that is no longer the review's.
 - New projects no longer get Specrew's own development team and history; `specrew update` no longer stops on a missing
   template; a line-ending difference is no longer an edit; `specrew init` keeps your git line-ending settings.
+- **A turn's end is no longer refused** when the same text is sent twice in quick succession, or when an earlier Stop
+  removed the next turn's token. On a case-sensitive checkout, the lint step names exactly the files it repaired.
+- On a case-sensitive checkout, the checks of a closed iteration's records and of Specrew's project scripts see a changed
+  file even beside another file whose name differs only in letter case.
+- **A task deferred at the review is read from `tasks-progress.yml`**, so deferring it at sign-off no longer means editing
+  `plan.md` after the last review round.
+- The agent instructions for implementation and closeout tell an agent to leave `plan.md` as reviewed after the last
+  round. When the plan has changed, the review messages call it a reviewed file and say where such notes belong.
 
 ### Known issues
 
 - Approvals on record are checked only for the words you typed, not for the boundary, feature or iteration they are filed
   under (as in beta42). This is not fixed in beta43.
-- Notes written into an iteration's `plan.md` after its last review round make the review look out of date; keep them in
-  `state.md`, `drift-log.md` or `quality/`.
+- Notes written into an iteration's `plan.md` after its last review round still make the review look out of date, by
+  design; keep them in `state.md`, `drift-log.md` or `quality/`, or restore `plan.md` to its reviewed content.
 - Templates are not delivered between two builds of the same version; `specrew update` does not refresh a project's ignore
   rules (the full set of lines a project should have is in the release notes); five agent folders from earlier betas stay.
-- Three narrow refusals of a turn end or a boundary, each failing towards refusal; see the release notes.
 - By the maintainer's decision, as for beta42, the release check leaves out two `specrew start` test files (207 E67 and
   E105); the release notes name them.
 

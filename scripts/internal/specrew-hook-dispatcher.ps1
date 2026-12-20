@@ -2445,6 +2445,12 @@ try {
                 }
                 $commandArgs += @('--message-identity', [string]$turnRecord.message_identity)
             }
+            # Feature 207 E154: the conformance provider issues the turn token on the prompt event, and tells a second
+            # delivery of one prompt from a new prompt with the same words by the same identity.
+            if ($providerId -eq 'conformance' -and $Event -in @('UserPromptSubmit', 'PreInvocation')) {
+                if (-not [string]::IsNullOrWhiteSpace([string]$turnRecord.message_id)) { $commandArgs += @('--message-id', [string]$turnRecord.message_id) }
+                $commandArgs += @('--message-identity', [string]$turnRecord.message_identity)
+            }
             # Feature 202 T006: which SessionStart this is (startup, resume, clear, compact). Every one is a context
             # gap for the presented-crossing memory; the kind is recorded beside it for diagnosis.
             if ($providerId -eq 'conformance' -and $Event -eq 'SessionStart' -and -not [string]::IsNullOrWhiteSpace([string]$source)) {

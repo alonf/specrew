@@ -208,11 +208,11 @@
     },
     {
       "path": "refocus/implement.md",
-      "sha256": "a41082b1881e125f8fa934e600ddcbaf506c7240f3bbbcc822662c3f64b6f2fe"
+      "sha256": "244c69ceffd1dc80334a3314d2ee58b21796b21db47e39a02bd369a3087bd0db"
     },
     {
       "path": "refocus/iteration-closeout.md",
-      "sha256": "4be9bf17bdaaf827d4f1820c962c88bfda5c1f3e675cf531a71f954fe8b3b408"
+      "sha256": "3ec0797688dc1101a5df5e427568edde2916eb06bfb045c370570d1ed5dbc5e5"
     },
     {
       "path": "refocus/plan.md",
@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "c6b2be7f791e36c286da37fec12620f730ea4c180891360036fd4e82557a2c5a"
+      "sha256": "4a8462116c68034015d87bc3cc5c7ed8bf052e7db33f7aed4973e3e1a3a04d51"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -432,7 +432,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "3f6ab130955e0c4f456aea4ea7c3854e0fc4154ae81c9160cc0f595aab762a67"
+      "sha256": "6c8e7008ac405e9b81c670f205f2086d06de5f4a382f1036cc14aea15ab42e4d"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -440,7 +440,7 @@
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "fe56d6ec9fb47d5b8a4093d9ac668ff3eb59d62c78ad7fb2fa1c33a0866c3886"
+      "sha256": "46d72ff2f2abe06bcf63597a6ee040ed0125cd75c07d607c9674e1ead57885b0"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
@@ -464,11 +464,11 @@
     },
     {
       "path": "scripts/turn-end-store.ps1",
-      "sha256": "17d84f76c7407bf4c32ec97c542f8e60c4845affcbee4ebf4ad39c2f5314d43f"
+      "sha256": "a8c6a9b8b961d15a64cfa30cf3150f088b9502f4bc0cb2783c267e7e2fe0276e"
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "926b418ee49204f912b037d159e1294fa91366400050676149c5d954a6148118"
+      "sha256": "7e111aae20a379befdf177d1be841842cc5ba808f80b2445e85605db46f29157"
     },
     {
       "path": "scripts/validate-versions.ps1",
@@ -528,7 +528,7 @@
     },
     {
       "path": "squad-templates/coordinator/specrew-governance.md",
-      "sha256": "b7ba9ebe7d1ffed5acb255636697d3687a035f99285cc35b43a1411780cedd03"
+      "sha256": "d59dd338aa55629d8e1f3c3d214c973bd17bb2b44125947dfa3d6970659d1189"
     },
     {
       "path": "squad-templates/directives/drift-reporting.md",

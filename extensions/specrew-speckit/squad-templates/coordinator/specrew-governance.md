@@ -20,6 +20,7 @@ These rules override generic Squad coordination whenever the repository is boots
    - Spec Kit feature artifacts: `specs/<feature>/spec.md`, `specs/<feature>/plan.md`, `specs/<feature>/tasks.md`
    - Specrew iteration artifacts: `specs/<feature>/iterations/<NNN>/plan.md`, `state.md`, `drift-log.md`, `review.md`, `retro.md`
    - Do not claim a phase has started or completed unless the corresponding artifact exists and is current.
+   - After an iteration's last review round, leave its `plan.md` as reviewed: a change to it counts against that review. Notes written after that round (capacity lines, a round marked done) go in `state.md`, `drift-log.md` or the `quality/` folder.
 
 4. **Scaffold missing lifecycle artifacts before continuing**
    - When planning begins without an iteration plan, scaffold `iterations/<NNN>/plan.md`.

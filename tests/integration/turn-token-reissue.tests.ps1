@@ -59,10 +59,15 @@ function Invoke-Provider {
     # The conformance provider, called the way the dispatcher calls it: on a prompt event with the typed text and its origin,
     # on a Stop with a transcript whose last reply is -Reply. Two Stops of different turns carry different replies, as they
     # do on a host; with none, the second would be the same observable state as the first and skipped as a repeat.
-    param([string]$ProjectRoot, [string]$Event, [string]$SessionId, [string]$Prompt, [string]$Reply)
+    # E154: -MessageId and -MessageIdentity are what the dispatcher's turn record carries for a prompt event (Claude
+    # prompt_id and Codex turn_id 'declared', Copilot's 'stand-in').
+    param([string]$ProjectRoot, [string]$Event, [string]$SessionId, [string]$Prompt, [string]$Reply, [string]$HostKind = 'claude',
+        [string]$MessageId, [string]$MessageIdentity)
     Push-Location $ProjectRoot
     try {
-        $argList = @('-NoProfile', '-File', $provider, '--host-kind', 'claude', '--source-event', $Event, '--session-id', $SessionId)
+        $argList = @('-NoProfile', '-File', $provider, '--host-kind', $HostKind, '--source-event', $Event, '--session-id', $SessionId)
+        if (-not [string]::IsNullOrWhiteSpace($MessageId)) { $argList += @('--message-id', $MessageId) }
+        if (-not [string]::IsNullOrWhiteSpace($MessageIdentity)) { $argList += @('--message-identity', $MessageIdentity) }
         if (-not [string]::IsNullOrWhiteSpace($Reply)) {
             $tx = Join-Path $ProjectRoot ('transcript-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jsonl')
             $entry = [ordered]@{ type = 'assistant'; uuid = [guid]::NewGuid().ToString(); timestamp = [DateTimeOffset]::UtcNow.ToString('o'); message = [ordered]@{ role = 'assistant'; content = @([ordered]@{ type = 'text'; text = $Reply }) } }
@@ -206,6 +211,199 @@ try {
     $tokB = Get-HandedToken $d3
     Assert-True (-not [string]::IsNullOrWhiteSpace($tokA) -and (Get-HandedToken $d2) -ceq $tokA) 'T7: through the dispatcher, the same prompt delivered twice keeps one token'
     Assert-True (-not [string]::IsNullOrWhiteSpace($tokB) -and $tokB -cne $tokA -and (Read-SpecrewTurnToken -StateRoot $s7.StateRoot) -ceq $tokB) ('T7: and a new prompt while the earlier token is still on disk is handed a new one (alpha {0}, beta {1})' -f $tokA, $tokB)
+
+    # ============ E154: a prompt is told from a second delivery by the host's identity, not by its text ==============
+    # Round 8 (finding-1614c3b5cefa8e7f): the prompt key was a hash of the trimmed text only. A second, separately typed
+    # prompt with the same text, sent before the earlier turn's Stop committed, inherited that turn's token; the late
+    # Stop then used it up and the new turn's declaration was refused. The identity per host, from its binding:
+    #   Claude  prompt_id ('declared'). Claude fires one prompt event per message (feature 203 T001), and hands a message
+    #           typed while the turn ends the running turn's prompt_id, so on Claude every prompt event is a new turn;
+    #   Codex   turn_id ('declared'), one per turn;
+    #   Copilot the stand-in (session, the prompt's instant, the text), the same on both of its channels for one prompt.
+    # A host that gives no identity (Cursor, Antigravity: 'position-key', or none) keeps the text rule; T4 and T7 above.
+    Write-Host '  --- E154: the same words typed again while the earlier Stop still runs get a new token ---'
+    $root8 = New-ProjectRoot
+    $s8 = Get-SpecrewTurnEndPaths -ProjectRoot $root8 -HostKind 'claude' -SessionId 'E154-1'
+    $a = Invoke-Provider -ProjectRoot $root8 -Event 'UserPromptSubmit' -SessionId 'E154-1' -Prompt 'continue' -MessageId 'prompt-1' -MessageIdentity 'declared'
+    $tokA8 = Get-HandedToken $a.Out
+    $null = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'turn A', '-ProjectRoot', $root8, '-Token', $tokA8, '-AsJson')
+    $null = Invoke-Provider -ProjectRoot $root8 -Event 'Stop' -SessionId 'E154-1' -Reply 'the reply of turn A'
+    # The same words typed again before A's commit; Claude hands it the running turn's prompt_id.
+    $b = Invoke-Provider -ProjectRoot $root8 -Event 'UserPromptSubmit' -SessionId 'E154-1' -Prompt 'continue' -MessageId 'prompt-1' -MessageIdentity 'declared'
+    $tokB8 = Get-HandedToken $b.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokA8) -and -not [string]::IsNullOrWhiteSpace($tokB8) -and $tokB8 -cne $tokA8) ('E154 Claude: a second message with the same words and the same prompt_id is handed a NEW token (A {0}, B {1})' -f $tokA8, $tokB8)
+    $null = Complete-SpecrewTurnEnd -StateRoot $s8.StateRoot -Blocked $false
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'turn B', '-ProjectRoot', $root8, '-Token', $tokB8, '-AsJson')
+    Assert-True ($r.Code -eq 0 -and (Read-SpecrewTurnToken -StateRoot $s8.StateRoot) -ceq $tokB8) ('E154 Claude: after A''s late commit, B''s token is still live and B''s declaration is accepted (refusal: {0})' -f (($r.Err -replace '\s+', ' ').Trim()))
+
+    $root9 = New-ProjectRoot
+    $c1 = Invoke-Provider -ProjectRoot $root9 -Event 'UserPromptSubmit' -SessionId 'E154-2' -HostKind 'copilot' -Prompt 'continue' -MessageId 'standin-1' -MessageIdentity 'stand-in'
+    $c1b = Invoke-Provider -ProjectRoot $root9 -Event 'UserPromptSubmit' -SessionId 'E154-2' -HostKind 'copilot' -Prompt 'continue' -MessageId 'standin-1' -MessageIdentity 'stand-in'
+    $c2 = Invoke-Provider -ProjectRoot $root9 -Event 'UserPromptSubmit' -SessionId 'E154-2' -HostKind 'copilot' -Prompt 'continue' -MessageId 'standin-2' -MessageIdentity 'stand-in'
+    $tokC1 = Get-HandedToken $c1.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokC1) -and (Get-HandedToken $c1b.Out) -ceq $tokC1) 'E154 Copilot: one prompt on its two channels (one stand-in id) keeps one token'
+    Assert-True (-not [string]::IsNullOrWhiteSpace((Get-HandedToken $c2.Out)) -and (Get-HandedToken $c2.Out) -cne $tokC1) 'E154 Copilot: the same words typed again (another instant, another stand-in id) get a new token'
+
+    $root10 = New-ProjectRoot
+    $x1 = Invoke-Provider -ProjectRoot $root10 -Event 'UserPromptSubmit' -SessionId 'E154-3' -HostKind 'codex' -Prompt 'continue' -MessageId 'turn-1' -MessageIdentity 'declared'
+    $x1b = Invoke-Provider -ProjectRoot $root10 -Event 'UserPromptSubmit' -SessionId 'E154-3' -HostKind 'codex' -Prompt 'continue' -MessageId 'turn-1' -MessageIdentity 'declared'
+    $x2 = Invoke-Provider -ProjectRoot $root10 -Event 'UserPromptSubmit' -SessionId 'E154-3' -HostKind 'codex' -Prompt 'continue' -MessageId 'turn-2' -MessageIdentity 'declared'
+    $tokX1 = Get-HandedToken $x1.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokX1) -and (Get-HandedToken $x1b.Out) -ceq $tokX1) 'E154 Codex: one turn_id delivered twice keeps one token'
+    Assert-True (-not [string]::IsNullOrWhiteSpace((Get-HandedToken $x2.Out)) -and (Get-HandedToken $x2.Out) -cne $tokX1) 'E154 Codex: the same words in another turn (another turn_id) get a new token'
+
+    Write-Host '  --- E154: the same through the real dispatcher, with the hosts'' own payloads ---'
+    $dispatchHost = {
+        param([string]$HostKind, [hashtable]$Payload)
+        $evtJson = ($Payload | ConvertTo-Json -Compress)
+        Push-Location $root7
+        try { return (& pwsh -NoProfile -File $deployedDispatcher -Event 'UserPromptSubmit' -HostKind $HostKind -EventJson $evtJson 2>&1 | Out-String) }
+        finally { Pop-Location }
+    }
+    $claudePayload = @{ hook_event_name = 'UserPromptSubmit'; session_id = 'E154-7'; prompt_id = 'p-77'; prompt = 'continue'; permission_mode = 'default' }
+    $dc1 = Get-HandedToken (& $dispatchHost 'claude' $claudePayload)
+    $dc2 = Get-HandedToken (& $dispatchHost 'claude' $claudePayload)
+    Assert-True (-not [string]::IsNullOrWhiteSpace($dc1) -and -not [string]::IsNullOrWhiteSpace($dc2) -and $dc2 -cne $dc1) ('E154 dispatcher, Claude: two prompt events with the same words and prompt_id are two turns (first {0}, second {1})' -f $dc1, $dc2)
+    $copilotFirst = @{ sessionId = 'E154-8'; timestamp = 1793629006802; prompt = 'continue' }
+    $copilotAgain = @{ sessionId = 'E154-8'; timestamp = 1793629009115; prompt = 'continue' }
+    $dp1 = Get-HandedToken (& $dispatchHost 'copilot' $copilotFirst)
+    $dp1b = Get-HandedToken (& $dispatchHost 'copilot' $copilotFirst)
+    $dp2 = Get-HandedToken (& $dispatchHost 'copilot' $copilotAgain)
+    Assert-True (-not [string]::IsNullOrWhiteSpace($dp1) -and $dp1b -ceq $dp1) 'E154 dispatcher, Copilot: one prompt delivered twice (same instant) keeps one token'
+    Assert-True (-not [string]::IsNullOrWhiteSpace($dp2) -and $dp2 -cne $dp1) ('E154 dispatcher, Copilot: the same words typed again at another instant get a new token (first {0}, again {1})' -f $dp1, $dp2)
+
+    # ============ E155: the Stop's compare-and-delete and the prompt hook's write share one lock ======================
+    # Round 8 (finding-0b6252889e9d4dd0): the Stop read the token, stepped the counter, then deleted the file without
+    # looking again, and nothing it did was synchronised with the prompt hook's write. A new prompt's token written in
+    # between was deleted, and the new turn's declaration was refused. Each case lets the real prompt hook's writer run in
+    # another runspace at one point inside the Stop's window, waits up to 3 s for it, then lets the Stop go on. Without a
+    # shared lock the writer finishes inside the window; with one it waits until the Stop has decided, and writes after.
+    Write-Host '  --- E155: a prompt''s token written while the Stop uses up the previous one is kept ---'
+    $realStep = ${function:Step-SpecrewTurnCounter}
+    $realRemove = ${function:Remove-SpecrewTurnToken}
+    # The control: both functions wrapped, nothing injected. The wrapped Stop must do exactly what the unwrapped one does.
+    $rootC = New-ProjectRoot
+    $stC = (Get-SpecrewTurnEndPaths -ProjectRoot $rootC -HostKind 'claude' -SessionId 'E155-control').StateRoot
+    $tokC = Write-SpecrewTurnToken -StateRoot $stC -TurnId 'turn-1' -ReuseUnconsumed -PromptEvent -PromptKey 'only-prompt'
+    $null = Write-SpecrewTurnCommitPending -StateRoot $stC -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tokC
+    $noop = {}
+    Set-Item -Path function:Step-SpecrewTurnCounter -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot) & $noop; & $realStep @PSBoundParameters').GetNewClosure())
+    Set-Item -Path function:Remove-SpecrewTurnToken -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot, [AllowNull()][AllowEmptyString()][string] $ExpectedToken) & $noop; & $realRemove @PSBoundParameters').GetNewClosure())
+    try { $lineC = Complete-SpecrewTurnEnd -StateRoot $stC -Blocked $false }
+    finally {
+        Set-Item -Path function:Step-SpecrewTurnCounter -Value $realStep
+        Set-Item -Path function:Remove-SpecrewTurnToken -Value $realRemove
+    }
+    Assert-True ($null -ne $lineC -and [string]$lineC.token -ceq 'consumed' -and [bool]$lineC.counter_stepped -and [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $stC))) 'E155 control: with the functions wrapped and nothing injected, the Stop uses up its token and steps the counter, as unwrapped'
+    foreach ($point in @('Step-SpecrewTurnCounter', 'Remove-SpecrewTurnToken')) {
+        $rootR = New-ProjectRoot
+        $stR = (Get-SpecrewTurnEndPaths -ProjectRoot $rootR -HostKind 'claude' -SessionId ('E155-' + $point)).StateRoot
+        $tok1 = Write-SpecrewTurnToken -StateRoot $stR -TurnId 'turn-1' -ReuseUnconsumed -PromptEvent -PromptKey 'first-prompt'
+        $null = Write-SpecrewTurnCommitPending -StateRoot $stR -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tok1
+        # One reference the injected closures share: they run in their own module scope, so $script: would not reach here.
+        $race = @{ Writer = [powershell]::Create(); Async = $null }
+        $null = $race.Writer.AddScript({
+                param($StorePath, $StateRoot)
+                . $StorePath
+                Write-SpecrewTurnToken -StateRoot $StateRoot -TurnId 'turn-2' -ReuseUnconsumed -PromptEvent -PromptKey 'second-prompt'
+            }).AddArgument($store).AddArgument($stR)
+        $inject = {
+            if ($null -eq $race.Async) {
+                $race.Async = $race.Writer.BeginInvoke()
+                $null = $race.Async.AsyncWaitHandle.WaitOne(3000)
+            }
+        }.GetNewClosure()
+        if ($point -eq 'Step-SpecrewTurnCounter') {
+            Set-Item -Path function:Step-SpecrewTurnCounter -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot) & $inject; & $realStep @PSBoundParameters').GetNewClosure())
+        }
+        else {
+            Set-Item -Path function:Remove-SpecrewTurnToken -Value ([scriptblock]::Create('param([Parameter(Mandatory)][string] $StateRoot, [AllowNull()][AllowEmptyString()][string] $ExpectedToken) & $inject; & $realRemove @PSBoundParameters').GetNewClosure())
+        }
+        try { $null = Complete-SpecrewTurnEnd -StateRoot $stR -Blocked $false }
+        finally {
+            Set-Item -Path function:Step-SpecrewTurnCounter -Value $realStep
+            Set-Item -Path function:Remove-SpecrewTurnToken -Value $realRemove
+        }
+        $tok2 = ''
+        if ($null -ne $race.Async) { $tok2 = [string](@($race.Writer.EndInvoke($race.Async)) | Select-Object -Last 1) }
+        $race.Writer.Dispose()
+        $onDisk = Read-SpecrewTurnToken -StateRoot $stR
+        Assert-True (-not [string]::IsNullOrWhiteSpace($tok2) -and $tok2 -cne $tok1 -and $onDisk -ceq $tok2) ('E155 ({0}): the next prompt''s token, written while the Stop uses up the previous one, is still on disk (previous {1}, next {2}, on disk "{3}")' -f $point, $tok1, $tok2, $onDisk)
+        $hR = @(Get-History -StateRoot $stR)
+        Assert-True ($hR.Count -eq 1 -and [string]$hR[0].used_token -ceq $tok1) ('E155 ({0}): and the history names the previous turn''s token as used' -f $point)
+    }
+
+    # ============ E155, the lock itself (the reviewer session's three questions, 19 Dec 23:58) =======================
+    # The lock is an open handle on turn-token.lock with FileShare.None, never the file's presence: the system releases the
+    # handle when its process ends, and a file left on disk locks nothing. Each side waits up to 10 s, then calls it busy.
+    Write-Host '  --- E155 lock: a lock file left on disk, by nobody or by a process that was killed, blocks nothing ---'
+    $rootL = New-ProjectRoot
+    $stL = (Get-SpecrewTurnEndPaths -ProjectRoot $rootL -HostKind 'claude' -SessionId 'E155-leftover').StateRoot
+    New-Item -ItemType Directory -Path $stL -Force | Out-Null
+    $lockL = Join-Path $stL 'turn-token.lock'
+    [IO.File]::WriteAllText($lockL, '')
+    $swL = [Diagnostics.Stopwatch]::StartNew()
+    $tokL = Write-SpecrewTurnToken -StateRoot $stL -TurnId 'turn-1' -ReuseUnconsumed -PromptEvent -PromptKey 'after-leftover'
+    $msL = $swL.ElapsedMilliseconds
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokL) -and $msL -lt 2000) ('E155 lock: with a lock file on disk and no process holding it, the prompt hook issues a token at once ({0} ms)' -f $msL)
+    $null = Write-SpecrewTurnCommitPending -StateRoot $stL -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tokL
+    $lineL = Complete-SpecrewTurnEnd -StateRoot $stL -Blocked $false
+    Assert-True ([string]$lineL.token -ceq 'consumed' -and [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $stL))) 'E155 lock: and the Stop uses that token up'
+    # A process that held the lock and was killed: its handle goes with it, the file stays.
+    $holderArgs = @{ FilePath = 'pwsh'; PassThru = $true; ArgumentList = @('-NoProfile', '-NonInteractive', '-Command', ("`$h = [IO.File]::Open('{0}', 'OpenOrCreate', 'ReadWrite', 'None'); Start-Sleep -Seconds 120" -f $lockL.Replace("'", "''"))) }
+    if ($IsWindows) { $holderArgs['WindowStyle'] = 'Hidden' }  # Start-Process takes -WindowStyle on Windows only
+    $holderProc = Start-Process @holderArgs
+    $held = $false
+    $swH = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $held -and $swH.Elapsed.TotalSeconds -lt 30) {
+        try { $probe = [IO.File]::Open($lockL, 'OpenOrCreate', 'ReadWrite', 'None'); $probe.Dispose(); Start-Sleep -Milliseconds 100 } catch { $held = $true }
+    }
+    Assert-True $held 'E155 lock: (setup) another process holds the lock'
+    $holderProc.Kill(); $holderProc.WaitForExit()
+    Assert-True (Test-Path -LiteralPath $lockL -PathType Leaf) 'E155 lock: (setup) the killed process left the lock file on disk'
+    $swK = [Diagnostics.Stopwatch]::StartNew()
+    $tokK = Write-SpecrewTurnToken -StateRoot $stL -TurnId 'turn-2' -ReuseUnconsumed -PromptEvent -PromptKey 'after-kill'
+    $msK = $swK.ElapsedMilliseconds
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokK) -and $msK -lt 2000) ('E155 lock: after the holder is killed, the next prompt hook issues a token at once ({0} ms)' -f $msK)
+
+    Write-Host '  --- E155 lock: a busy lock at the prompt hook gives no token line, and the next prompt recovers ---'
+    $rootW = New-ProjectRoot
+    $stW = (Get-SpecrewTurnEndPaths -ProjectRoot $rootW -HostKind 'claude' -SessionId 'E155-busy-writer').StateRoot
+    New-Item -ItemType Directory -Path $stW -Force | Out-Null
+    $holdW = [IO.File]::Open((Join-Path $stW 'turn-token.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        $swW = [Diagnostics.Stopwatch]::StartNew()
+        $busyPrompt = Invoke-Provider -ProjectRoot $rootW -Event 'UserPromptSubmit' -SessionId 'E155-busy-writer' -Prompt 'while busy' -MessageId 'pb-1' -MessageIdentity 'declared'
+        $sW = [int]$swW.Elapsed.TotalSeconds
+    }
+    finally { $holdW.Dispose() }
+    Assert-True ([string]::IsNullOrWhiteSpace((Get-HandedToken $busyPrompt.Out)) -and [string]::IsNullOrWhiteSpace((Read-SpecrewTurnToken -StateRoot $stW)) -and $sW -ge 9) ('E155 lock: a prompt hook that cannot take the lock in 10 s prints no token line and writes no token ({0} s)' -f $sW)
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'no token this turn', '-ProjectRoot', $rootW, '-AsJson')
+    $identityW = try { [string]($r.Out | ConvertFrom-Json).identity } catch { '' }
+    Assert-True ($r.Code -eq 0 -and $identityW -ceq 'absent') ('E155 lock: the agent''s declaration without a token is the host-without-token case, written unanchored (exit {0}, identity "{1}")' -f $r.Code, $identityW)
+    $stopW = Invoke-Provider -ProjectRoot $rootW -Event 'Stop' -SessionId 'E155-busy-writer' -Reply 'the reply of the busy turn'
+    Assert-True (-not $stopW.Out.Contains('<<<SPECREW-STOP-BLOCK>>>')) 'E155 lock: and that turn''s Stop does not block'
+    $null = Complete-SpecrewTurnEnd -StateRoot $stW -Blocked $false
+    $nextW = Invoke-Provider -ProjectRoot $rootW -Event 'UserPromptSubmit' -SessionId 'E155-busy-writer' -Prompt 'lock free again' -MessageId 'pb-2' -MessageIdentity 'declared'
+    $tokW = Get-HandedToken $nextW.Out
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'next turn', '-ProjectRoot', $rootW, '-Token', $tokW, '-AsJson')
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokW) -and $r.Code -eq 0) ('E155 lock: the next prompt, with the lock free, is handed a token by itself and its declaration is accepted (refusal: {0})' -f (($r.Err -replace '\s+', ' ').Trim()))
+
+    Write-Host '  --- E155 lock: a busy lock at the Stop leaves the token, which is then refused as used and replaced ---'
+    $rootS = New-ProjectRoot
+    $stS = (Get-SpecrewTurnEndPaths -ProjectRoot $rootS -HostKind 'claude' -SessionId 'E155-busy-stop').StateRoot
+    $pS = Invoke-Provider -ProjectRoot $rootS -Event 'UserPromptSubmit' -SessionId 'E155-busy-stop' -Prompt 'a turn' -MessageId 'ps-1' -MessageIdentity 'declared'
+    $tokS = Get-HandedToken $pS.Out
+    $null = Write-SpecrewTurnCommitPending -StateRoot $stS -TurnId 'turn-1' -DeclarationKind 'conversational' -Passed $true -Token $tokS
+    $holdS = [IO.File]::Open((Join-Path $stS 'turn-token.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { $lineS = Complete-SpecrewTurnEnd -StateRoot $stS -Blocked $false 2>$null }
+    finally { $holdS.Dispose() }
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokS) -and [string]$lineS.token -ceq 'kept' -and [string]$lineS.used_token -ceq $tokS -and (Read-SpecrewTurnToken -StateRoot $stS) -ceq $tokS) ('E155 lock: a Stop that cannot take the lock leaves the token on disk and its history line names it as used (token "{0}", used "{1}")' -f [string]$lineS.token, [string]$lineS.used_token)
+    $r = Invoke-Declare @('-Kind', 'conversational', '-Summary', 'late', '-ProjectRoot', $rootS, '-Token', $tokS, '-AsJson')
+    Assert-True ($r.Code -ne 0 -and (($r.Err -replace '\s+', ' ') -match 'was used: it ended an earlier turn')) ('E155 lock: a later declaration with that token is refused as used (got: {0})' -f (($r.Err -replace '\s+', ' ').Trim()))
+    $nS = Invoke-Provider -ProjectRoot $rootS -Event 'UserPromptSubmit' -SessionId 'E155-busy-stop' -Prompt 'the next turn' -MessageId 'ps-2' -MessageIdentity 'declared'
+    $tokS2 = Get-HandedToken $nS.Out
+    Assert-True (-not [string]::IsNullOrWhiteSpace($tokS2) -and $tokS2 -cne $tokS -and (Read-SpecrewTurnToken -StateRoot $stS) -ceq $tokS2) 'E155 lock: and the next prompt''s writer replaces it with a new token'
 }
 finally {
     foreach ($r in $roots) { if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue } }

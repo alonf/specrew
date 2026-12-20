@@ -2603,6 +2603,100 @@ try { $baseline = Resolve-ContinuousCoReviewWorktreeBaseline -RepoRoot $Project 
         return @($found)
     }
 
+    # Round 8, finding-904cecaf0412e15b (E156). The lint step keeps the hash of each file before its fix pass in a
+    # PowerShell hashtable, which compares its keys without case. On a case-sensitive checkout two files that differ only in
+    # case share one entry: the one listed last overwrites it. When the repaired file ends up with its twin's bytes, the
+    # repair is missed, and the boundary then refuses over the lint step's own change; listed the other way round, the
+    # untouched twin is named as repaired. A case-sensitive checkout cannot exist on Windows; the control, one file with no
+    # case twin, runs everywhere.
+    $specs34 = @(@{ Name = 'control: one repaired file, no case twin'; Files = @(, @('docs/Guide.md', "#Same heading`n")); Order = @('docs/Guide.md'); Repaired = @('docs/Guide.md') })
+    if (-not $IsWindows) {
+        # Pairs, not a hashtable literal: that folds the two names into one key as well.
+        $twins34 = @(@('docs/Guide.md', "#Same heading`n"), @('docs/guide.md', "# Same heading`n"))
+        $specs34 = @(
+            @{ Name = 'two files differing only in case, the repaired one listed first'; Files = $twins34; Order = @('docs/Guide.md', 'docs/guide.md'); Repaired = @('docs/Guide.md') },
+            @{ Name = 'two files differing only in case, the repaired one listed last'; Files = $twins34; Order = @('docs/guide.md', 'docs/Guide.md'); Repaired = @('docs/Guide.md') }
+        ) + $specs34
+    }
+    foreach ($spec34 in $specs34) {
+        Write-Host ("Case 34 ({0}): the lint step names exactly the files its fix pass changed" -f $spec34.Name)
+        $dir34 = [IO.Path]::Combine($work, 'g34-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [IO.Directory]::CreateDirectory([IO.Path]::Combine($dir34, 'docs')) | Out-Null
+        foreach ($pair34 in $spec34.Files) { [IO.File]::WriteAllText([IO.Path]::Combine($dir34, [string]$pair34[0]), [string]$pair34[1], [Text.UTF8Encoding]::new($false)) }
+        $targets34 = @($spec34.Order | ForEach-Object { [IO.Path]::Combine($dir34, $_) })
+        $lint34 = & {
+            function npx {
+                $argList = @($args | ForEach-Object { [string]$_ })
+                $global:LASTEXITCODE = 0
+                if ($argList -contains '--fix') {
+                    foreach ($rel in @($argList | Where-Object { $_ -match '\.md$' })) {
+                        $full = [IO.Path]::Combine((Get-Location).Path, $rel)
+                        $text = [IO.File]::ReadAllText($full)
+                        $fixed = $text -replace '(?m)^#(?=[A-Za-z])', '# '
+                        if ($fixed -cne $text) { [IO.File]::WriteAllText($full, $fixed, [Text.UTF8Encoding]::new($false)) }
+                    }
+                }
+            }
+            Invoke-MarkdownLintAutoFix -MarkdownFiles $targets34 -ProjectRoot $dir34
+        }
+        $fixed34 = @(if ($null -ne $lint34) { @($lint34.AutoFixedFiles) })
+        $got34 = @($fixed34 | ForEach-Object { [IO.Path]::GetRelativePath($dir34, [string]$_).Replace([IO.Path]::DirectorySeparatorChar, '/') } | Sort-Object -CaseSensitive)
+        Assert-True ((@($got34) -join '|') -ceq (@($spec34.Repaired) -join '|')) ("{0}: the repaired files are exactly [{1}] (got: [{2}])" -f $spec34.Name, (@($spec34.Repaired) -join ' | '), (@($got34) -join ' | '))
+    }
+
+    # E170, found by E156's sweep (round 8): the closed-iteration seal (Test-SpecrewIterationSealIntegrity) builds the
+    # iteration folder's current file list in a PowerShell hashtable, which folds case. On a case-sensitive checkout a case
+    # twin of a sealed file, holding that file's sealed bytes, overwrites its entry when it is listed after it: the sealed
+    # file's own change is not reported, nor is the twin as an addition, so a closed iteration's records can change
+    # unseen. Which twin is listed last depends on the file system's order, so the case runs with the change on either
+    # spelling. The control, one file changed with no twin, runs everywhere.
+    $specs35 = @(@{ Name = 'control: one file changed, no case twin'; Changed = 'Notes.md'; Twin = $null })
+    if (-not $IsWindows) {
+        $specs35 = @(
+            @{ Name = 'the upper-case spelling changed, its lower-case twin holds the original'; Changed = 'Notes.md'; Twin = 'notes.md' },
+            @{ Name = 'the lower-case spelling changed, its upper-case twin holds the original'; Changed = 'notes.md'; Twin = 'Notes.md' }
+        ) + $specs35
+    }
+    foreach ($spec35 in $specs35) {
+        Write-Host ("Case 35 ({0}): the closed-iteration seal reports a changed file" -f $spec35.Name)
+        $iter35 = [IO.Path]::Combine($work, 'g35-' + [guid]::NewGuid().ToString('N').Substring(0, 6), 'specs', '207-n', 'iterations', '001')
+        [IO.Directory]::CreateDirectory($iter35) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($iter35, $spec35.Changed), "original`n")
+        $null = Write-SpecrewIterationSeal -IterationDirectory $iter35 -Feature '207-n' -Iteration '001'
+        if ($spec35.Twin) { [IO.File]::WriteAllText([IO.Path]::Combine($iter35, $spec35.Twin), "original`n") }
+        [IO.File]::WriteAllText([IO.Path]::Combine($iter35, $spec35.Changed), "changed`n")
+        $seal35 = Test-SpecrewIterationSealIntegrity -IterationDirectory $iter35
+        Assert-True ([bool]$seal35.checked -and (@($seal35.drifted) -ccontains $spec35.Changed)) ("{0}: the seal reports {1} as changed (drifted: [{2}]; added: [{3}])" -f $spec35.Name, $spec35.Changed, (@($seal35.drifted) -join ' | '), (@($seal35.added) -join ' | '))
+        if ($spec35.Twin) {
+            Assert-True (@($seal35.added) -ccontains $spec35.Twin) ("{0}: the seal reports the twin {1} as added (added: [{2}])" -f $spec35.Name, $spec35.Twin, (@($seal35.added) -join ' | '))
+        }
+    }
+
+    # E171, found by E156's sweep (round 8): the deployed extension's integrity marker (Test-SpecrewDeployedExtensionIntegrity)
+    # builds the extension folder's current file list in a PowerShell hashtable, which folds case. On a case-sensitive
+    # checkout a case twin of a managed file, holding that file's recorded bytes, overwrites its entry when it is listed
+    # after it, and the managed file's own change is not reported: a changed governance script reads as intact. The
+    # control, one file changed with no twin, runs everywhere.
+    $specs36 = @(@{ Name = 'control: one file changed, no case twin'; Changed = 'Gate.ps1'; Twin = $null })
+    if (-not $IsWindows) {
+        $specs36 = @(
+            @{ Name = 'the upper-case spelling changed, its lower-case twin holds the original'; Changed = 'Gate.ps1'; Twin = 'gate.ps1' },
+            @{ Name = 'the lower-case spelling changed, its upper-case twin holds the original'; Changed = 'gate.ps1'; Twin = 'Gate.ps1' }
+        ) + $specs36
+    }
+    foreach ($spec36 in $specs36) {
+        Write-Host ("Case 36 ({0}): the extension marker reports a changed file" -f $spec36.Name)
+        $dir36 = [IO.Path]::Combine($work, 'g36-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $ext36 = [IO.Path]::Combine($dir36, '.specify', 'extensions', 'specrew-speckit', 'scripts')
+        [IO.Directory]::CreateDirectory($ext36) | Out-Null
+        [IO.File]::WriteAllText([IO.Path]::Combine($ext36, $spec36.Changed), "original`n")
+        $null = Write-SpecrewDeployedExtensionMarker -ProjectRoot $dir36 -SpecrewVersion 'test'
+        if ($spec36.Twin) { [IO.File]::WriteAllText([IO.Path]::Combine($ext36, $spec36.Twin), "original`n") }
+        [IO.File]::WriteAllText([IO.Path]::Combine($ext36, $spec36.Changed), "changed`n")
+        $integrity36 = Test-SpecrewDeployedExtensionIntegrity -ProjectRoot $dir36
+        Assert-True ([bool]$integrity36.checked -and (@($integrity36.drifted) -ccontains ('scripts/' + $spec36.Changed))) ("{0}: the extension marker reports scripts/{1} as changed (drifted: [{2}]; missing: [{3}])" -f $spec36.Name, $spec36.Changed, (@($integrity36.drifted) -join ' | '), (@($integrity36.missing) -join ' | '))
+    }
+
     Write-Host 'Case 33a: the case-fold guard finds each shape the round 7 sweep fixed, and not its ordinal form'
     $guardDir33 = [IO.Path]::Combine($work, 'g33')
     [IO.Directory]::CreateDirectory($guardDir33) | Out-Null
