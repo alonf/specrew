@@ -764,3 +764,35 @@ Run 50549481039 on 9851cd702 (207 at e252e2134 and the limit), 19 December 22:43
 - **The new split** held: each shard ran exactly its listed files, except the two start files left out for beta43.
 - **Nothing came within 80 %** of its limit. The highest were `presented-check` at 68 % (287 of 420) and
   `codex-capture-line-agrees-with-record` at 61 %.
+
+## Dry run 15: 207's final head, green
+
+Run 50571848253 on b9b8b89f5 (207 at 7e935f5fe merged on top of the dry run 14 tree), 20 December 02:43 to
+03:23 UTC, `release_mode=dry-run`, one attempt. All 620 files passed, and every job succeeded. `publish-module`
+ended in `Publish-Module -WhatIf` and published nothing. The whole run took 39.4 min, the longest green run of the
+split so far, because shard 3 met a slow runner.
+
+| Shard | Result | First start to last end | Runner speed |
+| --- | --- | --- | --- |
+| 1 | passed | 21.2 min | 1.61 |
+| 2 | passed | 29.6 min | 1.56 |
+| 3 | passed | 35.6 min | 1.51 |
+| 4 | passed | 26.1 min | 1.11 |
+
+- **The merge** changed no workflow, census, sweep or limit file and added no test file. Each shard ran exactly
+  its listed files, except the two start files left out for beta43.
+- **Shard 1's runner, at 1.61,** is the slowest seen so far (the earlier slowest was 1.56).
+- **The slow file** `workshop-question-marker` passed in 385.2 s in shard 4, on a runner at 1.11: 43 % of its 900 s.
+- **Nothing came within 80 %** of its limit. The highest was `validator-hardening-iteration2-approval-reuse` at
+  77 % (1305 of 1700 s, shard 3, runner at 1.51). Its earlier highest was 1320 s. At 1.61 it would be about
+  1390 s, 82 %. It is the file to watch, and it is named here for the closeout. This record changes no limit.
+- **Next highest:** `presented-check` at 71 % (298 of 420), `start-command` at 62 %, and
+  `codex-capture-line-agrees-with-record` at 61 %.
+
+## The beta43 release run, green
+
+The maintainer pushed the tag `v0.40.0-beta43` on b9b8b89f5 at about 09:48 UTC on 20 December (11:48 local).
+Its run, 50609452404, went from 09:47 to 10:26 UTC on one attempt, and every job succeeded. The four census
+shards took 21.6, 27.4, 38.5 and 31.6 minutes from job start to job end. `publish-module` resolved the mode
+`publish-prerelease`, stamped the build b9b8b89f, ran a live `Publish-Module` for 0.40.0-beta43, and created the
+GitHub release. The PowerShell Gallery lists 0.40.0-beta43 as Specrew's newest version.
