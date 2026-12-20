@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 71
-**Resolution rate**: 80% (57/71 resolved; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, open on E169, a known issue beyond 207; DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 72
+**Resolution rate**: 79% (57/72 resolved; DRIFT-072, records, open on E169 and E181 to E184, to be fixed in 207; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, open on E169, to be fixed in 207 (DRIFT-072); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3350,6 +3350,70 @@ The following resolution strategies remain available if drift is detected later 
   Every change after it is beta44 material.
 - **Class closure**: E154 to E157 and E170 to E172 closed by their fixes; E173 to E180 open as filed; E169 open as before. Next:
   the beta43 notes brought up to this head, then lane timing and round 9.
+
+### DRIFT-072 — Four entries from the first downstream beta43 updates (E181 to E184); E169 and the four to be fixed in 207 (records, iteration 1)
+
+- **Decision** (relayed by the reviewer session at 21:11 on 20 Dec, with the user's words at about 21:10, "fix it"): E169 is fixed in
+  207, option 1 of the crew's choice draft: the E84a host-order guard reused in the eight DRIFT-070 readers. It starts with the
+  measurement the draft left open, the cost of the guard's packet search in every boundary sync. Under the standing word "fix all
+  findings in 207", E181 to E184 are fixed in 207 too. All of it is beta44 material, and round 9 reads it. On Cursor and Antigravity,
+  which have no readable transcript (E129), the choice between refused and unchecked goes to the user.
+- Found by the reviewer session on the first downstream updates from beta42 to beta43, and checked read-only by the crew in the code
+  at `6d5394aa4` and the two tags (asked 13:40 to 15:05, accepted 13:55 to 15:15 on 20 Dec):
+  - **E181** (minor): the governance check reads `.specrew/handoff-evidence.json` as hashtables (`ConvertFrom-Json -AsHashtable`,
+    `validate-governance.ps1:1909`). `Test-SpecrewHandoffBlockPresent` (`shared-governance.ps1:6898`) reads `response_text` through
+    `PSObject.Properties` (:6915), where a hashtable's keys are not properties, so the stored packet is never seen. Every event warns
+    `handoff-block-missing`, and the count is the event count. This is the cause of the known item "warns at every boundary, even when
+    the packet was shown". Nothing on that path changed between `v0.40.0-beta42` and `v0.40.0-beta43`, and `specrew update` does not
+    write the file. A project's rise from 2 to 8 warnings means its file holds 8 events. The writer keeps one event per commit and
+    boundary, so a boundary synced again with another commit adds one. Fix: also test `$responseText`, which `Get-ObjectPropertyString`
+    already reads from a hashtable (:1971).
+  - **E182** (major downstream): the composed `.github/agents/squad.agent.md` fails Specrew's own lint, and the sync cannot repair it.
+    - The file is Squad's. Specrew writes only the `specrew-governance` block between its markers (`Set-ManagedBlock`,
+      `deploy-squad-runtime.ps1:1009`), and no `.specrew-managed` hash covers it, so the next update rewrites the block.
+    - In the fragment, `14A.` and `14B.` (`specrew-governance.md:107` and :162) are not list markers, so their sub-items and the
+      six-section template's fence read as an indented code block. Alone, the fragment passes MD046. Composed, Squad's fenced blocks
+      come first, and MD046 fails: line 1522 in this repository's copy at `6d5394aa4` and in beta42's. It predates beta43.
+    - This repository's `.markdownlintignore` skips the file (B4F-161); projects get no such entry. The lint step skips only `.specrew`,
+      `.specify` and `.squad` (`shared-governance.ps1:5289`), and every beta43 update rewrites the file, so it is in the branch's diff.
+      `markdownlint --fix` does not repair MD046 (a fix pass on a copy changed nothing), so the sync stops with "Unfixable markdownlint
+      violations remain" (`sync-boundary-state.ps1:1665-1676`).
+    - Observed (14:30): a downstream review-signoff sync stopped on `squad.agent.md:1520: MD046`, and the arrival was not recorded.
+      Workaround until the fix (13:55): `<!-- markdownlint-disable-file MD046 -->` after the block's end marker. `Set-ManagedBlock`
+      replaces only the block and the blank lines around it, so a Specrew update keeps the line; a Squad upgrade was not checked.
+    - Addendum (15:05): with that line in, a second project's preflight reported 60 auto-fixable findings in the file (MD031 3, MD032
+      25, MD034 1, MD038 1, MD049 30), so every sync with the file in its diff rewrites Squad's file. Measured on copies with this
+      repository's `.markdownlint.json`: the fragment in its markers reports nothing alone; composed with the Squad 0.9.1 text, 59
+      findings fall in Squad's text and 1 (the MD046) in the block. MD049 depends on the file's first emphasis, and the fragment has one
+      single-asterisk emphasis (`*declares*`, :74), so at most one MD049 is the block's. The rest are Squad's own text.
+    - Fix, accepted 15:15: (1) the fragment: 14A and 14B as real list items or headings, and `*declares*` rewritten; (2) the lint step
+      skips the exact path `.github/agents/squad.agent.md` beside the machinery roots, as this repository already does; (3) a case in
+      an existing suite that composes the fragment after fenced text and lints it.
+  - **E183** (minor, release notes): "What `specrew update` brings in" does not say that the update rewrites the project's
+    `scripts/internal/agent-tasks` (`deploy-squad-runtime.ps1:994-995`), `scripts/internal/continuous-co-review` and the `.squad`
+    charters (:1124). All three downstream projects stopped on these changes. None of them stales a finished review downstream: the
+    digest strips them as deployed machinery (`worktree-reviewer.ps1:104` and :140-148, used by `reviewed-state-digest.ps1:418-433`).
+    Other files the update may write under `scripts/internal/` were not checked. Line for the beta44 notes, accepted 13:55: "It also
+    rewrites the project's copies of `scripts/internal/continuous-co-review/`, `scripts/internal/agent-tasks/` and the
+    `.squad/agents/*/charter.md` files, so they show as changed after the update; commit them with it. None of them makes a finished
+    review out of date."
+  - **E184** (minor, wording): `specrew review --propose-defer` refused each of the six findings of a downstream project's round 8 with
+    "Finding <id> is not open in this review, so there is nothing to defer", and the crew wrote review.md by hand.
+    - `Get-ReviewCampaignOpenFindings` (`review-campaign-orchestrator.ps1:1651`) decides. It is used by the crew's stop (:2215-2218)
+      and by the human's typed `defer finding` (:2007, :2070). A finding is open only at severity blocking or major (:1599, :1672),
+      until a later complete round resolves it on moved files or a typed defer or drop closes it.
+    - The campaign id is the feature and iteration (:2955), so an allowance reset does not change it. A verification round counts
+      like any other (:1661).
+    - The six were minor, so they were follow-ups (:1805). Follow-ups never hold the review open, and a review with follow-ups only
+      routes to a clean sign-off (`review-signoff-evidence-gate.ps1:1306-1310`). Confirmed on the project (14:40): the round completed,
+      and all six are minor, none demoted. An earlier refusal for "R4-4" was a review.md label, never a finding id (:2215).
+    - The defect is the wording. Refusals for beta44: "Finding <id> is a follow-up (<severity>), not an open finding. It does not hold
+      the review open, so there is nothing to defer: the sign-off lists it as a follow-up. Only blocking and major findings are
+      deferred or dropped. Nothing was recorded." For an id no finding has: "No finding in this review has the id <id>. Finding ids
+      look like finding-<16 hex>; the sign-off listing names each one. Nothing was recorded." E172, which reads task deferrals, is
+      not affected.
+- **Class closure**: records only. E169 and E181 to E184 are open and are to be fixed in 207 in this order: E169 (measurement first),
+  then E182, E184, E181 and E183.
 
 ### Notes
 
