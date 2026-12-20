@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 70
-**Resolution rate**: 81% (57/70 resolved; DRIFT-070, E153 fixed, open on E169, a known issue beyond 207; DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E154 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 71
+**Resolution rate**: 80% (57/71 resolved; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, open on E169, a known issue beyond 207; DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3261,7 +3261,7 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: E153 closed by its fix. E169 open, beyond 207's remaining budget. Next: the beta43 label and notes; after the
   beta, E154 to E156 and E157, before round 9.
 
-### DRIFT-071 — Round 8's turn-token and lint findings fixed (E154 to E156), E157 in its narrow form, and three fixes the sweeps found (E170 to E172); six entries filed (fix, iteration 1)
+### DRIFT-071 — Round 8's turn-token and lint findings fixed (E154 to E156), E157 in its narrow form, and three fixes the sweeps found (E170 to E172); eight entries filed (fix, iteration 1)
 
 - **Plan, as ruled** (the reviewer session, 22:22 on 19 Dec, with the maintainer's words of 22:19, "continue, we have a token
   budget for the new week"): E154 and E155, each red first with the sweep of every other read-then-write on the turn token; E156
@@ -3334,10 +3334,21 @@ The following resolution strategies remain available if drift is detected later 
   - **E178** (after the beta): split `workshop-question-marker` (about 250 seconds alone here, one setup and 24 independent cases)
     into two files of 12 along its groups, with a shared support file and the lane registry change; measure the setup walk's
     share first. Until then the CI crew gives it 900 seconds in the release run (maintainer, about 23:55 on 19 Dec).
+  - **E179** (minor; asked by the reviewer session, 04:02 on 20 Dec): no governance check covers this file's Summary block, so
+    its event count and open list can fall behind the entries. They did after `0956e17da`, corrected in the commit that filed this.
+  - **E180** (minor; asked by the reviewer session, 12:08 on 20 Dec, from a read-only answer about a downstream update to beta43):
+    `.codex/` is in neither the review check's non-source list (`Test-SpecrewReviewAuthorshipSourcePath`,
+    `shared-governance.ps1:8243-8245` at `v0.40.0-beta43`) nor the review machinery list (`Get-ContinuousCoReviewMachineryPaths`,
+    `scripts/internal/continuous-co-review/worktree-reviewer.ps1:79`). In a Codex project, an update that rewrote
+    `.codex/agents/*.toml` would make a finished review look out of date, unless that folder holds a `.specrew-managed` marker.
+    No Codex agent content changed for existing projects between beta42 and beta43, so the beta43 update is not affected.
 - **Tests and checks**: each fix's own suite and its neighbours green, each in a private home, with the home hook files matched
   before and after every run; governance -ChangedOnly and the structural set (16 suites) green on every fix commit; the case-twin
   cases red and then green on Linux (WSL), with their controls on Windows.
-- **Class closure**: E154 to E157 and E170 to E172 closed by their fixes; E173 to E178 open as filed; E169 open as before. Next:
+- **Published** (20 Dec): `v0.40.0-beta43` was tagged by the maintainer on `b9b8b89f5`, the CI branch's merge of `7e935f5fe`. Publish run
+  50609452404 succeeded, the GitHub release exists, and the gallery shows 0.40.0-beta43 (reported by the reviewer session at 12:27 local).
+  Every change after it is beta44 material.
+- **Class closure**: E154 to E157 and E170 to E172 closed by their fixes; E173 to E180 open as filed; E169 open as before. Next:
   the beta43 notes brought up to this head, then lane timing and round 9.
 
 ### Notes
