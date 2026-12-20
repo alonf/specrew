@@ -49,7 +49,7 @@ $script:roots = [System.Collections.Generic.List[string]]::new()
 $script:clock = [DateTimeOffset]::new(2026, 12, 12, 9, 0, 0, [TimeSpan]::Zero)
 function Get-Stamp { $script:clock = $script:clock.AddSeconds(7); return $script:clock.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
 function Reset-ProcessMemo {
-    foreach ($name in @('SpecrewSenderLookupMemo', 'SpecrewCitedTurnParseCache', 'SpecrewCitedTurnLineParseMemo', 'SpecrewCitedTurnEntryMemo', 'SpecrewApprovalFormMemo', 'SpecrewCitedTurnProofMemo')) {
+    foreach ($name in @('SpecrewSenderLookupMemo', 'SpecrewCitedTurnParseCache', 'SpecrewCitedTurnLineParseMemo', 'SpecrewCitedTurnEntryMemo', 'SpecrewApprovalFormMemo', 'SpecrewCitedTurnProofMemo', 'SpecrewHostOrderMemo')) {
         $v = Get-Variable -Name $name -Scope Script -ErrorAction SilentlyContinue
         if ($null -ne $v -and $null -ne $v.Value -and $v.Value.PSObject.Methods['Clear']) { $v.Value.Clear() }
     }
@@ -508,6 +508,111 @@ try {
     $g1 = Write-Cited $root 'claude' $first.Base $t
     $g2 = Write-Cited $root 'claude' $retype.Base $t
     Check ($g1.Added -and -not $g2.Added -and -not $g2.Written -and @(Get-History $root).Count -eq 1) ("D1: one crossing approved twice gets one entry; the second reports no write (first: {0}; second: {1})" -f (Format-Got $g1), (Format-Got $g2))
+
+    # ------------------------------------------------------------------------------------------------ HF: the line filter (E169 P1, E185)
+    # Feature 207 E169 P1 (the reviewer session's rulings, 21:25 and 21:40 on 20 Dec): the guard's two scans test each line
+    # with one cheap check before parsing it, and that check must hold for every line the full parser accepts, in raw JSONL
+    # form. A skipped newest marker is not fail-closed: an older marker becomes "newest", and a refusal turns into an
+    # acceptance. The oracle is the same guard with its line check forced to "every line" and no shared result. Beta43's
+    # filter (E185) was a case-sensitive Contains against an IgnoreCase marker regex and skipped \u-escaped tokens; HF3, HF4,
+    # HF7 and HF8 assert the right decision outright, so they fail against it.
+    function New-OrderDir { $d = Join-Path ([IO.Path]::GetTempPath()) ('e169p1-' + [guid]::NewGuid().ToString('N').Substring(0, 10)); $script:roots.Add($d); New-Item -ItemType Directory -Path $d -Force | Out-Null; return $d }
+    function Add-RawLine([string]$Path, [string]$Json) { [IO.File]::AppendAllText($Path, ($Json + "`n"), $utf8) }
+    function ConvertTo-RawJson($Record) { return ($Record | ConvertTo-Json -Depth 10 -Compress) }
+    function Get-OrderMarker([string]$Crossing) { return ('<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement @ ' + $Crossing + ' -->') }
+    function New-ClaudeAssistantJson([string]$Text, [object[]]$Blocks) {
+        $content = if ($null -ne $Blocks) { $Blocks } else { @([ordered]@{ type = 'text'; text = $Text }) }
+        return (ConvertTo-RawJson ([ordered]@{ type = 'assistant'; uuid = (New-Id); parentUuid = ''; sessionId = 's'; timestamp = (Get-Stamp); message = [ordered]@{ role = 'assistant'; content = $content } }))
+    }
+    function New-ClaudeUserJson([string]$Uuid, $Content) {
+        return (ConvertTo-RawJson ([ordered]@{ type = 'user'; uuid = $Uuid; parentUuid = ''; sessionId = 's'; timestamp = (Get-Stamp); message = [ordered]@{ role = 'user'; content = $Content } }))
+    }
+    # A character as a JSON unicode escape (backslash, u, four hex digits), built from its code so no tool rewrites it.
+    function Get-JsonEscape([char]$C) { return ([string][char]92) + 'u' + ([int]$C).ToString('x4') }
+    function Invoke-OrderBoth([string]$HostKind, [string]$Transcript, $Turn, [string]$Crossing, [string]$ProjectRoot) {
+        # The subject (the shipped guard) and the oracle (the same guard reading every line), each with no shared result.
+        $call = { Test-SpecrewCitedVerdictAfterPacket -HostKind $HostKind -TranscriptPath $Transcript -Turn $Turn -ToBoundary 'before-implement' -CrossingId $Crossing -ProjectRoot $ProjectRoot }
+        Reset-ProcessMemo
+        $subject = & $call
+        Reset-ProcessMemo
+        ${function:Test-SpecrewHostOrderLineMayHold} = { param([string]$Line, [string]$Token, [switch]$IgnoreCase) return $true }
+        $oracle = & $call
+        Reset-ProcessMemo
+        return [pscustomobject]@{ Subject = $subject; Oracle = $oracle; Same = ([bool]$subject.Ok -eq [bool]$oracle.Ok -and [bool]$subject.Applies -eq [bool]$oracle.Applies -and [string]$subject.Reason -ceq [string]$oracle.Reason) }
+    }
+    function Format-Order($b) { return ('subject {0}/{1}, oracle {2}/{3}' -f [bool]$b.Subject.Ok, [string]$b.Subject.Reason, [bool]$b.Oracle.Ok, [string]$b.Oracle.Reason) }
+    # The scene: the waiting crossing's packet (raw), the cited approval after it, then a newer packet for ANOTHER crossing
+    # written in the variant form. Read, that newer packet refuses the approval; skipped, the approval is accepted.
+    $waiting = 'crossing-aaaaaaaa'; $other = 'crossing-bbbbbbbb'
+    function New-MarkerScene([scriptblock]$NewerLine) {
+        $d = New-OrderDir; $t = Join-Path $d 'session.jsonl'; [IO.File]::WriteAllText($t, '', $utf8)
+        Add-RawLine $t (New-ClaudeAssistantJson -Text ("## What I Need From You`n`n  $phrase`n`n" + (Get-OrderMarker $waiting)))
+        $u = New-Id
+        Add-RawLine $t (New-ClaudeUserJson -Uuid $u -Content $phrase)
+        Add-RawLine $t (& $NewerLine)
+        return [pscustomobject]@{ Dir = $d; T = $t; Turn = [pscustomobject]@{ host = 'claude'; record_uuid = $u; message_id = ''; text = $phrase } }
+    }
+    $variants = @(
+        @{ Id = 'HF1'; Name = 'the newer marker raw (control)'; Expect = 'packet-of-another-crossing'; Line = { New-ClaudeAssistantJson -Text ("Next: `"plan`".`n" + (Get-OrderMarker $other)) } }
+        @{ Id = 'HF2'; Name = 'the newer marker with its angle brackets written as JSON unicode escapes, and escaped quotes beside it'; Expect = 'packet-of-another-crossing'; Line = { (New-ClaudeAssistantJson -Text ("Say `"approved`".`n" + (Get-OrderMarker $other))).Replace('<!--', ((Get-JsonEscape '<') + '!--')).Replace('-->', ('--' + (Get-JsonEscape '>'))) } }
+        @{ Id = 'HF3'; Name = 'the newer marker token with one letter written as a JSON unicode escape'; Expect = 'packet-of-another-crossing'; Line = { (New-ClaudeAssistantJson -Text (Get-OrderMarker $other)).Replace('SPECREW-VERDICT-BOUNDARY', ((Get-JsonEscape 'S') + 'PECREW-VERDICT-BOUNDARY')) } }
+        @{ Id = 'HF4'; Name = 'the newer marker token in lower case'; Expect = 'packet-of-another-crossing'; Line = { New-ClaudeAssistantJson -Text ((Get-OrderMarker $other).Replace('SPECREW-VERDICT-BOUNDARY', 'specrew-verdict-boundary')) } }
+        @{ Id = 'HF5'; Name = 'the newer marker in a second content block of the same line'; Expect = ''; Line = { New-ClaudeAssistantJson -Blocks @([ordered]@{ type = 'text'; text = 'First block.' }, [ordered]@{ type = 'text'; text = (Get-OrderMarker $other) }) } }
+        @{ Id = 'HF6'; Name = 'the newer marker only in a tool result (a user record)'; Expect = ''; Line = { New-ClaudeUserJson -Uuid (New-Id) -Content @([ordered]@{ type = 'tool_result'; tool_use_id = 'toolu_1'; content = ('output: ' + (Get-OrderMarker $other)) }) } }
+    )
+    foreach ($variant in $variants) {
+        $scene = New-MarkerScene -NewerLine $variant.Line
+        $both = Invoke-OrderBoth -HostKind 'claude' -Transcript $scene.T -Turn $scene.Turn -Crossing $waiting -ProjectRoot $scene.Dir
+        Check $both.Same ("{0}: {1}: the filtered scan decides as the full scan ({2})" -f $variant.Id, $variant.Name, (Format-Order $both))
+        if (-not [string]::IsNullOrWhiteSpace($variant.Expect)) {
+            Check (-not [bool]$both.Subject.Ok -and [string]$both.Subject.Reason -ceq $variant.Expect) ("{0}: {1}: the approval is refused as answering another crossing's packet ({2})" -f $variant.Id, $variant.Name, (Format-Order $both))
+        }
+    }
+
+    # HF7: the cited record's uuid written with a \u-escaped first character. The full parser reads it as the cited record.
+    $d = New-OrderDir; $t = Join-Path $d 'session.jsonl'; [IO.File]::WriteAllText($t, '', $utf8)
+    Add-RawLine $t (New-ClaudeAssistantJson -Text ("  $phrase`n`n" + (Get-OrderMarker $waiting)))
+    $u = New-Id
+    Add-RawLine $t ((New-ClaudeUserJson -Uuid $u -Content $phrase).Replace(('"uuid":"' + $u + '"'), ('"uuid":"' + (Get-JsonEscape $u[0]) + $u.Substring(1) + '"')))
+    $both = Invoke-OrderBoth -HostKind 'claude' -Transcript $t -Turn ([pscustomobject]@{ host = 'claude'; record_uuid = $u; message_id = ''; text = $phrase }) -Crossing $waiting -ProjectRoot $d
+    Check $both.Same ("HF7: Claude, the cited uuid with an escaped character: the filtered scan decides as the full scan ({0})" -f (Format-Order $both))
+    Check ([bool]$both.Subject.Ok -and [string]$both.Subject.Reason -ceq 'after-packet') ("HF7: Claude, the cited uuid with an escaped character: found and accepted after its packet ({0})" -f (Format-Order $both))
+
+    # HF8: Codex, the cited turn id written with a \u-escaped first character in its turn_context record.
+    $d = New-OrderDir; $t = Join-Path $d 'rollout.jsonl'; [IO.File]::WriteAllText($t, '', $utf8)
+    Add-RawLine $t (ConvertTo-RawJson ([ordered]@{ timestamp = (Get-Stamp); type = 'response_item'; payload = [ordered]@{ type = 'message'; role = 'assistant'; content = @([ordered]@{ type = 'output_text'; text = ("  $phrase`n`n" + (Get-OrderMarker $waiting)) }) } }))
+    $turnId = 'turn-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    Add-RawLine $t ((ConvertTo-RawJson ([ordered]@{ timestamp = (Get-Stamp); type = 'turn_context'; payload = [ordered]@{ turn_id = $turnId } })).Replace(('"turn_id":"' + $turnId + '"'), ('"turn_id":"' + (Get-JsonEscape $turnId[0]) + $turnId.Substring(1) + '"')))
+    Add-RawLine $t (ConvertTo-RawJson ([ordered]@{ timestamp = (Get-Stamp); type = 'response_item'; payload = [ordered]@{ type = 'message'; role = 'user'; content = @([ordered]@{ type = 'input_text'; text = $phrase }) } }))
+    $both = Invoke-OrderBoth -HostKind 'codex' -Transcript $t -Turn ([pscustomobject]@{ host = 'codex'; record_uuid = ''; message_id = $turnId; text = $phrase }) -Crossing $waiting -ProjectRoot $d
+    Check $both.Same ("HF8: Codex, the cited turn id with an escaped character: the filtered scan decides as the full scan ({0})" -f (Format-Order $both))
+    Check ([bool]$both.Subject.Ok -and [string]$both.Subject.Reason -ceq 'after-packet') ("HF8: Codex, the cited turn id with an escaped character: found and accepted after its packet ({0})" -f (Format-Order $both))
+
+    # HF9: THE SHARED RESULT (ruling (b)): in process memory only, keyed by everything the decision reads. The same call twice
+    # scans once; a changed transcript, another crossing, a changed start-context or a prompt-time call scans again.
+    $scene = New-MarkerScene -NewerLine { New-ClaudeAssistantJson -Text 'No marker here.' }
+    $countOf = { $v = Get-Variable -Name 'SpecrewHostOrderScanCount' -Scope Script -ErrorAction SilentlyContinue; if ($null -eq $v -or $null -eq $v.Value) { 0 } else { [int]$v.Value } }
+    $callScene = { param([string]$Crossing, [switch]$PromptTime) Test-SpecrewCitedVerdictAfterPacket -HostKind 'claude' -TranscriptPath $scene.T -Turn $scene.Turn -ToBoundary 'before-implement' -CrossingId $Crossing -ProjectRoot $scene.Dir -PromptTime:$PromptTime }
+    Reset-ProcessMemo
+    $c0 = & $countOf
+    $r1 = & $callScene $waiting; $r2 = & $callScene $waiting
+    $c1 = & $countOf
+    Check (($c1 - $c0) -eq 1 -and [string]$r1.Reason -ceq [string]$r2.Reason) ("HF9a: the same call twice scans the transcript once (scans {0}; reasons {1} and {2})" -f ($c1 - $c0), [string]$r1.Reason, [string]$r2.Reason)
+    Add-RawLine $scene.T (New-ClaudeAssistantJson -Text 'Another line.')
+    $null = & $callScene $waiting
+    $c2 = & $countOf
+    Check (($c2 - $c1) -eq 1) ("HF9b: a line appended to the transcript scans again (scans {0})" -f ($c2 - $c1))
+    $null = & $callScene 'crossing-cccccccc'
+    $c3 = & $countOf
+    Check (($c3 - $c2) -eq 1) ("HF9c: another crossing scans again (scans {0})" -f ($c3 - $c2))
+    New-Item -ItemType Directory -Path (Join-Path $scene.Dir '.specrew') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $scene.Dir '.specrew/start-context.json'), '{}', $utf8)
+    $null = & $callScene $waiting
+    $c4 = & $countOf
+    Check (($c4 - $c3) -eq 1) ("HF9d: a changed start-context (the time rule reads it) scans again (scans {0})" -f ($c4 - $c3))
+    $null = & $callScene $waiting -PromptTime; $null = & $callScene $waiting -PromptTime
+    $c5 = & $countOf
+    Check (($c5 - $c4) -eq 2) ("HF9e: a prompt-time call is never shared, it reads the clock (scans {0})" -f ($c5 - $c4))
 }
 finally {
     foreach ($r in $script:roots) { if ($r.StartsWith([IO.Path]::GetTempPath(), [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $r)) { Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue } }
