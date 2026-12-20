@@ -1970,6 +1970,12 @@ function Test-HandoffEvidenceGovernance {
         $commitMessage = Get-ObjectPropertyString -InputObject $event -Names @('commit_message', 'CommitMessage')
         $responseText = Get-ObjectPropertyString -InputObject $event -Names @('response_text', 'ResponseText', 'handoff_text', 'HandoffText', 'text', 'Text')
         $hasHandoffBlock = Test-SpecrewHandoffBlockPresent -CommitMessage $commitMessage -SessionMetadata $event
+        if (-not $hasHandoffBlock -and -not [string]::IsNullOrWhiteSpace($responseText)) {
+            # Feature 207 E181: the events are hashtables (ConvertFrom-Json -AsHashtable above), and the helper reads its
+            # SessionMetadata through PSObject.Properties, where a hashtable's keys are not properties, so the stored packet
+            # was never seen and every event warned handoff-block-missing. The stored text, read from the hashtable, is tested.
+            $hasHandoffBlock = Test-SpecrewHandoffBlockPresent -CommitMessage $responseText
+        }
         $packetValidationBoundary = if ([string]::IsNullOrWhiteSpace($boundary)) { '__unknown_boundary__' } else { $boundary }
         $isLatestPacketEvidenceForBoundary = $latestPacketEvidenceByBoundary.ContainsKey($packetValidationBoundary) -and $latestPacketEvidenceByBoundary[$packetValidationBoundary] -eq $eventIndex
 
