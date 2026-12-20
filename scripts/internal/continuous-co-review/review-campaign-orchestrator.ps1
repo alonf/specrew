@@ -1831,6 +1831,47 @@ function Get-ReviewCampaignStopOtherFindings {
     return @($others.Values)
 }
 
+function Get-ReviewCampaignNotOpenFindingExplanation {
+    # Feature 207 E184: why a finding a line names is not open, said the same way to the crew (its stop writer) and to the
+    # human (the stop's lines for what they typed). A follow-up (below major) never holds the review open, and an id that no
+    # finding in this review has is most often a review.md label; both were told only "not open", and a downstream crew
+    # wrote review.md by hand. A blocking or major finding that a later round resolved, or a typed line deferred or dropped,
+    # is still "not open". Returns the reason code and the sentence, without "Nothing was recorded.".
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$FindingId,
+        [Parameter(Mandatory)][ValidateSet('defer', 'drop', 'fix', 'dispute')][string]$Action
+    )
+    $followUp = @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $FindingId }) | Select-Object -First 1
+    if ($null -ne $followUp) {
+        $nothing = switch ($Action) { 'fix' { 'mark for fixing' } default { $Action } }
+        $only = switch ($Action) {
+            'dispute' { 'Only blocking and major findings are disputed, deferred or dropped.' }
+            'fix' { 'Only blocking and major findings are deferred, dropped or marked for fixing.' }
+            default { 'Only blocking and major findings are deferred or dropped.' }
+        }
+        return [pscustomobject]@{
+            reason = 'finding-is-follow-up'
+            sentence = ('Finding {0} is a follow-up ({1}), not an open finding. It does not hold the review open, so there is nothing to {2}: the sign-off lists it as a follow-up. {3}' -f $FindingId, [string]$followUp.severity, $nothing, $only)
+        }
+    }
+    $known = $false
+    foreach ($result in @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        foreach ($reported in @(Get-ReviewAuthorityProperty -Object $result -Name 'findings' | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
+            if ([string](Get-ReviewAuthorityProperty -Object $reported -Name 'finding_id') -ceq $FindingId -or (Get-ReviewCampaignFindingKey -Finding $reported) -ceq $FindingId) { $known = $true; break }
+        }
+        if ($known) { break }
+    }
+    if (-not $known) {
+        return [pscustomobject]@{
+            reason = 'finding-unknown'
+            sentence = ('No finding in this review has the id {0}. Finding ids look like finding-<16 hex>; the sign-off listing names each one.' -f $FindingId)
+        }
+    }
+    $verb = switch ($Action) { 'fix' { 'mark for fixing' } default { $Action } }
+    return [pscustomobject]@{ reason = 'finding-not-open'; sentence = ('Finding {0} is not open in this review, so there is nothing to {1}.' -f $FindingId, $verb) }
+}
+
 function Format-ReviewCampaignStopSurface {
     # FR-011: every review stop in one layout - why; what happened, counted; the one decision; the lines the human can
     # send, each stating its consequence. No line asks for a round (FR-006).
@@ -2107,8 +2148,18 @@ function Get-ReviewCampaignStopStoredAnswerLines {
             'land' { $lines.Add(('Your line "{0}" is recorded and is applied at the next review launch.' -f $typed)) | Out-Null }
             'superseded' { $lines.Add(('Your line "{0}" is replaced by the newer line you typed for the same finding.' -f $typed)) | Out-Null }
             default {
-                $reason = if ($because.ContainsKey([string]$step.reason)) { $because[[string]$step.reason] } else { [string]$step.reason }
-                $lines.Add(('Your line "{0}" was recorded but is not applied: {1}.' -f $typed, $reason)) | Out-Null
+                # Feature 207 E184: a follow-up or an unknown id is said as such, in the crew's words.
+                $why = $null
+                if ([string]$step.reason -ceq 'finding-not-open' -and [string]$step.answer.answer -cin @('defer', 'drop', 'fix') -and -not [string]::IsNullOrWhiteSpace([string]$step.answer.finding)) {
+                    $why = Get-ReviewCampaignNotOpenFindingExplanation -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingId ([string]$step.answer.finding) -Action ([string]$step.answer.answer)
+                }
+                if ($null -ne $why -and $why.reason -cne 'finding-not-open') {
+                    $lines.Add(('Your line "{0}" was recorded but is not applied. {1}' -f $typed, $why.sentence)) | Out-Null
+                }
+                else {
+                    $reason = if ($because.ContainsKey([string]$step.reason)) { $because[[string]$step.reason] } else { [string]$step.reason }
+                    $lines.Add(('Your line "{0}" was recorded but is not applied: {1}.' -f $typed, $reason)) | Out-Null
+                }
             }
         }
     }
@@ -2214,7 +2265,8 @@ function Add-ReviewCampaignCrewStop {
     if ($Kind -cne 'ask') {
         $finding = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $FindingId -or [string]$_.finding_key -ceq $FindingId }) | Select-Object -First 1
         if ($null -eq $finding) {
-            return (& $refuse 'finding-not-open' ('Finding {0} is not open in this review, so there is nothing to {1}.' -f $FindingId, $(if ($Kind -ceq 'dispute') { 'dispute' } else { 'defer' })))
+            $why = Get-ReviewCampaignNotOpenFindingExplanation -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingId $FindingId -Action $(if ($Kind -ceq 'dispute') { 'dispute' } else { 'defer' })
+            return (& $refuse $why.reason $why.sentence)
         }
         $label = ('{0} ({1})' -f $(if ($finding.finding_id) { [string]$finding.finding_id } else { [string]$finding.finding_key }), [string]$finding.title)
     }
