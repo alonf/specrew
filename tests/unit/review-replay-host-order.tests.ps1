@@ -618,6 +618,121 @@ try {
     $null = & $callScene $waiting -PromptTime; $null = & $callScene $waiting -PromptTime
     $c5 = & $countOf
     Check (($c5 - $c4) -eq 2) ("HF9e: a prompt-time call is never shared, it reads the clock (scans {0})" -f ($c5 - $c4))
+
+    # ------------------------------------------------------------------------------------------------ AN: the answered packet (E169 P3)
+    # Feature 207 E169 P3 (the reviewer session's ruling, 21:25 on 20 Dec): A LATER READER ASKS WHICH PACKET A STORED VERDICT'S
+    # TYPED TURN ANSWERED - the newest packet marker for its boundary before the cited record - and that marker must name the
+    # entry's crossing. Packets written after the turn (the crossings that came next) do not matter here. The transcript path
+    # comes from a stored record, so its LOCATION IS CHECKED: Claude <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/<session
+    # id>.jsonl, Codex <CODEX_HOME or ~/.codex>/sessions/**/rollout-*-<session id>.jsonl, never inside the project, judged after
+    # .. and links are resolved. The host folders are private to this suite.
+    $hostHome = New-OrderDir
+    $savedEnv = @{ CLAUDE_CONFIG_DIR = $env:CLAUDE_CONFIG_DIR; CODEX_HOME = $env:CODEX_HOME }
+    $env:CLAUDE_CONFIG_DIR = Join-Path $hostHome 'claude'
+    $env:CODEX_HOME = Join-Path $hostHome 'codex'
+    try {
+        $crossA = 'crossing-a1a1a1a1'; $crossB = 'crossing-b2b2b2b2'
+        $project = New-OrderDir
+        $claudeFolder = Join-Path $env:CLAUDE_CONFIG_DIR 'projects/C--work-demo'
+        New-Item -ItemType Directory -Path $claudeFolder -Force | Out-Null
+        function New-ClaudeSession([string]$Folder, [string]$Crossing, [string]$After, [string]$Name) {
+            # A session file: the packet for $Crossing, the typed approval, then (optionally) a newer packet for $After.
+            $sid = [guid]::NewGuid().ToString()
+            $file = Join-Path $Folder ($(if ($Name) { $Name } else { $sid }) + '.jsonl')
+            [IO.File]::WriteAllText($file, '', $utf8)
+            if ($Crossing) { Add-RawLine $file (New-ClaudeAssistantJson -Text ("  $phrase`n`n" + (Get-OrderMarker $Crossing))) }
+            $u = New-Id
+            Add-RawLine $file (New-ClaudeUserJson -Uuid $u -Content $phrase)
+            if ($After) { Add-RawLine $file (New-ClaudeAssistantJson -Text ("Next.`n" + (Get-OrderMarker $After))) }
+            return [pscustomobject]@{ File = $file; Sid = $sid; Turn = [pscustomobject]@{ host = 'claude'; record_uuid = $u; message_id = ''; text = $phrase } }
+        }
+        function Invoke-Answered([string]$HostKind, [string]$File, $Turn, [string]$Crossing, [string]$Sid) {
+            Reset-ProcessMemo
+            $call = @{ Mode = 'answered' }
+            try { return (Test-SpecrewCitedVerdictAfterPacket @call -HostKind $HostKind -TranscriptPath $File -Turn $Turn -ToBoundary 'before-implement' -CrossingId $Crossing -SessionId $Sid -ProjectRoot $project) }
+            catch { Write-Host ('  (the answered-packet call threw: {0})' -f $_.Exception.Message); return $null }
+        }
+        function Format-Answer($r) { if ($null -eq $r) { return 'no result' }; return ('{0}/{1}/{2}' -f [bool]$r.Ok, [bool]$r.Applies, [string]$r.Reason) }
+
+        # AN1 to AN3: the order itself.
+        $s = New-ClaudeSession -Folder $claudeFolder -Crossing $crossA -After $crossB
+        $r = Invoke-Answered 'claude' $s.File $s.Turn $crossA $s.Sid
+        Check ([bool]$r.Ok -and [string]$r.Reason -ceq 'answered-packet') ("AN1: Claude, the turn answered crossing A's packet; a newer packet for crossing B after it does not matter: accepted ({0})" -f (Format-Answer $r))
+        $r = Invoke-Answered 'claude' $s.File $s.Turn $crossB $s.Sid
+        Check (-not [bool]$r.Ok -and [string]$r.Reason -ceq 'answered-another-crossing') ("AN2: the entry names crossing B, but the turn answered A's packet: refused ({0})" -f (Format-Answer $r))
+        $s2 = New-ClaudeSession -Folder $claudeFolder -Crossing '' -After $crossA
+        $r = Invoke-Answered 'claude' $s2.File $s2.Turn $crossA $s2.Sid
+        Check (-not [bool]$r.Ok -and [string]$r.Reason -ceq 'no-answered-packet') ("AN3: no packet before the turn (only one after it): refused ({0})" -f (Format-Answer $r))
+
+        # AN4: a new session - the packet in the session before, the approval typed in a fresh one beside it.
+        $older = New-ClaudeSession -Folder $claudeFolder -Crossing $crossA
+        $fresh = New-ClaudeSession -Folder $claudeFolder -Crossing ''
+        $r = Invoke-Answered 'claude' $fresh.File $fresh.Turn $crossA $fresh.Sid
+        Check ([bool]$r.Ok -and [string]$r.Reason -ceq 'answered-packet') ("AN4: Claude, the packet in the previous session file, the approval in a new one beside it: accepted ({0})" -f (Format-Answer $r))
+
+        # AN5 to AN9: the location rule.
+        $fake = New-ClaudeSession -Folder $project -Crossing $crossA
+        $r = Invoke-Answered 'claude' $fake.File $fake.Turn $crossA $fake.Sid
+        Check (-not [bool]$r.Ok -and [string]$r.Reason -clike 'transcript-location:*') ("AN5: a transcript made inside the project, with a matching packet and turn: refused ({0})" -f (Format-Answer $r))
+        $elsewhere = New-OrderDir
+        $loose = New-ClaudeSession -Folder $elsewhere -Crossing $crossA
+        $r = Invoke-Answered 'claude' $loose.File $loose.Turn $crossA $loose.Sid
+        Check (-not [bool]$r.Ok -and [string]$r.Reason -clike 'transcript-location:*') ("AN6: a transcript outside Claude's projects folder: refused ({0})" -f (Format-Answer $r))
+        # <host home>/claude/projects/<folder>, four levels up is the temp folder that holds $elsewhere.
+        $dotted = [IO.Path]::Combine($claudeFolder, '..', '..', '..', '..', [IO.Path]::GetFileName($elsewhere), [IO.Path]::GetFileName($loose.File))
+        $r = Invoke-Answered 'claude' $dotted $loose.Turn $crossA $loose.Sid
+        Check ((Test-Path -LiteralPath $dotted -PathType Leaf) -and -not [bool]$r.Ok -and [string]$r.Reason -clike 'transcript-location:*') ("AN7: a path that starts in Claude's projects folder and climbs out with .. to a real file: refused ({0})" -f (Format-Answer $r))
+        $named = New-ClaudeSession -Folder $claudeFolder -Crossing $crossA
+        $r = Invoke-Answered 'claude' $named.File $named.Turn $crossA ([guid]::NewGuid().ToString())
+        Check (-not [bool]$r.Ok -and [string]$r.Reason -clike 'transcript-location:*') ("AN8: a file in the right folder whose name is not the recorded session's: refused ({0})" -f (Format-Answer $r))
+        $env:CLAUDE_CONFIG_DIR = Join-Path $project 'claude-home'
+        New-Item -ItemType Directory -Path (Join-Path $env:CLAUDE_CONFIG_DIR 'projects/p') -Force | Out-Null
+        $plantedInHome = New-ClaudeSession -Folder (Join-Path $env:CLAUDE_CONFIG_DIR 'projects/p') -Crossing $crossA
+        $r = Invoke-Answered 'claude' $plantedInHome.File $plantedInHome.Turn $crossA $plantedInHome.Sid
+        Check (-not [bool]$r.Ok -and [string]$r.Reason -clike 'transcript-location:*') ("AN9: CLAUDE_CONFIG_DIR pointed inside the project: its transcript is still refused ({0})" -f (Format-Answer $r))
+        $env:CLAUDE_CONFIG_DIR = Join-Path $hostHome 'claude'
+
+        # AN10: a link - a folder in Claude's projects folder that is really a folder inside the project.
+        $linkTarget = Join-Path $project 'linked'
+        New-Item -ItemType Directory -Path $linkTarget -Force | Out-Null
+        $linked = New-ClaudeSession -Folder $linkTarget -Crossing $crossA
+        $link = Join-Path $env:CLAUDE_CONFIG_DIR 'projects/C--linked'
+        $made = $false
+        try { New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $link -Target $linkTarget -ErrorAction Stop | Out-Null; $made = $true } catch { $made = $false }
+        Check $made ("AN10: the test could make a folder link in the private Claude home")
+        if ($made) {
+            $r = Invoke-Answered 'claude' (Join-Path $link ([IO.Path]::GetFileName($linked.File))) $linked.Turn $crossA $linked.Sid
+            Check (-not [bool]$r.Ok -and [string]$r.Reason -clike 'transcript-location:*') ("AN10: a Claude projects folder that links into the project: refused ({0})" -f (Format-Answer $r))
+            [IO.Directory]::Delete($link)
+        }
+
+        # AN11 and AN12: Codex - a rollout in its own sessions folder, then the same file copied into the project.
+        $codexSid = [guid]::NewGuid().ToString()
+        $codexDir = Join-Path $env:CODEX_HOME 'sessions/2026/12/12'
+        New-Item -ItemType Directory -Path $codexDir -Force | Out-Null
+        $rollout = Join-Path $codexDir ('rollout-2026-12-12T09-00-00-' + $codexSid + '.jsonl')
+        [IO.File]::WriteAllText($rollout, '', $utf8)
+        Add-RawLine $rollout (ConvertTo-RawJson ([ordered]@{ timestamp = (Get-Stamp); type = 'response_item'; payload = [ordered]@{ type = 'message'; role = 'assistant'; content = @([ordered]@{ type = 'output_text'; text = ("  $phrase`n`n" + (Get-OrderMarker $crossA)) }) } }))
+        $codexTurnId = 'turn-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+        Add-RawLine $rollout (ConvertTo-RawJson ([ordered]@{ timestamp = (Get-Stamp); type = 'turn_context'; payload = [ordered]@{ turn_id = $codexTurnId } }))
+        Add-RawLine $rollout (ConvertTo-RawJson ([ordered]@{ timestamp = (Get-Stamp); type = 'response_item'; payload = [ordered]@{ type = 'message'; role = 'user'; content = @([ordered]@{ type = 'input_text'; text = $phrase }) } }))
+        Add-RawLine $rollout (ConvertTo-RawJson ([ordered]@{ timestamp = (Get-Stamp); type = 'response_item'; payload = [ordered]@{ type = 'message'; role = 'assistant'; content = @([ordered]@{ type = 'output_text'; text = (Get-OrderMarker $crossB) }) } }))
+        $codexTurn = [pscustomobject]@{ host = 'codex'; record_uuid = ''; message_id = $codexTurnId; text = $phrase }
+        $r = Invoke-Answered 'codex' $rollout $codexTurn $crossA $codexSid
+        Check ([bool]$r.Ok -and [string]$r.Reason -ceq 'answered-packet') ("AN11: Codex, a rollout in its sessions folder; the turn answered crossing A's packet: accepted ({0})" -f (Format-Answer $r))
+        $copied = Join-Path $project ([IO.Path]::GetFileName($rollout))
+        Copy-Item -LiteralPath $rollout -Destination $copied
+        $r = Invoke-Answered 'codex' $copied $codexTurn $crossA $codexSid
+        Check (-not [bool]$r.Ok -and [string]$r.Reason -clike 'transcript-location:*') ("AN12: Codex, the same rollout copied into the project: refused ({0})" -f (Format-Answer $r))
+
+        # AN13: a host with no transcript the guard reads is not judged here (its rule is the maintainer's decision, E129).
+        $r = Invoke-Answered 'cursor' $s.File $s.Turn $crossA $s.Sid
+        Check ($null -ne $r -and -not [bool]$r.Applies) ("AN13: Cursor is not judged by the answered-packet rule ({0})" -f (Format-Answer $r))
+    }
+    finally {
+        $env:CLAUDE_CONFIG_DIR = $savedEnv.CLAUDE_CONFIG_DIR
+        $env:CODEX_HOME = $savedEnv.CODEX_HOME
+    }
 }
 finally {
     foreach ($r in $script:roots) { if ($r.StartsWith([IO.Path]::GetTempPath(), [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $r)) { Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue } }
