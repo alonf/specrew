@@ -660,7 +660,10 @@ try {
         Check ([bool]$r.Ok -and [string]$r.Reason -ceq 'answered-packet') ("AN1: Claude, the turn answered crossing A's packet; a newer packet for crossing B after it does not matter: accepted ({0})" -f (Format-Answer $r))
         $r = Invoke-Answered 'claude' $s.File $s.Turn $crossB $s.Sid
         Check (-not [bool]$r.Ok -and [string]$r.Reason -ceq 'answered-another-crossing') ("AN2: the entry names crossing B, but the turn answered A's packet: refused ({0})" -f (Format-Answer $r))
-        $s2 = New-ClaudeSession -Folder $claudeFolder -Crossing '' -After $crossA
+        # In a folder of its own: beside AN1's session, that session's packet for B would be the newest before this turn.
+        $aloneFolder = Join-Path $env:CLAUDE_CONFIG_DIR 'projects/C--work-alone'
+        New-Item -ItemType Directory -Path $aloneFolder -Force | Out-Null
+        $s2 = New-ClaudeSession -Folder $aloneFolder -Crossing '' -After $crossA
         $r = Invoke-Answered 'claude' $s2.File $s2.Turn $crossA $s2.Sid
         Check (-not [bool]$r.Ok -and [string]$r.Reason -ceq 'no-answered-packet') ("AN3: no packet before the turn (only one after it): refused ({0})" -f (Format-Answer $r))
 

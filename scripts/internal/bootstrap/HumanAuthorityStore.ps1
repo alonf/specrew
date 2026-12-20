@@ -2261,19 +2261,131 @@ function Test-SpecrewHostOrderLineMayHold {
     return $pattern.IsMatch($Line)
 }
 
+function Resolve-SpecrewRealPath {
+    # Feature 207 E169 P3: WHERE A PATH REALLY IS - every link on the way followed, and on Windows each name as the disk
+    # spells it (a short 8.3 alias or another case gives the long name). '..' is taken as the OS takes it: by the text on
+    # Windows, on the disk after the links before it elsewhere. $null when any part does not exist or cannot be followed.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Path, [int]$Depth = 0)
+    if ([string]::IsNullOrWhiteSpace($Path) -or $Depth -gt 16) { return $null }
+    try {
+        $start = if ($IsWindows) { [IO.Path]::GetFullPath($Path) } else { [IO.Path]::Combine([IO.Directory]::GetCurrentDirectory(), $Path) }
+        $root = [IO.Path]::GetPathRoot($start)
+        if ([string]::IsNullOrEmpty($root)) { return $null }
+        $current = $root
+        $separators = [char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        foreach ($segment in $start.Substring($root.Length).Split($separators, [StringSplitOptions]::RemoveEmptyEntries)) {
+            if ($segment -ceq '.') { continue }
+            if ($segment -ceq '..') { $parent = [IO.Path]::GetDirectoryName($current); if (-not [string]::IsNullOrEmpty($parent)) { $current = $parent }; continue }
+            if ($segment.IndexOfAny([char[]]@('*', '?')) -ge 0) { return $null }
+            $next = [IO.Path]::Combine($current, $segment)
+            if ($IsWindows) {
+                $spelled = @([IO.Directory]::EnumerateFileSystemEntries($current, $segment))
+                if ($spelled.Count -ne 1) { return $null }
+                $next = [string]$spelled[0]
+            }
+            $info = if ([IO.Directory]::Exists($next)) { [IO.FileSystemInfo][IO.DirectoryInfo]::new($next) } elseif ([IO.File]::Exists($next)) { [IO.FileSystemInfo][IO.FileInfo]::new($next) } else { return $null }
+            if ($null -ne $info.LinkTarget) {
+                $target = $info.ResolveLinkTarget($true)
+                if ($null -eq $target) { return $null }
+                $next = Resolve-SpecrewRealPath -Path $target.FullName -Depth ($Depth + 1)
+                if ($null -eq $next) { return $null }
+            }
+            $current = $next
+        }
+        return $current
+    }
+    catch { return $null }
+}
+
+function Get-SpecrewHostSessionHome {
+    # Feature 207 E169 P3: the host's own folder, where its session transcripts live: Claude CLAUDE_CONFIG_DIR, else
+    # ~/.claude; Codex CODEX_HOME, else ~/.codex. $null for any other host.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$HostKey)
+    $variable = switch -CaseSensitive ($HostKey) { 'claude' { 'CLAUDE_CONFIG_DIR' } 'codex' { 'CODEX_HOME' } default { $null } }
+    if ($null -eq $variable) { return $null }
+    $set = [Environment]::GetEnvironmentVariable($variable)
+    if (-not [string]::IsNullOrWhiteSpace($set)) { return [string]$set }
+    $userHome = if ($IsWindows) { [string]$env:USERPROFILE } else { [string]$env:HOME }
+    if ([string]::IsNullOrWhiteSpace($userHome)) { $userHome = [string]$HOME }
+    if ([string]::IsNullOrWhiteSpace($userHome)) { return $null }
+    return (Join-Path $userHome ('.' + $HostKey))
+}
+
+function Test-SpecrewStoredTranscriptLocation {
+    # Feature 207 E169 P3 (the reviewer session's ruling, 21:25 on 20 Dec): A TRANSCRIPT PATH READ FROM A STORED RECORD IS
+    # READ ONLY WHERE THE HOST KEEPS ITS SESSIONS. Claude: <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/<session
+    # id>.jsonl. Codex: <CODEX_HOME or ~/.codex>/sessions/**/rollout-*-<session id>.jsonl. Never inside the project, whatever
+    # the host folder is set to. Judged on the real path (Resolve-SpecrewRealPath), so .. and links cannot move a file into
+    # place. Without a recorded session id the name must still have a session id's shape. A path the host's hook handed in
+    # during the hook is trusted as it is and does not come here. Returns { Ok; Reason; Path } - Path the real path.
+    [OutputType([pscustomobject])]
+    param(
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [AllowNull()][AllowEmptyString()][string]$TranscriptPath,
+        [AllowNull()][AllowEmptyString()][string]$SessionId,
+        [AllowNull()][AllowEmptyString()][string]$ProjectRoot
+    )
+    $refuse = { param([string]$Why) [pscustomobject]@{ Ok = $false; Reason = ('transcript-location:' + $Why); Path = $null } }
+    $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
+    $homePath = Get-SpecrewHostSessionHome -HostKey $hostKey
+    if ($null -eq $homePath) { return (& $refuse 'host-keeps-no-sessions') }
+    $real = Resolve-SpecrewRealPath -Path $TranscriptPath
+    if ($null -eq $real) { return (& $refuse 'unresolvable') }
+    $homeReal = Resolve-SpecrewRealPath -Path $homePath
+    if ($null -eq $homeReal) { return (& $refuse 'host-folder-unresolvable') }
+    if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction SilentlyContinue)) {
+        $pathIdentityHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'continuous-co-review/path-identity.ps1'
+        if (Test-Path -LiteralPath $pathIdentityHelper -PathType Leaf) { . $pathIdentityHelper }
+    }
+    $comparisonFor = {
+        # Case from the volume, through the path-identity primitive; when it cannot tell, the direction that refuses more.
+        param([string]$At, [string]$WhenUndetermined)
+        $fallback = if ($WhenUndetermined -ceq 'same') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction SilentlyContinue)) { return $fallback }
+        try { return (Get-ContinuousCoReviewPathComparison -Path $At -WhenUndetermined $WhenUndetermined) } catch { return $fallback }
+    }
+    $isWithin = { param([string]$Child, [string]$Parent, [StringComparison]$How) $p = $Parent.TrimEnd([char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)); return ([string]::Equals($Child, $p, $How) -or $Child.StartsWith($p + [IO.Path]::DirectorySeparatorChar, $How)) }
+    if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
+        $projectReal = Resolve-SpecrewRealPath -Path $ProjectRoot
+        if ($null -eq $projectReal) { return (& $refuse 'project-unresolvable') }
+        if (& $isWithin $real $projectReal (& $comparisonFor $projectReal 'same')) { return (& $refuse 'inside-project') }
+    }
+    $how = & $comparisonFor $homeReal 'distinct'
+    $guidShape = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+    $sid = ([string]$SessionId).Trim()
+    if (-not [string]::IsNullOrEmpty($sid) -and $sid -cnotmatch ('^' + $guidShape + '$')) { return (& $refuse 'session-id-malformed') }
+    $name = [IO.Path]::GetFileName($real)
+    if ($hostKey -ceq 'claude') {
+        $folder = [IO.Path]::GetDirectoryName($real)
+        $projects = [IO.Path]::Combine($homeReal, 'projects')
+        if ([string]::IsNullOrEmpty($folder) -or -not [string]::Equals([IO.Path]::GetDirectoryName($folder), $projects, $how)) { return (& $refuse 'outside-host-sessions') }
+        $named = if ([string]::IsNullOrEmpty($sid)) { $name -cmatch ('^' + $guidShape + '\.jsonl$') } else { $name -ceq ($sid + '.jsonl') }
+        if (-not $named) { return (& $refuse 'not-the-session-file') }
+    }
+    else {
+        if (-not (& $isWithin $real ([IO.Path]::Combine($homeReal, 'sessions')) $how) -or [string]::Equals($real, [IO.Path]::Combine($homeReal, 'sessions'), $how)) { return (& $refuse 'outside-host-sessions') }
+        $named = if ([string]::IsNullOrEmpty($sid)) { $name -cmatch ('^rollout-.+-' + $guidShape + '\.jsonl$') } else { $name.StartsWith('rollout-', [StringComparison]::Ordinal) -and $name.EndsWith(('-' + $sid + '.jsonl'), [StringComparison]::Ordinal) }
+        if (-not $named) { return (& $refuse 'not-the-session-file') }
+    }
+    return [pscustomobject]@{ Ok = $true; Reason = 'located'; Path = $real }
+}
+
 function Get-SpecrewHostOrderMemoKey {
     # Feature 207 E169 P1 (ruling (b)): the key of the guard's shared result, from everything its decision reads: the mode,
     # the host, the turn's ids, the boundary and crossing, each transcript the scan can read (path, length, last write) and
     # the project's start-context (its bytes, which the time rule reads). $null when the call is not shared: a prompt-time
-    # read (it reads the clock), or anything that cannot be read for the key.
+    # read (it reads the clock), or anything that cannot be read for the key. P3: the session id and the host's folder, which
+    # the answered mode's location rule reads.
     [OutputType([string])]
-    param([string]$HostKey, [string]$TranscriptPath, $Turn, [string]$ToBoundary, [string]$CrossingId, [string]$CurrentTranscriptPath, [string]$ProjectRoot, [string]$Mode, [bool]$PromptTime)
+    param([string]$HostKey, [string]$TranscriptPath, $Turn, [string]$ToBoundary, [string]$CrossingId, [string]$CurrentTranscriptPath, [string]$ProjectRoot, [string]$Mode, [bool]$PromptTime, [string]$SessionId)
     if ($PromptTime) { return $null }
     try {
         $stat = { param([string]$Path) if ([string]::IsNullOrWhiteSpace($Path) -or -not [IO.File]::Exists($Path)) { return '-' }; $i = [IO.FileInfo]::new([IO.Path]::GetFullPath($Path)); return ('{0}|{1}|{2}' -f $i.FullName, $i.Length, $i.LastWriteTimeUtc.Ticks) }
         $get = { param($n) if ($null -ne $Turn -and $Turn.PSObject.Properties[$n]) { [string]$Turn.$n } else { '' } }
         $parts = [System.Collections.Generic.List[string]]::new()
-        foreach ($value in @($Mode, $HostKey, (& $get 'record_uuid').Trim(), (& $get 'message_id').Trim(), ([string]$ToBoundary).Trim().ToLowerInvariant(), ([string]$CrossingId).Trim().ToLowerInvariant())) { $parts.Add([string]$value) | Out-Null }
+        foreach ($value in @($Mode, $HostKey, (& $get 'record_uuid').Trim(), (& $get 'message_id').Trim(), ([string]$ToBoundary).Trim().ToLowerInvariant(), ([string]$CrossingId).Trim().ToLowerInvariant(), ([string]$SessionId).Trim(), [string](Get-SpecrewHostSessionHome -HostKey $HostKey))) { $parts.Add([string]$value) | Out-Null }
         $parts.Add((& $stat $TranscriptPath)) | Out-Null
         $parts.Add((& $stat $CurrentTranscriptPath)) | Out-Null
         if ($HostKey -ceq 'claude' -and -not [string]::IsNullOrWhiteSpace($TranscriptPath) -and [IO.File]::Exists($TranscriptPath)) {
@@ -2306,11 +2418,16 @@ function Test-SpecrewCitedVerdictAfterPacket {
         [AllowNull()][AllowEmptyString()][string]$CrossingId,
         [AllowNull()][AllowEmptyString()][string]$CurrentTranscriptPath,
         [AllowNull()][AllowEmptyString()][string]$ProjectRoot,
-        [switch]$PromptTime
+        [switch]$PromptTime,
+        # Feature 207 E169 P3: 'waiting' (the crossing waiting now, read during the hook) or 'answered' (which packet a stored
+        # verdict's turn answered, for a later reader; its transcript path comes from a stored record, so its location is
+        # checked). SessionId is the recorded session, which names the host's transcript file.
+        [ValidateSet('waiting', 'answered')][string]$Mode = 'waiting',
+        [AllowNull()][AllowEmptyString()][string]$SessionId
     )
     $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
     $readEveryLine = $null -ne (Get-Variable -Name 'SpecrewHostOrderReadEveryLine' -Scope Script -ErrorAction SilentlyContinue) -and [bool]$script:SpecrewHostOrderReadEveryLine
-    $key = if ($readEveryLine) { $null } else { Get-SpecrewHostOrderMemoKey -HostKey $hostKey -TranscriptPath $TranscriptPath -Turn $Turn -ToBoundary $ToBoundary -CrossingId $CrossingId -CurrentTranscriptPath $CurrentTranscriptPath -ProjectRoot $ProjectRoot -Mode 'waiting' -PromptTime ([bool]$PromptTime) }
+    $key = if ($readEveryLine) { $null } else { Get-SpecrewHostOrderMemoKey -HostKey $hostKey -TranscriptPath $TranscriptPath -Turn $Turn -ToBoundary $ToBoundary -CrossingId $CrossingId -CurrentTranscriptPath $CurrentTranscriptPath -ProjectRoot $ProjectRoot -Mode $Mode -PromptTime ([bool]$PromptTime -and $Mode -ceq 'waiting') -SessionId $SessionId }
     if ($null -eq (Get-Variable -Name 'SpecrewHostOrderMemo' -Scope Script -ErrorAction SilentlyContinue) -or $null -eq $script:SpecrewHostOrderMemo) {
         $script:SpecrewHostOrderMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     }
@@ -2343,11 +2460,24 @@ function Invoke-SpecrewCitedVerdictOrderScan {
         [AllowNull()][AllowEmptyString()][string]$CurrentTranscriptPath,
         # Feature 207 E84a P1: where the waiting crossing's recorded time is read, when no packet can be.
         [AllowNull()][AllowEmptyString()][string]$ProjectRoot,
-        [switch]$PromptTime
+        [switch]$PromptTime,
+        [ValidateSet('waiting', 'answered')][string]$Mode = 'waiting',
+        [AllowNull()][AllowEmptyString()][string]$SessionId
     )
     $result = { param([bool]$Ok, [bool]$Applies, [string]$Reason) [pscustomobject]@{ Ok = $Ok; Applies = $Applies; Reason = $Reason } }
     $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
     if ($hostKey -cnotin @('claude', 'codex')) { return (& $result $true $false 'host-order-not-applicable') }
+    $answered = $Mode -ceq 'answered'
+    if ($answered) {
+        # Feature 207 E169 P3: a stored record's path - nothing is read until it is shown to be the host's own session file,
+        # and from then on its real path is the one read. A stored entry names its crossing; one that does not is refused.
+        $PromptTime = $false
+        if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not [IO.File]::Exists($TranscriptPath)) { return (& $result $false $true 'no-transcript') }
+        $located = Test-SpecrewStoredTranscriptLocation -HostKind $hostKey -TranscriptPath $TranscriptPath -SessionId $SessionId -ProjectRoot $ProjectRoot
+        if (-not $located.Ok) { return (& $result $false $true ([string]$located.Reason)) }
+        $TranscriptPath = [string]$located.Path
+        if ([string]::IsNullOrWhiteSpace($CrossingId)) { return (& $result $false $true 'entry-names-no-crossing') }
+    }
     if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not [IO.File]::Exists($TranscriptPath)) {
         # A prompt-time read with no transcript names no record to place; a cited record must be in its transcript.
         if ($PromptTime) { return (& $result $true $false 'no-transcript-at-prompt') }
@@ -2410,6 +2540,71 @@ function Invoke-SpecrewCitedVerdictOrderScan {
         $citedTime = [DateTimeOffset]::UtcNow
     }
 
+    # A line's packet marker for this boundary, read as the host wrote it: { Time; Crossing }, or $null. An assistant record
+    # only - a typed message quoting a marker presents nothing - and its content's last marker.
+    $markerOf = {
+        param([string]$Line)
+        if ([string]::IsNullOrWhiteSpace($Line)) { return $null }
+        if (-not $readEveryLine -and -not (Test-SpecrewHostOrderLineMayHold -Line $Line -Token 'SPECREW-VERDICT-BOUNDARY' -IgnoreCase)) { return $null }
+        $o = $null
+        try { $o = $Line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { return $null }
+        $content = $null
+        if ($hostKey -ceq 'claude') {
+            if ([string](Get-SpecrewConversationProp $o 'type') -cne 'assistant' -or -not $o.PSObject.Properties['message'] -or $null -eq $o.message) { return $null }
+            $content = Get-SpecrewConversationProp $o.message 'content'
+        }
+        else {
+            $payload = Get-SpecrewConversationProp $o 'payload'
+            if ([string](Get-SpecrewConversationProp $o 'type') -cne 'response_item' -or $null -eq $payload -or [string](Get-SpecrewConversationProp $payload 'role') -cne 'assistant') { return $null }
+            $content = Get-SpecrewConversationProp $payload 'content'
+        }
+        $found = $markerRx.Matches(((Get-SpecrewConversationContentText -Content $content) -join "`n"))
+        if ($found.Count -eq 0) { return $null }
+        $marker = $found[$found.Count - 1]
+        if ($marker.Groups[2].Value.Trim().ToLowerInvariant() -cne $to) { return $null }
+        return [pscustomobject]@{ Time = (& $readTime $o); Crossing = $marker.Groups[3].Value.Trim().ToLowerInvariant() }
+    }
+
+    if ($answered) {
+        # Feature 207 E169 P3 (the reviewer session's ruling, 21:25 on 20 Dec): WHICH PACKET THE TURN ANSWERED - the newest
+        # marker for the boundary before the cited record. In its own file that is the last one above it; on Claude, a
+        # session file beside it may hold a newer one written before the turn (an approval typed in a fresh session answers
+        # the packet the previous session showed). Packets after the turn - the crossings that came next - do not matter.
+        $answeredMarker = $null
+        $index = 0
+        foreach ($line in [IO.File]::ReadLines($citedFile)) {
+            $index++
+            if ($index -ge $citedLine) { break }
+            if (-not $readEveryLine -and $line.IndexOf('SPECREW-VERDICT-BOUNDARY', [StringComparison]::OrdinalIgnoreCase) -lt 0 -and -not $line.Contains($escapeStart)) { continue }
+            $read = & $markerOf $line
+            if ($null -ne $read) { $answeredMarker = $read }
+        }
+        # A marker with no host time cannot be ordered against another file's; then the cited file's own order decides.
+        if ($hostKey -ceq 'claude' -and $null -ne $citedTime -and ($null -eq $answeredMarker -or $null -ne $answeredMarker.Time)) {
+            try {
+                foreach ($sibling in [IO.Directory]::EnumerateFiles([IO.Path]::GetDirectoryName($citedFile), '*.jsonl')) {
+                    $full = [IO.Path]::GetFullPath($sibling)
+                    if (& $samePath $full $citedFile) { continue }
+                    # A link in the host's folder is not one of its session files.
+                    if ($null -ne [IO.FileInfo]::new($full).LinkTarget) { continue }
+                    # A file last written before the newest marker so far cannot hold a newer one.
+                    if ($null -ne $answeredMarker -and [IO.File]::GetLastWriteTimeUtc($full) -lt $answeredMarker.Time.UtcDateTime) { continue }
+                    foreach ($line in [IO.File]::ReadLines($full)) {
+                        if (-not $readEveryLine -and $line.IndexOf('SPECREW-VERDICT-BOUNDARY', [StringComparison]::OrdinalIgnoreCase) -lt 0 -and -not $line.Contains($escapeStart)) { continue }
+                        $read = & $markerOf $line
+                        if ($null -eq $read -or $null -eq $read.Time -or $read.Time -ge $citedTime) { continue }
+                        if ($null -eq $answeredMarker -or $read.Time -gt $answeredMarker.Time) { $answeredMarker = $read }
+                    }
+                }
+            }
+            catch { $null = $_ }
+        }
+        if ($null -eq $answeredMarker) { return (& $result $false $true 'no-answered-packet') }
+        if ([string]::IsNullOrWhiteSpace($answeredMarker.Crossing)) { return (& $result $false $true 'answered-packet-names-no-crossing') }
+        if ($answeredMarker.Crossing -cne ([string]$CrossingId).Trim().ToLowerInvariant()) { return (& $result $false $true 'answered-another-crossing') }
+        return (& $result $true $true 'answered-packet')
+    }
+
     # Every packet marker for this boundary, in the cited file, the session files beside it written since the turn, and the
     # current transcript.
     $files = [System.Collections.Generic.List[string]]::new()
@@ -2437,31 +2632,12 @@ function Invoke-SpecrewCitedVerdictOrderScan {
             $index++
             # E169 P1 and E185: the marker in any case, as the marker regex reads it, or a line with a JSON unicode escape.
             if (-not $readEveryLine -and $line.IndexOf('SPECREW-VERDICT-BOUNDARY', [StringComparison]::OrdinalIgnoreCase) -lt 0 -and -not $line.Contains($escapeStart)) { continue }
-            if ([string]::IsNullOrWhiteSpace($line)) { continue }
-            if (-not $readEveryLine -and -not (Test-SpecrewHostOrderLineMayHold -Line $line -Token 'SPECREW-VERDICT-BOUNDARY' -IgnoreCase)) { continue }
-            $o = $null
-            try { $o = $line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
-            # An assistant record only: a typed message quoting a marker presents nothing.
-            $content = $null
-            if ($hostKey -ceq 'claude') {
-                if ([string](Get-SpecrewConversationProp $o 'type') -cne 'assistant' -or -not $o.PSObject.Properties['message'] -or $null -eq $o.message) { continue }
-                $content = Get-SpecrewConversationProp $o.message 'content'
-            }
-            else {
-                $payload = Get-SpecrewConversationProp $o 'payload'
-                if ([string](Get-SpecrewConversationProp $o 'type') -cne 'response_item' -or $null -eq $payload -or [string](Get-SpecrewConversationProp $payload 'role') -cne 'assistant') { continue }
-                $content = Get-SpecrewConversationProp $payload 'content'
-            }
-            $parts = Get-SpecrewConversationContentText -Content $content
-            $text = $parts -join "`n"
-            $found = $markerRx.Matches($text)
-            if ($found.Count -eq 0) { continue }
-            $marker = $found[$found.Count - 1]
-            if ($marker.Groups[2].Value.Trim().ToLowerInvariant() -cne $to) { continue }
-            $time = & $readTime $o
+            $read = & $markerOf $line
+            if ($null -eq $read) { continue }
+            $time = $read.Time
             # A marker with no host time is placed by its line in the cited file; in another file it cannot be placed.
             if ($null -eq $time -and -not $isCited) { continue }
-            $candidate = [pscustomobject]@{ File = $file; Line = $index; Time = $time; Crossing = $marker.Groups[3].Value.Trim().ToLowerInvariant(); IsCited = $isCited }
+            $candidate = [pscustomobject]@{ File = $file; Line = $index; Time = $time; Crossing = $read.Crossing; IsCited = $isCited }
             if ($null -eq $newest) { $newest = $candidate; continue }
             $later = if ($null -ne $candidate.Time -and $null -ne $newest.Time -and $candidate.Time -ne $newest.Time) { $candidate.Time -gt $newest.Time }
             elseif ((& $samePath $candidate.File $newest.File)) { $candidate.Line -gt $newest.Line }
