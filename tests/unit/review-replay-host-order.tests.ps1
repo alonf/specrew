@@ -558,6 +558,10 @@ try {
         @{ Id = 'HF2'; Name = 'the newer marker with its angle brackets written as JSON unicode escapes, and escaped quotes beside it'; Expect = 'packet-of-another-crossing'; Line = { (New-ClaudeAssistantJson -Text ("Say `"approved`".`n" + (Get-OrderMarker $other))).Replace('<!--', ((Get-JsonEscape '<') + '!--')).Replace('-->', ('--' + (Get-JsonEscape '>'))) } }
         @{ Id = 'HF3'; Name = 'the newer marker token with one letter written as a JSON unicode escape'; Expect = 'packet-of-another-crossing'; Line = { (New-ClaudeAssistantJson -Text (Get-OrderMarker $other)).Replace('SPECREW-VERDICT-BOUNDARY', ((Get-JsonEscape 'S') + 'PECREW-VERDICT-BOUNDARY')) } }
         @{ Id = 'HF4'; Name = 'the newer marker token in lower case'; Expect = 'packet-of-another-crossing'; Line = { New-ClaudeAssistantJson -Text ((Get-OrderMarker $other).Replace('SPECREW-VERDICT-BOUNDARY', 'specrew-verdict-boundary')) } }
+        # HF10 (the reviewer session, 22:05 on 20 Dec): HF3 and HF4 together - the token in lower case with one letter written
+        # as the escape of its LOWER-case code point. The marker regex reads it once decoded; an escape built from the
+        # token's own (upper) case only does not match it.
+        @{ Id = 'HF10'; Name = 'the newer marker token in lower case with one letter written as the escape of its lower-case code point'; Expect = 'packet-of-another-crossing'; Line = { (New-ClaudeAssistantJson -Text ((Get-OrderMarker $other).Replace('SPECREW-VERDICT-BOUNDARY', 'specrew-verdict-boundary'))).Replace('specrew-verdict-boundary', ((Get-JsonEscape 's') + 'pecrew-verdict-boundary')) } }
         @{ Id = 'HF5'; Name = 'the newer marker in a second content block of the same line'; Expect = ''; Line = { New-ClaudeAssistantJson -Blocks @([ordered]@{ type = 'text'; text = 'First block.' }, [ordered]@{ type = 'text'; text = (Get-OrderMarker $other) }) } }
         @{ Id = 'HF6'; Name = 'the newer marker only in a tool result (a user record)'; Expect = ''; Line = { New-ClaudeUserJson -Uuid (New-Id) -Content @([ordered]@{ type = 'tool_result'; tool_use_id = 'toolu_1'; content = ('output: ' + (Get-OrderMarker $other)) }) } }
     )
