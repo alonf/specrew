@@ -3887,7 +3887,9 @@ function Test-ReviewArtifact {
         [string]$IterationStatus,
         [object[]]$PlanTasks,
         [System.Collections.Generic.List[string]]$Errors,
-        [switch]$RequireAcceptedVerdict
+        [switch]$RequireAcceptedVerdict,
+        # Feature 207 E172: each task's status as tasks-progress.yml records it (the caller's $ledgerStatuses).
+        [hashtable]$LedgerStatuses = @{}
     )
 
     if (-not (Test-Path -Path $ReviewPath -PathType Leaf)) {
@@ -3972,11 +3974,23 @@ function Test-ReviewArtifact {
             # (case-insensitively, like $reviewedTaskIds), and a deferred row that matches no plan task fails.
             $planTask = @($PlanTasks | Where-Object { [string]$_.Task -eq [string]$taskId } | Select-Object -First 1)
             $planStatus = if ($planTask.Count -gt 0) { (Normalize-MarkdownCell ([string]$planTask[0].Status)).ToLowerInvariant() } else { '' }
+            # Feature 207 E172 (found by E157's closeout measurement): the deferral is read from tasks-progress.yml first,
+            # as E147 reads task status, because a deferral decided at sign-off would otherwise force a plan.md edit after
+            # the last round, and that edit stales the review. A plan cell that says deferred still counts; a task the
+            # ledger lacks is read from the plan's cell alone, as before.
+            $ledgerKey = @($LedgerStatuses.Keys | Where-Object { [string]$_ -eq [string]$taskId } | Select-Object -First 1)
+            $ledgerStatus = if ($ledgerKey.Count -gt 0) { ([string]$LedgerStatuses[$ledgerKey[0]]).Trim().ToLowerInvariant() } else { '' }
+            $deferredStatuses = @('deferred', 'deferred-with-approval')
             if ($planTask.Count -eq 0) {
                 $Errors.Add("review.md task '$taskId' is deferred, but plan.md has no task '$taskId'; a deferral is recorded in both")
             }
-            elseif ($planStatus -notin @('deferred', 'deferred-with-approval')) {
-                $Errors.Add("review.md task '$taskId' is deferred, but plan.md records its status as '$planStatus'; a deferral is recorded in both")
+            elseif ($ledgerStatus -notin $deferredStatuses -and $planStatus -notin $deferredStatuses) {
+                if ($ledgerKey.Count -gt 0) {
+                    $Errors.Add("review.md task '$taskId' is deferred, but tasks-progress.yml records its status as '$ledgerStatus' (plan.md: '$planStatus'); a deferral is recorded in the task ledger as well")
+                }
+                else {
+                    $Errors.Add("review.md task '$taskId' is deferred, but plan.md records its status as '$planStatus'; a deferral is recorded in both")
+                }
             }
             # Read in the clause before the decision the row names, so a word inside the id itself is never read.
             $beforeDecision = if ($decisionMatch.Success) { $rowText.Substring(0, $decisionMatch.Index) } else { '' }
@@ -5480,7 +5494,7 @@ function Test-IterationGovernance {
                 }
             }
             
-            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors
+            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -LedgerStatuses $ledgerStatuses
         }
         'retro' {
             Test-StateArtifact -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -Errors $errors
@@ -5490,7 +5504,7 @@ function Test-IterationGovernance {
             if ($hasNonTerminalTasks) {
                 $errors.Add('Retro iterations require all tasks to be in terminal states')
             }
-            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -RequireAcceptedVerdict:(-not $abandonedByRuling)
+            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -LedgerStatuses $ledgerStatuses -RequireAcceptedVerdict:(-not $abandonedByRuling)
             Test-ReviewerCloseoutArtifacts -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines $stateLines -EnforceReviewerCloseout $EnforceReviewerCloseout -Errors $errors
         }
         'complete' {
@@ -5501,7 +5515,7 @@ function Test-IterationGovernance {
             if ($hasNonTerminalTasks) {
                 $errors.Add('Complete iterations require all tasks to be in terminal states')
             }
-            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -RequireAcceptedVerdict:(-not $abandonedByRuling)
+            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -LedgerStatuses $ledgerStatuses -RequireAcceptedVerdict:(-not $abandonedByRuling)
             Test-RetroArtifact -RetroPath $retroPath -Errors $errors
             Test-ReviewerCloseoutArtifacts -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines $stateLines -EnforceReviewerCloseout $EnforceReviewerCloseout -Errors $errors
         }
