@@ -314,6 +314,45 @@ try {
     Assert-True ([bool]$covers.covers) ('the review still covers the project after the mirror''s write (reason: {0})' -f $covers.reason)
     $out = Invoke-ValidatorText -Root $root
     Assert-True ($out -notmatch [regex]::Escape($terminalError)) 'the validator does not ask for terminal task states that the ledger records under ids D01 to RW'
+
+    Write-Host '  --- case 12: E172 - a task deferred at review is read from the ledger, so plan.md is not edited after the last round (red before the fix) ---'
+    # Measured for E157 (closeout probe B, 20 Dec): review.md's 'deferred' row required plan.md's Status cell to say
+    # deferred, read from the plan only. A deferral decided at sign-off then forced a plan.md edit after the last round,
+    # which stales the review. The ledger says deferred; the plan's cell is as planned and reviewed.
+    $deferralError = "task 'T002' is deferred, but "   # the refusal, whichever record it names
+    function Set-ClosedRecords {
+        # The records of an iteration at $Status after an accepted review whose T002 row is deferred.
+        param([string]$Root, [string]$Status, [switch]$NoDecision)
+        $iter = Join-Path $Root "specs/$feature/iterations/001"
+        $phase = switch ($Status) { 'reviewing' { 'review-signoff' } 'retro' { 'retro' } default { 'iteration-closeout' } }
+        [IO.File]::WriteAllText((Join-Path $iter 'state.md'), ("# State: Iteration 001`n`n**Current Phase**: {0}`n**Iteration Status**: {1}`n**Last Completed Task**: T001`n**Tasks Remaining**: 0`n`n## In Progress`n`n- None`n`n## Pending`n`n- None`n" -f $phase, $(if ($Status -eq 'complete') { 'complete' } else { 'in-progress' })), $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'drift-log.md'), "# Drift Log: Iteration 001`n`nNo drift.`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'review.md'), "# Review: Iteration 001`n`n**Overall Verdict**: accepted`n`n## Task Verdicts`n`n| Task | Verdict | Notes |`n| ---- | ------- | ----- |`n| T001 | pass | Input read and tested. |`n| T002 | deferred | Moved to iteration 2, decision dec-defer-t002. |`n`n## Gap Ledger`n`nNo gaps.`n", $utf8)
+        if ($Status -eq 'complete') { [IO.File]::WriteAllText((Join-Path $iter 'retro.md'), "# Retro: Iteration 001`n`n## What went well`n`nThe report.`n", $utf8) }
+        if (-not $NoDecision) { [IO.File]::WriteAllText((Join-Path $Root '.squad/decisions.md'), "# Decisions`n`n- **Decision ID**: dec-defer-t002`n  - Deferred T002 to iteration 2.`n", $utf8) }
+        [IO.File]::WriteAllText((Join-Path $Root '.specrew/start-context.json'), ('{{"schema":"v2","session_state":{{"active":true,"feature_ref":"{0}","iteration_number":"001","boundary_type":"{1}"}}}}' -f $feature, $phase), $utf8)
+        & git -C $Root add -A 2>$null; & git -C $Root commit -q -m "records at $Status" 2>$null
+    }
+    foreach ($closedStatus in 'reviewing', 'retro', 'complete') {
+        $completedDate = if ($closedStatus -eq 'complete') { '2026-12-12' } else { $null }
+        $root = New-Fixture -PlanText (New-PlanText -Status $closedStatus -Completed $completedDate) -Ledger (New-WriterLedger -Tasks @('T001=done', 'T002=deferred')) -Name "plw-defer-$closedStatus"
+        Set-ClosedRecords -Root $root -Status $closedStatus
+        $out = Invoke-ValidatorText -Root $root
+        Assert-True ($out -notmatch [regex]::Escape($deferralError)) ("at {0}: the ledger's deferral counts, and plan.md's cell as planned is not asked to change (validator: {1})" -f $closedStatus, (@($out -split "`n" | Where-Object { $_ -match 'deferred' }) -join ' | '))
+    }
+    $root = New-Fixture -PlanText (New-PlanText -Status 'retro') -Ledger (New-WriterLedger -Tasks @('T001=done', 'T002=deferred')) -Name 'plw-defer-nodecision'
+    Set-ClosedRecords -Root $root -Status 'retro' -NoDecision
+    $out = Invoke-ValidatorText -Root $root
+    Assert-True ($out -match [regex]::Escape("is deferred by decision 'dec-defer-t002', which .squad/decisions.md does not hold")) 'control: a deferral whose decision is not on record still fails'
+    $planDeferredRows = @('| T001 | Read the input | FR-001 | US1 | 1 | Implementer | src/** | done | — | — | — |', '| T002 | Write the report | FR-002 | US1 | 2 | Implementer | src/** | deferred | — | — | — |')
+    $root = New-Fixture -PlanText (New-PlanText -Status 'retro' -Rows $planDeferredRows) -Ledger (New-WriterLedger -Tasks @('T001=done')) -Name 'plw-defer-plancell'
+    Set-ClosedRecords -Root $root -Status 'retro'
+    $out = Invoke-ValidatorText -Root $root
+    Assert-True ($out -notmatch [regex]::Escape($deferralError)) 'control: a deferral recorded only in the plan''s cell (the ledger lacks the task) still passes'
+    $root = New-Fixture -PlanText (New-PlanText -Status 'retro') -Ledger (New-WriterLedger -Tasks @('T001=done', 'T002=done')) -Name 'plw-defer-neither'
+    Set-ClosedRecords -Root $root -Status 'retro'
+    $out = Invoke-ValidatorText -Root $root
+    Assert-True ($out -match [regex]::Escape($deferralError)) 'control: a deferral that neither the ledger nor the plan records still fails'
 }
 finally {
     foreach ($t in $temps) { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue } }
