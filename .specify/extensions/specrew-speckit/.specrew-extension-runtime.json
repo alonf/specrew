@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "4a8462116c68034015d87bc3cc5c7ed8bf052e7db33f7aed4973e3e1a3a04d51"
+      "sha256": "0dd6eba4228d04bbd0da2b17ed2220ccdc7be2b2b0d1da03002f0b902aad0d4d"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -528,7 +528,7 @@
     },
     {
       "path": "squad-templates/coordinator/specrew-governance.md",
-      "sha256": "d59dd338aa55629d8e1f3c3d214c973bd17bb2b44125947dfa3d6970659d1189"
+      "sha256": "7c3c59d570d895d37f1e4a2f0af8bcace3c1281c3e42bd372c2b7222c2068f27"
     },
     {
       "path": "squad-templates/directives/drift-reporting.md",

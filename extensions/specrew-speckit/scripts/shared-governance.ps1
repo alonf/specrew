@@ -5298,6 +5298,12 @@ function Get-ChangedMarkdownFiles {
             $separators = [char[]]@('/', [System.IO.Path]::DirectorySeparatorChar)
             $relative = $_.Substring($resolvedProjectRoot.Length).TrimStart($separators)
             if (($relative.Split($separators, 2)[0]) -in $machineryRoots) { $keep = $false }
+            # Feature 207 E182 (the reviewer session's ruling, 20 Dec): the Squad coordinator file, by its exact path. It is
+            # Squad's file with Specrew's managed blocks composed into it, so a lint repair would rewrite both; a downstream
+            # boundary sync stopped on an MD046 in it that the repair cannot fix. Exact and case-sensitive: every other
+            # agent file, and a file of the same name anywhere else, is still linted.
+            $segments = $relative.Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)
+            if ($segments.Count -eq 3 -and $segments[0] -ceq '.github' -and $segments[1] -ceq 'agents' -and $segments[2] -ceq 'squad.agent.md') { $keep = $false }
         }
         $keep
     })
