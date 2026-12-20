@@ -208,7 +208,7 @@
     },
     {
       "path": "refocus/implement.md",
-      "sha256": "a41082b1881e125f8fa934e600ddcbaf506c7240f3bbbcc822662c3f64b6f2fe"
+      "sha256": "244c69ceffd1dc80334a3314d2ee58b21796b21db47e39a02bd369a3087bd0db"
     },
     {
       "path": "refocus/iteration-closeout.md",
@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "c7c49cc065f32daa733e4ef0b9a4d1685e14001c8c95c36221a50d9c9e3300cf"
+      "sha256": "4a8462116c68034015d87bc3cc5c7ed8bf052e7db33f7aed4973e3e1a3a04d51"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -432,7 +432,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "0d05fd87e27bf2ae285844687ac3a4e4de5f5eae7f07390ec8c2ba2d8ba1f579"
+      "sha256": "6c8e7008ac405e9b81c670f205f2086d06de5f4a382f1036cc14aea15ab42e4d"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -468,7 +468,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "926b418ee49204f912b037d159e1294fa91366400050676149c5d954a6148118"
+      "sha256": "9b5ce96af33618dc70c34baa0aafd5ea5eb08147fb8cfc19bbc6b583b830129a"
     },
     {
       "path": "scripts/validate-versions.ps1",
@@ -528,7 +528,7 @@
     },
     {
       "path": "squad-templates/coordinator/specrew-governance.md",
-      "sha256": "b7ba9ebe7d1ffed5acb255636697d3687a035f99285cc35b43a1411780cedd03"
+      "sha256": "d59dd338aa55629d8e1f3c3d214c973bd17bb2b44125947dfa3d6970659d1189"
     },
     {
       "path": "squad-templates/directives/drift-reporting.md",

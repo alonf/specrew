@@ -2243,8 +2243,20 @@ try {
                 # the crucial one - running uncovered becomes a CHOSEN, RECORDED fact the signoff gate
                 # can later distinguish from nobody noticing.
                 $w52Line = if (Get-Command Get-SpecrewReviewCoverageLine -ErrorAction SilentlyContinue) { [string](Get-SpecrewReviewCoverageLine -ProjectRoot $projectRoot) } else { '' }
-                [void]$sb.AppendLine('Specrew: your review allowance is exhausted, and product source has moved beyond the last delivered review - coverage is now falling behind, and running without it is a decision only the human can make.')
+                # Feature 207 E157: what moved, in words that never call a plan "product source" nor code only a plan. The
+                # changed plan still counts and the three decisions below are unchanged; the advice says where such notes go.
+                $w52Wording = $null
+                if ($null -ne $coverageDecisionState -and (Get-Command Get-SpecrewReviewDriftWording -ErrorAction SilentlyContinue)) {
+                    try { $w52Wording = Get-SpecrewReviewDriftWording -Paths @($coverageDecisionState.source_drift) -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $projectRoot) } catch { $w52Wording = $null }
+                }
+                $w52Moved = if ($null -ne $w52Wording) { [string]$w52Wording.moved } else { 'product source has moved beyond the last delivered review' }
+                $w52Advice = if ($null -ne $w52Wording) { [string]$w52Wording.advice } else { '' }
+                [void]$sb.AppendLine(('Specrew: your review allowance is exhausted, and {0} - coverage is now falling behind, and running without it is a decision only the human can make.' -f $w52Moved))
                 if (-not [string]::IsNullOrWhiteSpace($w52Line)) { [void]$sb.AppendLine($w52Line) }
+                if (-not [string]::IsNullOrWhiteSpace($w52Advice)) {
+                    if (-not $w52Line.Contains($w52Advice)) { [void]$sb.AppendLine($w52Advice) }
+                    [void]$sb.AppendLine('While the changed plan stands it counts, and the decision below is still theirs to make.')
+                }
                 [void]$sb.AppendLine('Present their three decisions the way this system presents every decision - typed replies with the consequence stated on each, never numbered:')
                 [void]$sb.AppendLine('  - `approved for allowance reset` - replenishes the review rounds; you then run the reset with their reason and reviews resume')
                 [void]$sb.AppendLine('  - `continue without coverage until the review phase` - implementation continues uncovered, and their choice is RECORDED so the review phase knows the absence was deliberate, not unnoticed')
@@ -2495,7 +2507,14 @@ try {
                 $corrections.Add('[specrew-conformance] BOUNDARY REMAINS UNRECORDABLE - do NOT render boundary-verdict options and do NOT include any boundary approval comment; no crossing exists to approve, and asking for the evidence-producing approvals the requirement itself names remains your job. Run the project''s Specrew start/bootstrap path so the boundary ledger exists, then stop again.') | Out-Null
             }
             elseif ($cappedKind -eq 'coverage-decision') {
-                $corrections.Add('[specrew-conformance] COVERAGE DECISION still unmade - the allowance is exhausted, source has moved beyond the last delivered review, and the block cap has released this stop. The decision is still the human''s: `approved for allowance reset`, `continue without coverage until the review phase`, or `hold implementation here` - each as their typed reply in a normal chat message, because a reply inside a question UI or picker is not captured. Surface it; do not continue implementing as if it were made.') | Out-Null
+                # Feature 207 E157: the same words for what moved as the Stop block, and the advice when a plan moved.
+                $capWording = $null
+                if ($null -ne $coverageDecisionState -and (Get-Command Get-SpecrewReviewDriftWording -ErrorAction SilentlyContinue)) {
+                    try { $capWording = Get-SpecrewReviewDriftWording -Paths @($coverageDecisionState.source_drift) -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $projectRoot) } catch { $capWording = $null }
+                }
+                $capMoved = if ($null -ne $capWording) { [string]$capWording.moved } else { 'source has moved beyond the last delivered review' }
+                $corrections.Add('[specrew-conformance] COVERAGE DECISION still unmade - the allowance is exhausted, ' + $capMoved + ', and the block cap has released this stop. The decision is still the human''s: `approved for allowance reset`, `continue without coverage until the review phase`, or `hold implementation here` - each as their typed reply in a normal chat message, because a reply inside a question UI or picker is not captured. Surface it; do not continue implementing as if it were made.') | Out-Null
+                if ($null -ne $capWording -and -not [string]::IsNullOrWhiteSpace([string]$capWording.advice)) { $corrections.Add(('[specrew-conformance] ' + [string]$capWording.advice)) | Out-Null }
             }
             elseif ($cappedKind -eq 'unauthorized-source') {
                 $corrections.Add('[specrew-conformance] UNAUTHORIZED SOURCE still present - product source was written without the before-implement verdict, and the block cap has released this stop. The condition is still unmet: surface the work to the human and ask for their verdict or their revert decision. Do not continue implementing.') | Out-Null

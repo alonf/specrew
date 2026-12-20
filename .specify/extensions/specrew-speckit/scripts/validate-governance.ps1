@@ -1420,7 +1420,15 @@ function Test-ReviewCitedRunEvidence {
                 $movedSource = @($drift.source)
                 $shown = @($movedSource | Select-Object -First 3) -join ', '
                 if (@($movedSource).Count -gt 3) { $shown = "$shown (+$(@($movedSource).Count - 3) more)" }
-                $weak.Add(("it reviewed tree {0} and {1} source file(s) have changed since: {2}" -f $citedShort, @($movedSource).Count, $shown)) | Out-Null
+                # Feature 207 E157: a plan written after the round still counts here; it is named as a reviewed file (both
+                # kinds named when code moved too), with the advice on where such notes go.
+                $movedWording = $null
+                if (Get-Command -Name 'Get-SpecrewReviewDriftWording' -ErrorAction SilentlyContinue) {
+                    try { $movedWording = Get-SpecrewReviewDriftWording -Paths $movedSource -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $ProjectRoot) } catch { $movedWording = $null }
+                }
+                $movedCounted = if ($null -ne $movedWording) { [string]$movedWording.counted } else { '{0} source file(s)' -f @($movedSource).Count }
+                $movedAdvice = if ($null -ne $movedWording -and -not [string]::IsNullOrWhiteSpace([string]$movedWording.advice)) { ' - ' + [string]$movedWording.advice } else { '' }
+                $weak.Add(("it reviewed tree {0} and {1} have changed since: {2}{3}" -f $citedShort, $movedCounted, $shown, $movedAdvice)) | Out-Null
             }
         }
         if ([string]$result.validation -ne 'valid') { $weak.Add("validation '$([string]$result.validation)'") | Out-Null }
