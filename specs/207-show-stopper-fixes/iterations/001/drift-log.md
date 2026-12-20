@@ -23,7 +23,7 @@
 ## Summary
 
 **Total drift events**: 73
-**Resolution rate**: 79% (58/73 resolved; DRIFT-073, E169 partly fixed in 207 (P1, E185, HF10, the answered mode built) and its reader binding moved to proposal 221; DRIFT-072, records, open on E181 to E184, to be fixed in 207; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, E169 partly fixed in 207 and its binding moved to proposal 221 (DRIFT-073); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Resolution rate**: 79% (58/73 resolved; DRIFT-073, E169 partly fixed in 207 (P1, E185, HF10, the answered mode built) and its reader binding moved to proposal 222; DRIFT-072, records, open on E181 to E184, to be fixed in 207; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, E169 partly fixed in 207 and its binding moved to proposal 222 (DRIFT-073); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3415,7 +3415,7 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: records only. E169 and E181 to E184 are open and are to be fixed in 207 in this order: E169 (measurement first),
   then E182, E184, E181 and E183.
 
-### DRIFT-073 — E169 partly fixed in 207 (guard speed-up, E185, HF10, answered mode built); the reader binding moved to proposal 221 (fix and records, iteration 1)
+### DRIFT-073 — E169 partly fixed in 207 (guard speed-up, E185, HF10, answered mode built); the reader binding moved to proposal 222 (fix and records, iteration 1)
 
 - **Decision** (relayed by the reviewer session at 23:02 on 20 Dec, with the user's words, "Split it"): the cost of E169 grew from
   about 3.5 to 4.5 points to about 6 to 7.5, and round 9 by about 800 to 1,000 lines, once the reader binding's decision groups
@@ -3438,8 +3438,8 @@ The following resolution strategies remain available if drift is detected later 
       must name the entry's crossing.
     - A transcript path from a stored record is read only where the host keeps its sessions, judged on the real path, never
       inside the project (Test-SpecrewStoredTranscriptLocation, Resolve-SpecrewRealPath).
-    - Nothing calls it yet. Round 9's scope lists it as built for proposal 221.
-- **Moved to proposal 221** (proposals/221-bind-recorded-approvals-to-the-answered-packet.md):
+    - Nothing calls it yet. Round 9's scope lists it as built for proposal 222.
+- **Moved to proposal 222** (proposals/222-bind-recorded-approvals-to-the-answered-packet.md):
   - the binding at Test-SpecrewAuthorizationRecordSender, with the reviewer session's three conditions (every entry with a
     boundary passes whatever its evidence source; one typed turn per entry; the shared result covers the calls);
   - readers 3 to 8;
@@ -3447,12 +3447,14 @@ The following resolution strategies remain available if drift is detected later 
     crossing ids, the out-of-band route), with the grandfather list;
   - the 42-suite fixture helper plan and the Stop timing check.
   No binding, fixture or reader work was written in 207, so nothing is kept aside.
+- **Renumbered** (the reviewer session at 23:35 on 20 Dec): first filed as proposal 221 in e8fd7f20f, a number main already gave
+  the idea-inbox proposal (merged 12 Dec, after 207 branched). It is 222; main's 221 row comes with the merge to main, not here.
 - **Beta44 notes (when written)**: E169 stays a known issue, reworded: "Approvals on record are checked for the words you typed,
   not yet for the question they answered. Beta44 makes the check fast and builds the part that finds which question a typed
   approval answered; using it for every recorded approval is planned before the stable release." E185 is listed as fixed: "An
   approval could be checked against an older question when the newer one was written with escaped characters or in another
   letter case."
-- **Class closure**: E169 partly fixed and closed for 207; the rest is proposal 221. E185 closed by its fix. E181 to E184 open as
+- **Class closure**: E169 partly fixed and closed for 207; the rest is proposal 222. E185 closed by its fix. E181 to E184 open as
   in DRIFT-072, next in this order: E182, E184, E181, E183.
 
 ### Notes
