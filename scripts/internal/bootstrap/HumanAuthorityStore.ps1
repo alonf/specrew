@@ -2219,7 +2219,103 @@ function Get-SpecrewTypedTurnNames {
     return [string[]]@($names | Select-Object -Unique)
 }
 
+function Test-SpecrewHostOrderLineMayHold {
+    # Feature 207 E169 P1 and E185 (the reviewer session's rulings, 21:25 and 21:40 on 20 Dec): WHETHER A RAW JSONL LINE CAN
+    # HOLD THE TOKEN once a JSON parser has read it. True when the line holds it as written (any case with -IgnoreCase), or
+    # when it holds a JSON unicode escape and the token matches with any of its characters written as one. JSON writes a
+    # letter, digit or hyphen only raw or as an escape, so a false answer means no parser can find the token in the line.
+    # Beta43's filter was a case-sensitive Contains in front of an IgnoreCase marker regex, and missed escaped tokens: a
+    # skipped newest marker made an older one "newest", which can turn a refusal into an acceptance.
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Line, [AllowNull()][AllowEmptyString()][string]$Token, [switch]$IgnoreCase)
+    if ([string]::IsNullOrEmpty($Line) -or [string]::IsNullOrEmpty($Token)) { return $false }
+    $comparison = if ($IgnoreCase) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if ($Line.IndexOf($Token, $comparison) -ge 0) { return $true }
+    $escapeStart = ([string][char]92) + 'u'
+    if ($Line.IndexOf($escapeStart, [StringComparison]::Ordinal) -lt 0) { return $false }
+    if ($null -eq (Get-Variable -Name 'SpecrewHostOrderTokenPatterns' -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:SpecrewHostOrderTokenPatterns = [System.Collections.Generic.Dictionary[string, regex]]::new([StringComparer]::Ordinal)
+    }
+    $patternKey = $(if ($IgnoreCase) { 'i|' } else { 'c|' }) + $Token
+    $pattern = $null
+    if (-not $script:SpecrewHostOrderTokenPatterns.TryGetValue($patternKey, [ref]$pattern)) {
+        $escaped = [regex]::Escape([string][char]92) + 'u'
+        $pieces = foreach ($character in $Token.ToCharArray()) {
+            # Each hex digit of the escape in either case, as JSON allows.
+            $hex = (([int]$character).ToString('x4').ToCharArray() | ForEach-Object { if ([char]::IsLetter($_)) { '[' + [char]::ToLowerInvariant($_) + [char]::ToUpperInvariant($_) + ']' } else { [string]$_ } }) -join ''
+            '(?:' + [regex]::Escape([string]$character) + '|' + $escaped + $hex + ')'
+        }
+        $options = [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+        if ($IgnoreCase) { $options = $options -bor [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
+        $pattern = [regex]::new(($pieces -join ''), $options)
+        $script:SpecrewHostOrderTokenPatterns[$patternKey] = $pattern
+    }
+    return $pattern.IsMatch($Line)
+}
+
+function Get-SpecrewHostOrderMemoKey {
+    # Feature 207 E169 P1 (ruling (b)): the key of the guard's shared result, from everything its decision reads: the mode,
+    # the host, the turn's ids, the boundary and crossing, each transcript the scan can read (path, length, last write) and
+    # the project's start-context (its bytes, which the time rule reads). $null when the call is not shared: a prompt-time
+    # read (it reads the clock), or anything that cannot be read for the key.
+    [OutputType([string])]
+    param([string]$HostKey, [string]$TranscriptPath, $Turn, [string]$ToBoundary, [string]$CrossingId, [string]$CurrentTranscriptPath, [string]$ProjectRoot, [string]$Mode, [bool]$PromptTime)
+    if ($PromptTime) { return $null }
+    try {
+        $stat = { param([string]$Path) if ([string]::IsNullOrWhiteSpace($Path) -or -not [IO.File]::Exists($Path)) { return '-' }; $i = [IO.FileInfo]::new([IO.Path]::GetFullPath($Path)); return ('{0}|{1}|{2}' -f $i.FullName, $i.Length, $i.LastWriteTimeUtc.Ticks) }
+        $get = { param($n) if ($null -ne $Turn -and $Turn.PSObject.Properties[$n]) { [string]$Turn.$n } else { '' } }
+        $parts = [System.Collections.Generic.List[string]]::new()
+        foreach ($value in @($Mode, $HostKey, (& $get 'record_uuid').Trim(), (& $get 'message_id').Trim(), ([string]$ToBoundary).Trim().ToLowerInvariant(), ([string]$CrossingId).Trim().ToLowerInvariant())) { $parts.Add([string]$value) | Out-Null }
+        $parts.Add((& $stat $TranscriptPath)) | Out-Null
+        $parts.Add((& $stat $CurrentTranscriptPath)) | Out-Null
+        if ($HostKey -ceq 'claude' -and -not [string]::IsNullOrWhiteSpace($TranscriptPath) -and [IO.File]::Exists($TranscriptPath)) {
+            $siblings = @([IO.Directory]::EnumerateFiles([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($TranscriptPath)), '*.jsonl') | Sort-Object -Property { $_ } -CaseSensitive)
+            foreach ($sibling in $siblings) { $parts.Add((& $stat $sibling)) | Out-Null }
+        }
+        $context = '-'
+        if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
+            $contextFile = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/start-context.json'
+            $context = [IO.Path]::GetFullPath($ProjectRoot) + '|'
+            if ([IO.File]::Exists($contextFile)) { $context += [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($contextFile))) }
+        }
+        $parts.Add($context) | Out-Null
+        return ($parts -join [string][char]31)
+    }
+    catch { return $null }
+}
+
 function Test-SpecrewCitedVerdictAfterPacket {
+    # Feature 207 E169 P1 (the reviewer session's ruling (b), 21:25 on 20 Dec): THE HOST-ORDER GUARD, WITH ITS RESULT SHARED IN
+    # THIS PROCESS. The readers of one boundary sync each ask the same question; the first call scans and the others reuse its
+    # answer while nothing the decision reads has changed (Get-SpecrewHostOrderMemoKey). Process memory only, never written to
+    # disk. The decision itself is Invoke-SpecrewCitedVerdictOrderScan's.
+    [OutputType([pscustomobject])]
+    param(
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [AllowNull()][AllowEmptyString()][string]$TranscriptPath,
+        [AllowNull()]$Turn,
+        [AllowNull()][AllowEmptyString()][string]$ToBoundary,
+        [AllowNull()][AllowEmptyString()][string]$CrossingId,
+        [AllowNull()][AllowEmptyString()][string]$CurrentTranscriptPath,
+        [AllowNull()][AllowEmptyString()][string]$ProjectRoot,
+        [switch]$PromptTime
+    )
+    $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
+    $readEveryLine = $null -ne (Get-Variable -Name 'SpecrewHostOrderReadEveryLine' -Scope Script -ErrorAction SilentlyContinue) -and [bool]$script:SpecrewHostOrderReadEveryLine
+    $key = if ($readEveryLine) { $null } else { Get-SpecrewHostOrderMemoKey -HostKey $hostKey -TranscriptPath $TranscriptPath -Turn $Turn -ToBoundary $ToBoundary -CrossingId $CrossingId -CurrentTranscriptPath $CurrentTranscriptPath -ProjectRoot $ProjectRoot -Mode 'waiting' -PromptTime ([bool]$PromptTime) }
+    if ($null -eq (Get-Variable -Name 'SpecrewHostOrderMemo' -Scope Script -ErrorAction SilentlyContinue) -or $null -eq $script:SpecrewHostOrderMemo) {
+        $script:SpecrewHostOrderMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    }
+    $known = $null
+    if ($null -ne $key -and $script:SpecrewHostOrderMemo.TryGetValue($key, [ref]$known)) {
+        return [pscustomobject]@{ Ok = [bool]$known.Ok; Applies = [bool]$known.Applies; Reason = [string]$known.Reason }
+    }
+    $decided = Invoke-SpecrewCitedVerdictOrderScan @PSBoundParameters
+    if ($null -ne $key) { $script:SpecrewHostOrderMemo[$key] = [pscustomobject]@{ Ok = [bool]$decided.Ok; Applies = [bool]$decided.Applies; Reason = [string]$decided.Reason } }
+    return $decided
+}
+
+function Invoke-SpecrewCitedVerdictOrderScan {
     # Feature 207 E84a (i) (the reviewer session's rulings C1 and C2, 13 Dec): HOST ORDER IS THE MAIN GUARD FOR A CITED
     # BOUNDARY VERDICT. It counts only when the newest packet marker for its boundary - searched by the host's own record
     # time across the cited turn's transcript, the session files beside it, and the current transcript - names the
@@ -2273,13 +2369,25 @@ function Test-SpecrewCitedVerdictAfterPacket {
     # Where the cited record sits in its file: its line and its host time.
     $citedLine = -1; $citedTime = $null; $lineCount = 0
     $index = 0
+    # Feature 207 E169 P1 and E185: each line is tested once, inline, before anything else - the token as written, or any JSON
+    # unicode escape - and only a line that passes is checked exactly (Test-SpecrewHostOrderLineMayHold) and parsed. The test
+    # holds for every line a parser can accept, so the scan decides as one that parses every line; the per-line statements
+    # it skips were most of the guard's time (10.8 s on a 106,031-line transcript). The differential tests set
+    # SpecrewHostOrderReadEveryLine to read every line, as their oracle.
+    $readEveryLine = $null -ne (Get-Variable -Name 'SpecrewHostOrderReadEveryLine' -Scope Script -ErrorAction SilentlyContinue) -and [bool]$script:SpecrewHostOrderReadEveryLine
+    $script:SpecrewHostOrderScanCount = 1 + $(if ($null -ne (Get-Variable -Name 'SpecrewHostOrderScanCount' -Scope Script -ErrorAction SilentlyContinue) -and $null -ne $script:SpecrewHostOrderScanCount) { [int]$script:SpecrewHostOrderScanCount } else { 0 })
+    $escapeStart = ([string][char]92) + 'u'
+    $needle = if ($hostKey -ceq 'claude') { $recordUuid } else { $messageId }
+    if ([string]::IsNullOrEmpty($needle)) { $needle = $null }
     foreach ($line in [IO.File]::ReadLines($citedFile)) {
         $index++
+        if ($null -eq $needle -or $citedLine -ge 0) { continue }
+        if (-not $readEveryLine -and -not $line.Contains($needle) -and -not $line.Contains($escapeStart)) { continue }
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        $hit = $false
-        if ($hostKey -ceq 'claude' -and -not [string]::IsNullOrWhiteSpace($recordUuid) -and $line.Contains($recordUuid)) { $hit = $true }
-        elseif ($hostKey -ceq 'codex' -and -not [string]::IsNullOrWhiteSpace($messageId) -and $line.Contains($messageId) -and $line.Contains('turn_context')) { $hit = $true }
-        if (-not $hit -or $citedLine -ge 0) { continue }
+        if (-not $readEveryLine) {
+            if (-not (Test-SpecrewHostOrderLineMayHold -Line $line -Token $needle)) { continue }
+            if ($hostKey -ceq 'codex' -and -not (Test-SpecrewHostOrderLineMayHold -Line $line -Token 'turn_context')) { continue }
+        }
         $o = $null
         try { $o = $line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
         $match = if ($hostKey -ceq 'claude') { $o.PSObject.Properties['uuid'] -and [string]$o.uuid -ceq $recordUuid }
@@ -2319,7 +2427,10 @@ function Test-SpecrewCitedVerdictAfterPacket {
         $index = 0
         foreach ($line in [IO.File]::ReadLines($file)) {
             $index++
-            if ([string]::IsNullOrWhiteSpace($line) -or -not $line.Contains('SPECREW-VERDICT-BOUNDARY')) { continue }
+            # E169 P1 and E185: the marker in any case, as the marker regex reads it, or a line with a JSON unicode escape.
+            if (-not $readEveryLine -and $line.IndexOf('SPECREW-VERDICT-BOUNDARY', [StringComparison]::OrdinalIgnoreCase) -lt 0 -and -not $line.Contains($escapeStart)) { continue }
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            if (-not $readEveryLine -and -not (Test-SpecrewHostOrderLineMayHold -Line $line -Token 'SPECREW-VERDICT-BOUNDARY' -IgnoreCase)) { continue }
             $o = $null
             try { $o = $line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
             # An assistant record only: a typed message quoting a marker presents nothing.

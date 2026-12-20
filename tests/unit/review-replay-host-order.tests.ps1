@@ -514,7 +514,7 @@ try {
     # with one cheap check before parsing it, and that check must hold for every line the full parser accepts, in raw JSONL
     # form. A skipped newest marker is not fail-closed: an older marker becomes "newest", and a refusal turns into an
     # acceptance. The oracle is the same guard with its line check forced to "every line" and no shared result. Beta43's
-    # filter (E185) was a case-sensitive Contains against an IgnoreCase marker regex and skipped \u-escaped tokens; HF3, HF4,
+    # filter (E185) was a case-sensitive Contains against an IgnoreCase marker regex and skipped escaped tokens; HF3, HF4,
     # HF7 and HF8 assert the right decision outright, so they fail against it.
     function New-OrderDir { $d = Join-Path ([IO.Path]::GetTempPath()) ('e169p1-' + [guid]::NewGuid().ToString('N').Substring(0, 10)); $script:roots.Add($d); New-Item -ItemType Directory -Path $d -Force | Out-Null; return $d }
     function Add-RawLine([string]$Path, [string]$Json) { [IO.File]::AppendAllText($Path, ($Json + "`n"), $utf8) }
@@ -535,8 +535,9 @@ try {
         Reset-ProcessMemo
         $subject = & $call
         Reset-ProcessMemo
-        ${function:Test-SpecrewHostOrderLineMayHold} = { param([string]$Line, [string]$Token, [switch]$IgnoreCase) return $true }
-        $oracle = & $call
+        # The guard's own switch for its oracle: every line read and parsed, no shared result.
+        $script:SpecrewHostOrderReadEveryLine = $true
+        try { $oracle = & $call } finally { $script:SpecrewHostOrderReadEveryLine = $false }
         Reset-ProcessMemo
         return [pscustomobject]@{ Subject = $subject; Oracle = $oracle; Same = ([bool]$subject.Ok -eq [bool]$oracle.Ok -and [bool]$subject.Applies -eq [bool]$oracle.Applies -and [string]$subject.Reason -ceq [string]$oracle.Reason) }
     }
