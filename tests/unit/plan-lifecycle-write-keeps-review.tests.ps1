@@ -353,6 +353,31 @@ try {
     Set-ClosedRecords -Root $root -Status 'retro'
     $out = Invoke-ValidatorText -Root $root
     Assert-True ($out -match [regex]::Escape($deferralError)) 'control: a deferral that neither the ledger nor the plan records still fails'
+
+    Write-Host '  --- case 13: E157 - a closeout that follows the closeout instruction keeps the review ---'
+    # refocus/iteration-closeout.md items 1 and 3 now say the plan's numbers are settled by the last review round and a
+    # correction after it goes to state.md or drift-log.md. Measured for E157 (closeout probe A, 20 Dec): no validator
+    # rule asks plan.md's Actual column, its Capacity arithmetic or a task cell to change at retro or complete. Here the
+    # plan stays as reviewed (cells as planned, Actual empty, Capacity as planned); the retro and closeout crossings write
+    # only Specrew's own Status and Completed lines; the closeout's Capacity correction goes to state.md and drift-log.md.
+    $root = New-Fixture -PlanText (New-PlanText -Status 'reviewing') -Ledger (New-WriterLedger -Tasks @('T001=done', 'T002=done')) -Name 'plw-closeout'
+    $iter = Join-Path $root "specs/$feature/iterations/001"
+    [IO.File]::WriteAllText((Join-Path $iter 'review.md'), "# Review: Iteration 001`n`n**Overall Verdict**: accepted`n`n## Task Verdicts`n`n| Task | Verdict | Notes |`n| ---- | ------- | ----- |`n| T001 | pass | Input read and tested. |`n| T002 | pass | Report written and tested. |`n`n## Gap Ledger`n`nNo gaps.`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'drift-log.md'), "# Drift Log: Iteration 001`n`nNo drift.`n", $utf8)
+    $t1 = Get-Tree -Root $root -Message 'the reviewed tree'
+    $null = Sync-SpecrewCrossingMirrors -ProjectRoot $root -AuthorizedBoundary 'retro' -FeatureRef $feature -IterationNumber '001'
+    [IO.File]::WriteAllText((Join-Path $iter 'retro.md'), "# Retro: Iteration 001`n`n## What went well`n`nThe report.`n", $utf8)
+    $null = Sync-SpecrewCrossingMirrors -ProjectRoot $root -AuthorizedBoundary 'iteration-closeout' -FeatureRef $feature -IterationNumber '001'
+    $planStatus = Get-MarkdownMetadataValue -Lines @(Get-Content -LiteralPath (Join-Path $root $planRel) -Encoding UTF8) -Label 'Status'
+    [IO.File]::WriteAllText((Join-Path $iter 'state.md'), "# State: Iteration 001`n`n**Current Phase**: iteration-closeout`n**Iteration Status**: complete`n**Last Completed Task**: T002`n**Tasks Remaining**: 0`n`n## In Progress`n`n- None`n`n## Pending`n`n- None`n`n## Capacity correction`n`n- Used 3 of 10 points, as the Actuals sum; plan.md is left as reviewed.`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $iter 'drift-log.md'), "# Drift Log: Iteration 001`n`nNo drift.`n`n- Closeout note: the capacity figure is corrected in state.md, not in plan.md.`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ('{{"schema":"v2","session_state":{{"active":true,"feature_ref":"{0}","iteration_number":"001","boundary_type":"iteration-closeout"}}}}' -f $feature), $utf8)
+    $t2 = Get-Tree -Root $root -Message 'the closeout'
+    $covers = Get-SpecrewReviewRunCoversCurrentSource -ProjectRoot $root -Result ([pscustomobject]@{ target_digest = $t1 }) -CurrentTreeId $t2
+    Assert-True ([bool]$covers.covers) ('the review of the reviewed tree still covers the project after the closeout (reason: {0}; source: {1}; plan Status now {2})' -f $covers.reason, (@($covers.source) -join ','), $planStatus)
+    $out = Invoke-ValidatorText -Root $root
+    $planErrors = @($out -split "`n" | Where-Object { $_ -match '^\s*-\s' -and $_ -match 'plan\.md|terminal states|is deferred, but' })
+    Assert-True ($planErrors.Count -eq 0) ('the validator asks nothing of plan.md at complete (errors naming the plan: {0})' -f ($planErrors -join ' | '))
 }
 finally {
     foreach ($t in $temps) { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue } }
