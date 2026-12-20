@@ -4,6 +4,43 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
+## [0.40.0-beta44] - Unreleased
+
+Feature 207, the show-stopper fixes, iteration 1, after beta43. **BETA** - this prerelease is not a stable promotion. The
+full notes, including the known open issues, are in
+[docs/release-notes-v0.40.0-beta44.md](https://github.com/alonf/specrew/blob/v0.40.0-beta44/docs/release-notes-v0.40.0-beta44.md).
+
+### Install the module, then update each project
+
+Install `0.40.0-beta44`, then in each project commit or stash your work and run `specrew update`. A project that skips
+the update has its next review refused with `review-engine-version-mismatch` until it runs it. The update also rewrites
+the project's copies of Specrew's review and agent-task scripts, `scripts/internal/atomic-write.ps1`, the crew charters
+and Specrew's block in `.github/agents/squad.agent.md`; commit them with it. None of those makes a finished review out of
+date.
+
+### Fixed
+
+- **A boundary sync no longer stops on Specrew's block in the Squad coordinator file**: the block passes the Markdown
+  check (MD046), and the boundary's check skips `.github/agents/squad.agent.md` by its exact path.
+- **Deferring a minor finding says it is a follow-up** that never holds the review open, with its severity; an unknown
+  finding id is told so, with the id's shape. For `specrew review --propose-defer` and a typed `defer finding` line alike.
+- **The governance check no longer warns `handoff-block-missing` at every boundary.**
+- **An approval is no longer checked against an older question** when the newer one was stored with escaped characters or
+  in another letter case, and the approval-order check is fast on long conversations.
+
+### Known issues
+
+- Approvals on record are checked for the words you typed, not yet for the question they answered; planned before the
+  stable release.
+- Grok Build (formerly Cursor) runs Specrew's Claude Code hooks and is recorded as Claude Code; in a folder you have not
+  trusted it runs no Specrew check. Support for it as its own host is planned before the stable release.
+- Notes written into `plan.md` after the last review round still count against the review, by design; templates are not
+  delivered between builds of one version; `specrew update` does not refresh the ignore rules; five agent folders from
+  earlier betas stay.
+- A project still on beta43 whose boundary sync stops on MD046 in `.github/agents/squad.agent.md` can list that file in
+  its `.markdownlintignore` until it updates.
+- By the maintainer's decision, the release check leaves out two `specrew start` test files (207 E67 and E105).
+
 ## [0.40.0-beta43] - 2026-12-19
 
 Feature 207, the show-stopper fixes, iteration 1, after beta42. **BETA** - this prerelease is not a stable promotion. The
