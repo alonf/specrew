@@ -46,7 +46,7 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
 
     # A project on its feature branch in the implement window, with a budget grant, two open findings and an open stop (a)
     # the engine wrote. -WithStopD adds a later stop (d) naming copilot, so stop (a) is still open once (d) is answered.
-    function script:New-LauncherProject([string]$Name, [switch]$WithStopD, [switch]$NoStop) {
+    function script:New-LauncherProject([string]$Name, [switch]$WithStopD, [switch]$NoStop, [switch]$WithFollowUp) {
         $root = Join-Path $TestDrive $Name
         New-Item -ItemType Directory -Path (Join-Path $root '.specrew'), (Join-Path $root 'specs/001-fixture/iterations/001'), (Join-Path $root 'src') -Force | Out-Null
         [IO.File]::WriteAllText((Join-Path $root 'specs/001-fixture/spec.md'), '# Fixture design context', $script:Utf8)
@@ -70,6 +70,12 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
             currentness = 'current'; validation = 'valid'; can_approve_current = $false; summary = 'half'
             findings = @((script:New-LauncherFinding -Id $script:FindingA -Title 'Empty store'), (script:New-LauncherFinding -Id $script:FindingB -Title 'Retry never backs off'))
             started_at = '2026-11-09T08:00:00Z'; ended_at = '2026-11-09T08:01:00Z'; duration_ms = 60000; examined_paths = @('src/app.ps1'); review_collected = $false
+        }
+        if ($WithFollowUp) {
+            # Feature 207 E184: a minor finding is a follow-up; it never holds the review open.
+            $followUp = script:New-LauncherFinding -Id 'finding-00000000000000f1' -Title 'Wording'
+            $followUp.severity = 'minor'; $followUp.description = 'A label reads oddly.'
+            $partial.findings = @($partial.findings) + @($followUp)
         }
         Request-ReviewAuthorityClaim -StoreRoot $store -CampaignId $script:CampaignId -RunId 'run-launcher-partial' -TargetLineage 'lin-001-fixture' -ObservedAt '2026-11-09T08:00:00Z' | Out-Null
         Publish-ReviewRunResultFact -StoreRoot $store -CampaignId $script:CampaignId -RunId 'run-launcher-partial' -Fact $partial | Out-Null
@@ -220,8 +226,22 @@ Describe 'R3: the stop text names a typed line that waits, or was recorded but n
         $project = script:New-LauncherProject -Name 'r3-not-applied'
         script:Invoke-LauncherTyped -Project $project -Text 'drop finding finding-00000000000000ff'
         $run = script:Invoke-LauncherCli -Project $project
-        $run.Out | Should -Match ([regex]::Escape('Your line "drop finding finding-00000000000000ff" was recorded but is not applied: the finding it names is not open.'))
+        # Feature 207 E184: an id no finding in this review has is said to be unknown, with the id shape, not "not open".
+        $run.Out | Should -Match ([regex]::Escape('Your line "drop finding finding-00000000000000ff" was recorded but is not applied. No finding in this review has the id finding-00000000000000ff. Finding ids look like finding-<16 hex>; the sign-off listing names each one.'))
         $run.Text | Should -Match 'review-stop-open:a-budget-spent'
+    }
+}
+
+Describe 'R3b: a typed line naming a follow-up says it is a follow-up (feature 207 E184)' {
+    It 'defer finding with a follow-up''s id: the stop text says it is a follow-up with its severity, not that it is not open' {
+        $project = script:New-LauncherProject -Name 'r3b-follow-up' -WithFollowUp
+        script:Invoke-LauncherTyped -Project $project -Text 'defer finding finding-00000000000000f1 to B5F-099'
+        $stop = Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId
+        $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId)
+        $lines = @(Get-ReviewCampaignStopStoredAnswerLines -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $script:CampaignId -Stop $stop -OpenFindings $open)
+        $text = (@(Format-ReviewCampaignStopSurface -Stop $stop -OpenFindings $open -StoredAnswerLines $lines) -join "`n") -replace '\s+', ' '
+        $text | Should -Match ([regex]::Escape('Your line "defer finding finding-00000000000000f1 to B5F-099" was recorded but is not applied. Finding finding-00000000000000f1 is a follow-up (minor), not an open finding. It does not hold the review open, so there is nothing to defer: the sign-off lists it as a follow-up. Only blocking and major findings are deferred or dropped.'))
+        $text | Should -Not -Match 'the finding it names is not open'
     }
 }
 
