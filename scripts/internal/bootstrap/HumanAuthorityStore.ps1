@@ -2240,10 +2240,18 @@ function Test-SpecrewHostOrderLineMayHold {
     $pattern = $null
     if (-not $script:SpecrewHostOrderTokenPatterns.TryGetValue($patternKey, [ref]$pattern)) {
         $escaped = [regex]::Escape([string][char]92) + 'u'
-        $pieces = foreach ($character in $Token.ToCharArray()) {
+        $hexOf = {
             # Each hex digit of the escape in either case, as JSON allows.
-            $hex = (([int]$character).ToString('x4').ToCharArray() | ForEach-Object { if ([char]::IsLetter($_)) { '[' + [char]::ToLowerInvariant($_) + [char]::ToUpperInvariant($_) + ']' } else { [string]$_ } }) -join ''
-            '(?:' + [regex]::Escape([string]$character) + '|' + $escaped + $hex + ')'
+            param([char]$C)
+            return ((([int]$C).ToString('x4').ToCharArray() | ForEach-Object { if ([char]::IsLetter($_)) { '[' + [char]::ToLowerInvariant($_) + [char]::ToUpperInvariant($_) + ']' } else { [string]$_ } }) -join '')
+        }
+        $pieces = foreach ($character in $Token.ToCharArray()) {
+            # With case ignored, a letter may be written as the escape of either of its cases (the reviewer session, 22:05 on
+            # 20 Dec): the IgnoreCase option folds the raw letter, never the code point inside an escape.
+            $lower = [char]::ToLowerInvariant($character); $upper = [char]::ToUpperInvariant($character)
+            $forms = if ($IgnoreCase -and $lower -cne $upper) { @($lower, $upper) } else { @($character) }
+            $escapes = @($forms | ForEach-Object { $escaped + (& $hexOf $_) })
+            '(?:' + [regex]::Escape([string]$character) + '|' + ($escapes -join '|') + ')'
         }
         $options = [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
         if ($IgnoreCase) { $options = $options -bor [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
