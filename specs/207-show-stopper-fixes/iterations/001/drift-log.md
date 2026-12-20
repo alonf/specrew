@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 73
-**Resolution rate**: 79% (58/73 resolved; DRIFT-073, E169 partly fixed in 207 (P1, E185, HF10, the answered mode built) and its reader binding moved to proposal 222; DRIFT-072, records, open on E181 to E184, to be fixed in 207; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, E169 partly fixed in 207 and its binding moved to proposal 222 (DRIFT-073); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 74
+**Resolution rate**: 78% (58/74 resolved; DRIFT-074, records, E186 filed for proposal 222; DRIFT-073, E169 partly fixed in 207 (P1, E185, HF10, the answered mode built) and its reader binding moved to proposal 222; DRIFT-072, records, open on E181 to E184, to be fixed in 207; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, E169 partly fixed in 207 and its binding moved to proposal 222 (DRIFT-073); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3456,6 +3456,23 @@ The following resolution strategies remain available if drift is detected later 
   letter case."
 - **Class closure**: E169 partly fixed and closed for 207; the rest is proposal 222. E185 closed by its fix. E181 to E184 open as
   in DRIFT-072, next in this order: E182, E184, E181, E183.
+
+### DRIFT-074 — E186 filed: Specrew hooks run under Grok Build through its Claude compatibility and record Grok turns as Claude (records, iteration 1; for proposal 222)
+
+- **Source** (the reviewer session at 23:55 on 20 Dec): the user installed Grok Build 2.0.25 and signed in; the reviewer
+  session read its shipped user guide read-only (the hooks, sessions, configuration and status line chapters).
+- **E186, filed (major; not fixed in 207; for proposal 222)**:
+  - **How it happens**: in a folder the user has trusted, Grok Build runs the project's `.claude/settings.json` hooks (its
+    Claude compatibility, on by default). It sends Claude's snake_case keys (`session_id`, `transcript_path`,
+    `hook_event_name` with Claude's event names) and sets `CLAUDE_PROJECT_DIR`, so Specrew's hooks take it for Claude
+    Code. Captured approvals are recorded with host `claude` and a `transcript_path` that names Grok's own session log
+    (`updates.jsonl` under Grok's sessions folder), in a format Specrew's Claude reader does not parse.
+  - **What tells them apart**: Grok also sets `GROK_SESSION_ID`, `GROK_HOOK_EVENT` and `GROK_WORKSPACE_ROOT`.
+  - **The untrusted case**: in an untrusted folder Grok skips project hooks silently, so no Specrew gate runs at all.
+  - **Next**: proposal 222 records the consequences and the probe plan (group A, open question 2). Telling Grok from Claude
+    in the hooks, a reader and location rule for Grok's log, and the Cursor-detection rename belong to 222 and the
+    host-support follow-up.
+- **Class closure**: records only. E186 open, for proposal 222.
 
 ### Notes
 

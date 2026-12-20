@@ -100,6 +100,11 @@ Antigravity.
   minted from it, so a hand-written entry naming one of these hosts is not enough on its own. Weak spot: on these hosts
   the E169 hole stays open by design, with a visible mark. About 0.75 point, about 100 lines.
 - (3) does not help new work on these hosts: every new approval on them would be refused after the upgrade.
+- **Grok Build is a candidate checkable host, not a transcript-less one** (Grok Build 2.0.25 user guide; open question 2).
+  It keeps a local JSONL log per session, which its hooks name in `transcript_path`, with the turn's prompt id. It needs a
+  reader for its own format and a location rule of its own before answered mode can check it. Until then it sits here.
+  Today its approvals are recorded as Claude approvals (finding E186), and answered mode's Claude location rule refuses
+  them, because the log is not under Claude's projects folder.
 
 **B. Recorded entries whose transcript is gone:** deleted, removed by the host's own cleanup (Claude Code removes session
 transcripts after its `cleanupPeriodDays` setting, 30 days by default), or written on another machine.
@@ -164,7 +169,8 @@ warning, so a Stop that cannot afford the check must say so rather than skip it 
 
 ### Out of scope
 
-- Renaming Specrew's Cursor detection for Grok Build (see the open questions and the host-support follow-up).
+- Renaming Specrew's Cursor detection for Grok Build, and telling Grok from Claude in the hooks (finding E186; see the open
+  questions and the host-support follow-up).
 - Any change to how approvals are captured: this proposal changes how recorded entries are read.
 
 ## Effort
@@ -184,16 +190,42 @@ because it decides what an upgrading project experiences.
 
 1. Groups A to D: which option for each? Known so far: A(1) is not acceptable, because the maintainer approves boundaries
    on other hosts.
-2. **Grok Build.** Per the maintainer (relayed 20 Dec 2026, not yet verified against the official grok-build
-   repository), Grok Build CLI has its own hooks (user and project folders; `UserPromptSubmit`, `Stop` and others), needs
-   project hooks trusted, reads `.claude/settings.json` and `.cursor/hooks.json`, and can export and import transcripts.
-   If it keeps a local session transcript that answered mode can read, it moves from group A to a checkable host.
-   - **Probe plan**: in a scratch folder with a private home, never a governed project, record one session's hook
-     payloads and the transcript's location and shape, then run the answered mode against it. A probe that needs the
-     maintainer's real Grok sign-in is run by the maintainer.
-   - **Risk**: Specrew's Claude hooks may fire under Grok Build with Grok's payload and capture approvals under the wrong
-     host identity. The same shape already happens with Copilot running the Claude hooks. The probe must show which host
-     identity a captured entry gets.
+2. **Grok Build (formerly Cursor).** Facts from the Grok Build 2.0.25 user guide (hooks, sessions, configuration and status
+   line chapters):
+   - **Hooks**:
+     - Grok runs a project's `.claude/settings.json` hooks and the user's `~/.claude/settings.json` hooks by default (its
+       Claude compatibility, `[compat.claude] hooks = true`), and `.cursor/hooks.json` matcher groups.
+     - Project hooks and the user's own hooks run only in a trusted folder (`/hooks-trust` or `--trust`); in an untrusted
+       folder they are skipped silently.
+     - So in a trusted Specrew project Specrew's Claude hooks run under Grok, and in an untrusted one no Specrew gate runs
+       at all.
+   - **Payload**:
+     - Grok sends camelCase keys plus Claude's snake_case aliases: `session_id`, `transcript_path`, and `hook_event_name`
+       carrying Claude's event names (`UserPromptSubmit`, `Stop`).
+     - It sets `CLAUDE_PROJECT_DIR`, and also `GROK_SESSION_ID`, `GROK_HOOK_EVENT` and `GROK_WORKSPACE_ROOT`.
+     - Specrew's hooks will most likely take Grok for Claude Code; the `GROK_*` variables are how to tell them apart.
+   - **Transcript**:
+     - `transcript_path` names Grok's own session log, `~/.grok/sessions/<url-encoded working folder>/<session id>/updates.jsonl`
+       (`GROK_HOME` overrides the base). The guide calls it Grok's own update stream, which a parser for another tool's
+       transcript format will not read.
+     - Sessions are local JSONL: `updates.jsonl` is the authoritative conversation log and `chat_history.jsonl` holds the
+       raw messages. Session ids are UUIDv7.
+   - **Also**: Grok loads `.claude` skills and `CLAUDE.md` through the same compatibility, so Specrew's skills appear in
+     Grok.
+
+   Consequences:
+   - **(a)** The wrong-host-identity risk is real: captured approvals are recorded as Claude approvals, with a transcript in
+     another format (finding E186).
+   - **(b)** Answered mode's Claude location rule refuses such an entry, because the log is not under Claude's projects
+     folder.
+   - **(c)** Grok Build can become a checkable host, given a reader for `updates.jsonl` and a location rule for
+     `<GROK_HOME or ~/.grok>/sessions/<encoded folder>/<session id>/updates.jsonl`.
+   - **(d)** An untrusted folder runs no Specrew hook, so nothing is captured or gated there; the status and the session
+     orientation should say so.
+
+   **Probe plan**: in a scratch folder with a private home, never a governed project, record one Grok session's hook
+   payloads and `updates.jsonl`, confirm where a typed prompt and an assistant packet sit in it, and run a draft reader
+   against it. A probe that needs the maintainer's own Grok sign-in is run by the maintainer.
 3. Is the turn-ledger narrowing for A(2) and B(2) enough, or should the unchecked route also need a hook-written receipt
    at capture time?
 4. Where should the grandfather list live so that every downstream `.gitignore` template keeps it tracked?
