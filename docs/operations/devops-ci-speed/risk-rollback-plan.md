@@ -286,3 +286,20 @@ estimated time on the slowest runner seen.
 ### Rollback of change 11
 
 Revert its commit. The file then has 420 s again and is red on a slow runner, as in dry run 13.
+
+## Change 12: the census exception renewed for beta44
+
+The maintainer renewed the exception of the two start test files for beta44 alone, at about 00:47 on 22 December:
+"Skip both once more (Recommended)". Neither E67 nor E105 is fixed in 207 yet, so taking the exception out would make
+beta44's release check red; both are planned for 207's iteration 2. Only the comment in `release-census.yml` changes,
+to name beta44. The list of files, the limits and the shards stay as they are.
+
+### Risks and blast radius of change 12
+
+- **The exception outlives beta44.** The comment says to remove it after beta44, and the release notes list both
+  files as known issues.
+- **Blast radius.** One comment. The release and the nightly leave out the same two files as before.
+
+### Rollback of change 12
+
+Revert its commit. The comment then names beta43 again; the census runs the same files either way.

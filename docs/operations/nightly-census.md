@@ -47,7 +47,7 @@ run does.
 
 ## Known limits
 
-- It leaves out the same files as the release census: today the two start-file exceptions, renewed for beta43, listed in
+- It leaves out the same files as the release census: today the two start-file exceptions, renewed for beta44, listed in
   `release-census.yml`. They are to be removed there once feature 207 has fixed them.
 - GitHub may start a schedule late, and it pauses schedules after 60 days without activity in a public repository.
 - A night that somebody cancels by hand counts as a failed night.
