@@ -76,15 +76,19 @@ folders.
 
 ## Still on beta43? The coordinator file's Markdown check
 
-A project on beta43 whose boundary sync stops with an unfixable MD046 in `.github/agents/squad.agent.md` can add this line
-to its `.markdownlintignore` (create the file at the project root if it has none):
+A project on beta43 whose boundary sync stops with an unfixable MD046 in `.github/agents/squad.agent.md` can append this
+line at the very end of that file, after the end marker of Specrew's `specrew-governance` block, with a blank line before
+it:
 
 ```text
-.github/agents/squad.agent.md
+<!-- markdownlint-disable-file MD046 -->
 ```
 
-The boundary's Markdown check runs from the project root and honours that file. Updating to beta44 fixes the cause; the
-line can stay or go after the update.
+It is a Markdown change, so a finished review stays current, and the next `specrew update` keeps it: the update rewrites
+only what is between Specrew's markers. Do not add a `.markdownlintignore` line for it instead: that file is not
+Markdown, so adding it after a finished review makes the review look out of date. Once MD046 is silenced, expect the
+boundary sync to repair Squad's own formatting in that file; commit those changes on their own. Updating to beta44 fixes
+the cause; the line can stay or go after the update.
 
 ## Validated on
 

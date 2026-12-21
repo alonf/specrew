@@ -37,8 +37,9 @@ date.
 - Notes written into `plan.md` after the last review round still count against the review, by design; templates are not
   delivered between builds of one version; `specrew update` does not refresh the ignore rules; five agent folders from
   earlier betas stay.
-- A project still on beta43 whose boundary sync stops on MD046 in `.github/agents/squad.agent.md` can list that file in
-  its `.markdownlintignore` until it updates.
+- A project still on beta43 whose boundary sync stops on MD046 in `.github/agents/squad.agent.md` can append
+  `<!-- markdownlint-disable-file MD046 -->` at the very end of that file, after Specrew's block, until it updates (the
+  release notes give the details; a `.markdownlintignore` line would make a finished review look out of date).
 - By the maintainer's decision, the release check leaves out two `specrew start` test files (207 E67 and E105).
 
 ## [0.40.0-beta43] - 2026-12-19
