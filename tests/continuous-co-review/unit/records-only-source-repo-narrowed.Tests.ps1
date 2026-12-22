@@ -515,4 +515,18 @@ Describe 'records by kind and by named place (round 2 finding, finding-7a5e1b6f0
         for ($i = 0; $i -lt $paths.Count; $i++) { $fromGate[$i] | Should -BeExactly $fromShared[$i] -Because 'the two bodies must agree path by path' }
         @($fromShared | Where-Object { $_ -like '*quality/check.ps1=True' }).Count | Should -Be 0 -Because 'a script under quality/ is not a record (round 2 finding)'
     }
+
+    It 'the closeout seal in an iteration folder is a record in both bodies, and the same name at the feature level is not (E190)' {
+        # Feature 207 E190: the closeout writes .specrew-iteration-seal.json into the iteration folder as its last act; it
+        # was not a record file, so it counted as source and the closeout's own write could make a review out of date.
+        $paths = @('specs/001-fixture/iterations/001/.specrew-iteration-seal.json', 'specs/001-fixture/.specrew-iteration-seal.json')
+        $probeFile = Join-Path $script:Temp 'seal-probes.txt'
+        [IO.File]::WriteAllLines($probeFile, $paths)
+        $gateOnly = "Set-StrictMode -Version Latest; . '$script:GatePath'; foreach (`$p in [IO.File]::ReadAllLines('$probeFile')) { [string][bool](Test-ReviewCampaignPathIsFeatureProcessRecord -Path `$p -FeatureId '001-fixture' -Comparison ([StringComparison]::OrdinalIgnoreCase)) }"
+        $shared = "Set-StrictMode -Version Latest; . '$script:SharedGovernance'; foreach (`$p in [IO.File]::ReadAllLines('$probeFile')) { [string][bool](Test-SpecrewLifecycleExecutionRecordPath -Path `$p -FeatureId '001-fixture') }"
+        $fromGate = @(& pwsh -NoProfile -NonInteractive -Command $gateOnly 2>&1 | ForEach-Object { [string]$_ })
+        $fromShared = @(& pwsh -NoProfile -NonInteractive -Command $shared 2>&1 | ForEach-Object { [string]$_ })
+        ($fromShared -join ',') | Should -BeExactly 'True,False' -Because 'the shared body: the iteration seal is a record, a feature-level file of that name is not'
+        ($fromGate -join ',') | Should -BeExactly 'True,False' -Because 'the gate''s fallback body answers the same'
+    }
 }
