@@ -2030,7 +2030,8 @@ function Invoke-ReviewCampaignStopAnswerLanding {
     # What happens to each line is decided once, by the plan the stop text reads too (Resolve-ReviewCampaignStopAnswerPlan).
     $plan = @(Resolve-ReviewCampaignStopAnswerPlan -Answers @(& $ReadAnswers $stopRunId | Where-Object { $null -ne $_ }) -Stop $stop -CampaignId $CampaignId `
             -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
-    foreach ($step in $plan) {
+    # Feature 207 E187a: labelled, because a bare `continue` inside the switch below leaves only the switch.
+    :landing foreach ($step in $plan) {
         $answer = $step.answer
         if ([string]$step.action -ceq 'skip') { $skipped.Add([pscustomobject]@{ answer = $answer; reason = [string]$step.reason }) | Out-Null; continue }
         if ([string]$step.action -ceq 'superseded') {
@@ -2052,6 +2053,21 @@ function Invoke-ReviewCampaignStopAnswerLanding {
                 $named = [string]$answer.finding
                 $target = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $named -or [string]$_.finding_key -ceq $named }) | Select-Object -First 1
                 if ($null -eq $target) { $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'finding-not-open' }) | Out-Null; continue }
+                # Feature 207 E187a (the reviewer session's ruling, 23:08 local, 22 Dec): a deferral also writes the canonical
+                # defer entry in .squad/decisions.md that the closure rules read, through the one guarded writer, which takes the
+                # captured line's file and nothing else. It is written before the disposition: a line the writer refuses (not a
+                # line the human typed, or no captured line at all) defers nothing and stays unspent, and an entry already
+                # written for this line is not written twice when the landing runs again.
+                if ($kind -ceq 'defer') {
+                    try {
+                        $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Write-SpecrewDeferDecisionEntry') -ProjectRoot $ProjectRoot
+                        $null = Write-SpecrewDeferDecisionEntry -ProjectRoot $ProjectRoot -CapturePath ([string]$answer.path)
+                    }
+                    catch {
+                        $skipped.Add([pscustomobject]@{ answer = $answer; reason = ('defer-not-captured: ' + $_.Exception.Message) }) | Out-Null
+                        continue landing
+                    }
+                }
                 $null = Add-ReviewCampaignFindingDisposition -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingKey ([string]$target.finding_key) `
                     -Answer $kind -Argument ([string]$answer.argument) -AuthorizationRef $ref -ObservedAt $at -TurnIdentity $answerTurn
             }

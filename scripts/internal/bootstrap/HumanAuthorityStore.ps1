@@ -4575,6 +4575,113 @@ function Complete-SpecrewStopAnswerAuthorization {
     return (-not [string]::IsNullOrWhiteSpace([string]$verified.spent_at))
 }
 
+function Write-SpecrewDeferDecisionEntry {
+    # SPECREW-AUTHORITY-CONTROL: defer-entry
+    # Feature 207 E187a (the reviewer session's ruling, 23:08 local, 22 Dec; the user decided the policy points): THE ONE
+    # WRITER OF A CANONICAL `Type: defer` ENTRY in .squad/decisions.md, the entry the closure rules read (the Gap Ledger's
+    # no-gap rule in validate-governance.ps1). Before it, the human's typed `defer finding <id> to <destination>` landed only
+    # as a fact in the gitignored authority store, so the closure rule refused the very deferral the human made, and an agent
+    # was left to hand-write an approval record in the human's name.
+    # It takes the file of a captured typed line and nothing else: no approver, text, item or destination comes from the
+    # caller. It re-reads the capture and writes only when the line is a deferral the human typed: a human stop-answer fact
+    # inside this project's capture store, its text hashing to the recorded hash, the text read again naming the same finding
+    # and destination, and the sender check accepting its turn. Anything else throws 'defer-entry-refused:<why>' and writes
+    # nothing. The same capture written twice adds no second entry (keyed on its Authorization Ref).
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][string]$CapturePath,
+        [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
+    )
+    $refuse = { param([string]$Why) throw ('defer-entry-refused:' + $Why) }
+    $root = [IO.Path]::GetFullPath($ProjectRoot)
+    $capture = [IO.Path]::GetFullPath($CapturePath)
+    if (-not [IO.File]::Exists($capture)) { & $refuse 'the captured line does not exist' }
+    $fact = $null
+    try { $fact = Get-Content -LiteralPath $capture -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { $fact = $null }
+    if ($null -eq $fact) { & $refuse 'the captured line cannot be read' }
+    $field = { param([string]$Name) if ($fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
+    if ((& $field 'fact_type') -cne 'review-stop-answer' -or (& $field 'authority_kind') -cne 'human') { & $refuse 'not a typed stop line of the human' }
+    if ((& $field 'answer') -cne 'defer') { & $refuse 'the typed line is not a deferral' }
+    # Only a capture in this project's own store, in its stop's folder. Compared ordinally on every volume: a spelling that
+    # differs only in case is refused, the safe direction for a writer of authority (this module cannot reach the
+    # path-identity primitive).
+    $runId = & $field 'run_id'
+    if ([string]::IsNullOrWhiteSpace($runId) -or $runId -match '[\\/]' -or $runId -match '^\.+$') { & $refuse 'the captured line names no stop' }
+    $expected = [IO.Path]::GetFullPath((Join-Path (Join-Path (Get-SpecrewStopAnswerRoot -ProjectRoot $root) $runId) ([IO.Path]::GetFileName($capture))))
+    if (-not [string]::Equals($expected, $capture, [StringComparison]::Ordinal)) { & $refuse 'the captured line is not in this project''s capture store' }
+    $text = & $field 'verdict_text'
+    if ((& $field 'response_hash') -cne (Get-SpecrewHumanAuthorityHash -Text $text)) { & $refuse 'the captured text does not match its recorded hash' }
+    $shape = Get-SpecrewStopAnswerShape -Text $text
+    if ($null -eq $shape -or [string]$shape.Answer -cne 'defer' -or [string]$shape.Finding -cne (& $field 'finding') -or
+        [string]::IsNullOrWhiteSpace([string]$shape.Argument) -or [string]$shape.Argument -cne (& $field 'argument')) {
+        & $refuse 'the captured text does not name the recorded finding and destination'
+    }
+    if (-not (Test-SpecrewAuthorizationRecordSender -ProjectRoot $root -Record $fact -Purpose 'stop answer' -ReadOnly)) { & $refuse 'the human did not type this line' }
+    # The iteration is the one the stop's campaign was opened for (Get-ReviewCampaignIdForIteration's derivation, read back).
+    $campaignId = & $field 'campaign_id'
+    $iterationRelative = $null
+    $specsRoot = Join-Path $root 'specs'
+    if ([IO.Directory]::Exists($specsRoot)) {
+        foreach ($featureDirectory in [IO.Directory]::EnumerateDirectories($specsRoot)) {
+            $feature = [IO.Path]::GetFileName($featureDirectory)
+            $slug = ($feature.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+            if ([string]::IsNullOrWhiteSpace($slug)) { $slug = 'review' }
+            if ($slug.Length -gt 44) {
+                $token = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($feature))).ToLowerInvariant().Substring(0, 12)
+                $slug = $slug.Substring(0, 31).TrimEnd('-') + '-' + $token
+            }
+            $iterationsRoot = Join-Path $featureDirectory 'iterations'
+            if (-not [IO.Directory]::Exists($iterationsRoot)) { continue }
+            foreach ($iterationDirectory in [IO.Directory]::EnumerateDirectories($iterationsRoot)) {
+                $iteration = [IO.Path]::GetFileName($iterationDirectory)
+                if ($iteration -match '^\d{3,}$' -and ('cmp-{0}-i{1}' -f $slug, $iteration) -ceq $campaignId) { $iterationRelative = 'specs\{0}\iterations\{1}' -f $feature, $iteration }
+            }
+        }
+    }
+    if ($null -eq $iterationRelative) { & $refuse ("no iteration of this project belongs to the stop's campaign '{0}'" -f $campaignId) }
+
+    $hash = & $field 'response_hash'
+    $authorizationRef = 'typed-stop-answer:' + $hash.Substring(0, 32)
+    $finding = [string]$shape.Finding
+    $destination = [string]$shape.Argument
+    $ledgerDirectory = Join-Path $root '.squad'
+    $ledgerPath = Join-Path $ledgerDirectory 'decisions.md'
+    $decisionId = ('defer-finding-{0}-{1}' -f (($finding.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')), $hash.Substring(0, 8))
+    $existing = if ([IO.File]::Exists($ledgerPath)) { [IO.File]::ReadAllText($ledgerPath) } else { '' }
+    if ($existing -match ('(?m)^- \*\*Authorization Ref\*\*: ' + [regex]::Escape($authorizationRef) + '\s*$')) {
+        return [pscustomobject]@{ written = $false; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
+    }
+    $recordedAt = ([DateTimeOffset]::Parse($NowUtc, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+    $relativeCapture = [IO.Path]::GetRelativePath($root, $capture) -replace '\\', '/'
+    $newline = if ($existing.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $entry = @(
+        ('## {0} {1} Deferred finding {2} to {3} (typed at the review stop)' -f $recordedAt, [char]0x2014, $finding, $destination)
+        ''
+        "- **Decision ID**: $decisionId"
+        '- **Type**: defer'
+        '- **Affected Requirement**: (none)'
+        "- **Affected Iteration**: $iterationRelative"
+        '- **Approving Human**: the human, by typed line'
+        "- **Recorded At**: $recordedAt"
+        "- **Next Action**: deferred to $destination"
+        '- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.'
+        "- **Deferred Item**: finding $finding"
+        "- **Destination**: $destination"
+        "- **Authorization Ref**: $authorizationRef"
+        "- **Authorization Fact**: $relativeCapture"
+        '- **Authorization Text**:'
+        ('> ' + $text)
+    ) -join $newline
+    $content = if ([string]::IsNullOrWhiteSpace($existing)) { '# Decisions Ledger' + $newline } else { $existing.TrimEnd() + $newline }
+    $content += $newline + $entry + $newline
+    [IO.Directory]::CreateDirectory($ledgerDirectory) | Out-Null
+    $temporary = $ledgerPath + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+    [IO.File]::WriteAllText($temporary, $content, [Text.UTF8Encoding]::new($false))
+    [IO.File]::Move($temporary, $ledgerPath, $true)
+    return [pscustomobject]@{ written = $true; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
+}
+
 function Test-SpecrewPauseDecisionPhrase {
     # W62 / round-20 finding (DRIFT-199-I001-131): EVERY PAUSE CHOICE CARRIES THE HUMAN.
     #

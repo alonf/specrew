@@ -6073,6 +6073,12 @@ function Add-DecisionsLedgerEntry {
         [string[]]$Lines
     )
 
+    # Feature 207 E187a: no defer entry through the general writer. A canonical defer entry is what the closure rules accept as
+    # the human's deferral, so it is written only by Write-SpecrewDeferDecisionEntry (the human authority store), from the
+    # human's captured typed line; a caller handing these lines over would be writing an approval in the human's name.
+    if (@($Lines | Where-Object { [string]$_ -match '^\s*-\s+\*\*Type\*\*:\s*`?defer`?\s*$' }).Count -gt 0) {
+        throw 'defer-entry-refused: a defer entry is written only from the human''s typed deferral (Write-SpecrewDeferDecisionEntry), never through Add-DecisionsLedgerEntry'
+    }
     $ledgerPath = Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot
     $timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     $entryBody = @(
@@ -6130,7 +6136,9 @@ function Add-StructuredDecisionsLedgerEntry {
         [string]$Title,
 
         [Parameter(Mandatory = $true)]
-        [ValidateSet('decision', 'defer', 'escalation', 'routing-evidence', 'clarify-skip', 'review-gap')]
+        # Feature 207 E187a: no 'defer'. A canonical defer entry is written only by Write-SpecrewDeferDecisionEntry (the human
+        # authority store), from the human's captured typed line; no helper writes one in the human's name.
+        [ValidateSet('decision', 'escalation', 'routing-evidence', 'clarify-skip', 'review-gap')]
         [string]$Type,
 
         [string]$DecisionId,
@@ -8025,7 +8033,9 @@ function Add-StructuredDecisionsLedgerEntry {
         [string]$Title,
 
         [Parameter(Mandatory = $true)]
-        [ValidateSet('decision', 'defer', 'escalation', 'routing-evidence', 'clarify-skip', 'review-gap', 
+        # Feature 207 E187a: no 'defer'. A canonical defer entry is written only by Write-SpecrewDeferDecisionEntry (the human
+        # authority store), from the human's captured typed line; no helper writes one in the human's name.
+        [ValidateSet('decision', 'escalation', 'routing-evidence', 'clarify-skip', 'review-gap',
                      'reviewer-regression-escalation', 'reviewer-regression-withdrawal', 'lockout-cap')]
         [string]$Type,
 

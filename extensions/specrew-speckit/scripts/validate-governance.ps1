@@ -1498,6 +1498,9 @@ function Test-NoGapClosurePolicy {
 
     $relativeIteration = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)) -replace '/', '\'
     $reviewText = $ReviewLines -join "`n"
+    # SPECREW-AUTHORITY-CONSUMER: defer-entry
+    # Feature 207 E187a: the canonical defer entry is the one Write-SpecrewDeferDecisionEntry writes from the human's typed
+    # deferral (the human authority store); this rule is what it is for.
     $deferEntries = @(
         Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot |
             Where-Object {

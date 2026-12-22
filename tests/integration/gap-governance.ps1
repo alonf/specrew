@@ -316,9 +316,24 @@ if (-not (Assert-Contains -Content $validatorFailureText -Pattern 'Deferred gap 
     exit 1
 }
 
-Add-StructuredDecisionsLedgerEntry -ProjectRoot $projectRoot -Title 'Approved defer for reviewer-index gap' -Type 'defer' -AffectedRequirement 'FR-044' -AffectedIteration 'specs\001-gap-governance\iterations\007' -ApprovingHuman 'Alon' -NextAction 'Finish reviewer-index follow-up in Iteration 008.' -Rationale 'The reviewer-index gap is understood, low-risk, and explicitly deferred with human approval.' -DetailLines @(
-    '- **Affected Artifact**: specs\001-gap-governance\iterations\007\review.md'
-) | Out-Null
+# Feature 207 E187a: a defer entry is written only from the human's typed deferral (Write-SpecrewDeferDecisionEntry), so the
+# general ledger helpers refuse one. The fixture writes the entry text straight into the project's ledger, as that writer
+# leaves it.
+function Add-FixtureDeferEntry([string]$Title, [string]$DecisionId, [string]$Requirement, [string]$NextAction, [string]$Artifact) {
+    $ledger = Get-DecisionsLedgerPath -ProjectRoot $projectRoot
+    $existing = if (Test-Path -LiteralPath $ledger -PathType Leaf) { [System.IO.File]::ReadAllText($ledger).TrimEnd() + "`n`n" } else { "# Decisions Ledger`n`n" }
+    $at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $entry = @(
+        ('## {0} {1} {2}' -f $at, [char]0x2014, $Title), '',
+        "- **Decision ID**: $DecisionId", '- **Type**: defer', "- **Affected Requirement**: $Requirement",
+        '- **Affected Iteration**: specs\001-gap-governance\iterations\007', '- **Approving Human**: the human, by typed line',
+        "- **Recorded At**: $at", "- **Next Action**: $NextAction", "- **Affected Artifact**: $Artifact"
+    ) -join "`n"
+    [System.IO.File]::WriteAllText($ledger, $existing + $entry + "`n", [System.Text.UTF8Encoding]::new($false))
+}
+
+Add-FixtureDeferEntry -Title 'Approved defer for reviewer-index gap' -DecisionId 'defer-reviewer-index-gap' -Requirement 'FR-044' `
+    -NextAction 'Finish reviewer-index follow-up in Iteration 008.' -Artifact 'specs\001-gap-governance\iterations\007\review.md'
 
 Add-StructuredDecisionsLedgerEntry -ProjectRoot $projectRoot -Title 'Routing evidence for reviewer fallback' -Type 'routing-evidence' -AffectedRequirement 'FR-043' -AffectedIteration 'specs\001-gap-governance\iterations\007' -NextAction 'none' -Rationale 'Reviewer closeout routing fell back because the preferred delegated family was unavailable during the iteration.' -DetailLines @(
     "- **Routing Evidence**: Reviewer | requested=codex | actual=claude | model=claude-sonnet-4.5 | status=fell-back | fallback=preferred agent 'codex' is not enabled"
@@ -360,9 +375,8 @@ $null = New-Item -ItemType Directory -Path (Split-Path -Parent $hardeningGatePat
 | `test-integrity-targets` | `test-integrity` | `tbd` | `true` | Missing evidence still blocks readiness. | `—` |
 '@, [System.Text.UTF8Encoding]::new($false))
 
-Add-StructuredDecisionsLedgerEntry -ProjectRoot $projectRoot -Title 'Approved defer for hardening follow-up' -Type 'defer' -DecisionId 'defer-canonical-hardening' -AffectedRequirement 'FR-033' -AffectedIteration 'specs\001-gap-governance\iterations\007' -ApprovingHuman 'Alon' -NextAction 'Resolve operational resilience concern before implementation proceeds.' -Rationale 'The operational follow-up is acceptable to defer briefly while the remaining blocking concern is resolved.' -DetailLines @(
-    '- **Affected Artifact**: specs\001-gap-governance\iterations\007\quality\hardening-gate.md'
-) | Out-Null
+Add-FixtureDeferEntry -Title 'Approved defer for hardening follow-up' -DecisionId 'defer-canonical-hardening' -Requirement 'FR-033' `
+    -NextAction 'Resolve operational resilience concern before implementation proceeds.' -Artifact 'specs\001-gap-governance\iterations\007\quality\hardening-gate.md'
 
 $hardeningState = Get-HardeningGateState -Path $hardeningGatePath -ProjectRoot $projectRoot
 if (-not $hardeningState.BlocksImplementation -or
