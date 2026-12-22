@@ -79,6 +79,25 @@ target. The first CI run is the measurement.
 - The builder read the unsharded run 51021707281 into a scratch file: 139 suites from 1 run. Its sharded path is
   checked against the first sharded run's artifacts.
 
+## Result (Specrew CI 51056826063 on a4e93d228)
+
+Green, with Test 51056826123 and Cross-Platform Validation 51056826657. The run took 8.2 min, 12:25:03 to 12:33:13
+UTC, against 13.3 before the shards and 39.3 before the split.
+
+| Job | Time | Registry |
+| --- | --- | --- |
+| Honesty registry shard 1 of 3 | 4.9 min | 1 suite in 252.9 s |
+| Honesty registry shard 2 of 3 | 5.6 min | 72 suites in 296.9 s |
+| Honesty registry shard 3 of 3 | 7.0 min | 67 suites in 384.0 s |
+| Census script suites | 7.9 min | |
+| Workshop, structural and integration steps | 7.3 min | |
+| Bootstrap suite | 5.6 min | |
+
+The shards ran 1 + 72 + 67 = 140 of the 140 registry suites, and the shard suite passed in shard 2. The durations
+builder merged the run's three timing records into one record of 140 suites, none in two shards. conformance-detection
+took 252 s alone against 453 s beside three other suites, so the shard estimate overstates shard 1. The longest part is
+now the census script suites.
+
 ## Cost
 
 Two more jobs each pay the setup (checkout, Node, markdownlint, uv, the specify CLI, the squad pair): about 1 to 2 runner
