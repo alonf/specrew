@@ -4069,6 +4069,101 @@ function Find-SpecrewCycleScopedAuthorization {
     return $null
 }
 
+function Test-SpecrewWorkingBoundaryPassedByLaterCycle {
+    # Feature 207 E201: is the recorded working boundary a step the human approved and a LATER iteration cycle has
+    # since moved past? Then it is stale, not waiting.
+    #
+    # Measured on a downstream project (beta43): the closeout approval's rebind kept the crossing's working boundary at
+    # iteration-closeout, and every later approval carried it. The matcher above allows one approval of lag (Test 16);
+    # two or more lost the match, and every sync was refused as a waiting closeout that had in fact been approved.
+    #
+    # The rule walks FORWARD from the working boundary's newest human authorization:
+    #   - a human-authorized entry into iteration-closeout closes the cycle;
+    #   - a cycle-reset edge (from iteration-closeout into plan..retro) starts a new cycle. It is a WALL when no
+    #     closeout was approved since the previous start: a second start implies a closeout nobody approved, so the
+    #     answer is "not stale" and the ratchet keeps the step waiting (Test 16's paired abuse, carried further);
+    #   - a human authorization at or after a reset edge belongs to a later cycle.
+    # Stale only when a later cycle holds a human authorization and no wall was met. A step whose own approval was
+    # never recorded is never stale, and neither is a new cycle's step whose newest approval is the previous cycle's
+    # (the reviewer session's counterexample: a fresh plan crossing right after a closeout approval).
+    #
+    # AND ONLY WHEN THE RECORD IS THAT APPROVED OCCURRENCE. Boundary names recur every cycle, so "retro was approved,
+    # and a later cycle started" is also the shape of the CURRENT cycle's retro arriving unapproved (the cycle-blind
+    # cases above). The record tells them apart by its commit: the stale record was written at or before the approval
+    # it carried - its commit equals the approval's commit or is an ancestor of it. A current-cycle arrival is
+    # recorded later, on a descendant. Without that evidence (no commit, no repository) the answer is "not stale".
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][object[]]$History,
+        [Parameter(Mandatory = $true)][string]$WorkingBoundary,
+        [AllowNull()][string]$RecordCommitHash
+    )
+    $recordCommit = if ([string]::IsNullOrWhiteSpace($RecordCommitHash)) { '' } else { $RecordCommitHash.Trim().ToLowerInvariant() }
+    if ([string]::IsNullOrWhiteSpace($recordCommit)) { return $false }
+    $boundaryOrder = @(Get-SpecrewBoundaryOrder)
+    $planIdx = [Array]::IndexOf($boundaryOrder, 'plan')
+    $closeoutIdx = [Array]::IndexOf($boundaryOrder, 'iteration-closeout')
+    $working = Normalize-SpecrewCanonicalBoundaryType -Boundary $WorkingBoundary
+    if ([string]::IsNullOrWhiteSpace($working) -or $working -notin $boundaryOrder) { return $false }
+    $items = @($History)
+    $maps = New-Object System.Collections.Generic.List[object]
+    foreach ($item in $items) {
+        $maps.Add($(if ($item -is [System.Collections.IDictionary]) { $item } else { $item | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 })) | Out-Null
+    }
+    # The same human test the matcher applies: a named human, and for a captured verdict the sender check.
+    $isHuman = {
+        param($entryMap, [string]$to)
+        if ([string]::IsNullOrWhiteSpace([string]$entryMap['authorizing_human'])) { return $false }
+        if (([string]$entryMap['evidence_source']) -match '^hook-captured') {
+            return [bool](Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $entryMap -Purpose ('approval for ' + $to))
+        }
+        return $true
+    }
+    $start = -1
+    for ($i = $maps.Count - 1; $i -ge 0; $i--) {
+        $to = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$maps[$i]['to_boundary'])
+        if ([string]::IsNullOrWhiteSpace($to) -or $to -notin $boundaryOrder) { return $false }
+        if ($to -eq $working -and (& $isHuman $maps[$i] $to)) { $start = $i; break }
+    }
+    if ($start -lt 0) { return $false }
+    $approvalCommit = ([string]$maps[$start]['auth_commit_hash']).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($approvalCommit)) { return $false }
+    $sameOccurrence = $recordCommit -eq $approvalCommit
+    if (-not $sameOccurrence -and $recordCommit -match '^[0-9a-f]{7,64}$' -and $approvalCommit -match '^[0-9a-f]{7,64}$') {
+        try {
+            $null = & git -C (Resolve-ProjectPath -Path $ProjectRoot) merge-base --is-ancestor $recordCommit $approvalCommit 2>$null
+            $sameOccurrence = ($LASTEXITCODE -eq 0)
+        }
+        catch { $sameOccurrence = $false }
+    }
+    if (-not $sameOccurrence) { return $false }
+    $closedSince = ($working -eq 'iteration-closeout')
+    $seenReset = $false
+    $laterCycleHuman = $false
+    for ($i = $start + 1; $i -lt $maps.Count; $i++) {
+        $to = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$maps[$i]['to_boundary'])
+        if ([string]::IsNullOrWhiteSpace($to) -or $to -notin $boundaryOrder) { return $false }
+        $from = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$maps[$i]['from_boundary'])
+        $toIdx = [Array]::IndexOf($boundaryOrder, $to)
+        if ($from -eq 'iteration-closeout' -and $toIdx -ge $planIdx -and $toIdx -lt $closeoutIdx) {
+            if (-not $closedSince) { return $false }
+            $seenReset = $true
+            $closedSince = $false
+            if (& $isHuman $maps[$i] $to) { $laterCycleHuman = $true }
+            continue
+        }
+        if ($to -eq 'iteration-closeout') {
+            if (& $isHuman $maps[$i] $to) {
+                $closedSince = $true
+                if ($seenReset) { $laterCycleHuman = $true }
+            }
+            continue
+        }
+        if ($seenReset -and (& $isHuman $maps[$i] $to)) { $laterCycleHuman = $true }
+    }
+    return $laterCycleHuman
+}
+
 function Get-SpecrewUnreconciledBoundary {
     # FR-001/FR-002: the ONE shared read answering "is there a human-judgment boundary
     # crossing that was mechanically recorded but never human-authorized?" Consumed by the sync
@@ -4082,9 +4177,23 @@ function Get-SpecrewUnreconciledBoundary {
         [Parameter(Mandatory = $true)]
         [string]$ProjectRoot
     )
+    return (Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot).Unreconciled
+}
+
+function Get-SpecrewWorkingBoundaryReading {
+    # The read behind Get-SpecrewUnreconciledBoundary, with one more answer for the sync (feature 207 E201):
+    #   Unreconciled - as Get-SpecrewUnreconciledBoundary returns it ($null when clean)
+    #   Stale        - $null, or { WorkingBoundary; LastAuthorized; Scope } when the recorded working boundary was
+    #                  approved and a later iteration cycle has moved past it (Test-SpecrewWorkingBoundaryPassedByLaterCycle).
+    #                  Stale reads as clean everywhere; the next sync re-records the crossing at its own commit.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectRoot
+    )
+    $clean = [pscustomobject]@{ Unreconciled = $null; Stale = $null }
 
     $enforcementState = Get-SpecrewBoundaryEnforcementState -ProjectRoot $ProjectRoot
-    if ($enforcementState.NeedsMigration) { return $null }
+    if ($enforcementState.NeedsMigration) { return $clean }
     # FR-002/NFR-001 (fail-closed): malformed enforcement state must fail CLOSED at every
     # consumer of this read, not read as "nothing unreconciled". A corrupt ledger passing the
     # ratchet is the same fail-open class as cycle-name blindness.
@@ -4094,9 +4203,10 @@ function Get-SpecrewUnreconciledBoundary {
 
     $contextState = Get-SpecrewStartContextState -ProjectRoot $ProjectRoot
     $working = $null
+    $scope = $null
     if ($enforcementState.State.Contains('pending_crossing')) {
         $scope = ConvertTo-SpecrewBoundaryMap -Value $enforcementState.State['pending_crossing']
-        if ($null -eq $scope) { return $null }
+        if ($null -eq $scope) { return $clean }
         $working = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$scope['working_boundary'])
     }
     elseif ($contextState.Context.Contains('session_state')) {
@@ -4105,18 +4215,18 @@ function Get-SpecrewUnreconciledBoundary {
             $working = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$session['boundary_type'])
         }
     }
-    if ([string]::IsNullOrWhiteSpace($working)) { return $null }
+    if ([string]::IsNullOrWhiteSpace($working)) { return $clean }
     # A session boundary that does not normalize to a canonical human-judgment boundary
     # (e.g. a legacy 'implement' alias) cannot be a skipped APPROVAL - the ratchet only
     # guards the policy-classed gates. Malformed enforcement STATE still hard-fails
     # upstream (the enforcement-state Issues path).
-    if ($working -notin @(Get-SpecrewCanonicalBoundaryTypes)) { return $null }
+    if ($working -notin @(Get-SpecrewCanonicalBoundaryTypes)) { return $clean }
 
     $policyClass = Get-SpecrewBoundaryPolicyClass -ProjectRoot $ProjectRoot -Boundary $working
-    if ($policyClass -ne 'human-judgment-required') { return $null }
+    if ($policyClass -ne 'human-judgment-required') { return $clean }
 
     $lastAuthorized = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$enforcementState.EffectiveState['last_authorized_boundary'])
-    if ($lastAuthorized -eq $working) { return $null }
+    if ($lastAuthorized -eq $working) { return $clean }
 
     $history = @($enforcementState.EffectiveState['verdict_history'])
     $revertAnchor = $null
@@ -4134,13 +4244,54 @@ function Get-SpecrewUnreconciledBoundary {
     # THE shared matcher this primitive and the live authorization gate both consume - a
     # per-site copy of the scan is exactly how a live gate can stay cycle-blind.
     $reconciledEntry = Find-SpecrewCycleScopedAuthorization -ProjectRoot $ProjectRoot -History $history -ToBoundary $working -RequireAuthorizingHuman -LastAuthorizedBoundary $lastAuthorized
-    if ($null -ne $reconciledEntry) { return $null }
+    if ($null -ne $reconciledEntry) { return $clean }
+    $recordCommitHash = $null
+    if ($null -ne $scope) { $recordCommitHash = [string]$scope['boundary_commit_hash'] }
+    elseif ($contextState.Context.Contains('session_state') -and $contextState.Context['session_state'] -is [System.Collections.IDictionary]) {
+        $recordCommitHash = [string]$contextState.Context['session_state']['auth_commit_hash']
+    }
+    if (Test-SpecrewWorkingBoundaryPassedByLaterCycle -ProjectRoot $ProjectRoot -History $history -WorkingBoundary $working -RecordCommitHash $recordCommitHash) {
+        return [pscustomobject]@{
+            Unreconciled = $null
+            Stale        = [pscustomobject]@{ WorkingBoundary = $working; LastAuthorized = $lastAuthorized; Scope = $scope }
+        }
+    }
 
     return [pscustomobject]@{
-        Boundary       = $working
-        LastAuthorized = $lastAuthorized
-        RevertAnchor   = $revertAnchor
+        Unreconciled = [pscustomobject]@{
+            Boundary       = $working
+            LastAuthorized = $lastAuthorized
+            RevertAnchor   = $revertAnchor
+        }
+        Stale        = $null
     }
+}
+
+function Write-SpecrewStaleCrossingRepair {
+    # Feature 207 E201: the sync re-recorded a stale crossing at its own commit. One journal record, naming the old
+    # and the new crossing, and one console line. Approvals are untouched by the repair, and the record says so.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][string]$OldWorkingBoundary,
+        [AllowNull()][string]$OldBoundaryCommitHash,
+        [AllowNull()][string]$NewWorkingBoundary,
+        [AllowNull()][string]$NewBoundaryCommitHash,
+        [AllowNull()][string]$Iteration,
+        [AllowNull()][string]$NowUtc
+    )
+    $when = if ([string]::IsNullOrWhiteSpace($NowUtc)) { (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { $NowUtc }
+    $iterationText = if ([string]::IsNullOrWhiteSpace($Iteration)) { '' } else { (' in iteration {0}' -f $Iteration) }
+    $message = ("The crossing record still pointed at '{0}', which was approved and which a later iteration cycle has moved past. It was re-recorded for '{1}'{2} at the current commit. No approval was added or removed." -f $OldWorkingBoundary, $NewWorkingBoundary, $iterationText)
+    try { [Console]::Error.WriteLine('[specrew-governance] NOTE STALE_CROSSING_REPAIRED ' + $message) } catch { $null = $_ }
+    try {
+        $journal = Join-Path (Resolve-ProjectPath -Path $ProjectRoot) '.specrew/runtime/handover-journal.jsonl'
+        $dir = Split-Path -Parent $journal
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        (([pscustomobject]@{ event = 'stale-pending-crossing-repaired'; recorded_at = $when; old_working_boundary = $OldWorkingBoundary; old_boundary_commit_hash = $OldBoundaryCommitHash; new_working_boundary = $NewWorkingBoundary; new_boundary_commit_hash = $NewBoundaryCommitHash; iteration = $Iteration; message = $message }) | ConvertTo-Json -Compress -Depth 4) | Add-Content -LiteralPath $journal -Encoding UTF8
+    }
+    catch { $null = $_ }
+    return $message
 }
 
 function Invoke-SpecrewBoundaryRatchetGate {
@@ -4906,7 +5057,33 @@ function Add-SpecrewBoundaryAuthorization {
     $rebindSession = if ($enforcementState.Context.Contains('session_state') -and $null -ne $enforcementState.Context['session_state']) { ConvertTo-SpecrewBoundaryMap -Value $enforcementState.Context['session_state'] } else { $null }
     $rebindFeature = if ($null -ne $rebindSession -and $rebindSession.Contains('feature_ref')) { [string]$rebindSession['feature_ref'] } else { $null }
     $rebindIteration = if ($null -ne $rebindSession -and $rebindSession.Contains('iteration_number')) { [string]$rebindSession['iteration_number'] } else { $null }
-    if ($null -ne $scope) {
+    # The working boundary the rebind starts from: the stored crossing's, else the session's (the legacy branch below).
+    $rebindWorking = if ($null -ne $scope) { [string]$scope['working_boundary'] } elseif ($null -ne $rebindSession -and $rebindSession.Contains('boundary_type')) { [string]$rebindSession['boundary_type'] } else { $null }
+    $closeoutResetRebind = $authorizedCanonical -eq 'iteration-closeout' -and
+        (Normalize-SpecrewCanonicalBoundaryType -Boundary $rebindWorking) -eq 'iteration-closeout' -and
+        -not [string]::IsNullOrWhiteSpace($effectiveAuthCommitHash)
+    $closeoutResetTree = $null
+    if ($closeoutResetRebind) {
+        try { $closeoutResetTree = Get-SpecrewGitArtifactStateId -ProjectRoot $ProjectRoot -BoundaryCommitHash $effectiveAuthCommitHash } catch { $closeoutResetTree = $null }
+        if ([string]::IsNullOrWhiteSpace($closeoutResetTree)) { $closeoutResetRebind = $false }
+    }
+    if ($closeoutResetRebind) {
+        # Feature 207 E201: the closeout approval opens the next iteration's plan crossing the way the sync's own successor
+        # auto-open does - working boundary plan, at the approval's own commit and tree. It used to keep the closed
+        # crossing's working boundary (iteration-closeout) and commit; every later approval carried them, and the ratchet
+        # then read an approved closeout as a waiting one. The caller's working boundary stays iteration-closeout, so the
+        # constructor still looks for the owed plan.md in the NEXT iteration.
+        $nextScope = New-SpecrewPendingCrossingScope `
+            -LastAuthorizedBoundary $authorizedCanonical `
+            -WorkingBoundary 'iteration-closeout' `
+            -BoundaryCommitHash $effectiveAuthCommitHash `
+            -ArtifactStateId $closeoutResetTree `
+            -RecordedAt $effectiveRecordedAt `
+            -ExistingScope $null `
+            -OpenNextCrossingWhenBoundaryAuthorized `
+            -ProjectRoot $ProjectRoot -FeatureRef $rebindFeature -IterationNumber $rebindIteration
+    }
+    elseif ($null -ne $scope) {
         # FR-024 (T014): the rebind mints the NEXT crossing through the same gated constructor.
         $nextScope = New-SpecrewPendingCrossingScope `
             -LastAuthorizedBoundary $authorizedCanonical `
