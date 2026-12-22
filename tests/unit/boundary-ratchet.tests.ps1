@@ -25,7 +25,9 @@ function New-RatchetFixture {
     param(
         [string]$WorkingBoundary,
         [string]$LastAuthorized,
-        [object[]]$History = @()
+        [object[]]$History = @(),
+        # Feature 207 E201: the commit the session record was written at (the staleness rule reads it).
+        [string]$SessionCommit = 'aaaaaaaa'
     )
     $root = Join-Path ([System.IO.Path]::GetTempPath()) ("ratchet-fixture-{0}" -f [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Force -Path (Join-Path $root '.specrew') | Out-Null
@@ -63,7 +65,7 @@ function New-RatchetFixture {
             boundary_type = $WorkingBoundary
             feature_ref = 'fixture-feature'
             iteration_number = '001'
-            auth_commit_hash = 'aaaaaaaa'
+            auth_commit_hash = $SessionCommit
             recorded_at = '2026-07-11T00:00:00Z'
         }
     }
@@ -305,6 +307,66 @@ $fx = New-RatchetFixture -WorkingBoundary 'iteration-closeout' -LastAuthorized '
 $un = Get-SpecrewUnreconciledBoundary -ProjectRoot $fx
 if ($null -eq $un -or $un.Boundary -ne 'iteration-closeout') { Write-Fail "an unauthorized closeout must stay unreconciled across the lag shape, got: $($un | ConvertTo-Json -Compress)" }
 else { Write-Pass "unauthorized closeout stays unreconciled: the prior cycle's closeout cannot leak through the exit edge" }
+Remove-Item -Recurse -Force $fx
+
+Write-Host "Test 18: E201 - a working boundary left at a closed cycle's closeout is stale, not waiting, however far the new cycle went"
+# The downstream shape (beta43): after the closeout approval the authorization writer's rebind carried the crossing's
+# working boundary iteration-closeout through every later approval. Test 16 holds the one-approval case; two or more
+# approvals past the closeout lost the match, and every sync was refused as a waiting closeout although it was approved.
+$fx = New-RatchetFixture -WorkingBoundary 'iteration-closeout' -LastAuthorized 'before-implement' -SessionCommit 'e2e2e2e20002' -History @(
+    (New-HistoryEntry -From 'review-signoff' -To 'retro' -Hash 'e2e2e2e20001'),
+    (New-HistoryEntry -From 'retro' -To 'iteration-closeout' -Hash 'e2e2e2e20002'),
+    (New-HistoryEntry -From 'iteration-closeout' -To 'plan' -Hash 'e2e2e2e20003'),
+    (New-HistoryEntry -From 'plan' -To 'tasks' -Hash 'e2e2e2e20004'),
+    (New-HistoryEntry -From 'tasks' -To 'before-implement' -Hash 'e2e2e2e20005')
+)
+$un = Get-SpecrewUnreconciledBoundary -ProjectRoot $fx
+if ($null -ne $un) { Write-Fail "a closeout approved and passed by three approvals of the next cycle must read stale, not waiting, got: $($un | ConvertTo-Json -Compress)" }
+else { Write-Pass "the closed cycle's closeout, passed by the next cycle's approvals, is not a waiting step" }
+$gateOk = $false
+try { $gateOk = (Invoke-SpecrewBoundaryRatchetGate -ProjectRoot $fx -RequestedBoundary 'review-signoff') -eq $true } catch { Write-Host "  refused: $($_.Exception.Message)" }
+if (-not $gateOk) { Write-Fail "the review-signoff sync must pass on the stale shape" } else { Write-Pass "the ratchet lets the review-signoff sync through on the stale shape" }
+Remove-Item -Recurse -Force $fx
+# Control (the reviewer session's counterexample): a fresh cycle's plan crossing right after a closeout approval. Plan's
+# newest approval is the previous cycle's, followed only by that cycle's own closeout - nothing of a later cycle - so the
+# crossing is waiting and a further advance is refused.
+$fx = New-RatchetFixture -WorkingBoundary 'plan' -LastAuthorized 'iteration-closeout' -SessionCommit 'e2e2e2e20011' -History @(
+    (New-HistoryEntry -From 'iteration-closeout' -To 'plan' -Hash 'e2e2e2e20011'),
+    (New-HistoryEntry -From 'plan' -To 'tasks' -Hash 'e2e2e2e20012'),
+    (New-HistoryEntry -From 'review-signoff' -To 'retro' -Hash 'e2e2e2e20013'),
+    (New-HistoryEntry -From 'retro' -To 'iteration-closeout' -Hash 'e2e2e2e20014')
+)
+$un = Get-SpecrewUnreconciledBoundary -ProjectRoot $fx
+if ($null -eq $un -or $un.Boundary -ne 'plan') { Write-Fail "a new cycle's plan crossing must stay waiting, got: $($un | ConvertTo-Json -Compress)" }
+else { Write-Pass "the new cycle's plan crossing is waiting: the previous cycle's plan approval does not cover it" }
+$refused = $false
+try { Invoke-SpecrewBoundaryRatchetGate -ProjectRoot $fx -RequestedBoundary 'tasks' | Out-Null } catch { $refused = $true }
+if (-not $refused) { Write-Fail "advancing past the waiting plan must be refused" } else { Write-Pass "advancing past the waiting plan is refused" }
+Remove-Item -Recurse -Force $fx
+# Control: the same downstream shape, but this cycle's closeout was never approved (no closeout entry at all).
+$fx = New-RatchetFixture -WorkingBoundary 'iteration-closeout' -LastAuthorized 'before-implement' -History @(
+    (New-HistoryEntry -From 'review-signoff' -To 'retro' -Hash 'e2e2e2e20021'),
+    (New-HistoryEntry -From 'iteration-closeout' -To 'plan' -Hash 'e2e2e2e20022'),
+    (New-HistoryEntry -From 'plan' -To 'tasks' -Hash 'e2e2e2e20023'),
+    (New-HistoryEntry -From 'tasks' -To 'before-implement' -Hash 'e2e2e2e20024')
+)
+$un = Get-SpecrewUnreconciledBoundary -ProjectRoot $fx
+if ($null -eq $un -or $un.Boundary -ne 'iteration-closeout') { Write-Fail "a closeout never approved must stay waiting, got: $($un | ConvertTo-Json -Compress)" }
+else { Write-Pass "a closeout never approved stays waiting on the same shape" }
+Remove-Item -Recurse -Force $fx
+# Control: an approved closeout, then a cycle that started, and then a SECOND cycle start with no closeout approved in
+# between. The second start implies a closeout nobody approved, so the crossing is waiting (Test 16's paired abuse,
+# carried two approvals further).
+$fx = New-RatchetFixture -WorkingBoundary 'iteration-closeout' -LastAuthorized 'tasks' -SessionCommit 'e2e2e2e20031' -History @(
+    (New-HistoryEntry -From 'retro' -To 'iteration-closeout' -Hash 'e2e2e2e20031'),
+    (New-HistoryEntry -From 'iteration-closeout' -To 'plan' -Hash 'e2e2e2e20032'),
+    (New-HistoryEntry -From 'plan' -To 'tasks' -Hash 'e2e2e2e20033'),
+    (New-HistoryEntry -From 'iteration-closeout' -To 'plan' -Hash 'e2e2e2e20034'),
+    (New-HistoryEntry -From 'plan' -To 'tasks' -Hash 'e2e2e2e20035')
+)
+$un = Get-SpecrewUnreconciledBoundary -ProjectRoot $fx
+if ($null -eq $un -or $un.Boundary -ne 'iteration-closeout') { Write-Fail "a second cycle start with no closeout approved since the first must stay waiting, got: $($un | ConvertTo-Json -Compress)" }
+else { Write-Pass "a second cycle start without an approved closeout keeps the closeout waiting" }
 Remove-Item -Recurse -Force $fx
 
 Write-Host "Test 17: a hand-edited self-authorization is malformed state, not human authority"
