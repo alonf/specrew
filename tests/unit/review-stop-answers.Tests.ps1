@@ -323,6 +323,26 @@ $entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where-Object { $_.T
         Test-Path -LiteralPath (& $script:LedgerPath $project) | Should -BeFalse
     }
 
+    It 'the general ledger helpers refuse to write a defer entry, whatever lines a caller hands them' {
+        $root = Join-Path $TestDrive 'e187a-helpers'
+        New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e187a-helpers.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$outcome = [ordered]@{}
+try { $null = Add-StructuredDecisionsLedgerEntry -ProjectRoot $Root -Title 'Deferred by hand' -Type 'defer' -AffectedIteration 'specs\001-fixture\iterations\001' -ApprovingHuman 'someone'; $outcome.structured = 'written' } catch { $outcome.structured = 'refused' }
+try { $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Deferred by hand' -Lines @('- **Decision ID**: defer-by-hand', '- **Type**: defer', '- **Affected Iteration**: specs\001-fixture\iterations\001', '- **Approving Human**: someone'); $outcome.lines = 'written' } catch { $outcome.lines = 'refused' }
+$outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where-Object { $_.Type -eq 'defer' }).Count
+[pscustomobject]$outcome | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $root) -join "`n") | ConvertFrom-Json
+        [string]$out.structured | Should -BeExactly 'refused' -Because 'Add-StructuredDecisionsLedgerEntry no longer accepts -Type defer'
+        [string]$out.lines | Should -BeExactly 'refused' -Because 'Add-DecisionsLedgerEntry refuses a defer entry line, so no caller writes one in the human''s name'
+        [int]$out.defer_entries | Should -Be 0
+    }
+
     It 'no product code but the guarded writer writes a defer entry, and only the typed stop landing calls it' {
         $files = foreach ($relative in @('scripts', 'extensions/specrew-speckit/scripts', '.specify/extensions/specrew-speckit/scripts')) {
             Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $relative) -Recurse -File -Include '*.ps1', '*.psm1'
