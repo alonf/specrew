@@ -427,3 +427,78 @@ Describe 'a finding line whose finding closed before its turn is left unspent an
         @($spent) | Should -Not -Contain 'turn-drop' -Because 'a line that was not applied stays unspent'
     }
 }
+
+# Feature 207 E187b (the reviewer session's ruling, 23:08 local, 22 Dec: accepted as designed): A MINOR OR NOTE FINDING
+# GOES TO THE GAP LEDGER AS A FOLLOW-UP, WITH NO APPROVAL. Only blocking and major findings gate a review, so a minor one is
+# never open and cannot be deferred at a stop (`specrew review --propose-defer` refuses it as already a follow-up, E184).
+# The Gap Ledger had no class for it: the no-gap closure rule asked every line to be fixed-now or deferred, and a deferred
+# line asked for the human's defer entry, so a project with minor findings had no governed way through. The line
+# `- <id> (minor|note): follow-up to <destination>` is that class. A blocking or major finding is not a follow-up: it is
+# fixed, or deferred by the human's typed line.
+Describe 'a minor or note finding is a Gap Ledger follow-up with no approval (207 E187b)' {
+    BeforeAll {
+        $script:GapRunner = Join-Path $TestDrive 'gap-runner.ps1'
+        [IO.File]::WriteAllText($script:GapRunner, @'
+param([string]$RepoRoot, [string]$Root, [string]$ReviewPath)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$tokens = $null; $parseErrors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1'), [ref]$tokens, [ref]$parseErrors)
+foreach ($name in 'Get-ActiveGapLedgerLines', 'Test-NoGapClosurePolicy') {
+    $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$errors = [Collections.Generic.List[string]]::new()
+Test-NoGapClosurePolicy -ReviewLines @([IO.File]::ReadAllLines($ReviewPath)) -ProjectRoot $Root -IterationDirectory (Join-Path $Root 'specs/001-fixture/iterations/001') `
+    -OverallVerdict 'accepted' -IterationStatus 'retro' -Errors $errors
+ConvertTo-Json -InputObject @($errors) -Compress
+'@, $script:Utf8)
+
+        # The no-gap closure rule on a review.md whose Gap Ledger holds these lines, in a project whose ledger is $Ledger (empty by default).
+        function script:Get-GapRefusals([string]$Name, [string[]]$GapLines, [string]$Ledger = "# Decisions Ledger`n") {
+            $root = Join-Path $TestDrive $Name
+            New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001'), (Join-Path $root '.squad') -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $root '.squad/decisions.md'), $Ledger, $script:Utf8)
+            $review = Join-Path $root 'specs/001-fixture/iterations/001/review.md'
+            [IO.File]::WriteAllText($review, ((@('# Review', '', '## Gap Ledger', '') + $GapLines + @('')) -join "`n"), $script:Utf8)
+            $json = & pwsh -NoProfile -NonInteractive -File $script:GapRunner -RepoRoot $script:RepoRoot -Root $root -ReviewPath $review
+            return @((($json -join "`n") | ConvertFrom-Json) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+        }
+    }
+
+    It 'minor and note findings listed as follow-ups with a destination close with no approval' {
+        $refusals = script:Get-GapRefusals -Name 'e187b-follow-up' -GapLines @(
+            '- finding-00000000000000b1 (minor): follow-up to B5F-100',
+            '- finding-00000000000000b2 (note): follow-up to the next iteration')
+        $refusals | Should -BeNullOrEmpty -Because 'a minor or note finding is a follow-up, and a follow-up needs no defer entry'
+    }
+
+    It 'a follow-up with no destination is refused, and says to name one' {
+        $refusals = @(script:Get-GapRefusals -Name 'e187b-no-destination' -GapLines @('- finding-00000000000000b3 (minor): follow-up'))
+        $refusals.Count | Should -Be 1
+        $refusals[0] | Should -Match 'follow-up to <destination>'
+    }
+
+    It 'a blocking or major finding listed as a follow-up is refused, and names the typed deferral' {
+        $refusals = @(script:Get-GapRefusals -Name 'e187b-major' -GapLines @(
+                '- finding-00000000000000b4 (major): follow-up to beta45',
+                '- finding-00000000000000b5 (blocking): follow-up to beta45'))
+        $refusals.Count | Should -Be 2
+        foreach ($refusal in $refusals) {
+            $refusal | Should -Match 'only a minor or note finding can be a follow-up'
+            $refusal | Should -Match ([regex]::Escape('defer finding <id> to <destination>'))
+        }
+    }
+
+    It 'a follow-up line that names no severity is refused the same way' {
+        $refusals = @(script:Get-GapRefusals -Name 'e187b-unrated' -GapLines @('- finding-00000000000000b6: follow-up to beta45'))
+        $refusals.Count | Should -Be 1
+        $refusals[0] | Should -Match 'only a minor or note finding can be a follow-up'
+    }
+
+    It 'a minor line that is neither a follow-up, fixed now nor deferred still has to say which it is' {
+        $refusals = @(script:Get-GapRefusals -Name 'e187b-unclassified' -GapLines @('- finding-00000000000000b7 (minor): a small wording slip'))
+        $refusals.Count | Should -Be 1
+        $refusals[0] | Should -Match 'must classify the concern'
+    }
+}
