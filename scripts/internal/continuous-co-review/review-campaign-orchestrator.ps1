@@ -2030,7 +2030,7 @@ function Invoke-ReviewCampaignStopAnswerLanding {
     # What happens to each line is decided once, by the plan the stop text reads too (Resolve-ReviewCampaignStopAnswerPlan).
     $plan = @(Resolve-ReviewCampaignStopAnswerPlan -Answers @(& $ReadAnswers $stopRunId | Where-Object { $null -ne $_ }) -Stop $stop -CampaignId $CampaignId `
             -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
-    # Feature 207 E187a: labelled, because a bare `continue` inside the switch below leaves only the switch.
+    # Feature 207 E187a and E206: labelled, because a bare `continue` inside the switch below leaves only the switch.
     :landing foreach ($step in $plan) {
         $answer = $step.answer
         if ([string]$step.action -ceq 'skip') { $skipped.Add([pscustomobject]@{ answer = $answer; reason = [string]$step.reason }) | Out-Null; continue }
@@ -2052,7 +2052,9 @@ function Invoke-ReviewCampaignStopAnswerLanding {
                 # Read again here: a line landed earlier in this loop may have closed the finding.
                 $named = [string]$answer.finding
                 $target = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $named -or [string]$_.finding_key -ceq $named }) | Select-Object -First 1
-                if ($null -eq $target) { $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'finding-not-open' }) | Out-Null; continue }
+                # Feature 207 E206: `continue landing`, not a bare `continue`, which inside this switch left only the switch, so the
+                # skipped line was then spent and reported landed though nothing applied it.
+                if ($null -eq $target) { $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'finding-not-open' }) | Out-Null; continue landing }
                 # Feature 207 E187a (the reviewer session's ruling, 23:08 local, 22 Dec): a deferral also writes the canonical
                 # defer entry in .squad/decisions.md that the closure rules read, through the one guarded writer, which takes the
                 # captured line's file and nothing else. It is written before the disposition: a line the writer refuses (not a
