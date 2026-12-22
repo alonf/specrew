@@ -502,3 +502,89 @@ ConvertTo-Json -InputObject @($errors) -Compress
         $refusals[0] | Should -Match 'must classify the concern'
     }
 }
+
+# Feature 207 E187, H2 (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec): AN APPROVED DEFERRAL OF A
+# HARDENING CONCERN CLOSES. A deferred-with-approval row always blocked closure (Get-HardeningConcernEvaluation set
+# BlocksClosure true whatever its Approval said), so an iteration with a concern the human deferred could never close. Now it
+# closes when its Approval resolves to a defer entry with an approving human and a destination; where this project's capture
+# store exists, the entry's Authorization Ref must also name a typed deferral the human made there. Without the store (CI, a
+# fresh clone) the entry is accepted by its form; that gap is m3, for proposal 211.
+Describe 'an approved hardening deferral closes when it resolves to the human''s typed deferral (207 E187 H2)' {
+    BeforeAll {
+        $script:HardeningRunner = Join-Path $TestDrive 'hardening-runner.ps1'
+        [IO.File]::WriteAllText($script:HardeningRunner, @'
+param([string]$RepoRoot, [string]$Root, [string]$Approval)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$concern = [pscustomobject]@{
+    Concern = 'operational-resilience-concerns'; Category = 'operational'; Status = 'deferred-with-approval'; EvidenceBasis = 'planning-time-analysis'
+    RuntimeEvidenceStatus = 'pending-post-implementation'; ExpectedControls = 'Retry with backoff.'; Blocking = 'true'
+    Rationale = 'Deferred by the human to the next iteration.'; Approval = $Approval
+}
+[pscustomobject]@{ blocks = [bool](Test-HardeningConcernBlocksClosure -Concern $concern -ProjectRoot $Root) } | ConvertTo-Json -Compress
+'@, $script:Utf8)
+
+        # A project whose ledger holds one entry, as the guarded writer leaves it, with the fields this case changes.
+        function script:New-H2Project([string]$Name, [string]$Type = 'defer', [string]$Human = 'the human, by typed line', [string]$Destination = 'iteration 002', [string]$AuthorizationRef = '') {
+            $root = Join-Path $TestDrive $Name
+            New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001'), (Join-Path $root '.squad') -Force | Out-Null
+            $lines = @('# Decisions Ledger', '', ('## 2026-12-22T21:00:00Z {0} Deferred hardening concern' -f [char]0x2014), '',
+                '- **Decision ID**: defer-hardening-h2', "- **Type**: $Type", '- **Affected Requirement**: (none)',
+                '- **Affected Iteration**: specs\001-fixture\iterations\001', "- **Approving Human**: $Human", '- **Recorded At**: 2026-12-22T21:00:00Z')
+            if ($Destination) { $lines += @("- **Next Action**: deferred to $Destination", "- **Destination**: $Destination") } else { $lines += '- **Next Action**: none' }
+            if ($AuthorizationRef) { $lines += "- **Authorization Ref**: $AuthorizationRef" }
+            [IO.File]::WriteAllText((Join-Path $root '.squad/decisions.md'), (($lines -join "`n") + "`n"), $script:Utf8)
+            return $root
+        }
+
+        # A typed deferral in the project's capture store, in the form the capture writer leaves it; returns its reference.
+        function script:Add-H2Capture([string]$Root, [string]$Text = 'defer finding finding-0123456789abcdef to iteration 002') {
+            $hash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text)))).ToLowerInvariant()
+            $directory = Join-Path $Root '.specrew/review/stop-answer/run-h2-stop'
+            New-Item -ItemType Directory -Path $directory -Force | Out-Null
+            $fact = [ordered]@{ schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; answer = 'defer'; finding = 'finding-0123456789abcdef'
+                argument = 'iteration 002'; verdict_text = $Text; response_hash = $hash; run_id = 'run-h2-stop' }
+            [IO.File]::WriteAllText((Join-Path $directory ('defer-{0}.json' -f $hash.Substring(0, 16))), ($fact | ConvertTo-Json), $script:Utf8)
+            return ('typed-stop-answer:' + $hash.Substring(0, 32))
+        }
+
+        function script:Test-H2Blocks([string]$Root) {
+            $json = & pwsh -NoProfile -NonInteractive -File $script:HardeningRunner -RepoRoot $script:RepoRoot -Root $Root -Approval 'defer-hardening-h2'
+            return [bool](($json -join "`n") | ConvertFrom-Json).blocks
+        }
+    }
+
+    It 'with no capture store, a defer entry with an approving human and a destination closes, by its form' {
+        $root = script:New-H2Project -Name 'h2-form'
+        script:Test-H2Blocks -Root $root | Should -BeFalse -Because 'the human deferred it to a named destination'
+    }
+
+    It 'with the capture store, a defer entry whose Authorization Ref names the typed deferral closes' {
+        $root = script:New-H2Project -Name 'h2-store'
+        $ref = script:Add-H2Capture -Root $root
+        $ledger = Join-Path $root '.squad/decisions.md'
+        [IO.File]::AppendAllText($ledger, "- **Authorization Ref**: $ref`n", $script:Utf8)
+        script:Test-H2Blocks -Root $root | Should -BeFalse
+    }
+
+    It 'with the capture store, a defer entry whose Authorization Ref names no typed deferral there still blocks' {
+        $root = script:New-H2Project -Name 'h2-unbacked' -AuthorizationRef ('typed-stop-answer:' + ('a' * 32))
+        $null = script:Add-H2Capture -Root $root
+        script:Test-H2Blocks -Root $root | Should -BeTrue -Because 'the store exists and holds no line the human typed for this entry'
+    }
+
+    It 'with the capture store, a defer entry with no Authorization Ref still blocks' {
+        $root = script:New-H2Project -Name 'h2-no-ref'
+        $null = script:Add-H2Capture -Root $root
+        script:Test-H2Blocks -Root $root | Should -BeTrue
+    }
+
+    It 'an approval that is a decision, not a deferral, still blocks closure' {
+        script:Test-H2Blocks -Root (script:New-H2Project -Name 'h2-decision' -Type 'decision') | Should -BeTrue
+    }
+
+    It 'a defer entry with no destination, or no approving human, still blocks closure' {
+        script:Test-H2Blocks -Root (script:New-H2Project -Name 'h2-nowhere' -Destination '') | Should -BeTrue
+        script:Test-H2Blocks -Root (script:New-H2Project -Name 'h2-nobody' -Human '(none)') | Should -BeTrue
+    }
+}
