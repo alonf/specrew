@@ -3321,6 +3321,62 @@ function Get-SpecrewVerdictMarkerText {
     return ('<!-- SPECREW-VERDICT-BOUNDARY: {0} -> {1} @ {2} -->' -f $FromBoundary, $ToBoundary, $CrossingId)
 }
 
+function Get-SpecrewCloseoutHardeningMintReading {
+    # Feature 207 E191: what the governance check will refuse in quality/hardening-gate.md once plan.md is at complete,
+    # read for the crossing into iteration-closeout. The same three tests as Get-SpecrewCloseoutOpenHardeningItems. With
+    # no feature or iteration to name, the reading is unverifiable and nothing is refused (FR-024's direction); a gate
+    # that exists but cannot be read is an open item itself, never a silent pass.
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$FeatureRef, [AllowNull()][string]$IterationNumber)
+    $reading = [pscustomobject]@{ GatePath = ''; Open = @() }
+    if ([string]::IsNullOrWhiteSpace($ProjectRoot) -or [string]::IsNullOrWhiteSpace($FeatureRef) -or [string]::IsNullOrWhiteSpace($IterationNumber)) { return $reading }
+    $iterationDir = $null
+    try {
+        $paths = Resolve-SpecrewCrossingMirrorPaths -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
+        if ($null -ne $paths) { $iterationDir = [string]$paths.IterationDir }
+    }
+    catch { $iterationDir = $null }
+    if ([string]::IsNullOrWhiteSpace($iterationDir)) { return $reading }
+    $gatePath = Join-Path $iterationDir 'quality/hardening-gate.md'
+    try { $reading.GatePath = ([IO.Path]::GetRelativePath((Resolve-ProjectPath -Path $ProjectRoot), $gatePath)).Replace([char]92, [char]47) } catch { $reading.GatePath = $gatePath }
+    try { $reading.Open = @(Get-SpecrewCloseoutOpenHardeningItems -IterationDirectory $iterationDir -ProjectRoot $ProjectRoot) }
+    catch { $reading.Open = @(('the file could not be read: {0}' -f $_.Exception.Message)) }
+    return $reading
+}
+
+function Write-SpecrewCloseoutHardeningMintRefusal {
+    # Feature 207 E191: the refusal names the file, each open item and the two routes the hardening rule accepts, says the
+    # recorded approvals are unchanged, and is loud the FR-024 way (stderr + journal). -Announce prints it on the normal
+    # output as well, for the boundary sync; the sync still exits 0 with no crossing, as an FR-024 refusal does.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)][string]$FromBoundary,
+        [AllowNull()][string]$GatePath,
+        [AllowNull()][string[]]$Open,
+        [AllowNull()][string]$Iteration,
+        [AllowNull()][string]$NowUtc,
+        [switch]$Announce
+    )
+    $when = if ([string]::IsNullOrWhiteSpace($NowUtc)) { (Get-Date).ToUniversalTime().ToString('o') } else { $NowUtc }
+    $file = if ([string]::IsNullOrWhiteSpace($GatePath)) { 'quality/hardening-gate.md' } else { $GatePath }
+    $nl = [Environment]::NewLine
+    $message = ("The '{0}' -> 'iteration-closeout' crossing was not opened: {1} still has open items, and the governance check refuses a complete iteration that has them:{2}{3}{2}" -f
+        $FromBoundary, $file, $nl, ((@($Open) | ForEach-Object { '- ' + $_ }) -join $nl)) +
+        ("Each open concern closes one of two ways, as the hardening rule accepts them: (1) record the runtime evidence - Evidence Basis runtime-evidence with Runtime Evidence Status recorded; or (2) when no runtime proof is needed, keep Evidence Basis planning-time-analysis and set Runtime Evidence Status not-needed (a concern that does not apply is Status not-applicable).{0}" -f $nl) +
+        ("Set Post-Implementation Verification and Verified At to what was actually verified, and when. Then run the closeout sync again.{0}" -f $nl) +
+        'The approvals already recorded are unchanged, and no new verdict is being asked for.'
+    try { [Console]::Error.WriteLine('[specrew-governance] WARN CLOSEOUT_CROSSING_NOT_MINTED_HARDENING_OPEN ' + $message) } catch { $null = $_ }
+    if ($Announce) { Write-Host $message }
+    try {
+        $journal = Join-Path (Resolve-ProjectPath -Path $ProjectRoot) '.specrew/runtime/handover-journal.jsonl'
+        $dir = Split-Path -Parent $journal
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        (([pscustomobject]@{ event = 'closeout-crossing-not-minted-hardening-open'; recorded_at = $when; from_boundary = $FromBoundary; to_boundary = 'iteration-closeout'; iteration = [string]$Iteration; gate = $file; open = @($Open) } | ConvertTo-Json -Compress -Depth 4)) |
+            Add-Content -LiteralPath $journal -Encoding UTF8
+    }
+    catch { $null = $_ }
+    return $message
+}
+
 function New-SpecrewPendingCrossingScope {
     param(
         [AllowNull()][string]$LastAuthorizedBoundary,
@@ -3333,7 +3389,10 @@ function New-SpecrewPendingCrossingScope {
         [AllowNull()][string]$ProjectRoot,
         [AllowNull()][string]$FeatureRef,
         [AllowNull()][string]$IterationNumber,
-        [AllowNull()][string]$Owner
+        [AllowNull()][string]$Owner,
+        # Feature 207 E191: the boundary sync passes this so a refusal is printed on its normal output too. The
+        # authorization writer's rebind runs inside a hook, whose stdout carries the hook's answer, so it does not.
+        [switch]$AnnounceMintRefusal
     )
     $effectiveWorkingBoundary = $WorkingBoundary
     if ($OpenNextCrossingWhenBoundaryAuthorized) {
@@ -3388,6 +3447,18 @@ function New-SpecrewPendingCrossingScope {
                 -Missing @($owed.Missing) -ExpectedUnder ([string]$owed.ExpectedUnder) -Iteration ([string]$owed.Iteration) -NowUtc $RecordedAt
             return $null
         }
+        # Feature 207 E191: the governance check refuses a complete iteration whose hardening gate still has open items,
+        # and complete is written by the closeout verdict capture, whose last act is the seal. So the crossing into
+        # iteration-closeout is not minted while any is open - here, where the sync and the rebind both arrive.
+        if ([string]$crossing.PendingToMarkerBoundary -eq 'iteration-closeout') {
+            $hardening = Get-SpecrewCloseoutHardeningMintReading -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
+            if (@($hardening.Open).Count -gt 0) {
+                $null = Write-SpecrewCloseoutHardeningMintRefusal -ProjectRoot $ProjectRoot `
+                    -FromBoundary ([string]$crossing.PendingFromMarkerBoundary) -GatePath ([string]$hardening.GatePath) `
+                    -Open @($hardening.Open) -Iteration $IterationNumber -NowUtc $RecordedAt -Announce:$AnnounceMintRefusal
+                return $null
+            }
+        }
     }
     $effectiveOwner = $Owner
     if ([string]::IsNullOrWhiteSpace($effectiveOwner) -and -not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
@@ -3441,7 +3512,9 @@ function Set-SpecrewPendingBoundaryCrossingScope {
         # Omitted, the sound fallback applies (one live session -> marker; more than one -> unknown).
         [AllowNull()][string]$SessionId,
         [AllowNull()][string]$HostKind,
-        [switch]$OpenNextCrossingWhenBoundaryAuthorized
+        [switch]$OpenNextCrossingWhenBoundaryAuthorized,
+        # Feature 207 E191: passed through to the constructor by the boundary sync (see New-SpecrewPendingCrossingScope).
+        [switch]$AnnounceMintRefusal
     )
     $state = Get-SpecrewBoundaryEnforcementState -ProjectRoot $ProjectRoot
     if ($state.NeedsMigration -or $state.Issues.Count -gt 0 -or $null -eq $state.State) {
@@ -3462,7 +3535,7 @@ function Set-SpecrewPendingBoundaryCrossingScope {
         -ExistingScope $existingScope `
         -OpenNextCrossingWhenBoundaryAuthorized:$OpenNextCrossingWhenBoundaryAuthorized `
         -Owner $(if (-not [string]::IsNullOrWhiteSpace($SessionId)) { Get-SpecrewCrossingOwnerIdentity -ProjectRoot $ProjectRoot -SessionId $SessionId -HostKind $HostKind } else { '' }) `
-        -ProjectRoot $ProjectRoot -FeatureRef $mintFeature -IterationNumber $mintIteration
+        -ProjectRoot $ProjectRoot -FeatureRef $mintFeature -IterationNumber $mintIteration -AnnounceMintRefusal:$AnnounceMintRefusal
     $updated = [ordered]@{
         enabled                  = [bool]$state.State['enabled']
         last_authorized_boundary = $state.State['last_authorized_boundary']

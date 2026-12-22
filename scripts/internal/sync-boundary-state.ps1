@@ -2302,7 +2302,8 @@ function Invoke-SpecrewBoundaryStateSync {
             -WorkingBoundary $BoundaryType `
             -BoundaryCommitHash $effectiveAuthCommitHash `
             -RecordedAt $sessionState.recorded_at `
-            -OpenNextCrossingWhenBoundaryAuthorized | Out-Null
+            -OpenNextCrossingWhenBoundaryAuthorized `
+            -AnnounceMintRefusal | Out-Null
         if ($null -ne $staleWorking) {
             $repairedScope = $null
             try {
