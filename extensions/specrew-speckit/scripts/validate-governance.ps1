@@ -3226,7 +3226,12 @@ function Test-Phase2HardeningGate {
         )
 
         if ($closureBlockingConcernIds.Count -gt 0) {
-            $Errors.Add(("hardening-gate.md still requires runtime evidence or explicit closure follow-through for concern(s): {0}" -f ($closureBlockingConcernIds -join ', ')))
+            $message = "hardening-gate.md still requires runtime evidence or explicit closure follow-through for concern(s): {0}" -f ($closureBlockingConcernIds -join ', ')
+            $sealedRemedy = Get-SealedHardeningGapRemedy -IterationDirectory $IterationDirectory
+            if (-not [string]::IsNullOrEmpty($sealedRemedy)) {
+                $message = '{0}. {1}' -f $message, $sealedRemedy
+            }
+            $Errors.Add($message)
         }
     }
 }
@@ -4109,6 +4114,20 @@ function Get-IterationDirtyCanonicalArtifacts {
     return $dirtyArtifacts.ToArray()
 }
 
+function Get-SealedHardeningGapRemedy {
+    param([string]$IterationDirectory)
+
+    # Feature 207 E191 (a): an iteration closed before the closeout crossing refused an open hardening concern can carry
+    # that concern under its seal. A plain edit to the sealed gate is refused as seal drift, so a concern refusal on a
+    # sealed iteration names the governed way out. An unsealed iteration is never told to re-seal.
+    if ([string]::IsNullOrWhiteSpace($IterationDirectory)) { return '' }
+    $directory = $IterationDirectory.TrimEnd('\', '/')
+    if (-not (Test-SpecrewIterationSealed -IterationDirectory $directory)) { return '' }
+    $iteration = Split-Path -Leaf $directory
+    $feature = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $directory))
+    return ("This iteration is sealed: record what is true in quality/hardening-gate.md (runtime-evidence with recorded; or planning-time-analysis with not-needed, or not-applicable), then run 'specrew reseal --feature {0} --iteration {1}', and note the reason in the drift log." -f $feature, $iteration)
+}
+
 function Test-IterationCloseoutEvidence {
     param(
         [string]$IterationDirectory,
@@ -4164,9 +4183,14 @@ function Test-IterationCloseoutEvidence {
         }
 
         $gateState = Get-HardeningGateState -Path $gatePath -ProjectRoot $ProjectRoot
+        $concernHint = 'Promote the concern to runtime evidence or mark it not-applicable before claiming the iteration is closed.'
+        $sealedRemedy = Get-SealedHardeningGapRemedy -IterationDirectory $IterationDirectory
+        if (-not [string]::IsNullOrEmpty($sealedRemedy)) {
+            $concernHint = '{0} {1}' -f $concernHint, $sealedRemedy
+        }
         foreach ($concern in @($gateState.ConcernRows | Where-Object { Test-HardeningConcernBlocksClosure -Concern $_ -ProjectRoot $ProjectRoot })) {
             $concernLineNumber = Find-LineNumberByPattern -Lines $gateLines -Pattern ('\|\s*`?' + [regex]::Escape([string]$concern.Concern) + '`?\s*\|')
-            Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $gatePath -LineNumber $concernLineNumber -Category 'over-claim' -Message ("Iteration Status claims closure but hardening-gate concern '{0}' still lacks recorded post-implementation evidence." -f $concern.Concern) -RemediationHint 'Promote the concern to runtime evidence or mark it not-applicable before claiming the iteration is closed.'
+            Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $gatePath -LineNumber $concernLineNumber -Category 'over-claim' -Message ("Iteration Status claims closure but hardening-gate concern '{0}' still lacks recorded post-implementation evidence." -f $concern.Concern) -RemediationHint $concernHint
         }
     }
 
