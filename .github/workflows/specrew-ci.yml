@@ -208,11 +208,22 @@ jobs:
   # Each part copies the old setup steps unchanged and runs its steps unchanged, in their old order. The job
   # "Deterministic gate" below needs all four and is the check that branch protection names.
   deterministic-gate-honesty:
-    name: Deterministic gate - honesty registry
+    name: Deterministic gate - honesty registry (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     # The explicit F-198 registry alone measured 19.22 minutes on the beta3 release tree, and 11.7 to 15.2 minutes
     # in Specrew CI in December 2026 (run 50971331339 on this branch). Its 60-minute bound is unchanged.
     timeout-minutes: 60
+    # SHARDS (devops/ci-speed). After the split this part was the longest, 16.1 of the 16 minutes a push waited on
+    # this branch. The registry now runs as one job per shard, at once. Each job runs the shard its index names, and
+    # the shard count is the matrix's own size, so a shard taken out of the list below changes the partition rather
+    # than dropping suites (tests/unit/f198-registry-shards.tests.ps1). The runner assigns every suite to exactly one
+    # shard by measured time; conformance-detection, about 450 s alone, gets a shard of its own. "Deterministic gate"
+    # needs this job, and a matrix job succeeds only when every shard does.
+    strategy:
+      # Every shard runs to its end when another fails, so one red run names every failing suite.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -266,7 +277,17 @@ jobs:
         # manual-only; this lane is their CI enforcement.
         shell: pwsh
         timeout-minutes: 30
-        run: pwsh -NoProfile -File ./tests/f198-regression-suite.ps1
+        # Each shard records its suites' measured seconds and uploads the record (devops/ci-speed).
+        run: pwsh -NoProfile -File ./tests/f198-regression-suite.ps1 -ShardIndex ${{ matrix.shard }} -ShardCount ${{ strategy.job-total }} -TimingOutputPath "$env:RUNNER_TEMP/f198-registry-timing.json"
+
+      - name: Upload the F-198 registry timing record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: f198-registry-timing-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/f198-registry-timing.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   deterministic-gate-census-scripts:
     name: Deterministic gate - census script suites
@@ -702,7 +723,8 @@ jobs:
   deterministic-gate:
     name: Deterministic gate
     # The required check. It runs even when a part failed or was cancelled (always()), and is green only when
-    # every part it needs succeeded; a skipped or cancelled part is not a pass.
+    # every part it needs succeeded; a skipped or cancelled part is not a pass. The honesty registry part is a
+    # matrix of shards: its result is success only when every shard succeeded.
     if: always()
     needs: [deterministic-gate-honesty, deterministic-gate-census-scripts, deterministic-gate-bootstrap, deterministic-gate-steps]
     runs-on: ubuntu-latest
