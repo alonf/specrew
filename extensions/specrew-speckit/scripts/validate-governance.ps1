@@ -1515,8 +1515,27 @@ function Test-NoGapClosurePolicy {
         $isDeferred = $normalizedGap -match '\bdefer(?:red)?\b'
         $isFixedNow = $normalizedGap -match '\b(?:fixed[- ]now|resolved[- ]now|repaired[- ]now|fixed this iteration|resolved this iteration)\b'
 
+        # Feature 207 E187b (the reviewer session's ruling, 23:08 local, 22 Dec): A MINOR OR NOTE FINDING IS A FOLLOW-UP. Only
+        # blocking and major findings gate a review, so a minor one is never open and cannot be deferred at a stop (the review
+        # command refuses it as already a follow-up, E184). Its line `- <id> (minor|note): follow-up to <destination>` needs
+        # no approval. A blocking or major finding, or a line naming no severity, is not a follow-up: it is fixed now, or the
+        # human defers it with their typed line at the review stop.
+        if (-not $isDeferred -and -not $isFixedNow -and $normalizedGap -match '\bfollow[- ]up\b') {
+            $severityMatch = [regex]::Match($normalizedGap, '\((?<severity>blocking|major|minor|note)\)')
+            $severity = if ($severityMatch.Success) { $severityMatch.Groups['severity'].Value } else { '' }
+            if ($severity -notin @('minor', 'note')) {
+                $rated = if ([string]::IsNullOrEmpty($severity)) { 'a finding with no severity' } else { "a $severity finding" }
+                $Errors.Add("review.md Gap Ledger lists $rated as a follow-up, but only a minor or note finding can be a follow-up. A blocking or major finding is fixed now, or deferred by the human's typed line at the review stop (defer finding <id> to <destination>): $gapLine")
+                continue
+            }
+            if ($normalizedGap -notmatch '\bfollow[- ]up\s+to\s+\S') {
+                $Errors.Add("review.md Gap Ledger follow-up must name where it goes (follow-up to <destination>): $gapLine")
+            }
+            continue
+        }
+
         if (-not $isDeferred -and -not $isFixedNow) {
-            $Errors.Add("review.md Gap Ledger entry must classify the concern as fixed-now or deferred before closure: $gapLine")
+            $Errors.Add("review.md Gap Ledger entry must classify the concern as fixed-now or deferred before closure (a minor or note finding may instead be a follow-up to <destination>): $gapLine")
             continue
         }
 
