@@ -7582,6 +7582,45 @@ function Get-ApprovalReferenceRecord {
     }
 }
 
+function Test-SpecrewTypedDeferralApproval {
+    # SPECREW-AUTHORITY-CONSUMER: defer-entry
+    # Feature 207 E187, H2 (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec): whether an approval
+    # record is the human's deferral, so that a deferred-with-approval hardening concern may close. Yes when the record is a
+    # defer entry with an approving human and a destination. Where this project's capture store exists, its Authorization
+    # Ref must also name a typed deferral the human made there (a human stop-answer `defer` line whose text matches its
+    # hash). Without the store (CI, a fresh clone) the entry is accepted by its form, the residual gap m3 (proposal 211):
+    # this reader cannot run the sender check, which lives in the human authority store. Returns { Approved; Reason }.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectRoot,
+
+        [AllowNull()]$ApprovalRecord
+    )
+
+    $no = { param([string]$Why) [pscustomobject]@{ Approved = $false; Reason = $Why } }
+    if ($null -eq $ApprovalRecord -or $null -eq $ApprovalRecord.Entry) { return (& $no 'its Approval names no entry in .squad/decisions.md') }
+    if ([string]$ApprovalRecord.Type -ne 'defer') { return (& $no ("its Approval names a '{0}' entry, not the human's deferral" -f [string]$ApprovalRecord.Type)) }
+    if (-not $ApprovalRecord.HasHumanApproval) { return (& $no 'its defer entry has no approving human') }
+    $raw = [string]$ApprovalRecord.Entry.RawText
+    $destination = if ($raw -match '(?m)^-\s+\*\*Destination\*\*:\s*(.+?)\s*$') { $Matches[1].Trim() } elseif ([string]$ApprovalRecord.Entry.NextAction -match '^deferred to\s+(\S.*)$') { $Matches[1].Trim() } else { '' }
+    if (Test-IsNullish $destination) { return (& $no 'its defer entry names no destination') }
+    $storeRoot = Join-Path $ProjectRoot '.specrew/review/stop-answer'
+    if (-not [IO.Directory]::Exists($storeRoot)) { return [pscustomobject]@{ Approved = $true; Reason = 'accepted by form: no capture store here' } }
+    $reference = if ($raw -match '(?m)^-\s+\*\*Authorization Ref\*\*:\s*typed-stop-answer:(?<hash>[0-9a-f]{32})\s*$') { $Matches['hash'] } else { '' }
+    if ([string]::IsNullOrEmpty($reference)) { return (& $no 'its defer entry names no typed deferral (Authorization Ref)') }
+    foreach ($file in [IO.Directory]::EnumerateFiles($storeRoot, '*.json', [IO.SearchOption]::AllDirectories)) {
+        $fact = $null
+        try { $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+        $field = { param([string]$Name) if ($null -ne $fact -and $fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
+        if ((& $field 'fact_type') -cne 'review-stop-answer' -or (& $field 'authority_kind') -cne 'human' -or (& $field 'answer') -cne 'defer') { continue }
+        $hash = & $field 'response_hash'
+        if (-not $hash.StartsWith($reference, [StringComparison]::Ordinal)) { continue }
+        $textHash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((& $field 'verdict_text'))))).ToLowerInvariant()
+        if ($textHash -ceq $hash) { return [pscustomobject]@{ Approved = $true; Reason = 'the human typed this deferral' } }
+    }
+    return (& $no "its Authorization Ref names no typed deferral in this project's capture store")
+}
+
 function Test-ApprovalReferenceHasHumanApproval {
     param(
         [Parameter(Mandatory = $true)]
@@ -7763,7 +7802,9 @@ function Get-HardeningConcernEvaluation {
             $blocksClosure = $runtimeEvidenceStatus -eq 'pending-post-implementation'
         }
         'deferred-with-approval' {
-            $blocksClosure = $true
+            # Feature 207 E187, H2: an approved deferral closes when its Approval is the human's deferral (a defer entry with an
+            # approving human and a destination, backed by the typed line where the capture store exists); otherwise it blocks.
+            $blocksClosure = [string]::IsNullOrWhiteSpace($ProjectRoot) -or -not (Test-SpecrewTypedDeferralApproval -ProjectRoot $ProjectRoot -ApprovalRecord $approvalRecord).Approved
         }
         'not-applicable' {
             $blocksClosure = $false
