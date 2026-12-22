@@ -3323,7 +3323,7 @@ function Get-SpecrewVerdictMarkerText {
 
 function Get-SpecrewCloseoutHardeningMintReading {
     # Feature 207 E191: what the governance check will refuse in quality/hardening-gate.md once plan.md is at complete,
-    # read for the crossing into iteration-closeout. The same three tests as Get-SpecrewCloseoutOpenHardeningItems. With
+    # read for the crossing into iteration-closeout: the concern rows (see below). With
     # no feature or iteration to name, the reading is unverifiable and nothing is refused (FR-024's direction); a gate
     # that exists but cannot be read is an open item itself, never a silent pass.
     param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$FeatureRef, [AllowNull()][string]$IterationNumber)
@@ -3338,13 +3338,27 @@ function Get-SpecrewCloseoutHardeningMintReading {
     if ([string]::IsNullOrWhiteSpace($iterationDir)) { return $reading }
     $gatePath = Join-Path $iterationDir 'quality/hardening-gate.md'
     try { $reading.GatePath = ([IO.Path]::GetRelativePath((Resolve-ProjectPath -Path $ProjectRoot), $gatePath)).Replace([char]92, [char]47) } catch { $reading.GatePath = $gatePath }
-    try { $reading.Open = @(Get-SpecrewCloseoutOpenHardeningItems -IterationDirectory $iterationDir -ProjectRoot $ProjectRoot) }
+    if (-not (Test-Path -LiteralPath $gatePath -PathType Leaf)) { return $reading }
+    # Reviewer ruling for beta44 (B): the concern rows only - what Test-Phase2HardeningGate refuses at plan status complete
+    # (validate-governance.ps1, the "still requires runtime evidence" refusal): every row is evaluated, and the rule applies
+    # when any row carries the explicit evidence columns. The two verification lines stay T036's listed items: no check
+    # refuses them at complete today (E205).
+    try {
+        $gateState = Get-HardeningGateState -Path $gatePath -ProjectRoot $ProjectRoot
+        $rows = @($gateState.ConcernRows)
+        $explicit = @($rows | Where-Object { [bool](Get-HardeningConcernEvaluation -Concern $_ -ProjectRoot $ProjectRoot).HasExplicitEvidenceFields })
+        if ($explicit.Count -gt 0) {
+            $reading.Open = @(foreach ($concern in @($rows | Where-Object { Test-HardeningConcernBlocksClosure -Concern $_ -ProjectRoot $ProjectRoot })) {
+                    "concern '{0}' has no recorded post-implementation evidence ({1} / {2})" -f $concern.Concern, $concern.EvidenceBasis, $concern.RuntimeEvidenceStatus
+                })
+        }
+    }
     catch { $reading.Open = @(('the file could not be read: {0}' -f $_.Exception.Message)) }
     return $reading
 }
 
 function Write-SpecrewCloseoutHardeningMintRefusal {
-    # Feature 207 E191: the refusal names the file, each open item and the two routes the hardening rule accepts, says the
+    # Feature 207 E191: the refusal names the file, each open concern and the two routes the hardening rule accepts, says the
     # recorded approvals are unchanged, and is loud the FR-024 way (stderr + journal). -Announce prints it on the normal
     # output as well, for the boundary sync; the sync still exits 0 with no crossing, as an FR-024 refusal does.
     param(
@@ -3362,7 +3376,7 @@ function Write-SpecrewCloseoutHardeningMintRefusal {
     $message = ("The '{0}' -> 'iteration-closeout' crossing was not opened: {1} still has open items, and the governance check refuses a complete iteration that has them:{2}{3}{2}" -f
         $FromBoundary, $file, $nl, ((@($Open) | ForEach-Object { '- ' + $_ }) -join $nl)) +
         ("Each open concern closes one of two ways, as the hardening rule accepts them: (1) record the runtime evidence - Evidence Basis runtime-evidence with Runtime Evidence Status recorded; or (2) when no runtime proof is needed, keep Evidence Basis planning-time-analysis and set Runtime Evidence Status not-needed (a concern that does not apply is Status not-applicable).{0}" -f $nl) +
-        ("Set Post-Implementation Verification and Verified At to what was actually verified, and when. Then run the closeout sync again.{0}" -f $nl) +
+        ("Then run the closeout sync again.{0}" -f $nl) +
         'The approvals already recorded are unchanged, and no new verdict is being asked for.'
     try { [Console]::Error.WriteLine('[specrew-governance] WARN CLOSEOUT_CROSSING_NOT_MINTED_HARDENING_OPEN ' + $message) } catch { $null = $_ }
     if ($Announce) { Write-Host $message }
