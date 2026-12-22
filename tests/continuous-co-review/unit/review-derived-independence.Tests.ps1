@@ -169,6 +169,11 @@ Describe 'W34-A the block cannot be authored by hand' {
             $found = @(CheckBlock -Root $root -Block $forged)
             $found.Count | Should -Be 1
             $found[0] | Should -Match 'does not match what this project'
+            # Feature 207 E188: the mismatch refusal names pasting the derived block, unchanged, as the remedy too.
+            $found[0] | Should -Match '(?i)paste'
+            $found[0] | Should -Match '(?i)exactly as printed'
+            $found[0] | Should -Match '(?i)intended remedy'
+            $found[0] | Should -Not -Match '(?i)by hand'
         }
         finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
     }
@@ -216,6 +221,22 @@ Describe 'Item 6 the ramp promotes itself' {
             @($outcome.errors).Count | Should -Be 1
             $outcome.errors[0] | Should -Match 'written after the block existed'
             $outcome.warnings | Should -Be 0
+        }
+        finally { Remove-Item -LiteralPath $project.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'the refusal says to paste the derived block exactly, and that pasting it is the intended remedy (E188)' {
+        # Feature 207 E188: downstream, an agent read "cannot be authored or edited by hand" next to the block and would not
+        # paste it, so the refusal stood with its own remedy printed under it. Pasting the derived block unchanged IS the fix.
+        $project = New-RecordProject -Observed
+        try {
+            $outcome = CheckRecord -Project $project
+            @($outcome.errors).Count | Should -Be 1
+            $outcome.errors[0] | Should -Match '(?i)paste' -Because 'the remedy is named as pasting'
+            $outcome.errors[0] | Should -Match '(?i)exactly as printed'
+            $outcome.errors[0] | Should -Match '(?i)intended remedy'
+            $outcome.errors[0] | Should -Not -Match '(?i)by hand' -Because 'nothing in the refusal may read as forbidding the paste'
+            $outcome.errors[0] | Should -Match 'SPECREW-DERIVED-INDEPENDENT-REVIEW' -Because 'the block to paste is printed with it'
         }
         finally { Remove-Item -LiteralPath $project.Root -Recurse -Force -ErrorAction SilentlyContinue }
     }
