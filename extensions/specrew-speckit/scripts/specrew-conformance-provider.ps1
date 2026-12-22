@@ -1849,8 +1849,8 @@ try {
     # product source exists beyond the last DELIVERED review, coverage is actually falling behind -
     # and that gets ONE first-class decision stop, not silence and not a nag. Exhaustion with zero
     # source drift stays silent (planning is not uncovered work). A recorded deferral - the human's
-    # typed `continue without coverage until the review phase` - keeps it silent until the review
-    # phase, because CHOSEN absence is honest; ACCUMULATED absence is the thing this release exists
+    # typed `continue without coverage until the review phase` - keeps it silent while no product source
+    # has moved past the tree they saw (Test-SpecrewCoverageDeferralCurrent; 207 E200), because CHOSEN absence is honest; ACCUMULATED absence is the thing this release exists
     # to prevent. Gated on material stops with implementation authorized, so trivial stops and
     # pre-implement stages never pay the coverage math.
     $coverageDecisionBlock = $false
@@ -2259,7 +2259,7 @@ try {
                 }
                 [void]$sb.AppendLine('Present their three decisions the way this system presents every decision - typed replies with the consequence stated on each, never numbered:')
                 [void]$sb.AppendLine('  - `approved for allowance reset` - replenishes the review rounds; you then run the reset with their reason and reviews resume')
-                [void]$sb.AppendLine('  - `continue without coverage until the review phase` - implementation continues uncovered, and their choice is RECORDED so the review phase knows the absence was deliberate, not unnoticed')
+                [void]$sb.AppendLine('  - `continue without coverage until the review phase` - implementation continues uncovered for the product source as it stands now, and their choice is RECORDED so the review phase knows the absence was deliberate, not unnoticed; it covers that source only, so the next product source change asks again (changes to records alone do not)')
                 [void]$sb.AppendLine('  - `hold implementation here` - no further product source until they decide otherwise; nothing is recorded and nothing runs')
                 [void]$sb.AppendLine('Each decision is their typed reply as a normal chat message - a reply inside a question UI or picker is not captured.')
                 [void]$sb.AppendLine('Wait for one of those typed replies. Do not continue writing product source while this decision is theirs to make, and never record a decision on their behalf.')
@@ -2513,7 +2513,7 @@ try {
                     try { $capWording = Get-SpecrewReviewDriftWording -Paths @($coverageDecisionState.source_drift) -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $projectRoot) } catch { $capWording = $null }
                 }
                 $capMoved = if ($null -ne $capWording) { [string]$capWording.moved } else { 'source has moved beyond the last delivered review' }
-                $corrections.Add('[specrew-conformance] COVERAGE DECISION still unmade - the allowance is exhausted, ' + $capMoved + ', and the block cap has released this stop. The decision is still the human''s: `approved for allowance reset`, `continue without coverage until the review phase`, or `hold implementation here` - each as their typed reply in a normal chat message, because a reply inside a question UI or picker is not captured. Surface it; do not continue implementing as if it were made.') | Out-Null
+                $corrections.Add('[specrew-conformance] COVERAGE DECISION still unmade - the allowance is exhausted, ' + $capMoved + ', and the block cap has released this stop. The decision is still the human''s: `approved for allowance reset`, `continue without coverage until the review phase`, or `hold implementation here` (the deferral covers the product source as it stands, so the next product source change asks again) - each as their typed reply in a normal chat message, because a reply inside a question UI or picker is not captured. Surface it; do not continue implementing as if it were made.') | Out-Null
                 if ($null -ne $capWording -and -not [string]::IsNullOrWhiteSpace([string]$capWording.advice)) { $corrections.Add(('[specrew-conformance] ' + [string]$capWording.advice)) | Out-Null }
             }
             elseif ($cappedKind -eq 'unauthorized-source') {
