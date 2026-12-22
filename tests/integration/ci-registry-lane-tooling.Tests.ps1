@@ -107,3 +107,36 @@ Describe 'CI jobs running the honesty registry carry its tooling (T013 / FR-022)
         $suite | Should -Match 'exit 2'
     }
 }
+
+# 207 E204: a test script a workflow step runs IN-PROCESS (`run: ./tests/<x>.ps1` under `shell: pwsh`) is judged
+# by GitHub's wrapper, which ends the step with `exit $LASTEXITCODE`. A script that finishes without its own `exit`
+# hands the step whatever the last native command it ran returned, so its green depends on that command, not on
+# its assertions (the CI crew's sweep, 22 Dec). Every such script therefore ends in an explicit `exit 0`: as its
+# last top-level statement, or as the last statement of the try body of a closing try/finally. A step run as
+# `pwsh -File` is a child process whose normal end is exit 0 and is not affected.
+Describe 'In-process workflow test steps end in an explicit exit (207 E204)' {
+    It 'every script a workflow step runs in-process ends with exit 0' {
+        $repoRoot = (Resolve-Path "$PSScriptRoot/../..").Path
+        $workflows = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot '.github/workflows') -File | Where-Object { $_.Extension -in '.yml', '.yaml' })
+        $scripts = @($workflows | ForEach-Object {
+                Select-String -LiteralPath $_.FullName -Pattern '^\s*run:\s*\./(?<path>tests/\S+\.ps1)\s*$' | ForEach-Object { $_.Matches[0].Groups['path'].Value }
+            } | Sort-Object -Unique)
+        $scripts.Count | Should -BeGreaterThan 0 -Because 'Specrew CI runs test scripts in-process'
+        $missing = [Collections.Generic.List[string]]::new()
+        foreach ($relative in $scripts) {
+            $path = Join-Path $repoRoot $relative
+            $tokens = $null; $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+            $statements = @($ast.EndBlock.Statements)
+            $last = if ($statements.Count) { $statements[-1] } else { $null }
+            if ($last -is [System.Management.Automation.Language.TryStatementAst] -and $null -ne $last.Finally) {
+                $body = @($last.Body.Statements)
+                $last = if ($body.Count) { $body[-1] } else { $null }
+            }
+            $isExitZero = $last -is [System.Management.Automation.Language.ExitStatementAst] -and $null -ne $last.Pipeline -and
+                $last.Pipeline.Extent.Text.Trim() -ceq '0'
+            if (-not $isExitZero) { $missing.Add($relative) }
+        }
+        ($missing -join ', ') | Should -BeNullOrEmpty -Because 'a script run in-process without its own exit 0 passes or fails on the last native command it ran'
+    }
+}
