@@ -3594,6 +3594,42 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: records only. E187 open, after beta44. E188 to E191 open; whether they are fixed in 207 is decided with the
   reviewer session.
 
+### DRIFT-078 — The 11:12 decision; E194's known limit; E195 to E203 filed or fixed; the coverage line and the cap; a CI sighting (records, iteration 1)
+
+- **User decision, relayed by the reviewer session, 11:12 local on 22 Dec**: "Specrew is not usable before we have removed the
+  known blocking bugs and later provide the means to overcome issues." It replaces the decision of about 02:35 (ship beta44 with
+  E187 as a known issue): every known blocking bug is fixed before round 10, and when E187 is fixed its known-issue lines leave
+  the beta44 notes and the CHANGELOG.
+- **E194's known limit** (fixed in `abb80d61f`, D plus A): a host that dies abnormally right after a fast fork can leave a member
+  the run's own stop never saw, so that cleanup is missed, never misdirected.
+- **E195, fixed** (`ee606e43f` test, `ab4ad75a4` fix): a result whose reviewer never started is bounded by one 24-hour core
+  constant; an unmeasurable interval is stored as 0 with "; duration-unmeasurable".
+- **E196, fixed** (`b43e15828` test, `0e69df7d7` fix): from a read-only sweep of 29 Process reads, the one unsafe pattern, a
+  leader number held by a process whose start time cannot be read, read as an ended leader. The lease takeover case
+  (`co-review-lineage-lease.ps1`) is recorded for beta45: both readings of "unreadable" fail somewhere, so it needs a design.
+- **E197, fixed** (`8d0933f4c`, `7c300570a`): the retro gate accepts a deferred task verdict by the one rule governance applies.
+- **E198 and E199** stay on the fix list as ruled.
+- **E200, filed (major, user-facing)**: the coverage decision line `continue without coverage until the review phase` says it
+  lasts until the review phase, but its record binds to the tree the user saw (`Test-SpecrewCoverageDeferralCurrent`, the W52
+  binding): the next source change asks again. Seen on 22 Dec: typed at 11:37, asked again after the next fix commits. Fix in
+  207 by wording that tells the truth; widening the scope belongs in proposal 211.
+- **B5F-078 reproduced** (`docs/beta5-findings.md`): the packet-discipline cap refused a turn three times for the coverage
+  decision after that turn had already put the decision to the human; only the human's reply can clear the block.
+- **E201, filed (major; beta44 blocker; from a downstream project on beta43)**: after an iteration-closeout approval, the
+  authorization writer's rebind mints iteration-closeout -> plan carrying the old crossing's commit, tree and working boundary
+  (iteration-closeout), and every later approval carries them on. After a second approval past the closeout the ratchet reads
+  iteration-closeout as waiting and refuses every sync, so session_state is never refreshed. Design accepted: the rebind mints
+  from the approval's own commit with a truthful working boundary; a crossing whose working boundary was authorized in a cycle
+  that later authorizations closed is stale, not waiting, and the sync repairs it (rule (a) only).
+- **E202, filed (minor)**: an unpadded `--iteration 5` reaches the campaign identity check unpadded and is refused.
+- **E203, filed (minor)**: the hook-output journal's case (e) asserts exactly one line per append, while the dispatcher's
+  recovery re-flushes a buffer file by design (idempotent duplicates). Fix: count distinct record hashes.
+- **CI sighting, Cross-Platform Validation 51028685928 on `7c300570a`**: case (e) degraded once on Linux. One append waited past
+  the hook fire's 1000 ms lock budget (the DRIFT-023 class: the flock is unfair under back-to-back writers) and the recovery's
+  re-flush gave 4002 lines for 4000 appends. The first such failure in the last 40 Cross-Platform runs; nothing in `7c300570a`
+  touches the journal. The user's word, relayed by the reviewer session: "Rerun + trace"; the failed job was rerun once.
+- **Class closure**: records only.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
