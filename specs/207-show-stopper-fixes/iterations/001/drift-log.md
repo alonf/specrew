@@ -3656,6 +3656,72 @@ The following resolution strategies remain available if drift is detected later 
 - **Queued for the next batch**: the CI crew's honesty-registry shards patch, as its own commit.
 - **Class closure**: records only.
 
+### DRIFT-080 — E188 to E191, E198 and E199 fixed; E205 filed for beta45; E204's sweep; beta45 notes; a correction to 761e257d0 (records, iteration 1)
+
+- **E189, fixed** (`da8a76221` test, red 4; `b292ec1dd` fix): the plan mask's head group ends at the colon, in both bodies, so
+  `**Completed**:` becoming `**Completed**: 2026-12-22` is a lifecycle-only change again.
+- **E190, fixed** (`b4a8c4de3` test, red 1; `f47e2f934` fix): the closeout seal in an iteration folder is a record in both
+  bodies; the feature-level name is still not.
+- **E198, fixed** (`ff5a9e591` test, red 1; `222d926a2` fix): every file the reviewer scaffold writes is a record in both
+  bodies. The test derives the list from the scaffold's own write calls; `current-architecture.md` was the one it missed.
+- **E188, fixed** (`99b6ae820` test, red 2; `70c918c34` fix): both derived-block refusals say to paste the printed block
+  exactly as printed, and that pasting it unchanged is the intended remedy.
+- **E191, fixed in three steps**:
+  - (A), accepted by the reviewer session (`a22ecce94` test, red 4; `2d6d44e56` fix): the one crossing constructor does not
+    mint retro -> iteration-closeout while the hardening gate has an open item. The refusal is printed on stdout and stderr and
+    journaled (`closeout-crossing-not-minted-hardening-open`), and the sync exits 0 by the FR-024 convention.
+  - (B), the reviewer session's ruling for beta44 (`9ff41deab` test, red 3; `086921e48` fix): only the concern rows that
+    `Test-Phase2HardeningGate` refuses at plan status complete stop the crossing. A pending Post-Implementation Verification or
+    Verified At is not refused at complete by any check today (E205), so it stays T036's listed advice in the pending-verdict
+    artifact.
+  - (a), the reviewer session's ruling (`b6109de4d` test, red 2; `efcf5caf8` fix): on a sealed iteration, the concern refusal on
+    both checks names the governed way out: record what is true in `quality/hardening-gate.md`, run
+    `specrew reseal --feature <f> --iteration <NNN>`, and note the reason in the drift log. An unsealed iteration is not told
+    to re-seal.
+  - Ruled out or moved: (b) no warning downgrade; (c) whether an approved deferral with a recorded decision should close, and
+    the rule that a deferred-with-approval row always blocks closure, go into the E187 design; (d) reseal journaling its reason
+    into the drift log is a beta45 note.
+- **E205, filed (validator; not fixed in beta44; beta45)**: in `Test-IterationCloseoutEvidence` (`validate-governance.ps1`,
+  about :4177 and :4181), `if (Test-IsNullish $x -or $x.ToLowerInvariant().Contains('pending'))` passes `-or ...` to
+  `Test-IsNullish` as extra arguments. A Post-Implementation Verification or Verified At of "pending" is therefore never
+  refused; only an empty value is. Measured: "pending" gives False, "" gives True, and with parentheses "pending" gives True.
+  These are the only two lines in the repository with the pattern.
+  - Refusing was the intent: T036's helper `Get-SpecrewCloseoutOpenHardeningItems` lists a pending verification as open, and
+    both lines' remediation hints tell the user to record the verification.
+  - For beta45, with the design question it raises: what a truthful pending verification at closeout looks like, and whether
+    it closes. It joins E187 and proposal 211.
+- **E199, fixed** (`f3e219639` test, red: exit 1 at the first new check; `6715986b9` fix): the reviewer session's minimum,
+  keeping every existing token. An ecosystem the delta does not read gets a "(not scanned)" row and a "Not scanned:" line,
+  and the counts say "partial" or "not scanned", never 0. A scanner run that failed is "unscanned" with the tool's own error.
+  A changed ecosystem the tool does not cover is listed as not scanned. A not_executed test row shows n/a counts, and says that
+  the review scaffold did not run the tests itself, which is not a statement about the project's own test gate or CI. No
+  product code parses the digest values (grep). For beta45: the drift count from the pointer log, code-map ownership, C#
+  project edges, and managed files in the gap warning.
+- **B4F-119, seen again**: `feature-017-dashboard-core` and `feature-018-rich-dashboard` fail identically with and without
+  the E199 change. They are still wired to no CI job or lane.
+- **E204, filed (minor, test harness)**: `pause-choice` prints "all assertions pass" and sets no exit code.
+  - The CI crew's read-only sweep found that no suite can pass silently under its runner. Every runner judges by exit code,
+    and pause-choice's Assert-True throws, which gives exit 1 under -File. E204 narrows to a false-red risk.
+  - The fix is one commit in batch 4: `exit 0` at the end of the five in-process CI scripts whose green depends on the last
+    native command, all under `tests/integration`: `deploy-extension-missing-source-tolerance`, `gate-stop-skill`,
+    `managed-runtime-sidecar`, `managed-skill-stuck-preserving` and `unix-resolver-path-semantics`.
+  - For beta45, as a hardening note: the sweep's item 4, 22 suites whose bool-returning asserts would pass silently on a
+    future bare call.
+- **Correction to `761e257d0`'s explanation**: the commit says the suite exited 1 because its exit code was the last validator
+  run's, and that the lane's verdict depended on it. That is wrong. Under `pwsh -File`, normal termination is exit 0 even
+  when `$LASTEXITCODE` is nonzero (the CI crew checked on 7.6.11 Windows and 7.4.6 Linux). The file at the commit before
+  `761e257d0`, run with `pwsh -File` and a private home, printed "all passed" with an empty error stream. Run in-process
+  (`& script`, as the crew's runner does), it printed the same, and `$LASTEXITCODE` was 1 afterwards: that stale value is the
+  exit 1 the crew saw. The lane was not affected, and the added `exit 0` changes nothing there. The
+  pushed commit is not amended.
+- **Crew runner note** (not a product finding): the crew's suite runner treated a file as Pester when any line began with
+  "describe", case-insensitively. `reviewer-artifacts.ps1`, whose JavaScript fixture has `describe(`, ran as Pester and
+  printed "passed=0 failed=0". The check is now case-sensitive. No earlier saved run had a 0-test result.
+- **Beta45 notes, gathered**: whether a crossing-mint refusal exits nonzero; reseal journaling a reason into the drift log;
+  E205's design question with E187 and proposal 211; E199's rest; E204's item 4.
+- **Class closure**: E188, E189, E190, E191, E198 and E199 closed. E205 open, for beta45. E187 open, design first. E200 and
+  E204 in batch 4.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
