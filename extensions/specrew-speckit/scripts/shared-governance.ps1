@@ -9687,6 +9687,9 @@ function Test-SpecrewLifecycleExecutionRecordPath {
     # Feature 207 E190: the closeout seal is written into the iteration folder as the closeout's last act, so it is a record
     # there. Nothing writes that name at the feature level, where it stays source.
     if ($iteration.Success -and $relative.Equals('.specrew-iteration-seal.json', $comparison)) { return $true }
+    # Feature 207 E198: the reviewer scaffold writes current-architecture.md in the feature folder (the iteration-level files
+    # it writes are in the list above); records-only-source-repo-narrowed derives that set from the scaffold's write calls.
+    if (-not $iteration.Success -and $relative.Equals('current-architecture.md', $comparison)) { return $true }
     # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d): a closeout* name and the descendants of quality/,
     # checklists/, dashboards/ and gates/ are records only when they are a record KIND, the document and data forms the
     # lifecycle writes there. Anything else is source wherever it sits (a script under quality/ can run). This list is for
