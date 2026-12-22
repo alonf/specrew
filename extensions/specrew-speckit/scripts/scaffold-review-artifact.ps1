@@ -367,7 +367,7 @@ $($verdictRows -join [Environment]::NewLine)
 ## Notes
 
 - This artifact was scaffolded from plan.md for the Review/Demo ceremony.
-- Replace default verdicts in the Task Verdicts table with the actual per-task review outcome (valid values: `pass` | `needs-work` | `blocked`) before closing the review phase.
+- Replace default verdicts in the Task Verdicts table with the actual per-task review outcome (valid values: `pass` | `needs-work` | `blocked` | `deferred`) before closing the review phase. A `deferred` row names the decision that deferred the task (`decision <id>`, an entry in `.squad/decisions.md`), and tasks-progress.yml or plan.md marks the task deferred.
 - Set `Overall Verdict` (in the metadata above) to `accepted` only when every task is `pass` and every Gap Ledger entry is `fixed-now` (or `deferred` with an approval ref in .squad/decisions.md). Otherwise `needs-rework` or `blocked`.
 - Use the no-gap policy: known gaps must be fixed now or explicitly deferred with approval and recorded evidence before closure.
 - If per-task drift checks did not run during execution, invoke `specrew-drift-check` in batch and update drift-log.md before accepting the iteration.

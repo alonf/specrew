@@ -322,7 +322,6 @@ $terminalTaskStatuses = @('done', 'needs-rework', 'deferred', 'blocked')
 # Feature 206 T033 (FR-015, design D1-a): `deferred` is a task deferred by a recorded decision; its row names that
 # decision (`decision <id>`, an entry in .squad/decisions.md), and it does not count as non-passing.
 $allowedReviewTaskVerdicts = @('pass', 'needs-work', 'blocked', 'deferred')
-$script:ReviewLedgerDecisionIds = $null
 $allowedQualityGateStatuses = @('planned', 'passed', 'failed', 'excepted', 'not-applicable')
 $allowedProposalStatuses = @('candidate', 'draft', 'active', 'promoted', 'shipped', 'partially-shipped', 'superseded', 'withdrawn')
 $postShipProposalStatuses = @('shipped', 'partially-shipped', 'superseded')
@@ -3970,63 +3969,9 @@ function Test-ReviewArtifact {
             $Errors.Add("review.md contains invalid verdict '$($row.Verdict)' for task '$taskId' (expected pass | needs-work | blocked | deferred)")
         }
         elseif ($normalizedVerdict -eq 'deferred') {
-            # Feature 206 T033 (FR-015): the row names the decision that deferred the task, and the ledger holds it.
-            $rowText = (@($row.PSObject.Properties | Where-Object { $_.Name -ne 'Task' -and $_.Name -ne 'Verdict' } | ForEach-Object { [string]$_.Value }) -join ' ')
-            $decisionMatch = [regex]::Match($rowText, '(?i)\bdecision(?:\s+id)?\s*:?\s*`?(?<id>[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9])`?')
-            # Iteration 002 review round 2, finding 6: the plan must record the task as deferred too, and a decision the row
-            # denies or makes conditional ("not covered by", "without", "if ... is approved", "once ... is recorded") is
-            # not the decision that deferred it.
-            # Iteration 002 review round 3, finding-f194651984ecf15e: the lookup compares as the verdict-row check does
-            # (case-insensitively, like $reviewedTaskIds), and a deferred row that matches no plan task fails.
-            $planTask = @($PlanTasks | Where-Object { [string]$_.Task -eq [string]$taskId } | Select-Object -First 1)
-            $planStatus = if ($planTask.Count -gt 0) { (Normalize-MarkdownCell ([string]$planTask[0].Status)).ToLowerInvariant() } else { '' }
-            # Feature 207 E172 (found by E157's closeout measurement): the deferral is read from tasks-progress.yml first,
-            # as E147 reads task status, because a deferral decided at sign-off would otherwise force a plan.md edit after
-            # the last round, and that edit stales the review. A plan cell that says deferred still counts; a task the
-            # ledger lacks is read from the plan's cell alone, as before.
-            $ledgerKey = @($LedgerStatuses.Keys | Where-Object { [string]$_ -eq [string]$taskId } | Select-Object -First 1)
-            $ledgerStatus = if ($ledgerKey.Count -gt 0) { ([string]$LedgerStatuses[$ledgerKey[0]]).Trim().ToLowerInvariant() } else { '' }
-            $deferredStatuses = @('deferred', 'deferred-with-approval')
-            if ($planTask.Count -eq 0) {
-                $Errors.Add("review.md task '$taskId' is deferred, but plan.md has no task '$taskId'; a deferral is recorded in both")
-            }
-            elseif ($ledgerStatus -notin $deferredStatuses -and $planStatus -notin $deferredStatuses) {
-                if ($ledgerKey.Count -gt 0) {
-                    $Errors.Add("review.md task '$taskId' is deferred, but tasks-progress.yml records its status as '$ledgerStatus' (plan.md: '$planStatus'); a deferral is recorded in the task ledger as well")
-                }
-                else {
-                    $Errors.Add("review.md task '$taskId' is deferred, but plan.md records its status as '$planStatus'; a deferral is recorded in both")
-                }
-            }
-            # Read in the clause before the decision the row names, so a word inside the id itself is never read.
-            $beforeDecision = if ($decisionMatch.Success) { $rowText.Substring(0, $decisionMatch.Index) } else { '' }
-            $deniedDecision = [regex]::Match($beforeDecision, '(?i)\b(?:not|no|never|without|if|once|unless|until|pending|awaiting|proposed|subject\s+to)\b[^.;:]*$')
-            if (-not $decisionMatch.Success) {
-                $Errors.Add("review.md task '$taskId' is deferred but names no decision (expected 'decision <id>' on the row, naming an entry in .squad/decisions.md)")
-            }
-            elseif ($deniedDecision.Success) {
-                $Errors.Add("review.md task '$taskId' is deferred, but the row denies or conditions the decision it names ('$($deniedDecision.Value)'); name the decision that deferred it")
-            }
-            else {
-                $deferringDecision = $decisionMatch.Groups['id'].Value
-                if ($null -eq $script:ReviewLedgerDecisionIds) {
-                    $script:ReviewLedgerDecisionIds = @{}
-                    $ledgerPath = if (-not (Test-IsNullish $ProjectRoot)) { Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot } else { $null }
-                    if ($ledgerPath -and (Test-Path -LiteralPath $ledgerPath -PathType Leaf)) {
-                        # Iteration 002 review round 2, finding 6: an id inside an HTML comment or a code fence is not an entry.
-                        # Iteration 002 review round 3, finding-877eda7300798107: line endings are made LF first, so the
-                        # fence pattern's '$' matches a closing fence line in a CRLF file too.
-                        $ledgerText = (Get-Content -LiteralPath $ledgerPath -Raw -Encoding UTF8) -replace "`r`n?", "`n"
-                        $ledgerText = [regex]::Replace($ledgerText, '(?s)<!--.*?-->', '')
-                        $ledgerText = [regex]::Replace($ledgerText, '(?ms)^[ ]{0,3}(```+|~~~+).*?^[ ]{0,3}\1[ \t]*$', '')
-                        foreach ($idMatch in [regex]::Matches($ledgerText, '(?m)^\s*-\s+\*\*Decision ID\*\*:\s*`?(?<id>[^`\r\n]+?)`?\s*$')) {
-                            $script:ReviewLedgerDecisionIds[$idMatch.Groups['id'].Value.Trim()] = $true
-                        }
-                    }
-                }
-                if (-not $script:ReviewLedgerDecisionIds.ContainsKey($deferringDecision)) {
-                    $Errors.Add("review.md task '$taskId' is deferred by decision '$deferringDecision', which .squad/decisions.md does not hold")
-                }
+            # Feature 206 T033, E172; Feature 207 E197: one rule, shared with the retro scaffold's gate (shared-governance.ps1).
+            foreach ($problem in @(Get-SpecrewDeferredReviewRowProblems -Row $row -TaskId ([string]$taskId) -PlanTasks $PlanTasks -LedgerStatuses $LedgerStatuses -ProjectRoot $ProjectRoot)) {
+                $Errors.Add($problem)
             }
         }
         elseif ($normalizedVerdict -ne 'pass') {

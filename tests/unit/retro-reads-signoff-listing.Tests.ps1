@@ -100,15 +100,17 @@ Describe 'the retro gate reads a deferred task verdict by the rule governance ap
     }
 
     It 'refuses a deferred row that <Case>' -TestCases @(
-        @{ Case = 'names no decision'; Row = '| T001 | deferred | Field evidence needs the device. |'; Status = 'deferred'; NoEntry = $false; Says = 'names no decision' }
-        @{ Case = 'names a decision the ledger does not hold'; Row = '| T001 | deferred | Deferred by decision D-007-defer-t001 |'; Status = 'deferred'; NoEntry = $true; Says = 'does not hold' }
-        @{ Case = 'is not deferred in tasks-progress.yml or plan.md'; Row = '| T001 | deferred | Deferred by decision D-007-defer-t001 |'; Status = 'in-progress'; NoEntry = $false; Says = 'tasks-progress\.yml records its status' }
+        @{ Case = 'names no decision'; Row = '| T001 | deferred | Field evidence needs the device. |'; Status = 'deferred'; NoEntry = $false; Says = 'names\s+no\s+decision' }
+        @{ Case = 'names a decision the ledger does not hold'; Row = '| T001 | deferred | Deferred by decision D-007-defer-t001 |'; Status = 'deferred'; NoEntry = $true; Says = 'does\s+not\s+hold' }
+        @{ Case = 'is not deferred in tasks-progress.yml or plan.md'; Row = '| T001 | deferred | Deferred by decision D-007-defer-t001 |'; Status = 'in-progress'; NoEntry = $false; Says = 'tasks-progress\.yml\s+records\s+its\s+status' }
     ) {
         param($Case, $Row, $Status, $NoEntry, $Says)
+        # The refusal is printed as an error record, which the console wraps at its width behind a '|' gutter: the gutter
+        # is taken out and the spacing made single before the sentence is matched.
         $dir = script:New-DeferredIteration -Name ('deferred-' + ($Case -replace '\W', '-')) -Row $Row -LedgerStatus $Status -NoDecisionEntry:$NoEntry
         $run = script:Invoke-RetroScaffold -Directory $dir
         $run.retro | Should -BeNullOrEmpty
-        $run.output | Should -Match $Says
+        (($run.output -replace '(?m)^\s*\|\s?', '') -replace '\s+', ' ') | Should -Match $Says
     }
 
     It 'still refuses a task marked needs-work' {
