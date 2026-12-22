@@ -1093,6 +1093,21 @@ function Test-IsManifestPath {
     return $Path -match '(?:^|[\\/])(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
 }
 
+function Get-ManifestEcosystem {
+    param([string]$Path)
+
+    # The ecosystem each manifest Test-IsManifestPath knows belongs to, so a report can name the ecosystems it did not
+    # read or scan instead of counting them as zero (feature 207 E199).
+    $leaf = ([string]$Path -split '[\\/]')[-1]
+    if ($leaf -match '^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$') { return 'npm' }
+    if ($leaf -match '^(requirements(?:-dev)?\.txt|pyproject\.toml)$') { return 'pypi' }
+    if ($leaf -match '^(Cargo\.toml|Cargo\.lock)$') { return 'cargo' }
+    if ($leaf -match '^(go\.mod|go\.sum)$') { return 'go' }
+    if ($leaf -match '^pom\.xml$') { return 'maven' }
+    if ($leaf -match '^(packages\.lock\.json|global\.json|.*\.csproj)$') { return 'nuget' }
+    return 'unknown'
+}
+
 function Test-IsTestPath {
     param(
         [string]$Path,
@@ -1830,10 +1845,104 @@ function Get-ManifestDiffRows {
         }
     }
 
+    # The delta reads package.json only. Every other changed ecosystem is named as not scanned, with its manifests, and
+    # never counted as zero changes (feature 207 E199: a .NET project's NuGet packages read as changed=0).
+    $readEcosystems = @('npm')
+    $changedEcosystems = New-Object System.Collections.Generic.List[string]
+    $notScanned = New-Object System.Collections.Generic.List[object]
+    foreach ($manifestFile in $ManifestFiles) {
+        $ecosystem = Get-ManifestEcosystem -Path ([string]$manifestFile.Path)
+        if (-not $changedEcosystems.Contains($ecosystem)) {
+            $null = $changedEcosystems.Add($ecosystem)
+        }
+        if ($readEcosystems -contains $ecosystem) {
+            continue
+        }
+        $entry = @($notScanned | Where-Object { $_.Ecosystem -eq $ecosystem } | Select-Object -First 1)
+        if ($entry.Count -eq 0) {
+            $entry = @([pscustomobject]@{ Ecosystem = $ecosystem; Paths = (New-Object System.Collections.Generic.List[string]) })
+            $null = $notScanned.Add($entry[0])
+        }
+        $null = $entry[0].Paths.Add(([string]$manifestFile.Path -replace '\\', '/'))
+    }
+
     return [pscustomobject]@{
-        Rows            = $rows.ToArray()
-        NewToProject    = $newToProject.ToArray()
-        UnknownLicenses = $unknownLicenses.ToArray()
+        Rows              = $rows.ToArray()
+        NewToProject      = $newToProject.ToArray()
+        UnknownLicenses   = $unknownLicenses.ToArray()
+        ChangedEcosystems = $changedEcosystems.ToArray()
+        ReadEcosystems    = @($changedEcosystems | Where-Object { $readEcosystems -contains $_ })
+        NotScanned        = $notScanned.ToArray()
+    }
+}
+
+function Resolve-VulnerabilityScanOutcome {
+    param(
+        [string]$Tool,
+        [string]$Version,
+        [string]$ExitCode,
+        [object[]]$Output,
+        [string[]]$ChangedEcosystems
+    )
+
+    # How one scanner run is read (feature 207 E199). A run that failed - nonzero exit, an error in its output, and no
+    # HIGH/CRITICAL line - scanned nothing, so it is "unscanned" with the tool's own error, never "scanned, 0" (npm audit's
+    # ENOLOCK on a project without a lockfile read as zero findings). A changed ecosystem the tool does not cover makes
+    # the count "partial", with that ecosystem named. A configured command whose tool is not listed here is taken to
+    # cover what changed: nothing says otherwise. Self-contained: the reviewer-artifacts suite loads it alone.
+    $toolEcosystems = @{
+        'npm'         = @('npm')
+        'dotnet'      = @('nuget')
+        'pip-audit'   = @('pypi')
+        'cargo'       = @('cargo')
+        'govulncheck' = @('go')
+    }
+    $lines = @($Output | ForEach-Object { [string]$_ })
+    $highCriticalCount = @($lines | Where-Object { $_ -match '\b(HIGH|CRITICAL)\b' }).Count
+    $errorPattern = '(?i)"error"\s*:|npm (ERR!|error)|\bENO[A-Z]+\b|^\s*error\b'
+    $failed = ([string]$ExitCode -ne '0') -and $highCriticalCount -eq 0 -and @($lines | Where-Object { $_ -match $errorPattern }).Count -gt 0
+
+    $notScanned = @()
+    if ($toolEcosystems.ContainsKey($Tool)) {
+        $covered = $toolEcosystems[$Tool]
+        $notScanned = @($ChangedEcosystems | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $covered -notcontains $_ })
+    }
+
+    if ($failed) {
+        $code = ''
+        $detail = ''
+        foreach ($line in $lines) {
+            if ([string]::IsNullOrEmpty($code) -and $line -match '"code"\s*:\s*"([^"]+)"') { $code = $Matches[1] }
+            elseif ([string]::IsNullOrEmpty($code) -and $line -match '\b(ENO[A-Z]+)\b') { $code = $Matches[1] }
+            if ([string]::IsNullOrEmpty($detail) -and $line -match '"(summary|message|detail)"\s*:\s*"([^"]+)"') { $detail = $Matches[2] }
+        }
+        if ([string]::IsNullOrEmpty($code) -and [string]::IsNullOrEmpty($detail)) {
+            $detail = (@($lines | Where-Object { $_ -match $errorPattern } | Select-Object -First 1)[0]).Trim()
+        }
+        $what = (@($code, $detail) | Where-Object { -not [string]::IsNullOrEmpty($_) }) -join ' - '
+        return [pscustomobject]@{
+            Status     = 'unscanned'
+            Count      = 'unscanned'
+            RawCount   = ''
+            Reason     = ('{0} failed (exit {1}): {2}' -f $Tool, $ExitCode, $what)
+            Tool       = $Tool
+            Version    = $Version
+            ExitCode   = [string]$ExitCode
+            Output     = $lines
+            NotScanned = @($ChangedEcosystems | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        }
+    }
+
+    return [pscustomobject]@{
+        Status     = 'scanned'
+        Count      = if ($notScanned.Count -gt 0) { 'partial' } else { [string]$highCriticalCount }
+        RawCount   = [string]$highCriticalCount
+        Reason     = ''
+        Tool       = $Tool
+        Version    = $Version
+        ExitCode   = [string]$ExitCode
+        Output     = $lines
+        NotScanned = $notScanned
     }
 }
 
@@ -1841,18 +1950,22 @@ function Get-VulnerabilityScanResult {
     param(
         [string]$ProjectRoot,
         [object]$ReviewerConfig,
-        [bool]$ManifestChanged
+        [bool]$ManifestChanged,
+        [string[]]$ChangedEcosystems = @()
     )
 
+    $changed = @($ChangedEcosystems | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if (-not $ManifestChanged) {
         return [pscustomobject]@{
             Status     = 'unscanned'
             Count      = 'unscanned'
+            RawCount   = ''
             Reason     = 'No manifest files changed in this iteration.'
             Tool       = ''
             Version    = ''
             ExitCode   = ''
             Output     = @()
+            NotScanned = @()
         }
     }
 
@@ -1860,11 +1973,13 @@ function Get-VulnerabilityScanResult {
         return [pscustomobject]@{
             Status     = 'unscanned'
             Count      = 'unscanned'
+            RawCount   = ''
             Reason     = 'Auto-detected vulnerability scanning is disabled and no explicit scanner command is configured.'
             Tool       = ''
             Version    = ''
             ExitCode   = ''
             Output     = @()
+            NotScanned = $changed
         }
     }
 
@@ -1898,33 +2013,19 @@ function Get-VulnerabilityScanResult {
             Pop-Location
         }
 
-        $highCriticalCount = 0
-        foreach ($line in $scanOutput) {
-            $lineText = [string]$line
-            if ($lineText -match '\b(HIGH|CRITICAL)\b') {
-                $highCriticalCount++
-            }
-        }
-
-        return [pscustomobject]@{
-            Status   = 'scanned'
-            Count    = [string]$highCriticalCount
-            Reason   = ''
-            Tool     = $baseCommand
-            Version  = if ($versionText.Count -gt 0) { [string]$versionText[0] } else { 'unknown' }
-            ExitCode = [string]$exitCode
-            Output   = @($scanOutput | ForEach-Object { [string]$_ })
-        }
+        return Resolve-VulnerabilityScanOutcome -Tool $baseCommand -Version $(if ($versionText.Count -gt 0) { [string]$versionText[0] } else { 'unknown' }) -ExitCode ([string]$exitCode) -Output @($scanOutput | ForEach-Object { [string]$_ }) -ChangedEcosystems $changed
     }
 
     return [pscustomobject]@{
         Status     = 'unscanned'
         Count      = 'unscanned'
+        RawCount   = ''
         Reason     = 'No recognized vulnerability scanner command was available on PATH.'
         Tool       = ''
         Version    = ''
         ExitCode   = ''
         Output     = @()
+        NotScanned = $changed
     }
 }
 
@@ -2061,8 +2162,8 @@ function Get-TestExecutionRows {
             $rows.Add([pscustomobject]@{
                     Command   = $command
                     Result    = 'not_executed'
-                    PassCount = '0'
-                    FailCount = '0'
+                    PassCount = 'n/a'
+                    FailCount = 'n/a'
                     Duration  = 'n/a'
                     ExitCode  = 'n/a'
                     Notes     = 'reviewer.skip_test_execution_at_close is enabled.'
@@ -2076,8 +2177,8 @@ function Get-TestExecutionRows {
         $rows.Add([pscustomobject]@{
                 Command   = '(none configured)'
                 Result    = 'not_executed'
-                PassCount = '0'
-                FailCount = '0'
+                PassCount = 'n/a'
+                FailCount = 'n/a'
                 Duration  = 'n/a'
                 ExitCode  = 'n/a'
                 Notes     = 'No reviewer.test_commands were configured in iteration-config.yml.'
@@ -2164,8 +2265,12 @@ function Get-ReviewerGapHints {
     if ($VulnerabilityScan.Status -eq 'unscanned') {
         $null = $hints.Add("Vulnerability scan: unscanned ($($VulnerabilityScan.Reason))")
     }
+    elseif ([string]$VulnerabilityScan.Count -eq 'partial') {
+        $null = $hints.Add("Vulnerability scan: partial (not scanned: $(@($VulnerabilityScan.NotScanned) -join ', '))")
+    }
     if ($CoverageSignal -eq 'not_executed') {
-        $null = $hints.Add('Coverage execution: not_executed')
+        # not_executed is the scaffold's own run, not the project's: it says nothing of a test gate or CI (feature 207 E199).
+        $null = $hints.Add('Coverage execution: not_executed (the review scaffold did not run the tests itself; this does not say whether the project''s own test gate or CI ran)')
     }
     if ($Escalations -gt 0) {
         $null = $hints.Add("Escalations recorded: $Escalations")
@@ -2408,7 +2513,19 @@ $manifestFiles = @($changedFiles | Where-Object { $_.IsManifest })
 $changedCodeFiles = @(Get-ChangedCodeFiles -ChangedFiles $changedFiles -TestPathGlobs $reviewerConfig.test_path_globs)
 $publicApiDelta = Get-PublicApiDelta -ProjectRoot $projectRoot -BaselineRef $baselineRef -Files $changedFiles
 $dependencyAnalysis = Get-ManifestDiffRows -ProjectRoot $projectRoot -BaselineRef $baselineRef -ManifestFiles $manifestFiles -PlanTasks $planTasks
-$vulnerabilityScan = Get-VulnerabilityScanResult -ProjectRoot $projectRoot -ReviewerConfig $reviewerConfig -ManifestChanged:($manifestFiles.Count -gt 0)
+$vulnerabilityScan = Get-VulnerabilityScanResult -ProjectRoot $projectRoot -ReviewerConfig $reviewerConfig -ManifestChanged:($manifestFiles.Count -gt 0) -ChangedEcosystems @($dependencyAnalysis.ChangedEcosystems)
+# An ecosystem the delta did not read is named, never counted as zero changes (feature 207 E199).
+$notScannedEcosystems = @(@($dependencyAnalysis.NotScanned) | ForEach-Object { $_.Ecosystem })
+$dependencyChangesSignal = if ($notScannedEcosystems.Count -eq 0) {
+    [string]$dependencyAnalysis.Rows.Count
+}
+elseif (@($dependencyAnalysis.ReadEcosystems).Count -gt 0) {
+    '{0} ({1}); not scanned: {2}' -f $dependencyAnalysis.Rows.Count, (@($dependencyAnalysis.ReadEcosystems) -join ', '), ($notScannedEcosystems -join ', ')
+}
+else {
+    'not scanned: {0}' -f ($notScannedEcosystems -join ', ')
+}
+$newDependenciesSignal = if ($notScannedEcosystems.Count -gt 0) { 'partial' } else { [string]$dependencyAnalysis.NewToProject.Count }
 $testExecutionRows = @(Get-TestExecutionRows -ProjectRoot $projectRoot -ReviewerConfig $reviewerConfig)
 $coverageRows = @(Get-RequirementCoverageRows -RequirementRefs $requirementRefs.ToArray() -ChangedFiles $changedFiles -TestPathGlobs $reviewerConfig.test_path_globs -TestExecutionRows $testExecutionRows)
 $escalationCount = Get-EscalationCount -StateLines $stateLines
@@ -2483,9 +2600,13 @@ $dependencyRows = @(
     '| Ecosystem | Package | Prior Version | New Version | Change Type | License | Owning Task |'
     '| --------- | ------- | ------------- | ----------- | ----------- | ------- | ----------- |'
 )
-if ($dependencyAnalysis.Rows.Count -gt 0) {
+if ($dependencyAnalysis.Rows.Count -gt 0 -or @($dependencyAnalysis.NotScanned).Count -gt 0) {
     foreach ($row in $dependencyAnalysis.Rows) {
         $dependencyRows += ('| {0} | {1} | {2} | {3} | {4} | {5} | {6} |' -f $row.Ecosystem, $row.Package, $row.From, $row.To, $row.ChangeType, $row.License, $row.OwningTask)
+    }
+    # An ecosystem the delta does not read is a row of its own, never folded into '(none)' (feature 207 E199).
+    foreach ($entry in @($dependencyAnalysis.NotScanned)) {
+        $dependencyRows += ('| {0} | (not scanned) | - | - | not scanned | unknown | (none) |' -f $entry.Ecosystem)
     }
 }
 else {
@@ -2525,6 +2646,11 @@ $coverageEstimateSection = @(
     ('- Label: {0}' -f $coverageSignal)
     ('- Tool: {0}' -f $(if ([string]::IsNullOrWhiteSpace($reviewerConfig.coverage.tool)) { 'unknown' } else { $reviewerConfig.coverage.tool }))
 )
+if ($coverageSignal -eq 'not_executed') {
+    # not_executed is the scaffold's own run: say so, so it never reads as 'no tests ran' (feature 207 E199).
+    $notExecutedReason = [string](@($testExecutionRows | Where-Object { ([string]$_.Result) -eq 'not_executed' } | Select-Object -First 1)[0].Notes)
+    $coverageEstimateSection += ('- Meaning: the review scaffold did not run the tests itself ({0}); this does not say whether the project''s own test gate or CI ran.' -f $notExecutedReason.TrimEnd('.'))
+}
 
 $codeMapContent = @"
 # Code Map: Iteration $iterationLabel
@@ -2554,7 +2680,7 @@ $dependencyReportContent = @"
 $(if ($gapWarningText) { $gapWarningText } else { '' })
 ## Dependency Delta
 
-$($dependencyRows -join [Environment]::NewLine)
+$($dependencyRows -join [Environment]::NewLine)$(if (@($dependencyAnalysis.NotScanned).Count -gt 0) { [Environment]::NewLine + [Environment]::NewLine + ((@($dependencyAnalysis.NotScanned) | ForEach-Object { 'Not scanned: {0} ({1}) - this report reads package.json only, so these changes are not counted above.' -f $_.Ecosystem, (@($_.Paths) -join ', ') }) -join [Environment]::NewLine) })
 
 ## New-to-Project
 
@@ -2569,7 +2695,10 @@ $(
         $null = $vulnerabilitySection.Add(('- tool: {0}' -f $vulnerabilityScan.Tool))
         $null = $vulnerabilitySection.Add(('- version: {0}' -f $vulnerabilityScan.Version))
         $null = $vulnerabilitySection.Add(('- exit_code: {0}' -f $vulnerabilityScan.ExitCode))
-        $null = $vulnerabilitySection.Add(('- high_critical_findings: {0}' -f $vulnerabilityScan.Count))
+        $null = $vulnerabilitySection.Add(('- high_critical_findings: {0}' -f $(if ([string]::IsNullOrEmpty([string]$vulnerabilityScan.RawCount)) { $vulnerabilityScan.Count } else { $vulnerabilityScan.RawCount })))
+        if (@($vulnerabilityScan.NotScanned).Count -gt 0) {
+            $null = $vulnerabilitySection.Add(('- not_scanned: {0} (the findings count covers {1} only)' -f (@($vulnerabilityScan.NotScanned) -join ', '), $vulnerabilityScan.Tool))
+        }
         if ($vulnerabilityScan.Output.Count -gt 0) {
             $null = $vulnerabilitySection.Add('')
             $null = $vulnerabilitySection.Add('```text')
@@ -2582,6 +2711,9 @@ $(
     else {
         $null = $vulnerabilitySection.Add('- status: unscanned')
         $null = $vulnerabilitySection.Add(('- reason: {0}' -f $vulnerabilityScan.Reason))
+        if (@($vulnerabilityScan.NotScanned).Count -gt 0) {
+            $null = $vulnerabilitySection.Add(('- not_scanned: {0}' -f (@($vulnerabilityScan.NotScanned) -join ', ')))
+        }
     }
     $vulnerabilitySection -join [Environment]::NewLine
 )
@@ -2734,8 +2866,8 @@ $summaryObject = [pscustomobject]@{
     FilesTouched            = $changedFiles.Count
     HotspotCount            = $hotspots.Count
     TestToCodeRatio         = $testToCodeRatio
-    DependencyChanges       = $dependencyAnalysis.Rows.Count
-    NewDependencies         = $dependencyAnalysis.NewToProject.Count
+    DependencyChanges       = $dependencyChangesSignal
+    NewDependencies         = $newDependenciesSignal
     VulnerabilitySignal     = $vulnerabilityScan.Count
     CoverageKind            = if ($coverageSignal -eq 'not_executed') { 'qualitative' } else { $reviewerConfig.coverage.kind }
     CoverageSignal          = $coverageSignal
@@ -2755,9 +2887,9 @@ $summaryObject = [pscustomobject]@{
 
 $summaryLines = Format-ReviewerSummaryLines -Summary $summaryObject
 $digestLine = if ($capState.CapActive) {
-    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} routing_fallbacks={11} cap=active cap_chain={12}/{13} drift={14}/{15} index={16}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $dependencyAnalysis.NewToProject.Count, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $routingFallbackCount, $capState.ChainLength, $capState.CapThreshold, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
+    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} routing_fallbacks={11} cap=active cap_chain={12}/{13} drift={14}/{15} index={16}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $newDependenciesSignal, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $routingFallbackCount, $capState.ChainLength, $capState.CapThreshold, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
 } else {
-    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} drift={11}/{12} index={13}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $dependencyAnalysis.NewToProject.Count, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
+    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} drift={11}/{12} index={13}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $newDependenciesSignal, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
 }
 $triageHints = Get-ReviewerGapHints -ReviewLines $reviewLines -GapConcerns $gapConcerns -Hotspots $hotspots.ToArray() -UnknownLicenses $dependencyAnalysis.UnknownLicenses -VulnerabilityScan $vulnerabilityScan -CoverageSignal $coverageSignal -Escalations $escalationCount -RoutingFallbacks $routingFallbackCount -DriftSummary $driftSummary
 $qualityEvidenceRef = Get-RepoRelativePath -ProjectRoot $projectRoot -Path $qualityEvidencePath

@@ -416,7 +416,7 @@
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
-      "sha256": "6d1821df21190f628915ab846bd827ec6a48eceb9ac3b3e5161359a7bf2af783"
+      "sha256": "f2d9d1348cf813cd83680f9a8cca7a52ac317d7f113ef195a7b5d1c452d2d6a6"
     },
     {
       "path": "scripts/shared-governance.ps1",
