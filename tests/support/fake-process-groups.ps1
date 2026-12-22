@@ -179,7 +179,15 @@ New-World -Table @((New-FakeProcess -Id $leader -Group $leader -Name 'reviewer-h
 Invoke-Scenario 'recover-number-goes-to-a-stranger-after-term' $recover
 
 # --- macOS, every stop: what happens between TERM and KILL ----------------------------------------------------------
-function New-Descriptor { [pscustomobject]@{ pgid = $leader; mode = 'process-group' } }
+# E194: a running review's descriptor carries what was seen of its group while the host led it: the host itself, and the
+# reviewer, seen in the last look.
+function New-Descriptor {
+    [pscustomobject]@{
+        pgid = $leader; mode = 'process-group'; leader = [pscustomobject]@{ pid = $leader; started_at = $started }
+        known_members = @([pscustomobject]@{ pid = $leader; started_at = $started }, [pscustomobject]@{ pid = 900002; started_at = $started.AddSeconds(2) })
+        journal = [System.Collections.Generic.List[object]]::new()
+    }
+}
 $ours = { param([bool]$Dies = $true) New-FakeProcess -Id 900002 -Group $leader -Name 'reviewer' -Start $started.AddSeconds(2) -Dies $Dies }
 $strangerArrives = { $global:World.table.Add((New-FakeProcess -Id 900050 -Group 900001 -Name 'stranger' -Start ([datetime]::UtcNow))) }
 
@@ -221,6 +229,47 @@ Invoke-Scenario 'stop-child-born-during-the-wait' { Stop-ReviewMacProcessGroup -
 # The run's own clean-up can ask twice: once at the end, once more when a later step failed.
 New-World -Table @((& $ours)) -AfterTerm $strangerArrives
 Invoke-Scenario 'stop-twice-number-goes-to-a-stranger' { $d = New-Descriptor; Stop-ReviewMacProcessGroup -Descriptor $d -GraceSeconds 0; Stop-ReviewMacProcessGroup -Descriptor $d -GraceSeconds 0 }
+
+# --- macOS, E194: the run's own stop, after its host has ended and been reaped -------------------------------------------
+# Everything the review started has ended, and a stranger's new group now has the number. Nobody the run saw is in it.
+$strangerGroup = { @((New-FakeProcess -Id $leader -Group $leader -Name 'stranger' -Start $later), (New-FakeProcess -Id 900060 -Group $leader -Name 'strangers-child' -Start $later.AddSeconds(1))) }
+New-World -Table (& $strangerGroup)
+Invoke-Scenario 'stop-group-recycled-after-the-host-ended' { $d = New-Descriptor; $s = Stop-ReviewMacProcessGroup -Descriptor $d -GraceSeconds 1; [pscustomobject]@{ reason = $s.reason; journal = @($d.journal) } }
+
+# The same, with a group that keeps the review's processes too young to have been seen: the descriptor proves nothing.
+New-World -Table @((New-FakeProcess -Id 900061 -Group $leader -Name 'unknown' -Start $later))
+Invoke-Scenario 'stop-no-member-was-seen' { $d = New-Descriptor; $s = Stop-ReviewMacProcessGroup -Descriptor $d -GraceSeconds 0; [pscustomobject]@{ reason = $s.reason; journal = @($d.journal) } }
+
+# A descriptor that carries no look at all proves nothing either.
+New-World -Table @((& $ours $false))
+Invoke-Scenario 'stop-descriptor-without-a-look' { $d = [pscustomobject]@{ pgid = $leader; mode = 'process-group'; journal = [System.Collections.Generic.List[object]]::new() }; $s = Stop-ReviewMacProcessGroup -Descriptor $d -GraceSeconds 0; [pscustomobject]@{ reason = $s.reason; journal = @($d.journal) } }
+
+# --- macOS, E194: what the run keeps seeing while its host leads the group ----------------------------------------------
+# The host leads, and a child of the reviewer was born after the first look: the next look counts it.
+New-World -Table @((New-FakeProcess -Id $leader -Group $leader -Name 'reviewer-host' -Start $started), (& $ours), (New-FakeProcess -Id 900070 -Group $leader -Name 'late-child' -Start $started.AddMinutes(5)))
+Invoke-Scenario 'look-while-the-host-leads' { $d = New-Descriptor; Update-ReviewMacProcessGroupKnownMembers -Descriptor $d; @($d.known_members | ForEach-Object { [int]$_.pid } | Sort-Object) }
+
+# The host has ended and a stranger has the number: the look proves nothing, so what was seen before stays.
+New-World -Table (& $strangerGroup)
+Invoke-Scenario 'look-after-the-host-ended' { $d = New-Descriptor; Update-ReviewMacProcessGroupKnownMembers -Descriptor $d; @($d.known_members | ForEach-Object { [int]$_.pid } | Sort-Object) }
+
+# The host's last word: the processes it saw in its group, after it asked them to end, while it still led the group.
+New-World -Table @((New-FakeProcess -Id 900080 -Group $leader -Name 'stubborn' -Start $started.AddMinutes(7) -Dies $false))
+Invoke-Scenario 'host-reports-a-stubborn-member' {
+    $d = New-Descriptor
+    Update-ReviewMacProcessGroupKnownMembers -Descriptor $d -HostReport ([pscustomobject]@{ members = @([pscustomobject]@{ pid = 900080; started_at = $started.AddMinutes(7).ToString('o') }) })
+    $s = Stop-ReviewMacProcessGroup -Descriptor $d -GraceSeconds 0
+    [pscustomobject]@{ reason = $s.reason; known = @($d.known_members | ForEach-Object { [int]$_.pid }) }
+}
+
+# The host said its group was empty when it ended; whoever is in a group with that number now is not the review's.
+New-World -Table (& $strangerGroup)
+Invoke-Scenario 'host-reports-an-empty-group' {
+    $d = New-Descriptor
+    Update-ReviewMacProcessGroupKnownMembers -Descriptor $d -HostReport ([pscustomobject]@{ members = @() })
+    $s = Stop-ReviewMacProcessGroup -Descriptor $d -GraceSeconds 0
+    [pscustomobject]@{ reason = $s.reason; known = @($d.known_members | ForEach-Object { [int]$_.pid }) }
+}
 
 # --- the shared path: the caller says whether its own run started the process ---------------------------------------
 $ownRun = @{}

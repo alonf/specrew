@@ -457,6 +457,48 @@ Describe 'E116: a process group is signalled only while it is provably the revie
         }
     }
 
+    # E194: the run's own stop comes after its host, the group's leader, has ended and been reaped, so the number is free.
+    # It signals only a group in which a process the run saw while the host led it is still running, with its start time.
+    Context 'macOS: the run''s own stop proves the group before its first signal (E194)' {
+        It 'signals nothing, and writes down whom it left alone, when <Case>' -TestCases @(
+            @{ Case = 'a stranger''s new group has the number'; Scenario = 'stop-group-recycled-after-the-host-ended'; Left = @('stranger', 'strangers-child') }
+            @{ Case = 'no process in the group was ever seen by the run'; Scenario = 'stop-no-member-was-seen'; Left = @('unknown') }
+            @{ Case = 'the descriptor carries no look at all'; Scenario = 'stop-descriptor-without-a-look'; Left = @('reviewer') }
+        ) {
+            param($Case, $Scenario, $Left)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -BeNullOrEmpty -Because 'an unprovable number is left alone'
+            @($r.left) | Should -Be $Left
+            $r.returned.reason | Should -Be 'group-not-provable'
+            $spared = @($r.returned.journal | Where-Object { $_.event -eq 'process-spared' -and $_.reason -eq 'group-not-provable' })
+            $spared.Count | Should -Be $Left.Count
+        }
+
+        It 'counts a process born while the host leads the group' {
+            $r = Get-E116 'look-while-the-host-leads'
+            @($r.returned) | Should -Be @(900001, 900002, 900070)
+        }
+
+        It 'keeps what it saw before when the host has ended and a stranger has the number' {
+            $r = Get-E116 'look-after-the-host-ended'
+            @($r.returned) | Should -Be @(900001, 900002)
+        }
+
+        It 'ends a process the host saw in its group last, after it asked the group to end' {
+            $r = Get-E116 'host-reports-a-stubborn-member'
+            @($r.returned.known) | Should -Be @(900080)
+            $r.sent | Should -Be 'TERM KILL'
+            @($r.left).Count | Should -Be 0
+        }
+
+        It 'signals nothing when the host said its group was empty as it ended' {
+            $r = Get-E116 'host-reports-an-empty-group'
+            @($r.returned.known).Count | Should -Be 0
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left) | Should -Be @('stranger', 'strangers-child')
+        }
+    }
+
     Context 'the shared stop and close' {
         It 'signals nothing for <Case> when the leader is gone (R10, R14)' -TestCases @(
             @{ Case = 'a stop from a stored record'; Scenario = 'shared-stop-from-a-record-leader-gone' }
