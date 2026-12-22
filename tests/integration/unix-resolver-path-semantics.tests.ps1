@@ -132,3 +132,4 @@ if ($script:Failures.Count -gt 0) {
     exit 1
 }
 Write-Host "`nunix-resolver-path-semantics: all assertions pass" -ForegroundColor Green
+exit 0
