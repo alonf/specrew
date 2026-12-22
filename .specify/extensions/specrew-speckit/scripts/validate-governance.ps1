@@ -1072,7 +1072,7 @@ function Test-ReviewDerivedIndependenceBlock {
         }
         $derivedForAbsent = Get-SpecrewDerivedIndependenceBlock -ProjectRoot $ProjectRoot
         if ($observedAuthorship -cne 'unattributed') {
-            $Errors.Add(("review.md carries no derived independent-review block, and this record was written after the block existed (its authorship was observed: {0}). The block states the machine-checkable part of the independence claim and is recomputed at validation, so it belongs beside whatever the record asserts. Add it:{1}{2}" -f $observedAuthorship, [Environment]::NewLine, $derivedForAbsent))
+            $Errors.Add(("review.md carries no derived independent-review block, and this record was written after the block existed (its authorship was observed: {0}). The block states the machine-checkable part of the independence claim and is recomputed at validation, so it belongs beside whatever the record asserts. Paste the block below into review.md exactly as printed - pasting it unchanged is the intended remedy, and an edited copy is refused again:{1}{2}" -f $observedAuthorship, [Environment]::NewLine, $derivedForAbsent))
         }
         else {
             Write-TrustHardeningWarning -Category 'review-independence-block-absent' -Detail (
@@ -1082,7 +1082,7 @@ function Test-ReviewDerivedIndependenceBlock {
     }
     $derived = Get-SpecrewDerivedIndependenceBlock -ProjectRoot $ProjectRoot
     if ([string]$embedded -cne [string]$derived) {
-        $Errors.Add(("review.md carries a derived independent-review block that does not match what this project's review store derives. The block states the machine-checkable part of the independence claim and is recomputed at validation, so it cannot be authored or edited by hand. Replace it with the derived block, or remove it and state plainly what the record's independence rests on. Derived:{0}{1}" -f [Environment]::NewLine, $derived))
+        $Errors.Add(("review.md carries a derived independent-review block that does not match what this project's review store derives. The block states the machine-checkable part of the independence claim and is recomputed at validation, so a copy that differs from the derived one is refused. To replace it, paste the derived block below exactly as printed - pasting it unchanged is the intended remedy - or remove it and state plainly what the record's independence rests on. Derived:{0}{1}" -f [Environment]::NewLine, $derived))
     }
 }
 
