@@ -53,6 +53,17 @@ function Get-SpecrewProcessStartTime {
     finally { if ($null -ne $p) { $p.Dispose() } }
 }
 
+function Test-SpecrewProcessNumberHeld {
+    # Whether a running process holds the number at all, whatever can be read about it. Get-SpecrewProcessStartTime
+    # gives $null both when no process has the number and when one does but its start time cannot be read (macOS
+    # proc_pidinfo on another user's process); a caller that would act on "not running" asks this first (E196).
+    param([Parameter(Mandatory)][int]$ProcessId)
+    $p = $null
+    try { $p = Get-Process -Id $ProcessId -ErrorAction Stop; return ($null -ne $p) }
+    catch { return $false }
+    finally { if ($null -ne $p) { try { $p.Dispose() } catch { $null = $_ } } }
+}
+
 function Write-SpecrewProcessKillRecord {
     # One journal record to the caller's list and/or JSONL file. Never throws: a journal failure cannot change a kill.
     param(
@@ -721,6 +732,13 @@ function Stop-SpecrewProcessContainment {
                     -Reason $(if ($null -eq $rootStart) { 'identity-unproven' } else { 'identity-mismatch' }) -RootPid $rootPid -Mode $mode
                 return
             }
+            # E196: a process holds the leader's number but its start time cannot be read. That is not our ended
+            # leader, so the number is not closed as ours (R11 applies only when no process holds it): missed, never
+            # misdirected.
+            if ($null -eq $leader -and (Test-SpecrewProcessNumberHeld -ProcessId $pgid)) {
+                Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $pgid -Image $null -StartedAt $null -Reason 'identity-unreadable' -RootPid $rootPid -Mode $mode
+                return
+            }
             if ($null -eq $leader -and -not $StartedByThisRun) {
                 Write-SpecrewGroupSparedRecord -Look (Get-SpecrewProcessGroupMembers -ProcessGroupId $pgid) -ProcessGroupId $pgid -Reason 'leader-not-running' -Journal $Journal -JournalPath $JournalPath
                 return
@@ -778,6 +796,11 @@ function Close-SpecrewProcessContainment {
         if ($null -ne $leader -and -not (Test-SpecrewProcessStartMatch -Observed $leader.started_at -Expected $rootStart)) {
             Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $pgid -Image $leader.image -StartedAt $leader.started_at `
                 -Reason $(if ($null -eq $rootStart) { 'identity-unproven' } else { 'identity-mismatch' }) -RootPid ([int]$Containment.child_pid) -Mode 'pgid'
+            return
+        }
+        # E196: the number is held by a process whose start time cannot be read; not our ended leader.
+        if ($null -eq $leader -and (Test-SpecrewProcessNumberHeld -ProcessId $pgid)) {
+            Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $pgid -Image $null -StartedAt $null -Reason 'identity-unreadable' -RootPid ([int]$Containment.child_pid) -Mode 'pgid'
             return
         }
         $left = Get-SpecrewProcessGroupMembers -ProcessGroupId $pgid
