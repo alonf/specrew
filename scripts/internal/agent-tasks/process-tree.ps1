@@ -224,8 +224,9 @@ function Get-SpecrewProcessTreeDescendants {
 
 function Stop-SpecrewVerifiedProcess {
     # Kill ONE process, and only if it is still the process the decision was made on: open it, compare its start
-    # time with -ExpectedStartedAt, and kill that same handle. -Graceful asks it to close instead (Windows:
-    # `taskkill /PID` without /T or /F; Unix: SIGTERM). Journals the kill, the spare or the failure. Never throws.
+    # time with -ExpectedStartedAt, and kill that same handle (on Windows the handle is opened first and held through
+    # the kill, E193). -Graceful asks it to close instead (Windows: `taskkill /PID` without /T or /F, while the handle
+    # is held; Unix: SIGTERM). Journals the kill, the spare or the failure. Never throws.
     param(
         [Parameter(Mandatory)][int]$ProcessId,
         [AllowNull()]$ExpectedStartedAt,
@@ -240,6 +241,23 @@ function Stop-SpecrewVerifiedProcess {
     $p = $null
     try {
         try { $p = Get-Process -Id $ProcessId -ErrorAction Stop } catch { return }
+        # Feature 207 E193: the handle first, held until this function returns. A Process found by its number holds no
+        # handle: reading StartTime opens one and closes it, Kill() opens another by the number, and taskkill acts on the
+        # number, so a process that exits between the check and the kill can hand its number to another, which would be
+        # killed. Windows does not reuse a number while a handle to the process is open, and once SafeHandle is read .NET
+        # answers StartTime and Kill() through it. A process whose handle cannot be opened cannot be proven: it is spared.
+        # PowerShell turns an exception in a property getter into $null on member access, so the value is checked, not
+        # only the catch (measured: (Get-Process -Id 4).SafeHandle is $null with no error when not elevated).
+        if ($IsWindows) {
+            $heldHandle = $null
+            try { $heldHandle = $p.SafeHandle } catch { $heldHandle = $null }
+            if ($null -eq $heldHandle -or ($heldHandle -is [System.Runtime.InteropServices.SafeHandle] -and $heldHandle.IsInvalid)) {
+                $spareImage = $Image
+                if ([string]::IsNullOrWhiteSpace($spareImage)) { try { $spareImage = [string]$p.ProcessName } catch { $spareImage = $null } }
+                Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $ProcessId -Image $spareImage -StartedAt $null -Reason 'handle-unavailable' -RootPid $RootPid -Mode $Mode
+                return
+            }
+        }
         $observed = $null
         try { $observed = $p.StartTime.ToUniversalTime() } catch { $observed = $null }
         $img = $Image
