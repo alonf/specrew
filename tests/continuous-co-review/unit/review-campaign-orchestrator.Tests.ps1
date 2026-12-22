@@ -33,9 +33,10 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
             param(
                 [Parameter(Mandatory)]$Context, [string]$Run = 'run-one', [string]$Reservation = 'res-one',
                 [Parameter(Mandatory)]$Target, [Parameter(Mandatory)]$Harness, [Parameter(Mandatory)]$Runtime,
-                [scriptblock]$ProgressSink, [int]$TimeoutSeconds = 900
+                [scriptblock]$ProgressSink, [int]$TimeoutSeconds = 900, $ClockPort
             )
-            return Invoke-ReviewCampaignRun -StoreRoot $Context.store -StagingRoot $Context.staging -CampaignId cmp-demo -RunId $Run -ReservationId $Reservation -TargetLineage lin-code -TargetPort $Target -HarnessPort $Harness -RuntimePort $Runtime -VerificationPort (New-ReviewFixtureVerificationPort) -ClockPort (New-OrchestratorClock) -PromptPath $Context.prompt -ProgressSink $ProgressSink -TimeoutSeconds $TimeoutSeconds -AuthorityConfigPath $Context.config
+            if ($null -eq $ClockPort) { $ClockPort = New-OrchestratorClock }
+            return Invoke-ReviewCampaignRun -StoreRoot $Context.store -StagingRoot $Context.staging -CampaignId cmp-demo -RunId $Run -ReservationId $Reservation -TargetLineage lin-code -TargetPort $Target -HarnessPort $Harness -RuntimePort $Runtime -VerificationPort (New-ReviewFixtureVerificationPort) -ClockPort $ClockPort -PromptPath $Context.prompt -ProgressSink $ProgressSink -TimeoutSeconds $TimeoutSeconds -AuthorityConfigPath $Context.config
         }
         function script:New-OrchestratorGitRepo {
             param([string]$Path)
@@ -101,6 +102,44 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         @($events).Count | Should -BeGreaterThan 2
         @($events | Where-Object { $_.authority }).Count | Should -Be 0
         @($events | Where-Object { $null -ne $_.validated_finding_count -and $_.stage -ne 'terminal' }).Count | Should -Be 0
+    }
+
+    # Feature 207 E192: the stored duration is paired with started_at, the invocation time, and its ceiling is sized for the
+    # invocation, its grace and the controller's overhead. A preflight of nearly two hours followed by a ten-minute review
+    # measured 7,882 s from the attempt's start and the finished review could not be stored. The monotonic reads in a
+    # successful run are: the attempt's start, the invocation's start, the end.
+    It 'stores a finished review after a long preflight: the duration measures the invocation, as started_at does (E192)' {
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e192-long-preflight')
+        $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T00:00:00Z').AddSeconds($_).ToString('o') })
+        $clock = New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(0, 7000000, 7600000)
+        $result = Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) -Runtime (New-ReviewFixtureRuntimePort)
+        $result.status | Should -Be 'terminal' -Because $result.reason
+        $result.result.duration_ms | Should -Be 600000 -Because 'the 7,000 s preflight is not part of the interval that started_at opens'
+        $recovery = Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-one/recovery.json') | ConvertFrom-Json
+        [long]$recovery.invocation_started_monotonic_ms | Should -Be 7000000 -Because 'the recovery fact names the invocation start, the same one the result uses'
+    }
+
+    It 'still refuses to store an invocation longer than the ceiling (E192)' {
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e192-over-ceiling')
+        $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T00:00:00Z').AddSeconds($_).ToString('o') })
+        $ceiling = [long](Get-ReviewAuthorityTimingLimits).max_duration_ms
+        $clock = New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(0, 100, (100 + $ceiling + 1))
+        { Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) -Runtime (New-ReviewFixtureRuntimePort) } |
+            Should -Throw '*out-of-range:duration_ms*'
+    }
+
+    It 'recovers an unclosed run with the invocation interval, not the attempt interval (E192)' {
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e192-recovery')
+        $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T00:00:00Z').AddSeconds($_).ToString('o') })
+        $clock = New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(0, 7000000, 7100000)
+        $target = New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one
+        $result = Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target $target -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) -Runtime (New-ReviewFixtureRuntimePort -Outcome abandoned -TerminationVerified $false -Containment unknown -FailureReason 'fixture controller crash')
+        $result.status | Should -Be 'awaiting-termination-verification'
+        $recoveryClock = New-ReviewFixtureClockPort -UtcValues @('2026-07-16T02:00:00Z') -MonotonicValues @(7600000)
+        $recovered = Invoke-ReviewRunReconciliation -StoreRoot $context.store -CampaignId cmp-demo -RunId run-one -TargetLineage lin-code `
+            -TargetPort $target -RuntimePort (New-ReviewFixtureRuntimePort) -ClockPort $recoveryClock
+        $recovered.status | Should -Be 'terminal'
+        $recovered.result.duration_ms | Should -Be 600000 -Because 'the reconciler measures from the invocation start the recovery fact records'
     }
 
     It 'contains output-producing progress renderers across the real orchestration call path' {
