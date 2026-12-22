@@ -1548,7 +1548,7 @@ function Test-NoGapClosurePolicy {
         }
 
         if ($deferEntries.Count -eq 0) {
-            $Errors.Add("Deferred gap entries require a canonical defer entry with approving human in .squad\\decisions.md for $relativeIteration")
+            $Errors.Add("Deferred gap entries require a canonical defer entry with approving human in .squad\decisions.md for $relativeIteration")
             continue
         }
 
@@ -1556,7 +1556,7 @@ function Test-NoGapClosurePolicy {
         if ($requirementMatch.Success) {
             $matchingRequirement = @($deferEntries | Where-Object { [string]$_.AffectedRequirement -eq $requirementMatch.Groups[1].Value })
             if ($matchingRequirement.Count -eq 0) {
-                $Errors.Add("Deferred gap for $($requirementMatch.Groups[1].Value) is missing a matching defer entry in .squad\\decisions.md")
+                $Errors.Add("Deferred gap for $($requirementMatch.Groups[1].Value) is missing a matching defer entry in .squad\decisions.md")
             }
         }
     }
