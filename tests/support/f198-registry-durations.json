@@ -1,5 +1,5 @@
 {
-  "purpose": "Measured seconds per F-198 registry suite, the dispatch order of tests/f198-regression-suite.ps1 (longest first). Built by tests/support/update-registry-durations.ps1 from green runs only; a suite not listed gets the runner's default price.",
+  "purpose": "Measured seconds per F-198 registry suite, the prices tests/f198-regression-suite.ps1 splits the registry into shards by. Each value is the median over the green runs named in built_from; a suite not listed gets the runner's default price.",
   "statistic": "median over built_from",
   "built_from": [
     {
@@ -135,7 +135,6 @@
     "tests/unit/drift-class-closure.Tests.ps1": 3.3,
     "tests/unit/feature-051-file-classification.tests.ps1": 3.4,
     "tests/unit/full-sweep-direct-exit.tests.ps1": 3.8,
-    "tests/unit/full-sweep-shard-partition.tests.ps1": 68.6,
     "tests/unit/gate-preflight.Tests.ps1": 16.8,
     "tests/unit/lens-acknowledgment.tests.ps1": 1.9,
     "tests/unit/lens-conduct-delivery.tests.ps1": 1.2,
