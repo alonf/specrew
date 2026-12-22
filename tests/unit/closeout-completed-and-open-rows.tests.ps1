@@ -129,8 +129,9 @@ Describe 'The closeout crossing is not opened while the hardening gate has open 
     # Feature 207 E191: the governance check refuses these items only once plan.md is at complete, and complete is written
     # by the closeout verdict capture whose last act is the seal - so the gap showed only after the seal. T036 listed the
     # items in the pending-verdict artifact, but only as advice. Now the retro -> iteration-closeout crossing is not minted
-    # while any is open: no crossing, no marker, no capture, no seal. The refusal names the file, each item and both
-    # honest routes, and says the approvals already recorded are unchanged.
+    # while a concern row the check refuses at complete is open: no crossing, no marker, no capture, no seal. The refusal
+    # names the file, each concern and both honest routes, and says the approvals already recorded are unchanged. The two
+    # verification lines stay listed advice (reviewer ruling for beta44; E205 holds the design question for beta45).
     BeforeAll {
         function Invoke-RetroArrivalRaw {
             param($Fixture)
@@ -176,8 +177,9 @@ Describe 'The closeout crossing is not opened while the hardening gate has open 
         $r.Output | Should -Match 'quality/hardening-gate\.md'
         $r.Output | Should -Match "concern 'security-surface'"
         $r.Output | Should -Not -Match "concern 'test-integrity-targets'"
-        $r.Output | Should -Match 'Post-Implementation Verification'
-        $r.Output | Should -Match 'Verified At'
+        # Reviewer ruling for beta44 (B): the refusal covers the concern rows only - what Test-Phase2HardeningGate refuses at
+        # complete. No check refuses a pending verification line today (E205), so the arrival does not either.
+        $r.Output | Should -Not -Match 'Verified At' -Because 'the verification lines are listed advice, not refusals'
         $r.Output | Should -Match 'runtime-evidence' -Because 'route (i): record the runtime evidence'
         $r.Output | Should -Match 'not-needed' -Because 'route (ii): the closure the rule accepts without runtime proof'
         $r.Output | Should -Match 'unchanged'
@@ -194,11 +196,13 @@ Describe 'The closeout crossing is not opened while the hardening gate has open 
         $r.Output | Should -Not -Match 'Verified At is not recorded'
     }
 
-    It 'a pending Verified At alone is refused (the governance check refuses it at complete too)' {
+    It 'a pending Verified At alone arrives, and the artifact lists it for the packet (T036 advice; E205 for beta45)' {
         $f = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:MetadataOnlyGate
         $r = Invoke-RetroArrivalRaw -Fixture $f
-        $r.Artifact | Should -Not -Match 'retro -> iteration-closeout'
-        $r.Output | Should -Match 'Verified At'
+        $r.Artifact | Should -Match 'Boundary to ask for: retro -> iteration-closeout' -Because 'no check refuses a pending verification line at complete'
+        $r.Artifact | Should -Match 'Open in quality/hardening-gate\.md'
+        $r.Artifact | Should -Match 'Verified At is not recorded'
+        $r.Refusals.Count | Should -Be 0
     }
 
     It 'the closure the rule accepts without runtime proof (planning-time-analysis, not-needed) arrives' {
@@ -217,6 +221,10 @@ Describe 'The closeout crossing is not opened while the hardening gate has open 
         $open = New-SpecrewPendingCrossingScope -LastAuthorizedBoundary 'retro' -WorkingBoundary 'retro' -BoundaryCommitHash 'aaaaaaaa' -ArtifactStateId 'bbbbbbbb' `
             -OpenNextCrossingWhenBoundaryAuthorized -ProjectRoot $closed.Root -FeatureRef '001-test-feature' -IterationNumber '001' 2>$null
         [string]$open['to_boundary'] | Should -Be 'iteration-closeout' -Because 'with the gate closed the same call opens the crossing'
+        $metadataOnly = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:MetadataOnlyGate
+        $listed = New-SpecrewPendingCrossingScope -LastAuthorizedBoundary 'retro' -WorkingBoundary 'retro' -BoundaryCommitHash 'aaaaaaaa' -ArtifactStateId 'bbbbbbbb' `
+            -OpenNextCrossingWhenBoundaryAuthorized -ProjectRoot $metadataOnly.Root -FeatureRef '001-test-feature' -IterationNumber '001' 2>$null
+        [string]$listed['to_boundary'] | Should -Be 'iteration-closeout' -Because 'a pending verification line alone does not stop the crossing'
     }
 
     It 'lists nothing when the gate is closed' {
