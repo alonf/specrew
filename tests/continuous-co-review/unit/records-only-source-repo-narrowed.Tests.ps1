@@ -516,6 +516,50 @@ Describe 'records by kind and by named place (round 2 finding, finding-7a5e1b6f0
         @($fromShared | Where-Object { $_ -like '*quality/check.ps1=True' }).Count | Should -Be 0 -Because 'a script under quality/ is not a record (round 2 finding)'
     }
 
+    It 'every file the reviewer scaffold writes is a record in both bodies, derived from the scaffold''s own write calls (E198)' {
+        # Feature 207 E198: scaffold-reviewer-artifacts.ps1 writes specs/<feature>/current-architecture.md at the feature level,
+        # and neither record list named it, so the scaffold's own write after the final round counted as source. The list
+        # of what the scaffold writes is read from the scaffold itself - every Write-ScaffoldFile / Write-MissingScaffoldFile
+        # target, traced to its Join-Path - so a file it starts writing later is held to the same rule.
+        $scaffold = Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($scaffold, [ref]$null, [ref]$null)
+        $assignments = @{}
+        foreach ($a in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+            if ($a.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { continue }
+            $cmd = $a.Right.Find({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Join-Path' }, $true)
+            if ($null -eq $cmd -or $cmd.CommandElements.Count -ne 3) { continue }
+            $base = $cmd.CommandElements[1]; $leaf = $cmd.CommandElements[2]
+            if ($base -is [System.Management.Automation.Language.VariableExpressionAst] -and $leaf -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                $assignments[$a.Left.VariablePath.UserPath] = @($base.VariablePath.UserPath, $leaf.Value)
+            }
+        }
+        $folders = @{ resolvedIterationDirectory = 'specs/001-fixture/iterations/001/'; qualityDirectory = 'specs/001-fixture/iterations/001/quality/'; specDirectory = 'specs/001-fixture/' }
+        $written = [Collections.Generic.List[string]]::new()
+        foreach ($call in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in @('Write-ScaffoldFile', 'Write-MissingScaffoldFile') }, $true)) {
+            $elements = @($call.CommandElements)
+            $at = -1
+            for ($i = 0; $i -lt $elements.Count; $i++) { if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$i].ParameterName -eq 'TargetPath') { $at = $i + 1 } }
+            if ($at -lt 1 -or $at -ge $elements.Count -or $elements[$at] -isnot [System.Management.Automation.Language.VariableExpressionAst]) { continue }
+            $var = $elements[$at].VariablePath.UserPath
+            $assignments.ContainsKey($var) | Should -BeTrue -Because "the scaffold's write target `$$var traces to one Join-Path"
+            $baseVar, $leafName = $assignments[$var]
+            $folders.ContainsKey($baseVar) | Should -BeTrue -Because "`$$var is written under `$$baseVar, a folder this test maps"
+            $written.Add($folders[$baseVar] + $leafName)
+        }
+        $written.Count | Should -BeGreaterOrEqual 12 -Because ('the scaffold writes at least twelve files today: ' + ($written -join ', '))
+        $written | Should -Contain 'specs/001-fixture/current-architecture.md'
+        $probeFile = Join-Path $script:Temp 'scaffold-probes.txt'
+        [IO.File]::WriteAllLines($probeFile, [string[]]$written)
+        $gateOnly = "Set-StrictMode -Version Latest; . '$script:GatePath'; foreach (`$p in [IO.File]::ReadAllLines('$probeFile')) { '{0}={1}' -f `$p, [bool](Test-ReviewCampaignPathIsFeatureProcessRecord -Path `$p -FeatureId '001-fixture' -Comparison ([StringComparison]::OrdinalIgnoreCase)) }"
+        $shared = "Set-StrictMode -Version Latest; . '$script:SharedGovernance'; foreach (`$p in [IO.File]::ReadAllLines('$probeFile')) { '{0}={1}' -f `$p, [bool](Test-SpecrewLifecycleExecutionRecordPath -Path `$p -FeatureId '001-fixture') }"
+        $fromShared = @(& pwsh -NoProfile -NonInteractive -Command $shared 2>&1 | ForEach-Object { [string]$_ })
+        $fromGate = @(& pwsh -NoProfile -NonInteractive -Command $gateOnly 2>&1 | ForEach-Object { [string]$_ })
+        @($fromShared | Where-Object { $_ -notlike '*=True' }) | Should -BeNullOrEmpty -Because ('the shared body reads every scaffold output as a record: ' + ($fromShared -join '; '))
+        @($fromGate | Where-Object { $_ -notlike '*=True' }) | Should -BeNullOrEmpty -Because ('the gate''s fallback body reads every scaffold output as a record: ' + ($fromGate -join '; '))
+        $fromShared.Count | Should -Be $written.Count
+        $fromGate.Count | Should -Be $written.Count
+    }
+
     It 'the closeout seal in an iteration folder is a record in both bodies, and the same name at the feature level is not (E190)' {
         # Feature 207 E190: the closeout writes .specrew-iteration-seal.json into the iteration folder as its last act; it
         # was not a record file, so it counted as source and the closeout's own write could make a review out of date.
