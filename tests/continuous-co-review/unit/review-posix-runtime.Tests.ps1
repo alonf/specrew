@@ -599,6 +599,21 @@ Describe 'E116: a process group is signalled only while it is provably the revie
             $r.sent | Should -Be 'TERM'
             @($r.left) | Should -Be @('stranger')
         }
+
+        # E196: an unreadable start time is not an ended leader. The number is held, so the group is left alone and the
+        # journal says why; nothing is signalled by the number.
+        It 'signals nothing when a process with an unreadable start time holds the leader''s number: <Case> (E196)' -TestCases @(
+            @{ Case = 'the run''s own stop'; Scenario = 'shared-own-stop-leader-number-unreadable' }
+            @{ Case = 'the run''s own close'; Scenario = 'shared-own-close-leader-number-unreadable' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.error | Should -BeNullOrEmpty
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left) | Should -Be @('unreadable-holder')
+            $records = @($r.returned)
+            @($records | Where-Object { $_.event -eq 'process-spared' -and $_.reason -eq 'identity-unreadable' -and [int]$_.pid -eq 900001 }).Count | Should -Be 1
+        }
     }
 }
 

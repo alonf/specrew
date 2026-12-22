@@ -325,5 +325,16 @@ Invoke-Scenario 'shared-stop-from-a-record-list-unreadable' { Stop-SpecrewProces
 New-World -Table @((& $ours $false)) -PsFailsFirst 2
 Invoke-Scenario 'shared-own-close-list-readable-at-the-third-try' { Close-SpecrewProcessContainment -Containment (New-Containment) @ownRun }
 
+# E196: the leader's number is held by a process whose start time cannot be read (macOS proc_pidinfo on another user's
+# process). That is not "our leader has ended": the run's own stop and close must not close the group by its number.
+$unreadableHolder = { New-FakeProcess -Id $leader -Group $leader -Name 'unreadable-holder' -Start $later -Unreadable $true }
+$journal = [System.Collections.Generic.List[object]]::new()
+New-World -Table @((& $unreadableHolder))
+Invoke-Scenario 'shared-own-stop-leader-number-unreadable' { Stop-SpecrewProcessContainment -Containment (New-Containment) -GraceSeconds 0 -Journal $journal @ownRun; , @($journal) }
+
+$journal = [System.Collections.Generic.List[object]]::new()
+New-World -Table @((& $unreadableHolder))
+Invoke-Scenario 'shared-own-close-leader-number-unreadable' { Close-SpecrewProcessContainment -Containment (New-Containment) -Journal $journal @ownRun; , @($journal) }
+
 $global:World = $null
 'E116-RESULTS ' + ($results | ConvertTo-Json -Depth 8 -Compress)
