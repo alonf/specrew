@@ -125,16 +125,98 @@ Describe 'The mirror write that moves plan.md to complete writes the Completed d
     }
 }
 
-Describe 'The closeout arrival names the hardening gate''s open items before the verdict (FR-018, SC-011)' {
-    It 'lists each open row and the pending verification lines in the pending-verdict artifact' {
-        $f = New-CloseoutFixture -PlanBody "# Iteration Plan: 001`n`n**Status**: retro`n**Started**: 2026-11-10`n**Completed**:`n" -GateBody $script:OpenGate
-        $artifact = Invoke-RetroArrival -Fixture $f
-        $artifact | Should -Match 'Boundary to ask for: retro -> iteration-closeout'
-        $artifact | Should -Match 'Open in quality/hardening-gate\.md'
-        $artifact | Should -Match "concern 'security-surface'"
-        $artifact | Should -Not -Match "concern 'test-integrity-targets'"
-        $artifact | Should -Match 'Post-Implementation Verification'
-        $artifact | Should -Match 'Verified At'
+Describe 'The closeout crossing is not opened while the hardening gate has open items (207 E191)' {
+    # Feature 207 E191: the governance check refuses these items only once plan.md is at complete, and complete is written
+    # by the closeout verdict capture whose last act is the seal - so the gap showed only after the seal. T036 listed the
+    # items in the pending-verdict artifact, but only as advice. Now the retro -> iteration-closeout crossing is not minted
+    # while any is open: no crossing, no marker, no capture, no seal. The refusal names the file, each item and both
+    # honest routes, and says the approvals already recorded are unchanged.
+    BeforeAll {
+        function Invoke-RetroArrivalRaw {
+            param($Fixture)
+            $root = $Fixture.Root
+            $null = & git -C $root init --quiet 2>&1
+            $null = & git -C $root add -A 2>&1
+            $null = & git -C $root -c user.email=t@specrew.local -c user.name=T commit -m seed --quiet 2>&1
+            $null = & git -C $root branch -M main 2>&1
+            $null = & git -C $root checkout -q -b 001-test-feature 2>&1
+            $errFile = Join-Path $root '.sync-stderr.txt'
+            $out = @(& pwsh -NoProfile -File $script:SyncScript -ProjectPath $root -BoundaryType retro -FeatureRef 001-test-feature -IterationNumber 001 -AuthCommitHash HEAD 2>$errFile | ForEach-Object { [string]$_ })
+            $exit = $LASTEXITCODE
+            $err = if (Test-Path -LiteralPath $errFile) { Get-Content -LiteralPath $errFile -Raw } else { '' }
+            $artifact = Join-Path $root '.specrew\runtime\pending-verdict-stop.md'
+            $journal = Join-Path $root '.specrew\runtime\handover-journal.jsonl'
+            $ctx = Get-Content -LiteralPath (Join-Path $root '.specrew\start-context.json') -Raw | ConvertFrom-Json
+            $crossing = $null
+            if ($ctx.boundary_enforcement.PSObject.Properties.Name -contains 'pending_crossing') { $crossing = $ctx.boundary_enforcement.pending_crossing }
+            return [pscustomobject]@{
+                Output   = ($out -join "`n")
+                Errors   = [string]$err
+                Exit     = $exit
+                Artifact = $(if (Test-Path -LiteralPath $artifact -PathType Leaf) { Get-Content -LiteralPath $artifact -Raw -Encoding UTF8 } else { '' })
+                Refusals = @($(if (Test-Path -LiteralPath $journal -PathType Leaf) { Get-Content -LiteralPath $journal -Encoding UTF8 | Where-Object { $_ -match '"event":"closeout-crossing-not-minted-hardening-open"' } }))
+                Crossing = $crossing
+                Ledger   = $ctx.boundary_enforcement
+            }
+        }
+        $script:Plan = "# Iteration Plan: 001`n`n**Status**: retro`n**Started**: 2026-11-10`n**Completed**:`n"
+        $script:ConcernOnlyGate = $script:ClosedGate.Replace('| `test-integrity-targets` |', '| `security-surface` | `security` | `addressed` | `planning-time-analysis` | `pending-post-implementation` | input validation | true | |' + "`n" + '| `test-integrity-targets` |')
+        $script:MetadataOnlyGate = $script:ClosedGate.Replace('**Verified At**: 2026-11-15T10:00:00Z', '**Verified At**: pending')
+        $script:NotNeededGate = $script:ClosedGate.Replace('| `test-integrity-targets` |', '| `security-surface` | `security` | `addressed` | `planning-time-analysis` | `not-needed` | input validation | true | |' + "`n" + '| `test-integrity-targets` |')
+        $script:ConcernOnlyGate.Contains('security-surface') | Should -BeTrue -Because 'the fixture adds the open concern'
+        $script:NotNeededGate.Contains('not-needed') | Should -BeTrue -Because 'the fixture adds the not-needed concern'
+    }
+
+    It 'an open gate mints no retro -> iteration-closeout crossing, and the refusal names the file, each item and both routes' {
+        $f = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:OpenGate
+        $r = Invoke-RetroArrivalRaw -Fixture $f
+        $r.Artifact | Should -Not -Match 'retro -> iteration-closeout' -Because 'no verdict is asked for while the gate is open'
+        $r.Crossing | Should -BeNullOrEmpty -Because 'no crossing is minted'
+        $r.Ledger.last_authorized_boundary | Should -Be 'retro' -Because 'the approvals already recorded are unchanged'
+        $r.Output | Should -Match 'quality/hardening-gate\.md'
+        $r.Output | Should -Match "concern 'security-surface'"
+        $r.Output | Should -Not -Match "concern 'test-integrity-targets'"
+        $r.Output | Should -Match 'Post-Implementation Verification'
+        $r.Output | Should -Match 'Verified At'
+        $r.Output | Should -Match 'runtime-evidence' -Because 'route (i): record the runtime evidence'
+        $r.Output | Should -Match 'not-needed' -Because 'route (ii): the closure the rule accepts without runtime proof'
+        $r.Output | Should -Match 'unchanged'
+        $r.Errors | Should -Match 'quality/hardening-gate\.md' -Because 'the refusal is on stderr too, the FR-024 way'
+        $r.Exit | Should -Be 0 -Because 'a mint refusal keeps the FR-024 convention: the sync exits 0 with no crossing'
+        $r.Refusals.Count | Should -Be 1 -Because 'the refusal is journaled once'
+    }
+
+    It 'one open concern alone is refused' {
+        $f = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:ConcernOnlyGate
+        $r = Invoke-RetroArrivalRaw -Fixture $f
+        $r.Artifact | Should -Not -Match 'retro -> iteration-closeout'
+        $r.Output | Should -Match "concern 'security-surface'"
+        $r.Output | Should -Not -Match 'Verified At is not recorded'
+    }
+
+    It 'a pending Verified At alone is refused (the governance check refuses it at complete too)' {
+        $f = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:MetadataOnlyGate
+        $r = Invoke-RetroArrivalRaw -Fixture $f
+        $r.Artifact | Should -Not -Match 'retro -> iteration-closeout'
+        $r.Output | Should -Match 'Verified At'
+    }
+
+    It 'the closure the rule accepts without runtime proof (planning-time-analysis, not-needed) arrives' {
+        $f = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:NotNeededGate
+        $r = Invoke-RetroArrivalRaw -Fixture $f
+        $r.Artifact | Should -Match 'Boundary to ask for: retro -> iteration-closeout'
+        $r.Refusals.Count | Should -Be 0
+    }
+
+    It 'the constructor every minting path goes through (the approval-time rebind too) returns no scope while the gate is open' {
+        $f = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:OpenGate
+        $scope = New-SpecrewPendingCrossingScope -LastAuthorizedBoundary 'retro' -WorkingBoundary 'retro' -BoundaryCommitHash 'aaaaaaaa' -ArtifactStateId 'bbbbbbbb' `
+            -OpenNextCrossingWhenBoundaryAuthorized -ProjectRoot $f.Root -FeatureRef '001-test-feature' -IterationNumber '001' 2>$null
+        $scope | Should -BeNullOrEmpty
+        $closed = New-CloseoutFixture -PlanBody $script:Plan -GateBody $script:ClosedGate
+        $open = New-SpecrewPendingCrossingScope -LastAuthorizedBoundary 'retro' -WorkingBoundary 'retro' -BoundaryCommitHash 'aaaaaaaa' -ArtifactStateId 'bbbbbbbb' `
+            -OpenNextCrossingWhenBoundaryAuthorized -ProjectRoot $closed.Root -FeatureRef '001-test-feature' -IterationNumber '001' 2>$null
+        [string]$open['to_boundary'] | Should -Be 'iteration-closeout' -Because 'with the gate closed the same call opens the crossing'
     }
 
     It 'lists nothing when the gate is closed' {
