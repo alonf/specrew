@@ -75,6 +75,31 @@ Describe 'CI jobs running the honesty registry carry its tooling (T013 / FR-022)
         }
     }
 
+    # Feature 207 (22 Dec 2026): the Deterministic gate runs in parallel parts, and branch protection names only the
+    # job called "Deterministic gate". A part that job does not need could fail while the required check stays green,
+    # so every part ("Deterministic gate - ...") must be in its needs, and it must run even when a part failed.
+    It 'the required Deterministic gate job needs every part of the gate and runs always' {
+        $blocks = script:Get-WorkflowJobBlocks -Path $script:WorkflowPath
+        $named = @{}
+        foreach ($key in $blocks.Keys) {
+            $nameMatch = [regex]::Match($blocks[$key], '(?m)^    name:\s*(?<name>.+?)\s*$')
+            if ($nameMatch.Success) { $named[$key] = $nameMatch.Groups['name'].Value.Trim('''"') }
+        }
+        $aggregators = @($named.Keys | Where-Object { $named[$_] -ceq 'Deterministic gate' })
+        $aggregators.Count | Should -Be 1 -Because 'exactly one job carries the required check name'
+        $parts = @($named.Keys | Where-Object { $named[$_].StartsWith('Deterministic gate - ', [StringComparison]::Ordinal) } | Sort-Object)
+        $parts.Count | Should -BeGreaterThan 0
+
+        $aggregator = $blocks[$aggregators[0]]
+        $needsMatch = [regex]::Match($aggregator, '(?m)^    needs:\s*\[(?<list>[^\]]*)\]\s*$')
+        $needsMatch.Success | Should -BeTrue -Because 'the required job lists its parts as needs'
+        $needs = @($needsMatch.Groups['list'].Value -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        foreach ($part in $parts) {
+            $needs | Should -Contain $part -Because "part '$part' ('$($named[$part])') must be needed by the required check, or it can fail unseen"
+        }
+        $aggregator | Should -Match '(?m)^    if:\s*always\(\)\s*$' -Because 'a failed or cancelled part must still reach the required check, which then reports red'
+    }
+
     It 'the parity suite still refuses to fake a pass when the tool is absent' {
         # The third-outcome rule is the reason this chore matters; pin that it survives.
         $suite = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'tests/integration/generator-markdown-parity.tests.ps1') -Raw

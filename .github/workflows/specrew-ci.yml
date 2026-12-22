@@ -202,12 +202,16 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File ./tests/integration/Test-LegacyStateReaders.Tests.ps1
 
-  deterministic-gate:
-    name: Deterministic gate
+  # devops/ci-speed: the Deterministic gate ran about 60 steps in one job, after Lint: 29 to 38 minutes of the
+  # 36 to 47 a push waited (Specrew CI 50971331339). The user's word, relayed by the reviewer session, between 11:30
+  # and 11:40 on 22 Dec 2026: "Split it, bring to 207 now". Its steps now run in four parts at once, none after Lint.
+  # Each part copies the old setup steps unchanged and runs its steps unchanged, in their old order. The job
+  # "Deterministic gate" below needs all four and is the check that branch protection names.
+  deterministic-gate-honesty:
+    name: Deterministic gate - honesty registry
     runs-on: ubuntu-latest
-    needs: lint
-    # The explicit F-198 registry alone measured 19.22 minutes on the beta3 release tree.
-    # This job also installs three toolchains and runs the remaining deterministic integration gates.
+    # The explicit F-198 registry alone measured 19.22 minutes on the beta3 release tree, and 11.7 to 15.2 minutes
+    # in Specrew CI in December 2026 (run 50971331339 on this branch). Its 60-minute bound is unchanged.
     timeout-minutes: 60
     steps:
       - name: Checkout code
@@ -263,6 +267,227 @@ jobs:
         shell: pwsh
         timeout-minutes: 30
         run: pwsh -NoProfile -File ./tests/f198-regression-suite.ps1
+
+  deterministic-gate-census-scripts:
+    name: Deterministic gate - census script suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      # The honesty registry below runs generator-markdown-parity, which refuses to fake a pass:
+      # with markdownlint absent it exits 2 as INCONCLUSIVE rather than green. `needs: lint`
+      # ORDERS the jobs but does not share the lint runner's tools, so this lane reported
+      # INCONCLUSIVE on every run (the standing main red carried as a chore from the beta2
+      # closeout). Installing the tool here is what lets the lane report a real result.
+      - name: Install markdownlint-cli
+        run: npm install -g markdownlint-cli
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install specify CLI
+        run: uv tool install --force specify-cli --from "git+https://github.com/github/spec-kit.git@v${SPEC_KIT_VERSION}"
+
+      - name: Install squad CLI
+        # The SDK is named in the same command as the CLI: only then does npm resolve the CLI's "*" to it. A later
+        # install of the CLI alone nests the newest SDK again (see SQUAD_SDK_VERSION above).
+        run: npm install -g "@bradygaster/squad-cli@${SQUAD_VERSION}" "@bradygaster/squad-sdk@${SQUAD_SDK_VERSION}"
+
+      - name: Check squad CLI health
+        # One clear red at install time when an upstream release breaks the installed CLI, not failures in suites
+        # further down. Checks the CLI starts, reports SQUAD_VERSION, and resolves SQUAD_SDK_VERSION.
+        shell: bash
+        run: |
+          root="$(npm root -g)"
+          pkg="$root/@bradygaster/squad-cli/node_modules/@bradygaster/squad-sdk/package.json"
+          [ -f "$pkg" ] || pkg="$root/@bradygaster/squad-sdk/package.json"
+          sdk="$(node -p 'require(process.argv[1]).version' "$pkg" 2>&1)" || sdk="unreadable: $sdk"
+          if ! out="$(squad --version 2>&1)" || ! grep -Fqx "$SQUAD_VERSION" <<<"$out" || [ "$sdk" != "$SQUAD_SDK_VERSION" ]; then
+            echo "::error title=squad CLI is not healthy::expected squad-cli $SQUAD_VERSION with squad-sdk $SQUAD_SDK_VERSION; the CLI resolves squad-sdk $sdk; squad --version printed the lines below"
+            printf '%s\n' "$out"
+            exit 1
+          fi
+          echo "squad CLI healthy: squad-cli $SQUAD_VERSION, squad-sdk $sdk"
+
+      - name: Integration - script suites no lane ran before the test census (F-206 T015)
+        shell: pwsh
+        timeout-minutes: 20
+        # Feature 206 (FR-011, FR-012): these script-style suites ran in no lane, CI step or release manifest
+        # until the test census counted them. Each was read for writes to the real home folder and run alone with
+        # the home hook files hashed before it was listed here (maintainer ruling 2026-11-12). The slow ones are
+        # in .specrew/release-gate-suites.txt instead. Each runs in its own process; every one runs, and the step
+        # fails if any exits non-zero.
+        run: |
+          $suites = @(
+            'tests/integration/brownfield-merge.ps1'
+            'tests/integration/carry-forward-closed-iteration.ps1'
+            'tests/integration/concurrency-sizing.ps1'
+            'tests/integration/descriptive-reference-authored-prose.ps1'
+            'tests/integration/descriptive-reference-excluded-surfaces.ps1'
+            'tests/integration/feature-018-render-budget.ps1'
+            'tests/integration/gap-governance.ps1'
+            'tests/integration/hardening-gate-contract.ps1'
+            'tests/integration/lockout-chain-cap.ps1'
+            'tests/integration/mechanical-findings-contract.ps1'
+            # F-206 T024 (SC-001, maintainer 2026-11-16): its fixture is a temp folder with its own git repository.
+            'tests/integration/project-path-resolution-regression.ps1'
+            'tests/integration/quality-evidence-governance.ps1'
+            'tests/integration/quality-profile-foundation.ps1'
+            'tests/integration/reviewer-artifacts.ps1'
+            'tests/integration/reviewer-closeout-governance.ps1'
+            'tests/integration/reviewer-regression-event.ps1'
+            'tests/integration/reviewer-regression-ledger.ps1'
+            'tests/integration/reviewer-regression-withdrawal.ps1'
+            'tests/integration/specrew-start-auto-continue-preservation.ps1'
+            'tests/integration/specrew-start-baseline-tracking.ps1'
+            'tests/integration/specrew-start-change-detector.ps1'
+            'tests/integration/specrew-start-end-to-end.ps1'
+            'tests/integration/specrew-start-parameter-handling.ps1'
+            'tests/integration/specrew-start-pause-and-confirm.ps1'
+          )
+          $failed = @()
+          foreach ($suite in $suites) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            & pwsh -NoProfile -NonInteractive -File "./$suite"
+            $code = $LASTEXITCODE
+            Write-Host ("RESULT {0}: exit {1} in {2:N0} s" -f $suite, $code, $watch.Elapsed.TotalSeconds)
+            if ($code -ne 0) { $failed += $suite }
+          }
+          # Pester suites whose Unix evidence comes from this runner (F-206 T002, maintainer 2026-11-13).
+          $pesterSuites = @(
+            'tests/unit/overclaim-dirty-check-separator.tests.ps1'
+          )
+          foreach ($suite in $pesterSuites) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $result = Invoke-Pester -Path "./$suite" -PassThru -Output Detailed
+            Write-Host ("RESULT {0}: {1} passed, {2} failed in {3:N0} s" -f $suite, $result.PassedCount, $result.FailedCount, $watch.Elapsed.TotalSeconds)
+            if ($result.FailedCount -gt 0 -or $result.Result -ne 'Passed') { $failed += $suite }
+          }
+          if ($failed.Count -gt 0) { Write-Host ("FAILED ({0}): {1}" -f $failed.Count, ($failed -join ', ')); exit 1 }
+          Write-Host ("All {0} script suites and {1} Pester suites green" -f $suites.Count, $pesterSuites.Count)
+
+  deterministic-gate-bootstrap:
+    name: Deterministic gate - bootstrap suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      # The honesty registry below runs generator-markdown-parity, which refuses to fake a pass:
+      # with markdownlint absent it exits 2 as INCONCLUSIVE rather than green. `needs: lint`
+      # ORDERS the jobs but does not share the lint runner's tools, so this lane reported
+      # INCONCLUSIVE on every run (the standing main red carried as a chore from the beta2
+      # closeout). Installing the tool here is what lets the lane report a real result.
+      - name: Install markdownlint-cli
+        run: npm install -g markdownlint-cli
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install specify CLI
+        run: uv tool install --force specify-cli --from "git+https://github.com/github/spec-kit.git@v${SPEC_KIT_VERSION}"
+
+      - name: Install squad CLI
+        # The SDK is named in the same command as the CLI: only then does npm resolve the CLI's "*" to it. A later
+        # install of the CLI alone nests the newest SDK again (see SQUAD_SDK_VERSION above).
+        run: npm install -g "@bradygaster/squad-cli@${SQUAD_VERSION}" "@bradygaster/squad-sdk@${SQUAD_SDK_VERSION}"
+
+      - name: Check squad CLI health
+        # One clear red at install time when an upstream release breaks the installed CLI, not failures in suites
+        # further down. Checks the CLI starts, reports SQUAD_VERSION, and resolves SQUAD_SDK_VERSION.
+        shell: bash
+        run: |
+          root="$(npm root -g)"
+          pkg="$root/@bradygaster/squad-cli/node_modules/@bradygaster/squad-sdk/package.json"
+          [ -f "$pkg" ] || pkg="$root/@bradygaster/squad-sdk/package.json"
+          sdk="$(node -p 'require(process.argv[1]).version' "$pkg" 2>&1)" || sdk="unreadable: $sdk"
+          if ! out="$(squad --version 2>&1)" || ! grep -Fqx "$SQUAD_VERSION" <<<"$out" || [ "$sdk" != "$SQUAD_SDK_VERSION" ]; then
+            echo "::error title=squad CLI is not healthy::expected squad-cli $SQUAD_VERSION with squad-sdk $SQUAD_SDK_VERSION; the CLI resolves squad-sdk $sdk; squad --version printed the lines below"
+            printf '%s\n' "$out"
+            exit 1
+          fi
+          echo "squad CLI healthy: squad-cli $SQUAD_VERSION, squad-sdk $sdk"
+
+      - name: Bootstrap suite (F-174 hook chain - incl. directive delivery cap, P2)
+        shell: pwsh
+        # The whole tests/bootstrap/*.Tests.ps1 suite was previously validated only manually at review time
+        # (Prop-145 REG-1). Gate it in CI so the F-174 hook-chain guards - notably DirectiveDeliveryCap (the P2
+        # 10K-cap fit) and HostDeliveryPolicy (the per-host pointer/inline policy) - cannot silently regress.
+        run: |
+          $failed = @()
+          Get-ChildItem -Path ./tests/bootstrap -Filter *.Tests.ps1 -File | Sort-Object Name | ForEach-Object {
+            & pwsh -NoProfile -File $_.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $_.Name }
+          }
+          if ($failed.Count -gt 0) { Write-Host "FAILED bootstrap suites: $($failed -join ', ')"; exit 1 }
+          Write-Host "Bootstrap suite: all green"
+
+  deterministic-gate-steps:
+    name: Deterministic gate - workshop, structural and integration steps
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      # The honesty registry below runs generator-markdown-parity, which refuses to fake a pass:
+      # with markdownlint absent it exits 2 as INCONCLUSIVE rather than green. `needs: lint`
+      # ORDERS the jobs but does not share the lint runner's tools, so this lane reported
+      # INCONCLUSIVE on every run (the standing main red carried as a chore from the beta2
+      # closeout). Installing the tool here is what lets the lane report a real result.
+      - name: Install markdownlint-cli
+        run: npm install -g markdownlint-cli
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install specify CLI
+        run: uv tool install --force specify-cli --from "git+https://github.com/github/spec-kit.git@v${SPEC_KIT_VERSION}"
+
+      - name: Install squad CLI
+        # The SDK is named in the same command as the CLI: only then does npm resolve the CLI's "*" to it. A later
+        # install of the CLI alone nests the newest SDK again (see SQUAD_SDK_VERSION above).
+        run: npm install -g "@bradygaster/squad-cli@${SQUAD_VERSION}" "@bradygaster/squad-sdk@${SQUAD_SDK_VERSION}"
+
+      - name: Check squad CLI health
+        # One clear red at install time when an upstream release breaks the installed CLI, not failures in suites
+        # further down. Checks the CLI starts, reports SQUAD_VERSION, and resolves SQUAD_SDK_VERSION.
+        shell: bash
+        run: |
+          root="$(npm root -g)"
+          pkg="$root/@bradygaster/squad-cli/node_modules/@bradygaster/squad-sdk/package.json"
+          [ -f "$pkg" ] || pkg="$root/@bradygaster/squad-sdk/package.json"
+          sdk="$(node -p 'require(process.argv[1]).version' "$pkg" 2>&1)" || sdk="unreadable: $sdk"
+          if ! out="$(squad --version 2>&1)" || ! grep -Fqx "$SQUAD_VERSION" <<<"$out" || [ "$sdk" != "$SQUAD_SDK_VERSION" ]; then
+            echo "::error title=squad CLI is not healthy::expected squad-cli $SQUAD_VERSION with squad-sdk $SQUAD_SDK_VERSION; the CLI resolves squad-sdk $sdk; squad --version printed the lines below"
+            printf '%s\n' "$out"
+            exit 1
+          fi
+          echo "squad CLI healthy: squad-cli $SQUAD_VERSION, squad-sdk $sdk"
 
       # Feature 205 (FR-021): the lens-order parity test plus every existing workshop test that covers a file 205
       # touches and is not already in the F-198 registry above (workshop-agenda-confirmation, lens-conduct-delivery,
@@ -402,20 +627,6 @@ jobs:
         shell: pwsh
         run: ./tests/integration/bootstrap-resolver-guard.tests.ps1
 
-      - name: Bootstrap suite (F-174 hook chain - incl. directive delivery cap, P2)
-        shell: pwsh
-        # The whole tests/bootstrap/*.Tests.ps1 suite was previously validated only manually at review time
-        # (Prop-145 REG-1). Gate it in CI so the F-174 hook-chain guards - notably DirectiveDeliveryCap (the P2
-        # 10K-cap fit) and HostDeliveryPolicy (the per-host pointer/inline policy) - cannot silently regress.
-        run: |
-          $failed = @()
-          Get-ChildItem -Path ./tests/bootstrap -Filter *.Tests.ps1 -File | Sort-Object Name | ForEach-Object {
-            & pwsh -NoProfile -File $_.FullName
-            if ($LASTEXITCODE -ne 0) { $failed += $_.Name }
-          }
-          if ($failed.Count -gt 0) { Write-Host "FAILED bootstrap suites: $($failed -join ', ')"; exit 1 }
-          Write-Host "Bootstrap suite: all green"
-
       - name: Integration - drift scenario
         shell: pwsh
         run: ./tests/integration/drift-scenario.ps1
@@ -488,62 +699,28 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File ./tests/unit/squad-install-pair.tests.ps1
 
-      - name: Integration - script suites no lane ran before the test census (F-206 T015)
+  deterministic-gate:
+    name: Deterministic gate
+    # The required check. It runs even when a part failed or was cancelled (always()), and is green only when
+    # every part it needs succeeded; a skipped or cancelled part is not a pass.
+    if: always()
+    needs: [deterministic-gate-honesty, deterministic-gate-census-scripts, deterministic-gate-bootstrap, deterministic-gate-steps]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part of the Deterministic gate succeeded
         shell: pwsh
-        timeout-minutes: 20
-        # Feature 206 (FR-011, FR-012): these script-style suites ran in no lane, CI step or release manifest
-        # until the test census counted them. Each was read for writes to the real home folder and run alone with
-        # the home hook files hashed before it was listed here (maintainer ruling 2026-11-12). The slow ones are
-        # in .specrew/release-gate-suites.txt instead. Each runs in its own process; every one runs, and the step
-        # fails if any exits non-zero.
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          $suites = @(
-            'tests/integration/brownfield-merge.ps1'
-            'tests/integration/carry-forward-closed-iteration.ps1'
-            'tests/integration/concurrency-sizing.ps1'
-            'tests/integration/descriptive-reference-authored-prose.ps1'
-            'tests/integration/descriptive-reference-excluded-surfaces.ps1'
-            'tests/integration/feature-018-render-budget.ps1'
-            'tests/integration/gap-governance.ps1'
-            'tests/integration/hardening-gate-contract.ps1'
-            'tests/integration/lockout-chain-cap.ps1'
-            'tests/integration/mechanical-findings-contract.ps1'
-            # F-206 T024 (SC-001, maintainer 2026-11-16): its fixture is a temp folder with its own git repository.
-            'tests/integration/project-path-resolution-regression.ps1'
-            'tests/integration/quality-evidence-governance.ps1'
-            'tests/integration/quality-profile-foundation.ps1'
-            'tests/integration/reviewer-artifacts.ps1'
-            'tests/integration/reviewer-closeout-governance.ps1'
-            'tests/integration/reviewer-regression-event.ps1'
-            'tests/integration/reviewer-regression-ledger.ps1'
-            'tests/integration/reviewer-regression-withdrawal.ps1'
-            'tests/integration/specrew-start-auto-continue-preservation.ps1'
-            'tests/integration/specrew-start-baseline-tracking.ps1'
-            'tests/integration/specrew-start-change-detector.ps1'
-            'tests/integration/specrew-start-end-to-end.ps1'
-            'tests/integration/specrew-start-parameter-handling.ps1'
-            'tests/integration/specrew-start-pause-and-confirm.ps1'
-          )
-          $failed = @()
-          foreach ($suite in $suites) {
-            $watch = [Diagnostics.Stopwatch]::StartNew()
-            & pwsh -NoProfile -NonInteractive -File "./$suite"
-            $code = $LASTEXITCODE
-            Write-Host ("RESULT {0}: exit {1} in {2:N0} s" -f $suite, $code, $watch.Elapsed.TotalSeconds)
-            if ($code -ne 0) { $failed += $suite }
+          $needs = $env:NEEDS_JSON | ConvertFrom-Json -AsHashtable
+          foreach ($part in @($needs.Keys | Sort-Object)) { Write-Host ("{0}: {1}" -f $part, $needs[$part].result) }
+          $bad = @($needs.Keys | Sort-Object | Where-Object { $needs[$_].result -ne 'success' })
+          if ($needs.Count -ne 4 -or $bad.Count -gt 0) {
+            Write-Host ("::error title=Deterministic gate::parts not green: {0}; parts seen: {1} of 4" -f $(if ($bad.Count) { $bad -join ', ' } else { 'none' }), $needs.Count)
+            exit 1
           }
-          # Pester suites whose Unix evidence comes from this runner (F-206 T002, maintainer 2026-11-13).
-          $pesterSuites = @(
-            'tests/unit/overclaim-dirty-check-separator.tests.ps1'
-          )
-          foreach ($suite in $pesterSuites) {
-            $watch = [Diagnostics.Stopwatch]::StartNew()
-            $result = Invoke-Pester -Path "./$suite" -PassThru -Output Detailed
-            Write-Host ("RESULT {0}: {1} passed, {2} failed in {3:N0} s" -f $suite, $result.PassedCount, $result.FailedCount, $watch.Elapsed.TotalSeconds)
-            if ($result.FailedCount -gt 0 -or $result.Result -ne 'Passed') { $failed += $suite }
-          }
-          if ($failed.Count -gt 0) { Write-Host ("FAILED ({0}): {1}" -f $failed.Count, ($failed -join ', ')); exit 1 }
-          Write-Host ("All {0} script suites and {1} Pester suites green" -f $suites.Count, $pesterSuites.Count)
+          Write-Host 'Deterministic gate: all 4 parts succeeded'
 
   publish-suite-windows:
     name: Publish suite (windows-latest)
@@ -600,7 +777,8 @@ jobs:
   contract-lane:
     name: Contract lane
     runs-on: ubuntu-latest
-    needs: deterministic-gate
+    # devops/ci-speed (22 Dec 2026): it no longer waits for the Deterministic gate. It used none of the
+    # gate's output, and it starts from its own checkout and installs.
     timeout-minutes: 15
     steps:
       - name: Checkout code
