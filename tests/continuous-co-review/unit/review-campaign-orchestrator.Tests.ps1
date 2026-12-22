@@ -17,7 +17,8 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         }
         function script:New-OrchestratorClock {
             $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T00:00:00Z').AddSeconds($_).ToString('o') })
-            return New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(100, 1100)
+            # A successful run reads the monotonic clock three times: the attempt's start, the invocation's start (E192), the end.
+            return New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(100, 100, 1100)
         }
         function script:Initialize-OrchestratorContext {
             param([Parameter(Mandatory)][string]$Root, [int]$Slots = 1)

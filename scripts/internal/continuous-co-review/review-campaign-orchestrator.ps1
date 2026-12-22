@@ -3702,12 +3702,18 @@ function Invoke-ReviewCampaignRun {
         $newRecoveryFactCommand = Get-Command -Name 'New-ReviewRunRecoveryFact' -CommandType Function
         $writeRecoveryFactCommand = Get-Command -Name 'Write-ReviewRunRecoveryFact' -CommandType Function
         $writeProgressCommand = Get-Command -Name 'Write-ReviewOrchestrationProgress' -CommandType Function
+        $readMonotonicCommand = Get-Command -Name 'Read-ReviewClockMonotonic' -CommandType Function
+        # Feature 207 E192: the invocation's own monotonic start. The recovery fact and the stored result both measure from
+        # it, the same instant their started_at names, so a long preflight never counts against the invocation's ceiling.
+        # A reference holder, because the closure below cannot assign to this scope.
+        $invocationClock = [pscustomobject]@{ monotonic_ms = $null }
         $onStarted = {
             param($runtimeReceipt)
             $startedAt = & $readClockCommand -ClockPort $ClockPort
+            $invocationClock.monotonic_ms = [long](& $readMonotonicCommand -ClockPort $ClockPort)
             $recoveryFact = & $newRecoveryFactCommand -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) `
                 -TargetLineage $TargetLineage -RuntimeReceipt $runtimeReceipt -Snapshot $snapshot -StagingRoot $StagingRoot `
-                -InvocationStartedAt $startedAt -InvocationStartedMonotonicMs $attemptMono
+                -InvocationStartedAt $startedAt -InvocationStartedMonotonicMs $invocationClock.monotonic_ms
             & $writeRecoveryFactCommand -StoreRoot $StoreRoot -Fact $recoveryFact | Out-Null
             $existingSpends = @(& $getFactsCommand -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind spend)
             $existingReleases = @(& $getFactsCommand -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind releases)
@@ -3776,7 +3782,9 @@ function Invoke-ReviewCampaignRun {
         }
         try { $currentness = & $TargetPort.currentness $snapshot } catch { $currentness = [pscustomobject]@{ classification = 'unknown'; exact = $false; reason = 'currentness-check-failed' } }
         $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort
-        $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+        # Feature 207 E192: from the invocation's start, the interval started_at opens (a spend exists, so the start was read).
+        $durationStartMono = if ($null -ne $invocationClock.monotonic_ms) { [long]$invocationClock.monotonic_ms } else { $attemptMono }
+        $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $durationStartMono)
         $startedAt = ConvertTo-ReviewObservedTimestampString -Value $spends[0].invocation_started_at
         $degradeReason = if ($DesignContextEmpty) { 'DESIGN_CONTEXT_EMPTY: no spec, design analysis, or formal contract resolved; this run is partial evidence and cannot approve the current target.' } else { $null }
         # W33. Whether the tree the controller FROZE holds source at all. The ingestor needs this to
