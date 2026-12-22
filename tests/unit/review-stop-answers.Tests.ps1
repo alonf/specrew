@@ -501,6 +501,21 @@ ConvertTo-Json -InputObject @($errors) -Compress
         $refusals.Count | Should -Be 1
         $refusals[0] | Should -Match 'must classify the concern'
     }
+
+    # Feature 207 E187 m1: the two defer-entry refusals named `.squad\\decisions.md`, a doubled backslash, because a
+    # double-quoted PowerShell string does not escape a backslash. They name the file as it is: `.squad\decisions.md`.
+    It 'the defer-entry refusals name .squad\decisions.md with one backslash (m1)' {
+        $line = '- FR-002 gap: deferred to iteration 002; see .squad\decisions.md'
+        $missing = @(script:Get-GapRefusals -Name 'm1-missing' -GapLines @($line))
+        $missing.Count | Should -Be 1
+        $missing[0] | Should -Match ([regex]::Escape('with approving human in .squad\decisions.md for specs\001-fixture\iterations\001'))
+        $ledger = (@('# Decisions Ledger', '', ('## 2026-12-22T21:00:00Z {0} Deferred FR-001' -f [char]0x2014), '', '- **Decision ID**: defer-m1', '- **Type**: defer',
+                '- **Affected Requirement**: FR-001', '- **Affected Iteration**: specs\001-fixture\iterations\001', '- **Approving Human**: the human, by typed line', '') -join "`n")
+        $other = @(script:Get-GapRefusals -Name 'm1-other' -GapLines @($line) -Ledger $ledger)
+        $other.Count | Should -Be 1
+        $other[0] | Should -Match ([regex]::Escape('is missing a matching defer entry in .squad\decisions.md'))
+        (@($missing) + @($other)) -join "`n" | Should -Not -Match ([regex]::Escape('\\')) -Because 'the file is .squad\decisions.md, with one backslash'
+    }
 }
 
 # Feature 207 E187, H2 (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec): AN APPROVED DEFERRAL OF A
