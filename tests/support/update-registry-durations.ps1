@@ -4,7 +4,9 @@
 Builds tests/support/f198-registry-durations.json, the measured per-suite durations the F-198 registry dispatches on,
 longest first (tests/f198-regression-suite.ps1, devops/ci-speed). Inputs are the registry's own -TimingOutputPath
 records: local files (-TimingRecord, each with the commit it ran on, -RecordCommit, same order), or Specrew CI runs
-(-RunId), whose Deterministic gate uploads the record as the artifact f198-registry-timing.
+(-RunId), whose Deterministic gate uploads the record as the artifact f198-registry-timing, or, since the registry runs
+in shards, one record per shard as f198-registry-timing-shard-<n>. A sharded run counts only when every shard's record
+is there, each once, with no suite in two of them; its records are merged into one record of the whole registry.
 
 HONEST BY CONSTRUCTION: it refuses a record with a failed suite or a suite that did not pass, and a CI run that did not
 conclude success. A red run measures the failure, not the suite. The output names every run it was built from, and
@@ -42,6 +44,39 @@ function Format-RecordTime {
     if ($Value -is [DateTimeOffset]) { return $Value.UtcDateTime.ToString('o') }
     return [string]$Value
 }
+function Get-RecordShard {
+    param([Parameter(Mandatory)]$Record)
+    $index = if ($null -ne $Record.PSObject.Properties['shard_index']) { [int]$Record.shard_index } else { 1 }
+    $count = if ($null -ne $Record.PSObject.Properties['shard_count']) { [int]$Record.shard_count } else { 1 }
+    return [pscustomobject]@{ Index = $index; Count = $count }
+}
+# One record of the whole registry from a run's records: the record itself when the run was not sharded, else every
+# shard's record, each once, merged. A missing, repeated or extra shard, or a suite in two shards, is refused.
+function Merge-ShardRecords {
+    param([Parameter(Mandatory)][object[]]$Records, [Parameter(Mandatory)][string]$Label)
+    $shards = @($Records | ForEach-Object { Get-RecordShard -Record $_ })
+    $count = $shards[0].Count
+    if (@($shards | Where-Object { $_.Count -ne $count }).Count -gt 0) { throw "$Label has timing records from different shard counts." }
+    $indices = @($shards | ForEach-Object { $_.Index } | Sort-Object)
+    $expected = @(1..$count)
+    if ($Records.Count -ne $count -or (($indices -join ',') -cne ($expected -join ','))) {
+        throw "$Label has the timing records of shards $($indices -join ', ') of $count, not every shard once."
+    }
+    if ($count -eq 1) { return $Records[0] }
+    $suites = @($Records | ForEach-Object { $_.suites })
+    $doubled = @($suites | Group-Object path | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+    if ($doubled.Count -gt 0) { throw "$Label ran suites in two shards: $($doubled -join ', ')." }
+    $first = @($Records | Sort-Object { [string]$_.started_at })[0]
+    return [pscustomobject]@{
+        mode = $first.mode
+        max_parallel = $first.max_parallel
+        started_at = $first.started_at
+        suite_count = (@($Records | ForEach-Object { [int]$_.suite_count }) | Measure-Object -Sum).Sum
+        failed_count = (@($Records | ForEach-Object { [int]$_.failed_count }) | Measure-Object -Sum).Sum
+        shard_count = $count
+        suites = $suites
+    }
+}
 function Add-TimingRecord {
     param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)][string]$Label)
     if ([int]$Record.failed_count -ne 0) { throw "$Label recorded $($Record.failed_count) failed suite(s). Only a green run measures the suites." }
@@ -69,13 +104,14 @@ try {
         if ($run.conclusion -cne 'success') { throw "Run $id concluded '$($run.conclusion)'. Only a green run measures the suites." }
         $runDir = Join-Path $work ([string]$id)
         $null = New-Item -ItemType Directory -Path $runDir -Force
-        & gh run download $id @repoArgs --dir $runDir --name 'f198-registry-timing'
-        if ($LASTEXITCODE -ne 0) { throw "gh could not download the f198-registry-timing artifact of run $id." }
-        $file = @(Get-ChildItem -LiteralPath $runDir -Recurse -File -Filter '*.json')
-        if ($file.Count -ne 1) { throw "Run $id's artifact holds $($file.Count) JSON files, not one timing record." }
-        $record = Get-Content -LiteralPath $file[0].FullName -Raw | ConvertFrom-Json
+        & gh run download $id @repoArgs --dir $runDir --pattern 'f198-registry-timing*'
+        if ($LASTEXITCODE -ne 0) { throw "gh could not download the f198-registry-timing artifacts of run $id." }
+        $file = @(Get-ChildItem -LiteralPath $runDir -Recurse -File -Filter '*.json' | Sort-Object FullName)
+        if ($file.Count -eq 0) { throw "Run $id has no f198-registry-timing record." }
+        $parts = @($file | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json })
+        $record = Merge-ShardRecords -Records $parts -Label "Run $id"
         Add-TimingRecord -Record $record -Label "Run $id"
-        $builtFrom.Add([ordered]@{ source = 'ci'; run_id = $id; commit = $run.headSha; conclusion = $run.conclusion; started_at = (Format-RecordTime $record.started_at); mode = $record.mode; max_parallel = $record.max_parallel; suites = [int]$record.suite_count })
+        $builtFrom.Add([ordered]@{ source = 'ci'; run_id = $id; commit = $run.headSha; conclusion = $run.conclusion; started_at = (Format-RecordTime $record.started_at); mode = $record.mode; max_parallel = $record.max_parallel; suites = [int]$record.suite_count; shards = (Get-RecordShard -Record $record).Count })
     }
 }
 finally {

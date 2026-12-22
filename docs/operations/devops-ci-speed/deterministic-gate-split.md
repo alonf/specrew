@@ -29,7 +29,8 @@ Lint:
 Each part starts with the old gate's seven setup steps, copied unchanged: checkout with full history, Node 24,
 markdownlint-cli, uv, the specify CLI, the squad CLI pair and its health check. So every step runs on the same tools as
 before. The honesty registry's split into shards was not needed. The registry runner has no shard switch, the 207 patch
-must be the workflow alone, and the registry measured 11.7 to 15.2 min alone, inside the 17-minute target.
+must be the workflow alone, and the registry measured 11.7 to 15.2 min alone, inside the 17-minute target. Later the
+same day the registry became the longest part and was sharded after all; see `honesty-registry-shards.md`.
 
 ## How the same tests are proved to run
 

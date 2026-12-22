@@ -327,3 +327,28 @@ and the proof.
 ### Rollback of change 13
 
 Revert its commit. The gate is one job after Lint again, with the Contract lane after it.
+
+## Change 14: the honesty registry in three shards
+
+The reviewer session's brief of 22 December, under the user's approval of the split. The honesty registry part of the
+Deterministic gate runs as a matrix of three shard jobs. The runner assigns every suite to exactly one shard by
+measured time. A new registry suite proves the partition and the matrix. The durations builder merges the shards'
+timing records. `honesty-registry-shards.md` holds the design and the proof.
+
+### Risks and blast radius of change 14
+
+- **A suite in no shard.** A wrong partition, or a matrix that skips a shard, would drop suites silently. The
+  partition is a function of the commit, the shard count is the matrix's own size, and
+  `f198-registry-shards.tests.ps1` checks the union and the matrix on every push. Seven planted faults turned it red.
+- **A shard left out of the required check.** `Deterministic gate` needs the matrix job, whose result is success only
+  when every shard succeeded. 207's guard (every "Deterministic gate - " job is needed) still holds, since the job
+  keeps its key.
+- **Uneven shards.** A suite that grows changes nothing until the durations file is rebuilt; a new suite is priced at
+  30 s. The shard holding conformance-detection is the floor; a slower runner there moves the wall time, not coverage.
+- **Runner minutes.** Two more setups, about 1 to 2 minutes a push.
+- **Blast radius.** Specrew CI on every push, and the durations builder. No product code, no limits changed, and no
+  suite taken out.
+
+### Rollback of change 14
+
+Revert its commit. The registry is one job again.

@@ -22,8 +22,16 @@ param(
     [string]$TimingOutputPath,
 
     # Prints the registry and the dispatch order ("REGISTRY <path>", then "DISPATCH parallel|serial <path>") and exits
-    # 0 before running any suite (tests/unit/f198-registry-dispatch-order.tests.ps1).
-    [switch]$ListDispatchOrder
+    # 0 before running any suite (tests/unit/f198-registry-dispatch-order.tests.ps1, tests/unit/f198-registry-shards.tests.ps1).
+    [switch]$ListDispatchOrder,
+
+    # Runs one shard of the registry: shard ShardIndex of ShardCount (both 1-based). Every suite is in exactly one shard;
+    # the default, 1 of 1, is the whole registry. See SHARDS below.
+    [ValidateRange(1, 16)]
+    [int]$ShardIndex = 1,
+
+    [ValidateRange(1, 16)]
+    [int]$ShardCount = 1
 )
 
 Set-StrictMode -Version Latest
@@ -107,6 +115,7 @@ $registry = @(
     @{ area = 'Beta3 disk-census honesty - direct assertion exit 1 remains a failed file'; path = 'tests/unit/full-sweep-direct-exit.tests.ps1'; kind = 'script' }
     @{ area = 'devops/ci-speed sharded release census - the union of the shards is the census, no file in two shards, exclusions move nothing'; path = 'tests/unit/full-sweep-shard-partition.tests.ps1'; kind = 'script' }
     @{ area = 'devops/ci-speed longest-first registry dispatch - the dispatched set is the registry, each once; serial-tagged suites stay serial; stable order'; path = 'tests/unit/f198-registry-dispatch-order.tests.ps1'; kind = 'script' }
+    @{ area = 'devops/ci-speed sharded registry - for every shard count the union of the shards is the registry, each suite once; the CI matrix runs every shard'; path = 'tests/unit/f198-registry-shards.tests.ps1'; kind = 'script' }
     @{ area = 'devops/ci-speed download retry - an Ubuntu or Docker download is tried at most three times with a warning, and nothing else is repeated'; path = 'tests/unit/retry-download.tests.ps1'; kind = 'script' }
     @{ area = 'devops/ci-speed nightly census - a failed night opens one issue, a green one closes it; the release and the nightly run one census'; path = 'tests/unit/nightly-census.tests.ps1'; kind = 'script' }
     @{ area = 'F6 review-engine version handshake - project/runtime identity, drift refusal, deployed marker'; path = 'tests/unit/review-engine-resolution.tests.ps1'; kind = 'script' }
@@ -412,13 +421,6 @@ for ($index = 0; $index -lt $registry.Count; $index++) {
     }
 }
 
-$parallelSuites = @($registry | Where-Object { -not [bool]$_.serial })
-$serialSuites = @($registry | Where-Object { [bool]$_.serial })
-if ($Serial) {
-    $serialSuites = @($registry)
-    $parallelSuites = @()
-}
-
 # LONGEST FIRST (devops/ci-speed). The pool used to start suites in registry order, so the longest suite
 # (conformance-detection, about 545 s, entry 106 of 136) started near the end and ran on alone while the other slots
 # sat idle. A dispatch simulation over two measured runs reproduced both wall times (1,481 s against 1,502 recorded,
@@ -444,12 +446,65 @@ if (Test-Path -LiteralPath $registryDurationsPath -PathType Leaf) {
         $registryMeasuredSeconds[$property.Name] = $value
     }
 }
+function Get-F198SuitePrice {
+    param([Parameter(Mandatory)]$Suite)
+    if ($registryMeasuredSeconds.ContainsKey([string]$Suite.path)) { return [double]$registryMeasuredSeconds[[string]$Suite.path] }
+    return [double]$registryDefaultSeconds
+}
+
+# SHARDS (devops/ci-speed). Specrew CI runs the registry as ShardCount jobs at once, one shard each, so the gate waits
+# for the longest shard instead of the whole registry. The assignment is a function of the commit alone (the registry
+# and the durations file), never of this run's switches, so every shard job computes the same partition and their
+# union is the registry, each suite once (tests/unit/f198-registry-shards.tests.ps1). Suites are taken longest first
+# (measured seconds descending, then registry index) and each goes to the shard whose estimated wall time it raises
+# least, the lowest shard number on a tie. A shard's estimate is its longest parallel suite or its parallel seconds
+# shared over a pool of four, whichever is larger, plus its serial seconds, which run alone. The pool width in the
+# estimate is the fixed four of CI, not -MaxParallel, so a local run with another width shards the same way.
+if ($ShardIndex -gt $ShardCount) {
+    throw "Shard $ShardIndex of $ShardCount does not exist: -ShardIndex must be between 1 and -ShardCount."
+}
+$shardPoolWidth = 4
+$shardMembers = @(for ($shard = 0; $shard -lt $ShardCount; $shard++) { , [System.Collections.Generic.List[object]]::new() })
+$shardLongest = [double[]]::new($ShardCount)
+$shardParallelSum = [double[]]::new($ShardCount)
+$shardSerialSum = [double[]]::new($ShardCount)
+$byPrice = @($registry | Sort-Object -Property @(
+        @{ Expression = { Get-F198SuitePrice -Suite $_ }; Descending = $true },
+        @{ Expression = { [int]$_.index }; Descending = $false }))
+foreach ($suite in $byPrice) {
+    $price = Get-F198SuitePrice -Suite $suite
+    $isSerial = [bool]$suite.serial
+    $bestShard = 0
+    $bestEstimate = [double]::MaxValue
+    for ($shard = 0; $shard -lt $ShardCount; $shard++) {
+        $longest = if ($isSerial) { $shardLongest[$shard] } else { [Math]::Max($shardLongest[$shard], $price) }
+        $parallelSum = if ($isSerial) { $shardParallelSum[$shard] } else { $shardParallelSum[$shard] + $price }
+        $serialSum = if ($isSerial) { $shardSerialSum[$shard] + $price } else { $shardSerialSum[$shard] }
+        $estimate = [Math]::Max($longest, $parallelSum / $shardPoolWidth) + $serialSum
+        if ($estimate -lt $bestEstimate) { $bestEstimate = $estimate; $bestShard = $shard }
+    }
+    $shardMembers[$bestShard].Add($suite) | Out-Null
+    if ($isSerial) { $shardSerialSum[$bestShard] += $price }
+    else {
+        $shardLongest[$bestShard] = [Math]::Max($shardLongest[$bestShard], $price)
+        $shardParallelSum[$bestShard] += $price
+    }
+}
+$runSuites = @($shardMembers[$ShardIndex - 1].ToArray() | Sort-Object -Property @{ Expression = { [int]$_.index } })
+
+$parallelSuites = @($runSuites | Where-Object { -not [bool]$_.serial })
+$serialSuites = @($runSuites | Where-Object { [bool]$_.serial })
+if ($Serial) {
+    $serialSuites = @($runSuites)
+    $parallelSuites = @()
+}
 $parallelSuites = @($parallelSuites | Sort-Object -Property @(
         @{ Expression = { if ($registryMeasuredSeconds.ContainsKey([string]$_.path)) { $registryMeasuredSeconds[[string]$_.path] } else { [double]$registryDefaultSeconds } }; Descending = $true },
         @{ Expression = { [int]$_.index }; Descending = $false }))
 
 if ($ListDispatchOrder) {
     foreach ($suite in $registry) { Write-Output ('REGISTRY {0}' -f $suite.path) }
+    Write-Output ('SHARD {0} of {1}: {2} of {3} suites, estimated {4:F1} s' -f $ShardIndex, $ShardCount, $runSuites.Count, $registry.Count, ([Math]::Max($shardLongest[$ShardIndex - 1], $shardParallelSum[$ShardIndex - 1] / $shardPoolWidth) + $shardSerialSum[$ShardIndex - 1]))
     foreach ($suite in $parallelSuites) { Write-Output ('DISPATCH parallel {0}' -f $suite.path) }
     foreach ($suite in $serialSuites) { Write-Output ('DISPATCH serial {0}' -f $suite.path) }
     exit 0
@@ -550,7 +605,10 @@ if (-not [string]::IsNullOrWhiteSpace($TimingOutputPath)) {
         started_at = $registryStartedAt.ToString('o')
         ended_at = $registryEndedAt.ToString('o')
         duration_ms = [long]$registryStopwatch.ElapsedMilliseconds
-        suite_count = $registry.Count
+        suite_count = $runSuites.Count
+        shard_index = $ShardIndex
+        shard_count = $ShardCount
+        registry_suite_count = $registry.Count
         failed_count = $failed.Count
         suites = @($orderedResults | ForEach-Object {
                 [ordered]@{
@@ -572,10 +630,11 @@ if (-not [string]::IsNullOrWhiteSpace($TimingOutputPath)) {
 }
 
 Write-Host ''
+$shardLabel = if ($ShardCount -gt 1) { " (shard $ShardIndex of $ShardCount, $($runSuites.Count) of the $($registry.Count) registry suites)" } else { '' }
 if ($failed.Count -gt 0) {
-    Write-Host ("F-198 honesty regression suite: {0} of {1} FAILED in {2:N3}s" -f $failed.Count, $registry.Count, $registryStopwatch.Elapsed.TotalSeconds) -ForegroundColor Red
+    Write-Host ("F-198 honesty regression suite{0}: {1} of {2} FAILED in {3:N3}s" -f $shardLabel, $failed.Count, $runSuites.Count, $registryStopwatch.Elapsed.TotalSeconds) -ForegroundColor Red
     $failed | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
     exit 1
 }
-Write-Host ("F-198 honesty regression suite: all {0} suites green in {1:N3}s." -f $registry.Count, $registryStopwatch.Elapsed.TotalSeconds) -ForegroundColor Green
+Write-Host ("F-198 honesty regression suite{0}: all {1} suites green in {2:N3}s." -f $shardLabel, $runSuites.Count, $registryStopwatch.Elapsed.TotalSeconds) -ForegroundColor Green
 exit 0
