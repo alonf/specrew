@@ -3630,6 +3630,32 @@ The following resolution strategies remain available if drift is detected later 
   touches the journal. The user's word, relayed by the reviewer session: "Rerun + trace"; the failed job was rerun once.
 - **Class closure**: records only.
 
+### DRIFT-079 — A spec-kit 403 in CI; E201, E202 and E203 fixed; a local Pester 6 trap (records, iteration 1)
+
+- **CI sighting, Cross-Platform Validation 51036662543 on `f668977d6`**: job "Ubuntu Validation", step "Test specrew init". uv
+  could not fetch spec-kit v0.12.9 ("The requested URL returned error: 403" from the spec-kit repository on GitHub), and the
+  init test then found no `.specify`. An external fetch failure, not caused by the batch. The user's word, relayed by the
+  reviewer session: "Rerun once" (about 13:00 local, 22 Dec). The failed job was rerun once (attempt 2, green), so `f668977d6`
+  is green on all three runs. If the 403 repeats across runs, the init test depends on a live GitHub fetch: a CI robustness
+  finding for the CI crew (cache or pin the fetch), not for 207.
+- **E201, fixed** (`d4e42dab8` test, red 2 + 7; `509a22679` fix): the closeout approval opens the next plan crossing at its own
+  commit with working boundary plan; an approved step passed by a later cycle reads stale, and the next sync repairs it.
+  The accepted design gained one condition: "approved, then a later cycle started" is also the shape of the current cycle's
+  same-named step arriving unapproved (three cycle-blind ratchet cases went red without it). So the record must be the approved
+  occurrence: its commit equals the approval's commit or is an ancestor of it, and without that evidence the answer is "not
+  stale". The repair is journaled in the runtime handover journal (`stale-pending-crossing-repaired`), not in this drift log,
+  and the sync says it in plain words, naming the old and new commits. `plan-sync-target-iteration` case (b) had pinned the
+  defect; the test commit changed it.
+- **E202, fixed** (`2f369aa49` test, red 1; `2ef9f5631` fix): an all-digit `--iteration` is padded to the folder it names in
+  the shared campaign identity resolver, so every campaign command gets it.
+- **E203, changed** (`b0e5f49c6`, test-only): journal case (e) counts distinct records. A re-flush repeat is not a loss; a
+  degraded episode (the DRIFT-023 class) still fails the case, now on its cause.
+- **Local Pester 6 trap**: WSL's default Pester is 6.0.0, which no longer loads `Assert-MockCalled`; 8 cases of
+  `review-public-campaign-command` failed there for that reason alone. CI pins Pester 5.7.1. Under Pester 5 the suite passed
+  40 with 1 skipped on Linux. The crew's local Linux runner now imports Pester 5 explicitly.
+- **Queued for the next batch**: the CI crew's honesty-registry shards patch, as its own commit.
+- **Class closure**: records only.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
