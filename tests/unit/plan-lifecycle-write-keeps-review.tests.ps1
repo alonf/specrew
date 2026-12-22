@@ -385,3 +385,6 @@ finally {
 
 if ($script:Failures -gt 0) { Write-Host ("plan-lifecycle-write-keeps-review: {0} FAILED" -f $script:Failures); exit 1 }
 Write-Host 'plan-lifecycle-write-keeps-review: all passed'
+# Said explicitly: without it the script's exit code is the last native command's, here the validator's last run,
+# and the lane command reads $LASTEXITCODE.
+exit 0
