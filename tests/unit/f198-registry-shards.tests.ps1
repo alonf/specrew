@@ -10,7 +10,8 @@ $ErrorActionPreference = 'Stop'
 # drop a suite or run one twice. Checked here: for every shard count from 1 to 4, the union of the shards' dispatched
 # suites is the registry, each suite in exactly one shard, and the serial-tagged suites stay serial; one shard is the
 # unsharded run; the partition does not depend on -MaxParallel and is the same when listed again; a shard that does
-# not exist is refused; and the workflow's matrix runs every shard of the count it passes, each once.
+# not exist is refused; the price file the split is made from prices only registry suites and names only files that
+# exist; and the workflow's matrix runs every shard of the count it passes, each once.
 
 $script:Failures = [Collections.Generic.List[string]]::new()
 function Assert-True {
@@ -73,6 +74,18 @@ Assert-True ($partitions[3].Length -gt 0 -and $threeAgainKey -ceq $partitions[3]
 
 $beyond = Get-DispatchListing -Arguments @('-ShardIndex', '4', '-ShardCount', '3')
 Assert-True ($beyond.Exit -ne 0 -and $beyond.Parallel.Count -eq 0 -and $beyond.Serial.Count -eq 0) ("shard 4 of 3 is refused and dispatches nothing (exit {0})" -f $beyond.Exit)
+
+# The prices the split is made from: tests/support/f198-registry-durations.json prices registry suites only, and every
+# file its purpose names is in this tree. A price for a suite the registry does not run moves no shard, and a named
+# file that is not here sends the next reader to nothing; both mean the file was copied from another tree unchecked.
+$durationsPath = Join-Path $repoRoot 'tests/support/f198-registry-durations.json'
+$durations = Get-Content -LiteralPath $durationsPath -Raw | ConvertFrom-Json
+$priced = @($durations.suites.PSObject.Properties | ForEach-Object { $_.Name })
+$unregistered = @($priced | Where-Object { $registry -notcontains $_ })
+Assert-True ($priced.Count -gt 0 -and $unregistered.Count -eq 0) ("the price file prices only registry suites ({0} priced; not in the registry: {1})" -f $priced.Count, ($unregistered -join ', '))
+$named = @([regex]::Matches([string]$durations.purpose, '[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:ps1|json|ya?ml|md)') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+$absent = @($named | Where-Object { -not (Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Leaf) })
+Assert-True ($absent.Count -eq 0) ("every file the price file's purpose names is in this tree (named: {0}; absent: {1})" -f ($named -join ', '), ($absent -join ', '))
 
 # The workflow: the one job that runs the registry is a matrix over shard 1..N, each once, passes its own index and
 # the matrix size as the count, keeps every shard running when another fails, uploads one timing record per shard, and
