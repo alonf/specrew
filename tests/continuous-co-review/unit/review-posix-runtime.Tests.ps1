@@ -235,6 +235,49 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
         (Get-Process -Id $childPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty
     }
 
+    # E194: the host leads the review's group, so it asks the group to end before it exits, while no other group can have
+    # its number, and reports who was still there. The run's own stop, after the host is gone, then has nothing to prove.
+    It 'the process-group host ends its own group before a clean exit, and reports that it is empty (E194)' -Skip:$IsWindows {
+        $root = Join-Path $TestDrive 'host-own-group'; $invocation = New-T057Invocation -Root $root
+        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 60
+        $spec = & $harness.build_process $invocation @{}
+        $readyPath = Join-Path $root 'host-ready.json'
+        $startInfo = [Diagnostics.ProcessStartInfo]::new(); $startInfo.FileName = $script:PwshPath
+        foreach ($a in @('-NoProfile', '-File', (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-posix-process-host.ps1'), '-Mode', 'process-group', '-ReadyPath', $readyPath)) { [void]$startInfo.ArgumentList.Add($a) }
+        $startInfo.UseShellExecute = $false; $startInfo.RedirectStandardInput = $true; $startInfo.RedirectStandardOutput = $true; $startInfo.RedirectStandardError = $true
+        $hostProcess = [Diagnostics.Process]::Start($startInfo)
+        try {
+            $errorRead = $hostProcess.StandardError.ReadToEndAsync()
+            (Wait-ReviewPosixReadyFile -Path $readyPath -ExpectedMode process-group) | Should -Not -BeNullOrEmpty
+            $payload = [ordered]@{
+                executable = $script:PwshPath; argument_list = @($spec.argument_list); working_directory = [string]$spec.working_directory
+                environment_delta = [ordered]@{ SPECREW_REFOCUS_DISABLE = '1' }; prompt_transport = 'argument'; stdin_text = $null
+                timeout_seconds = 60; termination_wait_milliseconds = 5000; drain_timeout_milliseconds = 2000
+            }
+            $hostProcess.StandardInput.Write(($payload | ConvertTo-Json -Compress -Depth 6)); $hostProcess.StandardInput.Close()
+            $output = $hostProcess.StandardOutput.ReadToEnd()
+            $hostProcess.WaitForExit(30000) | Should -BeTrue
+            $hostProcess.ExitCode | Should -Be 0 -Because $errorRead.Result
+            $line = @($output -split "`r?`n" | Where-Object { $_ -like 'specrew-posix-host-group:*' })
+            $line.Count | Should -Be 1 -Because "the host writes its last word once; it wrote: $output"
+            @(($line[0].Substring('specrew-posix-host-group:'.Length) | ConvertFrom-Json).members).Count | Should -Be 0 -Because 'the reviewer''s child ended when the host asked its group to end'
+            $childPid = [int]([IO.File]::ReadAllText($harness.child_pid_path))
+            (Get-Process -Id $childPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty -Because 'the host ended its own group before it exited'
+        }
+        finally { if (-not $hostProcess.HasExited) { $hostProcess.Kill($true) }; $hostProcess.Dispose() }
+    }
+
+    It 'a clean exit through the process-group runtime leaves no descendant, and its own stop proves the group (E194)' -Skip:$IsWindows {
+        $root = Join-Path $TestDrive 'pgid-clean'; $invocation = New-T057Invocation -Root $root
+        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 60
+        $port = New-ReviewMacOSRuntimePort -TimeoutSeconds 60 -TerminationGraceSeconds 0 -CapabilityProbe { [pscustomobject]@{ ok = $true; reason = 'fixture-posix-pgid-ready' } }
+        $runtime = & $port.invoke $harness $invocation {} @{}
+        $runtime.runtime_outcome | Should -Be 'completed' -Because $runtime.failure_reason
+        $runtime.termination_verified | Should -BeTrue -Because $runtime.failure_reason
+        $childPid = [int]([IO.File]::ReadAllText($harness.child_pid_path))
+        (Get-Process -Id $childPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty
+    }
+
     It 'reaps a clean-exit descendant through the real current-OS POSIX containment' -Skip:$IsWindows {
         if (-not (Assert-T057CapabilityOrSkip)) { return }
         $root = Join-Path $TestDrive 'clean'; $invocation = New-T057Invocation -Root $root

@@ -594,7 +594,9 @@ function Stop-SpecrewProcessGroup {
     <#
         Ask the group to end (TERM), watch it for the grace time, and end it (KILL) only if it is still provably the
         same group. The caller has established that the group is the run's when this is called; -Leader (pid and
-        started_at) says it did so by a living leader, which the first look must then show.
+        started_at) says it did so by a living leader, which the first look must then show. -KnownMembers (E194) says it
+        did so by processes it saw in the group while its leader lived: one of them, with its start time, must be in the
+        first look, or nothing is sent ('group-not-provable'). An empty -KnownMembers proves nothing.
         -SendSignal receives the group's number and 'TERM' or 'KILL'.
         Returns @{ ended; asked; reason; look }: ended is $true only when the group was seen empty; asked, when TERM was
         sent; look is the last one taken.
@@ -604,7 +606,8 @@ function Stop-SpecrewProcessGroup {
         [Parameter(Mandatory)][int]$ProcessGroupId,
         [ValidateRange(0, 60)][int]$GraceSeconds = 5,
         [Parameter(Mandatory)][scriptblock]$SendSignal,
-        [AllowNull()]$Leader
+        [AllowNull()]$Leader,
+        [AllowNull()][AllowEmptyCollection()][object[]]$KnownMembers
     )
     $asked = $false
     $answer = { param($ended, $why, $look) [pscustomobject]@{ ended = $ended; asked = $asked; reason = $why; look = $look } }
@@ -612,6 +615,7 @@ function Stop-SpecrewProcessGroup {
     if (-not $before.ok) { return (& $answer $false 'list-unreadable' $before) }
     if (@($before.members).Count -eq 0) { return (& $answer $true 'empty' $before) }
     if ($null -ne $Leader -and -not (Test-SpecrewProcessGroupUnbroken -Before @($Leader) -Now $before.members)) { return (& $answer $false 'leader-not-running' $before) }
+    if ($PSBoundParameters.ContainsKey('KnownMembers') -and -not (Test-SpecrewProcessGroupUnbroken -Before @($KnownMembers) -Now $before.members)) { return (& $answer $false 'group-not-provable' $before) }
 
     & $SendSignal $ProcessGroupId 'TERM'
     $asked = $true

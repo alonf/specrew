@@ -39,17 +39,62 @@ function Wait-ReviewMacProcessGroupEmpty {
 }
 
 function Stop-ReviewMacProcessGroup {
-    # E116: TERM, then KILL only while the group is still provably the same one (Stop-SpecrewProcessGroup). The caller
-    # knows the group is the review's: its own run started it, or -Leader is the recorded process, seen running.
+    # E116: TERM, then KILL only while the group is still provably the same one (Stop-SpecrewProcessGroup).
+    # -Leader: the recorded process, seen running (a recovery from a stored record).
+    # E194: without -Leader, this is the run's own stop, which comes after its host (the leader) has ended and been reaped,
+    # so the number is free. The group is the review's only when a process in the descriptor's known_members (seen in the
+    # group while the host led it) is in it now, with its start time; otherwise nothing is sent, and each process left
+    # alone is written to the descriptor's journal. Missed, never misdirected: a process the run never saw is left alone.
     # Returns what the stop saw; $null when an earlier stop already dealt with this group.
     param([Parameter(Mandatory)]$Descriptor, [ValidateRange(0, 10)][int]$GraceSeconds = 5, [AllowNull()]$Leader)
     $pgid = [int]$Descriptor.pgid
     if ($pgid -lt 1 -or (Test-SpecrewGroupHandled -Descriptor $Descriptor)) { return }
     Initialize-ReviewMacSignalType
     $send = { param($group, $signal) try { $null = [SpecrewReviewMacSignalNative]::killpg($group, $(if ($signal -eq 'KILL') { 9 } else { 15 })) } catch { $null = $_ } }
-    $stopped = Stop-SpecrewProcessGroup -ProcessGroupId $pgid -GraceSeconds $GraceSeconds -SendSignal $send -Leader $Leader
+    if ($null -ne $Leader) {
+        $stopped = Stop-SpecrewProcessGroup -ProcessGroupId $pgid -GraceSeconds $GraceSeconds -SendSignal $send -Leader $Leader
+    }
+    else {
+        $known = @(if ($null -ne $Descriptor.PSObject.Properties['known_members']) { @($Descriptor.known_members) | Where-Object { $null -ne $_ } })
+        $stopped = Stop-SpecrewProcessGroup -ProcessGroupId $pgid -GraceSeconds $GraceSeconds -SendSignal $send -KnownMembers $known
+    }
+    if (-not $stopped.asked -and $stopped.reason -ceq 'group-not-provable' -and $null -ne $Descriptor.PSObject.Properties['journal'] -and $Descriptor.journal -is [System.Collections.IList]) {
+        Write-SpecrewGroupSparedRecord -Look $stopped.look -ProcessGroupId $pgid -Reason 'group-not-provable' -Journal $Descriptor.journal
+    }
     if ($stopped.reason -ne 'list-unreadable') { Set-SpecrewGroupHandled -Descriptor $Descriptor }
     return $stopped
+}
+
+function Update-ReviewMacProcessGroupKnownMembers {
+    # E194: what the run knows of its group, for its own stop. -HostReport is the host's last word, written while it still
+    # led the group, after it asked the group to end: the processes it saw in it then, which replace what was known (an
+    # empty list means the group had ended). Without it, a new look counts only while the descriptor's leader (the host,
+    # with its start time) is in it, which proves that every process in that look is the review's. Never throws.
+    param([Parameter(Mandatory)]$Descriptor, [AllowNull()]$HostReport)
+    try {
+        $leader = if ($null -ne $Descriptor.PSObject.Properties['leader']) { $Descriptor.leader } else { $null }
+        $keep = {
+            param($items)
+            @(foreach ($m in @($items)) {
+                    if ($null -eq $m) { continue }
+                    $at = ConvertTo-SpecrewUtcTime -Value $m.started_at
+                    [int]$id = 0
+                    if ($null -eq $at -or -not [int]::TryParse([string]$m.pid, [ref]$id) -or $id -lt 1) { continue }
+                    if ($null -ne $leader -and $id -eq [int]$leader.pid) { continue }
+                    [pscustomobject]@{ pid = $id; started_at = $at }
+                })
+        }
+        if ($null -ne $HostReport) {
+            if ($null -eq $HostReport.PSObject.Properties['members']) { return }
+            $Descriptor | Add-Member -NotePropertyName 'known_members' -NotePropertyValue @(& $keep $HostReport.members) -Force
+            return
+        }
+        if ($null -eq $leader) { return }
+        $look = Get-SpecrewProcessGroupMembers -ProcessGroupId ([int]$Descriptor.pgid)
+        if (-not $look.ok -or -not (Test-SpecrewProcessGroupUnbroken -Before @($leader) -Now $look.members)) { return }
+        $Descriptor | Add-Member -NotePropertyName 'known_members' -NotePropertyValue @(@($leader) + @(& $keep $look.members)) -Force
+    }
+    catch { $null = $_ }
 }
 
 function Get-ReviewMacRecoveryMessage {
@@ -163,13 +208,23 @@ function New-ReviewMacOSRuntimePort {
     $waitCommand = ${function:Wait-ReviewMacProcessGroupEmpty}
     $getMembersCommand = ${function:Get-SpecrewProcessGroupMembers}
     $messageCommand = ${function:Get-ReviewMacRecoveryMessage}
+    $updateKnownCommand = ${function:Update-ReviewMacProcessGroupKnownMembers}
+    $startTimeCommand = ${function:Get-SpecrewProcessStartTime}
     if (-not $CapabilityProbe) { $CapabilityProbe = ${function:Test-ReviewMacProcessGroupAvailability} }
-    $setup = { param($invocation) [pscustomobject]@{ pgid = 0; mode = 'process-group' } }
+    # E194: the descriptor keeps the host's identity and the processes seen in its group while it led it, for the stop.
+    $setup = { param($invocation) [pscustomobject]@{ pgid = 0; mode = 'process-group'; leader = $null; known_members = @(); journal = [System.Collections.Generic.List[object]]::new() } }
     $verify = {
         param($descriptor, $ready, $processId)
         $descriptor.pgid = $processId
-        & $membershipCommand -Descriptor $descriptor -Ready $ready -ProcessId $processId
+        if (-not (& $membershipCommand -Descriptor $descriptor -Ready $ready -ProcessId $processId)) { return $false }
+        $identity = & $startTimeCommand -ProcessId $processId
+        if ($null -eq $identity -or $null -eq $identity.started_at) { return $false }
+        $descriptor.leader = [pscustomobject]@{ pid = $processId; started_at = $identity.started_at }
+        $descriptor.known_members = @($descriptor.leader)
+        & $updateKnownCommand -Descriptor $descriptor
+        return $true
     }.GetNewClosure()
+    $refresh = { param($descriptor, $hostReport) & $updateKnownCommand -Descriptor $descriptor -HostReport $hostReport }.GetNewClosure()
     $stop = { param($descriptor, $grace) $null = & $stopCommand -Descriptor $descriptor -GraceSeconds $grace }.GetNewClosure()
     $wait = { param($descriptor, $timeout) & $waitCommand -Descriptor $descriptor -TimeoutMilliseconds $timeout }.GetNewClosure()
     $cleanup = { param($descriptor) & $waitCommand -Descriptor $descriptor -TimeoutMilliseconds 1000 }.GetNewClosure()
@@ -236,5 +291,6 @@ function New-ReviewMacOSRuntimePort {
     }.GetNewClosure()
     return New-ReviewPosixRuntimePort -RuntimeId 'macos-process-group-runtime' -Platform macos -Containment process-group -HostMode process-group `
         -TimeoutSeconds $TimeoutSeconds -TerminationGraceSeconds $TerminationGraceSeconds -CapabilityProbe $CapabilityProbe `
-        -SetupContainment $setup -VerifyContainment $verify -StopContainment $stop -WaitContainmentEmpty $wait -CleanupContainment $cleanup -RecoverContainment $recover
+        -SetupContainment $setup -VerifyContainment $verify -StopContainment $stop -WaitContainmentEmpty $wait -CleanupContainment $cleanup -RecoverContainment $recover `
+        -RefreshContainment $refresh
 }
