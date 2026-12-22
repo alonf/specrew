@@ -179,3 +179,194 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         Test-Path -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer') | Should -BeFalse
     }
 }
+
+# Feature 207 E187a (the reviewer session's ruling, 23:08 local, 22 Dec; the user decided the policy points): THE HUMAN'S
+# TYPED `defer finding <id> to <destination>` WRITES THE CANONICAL DEFER ENTRY THE CLOSURE RULES READ. Before, the line
+# landed only as an immutable fact in the gitignored authority store, so Test-NoGapClosurePolicy (validate-governance.ps1)
+# refused the deferred Gap Ledger line it allowed, and an agent was left to hand-write an approval record in the human's
+# name. The condition: only the typed-capture path reaches the writer. The writer takes the captured line's file and
+# nothing else, re-reads it, and writes only what the human typed; no helper, command or parameter writes a defer entry
+# without a captured typed line.
+Describe 'a typed finding deferral writes the canonical defer entry, and only a captured typed line can (207 E187a)' {
+    BeforeAll {
+        $script:FindingId = 'finding-0123456789abcdef'
+        $script:DeferLine = 'defer finding finding-0123456789abcdef to B5F-099'
+        # The validator's own readers, in their own process: the ledger reader and the no-gap closure rule.
+        $script:ClosureRunner = Join-Path $TestDrive 'closure-runner.ps1'
+        [IO.File]::WriteAllText($script:ClosureRunner, @'
+param([string]$RepoRoot, [string]$Root, [string]$FindingId)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$tokens = $null; $parseErrors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1'), [ref]$tokens, [ref]$parseErrors)
+foreach ($name in 'Get-ActiveGapLedgerLines', 'Test-NoGapClosurePolicy') {
+    $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$review = @('# Review', '', '## Gap Ledger', '', "- $FindingId (major): deferred to B5F-099 by the human at the review stop; see .squad\decisions.md", '')
+$errors = [Collections.Generic.List[string]]::new()
+Test-NoGapClosurePolicy -ReviewLines $review -ProjectRoot $Root -IterationDirectory (Join-Path $Root 'specs/001-fixture/iterations/001') `
+    -OverallVerdict 'accepted' -IterationStatus 'retro' -Errors $errors
+$entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where-Object { $_.Type -eq 'defer' } | ForEach-Object {
+        [pscustomobject]@{ DecisionId = $_.DecisionId; AffectedIteration = $_.AffectedIteration; ApprovingHuman = $_.ApprovingHuman
+            NextAction = $_.NextAction; AuthorizationText = $_.AuthorizationText; RawText = $_.RawText }
+    })
+[pscustomobject]@{ refusals = @($errors); entries = $entries } | ConvertTo-Json -Depth 5 -Compress
+'@, $script:Utf8)
+
+        function script:Read-Closure([pscustomobject]$Project) {
+            $json = & pwsh -NoProfile -NonInteractive -File $script:ClosureRunner -RepoRoot $script:RepoRoot -Root $Project.root -FindingId $script:FindingId
+            $out = ($json -join "`n") | ConvertFrom-Json
+            return [pscustomobject]@{
+                refusals = @($out.refusals | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+                entries  = @($out.entries | Where-Object { $null -ne $_ })
+            }
+        }
+
+        function script:Get-DeferCapture([pscustomobject]$Project) {
+            return Get-ChildItem -LiteralPath (Join-Path $Project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter 'defer-*.json' | Select-Object -First 1
+        }
+
+        $script:LedgerPath = { param($Project) Join-Path $Project.root '.squad/decisions.md' }
+    }
+
+    It 'the landing writes one canonical defer entry, and the no-gap closure rule accepts the deferred Gap Ledger line' {
+        $project = script:New-AnswerProject -Name 'e187a-entry' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $script:DeferLine
+        $landing = script:Invoke-Landing -Project $project
+        @($landing.landed).Count | Should -Be 1 -Because (@($landing.skipped | ForEach-Object { $_.reason }) -join ',')
+        $closure = script:Read-Closure -Project $project
+        $closure.entries.Count | Should -Be 1
+        $entry = $closure.entries[0]
+        [string]$entry.AffectedIteration | Should -BeExactly 'specs\001-fixture\iterations\001' -Because 'the closure rule compares the iteration in this form'
+        [string]$entry.ApprovingHuman | Should -Not -Match '^(?:|\u2014|-|none|null|n/a|\(none\)|blank|tbd|unknown)$' -Because 'the closure rule needs an approving human'
+        [string]$entry.NextAction | Should -BeExactly 'deferred to B5F-099'
+        [string]$entry.AuthorizationText | Should -Match ([regex]::Escape($script:DeferLine)) -Because 'the entry quotes what the human typed'
+        [string]$entry.RawText | Should -Match '(?m)^- \*\*Deferred Item\*\*: finding finding-0123456789abcdef$'
+        [string]$entry.RawText | Should -Match '(?m)^- \*\*Destination\*\*: B5F-099$'
+        [string]$entry.RawText | Should -Match '(?m)^- \*\*Authorization Ref\*\*: typed-stop-answer:[0-9a-f]{32}$'
+        $closure.refusals | Should -BeNullOrEmpty -Because 'the deferred line now has its canonical defer entry'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 0 -Because 'the finding is still deferred'
+    }
+
+    It 'the same captured line written again adds no second entry' {
+        $project = script:New-AnswerProject -Name 'e187a-once' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $script:DeferLine
+        $null = script:Invoke-Landing -Project $project
+        $first = [IO.File]::ReadAllText((& $script:LedgerPath $project))
+        $again = Write-SpecrewDeferDecisionEntry -ProjectRoot $project.root -CapturePath (script:Get-DeferCapture -Project $project).FullName
+        [bool]$again.written | Should -BeFalse
+        [IO.File]::ReadAllText((& $script:LedgerPath $project)) | Should -BeExactly $first
+        (script:Read-Closure -Project $project).entries.Count | Should -Be 1
+    }
+
+    It 'the writer refuses a captured line whose text or destination was changed after the human typed it' {
+        $project = script:New-AnswerProject -Name 'e187a-forged' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $script:DeferLine
+        $file = script:Get-DeferCapture -Project $project
+        $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        $capture.argument = 'never'
+        $capture.verdict_text = 'defer finding finding-0123456789abcdef to never'
+        [IO.File]::WriteAllText($file.FullName, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        { Write-SpecrewDeferDecisionEntry -ProjectRoot $project.root -CapturePath $file.FullName } | Should -Throw '*defer-entry-refused*'
+        Test-Path -LiteralPath (& $script:LedgerPath $project) | Should -BeFalse
+    }
+
+    It 'the writer refuses a line that is not a deferral, a copy outside the capture store, and a line no human typed' {
+        $project = script:New-AnswerProject -Name 'e187a-refusals' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+        $drop = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter 'drop-*.json' | Select-Object -First 1
+        { Write-SpecrewDeferDecisionEntry -ProjectRoot $project.root -CapturePath $drop.FullName } | Should -Throw '*defer-entry-refused*'
+
+        script:Invoke-Typed -Project $project -Text $script:DeferLine
+        $outside = Join-Path $project.root 'copied-defer.json'
+        Copy-Item -LiteralPath (script:Get-DeferCapture -Project $project).FullName -Destination $outside
+        { Write-SpecrewDeferDecisionEntry -ProjectRoot $project.root -CapturePath $outside } | Should -Throw '*defer-entry-refused*'
+
+        # The same line sent by a scheduled prompt: the capture records it, and it is refused when used.
+        $scheduledProject = script:New-AnswerProject -Name 'e187a-scheduled' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $scheduledProject
+        $shapes = @((Get-Content -LiteralPath (Join-Path $script:RepoRoot 'tests/fixtures/hook-payloads/claude/transcript-origins/record-shapes.json') -Raw | ConvertFrom-Json).shapes)
+        $scheduled = $shapes | Where-Object kind -eq 'scheduled'
+        $transcript = Join-Path $TestDrive ('e187a-scheduled-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.jsonl')
+        $messageId = 'msg-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        $record = [ordered]@{ type = 'user'; uuid = [guid]::NewGuid().ToString(); promptId = $messageId; sessionId = 's1'; timestamp = '2026-12-22T21:00:00.000Z'; message = [ordered]@{ role = 'user'; content = $script:DeferLine } }
+        if ($scheduled.turnOrigin) { $record.turnOrigin = [string]$scheduled.turnOrigin }
+        if ($scheduled.promptSource) { $record.promptSource = [string]$scheduled.promptSource }
+        if ($scheduled.isMeta -eq $true) { $record.isMeta = $true }
+        if ($scheduled.origin_kind) { $record.origin = [ordered]@{ kind = [string]$scheduled.origin_kind } }
+        [IO.File]::WriteAllText($transcript, (($record | ConvertTo-Json -Depth 6 -Compress) + "`n"), $script:Utf8)
+        $null = & pwsh -NoProfile -NonInteractive -File $script:CaptureRunner -RepoRoot $script:RepoRoot -Root $scheduledProject.root -Text $script:DeferLine -HostKind 'claude' -MessageId $messageId -TranscriptPath $transcript 2>&1
+        $scheduledCapture = script:Get-DeferCapture -Project $scheduledProject
+        $scheduledCapture | Should -Not -BeNullOrEmpty -Because 'the capture records the line; the writer is where it is refused'
+        { Write-SpecrewDeferDecisionEntry -ProjectRoot $scheduledProject.root -CapturePath $scheduledCapture.FullName } | Should -Throw '*defer-entry-refused*'
+        Test-Path -LiteralPath (& $script:LedgerPath $project) | Should -BeFalse
+        Test-Path -LiteralPath (& $script:LedgerPath $scheduledProject) | Should -BeFalse
+    }
+
+    It 'a deferral handed to the landing without a captured typed line defers nothing and is left unspent' {
+        $project = script:New-AnswerProject -Name 'e187a-uncaptured' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        $answers = @([pscustomobject]@{ answer = 'defer'; argument = 'B5F-099'; finding = $script:FindingId; response_hash = ('f' * 64); turn_identity = 'turn-defer'; path = ''
+                campaign_id = $script:CampaignId; run_id = 'run-answer-stop-1'; stop_kind = 'a-budget-spent'; verdict_text = $script:DeferLine })
+        $spent = [Collections.Generic.List[object]]::new()
+        $landing = Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $script:CampaignId `
+            -ReadAnswers { param($runId) $answers }.GetNewClosure() -CompleteAnswer { param($answer, $ref) $spent.Add($ref) | Out-Null; $true }.GetNewClosure()
+        @($landing.landed).Count | Should -Be 0
+        @($landing.skipped | Where-Object { [string]$_.reason -like 'defer-not-captured*' }).Count | Should -Be 1
+        $spent.Count | Should -Be 0 -Because 'a line that did not land stays unspent'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1 -Because 'nothing deferred the finding'
+        Test-Path -LiteralPath (& $script:LedgerPath $project) | Should -BeFalse
+    }
+
+    It 'no product code but the guarded writer writes a defer entry, and only the typed stop landing calls it' {
+        $files = foreach ($relative in @('scripts', 'extensions/specrew-speckit/scripts', '.specify/extensions/specrew-speckit/scripts')) {
+            Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $relative) -Recurse -File -Include '*.ps1', '*.psm1'
+        }
+        $writerDefinitions = [Collections.Generic.List[object]]::new()
+        $strays = [Collections.Generic.List[string]]::new()
+        foreach ($file in $files) {
+            $tokens = $null; $parseErrors = $null
+            $ast = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
+            $where = $file.FullName.Substring($script:RepoRoot.Length + 1)
+            $inWriter = { param($node)
+                for ($p = $node.Parent; $null -ne $p; $p = $p.Parent) {
+                    if ($p -is [Management.Automation.Language.FunctionDefinitionAst] -and $p.Name -ceq 'Write-SpecrewDeferDecisionEntry') { return $true }
+                }
+                return $false }
+            foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Write-SpecrewDeferDecisionEntry' }, $true)) {
+                $writerDefinitions.Add([pscustomobject]@{ file = $where; params = @($fn.Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) }) | Out-Null
+            }
+            # A literal defer entry line anywhere but the guarded writer.
+            foreach ($node in $ast.FindAll({ param($n) ($n -is [Management.Automation.Language.StringConstantExpressionAst] -or $n -is [Management.Automation.Language.ExpandableStringExpressionAst]) -and [string]$n.Value -match '\*\*Type\*\*:\s*defer\b' }, $true)) {
+                if (-not (& $inWriter $node)) { $strays.Add(('{0}:{1} writes a defer entry line' -f $where, $node.Extent.StartLineNumber)) | Out-Null }
+            }
+            # A ledger writer that accepts Type defer.
+            foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -like '*DecisionsLedgerEntry' }, $true)) {
+                foreach ($param in @($fn.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'Type' })) {
+                    foreach ($set in @($param.Attributes | Where-Object { $_.TypeName.Name -eq 'ValidateSet' })) {
+                        if (@($set.PositionalArguments | ForEach-Object { [string]$_.SafeGetValue() }) -contains 'defer') {
+                            $strays.Add(('{0}:{1} {2} accepts -Type defer' -f $where, $fn.Extent.StartLineNumber, $fn.Name)) | Out-Null
+                        }
+                    }
+                }
+            }
+            # Every call of the guarded writer sits in the typed stop landing.
+            foreach ($call in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and [string]$n.GetCommandName() -ceq 'Write-SpecrewDeferDecisionEntry' }, $true)) {
+                $owner = $call.Parent
+                while ($null -ne $owner -and $owner -isnot [Management.Automation.Language.FunctionDefinitionAst]) { $owner = $owner.Parent }
+                if ($null -eq $owner -or $owner.Name -cne 'Invoke-ReviewCampaignStopAnswerLanding') {
+                    $strays.Add(('{0}:{1} calls the defer-entry writer outside the typed stop landing' -f $where, $call.Extent.StartLineNumber)) | Out-Null
+                }
+            }
+        }
+        $writerDefinitions.Count | Should -Be 1 -Because 'one guarded writer'
+        ($writerDefinitions[0].file -replace '\\', '/') | Should -BeExactly 'scripts/internal/bootstrap/HumanAuthorityStore.ps1'
+        @($writerDefinitions[0].params | Sort-Object) -join ',' | Should -BeExactly 'CapturePath,NowUtc,ProjectRoot' -Because 'the writer takes the captured line and nothing a caller could use to supply the human, the item or the destination'
+        $strays | Should -BeNullOrEmpty
+    }
+}
