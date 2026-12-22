@@ -2979,6 +2979,9 @@ function Resolve-ReviewCampaignPublicIdentity {
     if (-not (Test-Path -LiteralPath $featureDirectory -PathType Container)) { throw "review-campaign-feature-missing:$feature" }
 
     $iteration = $IterationNumber
+    # Feature 207 E202: an iteration given as a bare number ("5", from `--iteration 5`) names the folder it means (005),
+    # exactly as the session's iteration is read below. Anything that is not all digits is left alone and still refused.
+    if (-not [string]::IsNullOrWhiteSpace($iteration) -and $iteration.Trim() -match '^\d+$') { $iteration = '{0:000}' -f [int]$iteration.Trim() }
     # Feature 207 E93 fix 2 (the reviewer session's ruling, 13 Dec): THE ITERATION A REVIEW COMMAND NAMES WITHOUT --iteration
     # IS THE SESSION'S. The highest iterations folder was taken, so an allowance reset approved on iteration 004 was filed under
     # iteration 005's campaign on a project that had already created the next folder. When the lifecycle session names this
