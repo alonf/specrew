@@ -3506,6 +3506,94 @@ The following resolution strategies remain available if drift is detected later 
     the update; commit them with it. None of those makes a finished review out of date." It replaces the line in DRIFT-072.
 - **Class closure**: E181, E182, E183 and E184 closed. DRIFT-072's entries are all closed.
 
+### DRIFT-076 — Round 9 finished but its result could not be stored (E192); closed as abandoned; three findings from the unstored run (E152 open again, E193, E194) (records, iteration 1)
+
+- **The round**: run `run-20261222-003050580-b27f8fec` on `9d6031de4` (target digest `b5b8ccefcecad65dfc14b71727946e5ca7011a24`),
+  launched at 02:30:45 local on 22 Dec from the pinned live engine (`52d8c3ef1`) with `--timeout-seconds 3600`. The review
+  launch is paid from the campaign's review budget (the reviewer session's ruling, 02:32 on 22 Dec).
+  - All 17 preflight commands passed. The preflight ended at 7,101.5 s.
+  - The Codex reviewer ran from 04:29:46 to 04:42:47 local and wrote a complete candidate: verdict findings, "controller
+    verification: 17/17 commands succeeded".
+  - Storing it failed with `review-store-contract-invalid:schema-invalid:out-of-range:duration_ms` (exit 1, elapsed 7,882 s).
+    The run's slot was spent at the invocation, and claim 9 was left held.
+- **Closed** (the reviewer session's ruling, 04:48 on 22 Dec): `specrew-review.ps1 --reconcile-run` from the pinned engine (exit 0)
+  published a terminal result: completion partial, verdict incomplete, runtime outcome abandoned, `duration_ms` 0, cannot approve.
+  It wrote `00000009-abandoned` for the claim, and a pause, budget spent (2 of 2 since the last reset). The candidate is kept as
+  evidence outside the repository. Round 9 is not a stored review of record, and round 10 needs a new budget reset typed by the
+  user. The home hook files (19) were unchanged before the launch, after the round and after the reconcile.
+- **Where the preflight's 7,101 s went** (each command's own times in the run's implementer evidence):
+  - 176 s of setup before the first command, 6,884 s for the 17 commands (79 s of it between commands), and 41 s after.
+  - The six f207 lanes took 3,819 s, against the 4,362 s measured on `599244d0a` (DRIFT-064 and the round 9 scope).
+  - The eleven inherited f203 and f199 lanes and the governance command took 2,986 s. The crew had not measured them, so the
+    round's sizing counted only the f207 lanes. Whether they stay in round 10's preflight is the user's decision.
+- **E192, filed (major; fixed in 207)**: the stored review duration is measured from the start of the attempt, before the
+  preflight (`review-campaign-orchestrator.ps1`, about :3345 and :3549 in the pinned engine). `started_at` is the invocation time
+  (about :3550), and the ceiling of 7,330 s (`review-authority-core.ps1:19-27`) is sized for the invocation, its grace and the
+  controller's overhead only.
+  - A preflight longer than about 1 h 45 min plus a normal reviewer run makes a finished review unstorable, and its slot is spent
+    anyway. Round 8 stored 7,156,750 ms, 173 s under the ceiling.
+  - Fix (the reviewer session's design, 22 Dec): the stored duration measures the same interval as `started_at`, the invocation.
+    The ceiling stays invocation plus grace plus overhead. The reconciler and the recovery facts use the same start. Tests:
+    a long preflight followed by a short invocation stores, and an invocation over the ceiling is still refused.
+  - Round 10 runs on the pinned engine unless the user moves the pin, so the fix alone does not protect round 10.
+- **The run's findings, recorded from the unstored run** (they are not a round result; a stored round 10 judges the head; each
+  is fixed under the standing word, one bug per fix commit with its test):
+  - **E152 open again** (`finding-cb095654c75dc451`, `scripts/internal/bootstrap/HumanAuthorityStore.ps1`, about :3564-3569): a
+    `queued_command` record (`humanTurn` true) that shares the cited user record's uuid gets past the user-only competitor guard.
+    A re-pinned proof can keep an older approval while the full reader selects the queued rejection. DRIFT-069's fix covered user
+    records only.
+  - **E193** (major, `scripts/internal/agent-tasks/process-tree.ps1:244`): `Stop-SpecrewVerifiedProcess` reads a fresh
+    `Process` by id and checks its `StartTime`, but holds no OS handle; `Kill()` and the `taskkill` branch act on the number. If
+    the process exits and Windows gives its id to another process between the check and the kill, the other process is killed and
+    the journal names the first. Fix: open and keep the process handle before reading its creation time, and terminate through
+    that same handle.
+  - **E194** (major, `scripts/internal/continuous-co-review/review-macos-runtime-port.ps1:173`): the macOS runtime's stop
+    closure calls `Stop-ReviewMacProcessGroup` without a leader, after the host has been reaped. A nonempty first snapshot counts
+    as owned, so a process group id recycled for an unrelated group can get TERM and then KILL. Fix: keep the launch-time
+    identity or the verified members, and require a live match before the first signal; leave an unprovable number alone.
+  - Resolved in the candidate: E153, E154, E155 and E156 (`finding-ee3563f12f35a484`, `finding-1614c3b5cefa8e7f`,
+    `finding-0b6252889e9d4dd0`, `finding-904cecaf0412e15b`).
+- **Class closure**: records only. E152, E192, E193 and E194 open, to be fixed in 207.
+
+### DRIFT-077 — E187 to E191 filed; the beta44 release-check decision, a slip in the beta44 notes, and an open question (records, iteration 1)
+
+- **E187, filed (major; the reviewer session from downstream use; fix planned after beta44)**:
+  - Rule: `Test-NoGapClosurePolicy` (`validate-governance.ps1`) requires a canonical `Type: defer` entry with an approving human
+    in `.squad/decisions.md` for every Gap Ledger line marked deferred.
+  - Conflict: `specrew review --propose-defer` refuses minor findings as already follow-ups (E184), and the Gap Ledger has no
+    follow-up class. A project with minor findings has no governed way through, and its agent is pushed to hand-write approval
+    records in the human's name. A downstream agent offered exactly that; the reviewer session declined.
+  - Case 2, not yet checked: whether deferring a blocking or major finding at a review stop writes that entry
+    (`Add-StructuredDecisionsLedgerEntry` exists; no caller traced). The crew reproduces it in a temp project with a private home.
+  - Case 3, not yet checked: deferring a planned requirement.
+  - Workaround, now a beta44 known issue: list minor follow-ups outside the review's Gap Ledger.
+  - User decision, relayed by the reviewer session: "Yes" at about 02:35 local on 22 Dec, ship beta44 with E187 as a known issue.
+- **E188, filed (minor; wording)**: the missing derived-independent-review-block error says "Add it:" above a block marked "Do
+  not hand-edit". The intended remedy is to paste the block exactly, and nothing writes it automatically; the message should say
+  so.
+- **E189, filed (major)**: in `Test-SpecrewPlanLifecycleOnlyChange` (`shared-governance.ps1`, about :9581) the head group of
+  the line pattern takes the trailing space. `**Completed**:` becoming `**Completed**: 2026-12-22` gives two unequal heads, the
+  mask refuses, and closeout makes the review out of date. Introduced in `efc45504e`.
+- **E190, filed (minor)**: the closeout seal `.specrew-iteration-seal.json` is not among the record files of
+  `Test-SpecrewLifecycleExecutionRecordPath`, so it counts as source.
+- **E191, filed (major)**: the hardening rule (`validate-governance.ps1`, about :3218-3231) runs only when the iteration status
+  is complete. Closeout sets complete and seals `hardening-gate.md` at the same moment, so a gap shows only after the seal. Seen
+  at a downstream project's iteration 4 closeout.
+- **The beta44 release-check exception**: just before 00:47 local on 22 Dec the user chose "Skip both once more (Recommended)",
+  relayed by the reviewer session. The beta44 release check leaves out the two `specrew start` test files (E67 and E105), which
+  are fixed in 207's iteration 2.
+- **A slip in the beta44 release** (`eea46c4bf`): the notes (`docs/release-notes-v0.40.0-beta44.md:100`) and the CHANGELOG's
+  beta44 section (`CHANGELOG.md:43`) carried beta43's "By the maintainer's decision" line over before the user had decided it
+  for beta44; the beta43 exception was for beta43 alone. The decision above makes the line true, so it stays. Rule taken from
+  it: a draft that states a decision the user has not made for this release goes to the reviewer session as a question first.
+  The CI crew changes the census comment.
+- **Open question**: three crew helper scripts (the home check, the suite runner and the commit helper) went missing from the
+  crew's scratch folder between 00:52 and about 02:21 local on 22 Dec; the home check script had gone missing once before, on
+  14 Dec. The crew deleted nothing. They were restored byte for byte from their last version, and the home check matched.
+  The reviewer session's ruling: record it, do not investigate, add no monitoring, and report the time and files if it recurs.
+- **Class closure**: records only. E187 open, after beta44. E188 to E191 open; whether they are fixed in 207 is decided with the
+  reviewer session.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
