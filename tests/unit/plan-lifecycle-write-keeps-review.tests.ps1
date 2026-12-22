@@ -378,6 +378,37 @@ try {
     $out = Invoke-ValidatorText -Root $root
     $planErrors = @($out -split "`n" | Where-Object { $_ -match '^\s*-\s' -and $_ -match 'plan\.md|terminal states|is deferred, but' })
     Assert-True ($planErrors.Count -eq 0) ('the validator asks nothing of plan.md at complete (errors naming the plan: {0})' -f ($planErrors -join ' | '))
+
+    Write-Host '  --- case 10 (E189): a blank Completed line with no space after the colon, then dated, LF and CRLF (red before the fix) ---'
+    # Feature 207 E189: the line pattern's head group took the space after the colon, so `**Completed**:` and
+    # `**Completed**: 2026-12-22` had different heads and the mask refused - closeout then made the review out of date.
+    $e189Probe = New-Fixture -PlanText (New-PlanText) -Name 'plw-e189'
+    $e189Pairs = [Collections.Generic.List[string]]::new()
+    $e189Labels = [Collections.Generic.List[string]]::new()
+    foreach ($eol in @("`n", "`r`n")) {
+        $eolName = if ($eol -eq "`n") { 'LF' } else { 'CRLF' }
+        $blank = (New-PlanText -Status 'retro' -Completed '' -Eol $eol).Replace(('**Completed**: ' + $eol), ('**Completed**:' + $eol))
+        Set-PlanText $e189Probe $blank
+        $tBlank = Get-Tree -Root $e189Probe -Message ('blank ' + $eolName)
+        Set-PlanText $e189Probe (New-PlanText -Status 'complete' -Completed '2026-12-22' -Eol $eol)
+        $tDated = Get-Tree -Root $e189Probe -Message ('dated ' + $eolName)
+        Set-PlanText $e189Probe ((New-PlanText -Status 'complete' -Completed 'soon' -Eol $eol))
+        $tSoon = Get-Tree -Root $e189Probe -Message ('soon ' + $eolName)
+        $e189Pairs.Add(('{0} {1}' -f $tBlank, $tDated)); $e189Labels.Add(('blank -> dated, ' + $eolName))
+        $e189Pairs.Add(('{0} {1}' -f $tBlank, $tSoon)); $e189Labels.Add(('blank -> free text, ' + $eolName))
+    }
+    $e189File = Join-Path $e189Probe '.specrew/e189-pairs.txt'
+    [IO.File]::WriteAllLines($e189File, [string[]]$e189Pairs)
+    $e189Loop = "foreach (`$l in [IO.File]::ReadAllLines('$e189File')) { `$t = `$l.Split(' '); [string][bool](FN -ProjectRoot '$e189Probe' -OldTree `$t[0] -NewTree `$t[1] -Path '$planRel') }"
+    $e189Gate = @(& pwsh -NoProfile -NonInteractive -Command ("Set-StrictMode -Version Latest; . '$gatePath'; " + $e189Loop.Replace('FN', 'Test-ReviewCampaignPlanChangeIsLifecycleOnly')) 2>&1 | ForEach-Object { [string]$_ })
+    $e189Shared = @(& pwsh -NoProfile -NonInteractive -Command ("Set-StrictMode -Version Latest; . '$sharedGovernance'; " + $e189Loop.Replace('FN', 'Test-SpecrewPlanLifecycleOnlyChange')) 2>&1 | ForEach-Object { [string]$_ })
+    $e189Expected = @('True', 'False', 'True', 'False')
+    for ($i = 0; $i -lt $e189Expected.Count; $i++) {
+        $g = if ($i -lt $e189Gate.Count) { $e189Gate[$i] } else { '(none)' }
+        $s = if ($i -lt $e189Shared.Count) { $e189Shared[$i] } else { '(none)' }
+        Assert-True ($s -ceq $e189Expected[$i]) ('shared: {0} reads {1} (got {2})' -f $e189Labels[$i], $e189Expected[$i], $s)
+        Assert-True ($g -ceq $e189Expected[$i]) ('gate copy: {0} reads {1} (got {2})' -f $e189Labels[$i], $e189Expected[$i], $g)
+    }
 }
 finally {
     foreach ($t in $temps) { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue } }
