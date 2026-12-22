@@ -390,3 +390,40 @@ $outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where
         $strays | Should -BeNullOrEmpty
     }
 }
+
+# Feature 207 E206 (found while fixing E187a; the reviewer session's ruling, 00:2x local, 23 Dec): A LINE WHOSE FINDING IS NO
+# LONGER OPEN WHEN ITS TURN COMES IS NOT SPENT AND NOT COUNTED AS LANDED. The landing reads the open findings again before
+# each finding line, because something may have closed it since the plan was made, and skips the line as finding-not-open.
+# The skip ended in a bare `continue` inside the `switch`, which in PowerShell leaves only the switch: the line was then
+# stamped spent and reported landed, though nothing applied it.
+Describe 'a finding line whose finding closed before its turn is left unspent and not landed (207 E206)' {
+    It 'a drop line for a finding another landing closed first is skipped as finding-not-open, unspent' {
+        $project = script:New-AnswerProject -Name 'e206-closed' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        $answers = @(
+            [pscustomobject]@{ answer = 'allow-reviewer'; argument = 'copilot'; finding = ''; response_hash = ('e' * 64); turn_identity = 'turn-allow'; path = ''; campaign_id = $script:CampaignId; run_id = 'run-answer-stop-1'; stop_kind = 'a-budget-spent'; verdict_text = 'allow reviewer copilot' }
+            [pscustomobject]@{ answer = 'drop'; argument = ''; finding = 'finding-0123456789abcdef'; response_hash = ('d' * 64); turn_identity = 'turn-drop'; path = ''; campaign_id = $script:CampaignId; run_id = 'run-answer-stop-1'; stop_kind = 'a-budget-spent'; verdict_text = 'drop finding finding-0123456789abcdef' }
+        )
+        $spent = [Collections.Generic.List[string]]::new()
+        $store = $project.store
+        $campaign = $script:CampaignId
+        # Bound by value: a closure's own scope cannot see a function this file dot-sourced.
+        $writeDisposition = (Get-Command -Name 'Add-ReviewCampaignFindingDisposition').ScriptBlock
+        # Spending the first line, another landing of the same stop closes the finding first (it drops it), as a second
+        # review command running at the same moment would.
+        $complete = {
+            param($answer, $ref)
+            $spent.Add([string]$answer.turn_identity) | Out-Null
+            if ([string]$answer.answer -ceq 'allow-reviewer') {
+                $null = & $writeDisposition -StoreRoot $store -CampaignId $campaign -FindingKey 'finding-0123456789abcdef' -Answer drop `
+                    -AuthorizationRef 'typed-stop-answer:other-landing' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+            }
+            $true
+        }.GetNewClosure()
+        $landing = Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $project.root -StoreRoot $store -CampaignId $script:CampaignId `
+            -ReadAnswers { param($runId) $answers }.GetNewClosure() -CompleteAnswer $complete
+        @($landing.landed | ForEach-Object { [string]$_.turn_identity }) | Should -Be @('turn-allow') -Because 'only the line that was applied landed'
+        @($landing.skipped | Where-Object { [string]$_.reason -ceq 'finding-not-open' -and [string]$_.answer.turn_identity -ceq 'turn-drop' }).Count | Should -Be 1
+        @($spent) | Should -Not -Contain 'turn-drop' -Because 'a line that was not applied stays unspent'
+    }
+}
