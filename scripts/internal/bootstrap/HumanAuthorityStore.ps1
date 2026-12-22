@@ -3507,7 +3507,8 @@ function Get-SpecrewCitedTurnProofContext {
     #   - history (a ledger row without a prompt event under the record's base key) and the id-and-text key itself: the
     #     key carries the message ID, so the message-ID scan finds the record and refuses ('competitor');
     #   - the uuid: a newer user line with this record's uuid sits under the same hook output and is bound with it; any
-    #     user line with the uuid after the chosen one refuses ('competitor', E167). An exact duplicate is refused by the
+    #     user line with the uuid after the chosen one refuses ('competitor', E167), and so does a queued message (a
+    #     queued_command attachment) with the uuid after it ('competitor', E152 in round 9). An exact duplicate is refused by the
     #     message-ID scan as well, so a duplicated line is never proved (it costs a transcript read, never a wrong answer);
     #   - a key written with a \u escape, which a byte scan cannot see: the escape guards refuse ('escaped').
     # tests/unit/cited-turn-proof.tests.ps1 case 24 holds one row per route; a route found later is one more row there.
@@ -3566,6 +3567,10 @@ function Get-SpecrewCitedTurnProofContext {
             $attachment = & $prop $r 'attachment'
             $attachmentType = [string](& $prop $attachment 'type')
             $childUuid = [string](& $prop $r 'uuid')
+            # E152, round 9 (finding-cb095654c75dc451): a queued message is a candidate of the full reader under its own uuid,
+            # whatever its sender fields say. A newer one with this record's uuid is bound through the same hook output, and the
+            # lookup takes it, exactly as it takes a newer user line with the uuid above.
+            if ($attachmentType -ceq 'queued_command' -and $line.Start -gt $chosen.Start -and $childUuid -ceq $RecordUuid) { return (& $refuse 'competitor') }
             if ($attachmentType -ceq 'queued_command' -or [string]::IsNullOrWhiteSpace($childUuid)) { continue }
             $parent = [string](& $prop $r 'parentUuid')
             if (-not $inChain.Contains($parent)) { continue }
