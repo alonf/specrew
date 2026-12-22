@@ -116,8 +116,8 @@ function Get-ReviewRecoveryDurationMilliseconds {
     # A reboot resets the monotonic source and a long administrative delay is not reviewer runtime.
     # In either case the original interval is unavailable, so publish zero recovery-duration rather
     # than clamp or fabricate a bounded measurement. The result remains abandoned/non-approving.
-    if ($observed -lt 0 -or $observed -gt $maximum) { return 0L }
-    return $observed
+    # The one rule, shared with the pre-invocation writer (E195).
+    return [long](Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $observed -MaximumMs $maximum).duration_ms
 }
 
 function ConvertTo-ReviewRecoveryTimestampString {

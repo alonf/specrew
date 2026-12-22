@@ -685,7 +685,13 @@ function Complete-ReviewPreInvocationFailure {
     # token stays pure, the human sentence rides beside it as data, and a human-facing surface renders
     # it. Said ONLY when a slot actually came back - a note that appeared regardless would tell the
     # human they still hold an authorization they have in fact spent.
-    $ingress = Invoke-ReviewResultIngress -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $TargetDigest -HarnessId $HarnessId -RuntimeOutcome $RuntimeOutcome -Invoked $false -TerminationVerified $true -Containment $Containment -Currentness unknown -StartedAt $StartedAt -EndedAt $ObservedAt -DurationMs $DurationMs -FailureReason $Reason
+    # Feature 207 E195: the attempt's interval, preflight included, is stored as measured up to the pre-invocation
+    # day. Beyond it, or negative, it is not a measurement: 0 is stored and the stored reason says so. The release
+    # fact above keeps the machine reason unchanged, and so does the campaign's returned reason; only this record,
+    # whose duration it explains, carries the mark.
+    $measured = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $DurationMs -MaximumMs ([long](Get-ReviewAuthorityTimingLimits).max_pre_invocation_duration_ms)
+    $storedReason = if ([bool]$measured.measurable) { $Reason } else { $Reason + '; duration-unmeasurable' }
+    $ingress = Invoke-ReviewResultIngress -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $TargetDigest -HarnessId $HarnessId -RuntimeOutcome $RuntimeOutcome -Invoked $false -TerminationVerified $true -Containment $Containment -Currentness unknown -StartedAt $StartedAt -EndedAt $ObservedAt -DurationMs ([long]$measured.duration_ms) -FailureReason $storedReason
     $ingress | Add-Member -NotePropertyName slot_restored -NotePropertyValue $slotRestored -Force
     $ingress | Add-Member -NotePropertyName slot_restored_note -NotePropertyValue $(
         if ($slotRestored) { 'The review did not start, so no round of the review budget was used, and that round is still available. Fix what this message names and run the review again.' }
@@ -3595,7 +3601,7 @@ function Invoke-ReviewCampaignRun {
             $verification = & $VerificationPort.execute $snapshot $paths
             if (-not [bool]$verification.ok) {
                 $reason = [string]$verification.reason
-                $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+                $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono
                 $failed = Complete-ReviewPreInvocationFailure -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -Reservation $reservation -Spends @() -Reason $reason -ObservedAt $endedAt -StartedAt $attemptStartedAt -DurationMs $duration -RuntimeOutcome preflight-failed
                 Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage failed -Message $reason -ProcessTreeLive $false -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
                 # slot_restored/_note are carried, not dropped. A result narrowed at a boundary is where
@@ -3626,7 +3632,7 @@ function Invoke-ReviewCampaignRun {
             if (@($preflight.Values | Where-Object { -not [bool]$_ }).Count -gt 0) {
                 $reason = 'preflight-failed:' + (@($preflight.Keys | Where-Object { -not [bool]$preflight[$_] } | Sort-Object) -join ',')
                 if (-not [bool]$protection.ok) { $reason += ':' + [string]$protection.reason }
-                $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+                $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono
                 $failed = Complete-ReviewPreInvocationFailure -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -Reservation $reservation -Spends @() -Reason $reason -ObservedAt $endedAt -StartedAt $attemptStartedAt -DurationMs $duration -RuntimeOutcome preflight-failed
                 Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage failed -Message $reason -ProcessTreeLive $false -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
                 # slot_restored/_note are carried, not dropped. A result narrowed at a boundary is where
@@ -3637,7 +3643,7 @@ function Invoke-ReviewCampaignRun {
         }
         catch {
             $reason = 'preflight-failed:' + $_.Exception.Message
-            $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+            $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono
             $failed = Complete-ReviewPreInvocationFailure -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $placeholderDigest -HarnessId ([string]$HarnessPort.id) -Reservation $reservation -Spends @() -Reason $reason -ObservedAt $endedAt -StartedAt $attemptStartedAt -DurationMs $duration -RuntimeOutcome preflight-failed
             Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage failed -Message $reason -ProcessTreeLive $false -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
             # Carried here too. These returns are indented differently from their siblings, which is
@@ -3661,7 +3667,7 @@ function Invoke-ReviewCampaignRun {
         }
         $claim = Request-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort)
         if (-not $claim.acquired) {
-            $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+            $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono
             $failed = Complete-ReviewPreInvocationFailure -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -Reservation $reservation -Spends @() -Reason ('claim-not-acquired:' + $claim.reason) -ObservedAt $endedAt -StartedAt $attemptStartedAt -DurationMs $duration -RuntimeOutcome claim-contended -Containment unknown
             Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage failed -Message ('claim-not-acquired:' + $claim.reason) -ProcessTreeLive $false -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
             # A contended claim is a PRE-INVOCATION failure like the others: -Spends @() above means the
@@ -3681,7 +3687,7 @@ function Invoke-ReviewCampaignRun {
             try { $budgetAtClaim = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $CampaignId -ExcludeRunId $RunId } catch { $budgetReadFailure = $_.Exception.Message }
             if ($null -eq $budgetAtClaim -or [int]$budgetAtClaim.rounds_used -ge [int]$budgetAtClaim.budget_total) {
                 $reason = if ($null -eq $budgetAtClaim) { 'review-round-budget-unreadable-at-claim:' + $budgetReadFailure } else { 'review-round-budget-exhausted-at-claim' }
-                $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+                $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono
                 $failed = Complete-ReviewPreInvocationFailure -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -Reservation $reservation -Spends @() -Reason $reason -ObservedAt $endedAt -StartedAt $attemptStartedAt -DurationMs $duration -RuntimeOutcome preflight-failed -Containment unknown
                 Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition released -ObservedAt $endedAt | Out-Null
                 Write-ReviewOrchestrationProgress -Sink $ProgressSink -ClockPort $ClockPort -CampaignId $CampaignId -RunId $RunId -Stage failed -Message $reason -ProcessTreeLive $false -ElapsedMilliseconds $progressWatch.ElapsedMilliseconds -TimeoutSeconds $TimeoutSeconds
@@ -3754,7 +3760,7 @@ function Invoke-ReviewCampaignRun {
         $spends = @(Get-ReviewAuthorityCampaignFacts -StoreRoot $StoreRoot -CampaignId $CampaignId -Kind spend | Where-Object { [string]$_.run_id -ceq $RunId })
         $invoked = $spends.Count -gt 0
         if (-not $invoked) {
-            $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono)
+            $endedAt = Read-ReviewClockUtc -ClockPort $ClockPort; $duration = (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $attemptMono
             $reason = if ($runtimeResult.failure_reason) { [string]$runtimeResult.failure_reason } else { 'launch failed before invocation' }
             $failed = Complete-ReviewPreInvocationFailure -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -Reservation $reservation -Spends $spends -Reason $reason -ObservedAt $endedAt -StartedAt $attemptStartedAt -DurationMs $duration -RuntimeOutcome launch-failed -Containment unknown
             Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition abandoned -ObservedAt $endedAt | Out-Null
