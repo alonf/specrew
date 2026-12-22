@@ -9793,7 +9793,9 @@ function Test-SpecrewPlanLifecycleOnlyChange {
     $enum = @('planning', 'executing', 'reviewing', 'retro', 'complete', 'abandoned')
     $placeholder = '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$'
     $datePattern = '^\d{4}-\d{2}-\d{2}$'
-    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:[ \t]*)(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
+    # Feature 207 E189: the head ends at the colon. The space after it is not part of the head, so a blank `**Completed**:`
+    # and the dated `**Completed**: 2026-12-22` share one head; the value is compared trimmed.
+    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:)[ \t]*(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
     # The one line the mirror adds: a Completed line with a date, in a plan that had none.
     if ($new.Count -eq $old.Count + 1 -and @($old | Where-Object { $_ -cmatch '^\*\*Completed\*\*:' }).Count -eq 0) {
         $added = @(for ($i = 0; $i -lt $new.Count; $i++) {
