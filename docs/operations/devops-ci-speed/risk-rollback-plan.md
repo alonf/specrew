@@ -303,3 +303,27 @@ to name beta44. The list of files, the limits and the shards stay as they are.
 ### Rollback of change 12
 
 Revert its commit. The comment then names beta43 again; the census runs the same files either way.
+
+## Change 13: the Deterministic gate in four parallel parts
+
+The user's word, relayed by the reviewer session, between 11:30 and 11:40 on 22 December: "Split it, bring to 207
+now". `specrew-ci.yml` runs the gate's steps in four parts at once, and none of them waits for Lint. A job named
+`Deterministic gate` needs all four and stays the required check. The Contract lane no longer waits for the gate. The
+steps, their suites and their order within each part are unchanged; `deterministic-gate-split.md` holds the mapping
+and the proof.
+
+### Risks and blast radius of change 13
+
+- **A part left out of the required check.** A part that the aggregator does not need could fail without blocking a
+  merge. The aggregator checks that it saw four parts, and the comparison script checks that it needs exactly the
+  parts. A later part must be added to its needs and to the count.
+- **Steps that relied on an earlier step's leftovers.** Steps that ran after the honesty registry in one job now run
+  in a fresh checkout. Each suite builds its own fixtures in temp folders, and the registry checks that it leaves the
+  repository clean. The first CI run is the test.
+- **Runner minutes.** Four parts each pay about 30 s of setup, and Lint no longer gates the gate, so a push that fails
+  Lint still runs the gate. Wall time falls; minutes rise by about 2.
+- **Blast radius.** Specrew CI on every push. No product code, no limits, and no suite taken out.
+
+### Rollback of change 13
+
+Revert its commit. The gate is one job after Lint again, with the Contract lane after it.
