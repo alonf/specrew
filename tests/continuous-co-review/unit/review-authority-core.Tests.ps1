@@ -121,6 +121,33 @@ Describe 'Review authority closed contracts (T042)' {
         ($beyond.errors -join ';') | Should -Match 'out-of-range:duration_ms'
     }
 
+    # Feature 207 E195: a result whose reviewer never started measures the attempt, preflight included, so it has its own
+    # absolute bound; an invoked result keeps the invocation ceiling. One shared rule turns an interval that is not a
+    # measurement (negative, or beyond the bound) into 0, the rule the reconciler already applied.
+    It 'bounds a pre-invocation result by 24 hours and an invoked one by the invocation ceiling (E195)' {
+        $limits = Get-ReviewAuthorityTimingLimits
+        $limits.max_pre_invocation_duration_ms | Should -Be 86400000
+        foreach ($outcome in @('preflight-failed', 'claim-contended', 'launch-failed')) {
+            $at = { param([long]$Ms) Test-ReviewAuthorityContractObject -ContractName ReviewResult -InputObject (New-TerminalResult -RuntimeOutcome $outcome -Completion none -Verdict failed -Validation not-produced -CanApprove $false -Containment unknown -Currentness unknown -DurationMs $Ms) }
+            $long = & $at 9000000
+            $long.valid | Should -BeTrue -Because ("{0} after 9,000 s: {1}" -f $outcome, (@($long.errors) -join '; '))
+            (& $at 86400000).valid | Should -BeTrue -Because "$outcome at the bound"
+            $beyond = & $at 86400001
+            $beyond.valid | Should -BeFalse -Because "$outcome beyond the bound"
+            ($beyond.errors -join ';') | Should -Match 'out-of-range:duration_ms'
+        }
+        $invoked = Test-ReviewAuthorityContractObject -ContractName ReviewResult -InputObject (New-TerminalResult -DurationMs 9000000)
+        $invoked.valid | Should -BeFalse -Because 'an invoked result over the invocation ceiling is still refused; the reconciler is its remedy'
+
+        $measured = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs 9000000 -MaximumMs 86400000
+        $measured.duration_ms | Should -Be 9000000; $measured.measurable | Should -BeTrue
+        foreach ($observed in @(-1, 86400001)) {
+            $unmeasurable = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $observed -MaximumMs 86400000
+            $unmeasurable.duration_ms | Should -Be 0 -Because "$observed ms is not a measurement"
+            $unmeasurable.measurable | Should -BeFalse
+        }
+    }
+
     It 'publishes one named candidate-limit contract and enforces it at ingress' {
         $limits = Get-ReviewAuthorityCandidateLimits
         $limits.max_candidate_bytes | Should -Be 262144

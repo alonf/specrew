@@ -129,6 +129,37 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
             Should -Throw '*out-of-range:duration_ms*'
     }
 
+    # Feature 207 E195: a result whose reviewer never started (preflight-failed, claim-contended, launch-failed) measures
+    # the attempt, and the preflight alone runs every suite in the verification plan. Validated against the invocation
+    # ceiling, a two-and-a-half-hour preflight failure could not be stored at all. These results are validated against one
+    # absolute 24-hour bound; a duration beyond it, or negative, is not a measurement and is stored as 0, marked. The
+    # monotonic reads in a preflight failure are: the attempt's start, the end.
+    It 'stores a preflight failure after a two-and-a-half-hour preflight with its real duration, and it reads back valid (E195)' {
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e195-long-preflight-failure')
+        $clock = New-ReviewFixtureClockPort -UtcValues @('2026-07-16T00:00:00Z', '2026-07-16T02:30:00Z') -MonotonicValues @(0, 9000000)
+        $result = Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -PreflightPass $false) -Runtime (New-ReviewFixtureRuntimePort)
+        $result.invoked | Should -BeFalse
+        $result.result.runtime_outcome | Should -Be 'preflight-failed'
+        $result.result.duration_ms | Should -Be 9000000 -Because 'a measured 9,000 s preflight is stored as measured'
+        $result.result.failure_reason | Should -Be $result.reason -Because 'a measurable duration adds nothing to the reason'
+        $stored = Get-Content -Raw -LiteralPath $result.result_path | ConvertFrom-Json
+        $readBack = Test-ReviewAuthorityContractObject -ContractName ReviewResult -InputObject $stored
+        $readBack.valid | Should -BeTrue -Because (@($readBack.errors) -join '; ')
+    }
+
+    It 'stores a pre-invocation duration beyond 24 hours, or negative, as 0 marked duration-unmeasurable (E195)' {
+        foreach ($case in @(@{ name = 'beyond'; mono = @(0, 90000000) }, @{ name = 'negative'; mono = @(5000, 1000) })) {
+            $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive ('e195-unmeasurable-' + $case.name))
+            $clock = New-ReviewFixtureClockPort -UtcValues @('2026-07-16T00:00:00Z', '2026-07-17T01:00:00Z') -MonotonicValues $case.mono
+            $result = Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -PreflightPass $false) -Runtime (New-ReviewFixtureRuntimePort)
+            $result.result.runtime_outcome | Should -Be 'preflight-failed' -Because $case.name
+            $result.result.duration_ms | Should -Be 0 -Because "the $($case.name) interval is not a measurement"
+            $result.result.failure_reason | Should -Be ($result.reason + '; duration-unmeasurable') -Because $case.name
+            $readBack = Test-ReviewAuthorityContractObject -ContractName ReviewResult -InputObject (Get-Content -Raw -LiteralPath $result.result_path | ConvertFrom-Json)
+            $readBack.valid | Should -BeTrue -Because (@($readBack.errors) -join '; ')
+        }
+    }
+
     It 'recovers an unclosed run with the invocation interval, not the attempt interval (E192)' {
         $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e192-recovery')
         $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T00:00:00Z').AddSeconds($_).ToString('o') })
