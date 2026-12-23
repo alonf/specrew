@@ -411,6 +411,59 @@ $entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root)
         @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'the no-gap closure rule does not count a quoted line as a defer entry'
     }
 
+    It 'the canonical defer writer waits for the ledger lock the other writers hold, so neither write is lost (207 E211)' {
+        # Round 10's finding-a8fcaa7bca639b53: Write-SpecrewDeferDecisionEntry read, checked and replaced the ledger without
+        # decisions.md.lock, so a writer holding the lock (Add-DecisionsLedgerEntry, Invoke-WithFileLock) and the defer writer
+        # each replaced the file from their own read, and the last replace dropped the other's entry.
+        $project = script:New-AnswerProject -Name 'e211-lock' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $script:DeferLine
+        $capture = (script:Get-DeferCapture -Project $project).FullName
+        $ledger = & $script:LedgerPath $project
+        New-Item -ItemType Directory -Path (Split-Path -Parent $ledger) -Force | Out-Null
+        [IO.File]::WriteAllText($ledger, "# Decisions Ledger`n`n## 2026-12-24T00:00:00Z — Earlier entry`n`n- **Note**: earlier`n", $script:Utf8)
+        $marker = Join-Path $TestDrive 'e211-writer-started'
+        $writer = Join-Path $TestDrive 'e211-writer.ps1'
+        [IO.File]::WriteAllText($writer, @'
+param([string]$RepoRoot, [string]$Root, [string]$Capture, [string]$Marker)
+$ErrorActionPreference = 'Stop'
+foreach ($dependency in @('HumanAuthorityStore', 'ConversationCaptureAccessor', 'ClassificationEngine', 'ProjectMetadataAccessor', 'HandoverStore')) {
+    . (Join-Path $RepoRoot ('scripts/internal/bootstrap/' + $dependency + '.ps1'))
+}
+[IO.File]::WriteAllText($Marker, 'started')
+$result = Write-SpecrewDeferDecisionEntry -ProjectRoot $Root -CapturePath $Capture
+[pscustomobject]@{ written = [bool]$result.written; ref = [string]$result.authorization_ref } | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $writerOut = Join-Path $TestDrive 'e211-writer.out'
+        # Hold the lock as Invoke-WithFileLock does, with this writer's read of the ledger already taken.
+        $lockStream = [IO.File]::Open($ledger + '.lock', [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $changedWhileLocked = $null
+        try {
+            $readUnderLock = [IO.File]::ReadAllText($ledger)
+            $process = Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $writer, '-RepoRoot', $script:RepoRoot, '-Root', $project.root, '-Capture', $capture, '-Marker', $marker) `
+                -RedirectStandardOutput $writerOut -RedirectStandardError ($writerOut + '.err') -PassThru -NoNewWindow
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            while (-not (Test-Path -LiteralPath $marker) -and [DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) { Start-Sleep -Milliseconds 100 }
+            Test-Path -LiteralPath $marker | Should -BeTrue -Because 'the defer writer started'
+            Start-Sleep -Milliseconds 2500
+            $changedWhileLocked = ([IO.File]::ReadAllText($ledger) -cne $readUnderLock)
+            # This writer's own replace, from its read under the lock, as Add-DecisionsLedgerEntry writes.
+            $temporary = $ledger + '.e211.tmp'
+            [IO.File]::WriteAllText($temporary, $readUnderLock.TrimEnd() + "`n`n## 2026-12-24T00:00:01Z — Locked writer entry`n`n- **Note**: written under the lock`n", $script:Utf8)
+            [IO.File]::Move($temporary, $ledger, $true)
+        }
+        finally {
+            $lockStream.Dispose()
+            Remove-Item -LiteralPath ($ledger + '.lock') -Force -ErrorAction SilentlyContinue
+        }
+        $process.WaitForExit(60000) | Out-Null
+        $final = [IO.File]::ReadAllText($ledger)
+        $changedWhileLocked | Should -BeFalse -Because 'the defer writer waits while another writer holds decisions.md.lock'
+        $final | Should -Match 'Locked writer entry' -Because 'the entry written under the lock survives'
+        $final | Should -Match '(?m)^- \*\*Authorization Ref\*\*: typed-stop-answer:[0-9a-f]{32}\s*$' -Because ('the defer entry survives too; writer said: ' + ((Get-Content -LiteralPath $writerOut -Raw -ErrorAction SilentlyContinue) + (Get-Content -LiteralPath ($writerOut + '.err') -Raw -ErrorAction SilentlyContinue)))
+        $final | Should -Match 'Earlier entry'
+    }
+
     It 'no product code but the guarded writer writes a defer entry, and only the typed landings call it' {
         $files = foreach ($relative in @('scripts', 'extensions/specrew-speckit/scripts', '.specify/extensions/specrew-speckit/scripts')) {
             Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $relative) -Recurse -File -Include '*.ps1', '*.psm1'
