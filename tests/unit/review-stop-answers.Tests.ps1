@@ -343,7 +343,7 @@ $outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where
         [int]$out.defer_entries | Should -Be 0
     }
 
-    It 'no product code but the guarded writer writes a defer entry, and only the typed stop landing calls it' {
+    It 'no product code but the guarded writer writes a defer entry, and only the typed landings call it' {
         $files = foreach ($relative in @('scripts', 'extensions/specrew-speckit/scripts', '.specify/extensions/specrew-speckit/scripts')) {
             Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $relative) -Recurse -File -Include '*.ps1', '*.psm1'
         }
@@ -379,8 +379,9 @@ $outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where
             foreach ($call in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and [string]$n.GetCommandName() -ceq 'Write-SpecrewDeferDecisionEntry' }, $true)) {
                 $owner = $call.Parent
                 while ($null -ne $owner -and $owner -isnot [Management.Automation.Language.FunctionDefinitionAst]) { $owner = $owner.Parent }
-                if ($null -eq $owner -or $owner.Name -cne 'Invoke-ReviewCampaignStopAnswerLanding') {
-                    $strays.Add(('{0}:{1} calls the defer-entry writer outside the typed stop landing' -f $where, $call.Extent.StartLineNumber)) | Out-Null
+                # Feature 207 E187c: the typed item deferral's landing is the second caller.
+                if ($null -eq $owner -or $owner.Name -cnotin @('Invoke-ReviewCampaignStopAnswerLanding', 'Invoke-SpecrewItemDeferralLanding')) {
+                    $strays.Add(('{0}:{1} calls the defer-entry writer outside the two typed landings' -f $where, $call.Extent.StartLineNumber)) | Out-Null
                 }
             }
         }
@@ -601,5 +602,271 @@ $concern = [pscustomobject]@{
     It 'a defer entry with no destination, or no approving human, still blocks closure' {
         script:Test-H2Blocks -Root (script:New-H2Project -Name 'h2-nowhere' -Destination '') | Should -BeTrue
         script:Test-H2Blocks -Root (script:New-H2Project -Name 'h2-nobody' -Human '(none)') | Should -BeTrue
+    }
+}
+
+# Feature 207 E187c (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec; the three forms approved by the
+# user exactly, relayed 00:2x local, 23 Dec): A TASK, A REQUIREMENT OR A HARDENING CONCERN IS DEFERRED BY THE HUMAN'S TYPED LINE.
+# `defer task <id> to <destination>`, `defer requirement <id> to <destination>`, `defer hardening <concern> to <destination>`.
+# The prompt hook captures the line in the authority store; the turn end (or the next message), once the host has written
+# the message's record and the sender can be checked, writes the canonical defer entry through the one guarded writer. The
+# closure readers then accept the deferral, and only for the item it names.
+Describe 'a task, requirement or hardening concern is deferred by the human''s typed line (207 E187c)' {
+    BeforeAll {
+        $script:C3Runner = Join-Path $TestDrive 'c3-runner.ps1'
+        [IO.File]::WriteAllText($script:C3Runner, @'
+param([string]$RepoRoot, [string]$Root, [string]$Text, [string]$MessageId, [string]$TranscriptPath, [string]$Land)
+$ErrorActionPreference = 'Stop'
+foreach ($dependency in @('HumanAuthorityStore', 'ConversationCaptureAccessor', 'ClassificationEngine', 'ProjectMetadataAccessor', 'HandoverStore')) {
+    . (Join-Path $RepoRoot ('scripts/internal/bootstrap/' + $dependency + '.ps1'))
+}
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+if (-not [string]::IsNullOrWhiteSpace($Text)) {
+    Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind 'claude' -SourceEvent 'UserPromptSubmit' `
+        -MessageId $MessageId -SessionId 's1' -TurnOrigin 'typed-user' -TranscriptPath $TranscriptPath | Out-Null
+}
+if ($Land -eq 'yes' -and (Get-Command Invoke-SpecrewItemDeferralLanding -ErrorAction SilentlyContinue)) {
+    Invoke-SpecrewItemDeferralLanding -ProjectRoot $Root | Out-Null
+}
+'@, $script:Utf8)
+
+        $script:C3Reader = Join-Path $TestDrive 'c3-reader.ps1'
+        [IO.File]::WriteAllText($script:C3Reader, @'
+param([string]$RepoRoot, [string]$Root, [string]$Mode, [string]$Item, [string]$Approval, [string]$Iteration = '003')
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+switch ($Mode) {
+    'row' {
+        $row = [pscustomobject]@{ Task = $Item; Verdict = 'deferred'; Evidence = ('deferred to beta45 by decision {0}' -f $Approval) }
+        $plan = @([pscustomobject]@{ Task = $Item; Status = 'deferred' })
+        ConvertTo-Json -InputObject @(Get-SpecrewDeferredReviewRowProblems -Row $row -TaskId $Item -PlanTasks $plan -LedgerStatuses @{} -ProjectRoot $Root) -Compress
+    }
+    'gap' {
+        $tokens = $null; $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1'), [ref]$tokens, [ref]$parseErrors)
+        foreach ($name in 'Get-ActiveGapLedgerLines', 'Test-NoGapClosurePolicy') {
+            $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+        $errors = [Collections.Generic.List[string]]::new()
+        Test-NoGapClosurePolicy -ReviewLines @('# Review', '', '## Gap Ledger', '', $Item, '', 'Deferrals: .squad\decisions.md') -ProjectRoot $Root `
+            -IterationDirectory (Join-Path $Root ('specs/001-fixture/iterations/' + $Iteration)) -OverallVerdict 'accepted' -IterationStatus 'retro' -Errors $errors
+        ConvertTo-Json -InputObject @($errors) -Compress
+    }
+    'hardening' {
+        $concern = [pscustomobject]@{
+            Concern = $Item; Category = 'operational'; Status = 'deferred-with-approval'; EvidenceBasis = 'planning-time-analysis'
+            RuntimeEvidenceStatus = 'pending-post-implementation'; ExpectedControls = 'Quotas per caller.'; Blocking = 'true'
+            Rationale = 'Deferred by the human.'; Approval = $Approval
+        }
+        [pscustomobject]@{ blocks = [bool](Test-HardeningConcernBlocksClosure -Concern $concern -ProjectRoot $Root) } | ConvertTo-Json -Compress
+    }
+}
+'@, $script:Utf8)
+
+        # Feature 001-fixture with three iterations: 001 complete and sealed, 002 abandoned, 003 the active one, with a hardening gate.
+        function script:New-C3Project([string]$Name) {
+            $root = Join-Path $TestDrive $Name
+            $feature = Join-Path $root 'specs/001-fixture'
+            foreach ($directory in @('.specrew', '.squad', 'specs/001-fixture/iterations/001', 'specs/001-fixture/iterations/002', 'specs/001-fixture/iterations/003/quality')) {
+                New-Item -ItemType Directory -Path (Join-Path $root $directory) -Force | Out-Null
+            }
+            Set-Content -LiteralPath (Join-Path $root '.specrew/config.yml') -Value "specrew_version: `"0.40.0`"`nbootstrap_mode: `"fixture`"" -Encoding UTF8
+            [IO.File]::WriteAllText((Join-Path $root '.squad/decisions.md'), "# Decisions Ledger`n", $script:Utf8)
+            [IO.File]::WriteAllText((Join-Path $feature 'spec.md'), "# Spec`n`n- **FR-001**: one`n- **FR-002**: two`n", $script:Utf8)
+            $plan = { param([string]$Iteration, [string[]]$Rows)
+                $lines = @('# Plan', '', '## Tasks', '', '| Task | Title | Requirement | Status |', '| ---- | ----- | ----------- | ------ |') + $Rows
+                [IO.File]::WriteAllText((Join-Path $feature ('iterations/{0}/plan.md' -f $Iteration)), (($lines -join "`n") + "`n"), $script:Utf8) }
+            $state = { param([string]$Iteration, [string]$Status)
+                [IO.File]::WriteAllText((Join-Path $feature ('iterations/{0}/state.md' -f $Iteration)), ("# State`n`n**Iteration Status**: {0}`n" -f $Status), $script:Utf8) }
+            & $plan '001' @('| T009 | Ninth | FR-002 | pending |', '| T020 | Twentieth | FR-002 | pending |')
+            & $state '001' 'complete'
+            [IO.File]::WriteAllText((Join-Path $feature 'iterations/001/.specrew-iteration-seal.json'), '{}', $script:Utf8)
+            & $plan '002' @('| T020 | Twentieth again | FR-002 | pending |', '| T030 | Thirtieth | FR-002 | pending |')
+            & $state '002' 'abandoned, by the maintainer''s ruling on 2026-12-01'
+            & $plan '003' @('| T001 | First | FR-001 | done |', '| T002 | Second | FR-002 | pending |', '| T003 | Third | FR-002 | in-progress |')
+            & $state '003' 'in-progress'
+            [IO.File]::WriteAllText((Join-Path $feature 'iterations/003/quality/hardening-gate.md'), ((@('# Hardening Gate', '', '## Concern Review', '',
+                            '| Concern | Category | Status | Evidence Basis | Runtime Evidence Status | Expected Controls | Blocking | Rationale | Approval |',
+                            '| ------- | -------- | ------ | -------------- | ----------------------- | ----------------- | -------- | --------- | -------- |',
+                            '| Rate limiting | operational | pending | planning-time-analysis | pending-post-implementation | Quotas per caller. | true | Not built yet. | none |',
+                            '| Audit trail | operational | addressed | planning-time-analysis | not-needed | Log every write. | true | Built. | none |') -join "`n") + "`n"), $script:Utf8)
+            $null = & git init -q -b 001-fixture $root 2>&1
+            $null = & git -C $root -c user.name=fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m init 2>&1
+            return $root
+        }
+
+        # The line as the human types it: the host's transcript record, the prompt hook's capture, and (with -Land) the turn end.
+        function script:Invoke-C3Typed([string]$Root, [string]$Text, [switch]$Land) {
+            $record = Add-SpecrewTestTypedTranscriptRecord -Text $Text -MessageId ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            $null = & pwsh -NoProfile -NonInteractive -File $script:C3Runner -RepoRoot $script:RepoRoot -Root $Root -Text $Text `
+                -MessageId $record.MessageId -TranscriptPath $record.TranscriptPath -Land $(if ($Land) { 'yes' } else { 'no' }) 2>&1
+        }
+
+        # The turn end alone, as the Stop hook runs it.
+        function script:Invoke-C3Landing([string]$Root) {
+            $null = & pwsh -NoProfile -NonInteractive -File $script:C3Runner -RepoRoot $script:RepoRoot -Root $Root -Text '' -MessageId '' -TranscriptPath '' -Land 'yes' 2>&1
+        }
+
+        # The ledger's entries, each a map of its `- **Field**: value` lines.
+        function script:Get-C3Entries([string]$Root) {
+            $text = [IO.File]::ReadAllText((Join-Path $Root '.squad/decisions.md')) -replace "`r`n", "`n"
+            $entries = foreach ($block in @([regex]::Split($text, '(?m)^## ') | Select-Object -Skip 1)) {
+                $map = @{}
+                foreach ($match in [regex]::Matches($block, '(?m)^- \*\*(?<k>[^*]+)\*\*:[ ]?(?<v>.*)$')) { $map[$match.Groups['k'].Value] = $match.Groups['v'].Value.Trim() }
+                $map
+            }
+            return @($entries)
+        }
+
+        function script:Get-C3Facts([string]$Root) {
+            $directory = Join-Path $Root '.specrew/authority/item-deferrals'
+            if (-not [IO.Directory]::Exists($directory)) { return @() }
+            return @([IO.Directory]::GetFiles($directory, '*.json'))
+        }
+
+        function script:Get-C3Said([string]$Root) {
+            return [string](Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $Root -HostKind 'claude' -SessionId 's1')
+        }
+
+        function script:Invoke-C3Reader([string]$Root, [string]$Mode, [string]$Item, [string]$Approval = '', [string]$Iteration = '003') {
+            $json = & pwsh -NoProfile -NonInteractive -File $script:C3Reader -RepoRoot $script:RepoRoot -Root $Root -Mode $Mode -Item $Item -Approval $Approval -Iteration $Iteration
+            return (($json -join "`n") | ConvertFrom-Json)
+        }
+    }
+
+    It 'defer task T002 to beta45: captured at the prompt, written at the turn end as one entry for task T002, and the deferred review row closes' {
+        $root = script:New-C3Project -Name 'c3-task'
+        script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta45'
+        @(script:Get-C3Facts -Root $root).Count | Should -Be 1 -Because 'the prompt hook captures the typed line in the authority store'
+        @(script:Get-C3Entries -Root $root).Count | Should -Be 0 -Because 'the entry is written once the host has recorded the message, at the turn end'
+        $fact = [IO.File]::ReadAllText(@(script:Get-C3Facts -Root $root)[0]) | ConvertFrom-Json
+        $fact.fact_type | Should -BeExactly 'item-deferral'
+        $fact.authority_kind | Should -BeExactly 'human'
+        script:Invoke-C3Landing -Root $root
+        $entries = @(script:Get-C3Entries -Root $root)
+        $entries.Count | Should -Be 1
+        $entries[0]['Type'] | Should -BeExactly 'defer'
+        $entries[0]['Deferred Item'] | Should -BeExactly 'task T002'
+        $entries[0]['Affected Iteration'] | Should -BeExactly 'specs\001-fixture\iterations\003'
+        $entries[0]['Destination'] | Should -BeExactly 'beta45'
+        $entries[0]['Approving Human'] | Should -BeExactly 'the human, by typed line'
+        $entries[0]['Authorization Ref'] | Should -Match '^typed-item-deferral:[0-9a-f]{32}$'
+        $problems = @(script:Invoke-C3Reader -Root $root -Mode 'row' -Item 'T002' -Approval $entries[0]['Decision ID'] | Where-Object { $_ })
+        $problems | Should -BeNullOrEmpty -Because 'the review row names the decision the human typed'
+        script:Get-C3Said -Root $root | Should -Match ([regex]::Escape($entries[0]['Decision ID']))
+        script:Invoke-C3Landing -Root $root
+        @(script:Get-C3Entries -Root $root).Count | Should -Be 1 -Because 'a landed line is written once'
+    }
+
+    It 'defer requirement FR-002 to beta45: the entry names FR-002, its approving human passes, and the deferred Gap Ledger line closes end to end' {
+        $root = script:New-C3Project -Name 'c3-requirement'
+        script:Invoke-C3Typed -Root $root -Text 'defer requirement FR-002 to beta45' -Land
+        $entries = @(script:Get-C3Entries -Root $root)
+        $entries.Count | Should -Be 1
+        $entries[0]['Affected Requirement'] | Should -BeExactly 'FR-002'
+        $entries[0]['Deferred Item'] | Should -BeExactly 'requirement FR-002'
+        $errors = @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item '- FR-002: deferred to beta45' | Where-Object { $_ })
+        $errors | Should -BeNullOrEmpty -Because 'the Gap Ledger check reads the entry the typed line wrote, approving human included'
+    }
+
+    It 'defer hardening Rate limiting to beta45 closes the concern with both capture folders present; a reference to a missing item-deferral fact blocks' {
+        $root = script:New-C3Project -Name 'c3-hardening'
+        New-Item -ItemType Directory -Path (Join-Path $root '.specrew/review/stop-answer/run-other') -Force | Out-Null
+        script:Invoke-C3Typed -Root $root -Text 'defer hardening Rate limiting to beta45' -Land
+        $entries = @(script:Get-C3Entries -Root $root)
+        $entries.Count | Should -Be 1
+        $entries[0]['Deferred Item'] | Should -BeExactly 'hardening Rate limiting'
+        (script:Invoke-C3Reader -Root $root -Mode 'hardening' -Item 'Rate limiting' -Approval $entries[0]['Decision ID']).blocks | Should -BeFalse -Because 'the Approval resolves to the typed item deferral, whichever capture folders exist'
+        foreach ($file in @(script:Get-C3Facts -Root $root)) { Remove-Item -LiteralPath $file }
+        (script:Invoke-C3Reader -Root $root -Mode 'hardening' -Item 'Rate limiting' -Approval $entries[0]['Decision ID']).blocks | Should -BeTrue -Because 'the store exists and holds no typed line for the reference'
+    }
+
+    It 'an item found only in another iteration of the feature is deferred there and named; a sealed iteration names the re-seal' {
+        $root = script:New-C3Project -Name 'c3-other-iteration'
+        script:Invoke-C3Typed -Root $root -Text 'defer task T009 to beta45' -Land
+        $entries = @(script:Get-C3Entries -Root $root)
+        $entries.Count | Should -Be 1
+        $entries[0]['Affected Iteration'] | Should -BeExactly 'specs\001-fixture\iterations\001'
+        $said = script:Get-C3Said -Root $root
+        $said | Should -Match 'iteration 001'
+        $said | Should -Match ([regex]::Escape("specrew reseal --feature 001-fixture --iteration 001"))
+    }
+
+    It 'an unknown, ambiguous, abandoned or finished item is refused, writes nothing, and the human is told why with the line form' {
+        foreach ($case in @(
+                @{ Text = 'defer task T999 to beta45'; Said = 'T999'; Form = 'defer task <id> to <destination>' }
+                @{ Text = 'defer task T020 to beta45'; Said = 'iterations? 001 and 002'; Form = '' }
+                @{ Text = 'defer task T030 to beta45'; Said = 'abandoned'; Form = '' }
+                @{ Text = 'defer task T001 to beta45'; Said = 'already done'; Form = '' }
+                @{ Text = 'defer requirement FR-001 to beta45'; Said = 'already done'; Form = '' }
+                @{ Text = 'defer hardening Audit trail to beta45'; Said = 'already addressed'; Form = '' }
+                @{ Text = 'defer hardening Nothing here to beta45'; Said = 'Nothing here'; Form = 'defer hardening <concern> to <destination>' }
+                @{ Text = 'defer task T002'; Said = 'needs a destination'; Form = 'defer task T002 to <destination>' }
+            )) {
+            $root = script:New-C3Project -Name ('c3-refused-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+            script:Invoke-C3Typed -Root $root -Text $case.Text -Land
+            @(script:Get-C3Entries -Root $root).Count | Should -Be 0 -Because ("'{0}' defers nothing" -f $case.Text)
+            @(script:Get-C3Facts -Root $root).Count | Should -Be 0 -Because ("'{0}' is not captured" -f $case.Text)
+            $said = script:Get-C3Said -Root $root
+            $said | Should -Match $case.Said -Because ("the refusal of '{0}' says why" -f $case.Text)
+            $said | Should -Match ([regex]::Escape($case.Text)) -Because 'it names the line the human typed'
+            if ($case.Form) { $said | Should -Match ([regex]::Escape($case.Form)) }
+        }
+    }
+
+    It 'a deferral while a review round runs, or of an item already deferred, is refused and names why' {
+        $root = script:New-C3Project -Name 'c3-round'
+        $campaign = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '003'
+        $claims = Join-Path $root (".specrew/review/authority/campaigns/{0}/claims/lin-001-fixture" -f $campaign)
+        New-Item -ItemType Directory -Path $claims -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $claims '000001-held.json'), (@{ generation = 1; disposition = 'held'; run_id = 'run-live' } | ConvertTo-Json), $script:Utf8)
+        script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta45' -Land
+        @(script:Get-C3Entries -Root $root).Count | Should -Be 0
+        script:Get-C3Said -Root $root | Should -Match 'review round is running'
+
+        $root = script:New-C3Project -Name 'c3-twice'
+        script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta45' -Land
+        $first = @(script:Get-C3Entries -Root $root)[0]['Decision ID']
+        $null = script:Get-C3Said -Root $root
+        script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta46' -Land
+        @(script:Get-C3Entries -Root $root).Count | Should -Be 1 -Because 'one deferral per item'
+        $said = script:Get-C3Said -Root $root
+        $said | Should -Match 'already deferred'
+        $said | Should -Match ([regex]::Escape($first))
+    }
+
+    It 'the guarded writer refuses an item-deferral capture whose destination was changed after the human typed it' {
+        $root = script:New-C3Project -Name 'c3-forged'
+        script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta45'
+        $path = @(script:Get-C3Facts -Root $root)[0]
+        $fact = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        $fact.destination = 'never'
+        [IO.File]::WriteAllText($path, ($fact | ConvertTo-Json), $script:Utf8)
+        { Write-SpecrewDeferDecisionEntry -ProjectRoot $root -CapturePath $path } | Should -Throw '*defer-entry-refused*'
+        @(script:Get-C3Entries -Root $root).Count | Should -Be 0
+    }
+
+    It 'an entry is used only for the item it names: a review row, a hardening row and a Gap Ledger line citing another item''s deferral are refused' {
+        $root = script:New-C3Project -Name 'c3-reuse'
+        script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta45' -Land
+        $decision = @(script:Get-C3Entries -Root $root)[0]['Decision ID']
+        @(script:Invoke-C3Reader -Root $root -Mode 'row' -Item 'T003' -Approval $decision | Where-Object { $_ }) -join ' ' | Should -Match 'task T002'
+        (script:Invoke-C3Reader -Root $root -Mode 'hardening' -Item 'Rate limiting' -Approval $decision).blocks | Should -BeTrue
+        @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item '- finding-0123456789abcdef (major): deferred to beta45' | Where-Object { $_ }) -join ' ' | Should -Match 'finding-0123456789abcdef'
+        # An entry from before entries named their item keeps passing.
+        $ledger = Join-Path $root '.squad/decisions.md'
+        [IO.File]::AppendAllText($ledger, ("`n## 2026-12-01T10:00:00Z {0} An older deferral`n`n- **Decision ID**: older-defer`n- **Type**: defer`n- **Affected Requirement**: (none)`n- **Affected Iteration**: specs\001-fixture\iterations\003`n- **Approving Human**: Maintainer`n- **Recorded At**: 2026-12-01T10:00:00Z`n- **Next Action**: deferred to beta45`n" -f [char]0x2014), $script:Utf8)
+        @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item '- finding-0123456789abcdef (major): deferred to beta45' | Where-Object { $_ }) | Should -BeNullOrEmpty
+    }
+
+    It 'the turn end and the next message land captured item deferrals, and only the two landings call the guarded writer' {
+        $handover = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'scripts/internal/bootstrap/HandoverStore.ps1'))
+        ([regex]::Matches($handover, '(?m)^\s*.*Invoke-SpecrewItemDeferralLanding -ProjectRoot')).Count | Should -BeGreaterOrEqual 2 -Because 'the Stop path and the prompt path both land'
+        $tokens = $null; $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'scripts/internal/bootstrap/HumanAuthorityStore.ps1'), [ref]$tokens, [ref]$parseErrors)
+        $landing = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Invoke-SpecrewItemDeferralLanding' }, $true)
+        $landing | Should -Not -BeNullOrEmpty
+        @($landing.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and [string]$n.GetCommandName() -ceq 'Write-SpecrewDeferDecisionEntry' }, $true)).Count | Should -Be 1
     }
 }
