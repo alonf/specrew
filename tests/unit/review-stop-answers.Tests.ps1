@@ -858,6 +858,38 @@ switch ($Mode) {
         }
     }
 
+    It 'the same line typed for another feature lands as a second decision, and one turn captured twice stays one (207 E212)' {
+        # Round 10's finding-31db007d43b0206d: the capture file, the landing journal, the Authorization Ref and the Decision ID
+        # came from the text's hash alone, so the same line typed later for another feature overwrote the landed capture's file
+        # and was skipped as landed: no decision, no notice.
+        $root = script:New-C3Project -Name 'e212-identity'
+        script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta45' -Land
+        @(script:Get-C3Entries -Root $root).Count | Should -Be 1 -Because 'the first feature''s deferral landed'
+
+        # A second feature with its own open task T002, active on its own branch.
+        $other = Join-Path $root 'specs/002-other'
+        New-Item -ItemType Directory -Path (Join-Path $other 'iterations/001') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $other 'spec.md'), "# Spec`n`n- **FR-001**: one`n", $script:Utf8)
+        [IO.File]::WriteAllText((Join-Path $other 'iterations/001/plan.md'), "# Plan`n`n## Tasks`n`n| Task | Title | Requirement | Status |`n| ---- | ----- | ----------- | ------ |`n| T002 | Other second | FR-001 | pending |`n", $script:Utf8)
+        [IO.File]::WriteAllText((Join-Path $other 'iterations/001/state.md'), "# State`n`n**Iteration Status**: in-progress`n", $script:Utf8)
+        $null = & git -C $root add -A 2>&1
+        $null = & git -C $root -c user.name=fixture -c user.email=fixture@example.invalid commit -q -m 'second feature' 2>&1
+        $null = & git -C $root checkout -q -b 002-other 2>&1
+
+        # The same line, typed in its own turn, for the second feature; then that turn captured a second time.
+        $record = Add-SpecrewTestTypedTranscriptRecord -Text 'defer task T002 to beta45' -MessageId ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        foreach ($pass in 1, 2) {
+            $null = & pwsh -NoProfile -NonInteractive -File $script:C3Runner -RepoRoot $script:RepoRoot -Root $root -Text 'defer task T002 to beta45' `
+                -MessageId $record.MessageId -TranscriptPath $record.TranscriptPath -Land 'yes' 2>&1
+        }
+        $entries = @(script:Get-C3Entries -Root $root)
+        $entries.Count | Should -Be 2 -Because ('the second feature''s deferral is its own decision; said: ' + (script:Get-C3Said -Root $root))
+        @($entries | ForEach-Object { $_['Affected Iteration'] } | Sort-Object) | Should -Be @('specs\001-fixture\iterations\003', 'specs\002-other\iterations\001')
+        @($entries | ForEach-Object { $_['Authorization Ref'] } | Select-Object -Unique).Count | Should -Be 2 -Because 'each typed occurrence has its own authorization ref'
+        @($entries | ForEach-Object { $_['Decision ID'] } | Select-Object -Unique).Count | Should -Be 2 -Because 'each decision has its own ID'
+        @(script:Get-C3Facts -Root $root).Count | Should -Be 2 -Because 'one capture per typed occurrence and target: the second capture of the same turn is the same capture'
+    }
+
     It 'defer task T002 to beta45: captured at the prompt, written at the turn end as one entry for task T002, and the deferred review row closes' {
         $root = script:New-C3Project -Name 'c3-task'
         script:Invoke-C3Typed -Root $root -Text 'defer task T002 to beta45'
