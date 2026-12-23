@@ -41,8 +41,6 @@ date.
   `<!-- markdownlint-disable-file MD046 -->` at the very end of that file, after Specrew's block, until it updates (the
   release notes give the details; a `.markdownlintignore` line would make a finished review look out of date).
 - By the maintainer's decision, the release check leaves out two `specrew start` test files (207 E67 and E105).
-- A Gap Ledger line marked deferred needs a defer entry in `.squad/decisions.md`, which Specrew does not create for minor
-  findings; list minor follow-ups outside the review's Gap Ledger. A fix is planned after beta44 (207 E187).
 
 ## [0.40.0-beta43] - 2026-12-19
 

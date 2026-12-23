@@ -59,8 +59,6 @@ folders.
 - **Notes written into an iteration's `plan.md` after its last review round make the review look out of date**, by
   design: the plan is part of what the review judged. Keep such notes in `state.md`, `drift-log.md` or the `quality/`
   folder; restoring `plan.md` to its reviewed content clears the change.
-- **A Gap Ledger line marked deferred needs a defer entry in `.squad/decisions.md`, which Specrew does not create for
-  minor findings.** List minor follow-ups outside the review's Gap Ledger. A fix is planned after beta44.
 - **Templates are not delivered between two builds of the same version.** Every 0.40.0 beta has version 0.40.0, so
   `specrew update` compares the templates with themselves and delivers no changed or new template. The skills are not
   affected.

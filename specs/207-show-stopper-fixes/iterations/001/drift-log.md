@@ -3722,6 +3722,85 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: E188, E189, E190, E191, E198 and E199 closed. E205 open, for beta45. E187 open, design first. E200 and
   E204 in batch 4.
 
+### DRIFT-081 — E187 fixed (a to d, H2, m1, refinement 5); E206 and E207 fixed; the price file; m2 and E205 for beta45; m3 for proposal 211; three findings (records, iteration 1)
+
+- **User decisions, relayed by the reviewer session**:
+  - At about 23:05 local on 22 Dec (relayed 23:08): H2, an approved hardening deferral closes when its approval is the
+    human's typed deferral; the typed deferral of a planned task, a requirement and a hardening concern comes into 207
+    (E187c, with case 3 and m4 moved from proposal 211); E205 stays in beta45.
+  - At about 23:20 local on 22 Dec (relayed early on 23 Dec): the three line forms, approved word for word, for a task, a
+    requirement and a hardening concern (`defer task <id> to <destination>` and its two siblings).
+  - Both keep the 11:12 decision (DRIFT-078): every known blocking bug is fixed before round 10, and E187's known-issue
+    lines leave the beta44 notes and the CHANGELOG. They are removed in this commit.
+- **E187, fixed** in test-then-fix pairs:
+  - E187a (`6e970e53d` red 6, `20c000b7c` red 1, `911fec922` fix): the typed `defer finding <id> to <destination>` writes
+    the canonical defer entry through one guarded writer, `Write-SpecrewDeferDecisionEntry`, which takes only the capture
+    path and re-reads the human's captured line. The general ledger helpers refuse a defer entry, and a structural case
+    keeps the guarded writer's callers to the typed landings (the reviewer session's condition).
+  - E187b (`61a734675` red 4, `b43bc92c3` fix): a minor or note finding is a Gap Ledger follow-up,
+    `- <id> (minor|note): follow-up to <destination>`, with no approval; a blocking or major one listed that way is refused,
+    naming the typed line.
+  - H2 (`068d87765` red 2, `251836509` fix): a deferred-with-approval hardening concern closes only when its Approval
+    resolves to a defer entry with an approving human and a destination; where the capture store exists, the entry must
+    name a typed line there whose text matches its hash. Without the store (CI, a fresh clone) it is accepted by its form
+    (m3, below).
+  - m1 (`4e48f669e` red 1, `2fda9766d` fix): the two defer-entry refusals name `.squad\decisions.md` with one backslash.
+  - E187c (`91181b697` red 9, `6c0e575c4` test correction, still red 9; `4f7be344e` fix): the human defers a task, a
+    requirement or a hardening concern by typing its line. The prompt hook captures it, and the entry is written at the turn
+    end or the next prompt, because the sender check cannot pass at the prompt. A capture with no host record yet stays
+    pending for 30 minutes, then is refused; the outcome is said at the human's next message. `6c0e575c4` corrected the
+    Gap Ledger cases of `91181b697`: `pwsh -File` read the argument `- FR-002: ...` as a parameter name, the reader printed
+    nothing, and the empty answer read as no refusals.
+  - E187d (`b33618a94` red 1, `9e6d66878` fix): the review scaffold's Notes say a deferral is the human's typed line, that
+    Specrew records the decision, and that agents never write that entry.
+  - Refinement 5 (`c004d05ad`, docs): the same sentence in every instruction that asked for "recorded human approval" with
+    no way given: the coordinator block, the closeout refocus, the reviewer charter and the before-implement command, in
+    their sources and in this repository's generated copies. The generated lines were derived by running the bootstrap in
+    two exports (before and after the source change) with a private home, not written by hand.
+- **E206, fixed** (`8d6a4ba5a` red 1, `176117bfb` fix): a stop-answer finding line whose finding closed before its turn was
+  spent and listed as landed, because a bare `continue` inside a `switch` leaves only the switch. It now continues the
+  labelled loop. Found while fixing E187a.
+- **E207, fixed** (`b788cfd99` red 1, `f9cb2eca2` fix): the review scaffold builds `review.md` from a double-quoted
+  here-string, so its single backticks were escapes, and every scaffolded `review.md` listed the valid verdicts as `pass |`
+  then `eeds-work | locked`. The backticks are doubled. `tests/integration/drift-scenario.ps1` had pinned the broken output,
+  and its pattern changed in the fix commit. Found while fixing E187d.
+- **The price file, fixed** (`e48a99b2e` red 2, `859438bf3` fix, a patch applied unchanged):
+  `tests/support/f198-registry-durations.json` came to 207 from `devops/ci-speed` naming two files that are not on 207: its
+  purpose named the re-pricing helper, and it priced a suite that 207's registry does not run. `f198-registry-shards` now
+  checks that every priced suite is a registry suite and that every file the purpose names exists.
+- **Home re-baseline**: during the E187a neighbours, the home hook files changed from outside the crew's work: a VS Code
+  update and its Copilot plugin maintenance, 23:42 to 23:47 local on 22 Dec. Nothing was restored; the baseline was
+  re-taken, and every check since has matched.
+- **m3, for proposal 211**: `HasHumanApproval` reads the hand-writable Approving Human field of a ledger entry. H2's reader
+  checks the capture's hash and kind but not its sender, because the sender check lives in the human authority store, so a
+  hand-made capture with a matching hash passes locally; without the store, an entry passes by its form. Binding the
+  committed entry to a verified sender, in CI too, is proposal 211's.
+- **m2, for beta45**: `Add-StructuredDecisionsLedgerEntry` is defined twice in `shared-governance.ps1` (both copies, about
+  :6130 and :8079), and the later definition wins. No change in 207.
+- **E205's beta45 design** (still open; the user's decision above):
+  - Fix the precedence on both lines of `Test-IterationCloseoutEvidence` (now about :4216 and :4220).
+  - Match the value's own first word (`pending`, bare or in backticks), not a substring, so a line such as "verified at
+    gate level" that mentions pending later is not refused.
+  - The honest form of a verification not done at closeout is `deferred to <destination> (decision <id>)`, accepted when
+    its concern row is deferred with approval under H2. A plain `pending` is refused with that remedy.
+  - Measured cutover: 9 iterations of features 13 and up carry a pending line. The literal word in 045/002, 050/002 and
+    050/003, all complete; in 197/006 and 198/010, abandoned; only later in the text in 051/001, 051/002 and 182/004. None
+    is sealed and no `review.md` in the repository names a campaign run, so neither marker can serve as the cutover.
+    Proposal: a hardening-gate Schema bump that the scaffold writes from then on, with the strict rule only on the new
+    schema, so no closed record is refused after the fact.
+- **Findings, reported and not fixed**:
+  - This repository's committed generated agent files are older than a fresh generation: the reviewer copies under
+    `.claude`, `.agents`, `.codex`, `.specrew/team` and `.squad/agents`, `.github/agents/squad.agent.md` and the
+    before-implement agent file differ from one by 17 to 1118 lines. Refinement 5 applied only its own line, as ruled.
+  - `scaffold-reviewer-artifacts.ps1:2840` (both copies) ends in a single backtick inside a double-quoted here-string, so
+    it escapes the newline and the snapshot path loses its code span. Cosmetic; E207's sweep of the scaffold here-strings
+    found no other escape.
+  - The two closed `specs/050` review records that show `eeds-work | locked` stay as history.
+- **Beta45 notes, added**: m2; E205 with the design above.
+- **Class closure**: E187 (a, b, c, d, H2, m1, refinement 5), E206 and E207 closed, each with its red test
+  (`review-stop-answers`, `review-frame-and-evidence-honesty`); the price file closed by `f198-registry-shards`. Open: E205
+  and m2 for beta45; m3 for proposal 211; the three findings above.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
