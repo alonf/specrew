@@ -1,8 +1,9 @@
 # Release notes - v0.40.0-beta44
 
-**Theme**: the show-stopper fixes, iteration 1 closed. Beta44 fixes four things the first projects to update to beta43
-ran into, makes the approval-order check fast on long conversations, and closes one way an approval could be checked
-against an older question. It changes nothing in what governance requires.
+**Theme**: the show-stopper fixes, iteration 1 closed. Beta44 fixes what the first projects to update to beta43 ran
+into and what this iteration's reviews found: in the review engine, at closeout, and in how a deferral is recorded. It
+changes one thing in what governance requires: a deferral is the human's typed line, Specrew records it, and agents never
+write that entry. A minor finding becomes a follow-up that needs no approval.
 
 ## Before anything else: install the module, then update each project
 
@@ -30,22 +31,92 @@ folders.
 
 ## What is fixed
 
-- **A boundary sync no longer stops on Specrew's own block in the Squad coordinator file.** Two rules in that block were
-  written so that their nested lines read as a code block, and `.github/agents/squad.agent.md` failed Specrew's own
-  Markdown check (MD046), which its repair step cannot fix. The block now passes, and the boundary's Markdown check skips
-  that one file by its exact path: it is Squad's file with Specrew's block inside, and a repair would rewrite both. Every
-  other agent file is still checked.
+### Deferral: the human types it, and Specrew records it
+
+- **You defer a task, a requirement or a hardening concern by typing its line**: `defer task <id> to <destination>`,
+  `defer requirement <id> to <destination>` or `defer hardening <concern> to <destination>`. Specrew checks the item,
+  records the decision in `.squad/decisions.md`, and tells you at your next message what it recorded, or why it refused
+  and what the line looks like. A line it cannot confirm within 30 minutes is refused, and nothing is recorded. (207 E187)
+- **A finding you defer at a review stop with `defer finding <id> to <destination>` now gets its entry in
+  `.squad/decisions.md`**, so the review's Gap Ledger line for it passes the governance check. Before, the check asked for
+  an entry that nothing in Specrew wrote. (207 E187)
+- **Agents never write a deferral entry.** Specrew's general ledger helpers refuse one, and the instructions, the reviewer
+  charter, the closeout guidance and the review template now say that the human types the line and Specrew records it.
+  (207 E187)
+- **A minor or note finding is a Gap Ledger follow-up with no approval**: `- <id> (minor|note): follow-up to <destination>`.
+  A blocking or major finding listed that way is refused, and the refusal names the typed line. (207 E187)
+- **A hardening concern you deferred no longer blocks closeout** when its approval names your recorded deferral with a
+  destination. Before, an approved deferral could never close. (207 E187)
 - **Deferring a minor finding now says why it cannot be deferred.** A minor finding is a follow-up: it never holds the
   review open, and the sign-off lists it as one. `specrew review --propose-defer` and a typed `defer finding` line now say
   so, with the finding's severity, instead of "not open in this review". An id that no finding in the review has is told
   so too, with what a finding id looks like (`finding-` and 16 hex characters); the sign-off listing names each one.
+  (207 E184)
+
+### Review engine and rounds
+
+- **A finished review is stored even after a long preflight.** The stored duration measures the reviewer's own run, not
+  the checks before it, so a review that ran its full checks first is no longer refused at the end. (207 E192)
+- **A review that ended before its reviewer started is stored**, with its real duration up to 24 hours; a time that
+  cannot be measured is stored as 0 and marked as such. (207 E195)
+- **On Windows, stopping a review's process holds that process from the check to the stop**, so a process number that
+  Windows has given to another program in between is never stopped. (207 E193)
+- **On macOS, the review ends its own process group before it exits**, and a later cleanup signals only a group it can
+  prove is the review's. (207 E194)
+- **On Linux and macOS, a process whose start time cannot be read is left alone**, not taken for the review's own ended
+  process. (207 E196)
+- **A line answering a review stop whose finding closed before its turn is left unused**, not counted as applied.
+  (207 E206)
+- **An unpadded iteration number, such as `--iteration 5`, names the iteration folder it means** (`005`). (207 E202)
+
+### Closeout and records
+
+- **Dating the plan's empty `Completed` line at closeout keeps a finished review current**, also when the line has no
+  space after the colon. (207 E189)
+- **The closeout seal and the architecture file the review scaffold writes count as records**, so writing them after the
+  last round no longer makes the review out of date. (207 E190, E198)
+- **Closeout is not offered while the hardening gate has an item the closeout check would refuse.** On an iteration that
+  is already sealed, the refusal says how to record what is true and re-seal it with `specrew reseal`. (207 E191)
+- **The retrospective accepts a task deferred at the review** with its recorded decision, by the same rule as the
+  governance check. (207 E197)
+- **The independence-block refusal says to paste the printed block exactly as printed**: that is the intended remedy.
+  (207 E188)
+- **The review's dependency report says "not scanned" for a package ecosystem it did not read or scan**, never a count of
+  0, and says when the review did not run the project's tests itself. (207 E199)
+- **A new review record lists the valid verdicts intact** (`pass`, `needs-work`, `blocked`, `deferred`). Before, part of
+  the list was lost to escape characters. (207 E207)
+
+### Approvals and boundaries
+
+- **An approval is no longer read from an older message when a newer queued message shares its message id.** (207 E152)
+- **After an iteration-closeout approval, later approvals no longer leave every boundary sync refused.** A crossing that
+  later approvals passed is repaired by the next sync, which says so and names the old and new commits. (207 E201)
+- **The coverage decision says what it covers**: the source as it stands, so the next source change asks again. The line
+  you type is unchanged. (207 E200)
+- **A boundary sync no longer stops on Specrew's own block in the Squad coordinator file.** Two rules in that block were
+  written so that their nested lines read as a code block, and `.github/agents/squad.agent.md` failed Specrew's own
+  Markdown check (MD046), which its repair step cannot fix. The block now passes, and the boundary's Markdown check skips
+  that one file by its exact path: it is Squad's file with Specrew's block inside, and a repair would rewrite both. Every
+  other agent file is still checked. (207 E182)
 - **The governance check no longer warns `handoff-block-missing` at every boundary.** It read the recorded packets in a
-  way that never saw them, so every boundary warned, even when the packet was shown.
+  way that never saw them, so every boundary warned, even when the packet was shown. (207 E181)
 - **An approval is no longer checked against an older question when the newer one was written with escaped characters or
   in another letter case.** Specrew checks that an approval was typed after the question it answers. A question stored
-  with a character written as an escape could be passed over, and the approval checked against the one before.
+  with a character written as an escape could be passed over, and the approval checked against the one before. (207 E185)
 - **The approval-order check is fast on long conversations.** It tests each line of the conversation once before reading
   it, and reuses its answer while nothing it read has changed, so a long session no longer slows every boundary.
+
+### CI and tests
+
+These change how Specrew is tested, not what a project sees.
+
+- The deterministic CI gate runs in four parts at once, and the honesty registry in three shards; a test checks that
+  every suite runs exactly once and that the required check needs every part. The registry's price file names only
+  suites and files on this branch.
+- Every test script that CI runs in-process ends with `exit 0`, so its result is its own, not the last command's.
+  (207 E204)
+- The hook-output journal test counts distinct records, so a repeated write after a recovery is not read as a loss.
+  (207 E203)
 
 ## Known open issues in beta44
 
@@ -92,10 +163,11 @@ the cause; the line can stay or go after the update.
 
 ## Validated on
 
-The 207 branch with E181 as its last fix and this release's documentation on top: each fix's own tests and its
-neighbours run alone on Windows with the home hook files unchanged before and after, Linux runs in WSL for the fixes that
-handle paths, and the three CI workflows (Test, Specrew CI, Cross-Platform Validation) green on every push. The package
-is published only if the release check passes on the tagged commit.
+The 207 branch with E207 as its last fix and this release's documentation on top: each fix's own tests, written to fail
+first, and its neighbours run alone on Windows with the home hook files unchanged before and after, Linux runs in WSL for
+the fixes that handle paths, and the three CI workflows (Test, Specrew CI, Cross-Platform Validation, which covers Linux
+and macOS) green on every push, the last of them on the head this release is cut from. The package is published only if
+the release check passes on the tagged commit.
 
 By the maintainer's decision, as for beta42 and beta43, the release check leaves out two `specrew start` test files:
 
