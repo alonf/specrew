@@ -367,10 +367,10 @@ $($verdictRows -join [Environment]::NewLine)
 ## Notes
 
 - This artifact was scaffolded from plan.md for the Review/Demo ceremony.
-- Replace default verdicts in the Task Verdicts table with the actual per-task review outcome (valid values: `pass` | `needs-work` | `blocked` | `deferred`) before closing the review phase. A `deferred` row names the decision that deferred the task (`decision <id>`, an entry in `.squad/decisions.md`), and tasks-progress.yml or plan.md marks the task deferred.
+- Replace default verdicts in the Task Verdicts table with the actual per-task review outcome (valid values: ``pass`` | ``needs-work`` | ``blocked`` | ``deferred``) before closing the review phase. A ``deferred`` row names the decision that deferred the task (``decision <id>``, an entry in ``.squad/decisions.md``), and tasks-progress.yml or plan.md marks the task deferred.
 - Set ``Overall Verdict`` (in the metadata above) to ``accepted`` only when every task is ``pass`` and every Gap Ledger entry is ``fixed-now``, or ``deferred`` naming the decision Specrew recorded from the human's typed deferral line. Otherwise ``needs-rework`` or ``blocked``.
 - Use the no-gap policy: before closure each known gap is fixed now, or the human defers it by typing its line (``defer task <id> to <destination>``, ``defer requirement <id> to <destination>``, ``defer hardening <concern> to <destination>``, or at a review stop ``defer finding <id> to <destination>``), and Specrew records the decision. Agents never write that entry.
-- If per-task drift checks did not run during execution, invoke `specrew-drift-check` in batch and update drift-log.md before accepting the iteration.
+- If per-task drift checks did not run during execution, invoke ``specrew-drift-check`` in batch and update drift-log.md before accepting the iteration.
 "@
 
 Write-MissingFile -TargetPath $reviewPath -Content $reviewContent -Actions $actions
