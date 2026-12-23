@@ -12,7 +12,7 @@
     },
     {
       "path": "commands/speckit.specrew-speckit.before-implement.md",
-      "sha256": "7b3081a187b44b60e7a2d2f4c4a7750671fc78ff27dd88a262ebf850f4633af0"
+      "sha256": "46cee7cfd6685720712496944780e29eac2a1d846d5bdc75238e5d1e8678297a"
     },
     {
       "path": "commands/speckit.specrew-speckit.before-plan.md",
@@ -212,7 +212,7 @@
     },
     {
       "path": "refocus/iteration-closeout.md",
-      "sha256": "3ec0797688dc1101a5df5e427568edde2916eb06bfb045c370570d1ed5dbc5e5"
+      "sha256": "ca307c418130ec518d412e94ce4e2dc765796c76bdbcb845565d8080659b7f5e"
     },
     {
       "path": "refocus/plan.md",
@@ -504,7 +504,7 @@
     },
     {
       "path": "squad-templates/agents/reviewer/charter.md",
-      "sha256": "73e8aa75e0f95b15bc4a20d23b0f6478b25ecaa3350f9c1aa25a6627ff8a683f"
+      "sha256": "a4c9acf54352e7105134df84ef496889e9aa9eb7f4d2c435033da861bc2c13f9"
     },
     {
       "path": "squad-templates/agents/spec-steward/charter.md",
@@ -528,7 +528,7 @@
     },
     {
       "path": "squad-templates/coordinator/specrew-governance.md",
-      "sha256": "7c3c59d570d895d37f1e4a2f0af8bcace3c1281c3e42bd372c2b7222c2068f27"
+      "sha256": "920f3dfc3d8a1a796364d206c0b76171589127d8015da9ac7845b40e124f2db3"
     },
     {
       "path": "squad-templates/directives/drift-reporting.md",
