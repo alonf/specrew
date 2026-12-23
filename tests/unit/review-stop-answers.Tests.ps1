@@ -888,6 +888,13 @@ switch ($Mode) {
         @($entries | ForEach-Object { $_['Authorization Ref'] } | Select-Object -Unique).Count | Should -Be 2 -Because 'each typed occurrence has its own authorization ref'
         @($entries | ForEach-Object { $_['Decision ID'] } | Select-Object -Unique).Count | Should -Be 2 -Because 'each decision has its own ID'
         @(script:Get-C3Facts -Root $root).Count | Should -Be 2 -Because 'one capture per typed occurrence and target: the second capture of the same turn is the same capture'
+        # The capture writer (shared-governance.ps1) and the guarded writer (this module) derive the same identity.
+        foreach ($file in @(script:Get-C3Facts -Root $root)) {
+            $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            $occurrence = Get-SpecrewItemDeferralOccurrence -Feature $fact.feature -Iteration $fact.iteration -ItemKind $fact.item_kind -Item $fact.item -TurnIdentity $fact.turn_identity -ResponseHash $fact.response_hash
+            [IO.Path]::GetFileName($file) | Should -BeExactly ($occurrence.Substring(0, 16) + '.json')
+            @($entries | Where-Object { $_['Authorization Ref'] -ceq ('typed-item-deferral:' + $occurrence.Substring(0, 32)) }).Count | Should -Be 1
+        }
     }
 
     It 'defer task T002 to beta45: captured at the prompt, written at the turn end as one entry for task T002, and the deferred review row closes' {

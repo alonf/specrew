@@ -7655,7 +7655,14 @@ function Test-SpecrewTypedDeferralApproval {
             if ((& $field 'fact_type') -cne $factType -or (& $field 'authority_kind') -cne 'human') { continue }
             if ($kind -ceq 'stop-answer' -and (& $field 'answer') -cne 'defer') { continue }
             $hash = & $field 'response_hash'
-            if (-not $hash.StartsWith($reference, [StringComparison]::Ordinal)) { continue }
+            # Feature 207 E212: an item deferral's ref is its occurrence (Get-SpecrewItemDeferralOccurrenceHash); an entry written
+            # before E212 named the text's hash, which is still read.
+            $named = $hash.StartsWith($reference, [StringComparison]::Ordinal)
+            if (-not $named -and $kind -ceq 'item-deferral') {
+                $named = (Get-SpecrewItemDeferralOccurrenceHash -Feature (& $field 'feature') -Iteration (& $field 'iteration') -ItemKind (& $field 'item_kind') `
+                        -Item (& $field 'item') -TurnIdentity (& $field 'turn_identity') -ResponseHash $hash).StartsWith($reference, [StringComparison]::Ordinal)
+            }
+            if (-not $named) { continue }
             $textHash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((& $field 'verdict_text'))))).ToLowerInvariant()
             if ($textHash -ceq $hash) { return [pscustomobject]@{ Approved = $true; Reason = 'the human typed this deferral' } }
         }
@@ -9312,6 +9319,16 @@ function Test-SpecrewReviewRoundRunning {
     return $false
 }
 
+function Get-SpecrewItemDeferralOccurrenceHash {
+    # Feature 207 E212: the identity of one typed item deferral, the same value as the bootstrap store's
+    # Get-SpecrewItemDeferralOccurrence (the feature, iteration, item kind and id, typed turn and text, hashed). Written out
+    # here because the capture writer below may run beside an older copy of that module; a test holds the two equal.
+    param([AllowEmptyString()][string]$Feature, [AllowEmptyString()][string]$Iteration, [AllowEmptyString()][string]$ItemKind,
+        [AllowEmptyString()][string]$Item, [AllowEmptyString()][string]$TurnIdentity, [AllowEmptyString()][string]$ResponseHash)
+    $text = @('item-deferral', $Feature, $Iteration, $ItemKind, $Item, $TurnIdentity, $ResponseHash) -join "`n"
+    return ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))).ToLowerInvariant()
+}
+
 function Write-SpecrewItemDeferralAuthorization {
     # SPECREW-AUTHORITY-CONTROL: item-deferral
     # Feature 207 E187c (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec; the forms approved by the
@@ -9352,6 +9369,12 @@ function Write-SpecrewItemDeferralAuthorization {
     if (-not [string]::IsNullOrWhiteSpace([string]$target.Refusal)) { $refusal = [string]$target.Refusal; $detail = [string]$target.Detail }
     else {
         $label = '{0} {1}' -f $target.ItemKind, $target.Item
+        # Feature 207 E212: this occurrence's identity and its capture file. Its own earlier capture (the same turn captured
+        # again) and its own landed entry are not 'already deferred'.
+        $occurrence = Get-SpecrewItemDeferralOccurrenceHash -Feature ([string]$target.Feature) -Iteration ([string]$target.Iteration) -ItemKind ([string]$target.ItemKind) `
+            -Item ([string]$target.Item) -TurnIdentity ([string]$TurnIdentity) -ResponseHash $hash
+        $ownName = $occurrence.Substring(0, 16) + '.json'
+        $ownRef = 'typed-item-deferral:' + $occurrence.Substring(0, 32)
         $kindWord = if ($target.ItemKind -ceq 'hardening') { "hardening concern '$($target.Item)'" } else { $label }
         $relativeIteration = 'specs\{0}\iterations\{1}' -f $target.Feature, $target.Iteration
         if (Test-SpecrewReviewRoundRunning -ProjectRoot $root -CampaignId (Get-SpecrewIterationCampaignId -FeatureId $target.Feature -IterationNumber $target.Iteration)) {
@@ -9359,7 +9382,8 @@ function Write-SpecrewItemDeferralAuthorization {
             $detail = ("a review round is running now for iteration {0}, and a deferral would change what it is judging, so nothing was deferred. Nothing you wrote is lost. Type the line again when the round has ended." -f $target.Iteration)
         }
         else {
-            $earlier = @(Get-DecisionsLedgerEntries -ProjectRoot $root | Where-Object { $_.Type -eq 'defer' -and $_.AffectedIteration -eq $relativeIteration -and (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq $label } | Select-Object -First 1)
+            $earlier = @(Get-DecisionsLedgerEntries -ProjectRoot $root | Where-Object { $_.Type -eq 'defer' -and $_.AffectedIteration -eq $relativeIteration -and (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq $label -and
+                    [string]$_.RawText -notmatch ('(?m)^-\s+\*\*Authorization Ref\*\*:\s*' + [regex]::Escape($ownRef) + '\s*$') } | Select-Object -First 1)
             if ($earlier.Count -gt 0) {
                 $refusal = 'already-deferred'
                 $detail = ("{0} is already deferred, by decision {1} in .squad/decisions.md, so nothing changed. Nothing you wrote is lost." -f $kindWord, [string]$earlier[0].DecisionId)
@@ -9369,7 +9393,7 @@ function Write-SpecrewItemDeferralAuthorization {
                     $pending = $null
                     try { $pending = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
                     if ([string]$pending.feature -ceq $target.Feature -and [string]$pending.iteration -ceq $target.Iteration -and [string]$pending.item_kind -ceq $target.ItemKind -and
-                        [string]$pending.item -ieq $target.Item -and [string]$pending.response_hash -cne $hash) {
+                        [string]$pending.item -ieq $target.Item -and -not [string]::Equals([IO.Path]::GetFileName($file), $ownName, [StringComparison]::Ordinal)) {
                         $refusal = 'already-deferred'
                         $detail = ("{0} is already deferred, by your earlier line '{1}', so nothing changed. Nothing you wrote is lost." -f $kindWord, [string]$pending.verdict_text)
                         break
@@ -9393,7 +9417,7 @@ function Write-SpecrewItemDeferralAuthorization {
         turn_identity = [string]$TurnIdentity; observed_at = $NowUtc
     }
     [IO.Directory]::CreateDirectory($store) | Out-Null
-    $path = Join-Path $store ($hash.Substring(0, 16) + '.json')
+    $path = Join-Path $store $ownName
     $temporary = $path + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
     [IO.File]::WriteAllText($temporary, ($fact | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     [IO.File]::Move($temporary, $path, $true)

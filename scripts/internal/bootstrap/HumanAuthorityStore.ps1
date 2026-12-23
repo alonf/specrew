@@ -177,6 +177,18 @@ function Get-SpecrewHumanAuthorityHash {
     return ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([string]$Text)))).ToLowerInvariant()
 }
 
+function Get-SpecrewItemDeferralOccurrence {
+    # Feature 207 E212: THE IDENTITY OF ONE TYPED ITEM DEFERRAL - the feature, the iteration, the item kind and id, the typed
+    # turn and the text, hashed. The capture's file name, the landing journal's key, the Authorization Ref and the Decision ID
+    # all come from it, so the same line typed for another feature or iteration is its own deferral, and one turn captured
+    # twice is the same one. Before it they came from the text's hash alone, and the second feature's line overwrote the
+    # landed capture and was skipped as landed. shared-governance.ps1 computes the same value
+    # (Get-SpecrewItemDeferralOccurrenceHash), since the capture writer there may run beside an older copy of this module.
+    param([AllowEmptyString()][string]$Feature, [AllowEmptyString()][string]$Iteration, [AllowEmptyString()][string]$ItemKind,
+        [AllowEmptyString()][string]$Item, [AllowEmptyString()][string]$TurnIdentity, [AllowEmptyString()][string]$ResponseHash)
+    return (Get-SpecrewHumanAuthorityHash -Text (@('item-deferral', $Feature, $Iteration, $ItemKind, $Item, $TurnIdentity, $ResponseHash) -join "`n"))
+}
+
 function ConvertTo-SpecrewHumanAuthoritySourceEvent {
     param([AllowNull()][string]$SourceEvent)
     $key = ([string]$SourceEvent).Trim().ToLowerInvariant() -replace '[-_]', ''
@@ -4821,6 +4833,8 @@ function Write-SpecrewDeferDecisionEntry {
             & $refuse ("the captured line names no iteration of this project ('{0}', '{1}')" -f $feature, $iteration)
         }
         $iterationRelative = 'specs\{0}\iterations\{1}' -f $feature, $iteration
+        # Feature 207 E212: this occurrence's identity, computed here from the capture's own fields, never taken from it.
+        $hash = Get-SpecrewItemDeferralOccurrence -Feature $feature -Iteration $iteration -ItemKind $itemKind -Item $item -TurnIdentity (& $field 'turn_identity') -ResponseHash (& $field 'response_hash')
         $authorizationRef = 'typed-item-deferral:' + $hash.Substring(0, 32)
         $title = 'Deferred {0} {1} to {2} (typed by the human)' -f $itemKind, $item, $destination
         $rationale = 'the human typed this deferral; Specrew wrote this entry from the captured line.'
