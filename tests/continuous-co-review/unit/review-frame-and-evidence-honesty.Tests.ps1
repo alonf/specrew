@@ -447,6 +447,32 @@ Describe 'W31 a review record may not claim more than its cited run supports' {
         finally { Remove-Item -LiteralPath $project.Root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    It 'tells the agent that a deferral is the human''s typed line, which Specrew records (207 E187d)' {
+        # The scaffolded Notes told the agent a gap may close as "deferred with an approval ref in
+        # .squad/decisions.md" and "explicitly deferred with approval and recorded evidence" - with no way
+        # given for the approval to exist. An agent reading that either stalls or writes the entry itself.
+        # Since E187c the human types the line and Specrew writes the decision; the Notes must say so.
+        $project = New-ScaffoldFixture
+        try {
+            Invoke-ReviewScaffold -IterationDirectory $project.Iteration
+            $recordPath = Join-Path $project.Iteration 'review.md'
+            Test-Path -LiteralPath $recordPath -PathType Leaf | Should -BeTrue -Because 'the scaffold writes review.md'
+            $text = Get-Content -LiteralPath $recordPath -Raw -Encoding UTF8
+            $notesAt = $text.IndexOf('## Notes')
+            $notesAt | Should -BeGreaterOrEqual 0 -Because 'the scaffold writes a Notes section'
+            $notes = $text.Substring($notesAt)
+            $notes | Should -Match ([regex]::Escape('defer task <id> to <destination>'))
+            $notes | Should -Match ([regex]::Escape('defer requirement <id> to <destination>'))
+            $notes | Should -Match ([regex]::Escape('defer hardening <concern> to <destination>'))
+            $notes | Should -Match ([regex]::Escape('defer finding <id> to <destination>'))
+            $notes | Should -Match 'Specrew records the decision'
+            $notes | Should -Match 'Agents never write that entry'
+            $notes | Should -Not -Match '(?i)approval ref in \.squad'
+            $notes | Should -Not -Match '(?i)explicitly deferred with approval and recorded evidence'
+        }
+        finally { Remove-Item -LiteralPath $project.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     It 'names the marker where an agent reads the record shape' {
         $guidance = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'extensions/specrew-speckit/refocus/review-signoff.md') -Raw -Encoding UTF8
         $guidance | Should -Match 'SPECREW-REVIEW-EVIDENCE'
