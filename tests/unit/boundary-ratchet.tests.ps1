@@ -369,6 +369,53 @@ if ($null -eq $un -or $un.Boundary -ne 'iteration-closeout') { Write-Fail "a sec
 else { Write-Pass "a second cycle start without an approved closeout keeps the closeout waiting" }
 Remove-Item -Recurse -Force $fx
 
+Write-Host "Test 19: E213 - a stale reading opens no more than the one step past the newest human-approved arrival"
+# Round 10's finding-19c9a53186ac28cb: the stale reading rested on the record's commit, which the agent can write. A record
+# rewritten to an exact copy of a genuinely approved occurrence (its commit, its re-derived crossing id) passes every
+# check against that occurrence's authority facts, so the stale reading itself cannot be made unforgeable. What it opens
+# is limited instead: under a stale reading the ratchet allows only the newest human-approved arrival in the ledger's
+# history (P) and the step after it.
+function Get-RatchetAnswer([string]$Root, [string]$Requested) {
+    try { if ((Invoke-SpecrewBoundaryRatchetGate -ProjectRoot $Root -RequestedBoundary $Requested) -eq $true) { return 'allowed' } ; return 'not-true' }
+    catch { return ('refused: ' + $_.Exception.Message) }
+}
+# (a) The finding's scenario: iteration 2 waits at its unapproved retro (review-signoff approved), and the record has been
+# rewritten to iteration 1's approved retro, at that approval's commit. P = review-signoff, so only retro may be recorded.
+$fx = New-RatchetFixture -WorkingBoundary 'retro' -LastAuthorized 'review-signoff' -SessionCommit 'f3f3f3f30001' -History @(
+    (New-HistoryEntry -From 'review-signoff' -To 'retro' -Hash 'f3f3f3f30001'),
+    (New-HistoryEntry -From 'retro' -To 'iteration-closeout' -Hash 'f3f3f3f30002'),
+    (New-HistoryEntry -From 'iteration-closeout' -To 'plan' -Hash 'f3f3f3f30003'),
+    (New-HistoryEntry -From 'plan' -To 'tasks' -Hash 'f3f3f3f30004'),
+    (New-HistoryEntry -From 'tasks' -To 'before-implement' -Hash 'f3f3f3f30005'),
+    (New-HistoryEntry -From 'before-implement' -To 'review-signoff' -Hash 'f3f3f3f30006')
+)
+foreach ($skip in 'iteration-closeout', 'feature-closeout') {
+    $answer = Get-RatchetAnswer -Root $fx -Requested $skip
+    if ($answer -notmatch "^refused: .*the earlier 'retro' step is still waiting for your approval") { Write-Fail "(a) a $skip sync from the copied record must be refused with the waiting-step message, got: $answer" }
+    else { Write-Pass "(a) the copied record does not open ${skip}: retro is still waiting" }
+}
+$answer = Get-RatchetAnswer -Root $fx -Requested 'retro'
+if ($answer -ne 'allowed') { Write-Fail "(a) the retro sync (the step after P) must be allowed, got: $answer" } else { Write-Pass "(a) the retro sync, the one step after the newest approval, is allowed" }
+Remove-Item -Recurse -Force $fx
+# (b) The downstream project's shape (synthetic hashes): the crossing carried working boundary iteration-closeout at the
+# closed iteration's commit (B) through the next cycle's plan, tasks and before-implement approvals. P = before-implement,
+# so review-signoff - the step it needs - goes through, and nothing past it does.
+$fx = New-RatchetFixture -WorkingBoundary 'iteration-closeout' -LastAuthorized 'before-implement' -SessionCommit 'f4f4f4f4000b' -History @(
+    (New-HistoryEntry -From 'review-signoff' -To 'retro' -Hash 'f4f4f4f4000a'),
+    (New-HistoryEntry -From 'retro' -To 'iteration-closeout' -Hash 'f4f4f4f4000b'),
+    (New-HistoryEntry -From 'iteration-closeout' -To 'plan' -Hash 'f4f4f4f4000b'),
+    (New-HistoryEntry -From 'plan' -To 'tasks' -Hash 'f4f4f4f4000c'),
+    (New-HistoryEntry -From 'tasks' -To 'before-implement' -Hash 'f4f4f4f4000d')
+)
+$answer = Get-RatchetAnswer -Root $fx -Requested 'review-signoff'
+if ($answer -ne 'allowed') { Write-Fail "(b) the review-signoff sync must go through on the downstream shape, got: $answer" } else { Write-Pass "(b) the review-signoff sync goes through on the downstream shape" }
+foreach ($skip in 'retro', 'iteration-closeout', 'feature-closeout') {
+    $answer = Get-RatchetAnswer -Root $fx -Requested $skip
+    if ($answer -notmatch "^refused: .*the earlier 'review-signoff' step is still waiting for your approval") { Write-Fail "(b) a $skip sync must be refused with the waiting-step message, got: $answer" }
+    else { Write-Pass "(b) a $skip sync is refused: review-signoff is still waiting" }
+}
+Remove-Item -Recurse -Force $fx
+
 Write-Host "Test 17: a hand-edited self-authorization is malformed state, not human authority"
 # Exact dogfood shape: prompt-submit capture failed, then the agent edited start-context.json itself,
 # writing specify -> specify and a boolean `authorizing_human`. Before this guard the shape reader
