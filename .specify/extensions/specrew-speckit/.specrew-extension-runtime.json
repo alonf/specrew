@@ -412,7 +412,7 @@
     },
     {
       "path": "scripts/scaffold-review-artifact.ps1",
-      "sha256": "71c7110c76036808703e73aea1d14fbaa9ddfd9be76d6c5cd9c82c6ab7b7b2da"
+      "sha256": "151abcecc175fcf9f7228ff5f32a863b0897bd65990fc0cf6bae783f74975b60"
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
