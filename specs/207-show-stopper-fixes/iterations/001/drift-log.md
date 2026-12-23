@@ -3876,6 +3876,52 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: E152, E193 and E194 closed by round 10. Open: E210 to E213 (to be fixed in 207, each red first);
   E208 and E209 for beta45; the CI crew items above.
 
+### DRIFT-083 — E210 to E213 fixed, each red first; busy ledger left pending; E213's limit and its bounded repair; a beta45 row and a proposal 211 item (records, iteration 1)
+
+- **E210** (`finding-aa6e22b543a0c98c`): `f6127994a` (test, red 1), `a200137f3` (fix), `77b9bca97` (a typed authorization
+  text holding a defer line stays quoted, green). `Add-DecisionsLedgerEntry` refuses a title or line with a line break and
+  checks the rendered entry for a defer line; the callers that passed free text flatten it to one line first.
+- **E211** (`finding-a8fcaa7bca639b53`): `451ae1fa3` (test, red 1), `aa9b6b5e4` (fix). `Write-SpecrewDeferDecisionEntry` holds
+  `decisions.md.lock` across its read, duplicate check and replace, with `Invoke-WithFileLock`'s protocol written out (the
+  module cannot load shared-governance). The lock sits inside the one guarded writer, so no second function writes a defer
+  entry.
+  - A ledger still locked after the tries throws `defer-entry-busy:`, and the item-deferral landing leaves that capture
+    pending, unjournaled and not set aside. The reviewer session accepted this.
+  - Busy and the 30-minute pending window (the reviewer session's note): the window applies only when the sender check
+    finds no record of the turn. A busy capture has passed that check, so the next landing finds the sender again and
+    retries; busy has no time limit. If the host's transcript record of the turn later disappears, the guarded writer's
+    own sender check refuses it, which is the general transcript-loss case, not a busy one.
+- **E212** (`finding-31db007d43b0206d`): `5e71d0765` (test, red 1), `8d7ee84e8` (fix). One occurrence identity, the hash of
+  the feature, iteration, item kind, item, typed turn and text hash, names the capture file, the landing journal key, the
+  Authorization Ref and the Decision ID. The guarded writer computes it from the capture's own fields. shared-governance
+  writes the same derivation out, because its capture writer may run beside an older module; a test holds the two equal.
+  A third reader took the ref as the text hash (the hardening Approval check); it reads both forms now.
+- **E213** (`finding-19c9a53186ac28cb`): `7fa2fc796` (tests: boundary-ratchet red 5, plan-sync-target-iteration red 2),
+  `6495576ec` (fix).
+  - **The limit, agreed with the reviewer session (about 01:2x local on 24 Dec)**: a crossing record rewritten to an exact
+    copy of a genuinely approved occurrence (its commit, its re-derived crossing id) passes every check against that
+    occurrence's authority facts. No authority fact records arrivals; only the agent-writable record does. So the stale
+    reading cannot be made unforgeable.
+  - **The repair, the reviewer session's ruling**: a stale reading opens no more than the newest arrival the human approved
+    (P, from `verdict_history`) and the step after it (`Get-SpecrewStaleReadingAllowedSteps`). The ratchet refuses anything
+    further with the waiting-step message, naming that next step. The finding's scenario now opens only retro.
+  - The downstream project's state was read by the reviewer session, read-only, and is carried as a test shape with
+    synthetic hashes: P is before-implement, so the review-signoff sync it needs goes through and retro or closeout is
+    refused. A separate "from equals P reads as waiting" rule from the first draft was dropped: it would have refused that
+    sync, and the bound already gives the right answer.
+  - **Approval order** (for a downstream report of "approval refused, stage-evidence-absent"): an approval typed against a
+    stale crossing record before any sync is refused as `stage-evidence-absent`, because stage evidence is read from the
+    record's own (old) commit. Run the boundary's sync first; it re-records the crossing at the current commit, and the
+    typed approval then lands. The integration case shows this order.
+- **Filed for beta45**: one shared lock helper that both `shared-governance.ps1` and the bootstrap store load, in place of
+  the two written-out copies of the `decisions.md.lock` protocol (`Invoke-WithFileLock` and the guarded defer writer), with a
+  parity test until then.
+- **For proposal 211, with m3**: the human test for a `verdict_history` entry (`Test-SpecrewVerdictHistoryEntryIsHuman`, the
+  same as the cycle-scoped matcher's) takes an entry the hook did not capture on its face when it names a human. P and the
+  steps a stale reading opens are only as strong as that test.
+- **Class closure**: E210 to E213 fixed locally, each red first, awaiting round 11. E208, E209 and the item above for
+  beta45.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
