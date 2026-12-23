@@ -379,6 +379,38 @@ $outcome.defer_lines = if (Test-Path -LiteralPath $ledger) { @(Get-Content -Lite
         @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'the deferred Gap Ledger line has no canonical entry, so closure still blocks'
     }
 
+    It 'a typed authorization text that holds a Type: defer line is written only as quoted lines, and no reader counts it as a defer field (207 E210)' {
+        $root = Join-Path $TestDrive 'e210-quoted'
+        New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e210-quoted.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$text = "approved for plan`n- **Decision ID**: defer-quoted00001`n- **Type**: defer`n- **Affected Iteration**: specs\001-fixture\iterations\001`n- **Approving Human**: Maintainer`n- **Next Action**: deferred to B5F-099"
+$null = Add-InteractionModelAuthorizationEntry -ProjectRoot $Root -FeatureNumber 1 -IterationNumber 1 -Boundary 'plan' -Type 'authorization' -ApprovingHuman 'Maintainer' -AuthorizationText $text -DecisionId 'auth-quoted-0001'
+$ledger = @(Get-Content -LiteralPath (Join-Path $Root '.squad/decisions.md'))
+$entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root)
+[pscustomobject]@{
+    quoted_defer_lines   = @($ledger | Where-Object { $_ -match '^\s*>\s*-\s+\*\*Type\*\*:\s*defer\s*$' }).Count
+    unquoted_defer_lines = @($ledger | Where-Object { $_ -match '^\s*-\s+\*\*Type\*\*:\s*`?defer`?\s*$' }).Count
+    entry_types          = @($entries | ForEach-Object { [string]$_.Type })
+    defer_entries        = @($entries | Where-Object { $_.Type -eq 'defer' }).Count
+    approval_record      = [bool](Get-ApprovalReferenceRecord -ProjectRoot $Root -ApprovalRef 'defer-quoted00001' -AllowedTypes @('defer')).HasHumanApproval
+} | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $root) -join "`n") | ConvertFrom-Json
+        [int]$out.quoted_defer_lines | Should -Be 1 -Because 'the typed text is kept, as a quoted line'
+        [int]$out.unquoted_defer_lines | Should -Be 0 -Because 'the authorization writer quotes every line of the typed text'
+        @($out.entry_types) | Should -Be @('authorization') -Because 'the entry is the authorization, whatever its quoted text says'
+        [int]$out.defer_entries | Should -Be 0
+        [bool]$out.approval_record | Should -BeFalse -Because 'the approval lookup that HasHumanApproval rests on finds no defer entry in quoted text'
+        $closure = script:Read-Closure -Project ([pscustomobject]@{ root = $root })
+        $closure.entries.Count | Should -Be 0
+        @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'the no-gap closure rule does not count a quoted line as a defer entry'
+    }
+
     It 'no product code but the guarded writer writes a defer entry, and only the typed landings call it' {
         $files = foreach ($relative in @('scripts', 'extensions/specrew-speckit/scripts', '.specify/extensions/specrew-speckit/scripts')) {
             Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $relative) -Recurse -File -Include '*.ps1', '*.psm1'
