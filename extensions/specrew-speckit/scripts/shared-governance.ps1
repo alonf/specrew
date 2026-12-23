@@ -4156,6 +4156,47 @@ function Find-SpecrewCycleScopedAuthorization {
     return $null
 }
 
+function Test-SpecrewVerdictHistoryEntryIsHuman {
+    # Feature 207 E213: THE HUMAN TEST FOR ONE verdict_history ENTRY, as the stale rule, the cycle-scoped matcher's
+    # -RequireAuthorizingHuman and the allowed-steps read below apply it: a named human, and for a verdict the hook captured,
+    # the sender check (the human typed the message). An entry not captured by the hook is taken on its face when it names a
+    # human - so anything built on this test is only as strong as that.
+    param([Parameter(Mandatory = $true)][string]$ProjectRoot, [AllowNull()]$Entry, [AllowNull()][string]$ToBoundary)
+    if ($null -eq $Entry) { return $false }
+    if ([string]::IsNullOrWhiteSpace([string]$Entry['authorizing_human'])) { return $false }
+    if (([string]$Entry['evidence_source']) -match '^hook-captured') {
+        return [bool](Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $Entry -Purpose ('approval for ' + $ToBoundary))
+    }
+    return $true
+}
+
+function Get-SpecrewStaleReadingAllowedSteps {
+    # Feature 207 E213 (the reviewer session's ruling, 01:2x local, 24 Dec; round 10's finding-19c9a53186ac28cb): WHAT A STALE
+    # READING MAY OPEN. The stale rule below decides from the crossing record's commit, which the agent can write: a record
+    # rewritten to an exact copy of a genuinely approved occurrence passes every check against that occurrence's authority
+    # facts, so the reading itself cannot be made unforgeable. What it opens is bounded instead, by the ledger's history
+    # alone: the newest arrival the human approved (P, by Test-SpecrewVerdictHistoryEntryIsHuman) and the step after it. Under
+    # a stale reading the ratchet allows only those, and refuses anything further as a waiting step. Returns { Newest;
+    # NewestCommit; Allowed; Waiting }, or $null when no approved arrival is found (the ratchet then allows nothing more).
+    param([Parameter(Mandatory = $true)][string]$ProjectRoot, [AllowNull()][object[]]$History)
+    $order = @(Get-SpecrewBoundaryOrder)
+    $items = @($History)
+    for ($i = $items.Count - 1; $i -ge 0; $i--) {
+        $map = if ($items[$i] -is [System.Collections.IDictionary]) { $items[$i] } else { $items[$i] | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 }
+        $to = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$map['to_boundary'])
+        if ([string]::IsNullOrWhiteSpace($to) -or $to -notin $order) { continue }
+        if (-not (Test-SpecrewVerdictHistoryEntryIsHuman -ProjectRoot $ProjectRoot -Entry $map -ToBoundary $to)) { continue }
+        $next = switch ($to) {
+            'specify' { @('clarify', 'plan') }
+            'iteration-closeout' { @('plan', 'feature-closeout') }
+            'feature-closeout' { @('specify') }
+            default { $index = [Array]::IndexOf($order, $to); if ($index -ge 0 -and $index + 1 -lt $order.Count) { @($order[$index + 1]) } else { @() } }
+        }
+        return [pscustomobject]@{ Newest = $to; NewestCommit = [string]$map['auth_commit_hash']; Allowed = @(@($to) + @($next)); Waiting = $(if (@($next).Count -gt 0) { @($next)[0] } else { $to }) }
+    }
+    return $null
+}
+
 function Test-SpecrewWorkingBoundaryPassedByLaterCycle {
     # Feature 207 E201: is the recorded working boundary a step the human approved and a LATER iteration cycle has
     # since moved past? Then it is stale, not waiting.
@@ -4198,14 +4239,7 @@ function Test-SpecrewWorkingBoundaryPassedByLaterCycle {
         $maps.Add($(if ($item -is [System.Collections.IDictionary]) { $item } else { $item | ConvertTo-Json -Depth 12 | ConvertFrom-Json -AsHashtable -Depth 12 })) | Out-Null
     }
     # The same human test the matcher applies: a named human, and for a captured verdict the sender check.
-    $isHuman = {
-        param($entryMap, [string]$to)
-        if ([string]::IsNullOrWhiteSpace([string]$entryMap['authorizing_human'])) { return $false }
-        if (([string]$entryMap['evidence_source']) -match '^hook-captured') {
-            return [bool](Test-SpecrewAuthorizationSenderForUse -ProjectRoot $ProjectRoot -Record $entryMap -Purpose ('approval for ' + $to))
-        }
-        return $true
-    }
+    $isHuman = { param($entryMap, [string]$to) Test-SpecrewVerdictHistoryEntryIsHuman -ProjectRoot $ProjectRoot -Entry $entryMap -ToBoundary $to }
     $start = -1
     for ($i = $maps.Count - 1; $i -ge 0; $i--) {
         $to = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$maps[$i]['to_boundary'])
@@ -4272,7 +4306,8 @@ function Get-SpecrewWorkingBoundaryReading {
     #   Unreconciled - as Get-SpecrewUnreconciledBoundary returns it ($null when clean)
     #   Stale        - $null, or { WorkingBoundary; LastAuthorized; Scope } when the recorded working boundary was
     #                  approved and a later iteration cycle has moved past it (Test-SpecrewWorkingBoundaryPassedByLaterCycle).
-    #                  Stale reads as clean everywhere; the next sync re-records the crossing at its own commit.
+    #                  Stale reads as clean everywhere; the next sync re-records the crossing at its own commit. Its Steps
+    #                  (feature 207 E213) bound what the ratchet lets that sync be: the newest approved arrival and the step after.
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectRoot
@@ -4340,7 +4375,9 @@ function Get-SpecrewWorkingBoundaryReading {
     if (Test-SpecrewWorkingBoundaryPassedByLaterCycle -ProjectRoot $ProjectRoot -History $history -WorkingBoundary $working -RecordCommitHash $recordCommitHash) {
         return [pscustomobject]@{
             Unreconciled = $null
-            Stale        = [pscustomobject]@{ WorkingBoundary = $working; LastAuthorized = $lastAuthorized; Scope = $scope }
+            Stale        = [pscustomobject]@{ WorkingBoundary = $working; LastAuthorized = $lastAuthorized; Scope = $scope
+                # Feature 207 E213: what this stale reading may open (Get-SpecrewStaleReadingAllowedSteps).
+                Steps = (Get-SpecrewStaleReadingAllowedSteps -ProjectRoot $ProjectRoot -History $history) }
         }
     }
 
@@ -4418,7 +4455,18 @@ function Invoke-SpecrewBoundaryRatchetGate {
     if ($enforcementState.Issues.Count -gt 0) {
         throw "Boundary enforcement state is malformed: $($enforcementState.Issues -join '; ')"
     }
-    $unreconciled = Get-SpecrewUnreconciledBoundary -ProjectRoot $ProjectRoot
+    $reading = Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot
+    $unreconciled = $reading.Unreconciled
+    # Feature 207 E213: a stale reading opens only the newest arrival the human approved and the step after it. Anything
+    # further is refused as if that next step were waiting - which it is: the human has not approved it.
+    if ($null -eq $unreconciled -and $null -ne $reading.Stale) {
+        $steps = $reading.Stale.Steps
+        if ($null -ne $steps -and $requestedCanonical -in @($steps.Allowed)) { return $true }
+        $unreconciled = [pscustomobject]@{
+            Boundary     = $(if ($null -ne $steps) { [string]$steps.Waiting } else { [string]$reading.Stale.WorkingBoundary })
+            RevertAnchor = $(if ($null -ne $steps) { [string]$steps.NewestCommit } else { '' })
+        }
+    }
     if ($null -eq $unreconciled) { return $true }
     if ($unreconciled.Boundary -eq $requestedCanonical) { return $true }
 
