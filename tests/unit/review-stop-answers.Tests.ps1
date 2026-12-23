@@ -343,6 +343,42 @@ $outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where
         [int]$out.defer_entries | Should -Be 0
     }
 
+    It 'a line break inside a ledger line or title cannot smuggle a defer entry past the general helpers (207 E210)' {
+        # Round 10's finding-aa6e22b543a0c98c: the helpers checked each element on its own, so one element carrying a Type: defer
+        # line and the other defer fields on further lines was written as a canonical defer entry with no captured human line.
+        $root = Join-Path $TestDrive 'e210-newlines'
+        New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e210-newlines.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$nl = "`n"
+$smuggled = '- **Decision ID**: defer-smuggled' + $nl + '- **Type**: defer' + $nl + '- **Affected Iteration**: specs\001-fixture\iterations\001' + $nl + '- **Approving Human**: Maintainer' + $nl + '- **Next Action**: deferred to B5F-099'
+$outcome = [ordered]@{}
+try { $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @('- **Note**: routine', $smuggled); $outcome.element = 'written' } catch { $outcome.element = 'refused' }
+try { $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title ('Routine note' + $nl + $nl + $smuggled) -Lines @('- **Note**: routine'); $outcome.title = 'written' } catch { $outcome.title = 'refused' }
+try { $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @("- **Note**: routine`r- **Type**: defer"); $outcome.carriage = 'written' } catch { $outcome.carriage = 'refused' }
+try { $null = Add-StructuredDecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine decision' -Type 'decision' -DetailLines @($smuggled); $outcome.detail = 'written' } catch { $outcome.detail = 'refused' }
+try { $null = Add-StructuredDecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine decision' -Type 'decision' -Rationale ('routine' + $nl + $smuggled); $outcome.rationale = 'written' } catch { $outcome.rationale = 'refused' }
+$outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where-Object { $_.Type -eq 'defer' }).Count
+$ledger = Join-Path $Root '.squad/decisions.md'
+$outcome.defer_lines = if (Test-Path -LiteralPath $ledger) { @(Get-Content -LiteralPath $ledger | Where-Object { $_ -match '^\s*-\s+\*\*Type\*\*:\s*`?defer`?\s*$' }).Count } else { 0 }
+[pscustomobject]$outcome | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $root) -join "`n") | ConvertFrom-Json
+        [string]$out.element | Should -BeExactly 'refused' -Because 'a Lines element holding a line break is refused, wherever its defer line sits'
+        [string]$out.title | Should -BeExactly 'refused' -Because 'a title holding a line break is refused'
+        [string]$out.carriage | Should -BeExactly 'refused' -Because 'a carriage return alone is a line break too'
+        [string]$out.detail | Should -BeExactly 'refused' -Because 'the structured helper passes its detail lines to the same writer'
+        [int]$out.defer_entries | Should -Be 0 -Because 'no physical defer entry reaches the ledger, whichever field carried it'
+        [int]$out.defer_lines | Should -Be 0 -Because 'a flattened free-text value never becomes its own Type: defer line'
+        $closure = script:Read-Closure -Project ([pscustomobject]@{ root = $root })
+        $closure.entries.Count | Should -Be 0
+        @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'the deferred Gap Ledger line has no canonical entry, so closure still blocks'
+    }
+
     It 'no product code but the guarded writer writes a defer entry, and only the typed landings call it' {
         $files = foreach ($relative in @('scripts', 'extensions/specrew-speckit/scripts', '.specify/extensions/specrew-speckit/scripts')) {
             Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot $relative) -Recurse -File -Include '*.ps1', '*.psm1'
