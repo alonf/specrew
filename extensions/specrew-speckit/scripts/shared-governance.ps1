@@ -7584,17 +7584,24 @@ function Get-ApprovalReferenceRecord {
 
 function Test-SpecrewTypedDeferralApproval {
     # SPECREW-AUTHORITY-CONSUMER: defer-entry
+    # SPECREW-AUTHORITY-CONSUMER: item-deferral
     # Feature 207 E187, H2 (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec): whether an approval
     # record is the human's deferral, so that a deferred-with-approval hardening concern may close. Yes when the record is a
     # defer entry with an approving human and a destination. Where this project's capture store exists, its Authorization
-    # Ref must also name a typed deferral the human made there (a human stop-answer `defer` line whose text matches its
-    # hash). Without the store (CI, a fresh clone) the entry is accepted by its form, the residual gap m3 (proposal 211):
-    # this reader cannot run the sender check, which lives in the human authority store. Returns { Approved; Reason }.
+    # Ref must also name a typed deferral the human made there whose text matches its hash. Without the store (CI, a fresh
+    # clone) the entry is accepted by its form, the residual gap m3 (proposal 211): this reader checks a fact's kind and hash
+    # but cannot run the sender check, which lives in the human authority store. Returns { Approved; Reason }.
+    # Feature 207 E187c (the reviewer session, 00:5x local, 23 Dec): the reference is either kind of typed deferral - a
+    # review-stop line (typed-stop-answer:, under .specrew/review/stop-answer/) or an item deferral (typed-item-deferral:,
+    # under .specrew/authority/item-deferrals/) - and the store is missing only when neither folder is there. With -Concern,
+    # an entry that names the item it defers must name this concern (refinement 4: an entry is used only for its item).
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectRoot,
 
-        [AllowNull()]$ApprovalRecord
+        [AllowNull()]$ApprovalRecord,
+
+        [AllowNull()][string]$Concern
     )
 
     $no = { param([string]$Why) [pscustomobject]@{ Approved = $false; Reason = $Why } }
@@ -7604,19 +7611,30 @@ function Test-SpecrewTypedDeferralApproval {
     $raw = [string]$ApprovalRecord.Entry.RawText
     $destination = if ($raw -match '(?m)^-\s+\*\*Destination\*\*:\s*(.+?)\s*$') { $Matches[1].Trim() } elseif ([string]$ApprovalRecord.Entry.NextAction -match '^deferred to\s+(\S.*)$') { $Matches[1].Trim() } else { '' }
     if (Test-IsNullish $destination) { return (& $no 'its defer entry names no destination') }
-    $storeRoot = Join-Path $ProjectRoot '.specrew/review/stop-answer'
-    if (-not [IO.Directory]::Exists($storeRoot)) { return [pscustomobject]@{ Approved = $true; Reason = 'accepted by form: no capture store here' } }
-    $reference = if ($raw -match '(?m)^-\s+\*\*Authorization Ref\*\*:\s*typed-stop-answer:(?<hash>[0-9a-f]{32})\s*$') { $Matches['hash'] } else { '' }
+    $deferredItem = Get-SpecrewDecisionDeferredItem -Entry $ApprovalRecord.Entry
+    if (-not [string]::IsNullOrWhiteSpace($Concern) -and -not [string]::IsNullOrWhiteSpace($deferredItem) -and $deferredItem -ine ('hardening ' + $Concern.Trim())) {
+        return (& $no ("its defer entry defers {0}, not the hardening concern '{1}'" -f $deferredItem, $Concern.Trim()))
+    }
+    $stopRoot = Join-Path $ProjectRoot '.specrew/review/stop-answer'
+    $itemRoot = Join-Path $ProjectRoot '.specrew/authority/item-deferrals'
+    if (-not [IO.Directory]::Exists($stopRoot) -and -not [IO.Directory]::Exists($itemRoot)) { return [pscustomobject]@{ Approved = $true; Reason = 'accepted by form: no capture store here' } }
+    $kind = ''; $reference = ''
+    if ($raw -match '(?m)^-\s+\*\*Authorization Ref\*\*:\s*typed-(?<kind>stop-answer|item-deferral):(?<hash>[0-9a-f]{32})\s*$') { $kind = $Matches['kind']; $reference = $Matches['hash'] }
     if ([string]::IsNullOrEmpty($reference)) { return (& $no 'its defer entry names no typed deferral (Authorization Ref)') }
-    foreach ($file in [IO.Directory]::EnumerateFiles($storeRoot, '*.json', [IO.SearchOption]::AllDirectories)) {
-        $fact = $null
-        try { $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
-        $field = { param([string]$Name) if ($null -ne $fact -and $fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
-        if ((& $field 'fact_type') -cne 'review-stop-answer' -or (& $field 'authority_kind') -cne 'human' -or (& $field 'answer') -cne 'defer') { continue }
-        $hash = & $field 'response_hash'
-        if (-not $hash.StartsWith($reference, [StringComparison]::Ordinal)) { continue }
-        $textHash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((& $field 'verdict_text'))))).ToLowerInvariant()
-        if ($textHash -ceq $hash) { return [pscustomobject]@{ Approved = $true; Reason = 'the human typed this deferral' } }
+    $folder = if ($kind -ceq 'stop-answer') { $stopRoot } else { $itemRoot }
+    $factType = if ($kind -ceq 'stop-answer') { 'review-stop-answer' } else { 'item-deferral' }
+    if ([IO.Directory]::Exists($folder)) {
+        foreach ($file in @([IO.Directory]::EnumerateFiles($folder, '*.json', [IO.SearchOption]::AllDirectories) | Where-Object { $_.EndsWith('.json', [StringComparison]::OrdinalIgnoreCase) })) {
+            $fact = $null
+            try { $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+            $field = { param([string]$Name) if ($null -ne $fact -and $fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
+            if ((& $field 'fact_type') -cne $factType -or (& $field 'authority_kind') -cne 'human') { continue }
+            if ($kind -ceq 'stop-answer' -and (& $field 'answer') -cne 'defer') { continue }
+            $hash = & $field 'response_hash'
+            if (-not $hash.StartsWith($reference, [StringComparison]::Ordinal)) { continue }
+            $textHash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((& $field 'verdict_text'))))).ToLowerInvariant()
+            if ($textHash -ceq $hash) { return [pscustomobject]@{ Approved = $true; Reason = 'the human typed this deferral' } }
+        }
     }
     return (& $no "its Authorization Ref names no typed deferral in this project's capture store")
 }
@@ -7804,7 +7822,7 @@ function Get-HardeningConcernEvaluation {
         'deferred-with-approval' {
             # Feature 207 E187, H2: an approved deferral closes when its Approval is the human's deferral (a defer entry with an
             # approving human and a destination, backed by the typed line where the capture store exists); otherwise it blocks.
-            $blocksClosure = [string]::IsNullOrWhiteSpace($ProjectRoot) -or -not (Test-SpecrewTypedDeferralApproval -ProjectRoot $ProjectRoot -ApprovalRecord $approvalRecord).Approved
+            $blocksClosure = [string]::IsNullOrWhiteSpace($ProjectRoot) -or -not (Test-SpecrewTypedDeferralApproval -ProjectRoot $ProjectRoot -ApprovalRecord $approvalRecord -Concern (Normalize-MarkdownCell ([string]$Concern.Concern))).Approved
         }
         'not-applicable' {
             $blocksClosure = $false
@@ -9126,6 +9144,238 @@ function Write-SpecrewCoverageDeferralAuthorization {
     return $fact
 }
 
+function Get-SpecrewDecisionDeferredItem {
+    # Feature 207 E187c: the item a defer entry defers, as its `- **Deferred Item**:` line names it (`task T002`, `requirement
+    # FR-002`, `hardening <concern>`, `finding <id>`); '' for an entry written before entries named their item.
+    [OutputType([string])]
+    param([AllowNull()]$Entry)
+    if ($null -eq $Entry -or -not $Entry.PSObject.Properties['RawText']) { return '' }
+    if ([string]$Entry.RawText -match '(?m)^\s*-\s+\*\*Deferred Item\*\*:\s*(.+?)\s*$') { return $Matches[1].Trim() }
+    return ''
+}
+
+function Resolve-SpecrewItemDeferralTarget {
+    # Feature 207 E187c (the reviewer session's refinements 1 and 2, 00:2x local, 23 Dec): which item of which iteration a typed
+    # `defer task|requirement|hardening ... to <destination>` names, or why it can be deferred by no one. The active feature's
+    # newest iteration is looked in first; an item not there is looked for in the feature's other iterations: found in one, it
+    # is that one, and the message names it; in several, the line is ambiguous; in none, unknown. Only an abandoned iteration
+    # refuses; a complete or sealed one takes the deferral of an open item. Returns { Refusal; Detail; Feature; Iteration;
+    # IterationDirectory; ItemKind; Item; Destination; Status }. Writes nothing.
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)]$Shape)
+    $target = [pscustomobject]@{ Refusal = ''; Detail = ''; Feature = ''; Iteration = ''; IterationDirectory = ''; ItemKind = [string]$Shape.ItemKind; Item = [string]$Shape.Item; Destination = [string]$Shape.Destination; Status = '' }
+    $kindWord = if ($target.ItemKind -ceq 'hardening') { 'hardening concern' } else { $target.ItemKind }
+    $form = switch ($target.ItemKind) { 'task' { 'defer task <id> to <destination>' } 'requirement' { 'defer requirement <id> to <destination>' } default { 'defer hardening <concern> to <destination>' } }
+    $kept = 'Nothing you wrote is lost.'
+    $root = [IO.Path]::GetFullPath($ProjectRoot)
+    $feature = Resolve-SpecrewActiveFeatureRef -ProjectRoot $root
+    if ([string]::IsNullOrWhiteSpace($feature)) {
+        $target.Refusal = 'no-active-feature'
+        $target.Detail = "Specrew could not tell which feature is active here, so nothing was deferred. $kept Ask the crew to open the feature, then type the line again."
+        return $target
+    }
+    $target.Feature = $feature
+    $iterationsRoot = Join-Path $root ('specs/{0}/iterations' -f $feature)
+    $iterations = @(if ([IO.Directory]::Exists($iterationsRoot)) { [IO.Directory]::GetDirectories($iterationsRoot) | Where-Object { [IO.Path]::GetFileName($_) -match '^\d{3,}$' } | Sort-Object { [int][IO.Path]::GetFileName($_) } })
+    $closedStatuses = @('done', 'complete', 'completed', 'closed', 'verified')
+    # One iteration's answer: $null when the item is not there; else { Item; Destination; Status; Closed; Detail }.
+    $find = {
+        param([string]$IterationDirectory)
+        $planPath = Join-Path $IterationDirectory 'plan.md'
+        $rows = @(if ([IO.File]::Exists($planPath)) { Get-MarkdownSectionTable -Lines @(Get-MarkdownContent -Path $planPath) -Heading 'Tasks' })
+        $ledger = Get-SpecrewLedgerTaskStatuses -IterationDirectory $IterationDirectory
+        $statusOf = { param($Row)
+            $id = Normalize-MarkdownCell ([string]$Row.Task)
+            $key = @($ledger.Keys | Where-Object { [string]$_ -eq $id } | Select-Object -First 1)
+            if ($key.Count -gt 0) { return ([string]$ledger[$key[0]]).Trim().ToLowerInvariant() }
+            return (Normalize-MarkdownCell ([string](Get-ObjectPropertyString -InputObject $Row -PropertyNames @('Status')))).ToLowerInvariant() }
+        switch ($target.ItemKind) {
+            'task' {
+                $row = @($rows | Where-Object { (Normalize-MarkdownCell ([string]$_.Task)) -eq $target.Item } | Select-Object -First 1)
+                if ($row.Count -eq 0) { return $null }
+                $status = & $statusOf $row[0]
+                return [pscustomobject]@{ Item = (Normalize-MarkdownCell ([string]$row[0].Task)); Destination = $target.Destination; Status = $status; Closed = ($status -in $closedStatuses)
+                    Detail = ("task {0} is already done, so there is nothing to defer. $kept" -f (Normalize-MarkdownCell ([string]$row[0].Task))) }
+            }
+            'requirement' {
+                $pattern = '(?i)(?<![A-Za-z0-9-])' + [regex]::Escape($target.Item) + '(?![A-Za-z0-9])'
+                $tracing = @($rows | Where-Object { (Get-ObjectPropertyString -InputObject $_ -PropertyNames @('Requirement', 'Requirements')) -match $pattern })
+                if ($tracing.Count -eq 0) { return $null }
+                $statuses = @($tracing | ForEach-Object { & $statusOf $_ })
+                return [pscustomobject]@{ Item = $target.Item.ToUpperInvariant(); Destination = $target.Destination; Status = ($statuses -join ','); Closed = (@($statuses | Where-Object { $_ -notin $closedStatuses }).Count -eq 0)
+                    Detail = ("every task that traces requirement {0} is already done, so there is nothing to defer. $kept" -f $target.Item.ToUpperInvariant()) }
+            }
+            default {
+                $gatePath = Join-Path $IterationDirectory 'quality/hardening-gate.md'
+                if (-not [IO.File]::Exists($gatePath)) { return $null }
+                $rest = [string]$Shape.Rest
+                foreach ($concernRow in @((Get-HardeningGateState -Path $gatePath).ConcernRows)) {
+                    $name = [string]$concernRow.Concern
+                    if ([string]::IsNullOrWhiteSpace($name) -or $rest.Length -le $name.Length + 4) { continue }
+                    if (-not $rest.Substring(0, $name.Length).Equals($name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                    if (-not $rest.Substring($name.Length).StartsWith(' to ', [StringComparison]::OrdinalIgnoreCase)) { continue }
+                    $status = (Normalize-MarkdownCell ([string]$concernRow.Status)).ToLowerInvariant()
+                    return [pscustomobject]@{ Item = $name; Destination = $rest.Substring($name.Length + 4).Trim(); Status = $status; Closed = ($status -in @('addressed', 'not-applicable'))
+                        Detail = ("hardening concern '{0}' is already addressed or not applicable (its status is {1}), so there is nothing to defer. $kept" -f $name, $status) }
+                }
+                return $null
+            }
+        }
+    }
+    $hit = $null; $hitDirectory = $null
+    if ($iterations.Count -gt 0) {
+        $active = $iterations[-1]
+        $hit = & $find $active
+        if ($null -ne $hit) { $hitDirectory = $active }
+        else {
+            $elsewhere = @(foreach ($directory in @($iterations | Select-Object -SkipLast 1)) { $answer = & $find $directory; if ($null -ne $answer) { [pscustomobject]@{ Directory = $directory; Answer = $answer } } })
+            if ($elsewhere.Count -gt 1) {
+                $names = @($elsewhere | ForEach-Object { [IO.Path]::GetFileName($_.Directory) })
+                $target.Refusal = 'ambiguous-item'
+                $target.Detail = ("{0} {1} is in iterations {2} of feature {3}, and not in the active iteration {4}, so Specrew cannot tell which one you mean, and nothing was deferred. $kept This line defers an item of the active iteration, or one found in exactly one other iteration." -f $kindWord, $target.Item, (($names[0..($names.Count - 2)] -join ', ') + ' and ' + $names[-1]), $feature, [IO.Path]::GetFileName($active))
+                return $target
+            }
+            if ($elsewhere.Count -eq 1) { $hit = $elsewhere[0].Answer; $hitDirectory = $elsewhere[0].Directory }
+        }
+        # A requirement no task traces yet is deferred from the active iteration when the spec names it.
+        if ($null -eq $hit -and $target.ItemKind -ceq 'requirement') {
+            $specPath = Join-Path $root ('specs/{0}/spec.md' -f $feature)
+            if ([IO.File]::Exists($specPath) -and [IO.File]::ReadAllText($specPath) -match ('(?i)(?<![A-Za-z0-9-])' + [regex]::Escape($target.Item) + '(?![A-Za-z0-9])')) {
+                $hit = [pscustomobject]@{ Item = $target.Item.ToUpperInvariant(); Destination = $target.Destination; Status = ''; Closed = $false; Detail = '' }
+                $hitDirectory = $active
+            }
+        }
+    }
+    if ($null -eq $hit) {
+        $target.Refusal = 'unknown-item'
+        $what = if ($target.ItemKind -ceq 'hardening') { [string]$Shape.Rest } else { $target.Item }
+        $target.Detail = ("no {0} '{1}' is in feature {2}'s iterations, so nothing was deferred. $kept Check the name, then type the line again: '{3}'." -f $kindWord, $what, $feature, $form)
+        return $target
+    }
+    $target.Item = [string]$hit.Item; $target.Destination = [string]$hit.Destination; $target.Status = [string]$hit.Status
+    $target.IterationDirectory = $hitDirectory; $target.Iteration = [IO.Path]::GetFileName($hitDirectory)
+    if ((Get-SpecrewIterationStatusValue -StatePath (Join-Path $hitDirectory 'state.md')) -match '^abandoned\b') {
+        $target.Refusal = 'iteration-closed'
+        $target.Detail = ("iteration {0} of feature {1} was abandoned, so nothing in it can be deferred. $kept" -f $target.Iteration, $feature)
+        return $target
+    }
+    if ([bool]$hit.Closed) { $target.Refusal = 'item-closed'; $target.Detail = [string]$hit.Detail; return $target }
+    return $target
+}
+
+function Test-SpecrewReviewRoundRunning {
+    # Feature 207 E187c: is a review round of this iteration running now? A run holds its campaign's claim from launch to its
+    # end (review-authority-store.ps1, Request-ReviewAuthorityClaim): the newest generation of a target's claims holds one
+    # 'held' fact and no released or abandoned one. Read from the files, because the hooks do not load the review modules.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $claimsRoot = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) ('.specrew/review/authority/campaigns/{0}/claims' -f $CampaignId)
+    if (-not [IO.Directory]::Exists($claimsRoot)) { return $false }
+    foreach ($lineage in [IO.Directory]::GetDirectories($claimsRoot)) {
+        $byGeneration = @{}
+        foreach ($file in [IO.Directory]::GetFiles($lineage, '*.json')) {
+            $fact = $null
+            try { $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+            $generation = 0
+            if ($fact.PSObject.Properties['generation']) { $generation = [int]$fact.generation }
+            if (-not $byGeneration.ContainsKey($generation)) { $byGeneration[$generation] = [System.Collections.Generic.List[string]]::new() }
+            $byGeneration[$generation].Add($(if ($fact.PSObject.Properties['disposition']) { [string]$fact.disposition } else { '' })) | Out-Null
+        }
+        if ($byGeneration.Count -eq 0) { continue }
+        $newest = @($byGeneration[(@($byGeneration.Keys) | Sort-Object -Descending | Select-Object -First 1)])
+        if (@($newest | Where-Object { $_ -ceq 'held' }).Count -gt 0 -and @($newest | Where-Object { $_ -in @('released', 'abandoned') }).Count -eq 0) { return $true }
+    }
+    return $false
+}
+
+function Write-SpecrewItemDeferralAuthorization {
+    # SPECREW-AUTHORITY-CONTROL: item-deferral
+    # Feature 207 E187c (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec; the forms approved by the
+    # user word for word, relayed 00:2x local, 23 Dec): THE HUMAN'S TYPED DEFERRAL OF A TASK, A REQUIREMENT OR A HARDENING
+    # CONCERN. E187a left the guarded writer as the only way to a defer entry, and it took only a typed review-stop line, so
+    # nothing but a finding could be deferred at all. This captures `defer task|requirement|hardening ... to <destination>`
+    # after checking the item against the plan, as an item-deferral fact in the authority store. The turn end writes the
+    # decisions entry from it through the guarded writer, once the sender of the message can be checked
+    # (Invoke-SpecrewItemDeferralLanding). A line that cannot defer its item records nothing and is said at the human's next
+    # message, with why and the line form. Returns the fact, or $null.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][string]$Response,
+        [AllowNull()][string]$HostKind,
+        [AllowNull()][string]$SourceEvent,
+        [AllowNull()][string]$TurnIdentity,
+        [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
+    )
+    foreach ($needed in @('Get-SpecrewItemDeferralShape', 'Get-SpecrewItemDeferralRoot', 'Get-SpecrewIterationCampaignId', 'Get-SpecrewHumanAuthorityHash', 'Write-SpecrewAuthorityNotRecordedReport')) {
+        if (-not (Get-Command $needed -ErrorAction SilentlyContinue)) { throw "the human authority store is not loaded ($needed)" }
+    }
+    if (-not (Get-Command -Name 'ConvertTo-SpecrewHumanAuthoritySourceEvent' -ErrorAction SilentlyContinue)) { return $null }
+    $event = ConvertTo-SpecrewHumanAuthoritySourceEvent -SourceEvent $SourceEvent
+    $evidenceSource = 'hook-captured-user-prompt'
+    if ($null -eq $event) {
+        if (([string]$SourceEvent).Trim().ToLowerInvariant() -in @('stop', 'stop-transcript')) { $event = 'Stop'; $evidenceSource = 'hook-captured-from-transcript' }
+        else { return $null }
+    }
+    $shape = Get-SpecrewItemDeferralShape -Text $Response
+    if ($null -eq $shape -or [string]::IsNullOrWhiteSpace([string]$shape.Destination)) { return $null }
+    $typed = $Response.Trim()
+    $hash = Get-SpecrewHumanAuthorityHash -Text $typed
+    $root = [IO.Path]::GetFullPath($ProjectRoot)
+    $store = Get-SpecrewItemDeferralRoot -ProjectRoot $root
+    $refusal = ''; $detail = ''
+    $target = Resolve-SpecrewItemDeferralTarget -ProjectRoot $root -Shape $shape
+    if (-not [string]::IsNullOrWhiteSpace([string]$target.Refusal)) { $refusal = [string]$target.Refusal; $detail = [string]$target.Detail }
+    else {
+        $label = '{0} {1}' -f $target.ItemKind, $target.Item
+        $kindWord = if ($target.ItemKind -ceq 'hardening') { "hardening concern '$($target.Item)'" } else { $label }
+        $relativeIteration = 'specs\{0}\iterations\{1}' -f $target.Feature, $target.Iteration
+        if (Test-SpecrewReviewRoundRunning -ProjectRoot $root -CampaignId (Get-SpecrewIterationCampaignId -FeatureId $target.Feature -IterationNumber $target.Iteration)) {
+            $refusal = 'round-in-progress'
+            $detail = ("a review round is running now for iteration {0}, and a deferral would change what it is judging, so nothing was deferred. Nothing you wrote is lost. Type the line again when the round has ended." -f $target.Iteration)
+        }
+        else {
+            $earlier = @(Get-DecisionsLedgerEntries -ProjectRoot $root | Where-Object { $_.Type -eq 'defer' -and $_.AffectedIteration -eq $relativeIteration -and (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq $label } | Select-Object -First 1)
+            if ($earlier.Count -gt 0) {
+                $refusal = 'already-deferred'
+                $detail = ("{0} is already deferred, by decision {1} in .squad/decisions.md, so nothing changed. Nothing you wrote is lost." -f $kindWord, [string]$earlier[0].DecisionId)
+            }
+            elseif ([IO.Directory]::Exists($store)) {
+                foreach ($file in @([IO.Directory]::GetFiles($store, '*.json') | Where-Object { $_.EndsWith('.json', [StringComparison]::OrdinalIgnoreCase) })) {
+                    $pending = $null
+                    try { $pending = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+                    if ([string]$pending.feature -ceq $target.Feature -and [string]$pending.iteration -ceq $target.Iteration -and [string]$pending.item_kind -ceq $target.ItemKind -and
+                        [string]$pending.item -ieq $target.Item -and [string]$pending.response_hash -cne $hash) {
+                        $refusal = 'already-deferred'
+                        $detail = ("{0} is already deferred, by your earlier line '{1}', so nothing changed. Nothing you wrote is lost." -f $kindWord, [string]$pending.verdict_text)
+                        break
+                    }
+                }
+            }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($refusal)) {
+        $entryKey = if ([string]::IsNullOrWhiteSpace($TurnIdentity)) { 'item-deferral-refused:' + $hash.Substring(0, 16) } else { $TurnIdentity }
+        $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $root -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = $typed }) -EntryKey $entryKey `
+            -HostKind $HostKind -Reason $refusal -Typed $typed -Detail $detail -NowUtc $NowUtc
+        return $null
+    }
+    $fact = [pscustomobject][ordered]@{
+        schema_version = '1.0'; fact_type = 'item-deferral'; authority_kind = 'human'; authorized_by = 'unattributed-human'
+        verdict_text = $typed; response_hash = $hash
+        item_kind = [string]$target.ItemKind; item = [string]$target.Item; destination = [string]$target.Destination
+        feature = [string]$target.Feature; iteration = [string]$target.Iteration
+        evidence_source = $evidenceSource; source_event = $event; host_kind = [string]$HostKind; session_id = ''
+        turn_identity = [string]$TurnIdentity; observed_at = $NowUtc
+    }
+    [IO.Directory]::CreateDirectory($store) | Out-Null
+    $path = Join-Path $store ($hash.Substring(0, 16) + '.json')
+    $temporary = $path + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+    [IO.File]::WriteAllText($temporary, ($fact | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    [IO.File]::Move($temporary, $path, $true)
+    return $fact
+}
+
 function Test-SpecrewAuthorizationSenderForUse {
     # Feature 203 T013 (B5F-066; maintainer rulings 2026-11-12): the store readers in this file run the same check as the
     # bootstrap store's (Test-SpecrewAuthorizationRecordSender): an authorization is used only when the human typed the
@@ -10033,6 +10283,15 @@ function Get-SpecrewDeferredReviewRowProblems {
         }
         if (-not $decisionIds.ContainsKey($deferringDecision)) {
             $problems.Add("review.md task '$TaskId' is deferred by decision '$deferringDecision', which .squad/decisions.md does not hold")
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
+            # Feature 207 E187c (the reviewer session's refinement 4): an entry that names the item it defers is used for that item
+            # only. An entry from before entries named their item keeps passing.
+            $deferringEntry = @(Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot | Where-Object { $_.DecisionId -eq $deferringDecision } | Select-Object -First 1)
+            $deferredItem = if ($deferringEntry.Count -gt 0) { Get-SpecrewDecisionDeferredItem -Entry $deferringEntry[0] } else { '' }
+            if (-not [string]::IsNullOrWhiteSpace($deferredItem) -and $deferredItem -ine ("task $TaskId")) {
+                $problems.Add("review.md task '$TaskId' is deferred by decision '$deferringDecision', which defers $deferredItem, not task '$TaskId'; name the decision that deferred this task")
+            }
         }
     }
     return $problems.ToArray()

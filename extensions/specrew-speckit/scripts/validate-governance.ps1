@@ -1499,6 +1499,7 @@ function Test-NoGapClosurePolicy {
     $relativeIteration = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)) -replace '/', '\'
     $reviewText = $ReviewLines -join "`n"
     # SPECREW-AUTHORITY-CONSUMER: defer-entry
+    # SPECREW-AUTHORITY-CONSUMER: item-deferral
     # Feature 207 E187a: the canonical defer entry is the one Write-SpecrewDeferDecisionEntry writes from the human's typed
     # deferral (the human authority store); this rule is what it is for.
     $deferEntries = @(
@@ -1552,11 +1553,27 @@ function Test-NoGapClosurePolicy {
             continue
         }
 
+        # Feature 207 E187c (the reviewer session's refinement 4): an entry that names the item it defers is used for that item
+        # only; an entry from before entries named their item keeps passing.
         $requirementMatch = [regex]::Match($gapLine, '(FR-\d+)')
+        $findingMatch = [regex]::Match($gapLine, '(?<![A-Za-z0-9-])(finding-[0-9a-f]{6,})(?![A-Za-z0-9])')
         if ($requirementMatch.Success) {
-            $matchingRequirement = @($deferEntries | Where-Object { [string]$_.AffectedRequirement -eq $requirementMatch.Groups[1].Value })
+            $requirement = $requirementMatch.Groups[1].Value
+            $matchingRequirement = @($deferEntries | Where-Object {
+                    [string]$_.AffectedRequirement -eq $requirement -and
+                    ([string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq "requirement $requirement")
+                })
             if ($matchingRequirement.Count -eq 0) {
-                $Errors.Add("Deferred gap for $($requirementMatch.Groups[1].Value) is missing a matching defer entry in .squad\decisions.md")
+                $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>)")
+            }
+        }
+        elseif ($findingMatch.Success) {
+            $finding = $findingMatch.Groups[1].Value
+            $matchingFinding = @($deferEntries | Where-Object {
+                    [string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq "finding $finding"
+                })
+            if ($matchingFinding.Count -eq 0) {
+                $Errors.Add("Deferred gap for $finding is missing a matching defer entry in .squad\decisions.md (the human types, at the review stop: defer finding <id> to <destination>)")
             }
         }
     }
