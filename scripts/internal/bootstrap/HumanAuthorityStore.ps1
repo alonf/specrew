@@ -4690,6 +4690,12 @@ function Invoke-SpecrewItemDeferralLanding {
             $outcome = 'landed'; $why = ''; $result = $null
             try { $result = Write-SpecrewDeferDecisionEntry -ProjectRoot $root -CapturePath $file -NowUtc $NowUtc }
             catch { $outcome = 'refused'; $why = (([string]$_.Exception.Message) -replace '^defer-entry-refused:', '') }
+            # Feature 207 E211: a ledger another writer held past the writer's tries is not a refusal. The capture stays as it is,
+            # unjournaled, for the next landing.
+            if ($outcome -ceq 'refused' -and $why -clike 'defer-entry-busy:*') {
+                $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the decisions ledger is busy' }) | Out-Null
+                continue
+            }
             $decisionId = if ($null -ne $result) { [string]$result.decision_id } else { '' }
             (([pscustomobject][ordered]@{ fact = $name; outcome = $outcome; reason = $why; decision_id = $decisionId; recorded_at = $NowUtc }) | ConvertTo-Json -Compress) |
                 Add-Content -LiteralPath $journal -Encoding UTF8
@@ -4823,38 +4829,57 @@ function Write-SpecrewDeferDecisionEntry {
     $ledgerDirectory = Join-Path $root '.squad'
     $ledgerPath = Join-Path $ledgerDirectory 'decisions.md'
     $decisionId = ('defer-{0}-{1}-{2}' -f $itemKind, (($item.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')), $hash.Substring(0, 8))
-    $existing = if ([IO.File]::Exists($ledgerPath)) { [IO.File]::ReadAllText($ledgerPath) } else { '' }
-    if ($existing -match ('(?m)^- \*\*Authorization Ref\*\*: ' + [regex]::Escape($authorizationRef) + '\s*$')) {
-        return [pscustomobject]@{ written = $false; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
-    }
-    $recordedAt = ([DateTimeOffset]::Parse($NowUtc, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
-    $relativeCapture = [IO.Path]::GetRelativePath($root, $capture) -replace '\\', '/'
-    $newline = if ($existing.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $entry = @(
-        ('## {0} {1} {2}' -f $recordedAt, [char]0x2014, $title)
-        ''
-        "- **Decision ID**: $decisionId"
-        '- **Type**: defer'
-        ('- **Affected Requirement**: {0}' -f $(if ($itemKind -ceq 'requirement') { $item } else { '(none)' }))
-        "- **Affected Iteration**: $iterationRelative"
-        '- **Approving Human**: the human, by typed line'
-        "- **Recorded At**: $recordedAt"
-        "- **Next Action**: deferred to $destination"
-        "- **Rationale**: $rationale"
-        "- **Deferred Item**: $itemKind $item"
-        "- **Destination**: $destination"
-        "- **Authorization Ref**: $authorizationRef"
-        "- **Authorization Fact**: $relativeCapture"
-        '- **Authorization Text**:'
-        ('> ' + $text)
-    ) -join $newline
-    $content = if ([string]::IsNullOrWhiteSpace($existing)) { '# Decisions Ledger' + $newline } else { $existing.TrimEnd() + $newline }
-    $content += $newline + $entry + $newline
+    # Feature 207 E211: the read, the duplicate check and the replace run under decisions.md.lock, the lock every other ledger
+    # writer takes (Invoke-WithFileLock in shared-governance.ps1, which this module cannot load: the same protocol here - an
+    # exclusive open of '<ledger>.lock', 50 tries 100 ms apart, the lock file removed after). Without it, two writers each
+    # replaced the file from their own read and the last replace dropped the other's entry. A ledger still locked after the
+    # tries throws 'defer-entry-busy:', which is not a refusal: the capture is left for the next landing.
     [IO.Directory]::CreateDirectory($ledgerDirectory) | Out-Null
-    $temporary = $ledgerPath + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
-    [IO.File]::WriteAllText($temporary, $content, [Text.UTF8Encoding]::new($false))
-    [IO.File]::Move($temporary, $ledgerPath, $true)
-    return [pscustomobject]@{ written = $true; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
+    $lockPath = $ledgerPath + '.lock'
+    $lockStream = $null
+    for ($attempt = 0; $attempt -lt 50 -and $null -eq $lockStream; $attempt++) {
+        try { $lockStream = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+        catch [System.IO.IOException] { Start-Sleep -Milliseconds 100 }
+    }
+    if ($null -eq $lockStream) { throw 'defer-entry-busy:the decisions ledger stayed locked by another writer; the deferral is left for the next landing' }
+    try {
+        $existing = if ([IO.File]::Exists($ledgerPath)) { [IO.File]::ReadAllText($ledgerPath) } else { '' }
+        if ($existing -match ('(?m)^- \*\*Authorization Ref\*\*: ' + [regex]::Escape($authorizationRef) + '\s*$')) {
+            return [pscustomobject]@{ written = $false; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
+        }
+        $recordedAt = ([DateTimeOffset]::Parse($NowUtc, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+        $relativeCapture = [IO.Path]::GetRelativePath($root, $capture) -replace '\\', '/'
+        $newline = if ($existing.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $entry = @(
+            ('## {0} {1} {2}' -f $recordedAt, [char]0x2014, $title)
+            ''
+            "- **Decision ID**: $decisionId"
+            '- **Type**: defer'
+            ('- **Affected Requirement**: {0}' -f $(if ($itemKind -ceq 'requirement') { $item } else { '(none)' }))
+            "- **Affected Iteration**: $iterationRelative"
+            '- **Approving Human**: the human, by typed line'
+            "- **Recorded At**: $recordedAt"
+            "- **Next Action**: deferred to $destination"
+            "- **Rationale**: $rationale"
+            "- **Deferred Item**: $itemKind $item"
+            "- **Destination**: $destination"
+            "- **Authorization Ref**: $authorizationRef"
+            "- **Authorization Fact**: $relativeCapture"
+            '- **Authorization Text**:'
+            ('> ' + $text)
+        ) -join $newline
+        $content = if ([string]::IsNullOrWhiteSpace($existing)) { '# Decisions Ledger' + $newline } else { $existing.TrimEnd() + $newline }
+        $content += $newline + $entry + $newline
+        [IO.Directory]::CreateDirectory($ledgerDirectory) | Out-Null
+        $temporary = $ledgerPath + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+        [IO.File]::WriteAllText($temporary, $content, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temporary, $ledgerPath, $true)
+        return [pscustomobject]@{ written = $true; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
+    }
+    finally {
+        $lockStream.Dispose()
+        try { [IO.File]::Delete($lockPath) } catch { $null = $_ }
+    }
 }
 
 function Test-SpecrewPauseDecisionPhrase {
