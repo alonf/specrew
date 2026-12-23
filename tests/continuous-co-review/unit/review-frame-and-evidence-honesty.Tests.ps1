@@ -473,6 +473,27 @@ Describe 'W31 a review record may not claim more than its cited run supports' {
         finally { Remove-Item -LiteralPath $project.Root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    It 'writes the valid verdicts intact, with no escape characters, because the template is a double-quoted here-string (207 E207)' {
+        # A single backtick inside @"..."@ is an escape: `n wrote a newline and `b a backspace, so every
+        # scaffolded review.md told the agent the valid verdicts were "pass |" then "eeds-work | locked" -
+        # the list the closeout and retro gates check against.
+        $project = New-ScaffoldFixture
+        try {
+            Invoke-ReviewScaffold -IterationDirectory $project.Iteration
+            $recordPath = Join-Path $project.Iteration 'review.md'
+            Test-Path -LiteralPath $recordPath -PathType Leaf | Should -BeTrue -Because 'the scaffold writes review.md'
+            $text = [IO.File]::ReadAllText($recordPath)
+            $text | Should -Not -Match '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]' -Because 'no backspace or other control character belongs in the record'
+            $lines = @($text -split "`r?`n")
+            $verdictLine = @($lines | Where-Object { $_ -match 'valid values:' })
+            $verdictLine.Count | Should -Be 1
+            $verdictLine[0] | Should -Match ([regex]::Escape('`pass` | `needs-work` | `blocked` | `deferred`'))
+            @($lines | Where-Object { $_ -match '^eeds-work' }).Count | Should -Be 0
+            $text | Should -Match ([regex]::Escape('`specrew-drift-check`'))
+        }
+        finally { Remove-Item -LiteralPath $project.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     It 'names the marker where an agent reads the record shape' {
         $guidance = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'extensions/specrew-speckit/refocus/review-signoff.md') -Raw -Encoding UTF8
         $guidance | Should -Match 'SPECREW-REVIEW-EVIDENCE'
