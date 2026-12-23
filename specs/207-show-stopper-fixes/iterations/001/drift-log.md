@@ -3801,6 +3801,81 @@ The following resolution strategies remain available if drift is detected later 
   (`review-stop-answers`, `review-frame-and-evidence-honesty`); the price file closed by `f198-registry-shards`. Open: E205
   and m2 for beta45; m3 for proposal 211; the three findings above.
 
+### DRIFT-082 — Round 10 stored: E152, E193 and E194 resolved; four new major findings (E210 to E213); the full sweep before the pin move; the reset step; E208 and E209 for beta45 (records, iteration 1)
+
+- **User decision, relayed by the reviewer session** (about 20:05 local on 23 Dec): the eleven inherited f203 and f199 lanes
+  stay in round 10's preflight, so it ran all 17 commands. The round 10 scope file's line now says so.
+- **The full sweep before the pin move** (DRIFT-057's rule; the user's decision at about 20:15 on 23 Dec, relayed: "run the
+  full sweep first. No waiver."). `sweep-full.ps1` on `6c836ac2c` from a temp clone, 20:08 to 21:41 local (5,526 s, no
+  standby):
+  - All 17 lanes passed (3,772 s). 348 of 349 suites passed.
+  - `tests/integration/validator-hardening-iteration2.ps1` was stopped by the sweep's 900 s per-suite limit, 7 checks in,
+    with no failed check.
+  - A rerun of that suite alone was void: the full sweep had left its suite checkout behind with no `.git`, and
+    `git worktree add` failed, so the suite ran in that stale tree (18 s, every validator case failing on the missing team
+    file). The reviewer session voided it. The folder is left for the user's decision.
+  - A second rerun, in a new worktree (the full commit id as the revision), passed: exit 0, 1,411 s, alone, with the
+    worktree's `.git` seen during the run and the checkout removed after.
+  - The reviewer session counted the sweep green: 17 of 17 lanes and 349 of 349 suites. The home hook files (19) matched
+    the baseline before and after every run, and the sweep reported no write to its redirected home.
+- **The pin move** (22:38 local on 23 Dec, the user's typed line): the live-engine pin went from `52d8c3ef1` to `6c836ac2c`;
+  the pinned copy's HEAD and tree (`6124f8aa5`) equal the commit's. The home hook files matched before and after.
+- **The reset**:
+  - The user typed the allowance reset at 22:40 local. The prompt hook captured it, human, unspent.
+  - The first launch (22:43) did not apply it: run `run-20261223-204334254-796835dc` paused at once with
+    `review-stop-open:a-budget-spent`, and the capture stayed unspent. A launch never reads a stored reset.
+  - `specrew-review.ps1 --remediate allowance-reset --ack-reason "..."` from the pinned engine (22:46:30, exit 0) checked the
+    capture's sender (typed by the human), wrote `reset-4c642d44adcaaa51ee52` bound to the typed turn, and stamped the capture
+    spent.
+  - The `--ack-reason` text was drafted by the reviewer session and used at 22:46:30. The user confirmed the same reason
+    afterwards, in the reviewer session (a choice there, not a typed line here). The reset's authority is the typed line at
+    22:40, which the sender check accepted.
+- **Round 10**: run `run-20261223-204703400-ed246c62` on `6c836ac2c` (target digest
+  `74f28bc8c457d7319e048b38b0270533a4951e6d`), launched at 22:46:59 local from the pinned engine with
+  `--timeout-seconds 3600`; grant `grant-bc7bf677cbeaae6db739` (the reset's window, 1 of 2 rounds).
+  - All 17 preflight commands passed; the preflight ended at 4,653.2 s.
+  - The Codex reviewer ran from 00:05:15 to 00:15:46 local on 24 Dec under verified containment.
+  - Stored: verdict findings, completion complete, current, cannot approve. `duration_ms` 631,375 against 5,285 s on the
+    launch's clock, so E192's fix holds: the stored duration starts at the invocation.
+  - The three earlier findings are resolved: `finding-cb095654c75dc451` (E152), `finding-5dd7f89e66c0f497` (E193) and
+    `finding-b12e4d0acc8a8b30` (E194).
+  - The home hook files matched before and after the launch.
+- **Four new findings, all major, all to be fixed in 207** (the user's standing word, relayed):
+  - **E210** (`finding-aa6e22b543a0c98c`, `extensions/specrew-speckit/scripts/shared-governance.ps1:6079`):
+    `Add-DecisionsLedgerEntry` checks each `Lines` element with a single-line anchored pattern but writes elements with
+    embedded line breaks, and writes the title as given. One element holding a `Type: defer` line and the other defer fields
+    on further lines writes a canonical defer entry with no captured human line, and the closure check accepts it.
+  - **E211** (`finding-a8fcaa7bca639b53`, `scripts/internal/bootstrap/HumanAuthorityStore.ps1:4826`):
+    `Write-SpecrewDeferDecisionEntry` reads the ledger, checks for a duplicate and replaces the file without the
+    `decisions.md.lock` the other ledger writers take. Two landings at the same time: the last replace drops the other's
+    decision, while both journal it as landed.
+  - **E212** (`finding-31db007d43b0206d`, `shared-governance.ps1:9372`): an item deferral is identified by its text alone.
+    The capture file name, the landing journal, the Authorization Ref and the Decision ID come from the text's hash. The same
+    line typed later for another feature is skipped as already landed, with no decision and no notice.
+  - **E213** (`finding-19c9a53186ac28cb`, `shared-governance.ps1:4218`): E201's stale-crossing rule finds the approved
+    occurrence by the record's commit, which comes from the agent-writable pending crossing or session state. Re-pointing a
+    waiting crossing's commit at an older approval of the same boundary makes it read as passed, and the ratchet allows
+    another advance. Its design goes to the reviewer session before code.
+- **Filed for beta45**:
+  - **E208**: the budget stop asks the human for the reset line, but nothing tells the agent to run
+    `--remediate allowance-reset` after it, and a plain launch ignores the stored reset and prints the same stop again. The
+    remediate step also takes an agent-written `--ack-reason`, where the engine says the reason is the human's own words.
+    Fix: the stop names the remediate step for the agent, or the launch applies a stored, unspent, sender-checked reset
+    itself; the reason is taken from the human's typed turn, or labelled as agent-written.
+  - **E209**: the progress line's `remaining<=` counts from the run request, so after a long preflight it shows 0.0 s for
+    the whole review and reads as a spent timeout; the reviewer's own timeout starts at the invocation. Fix: count the
+    remaining time from the invocation, the same split E192 made for the stored duration.
+- **For the CI crew** (sweep tooling and a slow suite; not 207 fixes):
+  - The more serious: `sweep-list.ps1` runs its suites when `git worktree add` fails, in whatever folder is there, and
+    reports them as results, so a green sweep can be wrong.
+  - The closing `git worktree remove --force` can fail without saying so and leave a tree with no `.git` behind.
+  - `validator-hardening-iteration2.ps1` takes 900 to 963 s in neighbour runs and 1,411 s alone, past the sweep's 900 s
+    default. Fix: speed it up, or give it a recorded per-suite limit. Slowness from before 207.
+- **Observation, not a finding**: the reviewer's Codex process starts the user's own Codex MCP servers from the user's Codex
+  configuration. Whether containment should leave them out is a question for proposal 080 or a beta45 row.
+- **Class closure**: E152, E193 and E194 closed by round 10. Open: E210 to E213 (to be fixed in 207, each red first);
+  E208 and E209 for beta45; the CI crew items above.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
