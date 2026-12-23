@@ -1275,7 +1275,7 @@ function Add-SpecrewBoundarySyncWarningLedgerEntry {
         ('- **Boundary Type**: {0}' -f $BoundaryType)
         ('- **Latest Recorded Boundary**: {0}' -f $(if ($null -ne $LatestBoundary -and $LatestBoundary.boundary_type) { $LatestBoundary.boundary_type } else { '(none)' }))
         ('- **Recorded At**: {0}' -f ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')))
-        ('- **Warning**: {0}' -f $Message)
+        ('- **Warning**: {0}' -f (Get-DecisionLedgerSingleLine -Value $Message))
     )
 
     Add-DecisionsLedgerEntry -ProjectRoot $ProjectRoot -Title ('Boundary sync warning: {0}' -f $BoundaryType) -Lines $lines | Out-Null
@@ -1411,8 +1411,8 @@ function Publish-SpecrewConstraintChangeRecords {
                 ('- **Change Key**: {0}' -f $change.ChangeKey)
                 ('- **Boundary Attempt**: {0}' -f $BoundaryType)
                 ('- **Artifact**: {0}' -f $change.ArtifactPath)
-                ('- **Previous Value**: {0}' -f $change.PreviousValue)
-                ('- **Current Value**: {0}' -f $change.CurrentValue)
+                ('- **Previous Value**: {0}' -f (Get-DecisionLedgerSingleLine -Value ([string]$change.PreviousValue)))
+                ('- **Current Value**: {0}' -f (Get-DecisionLedgerSingleLine -Value ([string]$change.CurrentValue)))
                 ('- **Previous Auth Commit**: {0}' -f $change.PreviousCommitHash)
                 ('- **Current Auth Commit**: {0}' -f $change.CurrentCommitHash)
                 '- **Authority**: This record makes the edit visible; it does not authorize the change.'

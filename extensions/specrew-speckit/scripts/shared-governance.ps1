@@ -6076,6 +6076,15 @@ function Add-DecisionsLedgerEntry {
     # Feature 207 E187a: no defer entry through the general writer. A canonical defer entry is what the closure rules accept as
     # the human's deferral, so it is written only by Write-SpecrewDeferDecisionEntry (the human authority store), from the
     # human's captured typed line; a caller handing these lines over would be writing an approval in the human's name.
+    # Feature 207 E210: every element is one physical line. The ledger reader parses physical lines, so an element (or the
+    # title) holding a line break could carry a Type: defer line and its fields past the per-element check below. Free-text
+    # values are flattened by their callers (Get-DecisionLedgerSingleLine, Get-DecisionLedgerOptionalValue) before they get here.
+    if ($Title -match '[\r\n]') {
+        throw 'ledger-line-refused: a decisions ledger title is one line; it holds a line break'
+    }
+    if (@($Lines | Where-Object { [string]$_ -match '[\r\n]' }).Count -gt 0) {
+        throw 'ledger-line-refused: each decisions ledger line is one line; an element holds a line break'
+    }
     if (@($Lines | Where-Object { [string]$_ -match '^\s*-\s+\*\*Type\*\*:\s*`?defer`?\s*$' }).Count -gt 0) {
         throw 'defer-entry-refused: a defer entry is written only from the human''s typed deferral (Write-SpecrewDeferDecisionEntry), never through Add-DecisionsLedgerEntry'
     }
@@ -6086,6 +6095,10 @@ function Add-DecisionsLedgerEntry {
         ''
     ) + @($Lines | Where-Object { $null -ne $_ }) + @('')
     $entryText = ($entryBody -join [Environment]::NewLine).TrimEnd() + [Environment]::NewLine
+    # Feature 207 E210: the rendered block is checked as the reader will see it, whatever field a defer line came from.
+    if (@($entryText -split '\r?\n|\r' | Where-Object { $_ -match '^\s*-\s+\*\*Type\*\*:\s*`?defer`?\s*$' }).Count -gt 0) {
+        throw 'defer-entry-refused: a defer entry is written only from the human''s typed deferral (Write-SpecrewDeferDecisionEntry), never through Add-DecisionsLedgerEntry'
+    }
 
     Invoke-WithFileLock -Path $ledgerPath -ScriptBlock {
         $existingContent = if (Test-Path -LiteralPath $ledgerPath -PathType Leaf) {
@@ -6107,6 +6120,17 @@ function Add-DecisionsLedgerEntry {
     return $ledgerPath
 }
 
+function Get-DecisionLedgerSingleLine {
+    # Feature 207 E210: a free-text value on one ledger line; line breaks become single spaces.
+    param([AllowNull()][string]$Value)
+
+    if ($null -eq $Value) {
+        return $Value
+    }
+
+    return ($Value -replace '\s*[\r\n]+\s*', ' ')
+}
+
 function Get-DecisionLedgerOptionalValue {
     param([AllowNull()][string]$Value)
 
@@ -6114,7 +6138,7 @@ function Get-DecisionLedgerOptionalValue {
         return '(none)'
     }
 
-    return $Value.Trim()
+    return (Get-DecisionLedgerSingleLine -Value $Value).Trim()
 }
 
 function New-DecisionsLedgerEntryId {

@@ -336,7 +336,7 @@
     },
     {
       "path": "scripts/manage-escalation-state.ps1",
-      "sha256": "eff62b8df745aa35880aa74c7d4aea1c2a81371f1257d7ca0ce4a18e5890bc80"
+      "sha256": "e3b8f267dc914aee591ba87cda0132b554a8d9ff01c39323b6b057236e001989"
     },
     {
       "path": "scripts/manage-reviewer-regression.ps1",
@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "98a18e71b94e78cc84673c7717f06054f6fef53a61034538d75e4c8f1dd6a69f"
+      "sha256": "34d9a6640d5585b7f41e14e3dcc4c13eab9b4336314ecd4f427c2c93f7f78c3e"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
