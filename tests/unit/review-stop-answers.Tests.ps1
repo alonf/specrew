@@ -649,7 +649,8 @@ switch ($Mode) {
             . ([scriptblock]::Create($fn.Extent.Text))
         }
         $errors = [Collections.Generic.List[string]]::new()
-        Test-NoGapClosurePolicy -ReviewLines @('# Review', '', '## Gap Ledger', '', $Item, '', 'Deferrals: .squad\decisions.md') -ProjectRoot $Root `
+        # The Gap Ledger line comes without its leading '- ': pwsh -File reads an argument that starts with a dash as a parameter name.
+        Test-NoGapClosurePolicy -ReviewLines @('# Review', '', '## Gap Ledger', '', ('- ' + $Item), '', '## Notes', '', 'Deferrals: .squad\decisions.md') -ProjectRoot $Root `
             -IterationDirectory (Join-Path $Root ('specs/001-fixture/iterations/' + $Iteration)) -OverallVerdict 'accepted' -IterationStatus 'retro' -Errors $errors
         ConvertTo-Json -InputObject @($errors) -Compress
     }
@@ -730,7 +731,8 @@ switch ($Mode) {
         }
 
         function script:Invoke-C3Reader([string]$Root, [string]$Mode, [string]$Item, [string]$Approval = '', [string]$Iteration = '003') {
-            $json = & pwsh -NoProfile -NonInteractive -File $script:C3Reader -RepoRoot $script:RepoRoot -Root $Root -Mode $Mode -Item $Item -Approval $Approval -Iteration $Iteration
+            $json = & pwsh -NoProfile -NonInteractive -File $script:C3Reader -RepoRoot $script:RepoRoot -Root $Root -Mode $Mode -Item $Item -Approval $Approval -Iteration $Iteration 2>&1
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($json -join ''))) { throw ("the reader gave no answer: " + ($json -join ' ')) }
             return (($json -join "`n") | ConvertFrom-Json)
         }
     }
@@ -766,7 +768,7 @@ switch ($Mode) {
         $entries.Count | Should -Be 1
         $entries[0]['Affected Requirement'] | Should -BeExactly 'FR-002'
         $entries[0]['Deferred Item'] | Should -BeExactly 'requirement FR-002'
-        $errors = @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item '- FR-002: deferred to beta45' | Where-Object { $_ })
+        $errors = @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item 'FR-002: deferred to beta45' | Where-Object { $_ })
         $errors | Should -BeNullOrEmpty -Because 'the Gap Ledger check reads the entry the typed line wrote, approving human included'
     }
 
@@ -853,11 +855,11 @@ switch ($Mode) {
         $decision = @(script:Get-C3Entries -Root $root)[0]['Decision ID']
         @(script:Invoke-C3Reader -Root $root -Mode 'row' -Item 'T003' -Approval $decision | Where-Object { $_ }) -join ' ' | Should -Match 'task T002'
         (script:Invoke-C3Reader -Root $root -Mode 'hardening' -Item 'Rate limiting' -Approval $decision).blocks | Should -BeTrue
-        @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item '- finding-0123456789abcdef (major): deferred to beta45' | Where-Object { $_ }) -join ' ' | Should -Match 'finding-0123456789abcdef'
+        @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item 'finding-0123456789abcdef (major): deferred to beta45' | Where-Object { $_ }) -join ' ' | Should -Match 'finding-0123456789abcdef'
         # An entry from before entries named their item keeps passing.
         $ledger = Join-Path $root '.squad/decisions.md'
         [IO.File]::AppendAllText($ledger, ("`n## 2026-12-01T10:00:00Z {0} An older deferral`n`n- **Decision ID**: older-defer`n- **Type**: defer`n- **Affected Requirement**: (none)`n- **Affected Iteration**: specs\001-fixture\iterations\003`n- **Approving Human**: Maintainer`n- **Recorded At**: 2026-12-01T10:00:00Z`n- **Next Action**: deferred to beta45`n" -f [char]0x2014), $script:Utf8)
-        @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item '- finding-0123456789abcdef (major): deferred to beta45' | Where-Object { $_ }) | Should -BeNullOrEmpty
+        @(script:Invoke-C3Reader -Root $root -Mode 'gap' -Item 'finding-0123456789abcdef (major): deferred to beta45' | Where-Object { $_ }) | Should -BeNullOrEmpty
     }
 
     It 'the turn end and the next message land captured item deferrals, and only the two landings call the guarded writer' {
