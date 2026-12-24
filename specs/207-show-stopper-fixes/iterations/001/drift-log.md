@@ -4173,6 +4173,55 @@ The following resolution strategies remain available if drift is detected later 
   `tests/unit/review-stop-answers.Tests.ps1` (one of them static, over every authority reader) and the E214 case in
   `tests/unit/review-loop-stops.Tests.ps1`. The beta45 rows above.
 
+### DRIFT-088 — Round 13 stored complete: E210 to E213 resolved; two new major findings, on the E214 and E215 fixes, both fixed, each red first; one round left on the reset (records, iteration 1)
+
+- **Round 13**: launched at 20:20:50 local, 24 Dec, on `edbdbad1c`, the engine from the pin at `41b99bfc5`, codex, timeout
+  3,600 s. The maintainer chose "Launch now (Recommended)" at 20:20 local, relayed by the reviewer session, and kept the
+  machine awake. CI on `edbdbad1c` was green (Specrew CI 51632160398, Test 51632160445, Cross-Platform Validation
+  51632160383).
+  - Run `run-20261224-182054805-9789aad4`, `grant-638375dbc16ceb32e602`, minted by the engine from
+    `reset-b0bf4697aee52c50caf1`; no approval was typed for the round and none was asked for. Preflight 4,100.8 s, 17 of 17
+    verification records successful; the reviewer ran 425,359 ms; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true, can_approve_current
+    false.
+  - **Resolved**, all four open since round 10: E213 (`finding-19c9a53186ac28cb`), E210 (`finding-aa6e22b543a0c98c`), E212
+    (`finding-31db007d43b0206d`) and E211 (`finding-a8fcaa7bca639b53`).
+  - **New, both major**: `finding-3ea8cce38126191d` and `finding-2370a0ff933d4267`, below. Both are defects in the fixes
+    DRIFT-087 records.
+- **Budget**: `Get-ReviewCampaignRoundBudgetState`, read from the pin at 22:22 local: rounds_used 1 of budget_total 2, from
+  `reset-b0bf4697aee52c50caf1`, continuation available, nothing in flight. Round 14 is the last round on this reset.
+- **`finding-3ea8cce38126191d`** (the E214 fix): the open-findings map ignored case while the still-open set was ordinal, so
+  `FINDING-<ID>` answered resolved closed `finding-<id>` that the same review kept open, and the loop could end clean.
+  `4b6ffcbef` (test, red 1), `aacd58f23` (fix).
+  - The rule (the reviewer session's ruling, 21:4x local): one comparer, exact and ordinal. An answer that names no open
+    finding exactly closes nothing. It is kept, not refused, because refusing it would throw a whole review away, which is
+    E214's harm. The result contract has no field for it, so the run's `report.md` lists every answer to an earlier finding
+    and whether it matched. Still-open wins over resolved for the same exact id.
+  - **Audit**, now ordinal: `Get-ReviewCampaignOpenFindings` (the open map, the reported map, the still-open set, the answer
+    statuses), `Get-ReviewCampaignFindingDispositions`, `Get-ReviewCampaignStopOtherFindings`,
+    `Get-ReviewCampaignNotOpenFindingExplanation`, the stop-answer landing (the newest-line map and both target lookups), the
+    crew stop writer's lookup, and `Write-SpecrewDeferDecisionEntry` (the typed line's finding against the recorded one).
+    The ingest copies ids; the loop state, the sign-off gate and the navigator read the open list and compare no id.
+  - Left as they are: `inline-review-gate-evaluator.ps1` (the older inline review path) and `review-retro-projection.ps1` (a
+    tie-break in a projection); neither reads a campaign's `finding_resolutions`.
+- **`finding-2370a0ff933d4267`** (the E215 fix): the over-bound rule held only on the live path. The recovery duration reader
+  dropped the measurable flag, so `--reconcile-run` ingested an over-bound run as a zero-length one, counted its complete
+  candidate as a review and let its resolved answers close findings. `5ed766a25` (test, red 1), `617f4f0e6` (fix).
+  - `Resolve-ReviewInvokedDurationBound` (`review-result-ingestor.ps1`) makes the one decision for both paths: duration 0
+    marked `duration-unmeasurable`, outcome `abandoned` (a containment violation is kept), the person's note, and the
+    outside-bound flag for the ingest. The reconciler keeps its own reason beside it and prints the note.
+  - **Known limit**: nothing records when the reviewer ended, so the reconciler measures up to the reconcile. A run
+    reconciled more than 7,330 s after its invocation, or after a reboot, collects no review even if its reviewer finished
+    in time. That loses a review rather than accepting one that cannot be shown to be in bound. Its words say so, and do not
+    claim that the review ran long.
+- **Gates** on `617f4f0e6`: governance exit 0, the structural set 16 of 16, home MATCH before and after.
+- **No pin move** (the reviewer session's ruling): both are engine paths that matter only for a crafted id spelling or a sleep
+  followed by a reconcile. Round 14 reviews the head beyond the pin at `41b99bfc5`, as rounds 11 to 13 did.
+- **Class closure**: both findings fixed locally, each red first, awaiting round 14. The guards are the exact-id case in
+  `tests/unit/review-loop-stops.Tests.ps1` (four answer shapes) and the reconcile case in
+  `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1` (over-bound, and within-bound unchanged). Both
+  paths now share one decision, so a change to one is a change to both.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
