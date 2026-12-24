@@ -3922,6 +3922,74 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: E210 to E213 fixed locally, each red first, awaiting round 11. E208, E209 and the item above for
   beta45.
 
+### DRIFT-084 — Round 11 stored incomplete: the reviewer's answer was refused as schema-invalid (E214); E210 and E211 reopened by its unstored answer; all three fixed, each red first; the lock-file limit; a beta45 row (records, iteration 1)
+
+- **Round 11**: run `run-20261224-001004687-699815ea` on `3fa80cb10` (target digest
+  `7c2712a677bee07a28d858b74cffe2d587469854`), launched at 02:10:00 local on 24 Dec from the pinned engine (`6c836ac2c`)
+  with `--timeout-seconds 3600`; grant `grant-6359e4a0c12a0b443e46`, the second and last round of
+  `reset-4c642d44adcaaa51ee52`.
+  - All 17 preflight commands passed; the preflight ended at 6,752.2 s. The Codex reviewer ran from 04:03:17 to 04:10:24
+    local under verified containment.
+  - **Stored**: verdict incomplete, completion none, runtime outcome `invalid-output`, validation invalid, current, cannot
+    approve; failure reason `schema-invalid: illegal-state:findings-verdict-requires-findings`; no findings and no
+    resolutions stored. `duration_ms` 427,125.
+  - The home hook files (19) matched before and after the launch.
+- **The reviewer's answer, not stored (evidence only, no authority)**: the candidate (a read-only copy kept outside the
+  repository, SHA-256 `58eeb977a710f104972a82548fc5064d8833e6fce0c439287101730e8a3712a4`) was complete, verdict findings, no
+  new findings, 21 paths read. It answered E213 (`finding-19c9a53186ac28cb`) and E212 (`finding-31db007d43b0206d`) resolved,
+  and E210 (`finding-aa6e22b543a0c98c`) and E211 (`finding-a8fcaa7bca639b53`) still open. The reviewer session checked it
+  read-only and confirmed the E210 reading at the head; it accepted the E211 reading without reproducing it.
+- **E214, new, major, fixed in 207** (the reviewer session's ruling, about 04:16 local): a complete review with no new
+  findings and a still-open earlier finding was refused as schema-invalid, and the round was spent. The engine had a legal
+  verdict for the case ("pass" with no findings keeps a still-open finding open), but nothing told the reviewer: the prompt
+  said "findings" means a result with findings, and the open-findings scope said not to report still-open findings again.
+  `f0ee2afaa` (test, red 2), `0882a09a5` (fix).
+  - The prompt and the open-findings scope now name the case: with no new findings the verdict follows the
+    `finding_resolutions` answers, and a still-open answer keeps its finding open whatever the verdict.
+  - The validator accepts "findings" with no findings only when an answer is still-open; "pass" with a still-open answer
+    stays legal; "findings" with no findings and no still-open answer stays illegal.
+  - The round 11 shape now stores as complete, its resolved answer on moved files closes its finding, the still-open one
+    stays open, and the loop does not end clean.
+  - **Harm**: the invalid round used the last round of `reset-4c642d44adcaaa51ee52`. The next round needs the user's
+    allowance reset.
+- **E210, reopened by round 11 (unstored candidate)**: the ledger reader matched fields with `\s`, which crosses a newline,
+  so an empty `- **Type**:` line took `defer` from the next line, and a bare `-` line joined `**Type**: defer` into a field.
+  Both passed the line guards and read as canonical defer entries the no-gap closure rule accepted. `5289f856d` (test, the
+  reviewer's scenario, red 1), `4fe420afd` (test, the bare-dash form found while fixing, red 1), `287e16937` (fix: every
+  field in that reader is read from its own line).
+- **E211, reopened by round 11 (unstored candidate)**: on Linux and macOS, unlink ignores the advisory lock .NET takes for
+  `FileShare.None`, so a release that deleted the lock file let a later writer lock a new file while another still held
+  the old one. `41641d569` (tests in four suites, red), `8f2c20e98` (fix).
+  - **The reviewer session's ruling** (about 04:2x local): Windows keeps delete-on-release (a held file cannot be deleted
+    there); Linux and macOS never unlink, in both implementations (`Invoke-WithFileLock`'s release and the defer writer's).
+    The lock names are ignored by exact name in the managed `.gitignore` and this repository's, never by a bare `*.lock`,
+    which would hide a user's own `yarn.lock` or `Cargo.lock`.
+  - **The lock files** are more than the five first named: `Update-LockedFileContent` also locks `.squad/config.json`,
+    `.specrew/iteration-config.yml`, `.specrew/reviewer-regression-log.md`, `.specrew/quality/known-traps.md` and each
+    iteration's `state.md`. All are named.
+  - **Gates that read untracked files**, each checked (condition A):
+    - excluded through the shared reader (`Get-SpecrewGitStatusEntries` leaves Specrew's lock names out): the
+      feature-closeout working-tree gate (it counted `specs/<f>/iterations/<n>/state.md.lock`; a test now holds it), gate
+      preflight, the boundary-sync status reads, the turn delta, the hook dispatcher, the worktree navigator and the shared
+      uncommitted-source check;
+    - excluded in place: the reviewed-state digest (a lock appearing after a review would have made the reviewed state
+      read as changed at sign-off; stripped by exact name, not as a strip glob, which would send every path through the
+      predicate) and the reviewer-closeout touched-file list;
+    - not gates: the digest's cache key, the handover refresh check, the pin clone check and the local-build check.
+  - **Known limit** (condition B): an older engine writing the same project still unlinks on release, so on Linux and
+    macOS the race remains until every writer runs the new release. A different lock path would break exclusion while
+    versions are mixed, which is worse.
+  - CI runs Windows; the non-Windows branch is tested through each release function's `-OnWindows` decision.
+- **Filed for beta45**: should a round that ends `invalid-output` because of the engine count against the allowance
+  (E208 family)? Counting is not changed in 207.
+- **Observation, not a finding**: the round 11 preflight took 6,752 s against round 10's 4,653 s. Every lane that started at
+  02:55 local or later ran at about twice its round-10 time and the earlier ones did not, a step change in time rather than
+  one lane (the largest, `f207-i001-review-engine`, is 27 percent of the growth). The reviewer session read it as machine
+  load. Nothing was rerun to measure it.
+- **Class closure**: E214, E210 and E211 fixed locally, each red first, awaiting the full sweep, the pin move and round 12.
+  E212 and E213 answered resolved only in the unstored candidate; they stay open until a stored round says so. The beta45
+  row above.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
