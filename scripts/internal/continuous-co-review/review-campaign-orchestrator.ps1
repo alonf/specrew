@@ -1687,9 +1687,20 @@ function Get-ReviewCampaignOpenFindings {
         if ($collected) {
             # The reviewer's explicit `resolved`, on files that moved since the finding was reported, is its fix.
             $answered = Get-ReviewAuthorityProperty -Object $result -Name 'finding_resolutions'
-            foreach ($answer in @($answered | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
+            $answerList = @($answered | ForEach-Object { $_ } | Where-Object { $null -ne $_ })
+            # Feature 207 E214 (reopened after round 12's unstored lead): a finding the same review also answers still-open
+            # stays open, whichever answer comes first. Identical duplicates are harmless, and duplicates stay schema-valid:
+            # refusing them would throw away a whole review again.
+            $stillOpenIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($answer in $answerList) {
+                if ([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status') -ceq 'still-open') {
+                    $null = $stillOpenIds.Add([string](Get-ReviewAuthorityProperty -Object $answer -Name 'finding_id'))
+                }
+            }
+            foreach ($answer in $answerList) {
                 $answeredId = [string](Get-ReviewAuthorityProperty -Object $answer -Name 'finding_id')
                 if ([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status') -cne 'resolved' -or -not $open.Contains($answeredId)) { continue }
+                if ($stillOpenIds.Contains($answeredId)) { continue }
                 if ([string]$open[$answeredId].target_digest -cne $digest) { $open.Remove($answeredId) }
             }
         }
