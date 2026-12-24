@@ -5444,8 +5444,26 @@ function Get-SpecrewLandedResetForAllowanceCapture {
         [Parameter(Mandatory)][string]$ProjectRoot,
         [Parameter(Mandatory)][AllowEmptyString()][string]$CampaignId,
         # As stored: the capture's own [datetime] keeps its instant; a string is parsed (round 9, after DRIFT-004).
-        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object]$CaptureObservedAt
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object]$CaptureObservedAt,
+        # Feature 207 round 14 (the reviewer session's ruling, 25 Dec): the capture's typed turn. ONE TYPED TURN BUYS ONE RESET.
+        # The capture's observed_at is writable, so a later date slipped past the comparison below; a landed reset names the
+        # turn that bought it, and is found by it in any campaign. A capture with no turn gets the comparison alone, though the
+        # reset's reader refuses such a capture before this is asked.
+        [AllowNull()][AllowEmptyString()][string]$TurnIdentity = ''
     )
+    $turn = ([string]$TurnIdentity).Trim()
+    $campaignsRoot = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/review/authority/campaigns'
+    if ($turn -and [IO.Directory]::Exists($campaignsRoot)) {
+        foreach ($campaignDirectory in [IO.Directory]::EnumerateDirectories($campaignsRoot)) {
+            $resetsDirectory = Join-Path $campaignDirectory 'budget-resets'
+            if (-not [IO.Directory]::Exists($resetsDirectory)) { continue }
+            foreach ($file in [IO.Directory]::EnumerateFiles($resetsDirectory, '*.json')) {
+                $reset = $null
+                try { $reset = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
+                if ($null -ne $reset -and $reset.PSObject.Properties['turn_identity'] -and [string]::Equals(([string]$reset.turn_identity).Trim(), $turn, [StringComparison]::Ordinal)) { return $reset }
+            }
+        }
+    }
     if ([string]::IsNullOrWhiteSpace($CampaignId) -or $null -eq $CaptureObservedAt -or [string]::IsNullOrWhiteSpace([string]$CaptureObservedAt)) { return $null }
     $root = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) ('.specrew/review/authority/campaigns/' + $CampaignId + '/budget-resets')
     if (-not [IO.Directory]::Exists($root)) { return $null }

@@ -2026,6 +2026,48 @@ function Format-ReviewCampaignStopSurface {
     return @($lines)
 }
 
+function Get-ReviewCampaignTurnLandings {
+    # Feature 207 round 14, the class of finding-9b4c3d28f313a987 (the reviewer session's ruling, 25 Dec): ONE TYPED TURN LANDS
+    # ONCE. A capture's own fields (spent_at, observed_at, run_id) are writable and prove nothing about whether its line was
+    # used; the facts it became name its typed turn, which the sender check ties to its text. Returns every landed fact, in any
+    # campaign and run, that names this turn exactly. An empty turn matches nothing: the sender check refuses such a line
+    # before this is asked. A file that cannot be read is passed over here; its own campaign's readers report it.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [AllowNull()][AllowEmptyString()][string]$TurnIdentity)
+    $turn = ([string]$TurnIdentity).Trim()
+    $campaigns = Join-Path $StoreRoot 'campaigns'
+    if ([string]::IsNullOrEmpty($turn) -or -not [IO.Directory]::Exists($campaigns)) { return @() }
+    $found = [Collections.Generic.List[object]]::new()
+    foreach ($campaign in [IO.Directory]::EnumerateDirectories($campaigns)) {
+        $files = @(
+            foreach ($folder in @('finding-dispositions', 'allowed-reviewers', 'dispositions')) {
+                $path = Join-Path $campaign $folder
+                if ([IO.Directory]::Exists($path)) { [IO.Directory]::EnumerateFiles($path, '*.json', [IO.SearchOption]::AllDirectories) }
+            }
+            $runs = Join-Path $campaign 'runs'
+            if ([IO.Directory]::Exists($runs)) {
+                foreach ($run in [IO.Directory]::EnumerateDirectories($runs)) {
+                    $path = Join-Path $run 'pause-decision.json'
+                    if ([IO.File]::Exists($path)) { $path }
+                }
+            }
+        )
+        foreach ($file in $files) {
+            try {
+                $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -Depth 16 -ErrorAction Stop
+                if (-not [string]::Equals(([string](Get-ReviewAuthorityProperty -Object $fact -Name 'turn_identity')).Trim(), $turn, [StringComparison]::Ordinal)) { continue }
+                $found.Add([pscustomobject]@{
+                        fact_type = [string](Get-ReviewAuthorityProperty -Object $fact -Name 'fact_type')
+                        campaign_id = [string](Get-ReviewAuthorityProperty -Object $fact -Name 'campaign_id'); run_id = [string](Get-ReviewAuthorityProperty -Object $fact -Name 'run_id')
+                        observed_at = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $fact -Name 'observed_at') -FieldName 'landed-turn.observed_at'
+                    }) | Out-Null
+            }
+            catch { $null = $_ }
+        }
+    }
+    return $found.ToArray()
+}
 function Invoke-ReviewCampaignStopAnswerLanding {
     # SPECREW-AUTHORITY-CONSUMER: stop-answer
     # Feature 203 T008 step (iii) (FR-006, FR-011; DRIFT-052 item 5): THE NEXT LAUNCH READS THE ANSWER. The hook captured
@@ -2064,7 +2106,25 @@ function Invoke-ReviewCampaignStopAnswerLanding {
     $stopKind = [string](Get-ReviewAuthorityProperty -Object $stop -Name 'stop_kind')
     $answerRef = { param($a) 'typed-stop-answer:' + ([string]$a.response_hash).Substring(0, [Math]::Min(32, ([string]$a.response_hash).Length)) }
     # What happens to each line is decided once, by the plan the stop text reads too (Resolve-ReviewCampaignStopAnswerPlan).
-    $plan = @(Resolve-ReviewCampaignStopAnswerPlan -Answers @(& $ReadAnswers $stopRunId | Where-Object { $null -ne $_ }) -Stop $stop -CampaignId $CampaignId `
+    # Feature 207 round 14: a line whose turn already has a landed fact is taken out first, so it neither lands nor counts as
+    # the newest line for its finding. It is stamped and said to be applied. One landing writes two facts, the finding's and
+    # its dispute stop's: when only the first of the two was written, after this stop opened, the second is written now,
+    # because the closed finding leaves no new line that could.
+    $offered = @(foreach ($answer in @(& $ReadAnswers $stopRunId | Where-Object { $null -ne $_ })) {
+            $turnLandings = @(Get-ReviewCampaignTurnLandings -StoreRoot $StoreRoot -TurnIdentity ([string](Get-ReviewAuthorityProperty -Object $answer -Name 'turn_identity')))
+            if ($turnLandings.Count -eq 0) { $answer; continue }
+            if ($stopKind -ceq 'b-dispute-or-defer') {
+                $openedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $stop -Name 'observed_at') -FieldName 'pending-pause.observed_at'
+                $here = @($turnLandings | Where-Object { $_.fact_type -ceq 'finding-disposition' -and $_.campaign_id -ceq $CampaignId -and $_.observed_at -ge $openedAt })
+                if ($here.Count -gt 0 -and @($turnLandings | Where-Object { $_.fact_type -ceq 'pause-decision' }).Count -eq 0) {
+                    $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $StoreRoot -Fact (New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $stopRunId -Choice answered `
+                            -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity ([string]$answer.turn_identity))
+                }
+            }
+            $null = & $CompleteAnswer $answer (& $answerRef $answer)
+            $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'already-applied' }) | Out-Null
+        })
+    $plan = @(Resolve-ReviewCampaignStopAnswerPlan -Answers $offered -Stop $stop -CampaignId $CampaignId `
             -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
     # Feature 207 E187a and E206: labelled, because a bare `continue` inside the switch below leaves only the switch.
     :landing foreach ($step in $plan) {
@@ -2108,6 +2168,15 @@ function Invoke-ReviewCampaignStopAnswerLanding {
                 }
                 $null = Add-ReviewCampaignFindingDisposition -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingKey ([string]$target.finding_key) `
                     -Answer $kind -Argument ([string]$answer.argument) -AuthorizationRef $ref -ObservedAt $at -TurnIdentity $answerTurn
+                # Feature 207 round 14: a line this one replaced leaves its own fact, dated before this one, so this one stands
+                # and the replaced turn is known to be used. Without it only the capture's stamp said so. A deferral with no
+                # destination has no fact to leave, and can never land.
+                foreach ($replaced in @($plan | Where-Object { [string]$_.action -ceq 'superseded' -and [object]::ReferenceEquals($_.superseded_by, $answer) } | ForEach-Object { $_.answer })) {
+                    $replacedTurn = [string](Get-ReviewAuthorityProperty -Object $replaced -Name 'turn_identity')
+                    if ([string]::IsNullOrWhiteSpace($replacedTurn) -or ([string]$replaced.answer -ceq 'defer' -and [string]::IsNullOrWhiteSpace([string]$replaced.argument))) { continue }
+                    $null = Add-ReviewCampaignFindingDisposition -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingKey ([string]$target.finding_key) -Answer ([string]$replaced.answer) `
+                        -Argument ([string]$replaced.argument) -AuthorizationRef ('superseded-by:' + $ref) -ObservedAt ([DateTimeOffset]::Parse($at, [Globalization.CultureInfo]::InvariantCulture).AddTicks(-1).ToString('o')) -TurnIdentity $replacedTurn
+                }
             }
             'judgment' {
                 $decisionFact = New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $stopRunId -Choice answered -ObservedAt $at -TurnIdentity $answerTurn
@@ -2202,6 +2271,11 @@ function Get-ReviewCampaignStopStoredAnswerLines {
         'unknown-answer'         = 'Specrew does not recognize that line'
     }
     $lines = [Collections.Generic.List[string]]::new()
+    # Feature 207 round 14: a line whose turn already has a landed fact is said to be applied, as the next launch reads it.
+    $answers = @(foreach ($answer in $answers) {
+            if (@(Get-ReviewCampaignTurnLandings -StoreRoot $StoreRoot -TurnIdentity ([string](Get-ReviewAuthorityProperty -Object $answer -Name 'turn_identity'))).Count -eq 0) { $answer }
+            else { $lines.Add(('Your line "{0}" was already applied.' -f [string]$answer.verdict_text)) | Out-Null }
+        })
     foreach ($step in @(Resolve-ReviewCampaignStopAnswerPlan -Answers $answers -Stop $Stop -CampaignId $CampaignId -OpenFindings $OpenFindings)) {
         $typed = [string]$step.answer.verdict_text
         switch ([string]$step.action) {
@@ -2347,6 +2421,19 @@ function Add-ReviewCampaignCrewStop {
     return [pscustomobject]@{ written = $true; reason = $Kind; message = ''; stop = $fact; surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) }
 }
 
+function Test-ReviewCampaignStopHereTurnUsed {
+    # Feature 207 round 14: whether the typed `stop the review here` of this capture already stopped a review. Its decision is
+    # the landing. Its acceptance of the findings is written first, and a sign-off that then fails leaves the human's answer
+    # standing for that same round, so an acceptance counts only when it is another round's.
+    [OutputType([bool])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)]$Capture, [AllowEmptyString()][string]$CampaignId = '', [AllowEmptyString()][string]$RunId = '')
+    foreach ($landing in @(Get-ReviewCampaignTurnLandings -StoreRoot $StoreRoot -TurnIdentity ([string](Get-ReviewAuthorityProperty -Object $Capture -Name 'turn_identity')))) {
+        if ($landing.fact_type -ceq 'pause-decision' -or $landing.run_id -cne $RunId -or $landing.campaign_id -cne $CampaignId) { return $true }
+    }
+    return $false
+}
+
 function Invoke-ReviewCampaignHaltLanding {
     # The typed `stop the review here`, captured with no stop open (bound to no run), lands as a stop of its own: a pause
     # fact (stop (c), reason human-halt) answered `stop-here` in the same act, then the capture is spent. Returns the capture
@@ -2356,6 +2443,11 @@ function Invoke-ReviewCampaignHaltLanding {
     if (-not (Get-Command -Name 'Get-SpecrewPauseDecisionAuthorization' -ErrorAction SilentlyContinue)) { return $null }
     $capture = Get-SpecrewPauseDecisionAuthorization -ProjectRoot $ProjectRoot -Choice stop-here
     if ($null -eq $capture -or -not [string]::IsNullOrWhiteSpace([string]$capture.run_id)) { return $null }
+    # Feature 207 round 14: a typed line that stopped a review once is only stamped; it does not stop it again after a reset.
+    if (Test-ReviewCampaignStopHereTurnUsed -StoreRoot $StoreRoot -Capture $capture) {
+        $null = Complete-SpecrewPauseDecisionAuthorization -ProjectRoot $ProjectRoot -Choice stop-here -AuthorizationRef 'already-applied'
+        return $null
+    }
     $at = [DateTimeOffset]::UtcNow.ToString('o')
     $digest = 'unresolved'
     try { $state = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $ProjectRoot; if ($null -ne $state -and [bool]$state.ok) { $digest = [string]$state.tree_id } } catch { $digest = 'unresolved' }

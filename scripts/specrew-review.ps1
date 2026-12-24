@@ -1027,7 +1027,8 @@ if (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.Remediate)) {
                         $landedReset = $null
                         try {
                             $landedReset = Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $resolvedProjectPath `
-                                -CampaignId ([string]$guardIdentity.campaign_id) -CaptureObservedAt $capturedAllowanceReset.observed_at
+                                -CampaignId ([string]$guardIdentity.campaign_id) -CaptureObservedAt $capturedAllowanceReset.observed_at `
+                                -TurnIdentity $(if ($capturedAllowanceReset.PSObject.Properties['turn_identity']) { [string]$capturedAllowanceReset.turn_identity } else { '' })
                         }
                         catch { $landedReset = $null }
                         if ($null -ne $landedReset) {
@@ -1308,6 +1309,13 @@ if ($Live) {
                     # SPECREW-AUTHORITY-CONSUMER: pause-decision
                     try { $pauseDecisionAuthorization = Get-SpecrewPauseDecisionAuthorization -ProjectRoot $resolvedProjectPath -Choice $choice -RunId $answeredRunId }
                     catch { $pauseDecisionAuthorization = $null }
+                    # Feature 207 round 14: a typed line that already stopped a round is stamped, and is no decision for this one.
+                    if ($null -ne $pauseDecisionAuthorization -and
+                        (Test-ReviewCampaignStopHereTurnUsed -StoreRoot $campaignStoreRoot -Capture $pauseDecisionAuthorization -CampaignId ([string]$answerIdentity.campaign_id) -RunId $answeredRunId)) {
+                        $null = Complete-SpecrewPauseDecisionAuthorization -ProjectRoot $resolvedProjectPath -Choice $choice -AuthorizationRef 'already-applied'
+                        $pauseDecisionAuthorization = $null
+                        Write-Host 'The line they typed was already applied to an earlier review stop, so it does not answer this one.' -ForegroundColor Yellow
+                    }
                     # Feature 203 T008 step (iii) (FR-025; maintainer ruling 2026-11-09): --pause-choice stop-here only relays the
                     # human's captured, unspent typed line - in a session or at their own terminal alike.
                     if ($null -eq $pauseDecisionAuthorization) {
@@ -1399,6 +1407,11 @@ if ($Live) {
                     if (-not $Json -and -not $Quiet) { Write-Host ("Your answer to the review stop was recorded: {0}" -f [string]$landedAnswer.verdict_text) -ForegroundColor Cyan }
                 }
                 foreach ($skippedAnswer in @($stopLanding.skipped)) {
+                    # Feature 207 round 14: an applied line that was only stamped is no failure to land.
+                    if ([string]$skippedAnswer.reason -ceq 'already-applied') {
+                        if (-not $Json -and -not $Quiet) { Write-Host ("Your answer was already applied: {0}" -f [string]$skippedAnswer.answer.verdict_text) -ForegroundColor Cyan }
+                        continue
+                    }
                     [Console]::Error.WriteLine(("[specrew-review] WARN STOP_ANSWER_NOT_LANDED {0}: {1}" -f [string]$skippedAnswer.reason, [string]$skippedAnswer.answer.verdict_text))
                 }
             }
