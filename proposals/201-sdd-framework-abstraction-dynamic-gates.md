@@ -139,3 +139,18 @@ Do **not** start until a second SDD is chosen. Then, co-design against it:
 2. Is the canonical-intent-boundary model (profiles map native phases → fixed Specrew boundaries) the right abstraction, vs per-profile arbitrary sequences? (The former keeps enforcement fixed; strongly preferred.)
 3. Is OpenSpec worth a real profile, or only a shape stress-test fixture?
 4. Should host packages and SDD profiles share a common "extension package" meta-pattern (both are registry + contract + firewall)? A unified extension-package framework could serve both dimensions.
+
+## Field evidence (18 Dec 2026)
+
+A downstream project (physical device controller) adopted OpenSpec 2.1.1 on 24 Nov 2026 with one change: a proposal, a design, four capability delta
+specs with ADDED requirements and WHEN/THEN scenarios, and 67 tasks. OpenSpec was followed for four days. Its
+`openspec/` folder was last changed on 28 Nov, and the next roughly 55 commits, up to 18 Dec, went to branches and
+pull requests without it. The task list stopped at 35 of 67 checked, and no change was archived.
+
+Nothing signalled the stop: leaving a gate that is only a convention gives no error, no warning and no record. This
+is the core insight above, that approval gates are conventional and not enforced, seen in a real project over
+weeks, not in a survey. The need for gates did not go away. Safety knowledge moved into notes beside the code, and
+the agent wrote rules of its own, unasked: a simulated actuator, a separate staging instance, and separate approval
+before a new integration is enabled. Those rules live where no gate can see them.
+
+Evidence only. It adds no requirement and changes neither the scope nor the status of this proposal.

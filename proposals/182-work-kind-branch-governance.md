@@ -222,6 +222,27 @@ repositories and prevents release/post-merge learning from corrupting feature li
   - `https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches`
   - `https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets`
 
+## Post-Ship Amendments
+
+This proposal was implemented as feature 182, closed on 2026-06-13. Following proposal 167, later additions are
+recorded here and not in the sections above.
+
+### A1: Field evidence (18 Dec 2026), which branch is current and what is deployed
+
+A downstream project (physical device controller) has about ten worktrees and several superseded local branches. Nothing records which branch is current
+or what is deployed. No Specrew proposal records that gap either: a work kind says what kind of work a branch
+carries, not whether the branch is still the live line or which commit runs on the device.
+
+| Field | Value |
+| --- | --- |
+| amendment-id | A1 |
+| date | 2026-12-18 |
+| status | proposed: an open question for this proposal's next design pass, not decided scope |
+| delta-summary | Open question: should repository governance record which branch of a work line is current, and what is deployed? If so, where: the DevOps & Operations lens, a checked-in record, or the release-validation record? |
+| implementation-owner | none-yet |
+| preserve | All shipped work-kind and branch-governance behaviour |
+| tests-required | None until the question is decided |
+
 ## Status history
 
 - 2026-06-11: captured as candidate after the Feature 177 publish/closeout discussion. Interim operational
