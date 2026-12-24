@@ -4073,6 +4073,106 @@ The following resolution strategies remain available if drift is detected later 
   `tests/unit/review-stop-answers.Tests.ps1`, which also checks that neither workshop writer deletes its lock file
   itself. The beta45 row above.
 
+### DRIFT-087 — Round 12 lost to a laptop sleep and reconciled (E215, fixed); E210 and E214 reopened by its unstored leads, both fixed, each red first; the macOS rerun the maintainer chose (records, iteration 1)
+
+- **DRIFT-086 follow-up, the macOS rerun**: the maintainer's decision, relayed by the reviewer session with their words
+  and time: asked in the reviewer session at 13:32 local, 24 Dec, the maintainer chose "Rerun Mac job once
+  (Recommended)", whose option text read: "Rerun only the failed macOS job on 0f4884725, once. If it passes, push the E211
+  fix and launch round 12 on green. If it fails again, stop and report. Keeps 'previous push green first' intact; adds
+  about 10 minutes." The reviewer session added that its earlier ruling had overlooked "previous push green first".
+  - Cross-Platform Validation run 51553764518, attempt 2 (`gh run rerun 51553764518 --failed`): job 159406710139,
+    "Deterministic fake-provider review runtime (macos-latest)", succeeded; no job of the run is red. HO-206-10 did not
+    repeat on the rerun, so it stays at three sightings.
+  - Pushed `0f4884725..6a4326205`. CI on `6a4326205`: Specrew CI 51577209429, Test 51577209436 and Cross-Platform
+    Validation 51577209336, all success.
+- **Round 12, lost to a sleep**: launched at 13:50 local on `6a4326205`, the engine from the pin at `41b99bfc5`, codex,
+  timeout 3,600 s; home MATCH (19 files) before and after. Run `run-20261224-115006645-18a1e767`, grant
+  `grant-f4e86e855f20b430ea9a` (one slot, `reset-b0bf4697aee52c50caf1`).
+  - The preflight passed at elapsed 4,411 s; the system log shows Modern Standby from 13:51:25 to 14:00:11 inside it.
+  - The reviewer was invoked at 15:04:18. Its session log runs from 15:04:20 to 15:12:05 and holds no verdict and no
+    candidate. The machine entered Modern Standby at 15:13:14 and sleep at 16:22:55, and woke at 17:50:52 (the clock was
+    corrected from 14:23:04Z to 15:50:52Z).
+  - On wake the runtime returned ("terminalizing elapsed=14,415.8s"). The invocation measured about 10,004,500 ms against
+    the 7,330,000 ms ceiling, the ingest refused the result (`review-store-contract-invalid:schema-invalid:out-of-range:duration_ms`),
+    and `specrew-review.ps1:1568` exited 1 at 17:51:43. The run kept no terminal record: its claim (generation 12) stayed
+    held, its slot was spent, and the frozen target was removed.
+  - The monotonic source is `[Environment]::TickCount64`, which counts time asleep: on this machine it read 26,583 s
+    against 26,582 s since boot, after that day's sleep.
+  - **Unstored leads** (the reviewer's progress messages before the sleep, not a result): "I found a remaining E210 bypass
+    in the static trace: `de` + U+00AD (soft hyphen) + `fer` evades the writer's regex guard, while downstream PowerShell
+    equality treats it as `defer`." and "a separate E214 case where conflicting answers for one finding can remove it from
+    the open list." It also read the E212 and E213 line guards and the E211 lock paths as holding. The session log, the
+    implementer evidence and the run's records are kept in the crew's local evidence folder (not committed); the session
+    log's SHA-256 is `62ED9CDE71A75FE63F1E321F18F383961019EDBDA4EEB0A83CBB5877C834F8B9`.
+- **The run, reconciled** (the reviewer session's ruling, 18:1x local, routine): with the engine's own remedy, after reading
+  that a missing frozen target only skips the removal (`Get-ReviewRecoverySnapshot` builds from the recovery fact alone;
+  currentness and disposal are each caught). `specrew-review.ps1 --reconcile-run run-20261224-115006645-18a1e767 --json`
+  from the pin, 17:58 local, exit 0; home MATCH before and after.
+  - Published: verdict `incomplete`, completion `none`, runtime_outcome `abandoned`, validation `not-produced`,
+    can_approve_current false, review_collected false, no findings, failure_reason "restart-reconciliation: interrupted
+    invoked run verified dead and closed as spent/abandoned", duration_ms 0. The result has no `measurable` field: the
+    result contract carries none, and the stored reason is where E195 marks an unmeasured duration.
+  - The claim is retired (`00000012-abandoned.json`) and no claim is active on the lineage, so the next launch is not
+    claim-contended (read from the store; nothing launched). Disposal reported the target already gone.
+  - **Budget**: `Get-ReviewCampaignRoundBudgetState` reads rounds_used 0 of budget_total 2 from
+    `reset-b0bf4697aee52c50caf1`, continuation available. A round counts only when a complete review was collected, so
+    round 12 charged nothing; its grant slot is spent. Two rounds remain, not the one the reviewer session expected.
+- **E215** (new, major; the reviewer session's ruling, 18:1x local): "A review that outlives its duration bound (sleep,
+  suspend) is never stored: the result is refused as out-of-range duration_ms and the run is left with no terminal record."
+  The rule: an invoked run never ends without a terminal record. `e00c7e64d` (test, red 2), `236501d58` (fix).
+  - When the invoked interval is beyond the invocation-derived ceiling, the orchestrator closes the run as the reconciler
+    closes one: the duration goes through `Resolve-ReviewAuthorityMeasuredDuration` (0, and the stored reason carries
+    `duration-unmeasurable`), the outcome becomes `abandoned` (a containment violation is kept), and the ingest is told
+    the run was outside its bound, so no review is collected even for a complete pass candidate. The E195 rule stands: an
+    over-bound invoked result is never accepted as a review.
+  - The result is published, the claim released, the slot stays spent, and the next launch is not claim-contended. The
+    person reads that the review ran past its time bound (for example, because the computer slept), that the round was
+    closed without a result, and that the next review round can launch.
+  - The test replaces the E192 case that expected the throw: the fake clock jumps past the bound between the invocation's
+    start and its end, and a second launch on the lineage completes.
+- **E210 reopened** (`finding-aa6e22b543a0c98c`, round 12's unstored lead, verified read-only on PowerShell 7.6: `-eq`,
+  `-ceq`, `-in` and `switch` treat `de` + U+00AD + `fer` as `defer`, and so with a zero-width space or joiner;
+  `[string]::Equals` with Ordinal does not). Fixed as the class. `07de99fcf` (test, red 2), `703441d84` (fix).
+  - Writers: `Add-DecisionsLedgerEntry` refuses a title or any field value holding a Unicode format character (category
+    Cf) or another default-ignorable code point (`Test-SpecrewLedgerTextHasIgnorableCharacter`); every structured writer
+    reaches it. `Write-SpecrewDeferDecisionEntry` refuses a typed item, destination or text holding one
+    (`Test-SpecrewDeferLedgerTextHasIgnorableCharacter`, the same pattern, since that module cannot load
+    shared-governance).
+  - Readers, now ordinal through `Test-SpecrewLedgerValueEquals` and `Test-SpecrewLedgerValueIn` (OrdinalIgnoreCase,
+    as the `-eq` they replace was case-insensitive):
+    - `shared-governance.ps1`: `Get-InteractionModelAuthorizationEntries` (Type), `Get-ApprovalReferenceRecord`
+      (Decision ID, Title, Type), `Test-SpecrewTypedDeferralApproval` (Type, the deferred item),
+      `Get-RoutingEvidenceRecords` (Type, Affected Iteration), `Write-SpecrewItemDeferralAuthorization` (Type, Affected
+      Iteration, the deferred item), `Get-SpecrewDeferredReviewRowProblems` (Decision ID, the deferred item);
+    - `validate-governance.ps1`: `Test-NoGapClosurePolicy` (Type, Affected Iteration, Affected Requirement, the deferred
+      item twice), `Test-ReviewerRegressionDecisionsEntries` (Type twice), `Add-InteractionModelValidationErrors` (Type,
+      the normalized boundary);
+    - `scaffold-reviewer-artifacts.ps1`: `Get-RoutingFallbackCount` (Type, Affected Iteration).
+  - Left as they are, with the reason: Boundary is read through `Normalize-InteractionModelBoundaryName`, which turns
+    every character outside a-z and 0-9 into a dash, so an invisible character cannot pass as a boundary name; the
+    Approving Human is read through `Test-IsNullish`, a deny-list where the culture comparison errs toward "no human" and
+    an ordinal one would not; decision-id lookups in hashtables are already ordinal.
+  - The test also guards the class statically: in the ten authority readers, no culture-sensitive comparison takes a
+    ledger field, the deferred item or the normalized boundary as an operand.
+- **E214 reopened** (round 12's unstored lead, verified read-only: in
+  `Get-ReviewCampaignOpenFindings` any `resolved` answer closed the finding and a `still-open` answer for the same id was
+  skipped, in either order). `1466eba52` (test, red 1), `e96dacdc5` (fix): a finding the same review also answers
+  still-open stays open, whichever answer comes first. Identical duplicates are harmless; duplicates stay schema-valid,
+  because refusing them would throw away a whole review again.
+- **Observation, not a finding**: among E210's neighbours, `tests/integration/substantive-interaction-model-iteration2.ps1`
+  fails on a README pattern ("Feature 016 Interaction Model"), the same before and after the fix; the README was last
+  changed on 2026-09-01 and the test on 2026-05-15. Nothing was changed for it.
+- **No pin move and no new sweep** (the reviewer session's ruling): round 13 reviews the head beyond the pin at `41b99bfc5`,
+  as rounds 11 and 12 did. E215 matters to the engine only if the machine suspends; the reviewer session asks the
+  maintainer to keep the machine awake for round 13.
+- **Filed for beta45**: (a) a monotonic clock that excludes suspended time, or detecting a suspend, so a review across a
+  sleep is measured rather than closed (E215); (b) extending the E208-family row (DRIFT-084): should a round lost to a
+  suspend count against the allowance? Counting is not changed in 207.
+- **Class closure**: E215, E210 and E214 fixed locally, each red first, awaiting round 13. The guards are the E215 case in
+  `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`, the two E210 cases in
+  `tests/unit/review-stop-answers.Tests.ps1` (one of them static, over every authority reader) and the E214 case in
+  `tests/unit/review-loop-stops.Tests.ps1`. The beta45 rows above.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
