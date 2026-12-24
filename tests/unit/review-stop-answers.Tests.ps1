@@ -379,6 +379,51 @@ $outcome.defer_lines = if (Test-Path -LiteralPath $ledger) { @(Get-Content -Lite
         @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'the deferred Gap Ledger line has no canonical entry, so closure still blocks'
     }
 
+    It 'a field value never continues onto the next line, so separate Type: and defer lines are not a defer entry (207 E210, reopened by round 11)' {
+        # Round 11's unstored candidate on finding-aa6e22b543a0c98c: each Lines element is one physical line and passes the line
+        # guards, but the reader's \s* after the colon crossed the newline, so "- **Type**:" followed by "defer" read as Type=defer.
+        $root = Join-Path $TestDrive 'e210-split-field'
+        New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e210-split-field.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$outcome = [ordered]@{}
+try {
+    $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @('- **Decision ID**: e210-type-split', '- **Type**:', 'defer',
+        '- **Affected Iteration**: specs\001-fixture\iterations\001', '- **Approving Human**: Maintainer', '- **Next Action**: deferred to B5F-099')
+    $outcome.type_split = 'written'
+} catch { $outcome.type_split = 'refused' }
+try {
+    $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @('- **Decision ID**: e210-fields-split', '- **Type**: decision',
+        '- **Affected Iteration**:', 'specs\001-fixture\iterations\001', '- **Approving Human**:', '- **Next Action**: routine')
+    $outcome.fields_split = 'written'
+} catch { $outcome.fields_split = 'refused' }
+$entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root)
+$typeSplit = @($entries | Where-Object { $_.DecisionId -eq 'e210-type-split' }) | Select-Object -First 1
+$fieldsSplit = @($entries | Where-Object { $_.DecisionId -eq 'e210-fields-split' }) | Select-Object -First 1
+$outcome.type_split_type = if ($null -ne $typeSplit) { [string]$typeSplit.Type } else { '<absent>' }
+$outcome.fields_split_iteration = if ($null -ne $fieldsSplit) { [string]$fieldsSplit.AffectedIteration } else { '<absent>' }
+$outcome.fields_split_human = if ($null -ne $fieldsSplit) { [string]$fieldsSplit.ApprovingHuman } else { '<absent>' }
+$outcome.defer_entries = @($entries | Where-Object { $_.Type -eq 'defer' }).Count
+[pscustomobject]$outcome | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $root) -join "`n") | ConvertFrom-Json
+        if ([string]$out.type_split -eq 'written') {
+            [string]$out.type_split_type | Should -Not -Be 'defer' -Because 'an empty Type: line takes no value from the line after it'
+        }
+        if ([string]$out.fields_split -eq 'written') {
+            [string]$out.fields_split_iteration | Should -BeNullOrEmpty -Because 'an empty Affected Iteration: line takes no value from the line after it'
+            [string]$out.fields_split_human | Should -BeNullOrEmpty -Because 'an empty Approving Human: line does not take the next field as its value'
+        }
+        [int]$out.defer_entries | Should -Be 0 -Because 'no entry reads as a defer unless its own Type line says defer'
+        $closure = script:Read-Closure -Project ([pscustomobject]@{ root = $root })
+        $closure.entries.Count | Should -Be 0
+        @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'the deferred Gap Ledger line has no canonical defer entry, so closure still blocks'
+    }
+
     It 'a typed authorization text that holds a Type: defer line is written only as quoted lines, and no reader counts it as a defer field (207 E210)' {
         $root = Join-Path $TestDrive 'e210-quoted'
         New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
