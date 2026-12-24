@@ -190,3 +190,67 @@ Describe 'stop the review here with no stop open halts the loop for the active c
         (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeFalse -Because 'the reset reopens the review'
     }
 }
+
+# Feature 207 round 14, the class (the reviewer session's ruling, 25 Dec): one typed turn lands once. The landing's half is in
+# review-stop-answers.Tests.ps1; here, the reset and the relayed stop the review here, through the review command.
+Describe 'one typed turn buys one reset and stops one round (207 round 14)' {
+    It 'an approval whose reset landed buys no second one when its capture is unstamped and dated later; typed again, it does' {
+        $project = script:New-HereProject -Name 'once-reset'
+        $arguments = @('--remediate', 'allowance-reset', '--ack-reason', 'fixture', '--feature', '001-fixture', '--iteration', '001')
+        $count = { @(Get-ChildItem -LiteralPath (Join-Path $project.store "campaigns/$($script:CampaignId)/budget-resets") -Filter '*.json' -ErrorAction SilentlyContinue).Count }
+        $null = script:Invoke-Typed -Project $project -Text 'approved for allowance reset'
+        $first = script:Invoke-HereCli -Project $project -InSession -Arguments $arguments
+        $first.ExitCode | Should -Be 0 -Because $first.Text
+        (& $count) | Should -Be 1
+        $file = Join-Path $project.root '.specrew/review/allowance-reset/pending-allowance-reset.json'
+        $capture = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        $capture.spent_at = $null; $capture.observed_at = [DateTimeOffset]::UtcNow.ToString('o')
+        [IO.File]::WriteAllText($file, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        $again = script:Invoke-HereCli -Project $project -InSession -Arguments $arguments
+        (& $count) | Should -Be 1 -Because 'one typed approval buys one reset'
+        $again.ExitCode | Should -Not -Be 0
+        $null = script:Invoke-Typed -Project $project -Text 'approved for allowance reset'
+        $retyped = script:Invoke-HereCli -Project $project -InSession -Arguments $arguments
+        $retyped.ExitCode | Should -Be 0 -Because $retyped.Text
+        (& $count) | Should -Be 2
+    }
+
+    It 'a reset landed in another campaign is found by its turn' {
+        $project = script:New-HereProject -Name 'once-reset-campaign'
+        $other = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '002'
+        $null = Write-ReviewCampaignBudgetResetFact -StoreRoot $project.store -Fact (New-ReviewCampaignBudgetResetFact -CampaignId $other -AuthorizedBy 'human' -Reason 'fixture' -ObservedAt '2026-11-09T08:00:00Z' -TurnIdentity 'turn-one')
+        $later = '2026-11-10T08:00:00Z'
+        Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $project.root -CampaignId $script:CampaignId -CaptureObservedAt $later -TurnIdentity 'turn-one' | Should -Not -BeNullOrEmpty
+        foreach ($turn in 'TURN-ONE', 'turn-two', '') { Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $project.root -CampaignId $script:CampaignId -CaptureObservedAt $later -TurnIdentity $turn | Should -BeNullOrEmpty -Because "'$turn' is not that turn" }
+    }
+
+    It 'a stop the review here that landed on one round is not relayed to another round''s stop: <Fact>' -ForEach @(
+        @{ Fact = 'its decision landed' }
+        @{ Fact = 'its acceptance landed and its sign-off did not' }
+    ) {
+        $project = script:New-HereProject -Name ('once-relay-' + ($Fact -replace '\W', '-'))
+        $null = script:Invoke-Typed -Project $project -Text 'stop the review here'
+        $file = Join-Path $project.root '.specrew/review/pause-decision/stop-here.json'
+        $capture = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        [string]$capture.run_id | Should -BeExactly 'run-here-stop-1'
+        if ($Fact -ceq 'its decision landed') {
+            $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $project.store -Fact (New-ReviewCampaignPauseDecisionFact -CampaignId $script:CampaignId -RunId 'run-here-stop-1' -Choice stop-here -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity ([string]$capture.turn_identity))
+        }
+        else {
+            $null = Write-ReviewCampaignHumanDispositionFact -StoreRoot $project.store -Fact ([pscustomobject][ordered]@{
+                    schema_version = '1.0'; fact_type = 'human-disposition'; disposition_id = 'disposition-0123456789abcdef0123'; campaign_id = $script:CampaignId; run_id = 'run-here-stop-1'; target_digest = ('a' * 40)
+                    decision = 'accept-current'; authority_kind = 'human'; authorized_by = 'human'; authorization_ref = 'pause-stop-here:run-here-stop-1'; rationale = 'fixture'
+                    observed_at = [DateTimeOffset]::UtcNow.ToString('o'); turn_identity = [string]$capture.turn_identity })
+        }
+        Start-Sleep -Milliseconds 20
+        $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
+        $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $project.store -Fact (New-ReviewCampaignPendingPauseFact -CampaignId $script:CampaignId -RunId 'run-here-stop-2' `
+                -TargetDigest ('b' * 40) -Decision $decision -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -StopKind 'a-budget-spent' -StopReason 'budget-spent')
+        $capture.run_id = 'run-here-stop-2'
+        [IO.File]::WriteAllText($file, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        $result = script:Invoke-HereCli -Project $project -InSession -Arguments @('--live', '--feature', '001-fixture', '--iteration', '001', '--pause-choice', 'stop-here')
+        $result.ExitCode | Should -Not -Be 0
+        $result.Text | Should -Match 'no decision from them has been captured'
+        [string](Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).spent_at | Should -Not -BeNullOrEmpty -Because 'the line was already applied'
+    }
+}

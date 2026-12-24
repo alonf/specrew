@@ -227,6 +227,144 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     }
 }
 
+# Feature 207 round 14, the class (the reviewer session's ruling, 25 Dec): ONE TYPED TURN LANDS ONCE. A capture's spent_at,
+# observed_at and run_id are writable, and each landing took the current time, so one typed line offered again bought a
+# second fact. The landed facts already name their typed turn: a turn that has one is only stamped, and said to be applied.
+Describe 'one typed turn lands once, whatever its capture says (207 round 14)' {
+    BeforeAll {
+        # The capture file(s) of a stop, changed as a writer of .specrew could change them, and optionally filed under another stop.
+        function script:Edit-AnswerCapture([pscustomobject]$Project, [string]$Filter, [hashtable]$Change, [string]$ToRun = '') {
+            $folder = Join-Path $Project.root '.specrew/review/stop-answer'
+            foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $folder 'run-answer-stop-1') -Filter $Filter)) {
+                $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+                foreach ($name in $Change.Keys) { $capture.$name = $Change[$name] }
+                $target = $file.FullName
+                if ($ToRun) {
+                    $capture.run_id = $ToRun
+                    [IO.Directory]::CreateDirectory((Join-Path $folder $ToRun)) | Out-Null
+                    $target = Join-Path (Join-Path $folder $ToRun) $file.Name
+                }
+                [IO.File]::WriteAllText($target, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+            }
+        }
+        function script:Add-AnswerStop([pscustomobject]$Project, [string]$RunId, [string]$Kind) {
+            Start-Sleep -Milliseconds 20
+            $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
+            $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $Project.store -Fact (New-ReviewCampaignPendingPauseFact -CampaignId $script:CampaignId -RunId $RunId `
+                    -TargetDigest ('a' * 40) -Decision $decision -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -StopKind $Kind -StopReason 'fixture')
+        }
+        function script:Get-AnswerFactCount([pscustomobject]$Project) {
+            return @(Get-ChildItem -LiteralPath (Join-Path $Project.store "campaigns/$($script:CampaignId)/finding-dispositions") -Filter '*.json' -ErrorAction SilentlyContinue).Count
+        }
+        function script:Get-AnswerNewest([pscustomobject]$Project) {
+            return [string](@((Get-ReviewCampaignFindingDispositions -StoreRoot $Project.store -CampaignId $script:CampaignId).Values)[0].answer)
+        }
+        $script:Unspent = @{ spent_at = $null; observed_at = '2099-01-01T00:00:00.0000000+00:00' }
+    }
+
+    It 'a drop the human replaced with a later fix does not land when its capture is offered again' {
+        $project = script:New-AnswerProject -Name 'once-superseded' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+        Start-Sleep -Milliseconds 20
+        script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+        $null = script:Invoke-Landing -Project $project
+        script:Get-AnswerNewest -Project $project | Should -BeExactly 'fix'
+        script:Edit-AnswerCapture -Project $project -Filter 'drop-*.json' -Change $script:Unspent
+        $again = script:Invoke-Landing -Project $project
+        @($again.landed).Count | Should -Be 0
+        script:Get-AnswerNewest -Project $project | Should -BeExactly 'fix' -Because 'the human''s later line stands'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
+    }
+
+    It 'free text that answered one judgment stop does not answer a later one' {
+        $project = script:New-AnswerProject -Name 'once-judgment' -Kind 'c-judgment' -Reason 'containment-violated'
+        script:Invoke-Typed -Project $project -Text 'Run it again on copilot and tell me if it writes again.'
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
+        script:Add-AnswerStop -Project $project -RunId 'run-answer-stop-2' -Kind 'c-judgment'
+        script:Edit-AnswerCapture -Project $project -Filter '*.json' -Change $script:Unspent -ToRun 'run-answer-stop-2'
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0
+        [string](Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId).run_id | Should -BeExactly 'run-answer-stop-2' -Because 'the human has not answered it'
+    }
+
+    It 'a finding line that answered one dispute stop does not answer a later one' {
+        $project = script:New-AnswerProject -Name 'once-dispute' -Kind 'b-dispute-or-defer' -Reason 'fixture'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
+        script:Add-AnswerStop -Project $project -RunId 'run-answer-stop-2' -Kind 'b-dispute-or-defer'
+        script:Edit-AnswerCapture -Project $project -Filter '*.json' -Change $script:Unspent -ToRun 'run-answer-stop-2'
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0
+        script:Get-AnswerFactCount -Project $project | Should -Be 1
+        [string](Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId).run_id | Should -BeExactly 'run-answer-stop-2'
+    }
+
+    It 'the typed stop the review here that halted the review does not halt it again after a reset' {
+        $project = script:New-AnswerProject -Name 'once-halt' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
+        $null = Add-ReviewCampaignAllowedReviewerFact -StoreRoot $project.store -CampaignId $script:CampaignId -HostName 'codex' -AuthorizationRef 'typed' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+        script:Invoke-Typed -Project $project -Text 'stop the review here'
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
+        Start-Sleep -Milliseconds 20
+        $null = Write-ReviewCampaignBudgetResetFact -StoreRoot $project.store -Fact ([pscustomobject][ordered]@{
+                schema_version = '1.0'; fact_type = 'round-budget-reset'; campaign_id = $script:CampaignId; reset_id = 'reset-once-0001'
+                authority_kind = 'human'; authorized_by = 'maintainer'; reason = ''; observed_at = [DateTimeOffset]::UtcNow.ToString('o') })
+        $file = Join-Path $project.root '.specrew/review/pause-decision/stop-here.json'
+        $capture = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        $capture.spent_at = $null; $capture.observed_at = '2099-01-01T00:00:00.0000000+00:00'
+        [IO.File]::WriteAllText($file, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        Start-Sleep -Milliseconds 20
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0
+        (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeFalse -Because 'the reset reopened the review, and no new line stopped it'
+        [string](Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).spent_at | Should -Not -BeNullOrEmpty
+    }
+
+    It 'a line that landed but was not stamped is stamped, said to be applied, and lands nothing' {
+        $project = script:New-AnswerProject -Name 'once-unstamped' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+        $null = script:Invoke-Landing -Project $project
+        script:Edit-AnswerCapture -Project $project -Filter 'fix-*.json' -Change @{ spent_at = $null }
+        $stop = Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId
+        (Get-ReviewCampaignStopStoredAnswerLines -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $script:CampaignId -Stop $stop) -join ' ' | Should -Match 'already applied'
+        $again = script:Invoke-Landing -Project $project
+        @($again.landed).Count | Should -Be 0
+        @($again.skipped | ForEach-Object { [string]$_.reason }) | Should -Be @('already-applied')
+        script:Get-AnswerFactCount -Project $project | Should -Be 1
+        $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter 'fix-*.json' | Select-Object -First 1
+        [string](Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json).spent_at | Should -Not -BeNullOrEmpty
+    }
+
+    It 'the same line typed again is a new turn, and lands' {
+        $project = script:New-AnswerProject -Name 'once-retyped' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        foreach ($count in 1, 2) {
+            script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+            @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
+            script:Get-AnswerFactCount -Project $project | Should -Be $count
+        }
+    }
+
+    It 'a dispute stop whose answer stopped halfway, with the finding''s fact written and the stop''s not, is completed once' {
+        $project = script:New-AnswerProject -Name 'once-halfway' -Kind 'b-dispute-or-defer' -Reason 'fixture'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+        $capture = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter 'drop-*.json' | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json
+        $null = Add-ReviewCampaignFindingDisposition -StoreRoot $project.store -CampaignId $script:CampaignId -FindingKey 'finding-0123456789abcdef' -Answer drop `
+            -AuthorizationRef 'typed-stop-answer:fixture' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity ([string]$capture.turn_identity)
+        $null = script:Invoke-Landing -Project $project
+        Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty -Because 'the human answered this stop, and no newer line could name the closed finding'
+        script:Get-AnswerFactCount -Project $project | Should -Be 1
+    }
+
+    It 'a line with no turn identity never lands: the sender check finds no turn to read' {
+        $project = script:New-AnswerProject -Name 'once-no-turn' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+        script:Edit-AnswerCapture -Project $project -Filter 'drop-*.json' -Change @{ turn_identity = '' }
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0
+        script:Get-AnswerFactCount -Project $project | Should -Be 0
+    }
+}
 # Feature 207 E187a (the reviewer session's ruling, 23:08 local, 22 Dec; the user decided the policy points): THE HUMAN'S
 # TYPED `defer finding <id> to <destination>` WRITES THE CANONICAL DEFER ENTRY THE CLOSURE RULES READ. Before, the line
 # landed only as an immutable fact in the gitignored authority store, so Test-NoGapClosurePolicy (validate-governance.ps1)
