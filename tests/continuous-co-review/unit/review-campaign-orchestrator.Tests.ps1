@@ -207,7 +207,9 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         $target = New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one
         $result = Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target $target -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) -Runtime (New-ReviewFixtureRuntimePort -Outcome abandoned -TerminationVerified $false -Containment unknown -FailureReason 'fixture controller crash')
         $result.status | Should -Be 'awaiting-termination-verification'
-        $recoveryClock = New-ReviewFixtureClockPort -UtcValues @('2026-07-16T02:00:00Z') -MonotonicValues @(7600000)
+        # Ten minutes by both clocks (207 round 14): a recovery whose clocks disagree is not a measurement.
+        $invokedAt = [DateTimeOffset](Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-one/recovery.json') | ConvertFrom-Json).invocation_started_at
+        $recoveryClock = New-ReviewFixtureClockPort -UtcValues @($invokedAt.AddMilliseconds(600000).ToUniversalTime().ToString('o')) -MonotonicValues @(7600000)
         $recovered = Invoke-ReviewRunReconciliation -StoreRoot $context.store -CampaignId cmp-demo -RunId run-one -TargetLineage lin-code `
             -TargetPort $target -RuntimePort (New-ReviewFixtureRuntimePort) -ClockPort $recoveryClock
         $recovered.status | Should -Be 'terminal'
@@ -465,8 +467,11 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
 
             $ceiling = [long](Get-ReviewAuthorityTimingLimits).max_duration_ms
             $recoveryMono = if ($case.over) { 100 + $ceiling + 1 } else { 100 + 600000 }
+            # The two clocks agree here (207 round 14), so only the bound decides.
+            $invokedAt = [DateTimeOffset](Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-two/recovery.json') | ConvertFrom-Json).invocation_started_at
+            $recoveryUtc = $invokedAt.AddMilliseconds($recoveryMono - 100).ToUniversalTime().ToString('o')
             $recovered = Invoke-ReviewRunReconciliation -StoreRoot $context.store -CampaignId cmp-demo -RunId run-two -TargetLineage lin-code `
-                -TargetPort $targetTwo -RuntimePort (New-ReviewFixtureRuntimePort) -ClockPort (New-ReviewFixtureClockPort -UtcValues @('2026-07-16T03:00:00Z') -MonotonicValues @($recoveryMono))
+                -TargetPort $targetTwo -RuntimePort (New-ReviewFixtureRuntimePort) -ClockPort (New-ReviewFixtureClockPort -UtcValues @($recoveryUtc) -MonotonicValues @($recoveryMono))
             $recovered.status | Should -Be 'terminal' -Because $case.name
             $stored = Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-two/result.json') | ConvertFrom-Json
             [bool]$stored.can_approve_current | Should -BeFalse -Because "a reconciled run is abandoned ($($case.name))"
@@ -488,6 +493,67 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
                 [string]$recovered.duration_bound_note | Should -BeNullOrEmpty
                 @(Get-ReviewCampaignOpenFindings -StoreRoot $context.store -CampaignId cmp-demo).Count | Should -Be 0 -Because 'a within-bound reconcile still lets the resolved answer close the finding on moved files'
             }
+        }
+    }
+
+    # Feature 207 round 14 (finding-83b48d8d4beb3719): the reconciler subtracted the uptime saved at the invocation from the
+    # uptime now, without knowing that both belong to one boot. A reboot does not have to make the difference negative: with
+    # 7,000,000 ms saved and 7,600,000 ms now, a day later, it read 600 s, so an unmeasurable run was collected, charged and
+    # its resolved answer closed a finding. The interval is a measurement only when the UTC clock gives the same one.
+    It 'collects no review from a reconcile whose two clocks disagree: <name> (round 14)' -ForEach @(
+        @{ name = 'a reboot whose uptime difference looks valid'; utcOffsetMs = 90000000L }
+        @{ name = 'a UTC clock that stepped back'; utcOffsetMs = -300000L }
+    ) {
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive ('r14-clocks-' + $utcOffsetMs)) -Slots 2
+        $finding = [pscustomobject][ordered]@{ local_id = 'local-1'; severity = 'major'; title = 'Bug'; description = 'Get-Answer reads the store. Failure scenario: when the store is empty, the lookup throws instead of returning null.'; location = 'src/app.ps1:1' }
+        $first = Invoke-OrchestratorFixture -Context $context -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate -Verdict findings -Findings @($finding))) -Runtime (New-ReviewFixtureRuntimePort)
+        $first.status | Should -Be 'terminal' -Because $first.reason
+        $openId = [string]@(Get-ReviewCampaignOpenFindings -StoreRoot $context.store -CampaignId cmp-demo)[0].finding_id
+        $roundsBefore = [int](Get-ReviewCampaignRoundBudgetState -StoreRoot $context.store -CampaignId cmp-demo).rounds_used
+
+        $snapshotTwo = Join-Path $context.snapshot '../snapshot-two'; New-Item -ItemType Directory -Path $snapshotTwo -Force | Out-Null
+        $targetTwo = New-ReviewFixtureTargetPort -SnapshotPath $snapshotTwo -TargetDigest digest-two
+        $candidate = New-OrchestratorCandidate -Run 'run-two' -Digest 'digest-two'
+        $candidate | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @([pscustomobject][ordered]@{ finding_id = $openId; status = 'resolved' })
+        $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T01:00:00Z').AddSeconds($_).ToString('o') })
+        $crash = Invoke-OrchestratorFixture -Context $context -Run 'run-two' -Reservation 'res-two' -ClockPort (New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(0, 7000000, 7100000)) -Target $targetTwo -Harness (New-ReviewFixtureHarnessPort -Candidate $candidate) -Runtime (New-ReviewFixtureRuntimePort -Outcome abandoned -TerminationVerified $false -Containment unknown -FailureReason 'fixture controller crash')
+        $crash.status | Should -Be 'awaiting-termination-verification'
+
+        $invokedAt = [DateTimeOffset](Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-two/recovery.json') | ConvertFrom-Json).invocation_started_at
+        $recovered = Invoke-ReviewRunReconciliation -StoreRoot $context.store -CampaignId cmp-demo -RunId run-two -TargetLineage lin-code -TargetPort $targetTwo -RuntimePort (New-ReviewFixtureRuntimePort) `
+            -ClockPort (New-ReviewFixtureClockPort -UtcValues @($invokedAt.AddMilliseconds($utcOffsetMs).ToUniversalTime().ToString('o')) -MonotonicValues @(7600000))
+        $recovered.status | Should -Be 'terminal'
+        $stored = Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-two/result.json') | ConvertFrom-Json
+        [bool]$stored.review_collected | Should -BeFalse -Because 'the uptime difference is not shown to be one boot''s interval'
+        [long]$stored.duration_ms | Should -Be 0
+        [string]$stored.failure_reason | Should -Match 'duration-unmeasurable'
+        [int](Get-ReviewCampaignRoundBudgetState -StoreRoot $context.store -CampaignId cmp-demo).rounds_used | Should -Be $roundsBefore -Because 'no round is charged'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $context.store -CampaignId cmp-demo | ForEach-Object { [string]$_.finding_id }) | Should -Be @($openId) -Because 'its resolved answer closes nothing'
+    }
+
+    It 'measures a recovery only by two clocks that agree within 60 s, and by neither when one is missing (round 14)' {
+        $start = [DateTimeOffset]'2026-07-16T01:00:00Z'
+        $measure = {
+            param($Fact, [long]$UtcOffsetMs)
+            Get-ReviewRecoveryDurationMilliseconds -Fact ([pscustomobject]$Fact) -ClockPort (New-ReviewFixtureClockPort -UtcValues @($start.AddMilliseconds($UtcOffsetMs).ToString('o')) -MonotonicValues @(600100))
+        }
+        $whole = @{ invocation_started_at = $start.ToString('o'); invocation_started_monotonic_ms = 100 }
+        foreach ($offset in @(600000, 540000, 660000)) {
+            $good = & $measure $whole $offset
+            $good.measurable | Should -BeTrue -Because "UTC interval $offset"
+            $good.duration_ms | Should -Be 600000
+        }
+        foreach ($offset in @(539999, 660001)) { (& $measure $whole $offset).measurable | Should -BeFalse -Because "UTC interval $offset" }
+        foreach ($partial in @(
+                @{ invocation_started_monotonic_ms = 100 }
+                @{ invocation_started_at = ''; invocation_started_monotonic_ms = 100 }
+                @{ invocation_started_at = 'not a time'; invocation_started_monotonic_ms = 100 }
+                @{ invocation_started_at = $start.ToString('o') }
+                @{ invocation_started_at = $start.ToString('o'); invocation_started_monotonic_ms = $null }
+            )) {
+            $bad = & $measure $partial 600000
+            $bad.measurable | Should -BeFalse -Because ($partial | ConvertTo-Json -Compress)
+            $bad.duration_ms | Should -Be 0
         }
     }
     It 'leaves an invoked crash unclosed until recovery verifies terminal state' {
