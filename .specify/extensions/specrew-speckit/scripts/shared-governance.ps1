@@ -7766,7 +7766,9 @@ function Test-SpecrewTypedDeferralApproval {
             try { $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
             $field = { param([string]$Name) if ($null -ne $fact -and $fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
             if ((& $field 'fact_type') -cne $factType -or (& $field 'authority_kind') -cne 'human') { continue }
-            if ($kind -ceq 'stop-answer' -and (& $field 'answer') -cne 'defer') { continue }
+            # Feature 207 round 14 (finding-9b4c3d28f313a987, the class): the typed text says whether it is a deferral, by the form
+            # Get-SpecrewStopAnswerShape reads (HumanAuthorityStore.ps1, not loaded here); the stored answer field is not asked.
+            if ($kind -ceq 'stop-answer' -and ((& $field 'verdict_text').Trim() -replace '\s+', ' ') -notmatch '(?i)^defer finding \S+ to \S') { continue }
             $hash = & $field 'response_hash'
             # Feature 207 E212: an item deferral's ref is its occurrence (Get-SpecrewItemDeferralOccurrenceHash); an entry written
             # before E212 named the text's hash, which is still read.
