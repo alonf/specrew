@@ -1105,6 +1105,15 @@ $concern = [pscustomobject]@{
         script:Test-H2Blocks -Root $root | Should -BeTrue -Because 'the store exists and holds no line the human typed for this entry'
     }
 
+    # Feature 207 round 14 (finding-9b4c3d28f313a987, the class): the stored answer field says what the typed text says only
+    # until someone edits it, so the text decides whether the human deferred.
+    It 'with the capture store, a typed line that is no deferral does not back a defer entry, whatever its answer field says' {
+        $root = script:New-H2Project -Name 'h2-not-a-deferral'
+        $ref = script:Add-H2Capture -Root $root -Text 'drop finding finding-0123456789abcdef'
+        [IO.File]::AppendAllText((Join-Path $root '.squad/decisions.md'), "- **Authorization Ref**: $ref`n", $script:Utf8)
+        script:Test-H2Blocks -Root $root | Should -BeTrue -Because 'the human typed a drop, not a deferral'
+    }
+
     It 'with the capture store, a defer entry with no Authorization Ref still blocks' {
         $root = script:New-H2Project -Name 'h2-no-ref'
         $null = script:Add-H2Capture -Root $root
