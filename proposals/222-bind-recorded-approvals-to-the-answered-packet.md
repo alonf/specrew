@@ -248,5 +248,7 @@ because it decides what an upgrading project experiences.
 
 ## Status history
 
+- 2026-12-25: feature 207's survey after review round 14 (DRIFT-089) confirms the scope: an entry's `from_boundary`,
+  `to_boundary` and `feature_ref` are not checked against the words the human typed.
 - 2026-12-20: created as candidate. Split out of feature 207 by the maintainer; feature 207 keeps the guard speed-up, E185,
   the escape fix and the answered mode as a tested function with no caller.

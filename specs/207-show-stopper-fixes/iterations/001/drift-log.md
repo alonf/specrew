@@ -4222,6 +4222,84 @@ The following resolution strategies remain available if drift is detected later 
   `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1` (over-bound, and within-bound unchanged). Both
   paths now share one decision, so a change to one is a change to both.
 
+### DRIFT-089 — Round 14 stored complete: round 13's two findings resolved; two new major findings, both fixed, each red first, the first as a class; the maintainer's allowance reset for round 15 (records, iteration 1)
+
+- **Round 14**: on `721268eb4`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261224-203303551-a920c106`. CI on
+  that head was green (Specrew CI 51661130662, Test 51661130656, Cross-Platform Validation 51661130645).
+  - Preflight 4,462.2 s, 17 of 17 verification records successful; the reviewer ran 326,954 ms and ended at 23:54:08 local,
+    24 Dec; exit 0; home MATCH (19 files) after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **Resolved**: `finding-3ea8cce38126191d` and `finding-2370a0ff933d4267`.
+  - **New, both major**: `finding-9b4c3d28f313a987` and `finding-83b48d8d4beb3719`, below.
+- **Budget**: `reset-b0bf4697aee52c50caf1` is spent, 2 of 2. The maintainer typed the allowance reset in the crew's session,
+  captured by the hook at 00:44:23 local, 25 Dec, and applied from the pinned engine at 00:45:07:
+  `reset-dc066f7e74927214fcfc`, 0 of 2 rounds used. The reviewer session drafted the reason recorded with it: "Round 15
+  verifies the fixes for round 14's findings." It was typed after round 14 was stored, while the fixes were being finished.
+- **`finding-9b4c3d28f313a987`**: `Get-SpecrewStopAnswerAuthorizations` checked the typed text's hash and sender, then acted on
+  the answer, finding and argument stored beside it. A typed `fix` whose answer field was edited landed as a drop.
+  `6a1322d29` (test, red 4 of 52), `9b444f6bd` (fix): the three are read again from the verified text.
+  - **The class, by the reviewer session's ruling** (23:56 local, 24 Dec): every reader of a typed-line capture, each field it
+    acts on either derived from the verified text or checked against something the verification binds.
+  - **Second instance**: the closure check (`Test-SpecrewTypedDeferralApproval`) trusted the stored answer, so a typed drop
+    marked as a deferral backed a defer entry. `d02a3006b` (test, red 1 of 53), `bc54bf823` (fix, both copies).
+  - **Third instance, used twice** (the reviewer session's ruling, 00:2x local, 25 Dec: fix now, one rule): spent_at,
+    observed_at and run_id are writable too, and a landing took the current time. One typed line could buy a second allowance
+    reset, override the human's later line, answer a later stop, halt the review again after a reset, or reach a second
+    acceptance. `94d787467` (test, red 10), `d61bc2812` (fix). **The rule: a typed turn that already has a landed fact is only
+    stamped and said to be applied.** Landed facts are found by exact, ordinal turn identity in every campaign and run
+    (`Get-ReviewCampaignTurnLandings`; `Get-SpecrewLandedResetForAllowanceCapture` for resets).
+  - Three places the rule alone does not cover: (a) a line replaced by a newer one left no fact, so it now leaves its own,
+    dated one tick before the newer; (b) a dispute stop writes two facts, and when only the finding's was written after this
+    stop opened, the stop's is still written, once; before, that stop could never close; (c) `stop the review here` writes the
+    acceptance before the sign-off, and a sign-off that fails leaves the answer standing for that same round, so an
+    acceptance counts as a landing only for another round.
+  - A capture with no turn identity never reaches the rule: the sender check finds no turn and refuses it (tested).
+- **`finding-83b48d8d4beb3719`**: the reconciler subtracted two uptimes without knowing that both belong to one boot, so a
+  run reconciled after a reboot could read as a valid ten minutes. `69a172111` (test, red 3 of 33), `fc6583f42` (fix).
+  - The rule (the reviewer session's ruling, 23:56 local, 24 Dec): the interval is a measurement only when the uptime and the
+    UTC clock agree within 60 s, either way; a start missing on either clock is unmeasurable. It goes through
+    `Resolve-ReviewInvokedDurationBound`. No boot id and no schema change.
+  - **Known limit**: on Linux and macOS, where uptime leaves out a suspend, a reconcile after a suspend of more than 60 s
+    collects no review. That loses a review rather than accepting one.
+  - Two older fixtures gave clocks hours apart; they now agree, with the same expectations.
+- **What stays unproven, by the reviewer session's ruling** (shortly after 00:00 local, 25 Dec): what a line SAYS is now
+  always taken from the verified text, and it lands once; what it is BOUND TO is not provable while the agent can write every
+  file under `.specrew`. That is a design question. Fields that are neither derived nor bound:
+  1. The target: stop answer `run_id`, `campaign_id`, `stop_kind`; pause decision `run_id`; partial sign-off `request_id`,
+     `target_tree_id`, `campaign_id`; coverage deferral `covered_tree_at_deferral`, `current_tree_at_deferral`; item deferral
+     `feature`, `iteration`; workshop repair `proposal_id`. To proposal 211.
+  2. `spent_at`, now backed by the landed facts for the review lines. To proposal 211.
+  3. `observed_at`, which orders lines that have not landed. To proposal 211.
+  4. Boundary verdicts: `from_boundary`, `to_boundary`, `feature_ref`. To proposal 222 (before 0.40.0 stable).
+  5. Workshop receipts: `phase`, `lens`, `confirmation`, `confirmation_scope`, `delegation_breadth`, `answer_kind`. To
+     proposal 211.
+  6. The closure check's item-deferral branch: kind and hash, no sender check (m3). To proposal 211.
+- **Beta45, beside the suspend-aware clock** (DRIFT-087): the controller records when the runtime returned, so a reconcile can
+  measure the reviewer's own duration and keep a review that finished in time.
+- **Beta45, from a downstream project on beta43** (read-only observation, relayed by the reviewer session, 00:5x local, 25 Dec):
+  a context compaction during the design workshop is refocused with the general rules only. The refocus has a scope for each
+  lifecycle stage and none for an active workshop, though `.specrew/handover/workshop-question.json` holds the open lens, the
+  presented record and when it was presented. The session believed its last lens message was never sent and was about to
+  present it again. Nothing was lost that time. The risk: any ordinary typed reply confirms the open lens question, so a
+  message presented again in different words can be confirmed by a reply to the first one.
+  - Direction: while a workshop is active, the compaction and resume refocus read that file and say which lens is open, that
+    its message was already presented and when, and that the session waits for the typed reply and does not present it again.
+  - No existing row or proposal covers it; proposals 146 (refocus) and 172 (session bootstrap) are its nearest neighbours.
+- **CI coverage, seen by the CI crew and checked here**: `review-stop-answers.Tests.ps1` and
+  `review-replay-host-order.tests.ps1` run only in the review lanes (`f203-i001-t008-suites`, `f207-i001-turns`) and the
+  release census. No CI step of 207 runs them, so a green CI does not cover them. Adding suites to CI needs the maintainer's
+  word, after beta44.
+- **The release census limit** of `review-stop-answers.Tests.ps1` goes from 420 s to 600 s: the maintainer's choice, relayed at
+  22:47 local, 24 Dec ("Raise to 600 s (Recommended)"). The CI crew makes the change on its own branch. The suite took 327 s
+  here with this round's tests, beside three other suites.
+- **Release items in the same push**: `main` (`dac5be012`) merged at `b9a9d4f38`, proposal rows 221 and 222 both kept; the
+  beta44 notes and CHANGELOG brought up to date with rounds 10 to 14.
+- **No pin move** (as for rounds 11 to 14): round 15 reviews the head beyond the pin at `41b99bfc5`.
+- **Class closure**: both findings fixed, awaiting round 15. The guards are the stored-field cases and "one typed turn lands
+  once" in `tests/unit/review-stop-answers.Tests.ps1`, its reset and relay cases in `tests/unit/review-stop-here.Tests.ps1`, and
+  the two-clock cases in `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`. The binding of a line to its
+  target is open, with proposals 211 and 222.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.

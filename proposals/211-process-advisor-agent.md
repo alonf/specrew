@@ -196,6 +196,18 @@ already. The agent-initiated path can ship independently of automatic detection.
 - **False escalation.** Most refusals are correct and need no advice. Automatic detection must key on
   non-convergence, never on refusal alone.
 
+## Filed here from feature 207: bind a capture's target, spend and kind to its typed turn
+
+Feature 207 (DRIFT-089, 2026-12-25) made what a typed line says, and that it lands once, provable from the host's record. What
+it is bound to is not: an agent can write every file under `.specrew`. The fields, with their readers, are in DRIFT-089:
+
+- the stop, round, tree, iteration or proposal a captured line answers;
+- `spent_at` and `observed_at`, where no landed fact backs them;
+- a workshop receipt's phase, lens, confirmation, scope, breadth and answer kind, of which only the reply's hash is kept;
+- the closure check's item-deferral branch, which checks kind and hash but not the sender.
+
+The binding has to come from something the agent cannot rewrite. Boundary verdicts are proposal 222's.
+
 ## Cross-references
 
 - **Beta3 walk findings W1, W2, W9** — the measured case above; W9 is the general form (*a refusal

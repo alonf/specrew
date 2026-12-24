@@ -1,8 +1,8 @@
 # Review: Iteration 001
 
 **Schema**: v1
-**Reviewed**: 2026-12-07
-**Overall Verdict**: needs-rework: round 5's two findings are fixed, the second as a class, under the maintainer's second allowance reset; its verification round, round 6, follows
+**Reviewed**: 2026-12-25
+**Overall Verdict**: needs-rework: round 14's two findings are fixed, the first as a class; the round that verifies them, round 15, follows on the maintainer's allowance reset of 25 Dec
 
 This record covers the review campaign of iteration 001 while it runs. It is written after each round, as a
 records-only change; the sign-off section is added after the last round.
@@ -10,9 +10,9 @@ records-only change; the sign-off section is added after the last round.
 ## Independent review
 
 Campaign `cmp-207-show-stopper-fixes-i001`, reviewer Codex, code writer Claude, on the whole tree at each round's
-head, launched from the pinned engine (`52d8c3ef1`). Budget: the feature plan's 3 rounds (grant
-`grant-4160102612f15ff3775e`, from the before-implement verdict `auth-565c77dbf…`). Home hook files are hashed before
-and after every round.
+head, launched from the pinned engine (`52d8c3ef1` for rounds 1 to 9; the later pins are under Rounds 6 to 14). Budget:
+the feature plan's 3 rounds (grant `grant-4160102612f15ff3775e`, from the before-implement verdict `auth-565c77dbf…`),
+then the maintainer's allowance resets. Home hook files are hashed before and after every round.
 
 | Round | Run | Head | Findings | Outcome |
 | --- | --- | --- | --- | --- |
@@ -21,6 +21,15 @@ and after every round.
 | 3, round 2's fixes, the sweep and the whole iteration | `run-20261207-074346993-f431e83a` | `790eb1fab` | 1 major, 1 minor | Budget spent with a finding open; the maintainer typed `approved for allowance reset`; both fixed, red first |
 | 4, the reset's fix round | `run-20261207-172707743-143a68a7` | `5cc9f446f` | 1 major | Fixed as a class, red first (DRIFT-037) |
 | 5, the reset's verification round | `run-20261207-191258774-a30d7647` | `d16110ec4` | 2 major | Budget spent with both open; the maintainer typed `approved for allowance reset` again; both fixed, red first, the second as a class (DRIFT-038) |
+| 6 | `run-20261210-120808190-58e02572` | `8d55918ed` | 1 major | Fixed as a class, red first (DRIFT-039) |
+| 7 | `run-20261211-130545121-5ca02130` | `45f61ee06` | 1 major | Fixed as a class, red first (DRIFT-041) |
+| 8 | `run-20261219-034454205-03139db4` | `a0fb31653` | 5 major | All five fixed, red first (DRIFT-069 to DRIFT-071); an earlier launch, `run-20261218-171754431-cbbb7560`, failed in preflight and reached no reviewer (DRIFT-065) |
+| 9 | `run-20261222-003050580-b27f8fec` | `9d6031de4` | 2 major, 1 still open | The finished review could not be stored (E192); closed by the reconcile as abandoned; all three fixed, red first (DRIFT-076) |
+| 10 | `run-20261223-204703400-ed246c62` | `6c836ac2c` | 4 major | All four fixed, red first (DRIFT-082, DRIFT-083) |
+| 11 | `run-20261224-001004687-699815ea` | `3fa80cb10` | none stored | The answer was refused as schema-invalid (E214); its unstored text reopened two findings, fixed red first (DRIFT-084) |
+| 12 | `run-20261224-115006645-18a1e767` | `6a4326205` | none stored | Lost to a machine sleep (E215) and reconciled; its unstored leads reopened E210 and E214, fixed red first (DRIFT-087) |
+| 13 | `run-20261224-182054805-9789aad4` | `edbdbad1c` | 2 major | Round 10's four resolved; both new findings fixed, red first (DRIFT-088) |
+| 14 | `run-20261224-203303551-a920c106` | `721268eb4` | 2 major | Round 13's two resolved; both new findings fixed, red first, the first as a class (DRIFT-089) |
 
 ## Round 1
 
@@ -213,3 +222,45 @@ changed.
 Round 5's rework in all: 8.0 points on T010, outside the cap, for both findings and the sweep (DRIFT-038). The sweep's
 last commit is `a2ffb1338`, pushed and green on Specrew CI (run 48431570330), Test (48431570367) and Cross-Platform
 Validation (48431570429). Round 6 reviews both fixes and the sweep.
+
+## Rounds 6 to 14
+
+These rounds are recorded in the drift log as they ran; this section gives each finding's place, its commits and the round
+that resolved it. Dates and times are local. Every finding was fixed in 207, by the maintainer's standing word (Round 1
+above); none was deferred or dropped.
+
+| Round | Finding | Location | Red | Fix | Resolved by |
+| --- | --- | --- | --- | --- | --- |
+| 6 | `finding-0df8fa627c2e5d36` (major) | `reviewed-state-digest.ps1:312` | `ed9deff26` | `388a2613c` | round 7 |
+| 7 | `finding-cfee449e4a05f2cf` (major) | `reviewed-state-digest.ps1:300` | `3346d8b16` | `aba5cbc6f` | round 8 |
+| 8 | E152, `finding-cb095654c75dc451` (major) | `HumanAuthorityStore.ps1:3272` | `8de8166d8`, `e2d5274b8` | `330463c20`, `d9d0a256b` | round 10 (still open in round 9) |
+| 8 | E153, `finding-ee3563f12f35a484` (major) | `design-analysis-gate.ps1:1205` | `f1ea2195b` | `ec9728134` | round 9 |
+| 8 | E154, `finding-1614c3b5cefa8e7f` (major) | `turn-end-store.ps1:142` | `db9f67243` | `2fdccfdf2` | round 9 |
+| 8 | E155, `finding-0b6252889e9d4dd0` (major) | `turn-end-store.ps1:532` | `33b1fdeeb` | `cc135f18b` | round 9 |
+| 8 | E156, `finding-904cecaf0412e15b` (major) | `shared-governance.ps1:5371` | `fb3cb1707` | `c2ec9db51` | round 9 |
+| 9 | E193, `finding-5dd7f89e66c0f497` (major) | `process-tree.ps1:244` | `d330c1356` | `cd42f49f8` | round 10 |
+| 9 | E194, `finding-b12e4d0acc8a8b30` (major) | `review-macos-runtime-port.ps1:173` | `d2d4e932c` | `abb80d61f` | round 10 |
+| 10 | E210, `finding-aa6e22b543a0c98c` (major) | `shared-governance.ps1:6079` | `f6127994a`, `5289f856d`, `4fe420afd`, `07de99fcf` | `a200137f3`, `287e16937`, `703441d84` | round 13 |
+| 10 | E211, `finding-a8fcaa7bca639b53` (major) | `HumanAuthorityStore.ps1:4826` | `451ae1fa3`, `41641d569`, `3bdf1c84c` | `aa9b6b5e4`, `8f2c20e98`, `353b5fb42` | round 13 |
+| 10 | E212, `finding-31db007d43b0206d` (major) | `shared-governance.ps1:9372` | `5e71d0765` | `8d7ee84e8` | round 13 |
+| 10 | E213, `finding-19c9a53186ac28cb` (major) | `shared-governance.ps1:4218` | `7fa2fc796` | `6495576ec` | round 13 |
+| 13 | `finding-3ea8cce38126191d` (major) | `review-campaign-orchestrator.ps1:1694` | `4b6ffcbef` | `aacd58f23` | round 14 |
+| 13 | `finding-2370a0ff933d4267` (major) | `review-run-reconciler.ps1:199` | `5ed766a25` | `617f4f0e6` | round 14 |
+| 14 | `finding-9b4c3d28f313a987` (major) | `HumanAuthorityStore.ps1:4626` | `6a1322d29`, `d02a3006b`, `94d787467` | `9b444f6bd`, `bc54bf823`, `d61bc2812` | awaits round 15 |
+| 14 | `finding-83b48d8d4beb3719` (major) | `review-run-reconciler.ps1:116` | `69a172111` | `fc6583f42` | awaits round 15 |
+
+Three defects of the review engine itself were found by these rounds and are not campaign findings:
+
+- **E192**: a long preflight made a finished review unstorable. `5ebc597ab` (red), `fa298a2be` (fix); DRIFT-076.
+- **E214**: a complete review with no new findings and a still-open earlier finding was thrown away. `f0ee2afaa` (red),
+  `0882a09a5` (fix); reopened, `1466eba52` (red), `e96dacdc5` (fix); DRIFT-084 and DRIFT-087.
+- **E215**: a review that ran across a machine sleep was left with no terminal record. `e00c7e64d` (red), `236501d58` (fix);
+  DRIFT-087.
+
+**Budget**: the maintainer typed each allowance reset, and the engine recorded them: `reset-caa55ce799df0d64f981`
+(11 Dec, 23:30), `reset-4c642d44adcaaa51ee52` (23 Dec, 22:46), `reset-b0bf4697aee52c50caf1` (24 Dec, 11:09) and
+`reset-dc066f7e74927214fcfc` (25 Dec, 00:45). Rounds 11 and
+12 collected no review.
+
+**The engine**: rounds 6 to 9 ran from the pin at `52d8c3ef1`. The maintainer typed two pin moves, each after a full sweep:
+to `6c836ac2c` for rounds 10 and 11, and to `41b99bfc5` for round 12 on.
