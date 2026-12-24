@@ -76,7 +76,9 @@ BeforeAll {
     # that changed the frozen copy). Every invocation's review scope is kept in $script:StopScopes.
     $script:StopScopes = [System.Collections.Generic.List[string]]::new()
     function script:New-StopPorts([pscustomobject]$Repo, [string]$Kind, [string]$HostName = '') {
-        $findingCount = if ($Kind -cin @('clean', 'violated', 'resolved', 'still-open', 'docs-only')) { 0 } else { 1 }
+        # Feature 207 E214: 'two-findings' (a complete review with two majors) and 'round11' (round 11's shape: a complete
+        # review with no new findings, verdict "findings", answering the first open finding resolved and the rest still-open).
+        $findingCount = if ($Kind -cin @('clean', 'violated', 'resolved', 'still-open', 'docs-only', 'round11')) { 0 } elseif ($Kind -ceq 'two-findings') { 2 } else { 1 }
         # 'docs-only': a complete clean review that declares it examined only README.md (round B finding 2).
         $examined = if ($Kind -ceq 'docs-only') { @('README.md') } else { @('src/app.ps1') }
         $title = if ($Kind -ceq 'reworded') { 'Store lookup throws when empty' } else { 'Empty store {0}' }
@@ -92,10 +94,10 @@ BeforeAll {
                 [pscustomobject][ordered]@{ local_id = 'local-note'; severity = 'note'; title = 'A longer name would help'; description = 'The name is short.'; location = 'src/app.ps1:9' }
             )
         }
-        $answer = if ($Kind -cin @('resolved', 'still-open')) { $Kind } else { '' }
+        $answer = if ($Kind -cin @('resolved', 'still-open', 'round11')) { $Kind } else { '' }
         $scopes = $script:StopScopes
         $completion = if ($Kind -cin @('partial', 'mixed-partial')) { 'partial' } else { 'complete' }
-        $verdict = if ($Kind -cin @('partial', 'mixed-partial')) { 'incomplete' } elseif ($findingCount -gt 0) { 'findings' } else { 'pass' }
+        $verdict = if ($Kind -cin @('partial', 'mixed-partial')) { 'incomplete' } elseif ($findingCount -gt 0 -or $Kind -ceq 'round11') { 'findings' } else { 'pass' }
         $candidate = [pscustomobject][ordered]@{ schema_version = '1.0'; run_id = 'x'; target_digest = 'x'; completion = $completion; verdict = $verdict; summary = 'stop fixture'; findings = $findings; examined_paths = @($examined) }
         $mismatch = ($Kind -ceq 'mismatch')
         $prompt = Join-Path $Repo.root 'prompt.txt'
@@ -111,7 +113,11 @@ BeforeAll {
                 $scopes.Add([string]$invocation.review_scope) | Out-Null
                 if ($answer) {
                     $given = @([regex]::Matches([string]$invocation.review_scope, 'finding-[0-9a-f]{16}') | ForEach-Object { $_.Value } | Select-Object -Unique)
-                    $payload | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @($given | ForEach-Object { [pscustomobject][ordered]@{ finding_id = $_; status = $answer } })
+                    $answers = for ($g = 0; $g -lt $given.Count; $g++) {
+                        $status = if ($answer -ceq 'round11') { if ($g -eq 0) { 'resolved' } else { 'still-open' } } else { $answer }
+                        [pscustomobject][ordered]@{ finding_id = $given[$g]; status = $status }
+                    }
+                    $payload | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @($answers)
                 }
                 [IO.File]::WriteAllText([string]$invocation.candidate_result_path, ($payload | ConvertTo-Json -Depth 20 -Compress), [Text.UTF8Encoding]::new($false))
                 [pscustomobject]@{ exit_code = 0; output_activity = $true }
@@ -533,5 +539,48 @@ Describe 'an open finding closes only on the reviewer''s explicit resolved on mo
         $null = script:Invoke-StopRound -Repo $repo -RunId 'run-id-moved-2' -Kind resolved
         @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 0
         (Get-ReviewCampaignLoopState -StoreRoot $repo.store -CampaignId $script:CampaignId).ended_clean | Should -BeTrue
+    }
+
+    It 'round 11''s shape stores as complete: no new findings, verdict findings, one answer resolved and one still-open (207 E214)' {
+        # Round 11's candidate: a complete review, no new findings, verdict "findings", earlier findings answered resolved and
+        # still-open. The validator threw the whole review away as schema-invalid and the round was spent.
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'e214-round11')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-e214-1' -Kind two-findings
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 2
+        script:Add-StopFix -Repo $repo -Number 1
+        $second = script:Invoke-StopRound -Repo $repo -RunId 'run-e214-2' -Kind round11
+        [string]$second.result.validation | Should -BeExactly 'valid' -Because ([string]$second.result.failure_reason)
+        [string]$second.result.completion | Should -BeExactly 'complete'
+        [string]$second.result.verdict | Should -BeExactly 'findings'
+        [bool]$second.result.can_approve_current | Should -BeFalse
+        $given = @([regex]::Matches([string]$script:StopScopes[-1], 'finding-[0-9a-f]{16}') | ForEach-Object { $_.Value } | Select-Object -Unique)
+        $given.Count | Should -Be 2 -Because 'the reviewer was given both open findings'
+        $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId | ForEach-Object { [string]$_.finding_id })
+        $open.Count | Should -Be 1 -Because 'the resolved answer on moved files closes its finding'
+        $open[0] | Should -BeExactly $given[1] -Because 'the still-open answer keeps its finding open'
+        (Get-ReviewCampaignLoopState -StoreRoot $repo.store -CampaignId $script:CampaignId).ended_clean | Should -BeFalse
+        (script:Get-StopCounter -Repo $repo).rounds_used | Should -Be 2
+        [string]$script:StopScopes[-1] | Should -Match 'no new findings' -Because 'the reviewer is told which verdict this case takes'
+    }
+
+    It 'a findings verdict with no findings stays illegal unless an earlier finding is answered still-open; pass with still-open stays legal (207 E214)' {
+        $make = {
+            param([string]$Verdict, [object[]]$Answers)
+            $candidate = [pscustomobject][ordered]@{ schema_version = '1.0'; run_id = 'run-20261224-001004687-699815ea'; target_digest = '7c2712a677bee07a28d858b74cffe2d587469854'; completion = 'complete'; verdict = $Verdict
+                summary = 'e214'; findings = @(); examined_paths = @('src/app.ps1') }
+            if ($null -ne $Answers) { $candidate | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @($Answers) }
+            return (Test-ReviewAuthorityContractObject -ContractName ReviewerCandidate -InputObject $candidate)
+        }
+        $resolved = [pscustomobject][ordered]@{ finding_id = 'finding-0123456789abcdef'; status = 'resolved' }
+        $stillOpen = [pscustomobject][ordered]@{ finding_id = 'finding-fedcba9876543210'; status = 'still-open' }
+        $unanswered = & $make 'findings' $null
+        @($unanswered.errors) | Should -Contain 'illegal-state:findings-verdict-requires-findings' -Because 'no finding and no answer'
+        $allResolved = & $make 'findings' @($resolved)
+        @($allResolved.errors) | Should -Contain 'illegal-state:findings-verdict-requires-findings' -Because 'every answer is resolved, so nothing is open'
+        $withStillOpen = & $make 'findings' @($resolved, $stillOpen)
+        [bool]$withStillOpen.valid | Should -BeTrue -Because (@($withStillOpen.errors) -join ', ')
+        $passStillOpen = & $make 'pass' @($stillOpen)
+        [bool]$passStillOpen.valid | Should -BeTrue -Because (@($passStillOpen.errors) -join ', ')
     }
 }
