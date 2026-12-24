@@ -332,6 +332,22 @@ function Get-SpecrewWorkshopRepairAuthorization {
     return $latest
 }
 
+function Complete-SpecrewWorkshopLockRelease {
+    # Feature 207 E211 (completed after round 11, found in CI triage): the one release step of this store's two lock
+    # holders. The lock is an exclusive open (FileShare.None) of '<path>.lock'. On Windows a held file cannot be deleted, so
+    # deleting the lock file after closing it is safe, as before. Off Windows the exclusion is an advisory lock that unlink
+    # ignores, so a delete after the close lets a later writer lock a new file while another still holds the old one: the
+    # lock file is never unlinked there. It lives under .specrew/runtime/, which is ignored. Same rule as
+    # Complete-SpecrewFileLockRelease (shared-governance.ps1), which this store does not load.
+    param(
+        [AllowNull()][IO.FileStream]$LockStream,
+        [Parameter(Mandatory)][string]$LockPath,
+        [bool]$OnWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
+    )
+    if ($null -ne $LockStream) { $LockStream.Dispose() }
+    if ($OnWindows) { Remove-Item -LiteralPath $LockPath -Force -ErrorAction SilentlyContinue }
+}
+
 function Write-SpecrewWorkshopRepairAuthorization {
     # A repair is destructive to controller projections even though durable workshop files remain. It is therefore
     # authorized only by an exact typed human reply bound to the immutable proposal and current controller bytes.
@@ -394,8 +410,7 @@ function Write-SpecrewWorkshopRepairAuthorization {
         [IO.File]::AppendAllText($path, (($record | ConvertTo-Json -Depth 5 -Compress) + [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
     }
     finally {
-        if ($null -ne $lockStream) { $lockStream.Dispose() }
-        Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+        Complete-SpecrewWorkshopLockRelease -LockStream $lockStream -LockPath $lockPath
     }
     return [pscustomobject]$record
 }
@@ -1615,8 +1630,7 @@ function Write-SpecrewWorkshopAuthorityReceipt {
             }
         }
         finally {
-            if ($null -ne $lockStream) { $lockStream.Dispose() }
-            Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+            Complete-SpecrewWorkshopLockRelease -LockStream $lockStream -LockPath $lockPath
         }
         $null = Set-SpecrewWorkshopReceiptOutcome -ProjectRoot $root -Status 'recorded' -Reason 'recorded' -FeatureRef $featureRef -Phase $phase -Response $Response
         return [pscustomobject]$record

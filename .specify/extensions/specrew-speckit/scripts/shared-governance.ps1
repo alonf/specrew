@@ -386,12 +386,20 @@ function Invoke-WithFileLock {
 }
 
 function Remove-OrphanedAtomicWriteArtifacts {
+    # Runs when an atomic write fails (Write-Utf8FileAtomic here, Write-FileAtomically in sync-boundary-state.ps1), usually
+    # inside Invoke-WithFileLock while the caller still holds '<path>.lock'. Feature 207 E211 (completed after round 11, found
+    # in CI triage): off Windows a delete of that lock file is an unlink of a held lock, the release-then-delete shape
+    # Complete-SpecrewFileLockRelease forbids, so the lock file is deleted only on Windows, where a held file cannot be
+    # deleted and an unheld leftover is cleaned as before. No orphan case needs the delete off Windows: every lock is opened
+    # with OpenOrCreate, so a leftover lock file is reopened, never refused.
     param(
         [Parameter(Mandatory = $true)]
         [string]$Path,
 
         [AllowNull()]
-        [string]$TempPath
+        [string]$TempPath,
+
+        [bool]$OnWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
     )
 
     $resolvedPath = Resolve-ProjectPath -Path $Path
@@ -408,7 +416,7 @@ function Remove-OrphanedAtomicWriteArtifacts {
             Remove-Item -Force -ErrorAction SilentlyContinue
     }
 
-    if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
+    if ($OnWindows -and (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
         Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
     }
 }

@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "b8ab70560c81819efed35dbdf0e1ab136022a4f4e7db5a5c9e5f61b0edb76c7d"
+      "sha256": "afc119bd8f1fd705e7c9913a3e0fed90e080f0f3b87535f4bf90b9eafac6a595"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -488,7 +488,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "45bbaa4bea812aae1e2409ba1236f4751c3f9a4cb3536c8e7c78213101f87f7c"
+      "sha256": "2e8c27a96c5ab43e4e2e5442af673d890041f844d8eafc4c0d9fad17e57a7674"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",
