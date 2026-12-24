@@ -352,3 +352,27 @@ timing records. `honesty-registry-shards.md` holds the design and the proof.
 ### Rollback of change 14
 
 Revert its commit. The registry is one job again.
+
+## Change 15: a limit for review-stop-answers
+
+The maintainer's decision, relayed by the reviewer session, at 22:47 local on 24 December. The question was "Raise the
+release check's time limit for review-stop-answers from 420 to 600 seconds? No test is dropped." The answer was "Raise
+to 600 s (Recommended)", with the text "Two-line change that goes in with the beta44 merge. Two similar review test
+files already have 600 s."
+
+Feature 207 grew the file from 8 to 47 tests after beta43, and no CI step runs it outside the release census. Laptop
+runs took 145 to 263 s. Suites timed on both the laptop and the same census shard took 1.07 to 1.12 times as long there
+at the median and 1.38 times at the most, which gives about 295 s and 363 s. The second is 86 % of 420 s and 61 % of
+600 s. `review-replay-host-order` grew too, to about 260 s by estimate. It keeps 420 s and is watched in the dry run.
+
+### Risks and blast radius of change 15
+
+- **The estimate is wrong.** The beta44 dry run is the first measurement of the file at this size on a runner.
+- **A hang is found later.** A file that hangs now holds its slot for 600 s instead of 420 s.
+- **Shards.** The file's price stays at 45 s, so every file stays in its shard. Shard 3 still takes longer, because the
+  file itself does.
+- **Blast radius.** The release census and the nightly census. No product code, and no test taken out.
+
+### Rollback of change 15
+
+Revert its commit. The limit is 420 s again.

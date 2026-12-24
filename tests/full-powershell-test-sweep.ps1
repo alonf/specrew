@@ -120,6 +120,9 @@ $fileTimeoutOverrides = @{
     'tests\integration\codex-capture-line-agrees-with-record.tests.ps1' = 600
     'tests\unit\review-loop-stops.Tests.ps1' = 600
     'tests\unit\review-budget-loop.Tests.ps1' = 600
+    # devops/ci-speed: 207 grew it from 8 to 47 tests for beta44. About 295 s on a runner and 363 s at the most, by
+    # estimate from laptop times of up to 263 s. The maintainer's "Raise to 600 s (Recommended)" of 22:47 on 24 Dec 2026.
+    'tests\unit\review-stop-answers.Tests.ps1' = 600
     'tests\integration\conformance-detection.tests.ps1' = 1300
     'tests\continuous-co-review\unit\review-public-campaign-command.Tests.ps1' = 900
     # 202's message-identity suite measured 196 seconds alone and crossed the 420-second bound in the
@@ -207,6 +210,7 @@ $shardPriceSeconds = @{
     'tests\integration\codex-capture-line-agrees-with-record.tests.ps1' = 45
     'tests\unit\review-loop-stops.Tests.ps1' = 45
     'tests\unit\review-budget-loop.Tests.ps1' = 45
+    'tests\unit\review-stop-answers.Tests.ps1' = 45
     'tests\integration\conformance-detection.tests.ps1' = 450
     'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 450
     'tests\unit\git-path-reads-sweep.tests.ps1' = 45
