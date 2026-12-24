@@ -4313,6 +4313,9 @@ function Get-ReviewerCloseoutDiffArtifacts {
     }
 
     foreach ($path in @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-files', '-z', '--others', '--exclude-standard')).Records)) {
+        # Feature 207 E211 (reopened by round 11): Specrew's own lock files, kept on disk off Windows, are not files this
+        # iteration touched.
+        if ((Get-Command -Name 'Test-SpecrewLockFilePath' -ErrorAction SilentlyContinue) -and (Test-SpecrewLockFilePath -Path ([string]$path))) { continue }
         & $addPath $path
     }
 

@@ -4734,6 +4734,23 @@ function Invoke-SpecrewItemDeferralLanding {
     return $outcomes.ToArray()
 }
 
+function Complete-SpecrewDeferLedgerLockRelease {
+    # Feature 207 E211 (reopened by round 11, finding-a8fcaa7bca639b53): the release step of the defer writer's decisions.md
+    # lock, the same as Complete-SpecrewFileLockRelease in shared-governance.ps1 (which this module cannot load). Windows
+    # refuses to delete a file another process holds, so the lock file is removed after closing it, as before. Off Windows
+    # unlink ignores the advisory lock, so a later holder could lock a new file while another still holds the old one: there
+    # the lock file is never unlinked. Known limit: an older engine still unlinks on release until every writer runs this.
+    param(
+        [AllowNull()][IO.FileStream]$LockStream,
+        [Parameter(Mandatory)][string]$LockPath,
+        [bool]$OnWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
+    )
+    if ($null -ne $LockStream) { $LockStream.Dispose() }
+    if ($OnWindows) {
+        try { [IO.File]::Delete($LockPath) } catch { $null = $_ }
+    }
+}
+
 function Write-SpecrewDeferDecisionEntry {
     # SPECREW-AUTHORITY-CONTROL: defer-entry
     # SPECREW-AUTHORITY-CONSUMER: item-deferral
@@ -4845,7 +4862,8 @@ function Write-SpecrewDeferDecisionEntry {
     $decisionId = ('defer-{0}-{1}-{2}' -f $itemKind, (($item.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')), $hash.Substring(0, 8))
     # Feature 207 E211: the read, the duplicate check and the replace run under decisions.md.lock, the lock every other ledger
     # writer takes (Invoke-WithFileLock in shared-governance.ps1, which this module cannot load: the same protocol here - an
-    # exclusive open of '<ledger>.lock', 50 tries 100 ms apart, the lock file removed after). Without it, two writers each
+    # exclusive open of '<ledger>.lock', 50 tries 100 ms apart, released by Complete-SpecrewDeferLedgerLockRelease, which removes
+    # the lock file only on Windows: 207 E211 reopened by round 11). Without it, two writers each
     # replaced the file from their own read and the last replace dropped the other's entry. A ledger still locked after the
     # tries throws 'defer-entry-busy:', which is not a refusal: the capture is left for the next landing.
     [IO.Directory]::CreateDirectory($ledgerDirectory) | Out-Null
@@ -4891,8 +4909,7 @@ function Write-SpecrewDeferDecisionEntry {
         return [pscustomobject]@{ written = $true; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
     }
     finally {
-        $lockStream.Dispose()
-        try { [IO.File]::Delete($lockPath) } catch { $null = $_ }
+        Complete-SpecrewDeferLedgerLockRelease -LockStream $lockStream -LockPath $lockPath
     }
 }
 

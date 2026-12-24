@@ -316,6 +316,30 @@ function Write-SpecrewValidatorSummary {
     return $summaryPath
 }
 
+function Complete-SpecrewFileLockRelease {
+    # Feature 207 E211 (reopened by round 11, finding-a8fcaa7bca639b53): the one release step of Invoke-WithFileLock. The lock
+    # is an exclusive open (FileShare.None) of '<path>.lock'. On Windows a file another process holds cannot be deleted, so
+    # removing the lock file after closing it is safe and keeps the tree clean, exactly as before. Off Windows the exclusion
+    # is an advisory lock on the open file and unlink ignores it: A closes, B opens that file, A unlinks the path, C creates
+    # a new file, and B and C both hold "the" lock. So off Windows the lock file is never unlinked; the managed .gitignore
+    # names it and the git status reader leaves it out (Test-SpecrewLockFilePath). Known limit: an older engine writing the
+    # same project still unlinks on release, so on Linux and macOS the race remains until every writer runs this release.
+    # HumanAuthorityStore.ps1, which cannot load this file, releases the same way (Complete-SpecrewDeferLedgerLockRelease).
+    param(
+        [AllowNull()][IO.FileStream]$LockStream,
+        [Parameter(Mandatory = $true)][string]$LockPath,
+        [bool]$OnWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
+    )
+
+    if ($null -ne $LockStream) {
+        $LockStream.Dispose()
+    }
+
+    if ($OnWindows -and (Test-Path -LiteralPath $LockPath -PathType Leaf)) {
+        Remove-Item -LiteralPath $LockPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-WithFileLock {
     param(
         [Parameter(Mandatory = $true)]
@@ -357,13 +381,7 @@ function Invoke-WithFileLock {
         throw "Locked update failed for '$resolvedPath': $($_.Exception.Message)"
     }
     finally {
-        if ($null -ne $lockStream) {
-            $lockStream.Dispose()
-        }
-
-        if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
-            Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
-        }
+        Complete-SpecrewFileLockRelease -LockStream $lockStream -LockPath $lockPath
     }
 }
 

@@ -42,6 +42,16 @@ $script:SpecrewPerSessionPatterns = @(
     '.specrew/workshop-visuals/'
     '.agents/hooks.json'
     '.claude/settings.local.json'
+    # Feature 207 E211 (reopened by round 11): Specrew's own lock files, which stay on disk off Windows after release. Exact
+    # names only: a bare '*.lock' would hide a user's committed yarn.lock, Cargo.lock, poetry.lock or flake.lock. The ones
+    # under .specrew/.cache/ are covered above; Test-SpecrewLockFilePath (git-status-entries.ps1) matches the same set.
+    '.squad/decisions.md.lock'
+    '.squad/config.json.lock'
+    '.specrew/closed-iterations.yml.lock'
+    '.specrew/iteration-config.yml.lock'
+    '.specrew/reviewer-regression-log.md.lock'
+    '.specrew/quality/known-traps.md.lock'
+    'specs/*/iterations/*/state.md.lock'
     # Machine-local test report. Untracked and matched by no ignore rule, it was pulled into the
     # frozen review candidate by the untracked-product-file rule, where its NUnit environment and
     # suite attributes disclose the origin working directory, machine/user identity, and absolute

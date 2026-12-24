@@ -288,7 +288,7 @@
     },
     {
       "path": "scripts/git-status-entries.ps1",
-      "sha256": "1ce6d660a0b7852897253537bcb2988e845d617f752abb7b14abcafa125aefd9"
+      "sha256": "6223e7d1814fec5c7fdcbf4b3fe95bd52390d713a9b781d2d1b3850197262c04"
     },
     {
       "path": "scripts/initialize-workshop-controller-state.ps1",
@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "5ce1e13da0fc7b2f16ee4a8290227e5651fbe16c4fc7f224e8321acca8e5facf"
+      "sha256": "b8ab70560c81819efed35dbdf0e1ab136022a4f4e7db5a5c9e5f61b0edb76c7d"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -468,7 +468,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "78f693366e688af6cd185412585241a51aadc3feba3a5ccd11cd17ccbf71557e"
+      "sha256": "f7083e040f5e29dfb6a052f306dc1474943f3ef04d49c5168ee139984d984481"
     },
     {
       "path": "scripts/validate-versions.ps1",

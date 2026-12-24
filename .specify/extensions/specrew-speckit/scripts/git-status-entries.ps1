@@ -51,9 +51,22 @@ function Get-SpecrewGitStatusEntries {
                 if ($null -ne $entry.SourcePath -and ([string]$entry.SourcePath).StartsWith($prefix, [StringComparison]::Ordinal)) { $entry.SourcePath = ([string]$entry.SourcePath).Substring($prefix.Length) }
             }
         }
-        $result.Entries = $entries
+        # Feature 207 E211 (reopened by round 11): off Windows Specrew's own lock files stay on disk after release
+        # (Complete-SpecrewFileLockRelease), and a project whose .gitignore predates the ignore lines shows them untracked.
+        # They are never the project's change, so no gate that reads this reader counts them.
+        $result.Entries = @($entries | Where-Object { -not ([string]$_.Status -ceq '??' -and (Test-SpecrewLockFilePath -Path ([string]$_.Path))) })
     }
     return $result
+}
+
+function Test-SpecrewLockFilePath {
+    # Feature 207 E211 (reopened by round 11): whether a path git gave is one of the lock files Specrew's own writers keep
+    # beside the files they lock ('<file>.lock' from Invoke-WithFileLock, Update-LockedFileContent and the defer writer). Exact
+    # names only, at the project root or a nested project's root: a user's yarn.lock, Cargo.lock or notes.md.lock is never
+    # one. The managed .gitignore names the same files (file-classification.ps1).
+    param([AllowNull()][string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    return [bool]($Path -cmatch '(?:^|/)(?:\.squad/(?:decisions\.md|config\.json)|\.specrew/(?:closed-iterations\.yml|iteration-config\.yml|reviewer-regression-log\.md|quality/known-traps\.md|\.cache/(?:last-commands\.log|validator-cache\.json))|specs/[^/]+/iterations/[^/]+/state\.md)\.lock$')
 }
 
 function ConvertFrom-SpecrewGitStatusZ {
