@@ -80,7 +80,7 @@ function ConvertTo-ReviewReportText {
 }
 
 function ConvertTo-ReviewRunReportMarkdown {
-    param([Parameter(Mandatory)]$Result)
+    param([Parameter(Mandatory)]$Result, [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null)
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('# Review Result') | Out-Null; $lines.Add('') | Out-Null
     foreach ($pair in @(
@@ -103,6 +103,24 @@ function ConvertTo-ReviewRunReportMarkdown {
         foreach ($finding in @($Result.findings)) {
             $findingText = '{0}: {1}' -f (ConvertTo-ReviewReportText -Value $finding.title -MaxLength 200), (ConvertTo-ReviewReportText -Value $finding.description -MaxLength 1000)
             $lines.Add(('| `{0}` | {1} | {2} | {3} | {4} |' -f $finding.finding_id, $finding.severity, $finding.relevance, (ConvertTo-ReviewReportText -Value $finding.location -MaxLength 500), $findingText)) | Out-Null
+        }
+    }
+    # Feature 207 round 13 (finding-3ea8cce38126191d; the reviewer session's ruling, 21:4x local, 24 Dec): each answer to an
+    # earlier finding, and whether it names an open finding exactly. An unmatched answer is kept, not refused, and closes
+    # nothing; the result has no field for it, so the report says it.
+    $answersProperty = $Result.PSObject.Properties['finding_resolutions']
+    $answers = @()
+    if ($null -ne $answersProperty) { $answers = @($answersProperty.Value | ForEach-Object { $_ } | Where-Object { $null -ne $_ }) }
+    if ($null -ne $OpenFindingIds -and $answers.Count -gt 0) {
+        $openSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($id in @($OpenFindingIds)) { if ($null -ne $id) { $null = $openSet.Add([string]$id) } }
+        $lines.Add('') | Out-Null; $lines.Add('## Answers to Earlier Findings') | Out-Null; $lines.Add('') | Out-Null
+        $lines.Add('| Finding ID | Answer | Matched |') | Out-Null
+        $lines.Add('| --- | --- | --- |') | Out-Null
+        foreach ($answer in $answers) {
+            $answerId = [string]$answer.finding_id
+            $matched = if ($openSet.Contains($answerId)) { 'open finding' } else { 'unmatched: names no open finding exactly, so it closes nothing' }
+            $lines.Add(('| `{0}` | {1} | {2} |' -f (ConvertTo-ReviewReportText -Value $answerId -MaxLength 64), (ConvertTo-ReviewReportText -Value ([string]$answer.status) -MaxLength 16), $matched)) | Out-Null
         }
     }
     $lines.Add('') | Out-Null
@@ -345,7 +363,11 @@ function Invoke-ReviewResultIngress {
         # Feature 207 E215: the invocation outlived its duration bound (the machine slept, or the controller was suspended).
         # The E195 rule holds: such a run is never accepted as a review, whatever its candidate holds, so no review is
         # collected - the round is not charged and its answers close nothing. Its findings, if any, stay as partial evidence.
-        [switch]$OutsideDurationBound
+        [switch]$OutsideDurationBound,
+        # Feature 207 round 13 (finding-3ea8cce38126191d): the exact ids of the findings open when this run was given them, so
+        # the report can list an answer that names none of them exactly as unmatched - it closes nothing. $null (a caller that
+        # does not say) leaves the report as it was; the closing rule itself is in Get-ReviewCampaignOpenFindings.
+        [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null
     )
     $paths = Get-ReviewRunStagingPaths -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId
     $candidateLimits = Get-ReviewAuthorityCandidateLimits
@@ -456,7 +478,7 @@ function Invoke-ReviewResultIngress {
         $result | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue $resolutions
     }
     $published = Publish-ReviewRunResultFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Fact $result
-    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result)
+    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds)
     return [pscustomobject]@{
         published = $true; reason = $(if ($published.created) { 'terminal-result-published' } else { 'terminal-result-idempotent' })
         result = $result; result_path = $published.path; report_path = $report.path; candidate_category = $candidateRead.category

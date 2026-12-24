@@ -4808,7 +4808,7 @@ function Write-SpecrewDeferDecisionEntry {
         if (-not [string]::Equals($expected, $capture, [StringComparison]::Ordinal)) { & $refuse 'the captured line is not in this project''s capture store' }
         if ($hash -cne (Get-SpecrewHumanAuthorityHash -Text $text)) { & $refuse 'the captured text does not match its recorded hash' }
         $shape = Get-SpecrewStopAnswerShape -Text $text
-        if ($null -eq $shape -or [string]$shape.Answer -cne 'defer' -or [string]$shape.Finding -cne (& $field 'finding') -or
+        if ($null -eq $shape -or [string]$shape.Answer -cne 'defer' -or -not [string]::Equals([string]$shape.Finding, [string](& $field 'finding'), [StringComparison]::Ordinal) -or
             [string]::IsNullOrWhiteSpace([string]$shape.Argument) -or [string]$shape.Argument -cne (& $field 'argument')) {
             & $refuse 'the captured text does not name the recorded finding and destination'
         }

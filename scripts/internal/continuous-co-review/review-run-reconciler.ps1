@@ -198,7 +198,14 @@ function Invoke-ReviewRunReconciliation {
     }
     $duration = Get-ReviewRecoveryDurationMilliseconds -Fact $recovery -ClockPort $ClockPort
     $failure = 'restart-reconciliation: interrupted invoked run verified dead and closed as spent/abandoned'
-    $ingress = Invoke-ReviewResultIngress -StoreRoot $StoreRoot -StagingRoot ([string]$recovery.staging_root) -CampaignId $CampaignId -RunId $RunId `
+    # Feature 207 round 13 (finding-3ea8cce38126191d): the findings open before this result, for the report's list of answers
+    # that name none of them exactly, as on the live path. Read-only and for the report alone.
+    $openFindingIdsGiven = $null
+    if (Get-Command -Name 'Get-ReviewCampaignOpenFindings' -ErrorAction SilentlyContinue) {
+        try { $openFindingIdsGiven = [string[]]@(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | ForEach-Object { [string]$_.finding_id }) }
+        catch { $openFindingIdsGiven = $null }
+    }
+    $ingress = Invoke-ReviewResultIngress -OpenFindingIds $openFindingIdsGiven -StoreRoot $StoreRoot -StagingRoot ([string]$recovery.staging_root) -CampaignId $CampaignId -RunId $RunId `
         -TargetDigest ([string]$recovery.target_digest) -HarnessId ([string]$recovery.harness_id) -RuntimeOutcome abandoned -Invoked $true `
         -TerminationVerified $true -Containment ([string]$termination.containment) -Currentness ([string]$currentness.classification) `
         -StartedAt (ConvertTo-ReviewRecoveryTimestampString -Value $recovery.invocation_started_at) -EndedAt $observedAt -DurationMs $duration -FailureReason $failure

@@ -1613,6 +1613,26 @@ function Get-ReviewCampaignFindingKey {
     return [string](Get-ReviewAuthorityProperty -Object $Finding -Name 'finding_id')
 }
 
+# Feature 207 round 13 (finding-3ea8cce38126191d; the reviewer session's ruling, 21:4x local, 24 Dec): ONE RULE FOR FINDING
+# IDENTITY - exact, ordinal, canonical ids. The open-findings map was a PowerShell [ordered] dictionary (case-insensitive)
+# while the still-open set was ordinal, so FINDING-<ID> resolved closed finding-<id> that the same review kept open. Every
+# map keyed by a finding id, and every comparison of one, goes through this comparer: an answer that names no finding
+# exactly closes nothing.
+$script:ReviewCampaignFindingIdComparer = [StringComparer]::Ordinal
+
+function New-ReviewCampaignFindingIdMap {
+    # An insertion-ordered map keyed by exact finding id. Written with the comma so the empty map is not unrolled to nothing.
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+    return , ([System.Collections.Specialized.OrderedDictionary]::new($script:ReviewCampaignFindingIdComparer))
+}
+
+function Test-ReviewCampaignFindingIdEquals {
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Left, [AllowNull()][AllowEmptyString()][string]$Right)
+    return [string]::Equals([string]$Left, [string]$Right, [StringComparison]::Ordinal)
+}
+
 function Add-ReviewCampaignFindingDisposition {
     # SPECREW-AUTHORITY-CONTROL: finding-disposition
     # The human's typed `defer finding <id> to <destination>`, `drop finding <id>` or `fix finding <id>`, for one open
@@ -1643,7 +1663,8 @@ function Get-ReviewCampaignFindingDispositions {
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
     $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/finding-dispositions'
     $directory = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath $relative
-    $latest = @{}
+    # Feature 207 round 13: keyed by exact finding id (a PowerShell @{} ignores case).
+    $latest = [hashtable]::new($script:ReviewCampaignFindingIdComparer)
     if (-not [IO.Directory]::Exists($directory)) { return $latest }
     $facts = foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) {
         Read-ReviewAuthorityFactFile -Path $file -ContractName FindingDispositionFact -ExpectedCampaignId $CampaignId
@@ -1662,7 +1683,7 @@ function Get-ReviewCampaignOpenFindings {
     # files that did not move keeps it open; `fix finding` keeps it open for the crew.
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
-    $open = [ordered]@{}
+    $open = New-ReviewCampaignFindingIdMap
     $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
             Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'runtime_outcome') -notin @('preflight-failed', 'claim-contended', 'launch-failed') } |
             Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' })
@@ -1671,7 +1692,7 @@ function Get-ReviewCampaignOpenFindings {
         $runId = [string](Get-ReviewAuthorityProperty -Object $result -Name 'run_id')
         $collected = Test-ReviewResultSpendsRound -Result $result
         $resultFindings = Get-ReviewAuthorityProperty -Object $result -Name 'findings'
-        $reported = [ordered]@{}
+        $reported = New-ReviewCampaignFindingIdMap
         foreach ($finding in @($resultFindings)) {
             if ($null -eq $finding) { continue }
             $severity = ([string](Get-ReviewAuthorityProperty -Object $finding -Name 'severity')).Trim().ToLowerInvariant()
@@ -1691,17 +1712,21 @@ function Get-ReviewCampaignOpenFindings {
             # Feature 207 E214 (reopened after round 12's unstored lead): a finding the same review also answers still-open
             # stays open, whichever answer comes first. Identical duplicates are harmless, and duplicates stay schema-valid:
             # refusing them would throw away a whole review again.
-            $stillOpenIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            # Feature 207 round 13 (finding-3ea8cce38126191d): the open map, this set and every lookup use the one exact
+            # comparer, and the statuses compare ordinally too, so an answer whose id or status is not exactly an open
+            # finding's id and 'resolved' closes nothing. Such an answer is kept, not refused (refusing it would throw the whole
+            # review away, E214's harm); the run's report lists it as unmatched.
+            $stillOpenIds = [Collections.Generic.HashSet[string]]::new($script:ReviewCampaignFindingIdComparer)
             foreach ($answer in $answerList) {
-                if ([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status') -ceq 'still-open') {
+                if ([string]::Equals([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status'), 'still-open', [StringComparison]::Ordinal)) {
                     $null = $stillOpenIds.Add([string](Get-ReviewAuthorityProperty -Object $answer -Name 'finding_id'))
                 }
             }
             foreach ($answer in $answerList) {
                 $answeredId = [string](Get-ReviewAuthorityProperty -Object $answer -Name 'finding_id')
-                if ([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status') -cne 'resolved' -or -not $open.Contains($answeredId)) { continue }
+                if (-not [string]::Equals([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status'), 'resolved', [StringComparison]::Ordinal) -or -not $open.Contains($answeredId)) { continue }
                 if ($stillOpenIds.Contains($answeredId)) { continue }
-                if ([string]$open[$answeredId].target_digest -cne $digest) { $open.Remove($answeredId) }
+                if (-not [string]::Equals([string]$open[$answeredId].target_digest, $digest, [StringComparison]::Ordinal)) { $open.Remove($answeredId) }
             }
         }
         foreach ($key in $reported.Keys) { $open[$key] = $reported[$key] }
@@ -1828,7 +1853,7 @@ function Get-ReviewCampaignStopOtherFindings {
     [OutputType([object[]])]
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
-    $others = [ordered]@{}
+    $others = New-ReviewCampaignFindingIdMap
     $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
             Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' })
     foreach ($result in $results) {
@@ -1859,7 +1884,7 @@ function Get-ReviewCampaignNotOpenFindingExplanation {
         [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$FindingId,
         [Parameter(Mandatory)][ValidateSet('defer', 'drop', 'fix', 'dispute')][string]$Action
     )
-    $followUp = @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $FindingId }) | Select-Object -First 1
+    $followUp = @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right $FindingId }) | Select-Object -First 1
     if ($null -ne $followUp) {
         $nothing = switch ($Action) { 'fix' { 'mark for fixing' } default { $Action } }
         $only = switch ($Action) {
@@ -1875,7 +1900,7 @@ function Get-ReviewCampaignNotOpenFindingExplanation {
     $known = $false
     foreach ($result in @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
         foreach ($reported in @(Get-ReviewAuthorityProperty -Object $result -Name 'findings' | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
-            if ([string](Get-ReviewAuthorityProperty -Object $reported -Name 'finding_id') -ceq $FindingId -or (Get-ReviewCampaignFindingKey -Finding $reported) -ceq $FindingId) { $known = $true; break }
+            if ((Test-ReviewCampaignFindingIdEquals -Left ([string](Get-ReviewAuthorityProperty -Object $reported -Name 'finding_id')) -Right $FindingId) -or (Test-ReviewCampaignFindingIdEquals -Left (Get-ReviewCampaignFindingKey -Finding $reported) -Right $FindingId)) { $known = $true; break }
         }
         if ($known) { break }
     }
@@ -2062,7 +2087,7 @@ function Invoke-ReviewCampaignStopAnswerLanding {
             { $_ -cin @('defer', 'drop', 'fix') } {
                 # Read again here: a line landed earlier in this loop may have closed the finding.
                 $named = [string]$answer.finding
-                $target = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $named -or [string]$_.finding_key -ceq $named }) | Select-Object -First 1
+                $target = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right $named) -or (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_key) -Right $named) }) | Select-Object -First 1
                 # Feature 207 E206: `continue landing`, not a bare `continue`, which inside this switch left only the switch, so the
                 # skipped line was then spent and reported landed though nothing applied it.
                 if ($null -eq $target) { $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'finding-not-open' }) | Out-Null; continue landing }
@@ -2131,11 +2156,11 @@ function Resolve-ReviewCampaignStopAnswerPlan {
         param($a)
         if ([string]$a.answer -cnotin @('defer', 'drop', 'fix')) { return '' }
         $named = [string]$a.finding
-        $hit = @($openNow | Where-Object { [string]$_.finding_id -ceq $named -or [string]$_.finding_key -ceq $named }) | Select-Object -First 1
+        $hit = @($openNow | Where-Object { (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right $named) -or (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_key) -Right $named) }) | Select-Object -First 1
         if ($null -eq $hit) { return '' }
         return [string]$hit.finding_key
     }
-    $newestFor = @{}
+    $newestFor = [hashtable]::new($script:ReviewCampaignFindingIdComparer)
     foreach ($a in $answers) { $key = & $targetKeyOf $a; if ($key) { $newestFor[$key] = $a } }
     foreach ($answer in $answers) {
         $kind = [string]$answer.answer
@@ -2298,7 +2323,7 @@ function Add-ReviewCampaignCrewStop {
     }
     $label = ''
     if ($Kind -cne 'ask') {
-        $finding = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.finding_id -ceq $FindingId -or [string]$_.finding_key -ceq $FindingId }) | Select-Object -First 1
+        $finding = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right $FindingId) -or (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_key) -Right $FindingId) }) | Select-Object -First 1
         if ($null -eq $finding) {
             $why = Get-ReviewCampaignNotOpenFindingExplanation -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingId $FindingId -Action $(if ($Kind -ceq 'dispute') { 'dispute' } else { 'defer' })
             return (& $refuse $why.reason $why.sentence)
@@ -3863,7 +3888,12 @@ function Invoke-ReviewCampaignRun {
         }
         catch { $targetHasSource = $false }
         $reviewerHostRan = if ($HarnessPort.PSObject.Properties['host'] -and -not [string]::IsNullOrWhiteSpace([string]$HarnessPort.host)) { [string]$HarnessPort.host } else { [string]$HarnessPort.id }
-        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path) -OutsideDurationBound:$outsideDurationBound
+        # Feature 207 round 13 (finding-3ea8cce38126191d): the findings open before this result, for the report's list of
+        # answers that name none of them exactly. Read-only and for the report alone; unreadable, the report omits the list.
+        $openFindingIdsGiven = $null
+        try { $openFindingIdsGiven = [string[]]@(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | ForEach-Object { [string]$_.finding_id }) }
+        catch { $openFindingIdsGiven = $null }
+        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path) -OutsideDurationBound:$outsideDurationBound -OpenFindingIds $openFindingIdsGiven
         if ($ingress.published) {
             Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition released -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort) | Out-Null
             $findingCount = if ($ingress.candidate_category -ceq 'valid' -and [string]$ingress.result.completion -ceq 'complete' -and [string]$ingress.result.validation -ceq 'valid') { @($ingress.result.findings).Count } else { $null }
