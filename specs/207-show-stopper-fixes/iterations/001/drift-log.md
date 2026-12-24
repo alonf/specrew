@@ -4026,6 +4026,53 @@ The following resolution strategies remain available if drift is detected later 
   reach either fix); the slow suite and the sweep-tool items are the CI crew's beta45 rows. E214, E210 and E211 await
   the pin move and round 12.
 
+### DRIFT-086 — E211 completed after round 11, found in CI triage: a failed atomic write and the workshop authority store no longer unlink a lock file off Windows; HO-206-10's third sighting (records, iteration 1)
+
+- **CI triage**: on `0f4884725` (round 12's scope file, a records-only commit), Cross-Platform Validation run
+  51553764518 failed in one job, "Deterministic fake-provider review runtime (macos-latest)", job 159331844865, step
+  "Hook-output journal concurrent append (case e) and outage buffer" (`tests/unit/journal-fault-injection.tests.ps1`).
+  Specrew CI 51553764399 and Test 51553764477 passed; the ubuntu and windows jobs of the same matrix passed.
+  - Case (e)'s four writers recorded every append (4,000 of 4,000, none torn or missing, nothing degraded). Dispatcher
+    pair 1 exited 0; pairs 2 to 5 did not, and 8 of the 10 concurrent dispatchers journaled no stop reason.
+  - The same job passed this case on `41b99bfc5` (run 51502340600, job 159163749822) and on `d21276c2a` (run 51529362864,
+    job 159251740306). `41b99bfc5..0f4884725` differs only in the drift log and the scope file.
+  - **HO-206-10, third sighting**: the same symptom as 206's macOS run 43315180135 on `103a5e3b0` (2026-11-12, pairs 2 to
+    4), before any 207 code (`specs/203-beta5-stabilization/handback-to-next-bug-bash.md`, item 27; the second sighting,
+    Linux, 2026-12-01, had a different assertion). The dispatcher is self-contained and loads no shared-governance
+    (`scripts/internal/specrew-hook-dispatcher.ps1:1483`); its journal lock was not changed by 207.
+  - **Ruling** (the reviewer session, 11:5x local, routine): no rerun; a CI rerun of a red needs the maintainer's word.
+    Record the sighting, add a beta45 row, and get fresh CI on a new head.
+- **E211 completed** (`finding-a8fcaa7bca639b53`, completed after round 11, found in CI triage by the reviewer session):
+  `Remove-OrphanedAtomicWriteArtifacts` deleted `<path>.lock` unconditionally. It runs in the catch of
+  `Write-Utf8FileAtomic` (`shared-governance.ps1`) and of `Write-FileAtomically` (`sync-boundary-state.ps1`), usually
+  inside `Invoke-WithFileLock` while the caller still holds the lock. Off Windows that is an unlink of a held lock, the
+  release-then-delete shape DRIFT-084's rule forbids. The workshop authority store's two writers had the same shape on
+  every release. `3bdf1c84c` (test, red 1), `353b5fb42` (fix).
+  - `Remove-OrphanedAtomicWriteArtifacts` takes the same `-OnWindows` decision as the two release functions and deletes
+    the lock file only on Windows. Gated rather than dropped: no orphan case needs the delete off Windows (every lock is
+    opened with OpenOrCreate, so a leftover lock file is reopened, never refused), and on Windows the delete fails against
+    a held file and cleans an unheld leftover, exactly as before.
+  - `Complete-SpecrewWorkshopLockRelease` (`workshop-authority-store.ps1`) is the one release step of
+    `Write-SpecrewWorkshopRepairAuthorization` and `Write-SpecrewWorkshopAuthorityReceipt`, with the same decision. Their
+    lock files are under `.specrew/runtime/`, which is ignored, so no ignore name is added.
+- **Every delete of a lock path** in `scripts/` and `extensions/` (the `.specify` copies are byte-identical twins):
+  - gated by `-OnWindows`: `Complete-SpecrewFileLockRelease` (`Invoke-WithFileLock`), `Complete-SpecrewDeferLedgerLockRelease`
+    (`HumanAuthorityStore.ps1`), `Remove-OrphanedAtomicWriteArtifacts` (now), and `Complete-SpecrewWorkshopLockRelease`
+    (now, both workshop writers);
+  - not an advisory held lock: `HookJournalAccessor.ps1`'s `<journal>.append.lock` is a create-new claim whose existence
+    is the exclusion, so deleting the owned claim is its release (a stale claim is renamed, then deleted);
+  - never deleted (closed only): the hook dispatcher's journal lock, `turn-end-store.ps1`'s `turn-token.lock`, and
+    `HumanAuthorityStore.ps1`'s `pending-allowance-reset.lock`;
+  - not a delete: `worktree-reviewer.ps1`'s `*.lock` host-file pattern only classifies files in the reviewer's tree.
+- **Round 12's scope file** gains a point under focus 2 naming both functions; no pin move and no new sweep (the reviewer
+  session's ruling): round 12 reviews the head beyond the pin at `41b99bfc5`, as round 11 reviewed `3fa80cb10` over
+  `6c836ac2c`. `reset-b0bf4697aee52c50caf1` stands, with no grant minted.
+- **Filed for beta45**: "HO-206-10 macOS dispatcher-pair flake, now 3 sightings" (2026-11-12 macOS, 2026-12-01 Linux,
+  2026-12-24 macOS).
+- **Class closure**: E211 completed locally, red first, awaiting round 12 with E210 and E214. The guard is the new case in
+  `tests/unit/review-stop-answers.Tests.ps1`, which also checks that neither workshop writer deletes its lock file
+  itself. The beta45 row above.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
