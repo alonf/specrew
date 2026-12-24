@@ -120,13 +120,53 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         [long]$recovery.invocation_started_monotonic_ms | Should -Be 7000000 -Because 'the recovery fact names the invocation start, the same one the result uses'
     }
 
-    It 'still refuses to store an invocation longer than the ceiling (E192)' {
-        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e192-over-ceiling')
+    # Feature 207 E215 (the reviewer session's ruling, 18:1x local, 24 Dec): an invoked run never ends without a terminal
+    # record. Round 12 was invoked, the laptop slept, and the monotonic clock (which counts sleep) measured about 10,004 s
+    # against the 7,330 s ceiling: the ingest refused duration_ms, specrew-review.ps1 exited with an engine error line, and
+    # the run was left with no result, its claim held and its slot spent, so the next launch was claim-contended until a
+    # manual reconcile. The E195 rule stays: an over-bound invoked result is never accepted as a review, even a complete
+    # pass. The run is closed as the reconciler closes one: non-approving, duration 0 marked unmeasurable, claim retired.
+    It 'closes an invocation that outlived its duration bound with a stored non-approving result, and the next launch is not claim-contended (E215)' {
+        $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'e215-over-bound') -Slots 2
         $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T00:00:00Z').AddSeconds($_).ToString('o') })
         $ceiling = [long](Get-ReviewAuthorityTimingLimits).max_duration_ms
+        # The clock jumps past the bound between the invocation's start and its end, as a machine that slept would.
         $clock = New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(0, 100, (100 + $ceiling + 1))
-        { Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) -Runtime (New-ReviewFixtureRuntimePort) } |
-            Should -Throw '*out-of-range:duration_ms*'
+        $result = $null
+        { $script:e215Result = Invoke-OrchestratorFixture -Context $context -ClockPort $clock -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate)) -Runtime (New-ReviewFixtureRuntimePort) } |
+            Should -Not -Throw -Because 'an invoked run never ends without a terminal record'
+        $result = $script:e215Result
+        $result.status | Should -Be 'terminal' -Because $result.reason
+        $result.invoked | Should -BeTrue
+        $stored = Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-one/result.json') | ConvertFrom-Json
+        [long]$stored.duration_ms | Should -Be 0 -Because 'an interval beyond the bound is not a measurement (Resolve-ReviewAuthorityMeasuredDuration)'
+        [string]$stored.failure_reason | Should -Match 'duration-unmeasurable' -Because 'the stored reason marks the duration as not measured, as E195 does'
+        [string]$stored.failure_reason | Should -Match 'time bound'
+        [bool]$stored.can_approve_current | Should -BeFalse -Because 'an over-bound invoked result is never accepted as a review, even a complete pass (E195)'
+        [string]$stored.completion | Should -Not -Be 'complete'
+        [string]$stored.verdict | Should -Be 'incomplete'
+        [bool]$stored.review_collected | Should -BeFalse -Because 'the round is not charged and its answers close nothing'
+        (Test-ReviewResultSpendsRound -Result $stored) | Should -BeFalse
+        [string]$result.duration_bound_note | Should -Match 'time bound' -Because 'the person is told what happened in plain words'
+        [string]$result.duration_bound_note | Should -Match 'next review round can launch'
+        @(Get-ReviewAuthorityCampaignFacts -StoreRoot $context.store -CampaignId cmp-demo -Kind spend).Count | Should -Be 1 -Because 'the slot was spent when the reviewer was invoked'
+        (Get-ReviewAuthorityActiveClaim -Facts @(Get-ReviewAuthorityClaimFacts -StoreRoot $context.store -CampaignId cmp-demo -TargetLineage lin-code)) | Should -BeNullOrEmpty -Because 'the claim is retired with the run'
+
+        $snapshotTwo = Join-Path $TestDrive 'e215-over-bound/snapshot-two'; New-Item -ItemType Directory -Path $snapshotTwo -Force | Out-Null
+        $next = Invoke-OrchestratorFixture -Context $context -Run 'run-two' -Reservation 'res-two' -Target (New-ReviewFixtureTargetPort -SnapshotPath $snapshotTwo -TargetDigest digest-two) -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate -Run 'run-two' -Digest 'digest-two')) -Runtime (New-ReviewFixtureRuntimePort)
+        [string]$next.reason | Should -Not -Match 'claim' -Because 'the next launch is not claim-contended'
+        $next.status | Should -Be 'terminal' -Because $next.reason
+        $next.result.can_approve_current | Should -BeTrue
+    }
+
+    It 'carries the duration-bound note to the person: the command keeps it and the review command renders it (E215)' {
+        $orchestratorText = Get-Content -Raw -LiteralPath $script:OrchestratorPath
+        $commandStart = $orchestratorText.IndexOf('function Invoke-ReviewCampaignCommand')
+        $commandStart | Should -BeGreaterThan -1
+        $commandEnd = $orchestratorText.IndexOf("`nfunction ", $commandStart + 10)
+        $orchestratorText.Substring($commandStart, $commandEnd - $commandStart) | Should -Match 'duration_bound_note' -Because 'the projection to the review command keeps the note'
+        $cliText = Get-Content -Raw -LiteralPath (Join-Path $script:RepoRoot 'scripts/specrew-review.ps1')
+        $cliText | Should -Match 'duration_bound_note' -Because 'the review command shows the note where the person is standing'
     }
 
     # Feature 207 E195: a result whose reviewer never started (preflight-failed, claim-contended, launch-failed) measures
