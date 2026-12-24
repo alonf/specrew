@@ -107,13 +107,31 @@ function Get-ReviewRecoverySnapshot {
     }
 }
 
+# Feature 207 round 14: how far the uptime clock and the UTC clock may disagree and still measure one interval.
+$script:ReviewRecoveryClockToleranceMs = 60000L
+
 function Get-ReviewRecoveryDurationMilliseconds {
     # The interval from the invocation's start to this recovery, its published duration, and whether it is a measurement.
     # A reboot resets the monotonic source and a long administrative delay is not reviewer runtime. In either case the
     # original interval is unavailable, so the duration is zero rather than a clamped or fabricated one. The flag used to be
     # dropped here, so an over-bound run was ingested as a zero-length one with its answers intact (207 round 13).
+    # 207 round 14 (finding-83b48d8d4beb3719; the reviewer session's ruling, 23:56 local, 24 Dec): two uptimes subtract to an
+    # interval only on one boot, and a reboot need not make the difference negative. The recovery fact also names the start
+    # by the UTC clock. Across a reboot the UTC interval exceeds the uptime difference by at least the uptime the machine
+    # had at the invocation, so the interval is measured only when both clocks give it, within the tolerance. A UTC step
+    # either way, and a suspend where uptime does not count it (Linux, macOS), read as unmeasurable too. A start that either
+    # clock does not name is unmeasurable, never taken from the other. observed_ms is then -1, which
+    # Resolve-ReviewInvokedDurationBound reads as it reads any interval that is no measurement.
     param([Parameter(Mandatory)]$Fact, [Parameter(Mandatory)]$ClockPort)
-    $observed = [long](& $ClockPort.monotonic_ms) - [long]$Fact.invocation_started_monotonic_ms
+    $observed = -1L
+    $startMono = Get-ReviewAuthorityProperty -Object $Fact -Name 'invocation_started_monotonic_ms'
+    $startUtc = $null
+    try { $startUtc = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $Fact -Name 'invocation_started_at') -FieldName 'invocation_started_at' } catch { $startUtc = $null }
+    if ($null -ne $startMono -and $null -ne $startUtc) {
+        $byUptime = [long](& $ClockPort.monotonic_ms) - [long]$startMono
+        $byUtc = ((ConvertTo-ReviewAuthorityTimestamp -Value (& $ClockPort.utc_now) -FieldName 'recovery-clock') - $startUtc).TotalMilliseconds
+        if ([Math]::Abs($byUtc - $byUptime) -le $script:ReviewRecoveryClockToleranceMs) { $observed = $byUptime }
+    }
     $measured = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $observed -MaximumMs ([long](Get-ReviewAuthorityTimingLimits).max_duration_ms)
     return [pscustomobject]@{ observed_ms = $observed; duration_ms = [long]$measured.duration_ms; measurable = [bool]$measured.measurable }
 }
