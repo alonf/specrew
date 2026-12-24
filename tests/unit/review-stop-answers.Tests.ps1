@@ -451,6 +451,146 @@ $outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where
         @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'with no canonical defer entry the deferred Gap Ledger line still blocks closure'
     }
 
+    It 'a ledger value holding an invisible formatting character is refused by every ledger writer (207 E210, reopened after round 12)' {
+        # Round 12's unstored lead, verified read-only: 'de' + U+00AD (soft hyphen) + 'fer' passes the writer's regex guard,
+        # while PowerShell's -eq, -ceq, -in and switch compare culture-sensitively and treat it as 'defer'; so do a zero-width
+        # space and a zero-width joiner. The writers refuse any field value or title holding a Unicode format character
+        # (category Cf) or another default-ignorable code point, so no entry carries a word that reads differently to the
+        # writer's guard and to a reader.
+        $root = Join-Path $TestDrive 'e210-ignorable-writers'
+        New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e210-ignorable-writers.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$outcome = [ordered]@{}
+$marks = [ordered]@{ shy = [string][char]0x00AD; zwsp = [string][char]0x200B; zwj = [string][char]0x200D }
+$outcome.culture_equal = @($marks.Values | Where-Object { ('de' + $_ + 'fer') -ceq 'defer' }).Count
+foreach ($name in @($marks.Keys)) {
+    $word = 'de' + $marks[$name] + 'fer'
+    try {
+        $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @(('- **Decision ID**: e210-' + $name), ('- **Type**: ' + $word),
+            '- **Affected Iteration**: specs\001-fixture\iterations\001', '- **Approving Human**: Maintainer', '- **Next Action**: deferred to B5F-099')
+        $outcome[$name + '_type'] = 'written'
+    } catch { $outcome[$name + '_type'] = 'refused' }
+    try { $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title ('Routine ' + $marks[$name] + 'note') -Lines @('- **Note**: routine'); $outcome[$name + '_title'] = 'written' } catch { $outcome[$name + '_title'] = 'refused' }
+    try { $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @(('- **Note**: rou' + $marks[$name] + 'tine')); $outcome[$name + '_note'] = 'written' } catch { $outcome[$name + '_note'] = 'refused' }
+}
+try { $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @(('- **Note**: routine ' + [char]0x2014 + ' caf' + [char]0x00E9)); $outcome.plain = 'written' } catch { $outcome.plain = 'refused: ' + $_.Exception.Message }
+$outcome.entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root).Count
+$samples = @(0x00AD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x202E, 0x034F, 0x180E, 0x115F, 0xFE0F, 0xE0001, 0x1D173) | ForEach-Object { 'a' + [char]::ConvertFromUtf32($_) + 'b' }
+$samples += @('defer', ('B5F-099 ' + [char]0x2014 + ' note'), ('caf' + [char]0x00E9), ('na' + [char]0x00EF + 've'))
+$outcome.helper = if (Get-Command -Name Test-SpecrewLedgerTextHasIgnorableCharacter -ErrorAction SilentlyContinue) { @($samples | ForEach-Object { [bool](Test-SpecrewLedgerTextHasIgnorableCharacter -Text $_) }) } else { @('helper-missing') }
+[pscustomobject]$outcome | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $root) -join "`n") | ConvertFrom-Json
+        [int]$out.culture_equal | Should -Be 3 -Because 'the premise: PowerShell''s culture comparison treats each of these as defer'
+        foreach ($name in @('shy', 'zwsp', 'zwj')) {
+            [string]$out.($name + '_type') | Should -BeExactly 'refused' -Because "a Type value holding an invisible character ($name) is refused"
+            [string]$out.($name + '_title') | Should -BeExactly 'refused' -Because "a title holding an invisible character ($name) is refused"
+            [string]$out.($name + '_note') | Should -BeExactly 'refused' -Because "any field value holding an invisible character ($name) is refused, not only Type"
+        }
+        [string]$out.plain | Should -BeExactly 'written' -Because 'visible punctuation and accented letters are ordinary text'
+        [int]$out.entries | Should -Be 1 -Because 'only the plain entry reaches the ledger'
+        $expected = @($true) * 13 + @($false) * 4
+        @($out.helper) | Should -Be $expected
+        # The human's defer writer (HumanAuthorityStore, which cannot load shared-governance) holds the same rule.
+        $samples = @(0x00AD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x202E, 0x034F, 0x180E, 0x115F, 0xFE0F, 0xE0001, 0x1D173) | ForEach-Object { 'a' + [char]::ConvertFromUtf32($_) + 'b' }
+        $samples += @('defer', ('B5F-099 ' + [char]0x2014 + ' note'), ('caf' + [char]0x00E9), ('na' + [char]0x00EF + 've'))
+        @($samples | ForEach-Object { [bool](Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $_) }) | Should -Be $expected
+        $tokens = $null; $parseErrors = $null
+        $storeAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'scripts/internal/bootstrap/HumanAuthorityStore.ps1'), [ref]$tokens, [ref]$parseErrors)
+        $writer = $storeAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Write-SpecrewDeferDecisionEntry' }, $true)
+        $calls = @($writer.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Test-SpecrewDeferLedgerTextHasIgnorableCharacter' }, $true))
+        $checked = @($calls | ForEach-Object { $_.FindAll({ param($n) $n -is [Management.Automation.Language.VariableExpressionAst] }, $true) } | ForEach-Object { $_.VariablePath.UserPath }) | Sort-Object -Unique
+        foreach ($name in @('item', 'destination', 'text')) { $checked | Should -Contain $name -Because "the defer writer checks the typed $name before it writes" }
+    }
+
+    It 'every authority reader compares ledger field values ordinally, so an invisible character never reads as defer (207 E210, reopened after round 12)' {
+        # A ledger written by hand (or by any writer from before this fix) still holds what it holds; the readers that decide
+        # authority compare ordinally ([string]::Equals with Ordinal or OrdinalIgnoreCase), never with -eq, -ceq, -in or -ieq.
+        $root = Join-Path $TestDrive 'e210-ignorable-readers'
+        New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e210-ignorable-readers.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Root, [string]$FindingId)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$tokens = $null; $parseErrors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1'), [ref]$tokens, [ref]$parseErrors)
+foreach ($name in 'Get-ActiveGapLedgerLines', 'Test-NoGapClosurePolicy') {
+    $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$marks = [ordered]@{ shy = [string][char]0x00AD; zwsp = [string][char]0x200B; zwj = [string][char]0x200D }
+$lines = [Collections.Generic.List[string]]::new()
+$lines.Add('# Decisions Ledger'); $lines.Add('')
+foreach ($name in @($marks.Keys)) {
+    foreach ($line in @(('## 2026-12-24T10:00:00Z ' + [char]0x2014 + ' Deferred finding (hand-written, ' + $name + ')'), '', ('- **Decision ID**: defer-' + $name), ('- **Type**: de' + $marks[$name] + 'fer'),
+            '- **Affected Requirement**: (none)', '- **Affected Iteration**: specs\001-fixture\iterations\001', '- **Approving Human**: Maintainer',
+            '- **Recorded At**: 2026-12-24T10:00:00Z', '- **Next Action**: deferred to B5F-099', ('- **Deferred Item**: finding ' + $FindingId), '- **Destination**: B5F-099', '')) { $lines.Add($line) }
+}
+foreach ($line in @(('## 2026-12-24T10:00:00Z ' + [char]0x2014 + ' Authorization: planning'), '', '- **Decision ID**: authorization-feature-001-iter-001-planning',
+        ('- **Type**: authori' + $marks['zwsp'] + 'zation'), '- **Boundary**: planning', '- **Affected Iteration**: specs\001-fixture\iterations\001',
+        '- **Approving Human**: Maintainer', '- **Recorded At**: 2026-12-24T10:00:00Z', '- **Next Action**: plan', '')) { $lines.Add($line) }
+[IO.File]::WriteAllText((Join-Path $Root '.squad/decisions.md'), ($lines -join "`n"), [Text.UTF8Encoding]::new($false))
+$outcome = [ordered]@{}
+$outcome.parsed = @(Get-DecisionsLedgerEntries -ProjectRoot $Root).Count
+$outcome.approval_matched = @(@($marks.Keys) | Where-Object { $null -ne (Get-ApprovalReferenceRecord -ProjectRoot $Root -ApprovalRef ('defer-' + $_) -AllowedTypes @('decision', 'defer')).Entry })
+$outcome.typed_deferral_approved = @(@($marks.Keys) | Where-Object { [bool](Test-SpecrewTypedDeferralApproval -ProjectRoot $Root -ApprovalRecord (Get-ApprovalReferenceRecord -ProjectRoot $Root -ApprovalRef ('defer-' + $_))).Approved })
+$outcome.authorization_entries = @(Get-InteractionModelAuthorizationEntries -ProjectRoot $Root).Count
+$review = @('# Review', '', '## Gap Ledger', '', "- $FindingId (major): deferred to B5F-099 by the human at the review stop; see .squad\decisions.md", '')
+$errors = [Collections.Generic.List[string]]::new()
+Test-NoGapClosurePolicy -ReviewLines $review -ProjectRoot $Root -IterationDirectory (Join-Path $Root 'specs/001-fixture/iterations/001') `
+    -OverallVerdict 'accepted' -IterationStatus 'retro' -Errors $errors
+$outcome.closure_refusals = @($errors).Count
+[pscustomobject]$outcome | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $root -FindingId $script:FindingId) -join "`n") | ConvertFrom-Json
+        [int]$out.parsed | Should -Be 4 -Because 'the premise: the reader parses each hand-written entry with its invisible character'
+        @($out.approval_matched).Count | Should -Be 0 -Because 'an approval reference restricted to decision or defer entries does not match de<invisible>fer'
+        @($out.typed_deferral_approved).Count | Should -Be 0 -Because 'a de<invisible>fer entry is not the human''s deferral'
+        [int]$out.authorization_entries | Should -Be 0 -Because 'authori<zero-width space>zation is not an authorization entry'
+        [int]$out.closure_refusals | Should -BeGreaterThan 0 -Because 'the deferred Gap Ledger line has no canonical defer entry, so closure blocks'
+
+        # The class, statically: in every function that reads ledger entries for authority, no culture-sensitive comparison
+        # takes a ledger field (or the deferred item or boundary read from one) as an operand.
+        $fields = @('Type', 'Boundary', 'AffectedIteration', 'ApprovingHuman', 'DecisionId', 'AffectedRequirement', 'Title')
+        $derived = @('deferredItem', 'normalizedBoundary')
+        $operators = @('Ieq', 'Ine', 'Ceq', 'Cne', 'Iin', 'Inotin', 'Cin', 'Cnotin', 'Ilike', 'Inotlike', 'Clike', 'Cnotlike')
+        $isLedger = {
+            param($node)
+            while ($node -is [Management.Automation.Language.ConvertExpressionAst]) { $node = $node.Child }
+            if ($node -is [Management.Automation.Language.ParenExpressionAst]) { return ($node.Extent.Text -match 'Get-SpecrewDecisionDeferredItem') }
+            if ($node -is [Management.Automation.Language.VariableExpressionAst]) { return ($derived -contains $node.VariablePath.UserPath) }
+            if ($node -is [Management.Automation.Language.MemberExpressionAst] -and $node.Member -is [Management.Automation.Language.StringConstantExpressionAst]) { return ($fields -contains $node.Member.Value) }
+            return $false
+        }
+        $isNull = { param($node) $node -is [Management.Automation.Language.VariableExpressionAst] -and $node.VariablePath.UserPath -eq 'null' }
+        $readers = @(
+            @('extensions/specrew-speckit/scripts/shared-governance.ps1', @('Get-InteractionModelAuthorizationEntries', 'Get-ApprovalReferenceRecord', 'Test-SpecrewTypedDeferralApproval', 'Get-RoutingEvidenceRecords', 'Write-SpecrewItemDeferralAuthorization', 'Get-SpecrewDeferredReviewRowProblems')),
+            @('extensions/specrew-speckit/scripts/validate-governance.ps1', @('Test-NoGapClosurePolicy', 'Test-ReviewerRegressionDecisionsEntries', 'Add-InteractionModelValidationErrors')),
+            @('extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1', @('Get-RoutingFallbackCount'))
+        )
+        $offences = [Collections.Generic.List[string]]::new()
+        foreach ($reader in $readers) {
+            $tokens = $null; $parseErrors = $null
+            $fileAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot $reader[0]), [ref]$tokens, [ref]$parseErrors)
+            foreach ($name in $reader[1]) {
+                $fn = $fileAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+                $fn | Should -Not -BeNullOrEmpty -Because "$name is one of the ledger's authority readers"
+                foreach ($binary in @($fn.FindAll({ param($n) $n -is [Management.Automation.Language.BinaryExpressionAst] -and $operators -contains [string]$n.Operator }, $true))) {
+                    if ((& $isNull $binary.Left) -or (& $isNull $binary.Right)) { continue }
+                    if ((& $isLedger $binary.Left) -or (& $isLedger $binary.Right)) { $offences.Add(('{0}:{1} {2}' -f $reader[0], $binary.Extent.StartLineNumber, $binary.Extent.Text)) | Out-Null }
+                }
+            }
+        }
+        @($offences) | Should -BeNullOrEmpty -Because 'each such comparison is ordinal (Test-SpecrewLedgerValueEquals / Test-SpecrewLedgerValueIn)'
+    }
+
     It 'a lock file is unlinked on release only on Windows, in both lock implementations, and a second holder never acquires while the first holds (207 E211, reopened by round 11)' {
         # Round 11's unstored candidate on finding-a8fcaa7bca639b53: off Windows, A closes its lock, B acquires that file, A
         # unlinks the path, and C opens a new lock file, so B and C both hold "the" lock. Windows refuses the unlink while
