@@ -424,6 +424,33 @@ $outcome.defer_entries = @($entries | Where-Object { $_.Type -eq 'defer' }).Coun
         @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'the deferred Gap Ledger line has no canonical defer entry, so closure still blocks'
     }
 
+    It 'a bare dash line does not join the next line into a field, so it cannot form a Type: defer line (207 E210, reopened by round 11)' {
+        # The same reader also allowed a newline between the leading dash and the field name: a '-' element followed by
+        # '**Type**: defer' passes the line guards (neither element is a '- **Type**:' line) and read as Type=defer.
+        $root = Join-Path $TestDrive 'e210-dash-split'
+        New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e210-dash-split.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$outcome = [ordered]@{}
+try {
+    $null = Add-DecisionsLedgerEntry -ProjectRoot $Root -Title 'Routine note' -Lines @('- **Decision ID**: e210-dash-split', '-', '**Type**: defer',
+        '- **Affected Iteration**: specs\001-fixture\iterations\001', '- **Approving Human**: Maintainer', '- **Next Action**: deferred to B5F-099')
+    $outcome.dash_split = 'written'
+} catch { $outcome.dash_split = 'refused' }
+$outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where-Object { $_.Type -eq 'defer' }).Count
+[pscustomobject]$outcome | ConvertTo-Json -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $root) -join "`n") | ConvertFrom-Json
+        [int]$out.defer_entries | Should -Be 0 -Because 'a field begins on the line that holds its dash, or it is not a field'
+        $closure = script:Read-Closure -Project ([pscustomobject]@{ root = $root })
+        $closure.entries.Count | Should -Be 0
+        @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'with no canonical defer entry the deferred Gap Ledger line still blocks closure'
+    }
+
     It 'a typed authorization text that holds a Type: defer line is written only as quoted lines, and no reader counts it as a defer field (207 E210)' {
         $root = Join-Path $TestDrive 'e210-quoted'
         New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
