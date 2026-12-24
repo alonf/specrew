@@ -108,16 +108,14 @@ function Get-ReviewRecoverySnapshot {
 }
 
 function Get-ReviewRecoveryDurationMilliseconds {
+    # The interval from the invocation's start to this recovery, its published duration, and whether it is a measurement.
+    # A reboot resets the monotonic source and a long administrative delay is not reviewer runtime. In either case the
+    # original interval is unavailable, so the duration is zero rather than a clamped or fabricated one. The flag used to be
+    # dropped here, so an over-bound run was ingested as a zero-length one with its answers intact (207 round 13).
     param([Parameter(Mandatory)]$Fact, [Parameter(Mandatory)]$ClockPort)
-    $now = [long](& $ClockPort.monotonic_ms)
-    $started = [long]$Fact.invocation_started_monotonic_ms
-    $observed = $now - $started
-    $maximum = [long](Get-ReviewAuthorityTimingLimits).max_duration_ms
-    # A reboot resets the monotonic source and a long administrative delay is not reviewer runtime.
-    # In either case the original interval is unavailable, so publish zero recovery-duration rather
-    # than clamp or fabricate a bounded measurement. The result remains abandoned/non-approving.
-    # The one rule, shared with the pre-invocation writer (E195).
-    return [long](Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $observed -MaximumMs $maximum).duration_ms
+    $observed = [long](& $ClockPort.monotonic_ms) - [long]$Fact.invocation_started_monotonic_ms
+    $measured = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $observed -MaximumMs ([long](Get-ReviewAuthorityTimingLimits).max_duration_ms)
+    return [pscustomobject]@{ observed_ms = $observed; duration_ms = [long]$measured.duration_ms; measurable = [bool]$measured.measurable }
 }
 
 function ConvertTo-ReviewRecoveryTimestampString {
@@ -131,6 +129,7 @@ function Get-ReviewReconciliationLines {
     # What `specrew review --reconcile-run` prints: the sentence for the person first, when there is one, then the record.
     param([Parameter(Mandatory)]$Reconciled, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$RunId)
     if ($Reconciled.PSObject.Properties['message'] -and -not [string]::IsNullOrWhiteSpace([string]$Reconciled.message)) { [string]$Reconciled.message }
+    if ($Reconciled.PSObject.Properties['duration_bound_note'] -and -not [string]::IsNullOrWhiteSpace([string]$Reconciled.duration_bound_note)) { [string]$Reconciled.duration_bound_note }
     'review-reconciliation campaign={0} run_id={1} status={2} reason={3}' -f $CampaignId, $RunId, $Reconciled.status, $Reconciled.reason
     if ($null -ne $Reconciled.result) { 'verdict={0} completion={1} runtime_outcome={2}' -f $Reconciled.result.verdict, $Reconciled.result.completion, $Reconciled.result.runtime_outcome }
 }
@@ -196,8 +195,10 @@ function Invoke-ReviewRunReconciliation {
         try { $currentness = & $TargetPort.currentness $snapshot }
         catch { $currentness = [pscustomobject]@{ classification = 'unknown'; exact = $false; reason = 'recovery-currentness-check-failed' } }
     }
-    $duration = Get-ReviewRecoveryDurationMilliseconds -Fact $recovery -ClockPort $ClockPort
+    $measured = Get-ReviewRecoveryDurationMilliseconds -Fact $recovery -ClockPort $ClockPort
     $failure = 'restart-reconciliation: interrupted invoked run verified dead and closed as spent/abandoned'
+    # Feature 207 round 13 (finding-2370a0ff933d4267): the live path's decision, from the same helper.
+    $durationBound = Resolve-ReviewInvokedDurationBound -ObservedMs $measured.observed_ms -RuntimeOutcome abandoned -FailureReason $failure -AtRecovery
     # Feature 207 round 13 (finding-3ea8cce38126191d): the findings open before this result, for the report's list of answers
     # that name none of them exactly, as on the live path. Read-only and for the report alone.
     $openFindingIdsGiven = $null
@@ -206,9 +207,9 @@ function Invoke-ReviewRunReconciliation {
         catch { $openFindingIdsGiven = $null }
     }
     $ingress = Invoke-ReviewResultIngress -OpenFindingIds $openFindingIdsGiven -StoreRoot $StoreRoot -StagingRoot ([string]$recovery.staging_root) -CampaignId $CampaignId -RunId $RunId `
-        -TargetDigest ([string]$recovery.target_digest) -HarnessId ([string]$recovery.harness_id) -RuntimeOutcome abandoned -Invoked $true `
+        -TargetDigest ([string]$recovery.target_digest) -HarnessId ([string]$recovery.harness_id) -RuntimeOutcome ([string]$durationBound.runtime_outcome) -Invoked $true `
         -TerminationVerified $true -Containment ([string]$termination.containment) -Currentness ([string]$currentness.classification) `
-        -StartedAt (ConvertTo-ReviewRecoveryTimestampString -Value $recovery.invocation_started_at) -EndedAt $observedAt -DurationMs $duration -FailureReason $failure
+        -StartedAt (ConvertTo-ReviewRecoveryTimestampString -Value $recovery.invocation_started_at) -EndedAt $observedAt -DurationMs ([long]$durationBound.duration_ms) -FailureReason ([string]$durationBound.failure_reason) -OutsideDurationBound:([bool]$durationBound.outside_bound)
     if (-not $ingress.published) { return [pscustomobject]@{ status = 'blocked'; reason = $ingress.reason; actions = $actions; result = $null } }
 
     # The plan's validating boundary predates publication and may not list claim retirement yet.
@@ -254,5 +255,6 @@ function Invoke-ReviewRunReconciliation {
     return [pscustomobject]@{
         status = 'terminal'; reason = $ingress.reason; actions = $actions; result = $ingress.result
         result_path = $ingress.result_path; report_path = $ingress.report_path; cleanup = $cleanup
+        duration_bound_note = [string]$durationBound.note
     }
 }

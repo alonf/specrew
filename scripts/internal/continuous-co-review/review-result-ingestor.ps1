@@ -329,8 +329,40 @@ function Resolve-ReviewDeclaredCoverage {
     }
 }
 
-function Invoke-ReviewResultIngress {
-    [CmdletBinding()]
+function Resolve-ReviewInvokedDurationBound {
+    # Feature 207 E215 and round 13 (finding-2370a0ff933d4267; the reviewer session's ruling, 21:4x local, 24 Dec): THE ONE
+    # DECISION for an invoked run whose interval is not a measurement within its bound, used by the live terminal path and by
+    # --reconcile-run, so the two cannot drift. The duration is 0 and the reason says duration-unmeasurable; the outcome is not
+    # a review (a containment violation is kept); and outside_bound goes to the ingest, which then collects no review.
+    # -AtRecovery: the reconciler measures up to the reconcile, not up to the reviewer's end, which nothing recorded. A late
+    # reconcile or a reboot is therefore outside the bound too, and the words say so rather than claim the review ran long.
+    param(
+        [Parameter(Mandatory)][long]$ObservedMs,
+        [Parameter(Mandatory)][string]$RuntimeOutcome,
+        [AllowNull()][AllowEmptyString()][string]$FailureReason,
+        [switch]$AtRecovery
+    )
+    $measured = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $ObservedMs -MaximumMs ([long](Get-ReviewAuthorityTimingLimits).max_duration_ms)
+    if ([bool]$measured.measurable) {
+        return [pscustomobject]@{ outside_bound = $false; duration_ms = [long]$measured.duration_ms; runtime_outcome = $RuntimeOutcome; failure_reason = $FailureReason; note = '' }
+    }
+    if ($AtRecovery) {
+        $boundReason = 'duration-bound-exceeded: the run could not be shown to have ended within its time bound (it was recovered too late, or the machine slept or restarted), so the round was closed without a result; duration-unmeasurable'
+        $note = 'This run could not be shown to have ended within its time bound - for example, because the computer slept or restarted, or the recovery ran much later - so the round was closed without a result. Nothing from it counts as a review, and the next review round can launch.'
+    }
+    else {
+        $boundReason = 'duration-bound-exceeded: the review ran past its time bound (for example, the machine slept while it ran), so the round was closed without a result; duration-unmeasurable'
+        $note = 'The review ran past its time bound - for example, because the computer slept while it ran - so this round was closed without a result. Nothing from it counts as a review, and the next review round can launch.'
+    }
+    $reason = if ([string]::IsNullOrWhiteSpace($FailureReason)) { $boundReason } else { $boundReason + '; ' + $FailureReason }
+    return [pscustomobject]@{
+        outside_bound = $true; duration_ms = [long]$measured.duration_ms
+        runtime_outcome = $(if ($RuntimeOutcome -ceq 'containment-violated') { $RuntimeOutcome } else { 'abandoned' })
+        failure_reason = (ConvertTo-ReviewAuthorityBoundedText -Value $reason -MaximumLength 1900); note = $note
+    }
+}
+
+function Invoke-ReviewResultIngress {    [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$StoreRoot,
         [Parameter(Mandatory)][string]$StagingRoot,

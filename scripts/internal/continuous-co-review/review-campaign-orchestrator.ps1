@@ -3854,20 +3854,15 @@ function Invoke-ReviewCampaignRun {
         # RECORD. The monotonic source counts time the machine spent asleep, so a review that ran across a sleep measures
         # past the invocation-derived ceiling, and the store refuses such a duration. Round 12 measured about 10,004 s
         # against 7,330 s after a laptop sleep: the refusal threw out of the review command, and the run kept no result,
-        # held its claim and blocked the next launch until a manual reconcile. The run is closed here as the reconciler
-        # closes one: the one rule for an interval that is not a measurement (0, marked unmeasurable), an outcome that is
-        # not a review, and no review collected even for a complete candidate - the E195 rule that an over-bound invoked
-        # result is never accepted as a review. The claim is released with the published result below; the slot stays spent.
-        $durationBoundNote = ''
-        $measuredDuration = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs ([long]$duration) -MaximumMs ([long](Get-ReviewAuthorityTimingLimits).max_duration_ms)
-        $outsideDurationBound = -not [bool]$measuredDuration.measurable
+        # held its claim and blocked the next launch until a manual reconcile. Resolve-ReviewInvokedDurationBound decides it,
+        # for this path and the reconciler's alike: no review is collected even for a complete candidate - the E195 rule that
+        # an over-bound invoked result is never accepted as a review. The claim is released with the published result below;
+        # the slot stays spent.
+        $durationBound = Resolve-ReviewInvokedDurationBound -ObservedMs ([long]$duration) -RuntimeOutcome $runtimeOutcome -FailureReason $failureReason
+        $outsideDurationBound = [bool]$durationBound.outside_bound
+        $durationBoundNote = [string]$durationBound.note
         if ($outsideDurationBound) {
-            $duration = [long]$measuredDuration.duration_ms
-            if ($runtimeOutcome -cne 'containment-violated') { $runtimeOutcome = 'abandoned' }
-            $boundReason = 'duration-bound-exceeded: the review ran past its time bound (for example, the machine slept while it ran), so the round was closed without a result; duration-unmeasurable'
-            $failureReason = if ([string]::IsNullOrWhiteSpace($failureReason)) { $boundReason } else { $boundReason + '; ' + $failureReason }
-            $failureReason = ConvertTo-ReviewAuthorityBoundedText -Value $failureReason -MaximumLength 1900
-            $durationBoundNote = 'The review ran past its time bound - for example, because the computer slept while it ran - so this round was closed without a result. Nothing from it counts as a review, and the next review round can launch.'
+            $duration = [long]$durationBound.duration_ms; $runtimeOutcome = [string]$durationBound.runtime_outcome; $failureReason = [string]$durationBound.failure_reason
         }
         $startedAt = ConvertTo-ReviewObservedTimestampString -Value $spends[0].invocation_started_at
         $degradeReason = if ($DesignContextEmpty) { 'DESIGN_CONTEXT_EMPTY: no spec, design analysis, or formal contract resolved; this run is partial evidence and cannot approve the current target.' } else { $null }
