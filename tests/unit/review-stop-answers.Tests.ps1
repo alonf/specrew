@@ -277,6 +277,33 @@ Describe 'one typed turn lands once, whatever its capture says (207 round 14)' {
         @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
     }
 
+    It 'a replaced line''s own fact is marked, is never the finding''s disposition whatever its time, and its turn lands in no campaign' {
+        $project = script:New-AnswerProject -Name 'once-replaced-fact' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+        Start-Sleep -Milliseconds 20
+        script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+        $null = script:Invoke-Landing -Project $project
+        $folder = Join-Path $project.store "campaigns/$($script:CampaignId)/finding-dispositions"
+        $replaced = @(Get-ChildItem -LiteralPath $folder -Filter '*.json' | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } | Where-Object { $_.answer -ceq 'drop' })
+        $replaced.Count | Should -Be 1
+        [string]$replaced[0].authorization_ref | Should -BeLike 'superseded-by:typed-stop-answer:*'
+        # The same mark on a fact dated after the fix: a clock that stepped back between landings would give one.
+        $null = Add-ReviewCampaignFindingDisposition -StoreRoot $project.store -CampaignId $script:CampaignId -FindingKey 'finding-0123456789abcdef' -Answer drop `
+            -AuthorizationRef ([string]$replaced[0].authorization_ref) -ObservedAt ([DateTimeOffset]::UtcNow.AddHours(1).ToString('o')) -TurnIdentity ([string]$replaced[0].turn_identity)
+        script:Get-AnswerNewest -Project $project | Should -BeExactly 'fix'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
+        # The replaced capture, offered to another campaign's open stop on the same run.
+        $other = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '002'
+        $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
+        $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $project.store -Fact (New-ReviewCampaignPendingPauseFact -CampaignId $other -RunId 'run-answer-stop-1' `
+                -TargetDigest ('b' * 40) -Decision $decision -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -StopKind 'c-judgment' -StopReason 'fixture')
+        script:Edit-AnswerCapture -Project $project -Filter 'drop-*.json' -Change @{ spent_at = $null; campaign_id = $other; stop_kind = 'c-judgment' }
+        $elsewhere = Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $other
+        @($elsewhere.landed).Count | Should -Be 0
+        @($elsewhere.skipped | ForEach-Object { [string]$_.reason }) | Should -Be @('already-applied')
+    }
+
     It 'free text that answered one judgment stop does not answer a later one' {
         $project = script:New-AnswerProject -Name 'once-judgment' -Kind 'c-judgment' -Reason 'containment-violated'
         script:Invoke-Typed -Project $project -Text 'Run it again on copilot and tell me if it writes again.'
