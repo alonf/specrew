@@ -503,6 +503,90 @@ $outcome.platform_kept = [IO.File]::Exists($target + '.lock')
         [bool]$out.platform_kept | Should -Be (-not [bool]$out.platform_windows) -Because 'Invoke-WithFileLock releases through the same decision on the platform it runs on'
     }
 
+    It 'a failed atomic write and the workshop authority store unlink a lock file only on Windows, even while its holder still holds it (207 E211, completed after round 11, found in CI triage)' {
+        # Remove-OrphanedAtomicWriteArtifacts runs in the catch of Write-Utf8FileAtomic and of sync-boundary-state's
+        # Write-FileAtomically, usually inside Invoke-WithFileLock while the caller still holds <path>.lock. It deleted that
+        # lock file unconditionally: off Windows an unlink of a held lock, the release-then-delete shape E211 forbids (a
+        # waiting writer then locks a new file while the failing holder has not finished). The workshop authority store's
+        # two writers deleted their lock files on every release. Windows keeps its deletes; off Windows nothing unlinks.
+        $work = Join-Path $TestDrive 'e211-completed'
+        New-Item -ItemType Directory -Path $work -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e211-completed.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Work)
+$ErrorActionPreference = 'Stop'
+$outcome = [ordered]@{}
+function Get-E211Function([string]$Rel, [string]$Name) {
+    $tokens = $null; $parseErrors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot $Rel), [ref]$tokens, [ref]$parseErrors)
+    return $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $Name }, $true)
+}
+function Resolve-ProjectPath { param([string]$Path) return $Path }
+$orphan = Get-E211Function 'extensions/specrew-speckit/scripts/shared-governance.ps1' 'Remove-OrphanedAtomicWriteArtifacts'
+. ([scriptblock]::Create($orphan.Extent.Text))
+foreach ($onWindows in @($true, $false)) {
+    $target = Join-Path $Work ('atomic-{0}.txt' -f $onWindows)
+    $lock = $target + '.lock'
+    $temp = $target + '.0123456789abcdef.tmp'
+    [IO.File]::WriteAllText($temp, 'partial')
+    $held = [IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $errors = @()
+    try { Remove-OrphanedAtomicWriteArtifacts -Path $target -TempPath $temp -OnWindows:$onWindows } catch { $errors += $_.Exception.Message }
+    $keptWhileHeld = [IO.File]::Exists($lock)
+    $held.Dispose()
+    try { Remove-OrphanedAtomicWriteArtifacts -Path $target -TempPath $null -OnWindows:$onWindows } catch { $errors += $_.Exception.Message }
+    $outcome[('orphan-{0}' -f $(if ($onWindows) { 'windows' } else { 'unix' }))] = [ordered]@{
+        errors = ($errors -join ' | '); temp_removed = -not [IO.File]::Exists($temp); kept_while_held = $keptWhileHeld; kept_unheld = [IO.File]::Exists($lock)
+    }
+}
+$release = Get-E211Function 'extensions/specrew-speckit/scripts/workshop-authority-store.ps1' 'Complete-SpecrewWorkshopLockRelease'
+$outcome.workshop_release = ($null -ne $release)
+if ($null -ne $release) {
+    . ([scriptblock]::Create($release.Extent.Text))
+    foreach ($onWindows in @($true, $false)) {
+        $lock = Join-Path $Work ('workshop-{0}.jsonl.lock' -f $onWindows)
+        $first = [IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $blocked = try { ([IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)).Dispose(); $false } catch [IO.IOException] { $true }
+        Complete-SpecrewWorkshopLockRelease -LockStream $first -LockPath $lock -OnWindows:$onWindows
+        $kept = [IO.File]::Exists($lock)
+        $second = [IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $blockedAgain = try { ([IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)).Dispose(); $false } catch [IO.IOException] { $true }
+        $second.Dispose()
+        $outcome[('workshop-{0}' -f $(if ($onWindows) { 'windows' } else { 'unix' }))] = [ordered]@{ blocked = $blocked; kept = $kept; blocked_again = $blockedAgain }
+    }
+}
+foreach ($writer in 'Write-SpecrewWorkshopRepairAuthorization', 'Write-SpecrewWorkshopAuthorityReceipt') {
+    $fn = Get-E211Function 'extensions/specrew-speckit/scripts/workshop-authority-store.ps1' $writer
+    $commands = @($fn.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true))
+    $outcome[$writer] = [ordered]@{
+        lock_deletes = @($commands | Where-Object { $_.GetCommandName() -eq 'Remove-Item' -and $_.Extent.Text -match '\$lockPath' }).Count
+        releases     = @($commands | Where-Object { $_.GetCommandName() -eq 'Complete-SpecrewWorkshopLockRelease' }).Count
+    }
+}
+[pscustomobject]$outcome | ConvertTo-Json -Depth 4 -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Work $work) -join "`n") | ConvertFrom-Json
+        foreach ($side in 'windows', 'unix') {
+            $o = $out.('orphan-' + $side)
+            [string]$o.errors | Should -BeNullOrEmpty -Because 'the orphan cleanup takes the same -OnWindows decision as the two release functions'
+            [bool]$o.temp_removed | Should -BeTrue -Because 'the failed write''s temp file is still cleaned up'
+        }
+        [bool]$out.'orphan-unix'.kept_while_held | Should -BeTrue -Because 'off Windows a failed write never unlinks the lock file its holder still holds'
+        [bool]$out.'orphan-unix'.kept_unheld | Should -BeTrue -Because 'off Windows the lock file is never unlinked'
+        [bool]$out.'orphan-windows'.kept_unheld | Should -BeFalse -Because 'Windows keeps its delete of a lock file nobody holds, as before'
+        [bool]$out.workshop_release | Should -BeTrue -Because 'the workshop authority store releases its lock through one decision'
+        foreach ($side in 'windows', 'unix') {
+            [bool]$out.('workshop-' + $side).blocked | Should -BeTrue -Because 'a second holder cannot open the lock while the first holds it'
+        }
+        [bool]$out.'workshop-windows'.kept | Should -BeFalse -Because 'Windows keeps delete-on-release'
+        [bool]$out.'workshop-unix'.kept | Should -BeTrue -Because 'off Windows the lock file is never unlinked'
+        [bool]$out.'workshop-unix'.blocked_again | Should -BeTrue -Because 'the kept lock file still excludes the next holder'
+        foreach ($writer in 'Write-SpecrewWorkshopRepairAuthorization', 'Write-SpecrewWorkshopAuthorityReceipt') {
+            [int]$out.$writer.lock_deletes | Should -Be 0 -Because "$writer no longer deletes its lock file itself"
+            [int]$out.$writer.releases | Should -BeGreaterOrEqual 1 -Because "$writer releases through Complete-SpecrewWorkshopLockRelease"
+        }
+    }
+
     It 'a typed authorization text that holds a Type: defer line is written only as quoted lines, and no reader counts it as a defer field (207 E210)' {
         $root = Join-Path $TestDrive 'e210-quoted'
         New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null
