@@ -1468,6 +1468,10 @@ if ($Live) {
                         $restoredNote = [string](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'slot_restored_note')
                         if (-not [string]::IsNullOrWhiteSpace($restoredNote)) { Write-Host $restoredNote -ForegroundColor Cyan }
                     }
+                    # Feature 207 E215: a run closed because it outlived its duration bound (the machine slept) says so in plain
+                    # words, and that the next round can launch - not only the machine reason above.
+                    $durationBoundNote = [string](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'duration_bound_note')
+                    if (-not [string]::IsNullOrWhiteSpace($durationBoundNote)) { Write-Host $durationBoundNote -ForegroundColor Cyan }
                     if ([string]$campaignRun.result.runtime_outcome -ceq 'timed-out') {
                         $windowText = if ($campaignRun.PSObject.Properties['resolved_timeout_seconds']) { [string]$campaignRun.resolved_timeout_seconds } else { [string]$tos }
                         Write-Host ("The review ran out of time after {0} seconds, so it produced no usable result. Reviews of this size often need a longer window: raise co_review_timeout_seconds in .specrew/config.yml, or pass --timeout-seconds on the next run, then run the review again." -f $windowText) -ForegroundColor Yellow

@@ -3453,6 +3453,8 @@ function Invoke-ReviewCampaignCommand {
         pause = (Get-ReviewAuthorityProperty -Object $run -Name 'pause')
         slot_restored = [bool](Get-ReviewAuthorityProperty -Object $run -Name 'slot_restored')
         slot_restored_note = [string](Get-ReviewAuthorityProperty -Object $run -Name 'slot_restored_note')
+        # Feature 207 E215: the plain-words note for a run closed because it outlived its duration bound.
+        duration_bound_note = [string](Get-ReviewAuthorityProperty -Object $run -Name 'duration_bound_note')
         continuation_authorized = $true
         diagnostics = Get-ReviewProgressDiagnostics -Events @($progressCollector.events)
     }
@@ -3812,6 +3814,25 @@ function Invoke-ReviewCampaignRun {
         # Feature 207 E192: from the invocation's start, the interval started_at opens (a spend exists, so the start was read).
         $durationStartMono = if ($null -ne $invocationClock.monotonic_ms) { [long]$invocationClock.monotonic_ms } else { $attemptMono }
         $duration = [Math]::Max(0, (Read-ReviewClockMonotonic -ClockPort $ClockPort) - $durationStartMono)
+        # Feature 207 E215 (the reviewer session's ruling, 18:1x local, 24 Dec): AN INVOKED RUN NEVER ENDS WITHOUT A TERMINAL
+        # RECORD. The monotonic source counts time the machine spent asleep, so a review that ran across a sleep measures
+        # past the invocation-derived ceiling, and the store refuses such a duration. Round 12 measured about 10,004 s
+        # against 7,330 s after a laptop sleep: the refusal threw out of the review command, and the run kept no result,
+        # held its claim and blocked the next launch until a manual reconcile. The run is closed here as the reconciler
+        # closes one: the one rule for an interval that is not a measurement (0, marked unmeasurable), an outcome that is
+        # not a review, and no review collected even for a complete candidate - the E195 rule that an over-bound invoked
+        # result is never accepted as a review. The claim is released with the published result below; the slot stays spent.
+        $durationBoundNote = ''
+        $measuredDuration = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs ([long]$duration) -MaximumMs ([long](Get-ReviewAuthorityTimingLimits).max_duration_ms)
+        $outsideDurationBound = -not [bool]$measuredDuration.measurable
+        if ($outsideDurationBound) {
+            $duration = [long]$measuredDuration.duration_ms
+            if ($runtimeOutcome -cne 'containment-violated') { $runtimeOutcome = 'abandoned' }
+            $boundReason = 'duration-bound-exceeded: the review ran past its time bound (for example, the machine slept while it ran), so the round was closed without a result; duration-unmeasurable'
+            $failureReason = if ([string]::IsNullOrWhiteSpace($failureReason)) { $boundReason } else { $boundReason + '; ' + $failureReason }
+            $failureReason = ConvertTo-ReviewAuthorityBoundedText -Value $failureReason -MaximumLength 1900
+            $durationBoundNote = 'The review ran past its time bound - for example, because the computer slept while it ran - so this round was closed without a result. Nothing from it counts as a review, and the next review round can launch.'
+        }
         $startedAt = ConvertTo-ReviewObservedTimestampString -Value $spends[0].invocation_started_at
         $degradeReason = if ($DesignContextEmpty) { 'DESIGN_CONTEXT_EMPTY: no spec, design analysis, or formal contract resolved; this run is partial evidence and cannot approve the current target.' } else { $null }
         # W33. Whether the tree the controller FROZE holds source at all. The ingestor needs this to
@@ -3831,7 +3852,7 @@ function Invoke-ReviewCampaignRun {
         }
         catch { $targetHasSource = $false }
         $reviewerHostRan = if ($HarnessPort.PSObject.Properties['host'] -and -not [string]::IsNullOrWhiteSpace([string]$HarnessPort.host)) { [string]$HarnessPort.host } else { [string]$HarnessPort.id }
-        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path)
+        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path) -OutsideDurationBound:$outsideDurationBound
         if ($ingress.published) {
             Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition released -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort) | Out-Null
             $findingCount = if ($ingress.candidate_category -ceq 'valid' -and [string]$ingress.result.completion -ceq 'complete' -and [string]$ingress.result.validation -ceq 'valid') { @($ingress.result.findings).Count } else { $null }
@@ -3869,7 +3890,7 @@ function Invoke-ReviewCampaignRun {
                 }
                 catch { $null = $_ }
             } }
-            return [pscustomobject]@{ status = 'terminal'; reason = $ingress.reason; invoked = $true; result = $ingress.result; result_path = $ingress.result_path; report_path = $ingress.report_path; pause = $roundPause }
+            return [pscustomobject]@{ status = 'terminal'; reason = $ingress.reason; invoked = $true; result = $ingress.result; result_path = $ingress.result_path; report_path = $ingress.report_path; pause = $roundPause; duration_bound_note = $durationBoundNote }
         }
         # A reviewer tree may still be using the frozen target. Recovery owns disposal after it proves
         # termination; removing the worktree here could race a live process or strand an OS-specific

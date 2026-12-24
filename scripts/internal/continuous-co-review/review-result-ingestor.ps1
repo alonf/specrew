@@ -341,7 +341,11 @@ function Invoke-ReviewResultIngress {
         [AllowNull()][string]$TargetRoot,
         [object[]]$PriorFindings = @(),
         # Feature 203 T008 (FR-009): the reviewer that ran, recorded on the result so its infrastructure failures count.
-        [AllowEmptyString()][string]$ReviewerHost = ''
+        [AllowEmptyString()][string]$ReviewerHost = '',
+        # Feature 207 E215: the invocation outlived its duration bound (the machine slept, or the controller was suspended).
+        # The E195 rule holds: such a run is never accepted as a review, whatever its candidate holds, so no review is
+        # collected - the round is not charged and its answers close nothing. Its findings, if any, stay as partial evidence.
+        [switch]$OutsideDurationBound
     )
     $paths = Get-ReviewRunStagingPaths -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId
     $candidateLimits = Get-ReviewAuthorityCandidateLimits
@@ -441,7 +445,7 @@ function Invoke-ReviewResultIngress {
         # controller's degrades: a complete review delivered by a run that then exited badly is still a review the human
         # paid for, and a timed-out run with half a review is not.
         # SPECREW-AUTHORITY-CONTROL: review-result-produced
-        review_collected = [bool]($candidateRead.valid -and $null -ne $candidateRead.candidate -and [string]$candidateRead.candidate.completion -ceq 'complete')
+        review_collected = [bool](-not $OutsideDurationBound -and $candidateRead.valid -and $null -ne $candidateRead.candidate -and [string]$candidateRead.candidate.completion -ceq 'complete')
     }
     if (-not [string]::IsNullOrWhiteSpace($ReviewerHost)) { $result | Add-Member -NotePropertyName reviewer_host -NotePropertyValue $ReviewerHost.Trim().ToLowerInvariant() }
     # Feature 203 T008 step (iii) (2026-11-09 ruling): the reviewer's answer to each open finding it was given, carried into
