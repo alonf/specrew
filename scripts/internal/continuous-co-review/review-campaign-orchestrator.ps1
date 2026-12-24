@@ -1711,7 +1711,7 @@ function Add-ReviewCampaignOpenFindingsToScope {
     if ($findings.Count -eq 0) { return $ReviewScope }
     $lines = [Collections.Generic.List[string]]::new()
     $lines.Add('') | Out-Null
-    $lines.Add('Open findings from earlier rounds. For each one, say in finding_resolutions whether it is resolved in the files as they are now (status "resolved") or not (status "still-open"). Do not report them again as new findings.') | Out-Null
+    $lines.Add('Open findings from earlier rounds. For each one, say in finding_resolutions whether it is resolved in the files as they are now (status "resolved") or not (status "still-open"). Do not report them again as new findings. If you have no new findings, the verdict follows these answers: "pass" when every one is resolved, or "findings" with an empty findings array when any is still-open; a still-open answer keeps that finding open whatever the verdict.') | Out-Null
     foreach ($finding in $findings) {
         $location = $finding.location
         $where = if ($null -eq $location) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) }

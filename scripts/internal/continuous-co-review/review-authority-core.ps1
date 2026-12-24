@@ -916,7 +916,17 @@ function Test-ReviewAuthorityContractObject {
         if ($completion -ceq 'partial' -and $verdict -cne 'incomplete') { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:partial-requires-incomplete-verdict' }
         if ($completion -ceq 'complete' -and $verdict -ceq 'incomplete') { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:complete-cannot-be-incomplete' }
         if ($verdict -ceq 'pass' -and $findingCount -gt 0) { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:pass-cannot-have-findings' }
-        if ($verdict -ceq 'findings' -and $findingCount -eq 0) { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:findings-verdict-requires-findings' }
+        if ($verdict -ceq 'findings' -and $findingCount -eq 0) {
+            # Feature 207 E214: with no new findings, the verdict follows the finding_resolutions answers, so "findings" with an
+            # empty findings array is legal only when an earlier finding is answered still-open. "pass" with a still-open answer
+            # stays legal too; the still-open answer keeps that finding open whatever the verdict.
+            # The property reader returns an array unenumerated: assigned first, then piped, so each answer is its own item.
+            $answers = Get-ReviewAuthorityProperty -Object $InputObject -Name 'finding_resolutions'
+            $stillOpenAnswers = @($answers | Where-Object {
+                    $null -ne $_ -and $_ -isnot [string] -and [string](Get-ReviewAuthorityProperty -Object $_ -Name 'status') -ceq 'still-open'
+                })
+            if ($stillOpenAnswers.Count -eq 0) { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:findings-verdict-requires-findings' }
+        }
     }
     elseif ($ContractName -ceq 'ReviewResult') {
         $completion = [string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'completion')
