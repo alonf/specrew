@@ -246,7 +246,7 @@ above); none was deferred or dropped.
 | 10 | E213, `finding-19c9a53186ac28cb` (major) | `shared-governance.ps1:4218` | `7fa2fc796` | `6495576ec` | round 13 |
 | 13 | `finding-3ea8cce38126191d` (major) | `review-campaign-orchestrator.ps1:1694` | `4b6ffcbef` | `aacd58f23` | round 14 |
 | 13 | `finding-2370a0ff933d4267` (major) | `review-run-reconciler.ps1:199` | `5ed766a25` | `617f4f0e6` | round 14 |
-| 14 | `finding-9b4c3d28f313a987` (major) | `HumanAuthorityStore.ps1:4626` | `6a1322d29`, `d02a3006b`, `94d787467` | `9b444f6bd`, `bc54bf823`, `d61bc2812` | awaits round 15 |
+| 14 | `finding-9b4c3d28f313a987` (major) | `HumanAuthorityStore.ps1:4626` | `6a1322d29`, `d02a3006b`, `94d787467`, `7b7f5d7c3` | `9b444f6bd`, `bc54bf823`, `d61bc2812`, `881a2bca5` | awaits round 15 |
 | 14 | `finding-83b48d8d4beb3719` (major) | `review-run-reconciler.ps1:116` | `69a172111` | `fc6583f42` | awaits round 15 |
 
 Three defects of the review engine itself were found by these rounds and are not campaign findings:

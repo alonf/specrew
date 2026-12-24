@@ -4249,7 +4249,8 @@ The following resolution strategies remain available if drift is detected later 
     stamped and said to be applied.** Landed facts are found by exact, ordinal turn identity in every campaign and run
     (`Get-ReviewCampaignTurnLandings`; `Get-SpecrewLandedResetForAllowanceCapture` for resets).
   - Three places the rule alone does not cover: (a) a line replaced by a newer one left no fact, so it now leaves its own,
-    dated one tick before the newer; (b) a dispute stop writes two facts, and when only the finding's was written after this
+    marked `superseded-by:` in its reference. The one reader that picks a finding's disposition leaves marked facts out,
+    whatever their time (`7b7f5d7c3`, red 1; `881a2bca5`); its time, one tick before the newer's, is derived, not observed; (b) a dispute stop writes two facts, and when only the finding's was written after this
     stop opened, the stop's is still written, once; before, that stop could never close; (c) `stop the review here` writes the
     acceptance before the sign-off, and a sign-off that fails leaves the answer standing for that same round, so an
     acceptance counts as a landing only for another round.
