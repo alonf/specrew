@@ -441,6 +441,55 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         $moved.result.findings[0].relevance | Should -Be 'snapshot-moved'
     }
 
+    # Feature 207 round 13 (finding-2370a0ff933d4267): the over-bound rule held only on the live path. A run that outlived its
+    # bound and exited without verified termination was closed later by --reconcile-run, which normalized the interval to 0
+    # and ingested its complete candidate: review_collected true, and its resolved answers closed an earlier finding. One
+    # helper now decides the outside-bound handling for both paths.
+    It 'reconciles an over-bound run as the live path closes one: no review collected, and its answers close nothing (E215, round 13)' {
+        foreach ($case in @(@{ name = 'over-bound'; over = $true }, @{ name = 'within-bound'; over = $false })) {
+            $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive ('r13-reconcile-' + $case.name)) -Slots 2
+            $finding = [pscustomobject][ordered]@{ local_id = 'local-1'; severity = 'major'; title = 'Bug'; description = 'Get-Answer reads the store. Failure scenario: when the store is empty, the lookup throws instead of returning null.'; location = 'src/app.ps1:1' }
+            $first = Invoke-OrchestratorFixture -Context $context -Target (New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one) -Harness (New-ReviewFixtureHarnessPort -Candidate (New-OrchestratorCandidate -Verdict findings -Findings @($finding))) -Runtime (New-ReviewFixtureRuntimePort)
+            $first.status | Should -Be 'terminal' -Because $first.reason
+            $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $context.store -CampaignId cmp-demo)
+            $open.Count | Should -Be 1
+            $openId = [string]$open[0].finding_id
+
+            $snapshotTwo = Join-Path $TestDrive ('r13-reconcile-' + $case.name + '/snapshot-two'); New-Item -ItemType Directory -Path $snapshotTwo -Force | Out-Null
+            $targetTwo = New-ReviewFixtureTargetPort -SnapshotPath $snapshotTwo -TargetDigest digest-two
+            $candidate = New-OrchestratorCandidate -Run 'run-two' -Digest 'digest-two'
+            $candidate | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @([pscustomobject][ordered]@{ finding_id = $openId; status = 'resolved' })
+            $times = @(0..30 | ForEach-Object { ([DateTimeOffset]'2026-07-16T01:00:00Z').AddSeconds($_).ToString('o') })
+            $crash = Invoke-OrchestratorFixture -Context $context -Run 'run-two' -Reservation 'res-two' -ClockPort (New-ReviewFixtureClockPort -UtcValues $times -MonotonicValues @(0, 100, 200)) -Target $targetTwo -Harness (New-ReviewFixtureHarnessPort -Candidate $candidate) -Runtime (New-ReviewFixtureRuntimePort -Outcome abandoned -TerminationVerified $false -Containment unknown -FailureReason 'fixture controller crash')
+            $crash.status | Should -Be 'awaiting-termination-verification' -Because $case.name
+
+            $ceiling = [long](Get-ReviewAuthorityTimingLimits).max_duration_ms
+            $recoveryMono = if ($case.over) { 100 + $ceiling + 1 } else { 100 + 600000 }
+            $recovered = Invoke-ReviewRunReconciliation -StoreRoot $context.store -CampaignId cmp-demo -RunId run-two -TargetLineage lin-code `
+                -TargetPort $targetTwo -RuntimePort (New-ReviewFixtureRuntimePort) -ClockPort (New-ReviewFixtureClockPort -UtcValues @('2026-07-16T03:00:00Z') -MonotonicValues @($recoveryMono))
+            $recovered.status | Should -Be 'terminal' -Because $case.name
+            $stored = Get-Content -Raw -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-two/result.json') | ConvertFrom-Json
+            [bool]$stored.can_approve_current | Should -BeFalse -Because "a reconciled run is abandoned ($($case.name))"
+            if ($case.over) {
+                [bool]$stored.review_collected | Should -BeFalse -Because 'an over-bound run collects no review, on either path'
+                (Test-ReviewResultSpendsRound -Result $stored) | Should -BeFalse
+                [long]$stored.duration_ms | Should -Be 0
+                [string]$stored.failure_reason | Should -Match 'duration-unmeasurable'
+                [string]$stored.failure_reason | Should -Match 'time bound' -Because 'the reconciled record says what the live path says'
+                [string]$stored.failure_reason | Should -Match 'restart-reconciliation' -Because 'the reconciler keeps its own reason beside it'
+                [string]$recovered.duration_bound_note | Should -Match 'next review round can launch' -Because 'the person is told, as on the live path'
+                @(Get-ReviewCampaignOpenFindings -StoreRoot $context.store -CampaignId cmp-demo | ForEach-Object { [string]$_.finding_id }) | Should -Be @($openId) -Because 'an over-bound run''s resolved answer closes nothing'
+                @(Get-ReviewReconciliationLines -Reconciled $recovered -CampaignId cmp-demo -RunId run-two) -join "`n" | Should -Match 'time bound' -Because 'the reconcile command prints the note'
+            }
+            else {
+                [bool]$stored.review_collected | Should -BeTrue -Because 'a within-bound reconcile is unchanged: a complete review written before the crash is collected'
+                [long]$stored.duration_ms | Should -Be 600000
+                [string]$stored.failure_reason | Should -Not -Match 'duration-unmeasurable'
+                [string]$recovered.duration_bound_note | Should -BeNullOrEmpty
+                @(Get-ReviewCampaignOpenFindings -StoreRoot $context.store -CampaignId cmp-demo).Count | Should -Be 0 -Because 'a within-bound reconcile still lets the resolved answer close the finding on moved files'
+            }
+        }
+    }
     It 'leaves an invoked crash unclosed until recovery verifies terminal state' {
         $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'crash')
         $fixtureTarget = New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one
