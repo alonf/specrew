@@ -1667,7 +1667,10 @@ function Get-ReviewCampaignFindingDispositions {
     $latest = [hashtable]::new($script:ReviewCampaignFindingIdComparer)
     if (-not [IO.Directory]::Exists($directory)) { return $latest }
     $facts = foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) {
-        Read-ReviewAuthorityFactFile -Path $file -ContractName FindingDispositionFact -ExpectedCampaignId $CampaignId
+        # Feature 207 round 14: the fact a replaced line leaves (its reference says which line replaced it) records that its turn
+        # was used. It is no decision about the finding, whatever its time, which is derived from the newer line's landing.
+        $read = Read-ReviewAuthorityFactFile -Path $file -ContractName FindingDispositionFact -ExpectedCampaignId $CampaignId
+        if (-not ([string](Get-ReviewAuthorityProperty -Object $read -Name 'authorization_ref')).StartsWith('superseded-by:', [StringComparison]::Ordinal)) { $read }
     }
     foreach ($fact in @($facts | Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'finding-disposition.observed_at' })) {
         $latest[[string](Get-ReviewAuthorityProperty -Object $fact -Name 'finding_key')] = $fact
