@@ -416,11 +416,11 @@
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
-      "sha256": "f2d9d1348cf813cd83680f9a8cca7a52ac317d7f113ef195a7b5d1c452d2d6a6"
+      "sha256": "ee56dff84b45109c04f825e11cb4524ab8c1a70523bd1f7a9dca3e9421bc5827"
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "afc119bd8f1fd705e7c9913a3e0fed90e080f0f3b87535f4bf90b9eafac6a595"
+      "sha256": "643de553e9318f03db9062d075c89cf68ce6e9f7cab5cb5f9d71166c33a039c1"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -468,7 +468,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "f7083e040f5e29dfb6a052f306dc1474943f3ef04d49c5168ee139984d984481"
+      "sha256": "6ecdbff1462566c59879034bb95ea59758a67167f97763bd128f32110088adb7"
     },
     {
       "path": "scripts/validate-versions.ps1",

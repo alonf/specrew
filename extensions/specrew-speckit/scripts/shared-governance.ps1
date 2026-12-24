@@ -6133,6 +6133,40 @@ function Get-DeclaredCompletedTaskCount {
     ).Count
 }
 
+function Test-SpecrewLedgerTextHasIgnorableCharacter {
+    # Feature 207 E210 (reopened after round 12's unstored lead; the reviewer session's ruling, 18:1x local, 24 Dec): whether a
+    # ledger value holds a character a reader may not see - a Unicode format character (category Cf: soft hyphen, zero-width
+    # space and joiners, bidirectional controls, the byte-order mark, tag characters) or another default-ignorable code point
+    # (combining grapheme joiner, Hangul fillers, Mongolian free variation selectors, variation selectors). PowerShell's culture
+    # comparison skips them, so ('de' + U+00AD + 'fer') -ceq 'defer' is True while the writer's guard sees another word.
+    # The human defer writer holds the same pattern (Test-SpecrewDeferLedgerTextHasIgnorableCharacter, HumanAuthorityStore.ps1).
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $false }
+    return [regex]::IsMatch($Text, '[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8]|\uDB40[\uDC00-\uDFFF]|\uD82F[\uDCA0-\uDCA3]|\uD834[\uDD73-\uDD7A]')
+}
+
+function Test-SpecrewLedgerValueEquals {
+    # Feature 207 E210 (reopened after round 12): THE comparison of a decisions-ledger field value that an authority decision
+    # rests on (Type, Boundary, Affected Iteration, Affected Requirement, Decision ID, the deferred item). Ordinal, so it sees
+    # the characters the writer's guard saw; case-insensitive (OrdinalIgnoreCase) unless -CaseSensitive, as the -eq it replaces
+    # was. Never -eq, -ceq, -in or -ieq on a ledger value: those compare culture-sensitively and ignore format characters.
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Value, [AllowNull()][AllowEmptyString()][string]$Expected, [switch]$CaseSensitive)
+    $comparison = if ($CaseSensitive) { [StringComparison]::Ordinal } else { [StringComparison]::OrdinalIgnoreCase }
+    return [string]::Equals([string]$Value, [string]$Expected, $comparison)
+}
+
+function Test-SpecrewLedgerValueIn {
+    # Feature 207 E210 (reopened after round 12): whether a ledger field value is one of a set, by Test-SpecrewLedgerValueEquals.
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Value, [AllowEmptyCollection()][string[]]$Set = @(), [switch]$CaseSensitive)
+    foreach ($candidate in @($Set)) {
+        if (Test-SpecrewLedgerValueEquals -Value $Value -Expected $candidate -CaseSensitive:$CaseSensitive) { return $true }
+    }
+    return $false
+}
+
 function Add-DecisionsLedgerEntry {
     param(
         [Parameter(Mandatory = $true)]
@@ -6158,6 +6192,11 @@ function Add-DecisionsLedgerEntry {
     }
     if (@($Lines | Where-Object { [string]$_ -match '[\r\n]' }).Count -gt 0) {
         throw 'ledger-line-refused: each decisions ledger line is one line; an element holds a line break'
+    }
+    # Feature 207 E210 (reopened after round 12): no value with a character a reader may not see. 'de' + U+00AD + 'fer' passed
+    # the defer guard below and read as 'defer' to every culture-sensitive comparison; the class is refused here, in any field.
+    if ((Test-SpecrewLedgerTextHasIgnorableCharacter -Text $Title) -or @($Lines | Where-Object { Test-SpecrewLedgerTextHasIgnorableCharacter -Text ([string]$_) }).Count -gt 0) {
+        throw 'ledger-line-refused: a decisions ledger value holds an invisible formatting character (a Unicode format or default-ignorable code point), which reads as a different word to different readers'
     }
     if (@($Lines | Where-Object { [string]$_ -match '^\s*-\s+\*\*Type\*\*:\s*`?defer`?\s*$' }).Count -gt 0) {
         throw 'defer-entry-refused: a defer entry is written only from the human''s typed deferral (Write-SpecrewDeferDecisionEntry), never through Add-DecisionsLedgerEntry'
@@ -6663,7 +6702,7 @@ function Get-InteractionModelAuthorizationEntries {
     return @(
         Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot |
             Where-Object {
-                $_.Type -in @('authorization', 'sign-off') -and
+                (Test-SpecrewLedgerValueIn -Value $_.Type -Set @('authorization', 'sign-off')) -and
                 (-not $PSBoundParameters.ContainsKey('FeatureNumber') -or [string]$_.DecisionId -match ("authorization-feature-{0:d3}\b" -f $FeatureNumber)) -and
                 (-not $PSBoundParameters.ContainsKey('IterationNumber') -or [string]$_.DecisionId -match ("iter-{0:d3}\b" -f $IterationNumber))
             }
@@ -7652,8 +7691,8 @@ function Get-ApprovalReferenceRecord {
     $matchedItems = @(
         Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot |
             Where-Object {
-                ($_.DecisionId -eq $decisionId -or $_.Title -eq $normalizedRef) -and
-                ($AllowedTypes.Count -eq 0 -or $_.Type -in $AllowedTypes)
+                ((Test-SpecrewLedgerValueEquals -Value $_.DecisionId -Expected $decisionId) -or (Test-SpecrewLedgerValueEquals -Value $_.Title -Expected $normalizedRef)) -and
+                ($AllowedTypes.Count -eq 0 -or (Test-SpecrewLedgerValueIn -Value $_.Type -Set $AllowedTypes))
             } |
             Select-Object -First 1
     )
@@ -7704,13 +7743,13 @@ function Test-SpecrewTypedDeferralApproval {
 
     $no = { param([string]$Why) [pscustomobject]@{ Approved = $false; Reason = $Why } }
     if ($null -eq $ApprovalRecord -or $null -eq $ApprovalRecord.Entry) { return (& $no 'its Approval names no entry in .squad/decisions.md') }
-    if ([string]$ApprovalRecord.Type -ne 'defer') { return (& $no ("its Approval names a '{0}' entry, not the human's deferral" -f [string]$ApprovalRecord.Type)) }
+    if (-not (Test-SpecrewLedgerValueEquals -Value ([string]$ApprovalRecord.Type) -Expected 'defer')) { return (& $no ("its Approval names a '{0}' entry, not the human's deferral" -f [string]$ApprovalRecord.Type)) }
     if (-not $ApprovalRecord.HasHumanApproval) { return (& $no 'its defer entry has no approving human') }
     $raw = [string]$ApprovalRecord.Entry.RawText
     $destination = if ($raw -match '(?m)^-\s+\*\*Destination\*\*:\s*(.+?)\s*$') { $Matches[1].Trim() } elseif ([string]$ApprovalRecord.Entry.NextAction -match '^deferred to\s+(\S.*)$') { $Matches[1].Trim() } else { '' }
     if (Test-IsNullish $destination) { return (& $no 'its defer entry names no destination') }
     $deferredItem = Get-SpecrewDecisionDeferredItem -Entry $ApprovalRecord.Entry
-    if (-not [string]::IsNullOrWhiteSpace($Concern) -and -not [string]::IsNullOrWhiteSpace($deferredItem) -and $deferredItem -ine ('hardening ' + $Concern.Trim())) {
+    if (-not [string]::IsNullOrWhiteSpace($Concern) -and -not [string]::IsNullOrWhiteSpace($deferredItem) -and -not (Test-SpecrewLedgerValueEquals -Value $deferredItem -Expected ('hardening ' + $Concern.Trim()))) {
         return (& $no ("its defer entry defers {0}, not the hardening concern '{1}'" -f $deferredItem, $Concern.Trim()))
     }
     $stopRoot = Join-Path $ProjectRoot '.specrew/review/stop-answer'
@@ -8364,10 +8403,10 @@ function Get-RoutingEvidenceRecords {
     return @(
         Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot |
             Where-Object {
-                $_.Type -eq 'routing-evidence' -and
+                (Test-SpecrewLedgerValueEquals -Value $_.Type -Expected 'routing-evidence') -and
                 (
                     [string]::IsNullOrWhiteSpace($IterationRelativePath) -or
-                    [string]$_.AffectedIteration -eq $IterationRelativePath
+                    (Test-SpecrewLedgerValueEquals -Value ([string]$_.AffectedIteration) -Expected $IterationRelativePath)
                 )
             } |
             ForEach-Object {
@@ -9456,7 +9495,7 @@ function Write-SpecrewItemDeferralAuthorization {
             $detail = ("a review round is running now for iteration {0}, and a deferral would change what it is judging, so nothing was deferred. Nothing you wrote is lost. Type the line again when the round has ended." -f $target.Iteration)
         }
         else {
-            $earlier = @(Get-DecisionsLedgerEntries -ProjectRoot $root | Where-Object { $_.Type -eq 'defer' -and $_.AffectedIteration -eq $relativeIteration -and (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq $label -and
+            $earlier = @(Get-DecisionsLedgerEntries -ProjectRoot $root | Where-Object { (Test-SpecrewLedgerValueEquals -Value $_.Type -Expected 'defer') -and (Test-SpecrewLedgerValueEquals -Value $_.AffectedIteration -Expected $relativeIteration) -and (Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected $label) -and
                     [string]$_.RawText -notmatch ('(?m)^-\s+\*\*Authorization Ref\*\*:\s*' + [regex]::Escape($ownRef) + '\s*$') } | Select-Object -First 1)
             if ($earlier.Count -gt 0) {
                 $refusal = 'already-deferred'
@@ -10409,9 +10448,9 @@ function Get-SpecrewDeferredReviewRowProblems {
         elseif (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
             # Feature 207 E187c (the reviewer session's refinement 4): an entry that names the item it defers is used for that item
             # only. An entry from before entries named their item keeps passing.
-            $deferringEntry = @(Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot | Where-Object { $_.DecisionId -eq $deferringDecision } | Select-Object -First 1)
+            $deferringEntry = @(Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot | Where-Object { Test-SpecrewLedgerValueEquals -Value $_.DecisionId -Expected $deferringDecision } | Select-Object -First 1)
             $deferredItem = if ($deferringEntry.Count -gt 0) { Get-SpecrewDecisionDeferredItem -Entry $deferringEntry[0] } else { '' }
-            if (-not [string]::IsNullOrWhiteSpace($deferredItem) -and $deferredItem -ine ("task $TaskId")) {
+            if (-not [string]::IsNullOrWhiteSpace($deferredItem) -and -not (Test-SpecrewLedgerValueEquals -Value $deferredItem -Expected ("task $TaskId"))) {
                 $problems.Add("review.md task '$TaskId' is deferred by decision '$deferringDecision', which defers $deferredItem, not task '$TaskId'; name the decision that deferred this task")
             }
         }

@@ -1505,8 +1505,9 @@ function Test-NoGapClosurePolicy {
     $deferEntries = @(
         Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot |
             Where-Object {
-                $_.Type -eq 'defer' -and
-                $_.AffectedIteration -eq $relativeIteration -and
+                # Feature 207 E210 (reopened after round 12): ordinal, so de<soft hyphen>fer is not a defer entry.
+                (Test-SpecrewLedgerValueEquals -Value $_.Type -Expected 'defer') -and
+                (Test-SpecrewLedgerValueEquals -Value $_.AffectedIteration -Expected $relativeIteration) -and
                 -not (Test-IsNullish $_.ApprovingHuman)
             }
     )
@@ -1560,8 +1561,8 @@ function Test-NoGapClosurePolicy {
         if ($requirementMatch.Success) {
             $requirement = $requirementMatch.Groups[1].Value
             $matchingRequirement = @($deferEntries | Where-Object {
-                    [string]$_.AffectedRequirement -eq $requirement -and
-                    ([string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq "requirement $requirement")
+                    (Test-SpecrewLedgerValueEquals -Value ([string]$_.AffectedRequirement) -Expected $requirement) -and
+                    ([string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "requirement $requirement"))
                 })
             if ($matchingRequirement.Count -eq 0) {
                 $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>)")
@@ -1570,7 +1571,7 @@ function Test-NoGapClosurePolicy {
         elseif ($findingMatch.Success) {
             $finding = $findingMatch.Groups[1].Value
             $matchingFinding = @($deferEntries | Where-Object {
-                    [string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Get-SpecrewDecisionDeferredItem -Entry $_) -ieq "finding $finding"
+                    [string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "finding $finding")
                 })
             if ($matchingFinding.Count -eq 0) {
                 $Errors.Add("Deferred gap for $finding is missing a matching defer entry in .squad\decisions.md (the human types, at the review stop: defer finding <id> to <destination>)")
@@ -5032,12 +5033,12 @@ function Test-ReviewerRegressionDecisionsEntries {
 
     foreach ($entry in $reviewerRegressionEntries) {
         $validTypes = @('reviewer-regression-escalation', 'reviewer-regression-withdrawal', 'lockout-cap')
-        if ($entry.Type -notin $validTypes) {
+        if (-not (Test-SpecrewLedgerValueIn -Value $entry.Type -Set $validTypes)) {
             $issues.Add("Decision entry '$($entry.DecisionId)' has unknown reviewer-regression Type '$($entry.Type)'. Expected: $($validTypes -join ', ')") | Out-Null
         }
 
         # FR-011: Lockout-cap decisions must be visible
-        if ($entry.Type -eq 'lockout-cap' -and [string]::IsNullOrWhiteSpace($entry.DecisionId)) {
+        if ((Test-SpecrewLedgerValueEquals -Value $entry.Type -Expected 'lockout-cap') -and [string]::IsNullOrWhiteSpace($entry.DecisionId)) {
             $issues.Add("Lockout-cap decision entry must have a Decision ID") | Out-Null
         }
     }
@@ -5787,7 +5788,7 @@ function Add-InteractionModelValidationErrors {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' is missing required field(s): {1}" -f $entry.Title, ($missingFields -join ', ')) -RemediationHint 'Record Decision ID, Type, Boundary, Approving Human, Recorded At, Commit Reference, and Authorization Text on every authorization entry.'
             }
 
-            if ($entry.Type -notin @('authorization', 'sign-off')) {
+            if (-not (Test-SpecrewLedgerValueIn -Value $entry.Type -Set @('authorization', 'sign-off'))) {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' uses invalid Type '{1}'" -f $entry.Title, $entry.Type) -RemediationHint 'Use Type authorization or sign-off for Feature 016 boundary approvals.'
             }
 
@@ -5796,10 +5797,10 @@ function Add-InteractionModelValidationErrors {
             }
 
             $normalizedBoundary = Normalize-InteractionModelBoundaryName -Boundary $entry.Boundary
-            if ([string]$entry.Boundary -match '[,;/]' -or ([string]$entry.Boundary -match '\band\b' -and $normalizedBoundary -ne 'hardening-gate-and-implementation-auth')) {
+            if ([string]$entry.Boundary -match '[,;/]' -or ([string]$entry.Boundary -match '\band\b' -and -not (Test-SpecrewLedgerValueEquals -Value $normalizedBoundary -Expected 'hardening-gate-and-implementation-auth'))) {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' records multiple boundaries in one entry: '{1}'" -f $entry.Title, $entry.Boundary) -RemediationHint 'Record one boundary per authorization entry and split paired hardening-gate + implementation authorization into two entries.'
             }
-            elseif ($normalizedBoundary -notin @('planning', 'hardening-gate-and-implementation-auth', 'hardening-gate-signoff', 'implementation', 'review-boundary', 'review-verdict-signoff', 'retro-boundary', 'iteration-closeout', 'feature-closeout')) {
+            elseif (-not (Test-SpecrewLedgerValueIn -Value $normalizedBoundary -Set @('planning', 'hardening-gate-and-implementation-auth', 'hardening-gate-signoff', 'implementation', 'review-boundary', 'review-verdict-signoff', 'retro-boundary', 'iteration-closeout', 'feature-closeout'))) {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' uses unknown Boundary '{1}'" -f $entry.Title, $entry.Boundary) -RemediationHint 'Use the canonical boundary names from Feature 016.'
             }
         }
@@ -5870,7 +5871,7 @@ function Add-InteractionModelValidationErrors {
             
             # The 'hardening-gate-and-implementation-auth' boundary is a bookkeeping commit that RECORDS authorizations
             # rather than a boundary that requires its own authorization. Skip it.
-            if ($normalizedBoundary -eq 'hardening-gate-and-implementation-auth') {
+            if (Test-SpecrewLedgerValueEquals -Value $normalizedBoundary -Expected 'hardening-gate-and-implementation-auth') {
                 Write-Verbose "[DEBUG] Skipping hardening-gate-and-implementation-auth boundary commit (bookkeeping boundary)"
                 continue
             }
@@ -5880,17 +5881,18 @@ function Add-InteractionModelValidationErrors {
                 $authorizationEntries |
                     Where-Object {
                         $entryCommitRef = [string]$_.CommitReference
-                        if ([string]::IsNullOrWhiteSpace($entryCommitRef) -or $entryCommitRef.Trim().ToLowerInvariant() -eq 'pending') {
+                        # Feature 207 E210 (reopened after round 12): the commit reference and the boundary compare ordinally.
+                        if ([string]::IsNullOrWhiteSpace($entryCommitRef) -or (Test-SpecrewLedgerValueEquals -Value $entryCommitRef.Trim() -Expected 'pending')) {
                             return $false
                         }
 
                         $entryNormalizedBoundary = Normalize-InteractionModelBoundaryName -Boundary $_.Boundary
                         $trimmedEntryRef = $entryCommitRef.Trim()
-                        $fullHashMatch = $trimmedEntryRef -eq $boundaryCommit.CommitHash
+                        $fullHashMatch = Test-SpecrewLedgerValueEquals -Value $trimmedEntryRef -Expected ([string]$boundaryCommit.CommitHash)
                         $shortHashMatch = $boundaryCommit.CommitHash.StartsWith($trimmedEntryRef, [System.StringComparison]::OrdinalIgnoreCase)
                         
                         $hashMatch = $fullHashMatch -or $shortHashMatch
-                        $boundaryMatch = $entryNormalizedBoundary -eq $normalizedBoundary
+                        $boundaryMatch = Test-SpecrewLedgerValueEquals -Value $entryNormalizedBoundary -Expected $normalizedBoundary
                         $humanNonNull = -not (Test-IsNullish ([string]$_.ApprovingHuman))
                         
                         if ($hashMatch -and $boundaryMatch -and $humanNonNull) {

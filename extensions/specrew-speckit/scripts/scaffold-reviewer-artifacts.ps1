@@ -428,11 +428,12 @@ function Get-RoutingFallbackCount {
     return @(
         $entries |
             Where-Object {
-                $_.Type -eq 'routing-evidence' -and
+                # Feature 207 E210 (reopened after round 12): ledger values compare ordinally.
+                (Test-SpecrewLedgerValueEquals -Value $_.Type -Expected 'routing-evidence') -and
                 $_.RoutingStatus -eq 'fell-back' -and
                 (
                     [string]::IsNullOrWhiteSpace($IterationRelativePath) -or
-                    [string]$_.AffectedIteration -eq $IterationRelativePath
+                    (Test-SpecrewLedgerValueEquals -Value ([string]$_.AffectedIteration) -Expected $IterationRelativePath)
                 )
             }
     ).Count

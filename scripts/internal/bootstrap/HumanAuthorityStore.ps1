@@ -4734,6 +4734,17 @@ function Invoke-SpecrewItemDeferralLanding {
     return $outcomes.ToArray()
 }
 
+function Test-SpecrewDeferLedgerTextHasIgnorableCharacter {
+    # Feature 207 E210 (reopened after round 12's unstored lead; the reviewer session's ruling, 18:1x local, 24 Dec): the same
+    # rule as Test-SpecrewLedgerTextHasIgnorableCharacter in shared-governance.ps1, which this module cannot load - a Unicode
+    # format character (category Cf) or another default-ignorable code point. PowerShell's culture comparison skips them, so
+    # ('de' + U+00AD + 'fer') -ceq 'defer' is True. Keep the two patterns identical (review-stop-answers.Tests.ps1 checks both).
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $false }
+    return [regex]::IsMatch($Text, '[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8]|\uDB40[\uDC00-\uDFFF]|\uD82F[\uDCA0-\uDCA3]|\uD834[\uDD73-\uDD7A]')
+}
+
 function Complete-SpecrewDeferLedgerLockRelease {
     # Feature 207 E211 (reopened by round 11, finding-a8fcaa7bca639b53): the release step of the defer writer's decisions.md
     # lock, the same as Complete-SpecrewFileLockRelease in shared-governance.ps1 (which this module cannot load). Windows
@@ -4855,6 +4866,11 @@ function Write-SpecrewDeferDecisionEntry {
         $authorizationRef = 'typed-item-deferral:' + $hash.Substring(0, 32)
         $title = 'Deferred {0} {1} to {2} (typed by the human)' -f $itemKind, $item, $destination
         $rationale = 'the human typed this deferral; Specrew wrote this entry from the captured line.'
+    }
+    # Feature 207 E210 (reopened after round 12): no value with a character a reader may not see, as every ledger writer refuses.
+    if ((Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $item) -or (Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $destination) -or
+        (Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $text)) {
+        & $refuse 'the typed line holds an invisible formatting character, which reads as a different word to different readers; type the deferral again without it'
     }
 
     $ledgerDirectory = Join-Path $root '.squad'
