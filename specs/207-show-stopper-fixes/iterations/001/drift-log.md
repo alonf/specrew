@@ -3869,8 +3869,9 @@ The following resolution strategies remain available if drift is detected later 
   - The more serious: `sweep-list.ps1` runs its suites when `git worktree add` fails, in whatever folder is there, and
     reports them as results, so a green sweep can be wrong.
   - The closing `git worktree remove --force` can fail without saying so and leave a tree with no `.git` behind.
-  - `validator-hardening-iteration2.ps1` takes 900 to 963 s in neighbour runs and 1,411 s alone, past the sweep's 900 s
-    default. Fix: speed it up, or give it a recorded per-suite limit. Slowness from before 207.
+  - `validator-hardening-iteration2.ps1` takes 900 to 963 s in neighbour runs and 1,411 s alone (1,212 s alone on
+    `41b99bfc5`, DRIFT-085), past the sweep's 900 s default. Fix: speed it up, or give it a recorded per-suite limit.
+    Slowness from before 207.
 - **Observation, not a finding**: the reviewer's Codex process starts the user's own Codex MCP servers from the user's Codex
   configuration. Whether containment should leave them out is a question for proposal 080 or a beta45 row.
 - **Class closure**: E152, E193 and E194 closed by round 10. Open: E210 to E213 (to be fixed in 207, each red first);
@@ -3989,6 +3990,41 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: E214, E210 and E211 fixed locally, each red first, awaiting the full sweep, the pin move and round 12.
   E212 and E213 answered resolved only in the unstored candidate; they stay open until a stored round says so. The beta45
   row above.
+
+### DRIFT-085 — Full sweep on the round 11 fix head: two suites red in the sweep, both green alone under the reviewer session's rerun ruling; the render path does not reach E210 or E211 (records, iteration 1)
+
+- **The sweep (DRIFT-057)**: `sweep-full.ps1` from a fresh temporary clone, `-Rev 41b99bfc52e39a1259aeb812ab25bd435d1fcff1`
+  (the clone at that commit, 0 status lines), 05:49:02 to 08:11:27 local on 24 Dec. Both checkouts were created (each
+  `.git` file seen while the run went on), so no suite ran in a folder without one.
+  - Suites: "349 suite(s), 2 failed, 0 known red, 0 spanned standby"; sign-off lane suites included; "CI suites not in
+    this sweep: 0".
+  - Lanes: all 17 exit 0; lanes wall 6,085 s (3,772 s in round 10's sweep). Sweep wall 8,533 s (5,526 s), no standby.
+    The machine ran about 1.6 times slower than in round 10's sweep.
+  - Home: the home hook files (19) matched before and after; 0 changed since the previous sweep, 0 during it, and 0 files
+    written to the redirected home.
+- **The two red suites**:
+  - `feature-018-render-budget.ps1`: "Render-budget fixture exceeded the 1.5 second budget (fastest of five 1,851 ms; runs
+    2,022, 2,189, 2,046, 1,851, 1,898 ms)". It passed in round 10's sweep.
+  - `validator-hardening-iteration2.ps1`: "script TIMED OUT after 900s", as in round 10's sweep.
+- **Ruling** (the reviewer session, 08:15 local, routine): one local rerun of each, alone, one after the other, from the
+  same clone, with a private home and the home hook files hashed before and after; no CI rerun.
+- **Call path, checked first**: the dashboard renderer dot-sources `shared-governance.ps1`, so the check traced one
+  snapshot and render of the fixture with command breakpoints at `41b99bfc5`. `New-DecisionsLedgerParsedEntry` (E210): no,
+  0 calls. `Get-SpecrewGitStatusEntries` (E211): no, 0 calls. The lock functions (`Test-SpecrewLockFilePath`,
+  `Invoke-WithFileLock`, `Complete-SpecrewFileLockRelease`): 0 calls. A control on functions the render does call counted
+  them (`ConvertTo-SpecrewDashboardLines` 1), so the breakpoints were live.
+- **Reruns at `41b99bfc5`**, both alone, home hook files matching before and after each, the clone still clean after:
+  - `validator-hardening-iteration2.ps1` with an 1,800 s limit: exit 0, 17 PASS lines, 1,212 s. Counted green on the
+    round 10 precedent (1,411 s alone).
+  - `feature-018-render-budget.ps1`: "PASS: Feature 018 render-budget fixture stayed within budget at 1,201 ms (fastest
+    of five; runs 1,715, 1,602, 1,649, 1,201, 1,252 ms)", 10 s. Passing alone; the sweep's miss was load, and neither fix is
+    on its path.
+- **Sweep tool, for the CI crew (beta45)**: the sweep's closing `git worktree remove --force` unregistered the suites
+  checkout, but its folder stayed on disk, probably because a file was held, and nothing reported it. The folder is kept,
+  with the sweep's clone, for the maintainer's decision.
+- **Class closure**: NONE — records only, no new finding. The render-budget miss was load (green alone, its path does not
+  reach either fix); the slow suite and the sweep-tool items are the CI crew's beta45 rows. E214, E210 and E211 await
+  the pin move and round 12.
 
 ### Notes
 
