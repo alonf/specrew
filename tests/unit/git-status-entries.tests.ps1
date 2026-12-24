@@ -92,6 +92,30 @@ try {
     $failed = Get-SpecrewGitStatusEntries -ProjectRoot $notRepo
     Assert-True (-not $failed.Ok -and $failed.ExitCode -ne 0 -and @($failed.Entries).Count -eq 0) ("outside a repository: not Ok, git's exit code, no entries (exit {0})" -f $failed.ExitCode)
 
+    Write-Host 'Specrew''s own lock files (207 E211, reopened by round 11)'
+    # On Linux and macOS a Specrew lock file is never unlinked on release, so it stays beside the file it locks. A project
+    # whose .gitignore predates the ignore lines would show it as untracked to every gate that reads this reader; the
+    # reader leaves out exactly Specrew's lock names, and a user's own lock files (yarn.lock, Cargo.lock, a notes.md.lock
+    # elsewhere) stay visible.
+    $lockRepo = Join-Path $work 'lock-repo'
+    foreach ($dir in '.squad', '.specrew/quality', '.specrew/.cache', 'specs/001-x/iterations/001', 'docs') { [IO.Directory]::CreateDirectory((Join-Path $lockRepo $dir)) | Out-Null }
+    $null = & git -C $lockRepo init --quiet 2>&1
+    $null = & git -C $lockRepo config user.email 'test@example.com'
+    $null = & git -C $lockRepo config user.name 'Test'
+    $null = & git -C $lockRepo commit --quiet --allow-empty -m base 2>&1
+    $specrewLocks = @('.squad/decisions.md.lock', '.squad/config.json.lock', '.specrew/closed-iterations.yml.lock', '.specrew/iteration-config.yml.lock',
+        '.specrew/reviewer-regression-log.md.lock', '.specrew/quality/known-traps.md.lock', '.specrew/.cache/last-commands.log.lock',
+        '.specrew/.cache/validator-cache.json.lock', 'specs/001-x/iterations/001/state.md.lock')
+    $userLocks = @('yarn.lock', 'Cargo.lock', 'docs/notes.md.lock', 'specs/001-x/state.md.lock', '.squad/team.md.lock')
+    foreach ($name in @($specrewLocks + $userLocks)) { [IO.File]::WriteAllBytes((Join-Path $lockRepo $name), [byte[]]@()) }
+    $lockRead = Get-SpecrewGitStatusEntries -ProjectRoot $lockRepo
+    $lockPaths = @($lockRead.Entries | ForEach-Object { [string]$_.Path })
+    Assert-True ($lockRead.Ok) 'the read of a repository holding lock files succeeds'
+    foreach ($name in $specrewLocks) { Assert-True ($lockPaths -cnotcontains $name) ("Specrew's own lock is left out: {0}" -f $name) }
+    foreach ($name in $userLocks) { Assert-True ($lockPaths -ccontains $name) ("a lock file that is not Specrew's stays visible: {0}" -f $name) }
+    Assert-True ((Get-Command -Name 'Test-SpecrewLockFilePath' -ErrorAction SilentlyContinue) -and (Test-SpecrewLockFilePath -Path 'nested/project/.squad/decisions.md.lock') -and
+        -not (Test-SpecrewLockFilePath -Path '.squad/decisions.md.lock.bak') -and -not (Test-SpecrewLockFilePath -Path 'yarn.lock')) 'the lock-name test matches a nested project''s lock, and nothing longer or unrelated'
+
     Write-Host 'The shipped-file lists'
     $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'Specrew.psd1')
     Assert-True (@($manifest.FileList) -contains $relative) 'the module FileList names the file (the release staging and the local-build install both package from it)'

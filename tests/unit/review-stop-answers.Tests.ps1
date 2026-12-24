@@ -451,6 +451,58 @@ $outcome.defer_entries = @(Get-DecisionsLedgerEntries -ProjectRoot $Root | Where
         @($closure.refusals).Count | Should -BeGreaterThan 0 -Because 'with no canonical defer entry the deferred Gap Ledger line still blocks closure'
     }
 
+    It 'a lock file is unlinked on release only on Windows, in both lock implementations, and a second holder never acquires while the first holds (207 E211, reopened by round 11)' {
+        # Round 11's unstored candidate on finding-a8fcaa7bca639b53: off Windows, A closes its lock, B acquires that file, A
+        # unlinks the path, and C opens a new lock file, so B and C both hold "the" lock. Windows refuses the unlink while
+        # B holds the file, so it keeps delete-on-release; Linux and macOS keep the lock file. CI runs this on Windows, so the
+        # non-Windows branch is tested through each release function's -OnWindows decision, and the real platform through
+        # Invoke-WithFileLock itself.
+        $work = Join-Path $TestDrive 'e211-release'
+        New-Item -ItemType Directory -Path $work -Force | Out-Null
+        $runner = Join-Path $TestDrive 'e211-release.ps1'
+        [IO.File]::WriteAllText($runner, @'
+param([string]$RepoRoot, [string]$Work)
+$ErrorActionPreference = 'Stop'
+$outcome = [ordered]@{}
+foreach ($pair in @(@('extensions/specrew-speckit/scripts/shared-governance.ps1', 'Complete-SpecrewFileLockRelease'),
+        @('scripts/internal/bootstrap/HumanAuthorityStore.ps1', 'Complete-SpecrewDeferLedgerLockRelease'))) {
+    $tokens = $null; $parseErrors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot $pair[0]), [ref]$tokens, [ref]$parseErrors)
+    $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $pair[1] }, $true)
+    if ($null -eq $fn) { $outcome[$pair[1]] = 'absent'; continue }
+    . ([scriptblock]::Create($fn.Extent.Text))
+    foreach ($onWindows in @($true, $false)) {
+        $lock = Join-Path $Work ('{0}-{1}.lock' -f $pair[1], $onWindows)
+        $first = [IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $blocked = try { ([IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)).Dispose(); $false } catch [IO.IOException] { $true }
+        & $pair[1] -LockStream $first -LockPath $lock -OnWindows:$onWindows
+        $kept = [IO.File]::Exists($lock)
+        $second = [IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $blockedAgain = try { ([IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)).Dispose(); $false } catch [IO.IOException] { $true }
+        $second.Dispose()
+        $outcome[('{0}-{1}' -f $pair[1], $(if ($onWindows) { 'windows' } else { 'unix' }))] = [ordered]@{ blocked = $blocked; kept = $kept; blocked_again = $blockedAgain }
+    }
+}
+. (Join-Path $RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+$target = Join-Path $Work 'real.txt'
+Invoke-WithFileLock -Path $target -ScriptBlock { [IO.File]::WriteAllText($target, 'x') }
+$outcome.platform_windows = [bool]$IsWindows
+$outcome.platform_kept = [IO.File]::Exists($target + '.lock')
+[pscustomobject]$outcome | ConvertTo-Json -Depth 4 -Compress
+'@, $script:Utf8)
+        $out = ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Work $work) -join "`n") | ConvertFrom-Json
+        foreach ($name in 'Complete-SpecrewFileLockRelease', 'Complete-SpecrewDeferLedgerLockRelease') {
+            $out.PSObject.Properties.Name | Should -Contain ($name + '-windows') -Because "$name is the one release step of its lock implementation"
+            $win = $out.($name + '-windows'); $unix = $out.($name + '-unix')
+            [bool]$win.blocked | Should -BeTrue -Because 'a second holder cannot open the lock while the first holds it'
+            [bool]$unix.blocked | Should -BeTrue
+            [bool]$win.kept | Should -BeFalse -Because 'Windows keeps delete-on-release, exactly as before'
+            [bool]$unix.kept | Should -BeTrue -Because 'off Windows the lock file is never unlinked, so no later holder can lock a different file'
+            [bool]$unix.blocked_again | Should -BeTrue -Because 'the kept lock file still excludes: a holder after the release blocks the next one'
+        }
+        [bool]$out.platform_kept | Should -Be (-not [bool]$out.platform_windows) -Because 'Invoke-WithFileLock releases through the same decision on the platform it runs on'
+    }
+
     It 'a typed authorization text that holds a Type: defer line is written only as quoted lines, and no reader counts it as a defer field (207 E210)' {
         $root = Join-Path $TestDrive 'e210-quoted'
         New-Item -ItemType Directory -Path (Join-Path $root '.squad') -Force | Out-Null

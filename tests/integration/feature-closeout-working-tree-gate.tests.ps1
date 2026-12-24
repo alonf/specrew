@@ -207,6 +207,39 @@ if ($dashboardResult -notmatch 'DASHBOARD_GATE_PASSED') {
 Remove-Item -Recurse -Force -LiteralPath $scratchDir -ErrorAction SilentlyContinue
 Write-Pass 'Gate excludes the boundary-generated specs/<feature>/closeout-dashboard.md at feature-closeout'
 
+# Test 10b: Feature 207 E211 (reopened by round 11): on Linux and macOS a Specrew lock file is never unlinked on release, so a
+# leftover specs/<feature>/iterations/<n>/state.md.lock (Update-LockedFileContent's lock beside state.md) is untracked in a
+# project whose .gitignore predates the ignore line. It is Specrew's own lock, never feature work: the gate ignores it in code.
+$scratchDir = Join-Path -Path $repoRoot -ChildPath '.scratch\working-tree-gate-lock-file'
+if (Test-Path -LiteralPath $scratchDir) { Remove-Item -Recurse -Force -LiteralPath $scratchDir }
+$null = New-Item -ItemType Directory -Path (Join-Path $scratchDir 'specs\900-fixture\iterations\001') -Force
+$lockTest = @"
+Set-StrictMode -Version Latest
+`$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath '$scratchDir'
+git init 2>&1 | Out-Null
+git config user.email 'test@specrew.local' 2>&1 | Out-Null
+git config user.name 'Test' 2>&1 | Out-Null
+Set-Content -LiteralPath 'specs/900-fixture/iterations/001/state.md' -Value '# State' -Encoding UTF8
+git add . 2>&1 | Out-Null
+git commit -m 'baseline specs tree' 2>&1 | Out-Null
+[IO.File]::WriteAllBytes((Join-Path '$scratchDir' 'specs/900-fixture/iterations/001/state.md.lock'), [byte[]]@())
+. '$syncBoundaryScript'
+try {
+    Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath '$scratchDir' -BoundaryType 'feature-closeout'
+    Write-Host 'LOCK_FILE_GATE_PASSED'
+}
+catch {
+    Write-Host "LOCK_FILE_GATE_THREW: `$(`$_.Exception.Message)"
+}
+"@
+$lockResult = pwsh -NoProfile -Command $lockTest 2>&1 | Out-String
+if ($lockResult -notmatch 'LOCK_FILE_GATE_PASSED') {
+    Write-Fail "Gate fired on a leftover Specrew lock file. Result:`n$lockResult"
+}
+Remove-Item -Recurse -Force -LiteralPath $scratchDir -ErrorAction SilentlyContinue
+Write-Pass 'Gate ignores a leftover Specrew lock file (state.md.lock) at feature-closeout (207 E211)'
+
 # Test 11: Gate STILL fires on a non-dashboard specs/ file (narrow-exclusion guard) -- the
 # closeout-dashboard exclusion must not silently exempt other uncommitted specs/ surfaces.
 $scratchDir = Join-Path -Path $repoRoot -ChildPath '.scratch\working-tree-gate-specs-fires'
