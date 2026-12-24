@@ -4606,6 +4606,26 @@ function Write-SpecrewStopAnswerAuthorization {
     return $fact
 }
 
+function Set-SpecrewStopAnswerFieldsFromText {
+    # Feature 207 round 14 (finding-9b4c3d28f313a987): the capture file is writable, and answer, finding and argument are only
+    # a reading of the typed text. The text is what the hash and the sender check cover, so the three are read from it again,
+    # by the recognizer the capture used, and the stored ones are never acted on. Text that is no stop line is an answer in
+    # the human's own words, which only a judgment stop takes. $false when the record is neither. Run before the sender
+    # check, which reads the answer.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Fact)
+    $value = { param($name) if ($Fact.PSObject.Properties[$name]) { [string]$Fact.$name } else { '' } }
+    $shape = Get-SpecrewStopAnswerShape -Text (& $value 'verdict_text')
+    if ($null -ne $shape) { $answer = [string]$shape.Answer; $finding = [string]$shape.Finding; $argument = [string]$shape.Argument }
+    elseif ((& $value 'answer') -ceq 'judgment' -and (& $value 'stop_kind') -ceq 'c-judgment') { $answer = 'judgment'; $finding = ''; $argument = '' }
+    else { return $false }
+    if ($answer -ceq 'defer' -and [string]::IsNullOrWhiteSpace($argument)) { return $false }
+    $Fact | Add-Member -NotePropertyName answer -NotePropertyValue $answer -Force
+    $Fact | Add-Member -NotePropertyName finding -NotePropertyValue $finding -Force
+    $Fact | Add-Member -NotePropertyName argument -NotePropertyValue $argument -Force
+    return $true
+}
+
 function Get-SpecrewStopAnswerAuthorizations {
     # The unspent typed stop lines bound to one stop, oldest first, each with its path. A record whose text does not hash to
     # its recorded hash, or that is not the human's, is not authority and is skipped. Given -CampaignId (iteration review
@@ -4619,6 +4639,7 @@ function Get-SpecrewStopAnswerAuthorizations {
         try { $fact = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
         if ($null -eq $fact -or [string]$fact.fact_type -cne 'review-stop-answer' -or [string]$fact.authority_kind -cne 'human') { continue }
         if ([string]$fact.response_hash -cne (Get-SpecrewHumanAuthorityHash -Text ([string]$fact.verdict_text))) { continue }
+        if (-not (Set-SpecrewStopAnswerFieldsFromText -Fact $fact)) { continue }
         if ([string]$fact.run_id -cne $RunId) { continue }
         if (-not [string]::IsNullOrWhiteSpace($CampaignId) -and [string]$fact.campaign_id -cne $CampaignId) { continue }
         if (-not [string]::IsNullOrWhiteSpace([string]$fact.spent_at)) { continue }
