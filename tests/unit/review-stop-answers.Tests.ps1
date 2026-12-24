@@ -172,6 +172,53 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         @(Get-ReviewCampaignAllowedReviewers -StoreRoot $project.store -CampaignId $script:CampaignId) | Should -Contain 'copilot'
     }
 
+    # Feature 207 round 14 (finding-9b4c3d28f313a987): the capture file is writable, and its answer, finding and argument are
+    # only a reading of the typed text. The text is checked against its hash and its sender; the fields were not, so a typed
+    # `fix` whose answer field was changed landed as a drop. What the human typed is what lands.
+    It 'the typed line decides what lands, not the fields stored beside it: <label>' -ForEach @(
+        @{ label = 'fix changed to drop'; kind = 'a-budget-spent'; text = 'fix finding finding-0123456789abcdef'; change = @{ answer = 'drop' }; answer = 'fix'; open = 1 }
+        @{ label = 'fix changed to a judgment answer'; kind = 'c-judgment'; text = 'fix finding finding-0123456789abcdef'; change = @{ answer = 'judgment'; finding = '' }; answer = 'fix'; open = 1 }
+        @{ label = 'drop pointed at another finding'; kind = 'a-budget-spent'; text = 'drop finding finding-0123456789abcdef'; change = @{ finding = 'finding-fedcba9876543210' }; answer = 'drop'; open = 0 }
+    ) {
+        $project = script:New-AnswerProject -Name ('fields-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -Reason 'fixture'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $text
+        $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
+        $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        foreach ($name in $change.Keys) { $capture.$name = $change[$name] }
+        [IO.File]::WriteAllText($file.FullName, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        $null = script:Invoke-Landing -Project $project
+        $dispositions = @((Get-ReviewCampaignFindingDispositions -StoreRoot $project.store -CampaignId $script:CampaignId).Values)
+        $dispositions.Count | Should -Be 1 -Because 'the human''s line lands once, as typed'
+        [string]$dispositions[0].answer | Should -BeExactly $answer
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be $open
+    }
+
+    It 'the host allowed is the host the human typed, whatever the stored argument says' {
+        $project = script:New-AnswerProject -Name 'fields-host' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
+        script:Invoke-Typed -Project $project -Text 'allow reviewer copilot'
+        $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
+        $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        $capture.argument = 'codex'
+        [IO.File]::WriteAllText($file.FullName, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        $null = script:Invoke-Landing -Project $project
+        $allowed = @(Get-ReviewCampaignAllowedReviewers -StoreRoot $project.store -CampaignId $script:CampaignId)
+        $allowed | Should -Contain 'copilot'
+        $allowed | Should -Not -Contain 'codex'
+    }
+
+    It 'free text stored as a drop drops nothing' {
+        $project = script:New-AnswerProject -Name 'fields-free-text' -Kind 'c-judgment' -Reason 'containment-violated'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text 'Run it again on copilot and tell me if it writes again.'
+        $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
+        $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        $capture.answer = 'drop'; $capture.finding = 'finding-0123456789abcdef'
+        [IO.File]::WriteAllText($file.FullName, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        $null = script:Invoke-Landing -Project $project
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1 -Because 'no typed line drops that finding'
+    }
+
     It 'a line typed with no stop open records nothing' {
         $project = script:New-AnswerProject -Name 'none' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
         $null = Add-ReviewCampaignAllowedReviewerFact -StoreRoot $project.store -CampaignId $script:CampaignId -HostName 'codex' -AuthorizationRef 'typed' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
