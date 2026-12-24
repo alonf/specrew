@@ -52,6 +52,14 @@ folders.
   so, with the finding's severity, instead of "not open in this review". An id that no finding in the review has is told
   so too, with what a finding id looks like (`finding-` and 16 hex characters); the sign-off listing names each one.
   (207 E184)
+- **No free text can pass as a deferral entry.** Text with a line break, split over several lines, or holding an invisible
+  character could still read as a deferral in `.squad/decisions.md`. The ledger writers refuse it, and the gates read each
+  field from its own line only, character for character. (207 E210)
+- **The same deferral line typed for another feature or iteration is recorded as its own decision.** Before, the second
+  one was taken for a repeat of the first and not recorded. (207 E212)
+- **Two writers no longer lose each other's entry in `.squad/decisions.md`.** The writer of deferral entries now waits for
+  the same lock as every other writer. On Linux and macOS a lock file is no longer deleted when it is released, because
+  deleting it could let two writers in at once. (207 E211)
 
 ### Review engine and rounds
 
@@ -68,6 +76,17 @@ folders.
 - **A line answering a review stop whose finding closed before its turn is left unused**, not counted as applied.
   (207 E206)
 - **An unpadded iteration number, such as `--iteration 5`, names the iteration folder it means** (`005`). (207 E202)
+- **A finished review with no new findings, which says an earlier finding is still open, is stored.** Before, it was
+  refused as invalid and thrown away. (207 E214)
+- **An earlier finding closes only on a clear answer.** When one review answers the same finding both resolved and still
+  open, the finding stays open. An answer whose finding id does not match exactly closes nothing, and the review report
+  lists it. (207 E214)
+- **A review interrupted by the computer going to sleep ends with a stored result.** The run is closed as abandoned, with
+  the reason, and is never counted as a pass. Before, it ended in an error and left the run open. Closing it later with
+  `specrew review --reconcile-run <run-id>` follows the same rule, also after a restart. (207 E215)
+- **What you type at a review stop is what counts, once.** The answer is read from your own words, never from a field
+  stored beside them, and one typed line is applied once: it cannot buy a second round allowance, override a line you typed
+  later, or answer a later stop. Type a line again and it counts again.
 
 ### Closeout and records
 
@@ -103,6 +122,8 @@ folders.
 - **An approval is no longer checked against an older question when the newer one was written with escaped characters or
   in another letter case.** Specrew checks that an approval was typed after the question it answers. A question stored
   with a character written as an escape could be passed over, and the approval checked against the one before. (207 E185)
+- **An edited crossing record cannot open several boundaries at once.** When Specrew reads a waiting boundary as out of
+  date, it now moves no further than one step past the last arrival you approved. (207 E213)
 - **The approval-order check is fast on long conversations.** It tests each line of the conversation once before reading
   it, and reuses its answer while nothing it read has changed, so a long session no longer slows every boundary.
 
@@ -139,6 +160,20 @@ These change how Specrew is tested, not what a project sees.
   add the ones it lacks by hand.
 - **Five agent folders stay in projects that have them**: `.squad/agents/data`, `laforge`, `picard`, `troi` and `worf`
   are Specrew's own team, no longer shipped and no longer updated. If you do not use them, you can delete them.
+- **Specrew cannot yet prove which question a typed line was for.** What the line says is always read from your own words,
+  but the record of the stop, round or lens it answers is an ordinary file in the project that an agent could change.
+- **A review that runs longer than about two hours by the clock, sleep included, counts as no review.** Specrew measures
+  the time from the reviewer's start, and nothing records when the reviewer finished. So a run that you close with
+  `specrew review --reconcile-run` more than about two hours after its reviewer started, or after a restart, collects no
+  review, even if the reviewer finished in time. So does one closed after the computer's clock was changed or, on Linux
+  and macOS, after a sleep of more than a minute. Keep the computer awake during a review; if this happens, run the review
+  again.
+- **On Linux and macOS, do not let two Specrew versions write to the same project at the same time.** Beta43 and earlier
+  still delete a lock file when they release it, so with one of them running beside beta44 two writers can get in at once
+  and one entry in a record such as `.squad/decisions.md` can be lost. Update every copy that works on the project, and
+  close sessions that started before the update.
+- **On Linux and macOS, small `.lock` files stay beside Specrew's records**, such as `.squad/decisions.md.lock`. Specrew's
+  own checks leave them out. They need not be committed.
 - **On Antigravity (experimental), Specrew may not record an approval you type, or may record it and then refuse to use
   it**, and one typed line that resets the review allowance can count twice. If this happens, continue the project in
   Claude Code, Codex or Copilot CLI.
@@ -163,7 +198,7 @@ the cause; the line can stay or go after the update.
 
 ## Validated on
 
-The 207 branch with E207 as its last fix and this release's documentation on top: each fix's own tests, written to fail
+The 207 branch with its last review fixes and this release's documentation on top: each fix's own tests, written to fail
 first, and its neighbours run alone on Windows with the home hook files unchanged before and after, Linux runs in WSL for
 the fixes that handle paths, and the three CI workflows (Test, Specrew CI, Cross-Platform Validation, which covers Linux
 and macOS) green on every push, the last of them on the head this release is cut from. The package is published only if

@@ -4,7 +4,7 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
-## [0.40.0-beta44] - Unreleased
+## [0.40.0-beta44] - 2026-12-25
 
 Feature 207, the show-stopper fixes, iteration 1, after beta43. **BETA** - this prerelease is not a stable promotion. The
 full notes, including the known open issues, are in
@@ -40,6 +40,11 @@ date.
   (207 E187)
 - **Deferring a minor finding says it is a follow-up** that never holds the review open, with its severity; an unknown
   finding id is told so, with the id's shape. (207 E184)
+- **No free text can pass as a deferral entry** in `.squad/decisions.md`, by a line break or an invisible character.
+  (207 E210)
+- **The same deferral line typed for another feature or iteration is recorded as its own decision.** (207 E212)
+- **Two writers no longer lose each other's entry in `.squad/decisions.md`**; on Linux and macOS lock files now stay.
+  (207 E211)
 
 #### Review engine and rounds
 
@@ -52,6 +57,13 @@ date.
   process with an unreadable start time is left alone (207 E196).
 - **A stop answer whose finding closed before its turn is left unused.** (207 E206)
 - **`--iteration 5` names the folder `005`.** (207 E202)
+- **A finished review with no new findings and an earlier one still open is stored**, not thrown away. (207 E214)
+- **An earlier finding closes only on a clear answer**: conflicting answers keep it open, and an answer with an unknown
+  finding id closes nothing and is listed in the report. (207 E214)
+- **A review interrupted by the computer going to sleep ends with a stored result**, never a pass, also when it is closed
+  later with `--reconcile-run`. (207 E215)
+- **What you type at a review stop is read from your own words and applied once**: an edited record can neither change it
+  nor use it a second time.
 
 #### Closeout and records
 
@@ -69,6 +81,7 @@ date.
 - **An approval is no longer read from an older message** when a newer queued message shares its id (207 E152), or when
   the newer question was stored with escaped characters or in another letter case (207 E185); the approval-order check is
   fast on long conversations.
+- **An edited crossing record cannot open several boundaries at once.** (207 E213)
 - **Later approvals after an iteration-closeout approval no longer leave every boundary sync refused**; the sync repairs
   the passed crossing and says so. (207 E201)
 - **The coverage decision says it covers the source as it stands**; the next source change asks again. (207 E200)
@@ -93,6 +106,11 @@ date.
 - A project still on beta43 whose boundary sync stops on MD046 in `.github/agents/squad.agent.md` can append
   `<!-- markdownlint-disable-file MD046 -->` at the very end of that file, after Specrew's block, until it updates (the
   release notes give the details; a `.markdownlintignore` line would make a finished review look out of date).
+- Specrew cannot yet prove which stop, round or lens a typed line was for; that record is a file an agent could change.
+- A review that runs longer than about two hours by the clock, sleep included, or is closed with `--reconcile-run` later
+  than that, counts as no review; run it again.
+- On Linux and macOS, do not let beta43 or earlier write to a project at the same time as beta44: an entry in a record can
+  be lost. Small `.lock` files stay beside Specrew's records there.
 - By the maintainer's decision, the release check leaves out two `specrew start` test files (207 E67 and E105).
 
 ## [0.40.0-beta43] - 2026-12-19
