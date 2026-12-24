@@ -6327,20 +6327,20 @@ function New-DecisionsLedgerParsedEntry {
         break
     }
 
-    $authorizationText = if ($authorizationTextLines.Count -gt 0) { ($authorizationTextLines -join "`n").Trim() } elseif (($rawText -match '(?ms)^-\s+\*\*Authorization Text\*\*:\s*(?<text>.+)$')) { $Matches['text'].Trim() } else { $null }
+    $authorizationText = if ($authorizationTextLines.Count -gt 0) { ($authorizationTextLines -join "`n").Trim() } elseif (($rawText -match '(?ms)^-[ \t]+\*\*Authorization Text\*\*:\s*(?<text>.+)$')) { $Matches['text'].Trim() } else { $null }
     return [pscustomobject]@{
         Timestamp           = $Timestamp
         Title               = $Title
-        DecisionId          = if (($rawText -match '(?m)^-\s+\*\*Decision ID\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
-        Type                = if (($rawText -match '(?m)^-\s+\*\*Type\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
-        Boundary            = if (($rawText -match '(?m)^-\s+\*\*Boundary\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
-        AffectedRequirement = if (($rawText -match '(?m)^-\s+\*\*Affected Requirement\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
-        AffectedIteration   = if (($rawText -match '(?m)^-\s+\*\*Affected Iteration\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
-        ApprovingHuman      = if (($rawText -match '(?m)^-\s+\*\*Approving Human\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
-        RecordedAt          = if (($rawText -match '(?m)^-\s+\*\*Recorded At\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $Timestamp }
-        CommitReference     = if (($rawText -match '(?m)^-\s+\*\*Commit Reference\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
+        DecisionId          = if (($rawText -match '(?m)^-[ \t]+\*\*Decision ID\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
+        Type                = if (($rawText -match '(?m)^-[ \t]+\*\*Type\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
+        Boundary            = if (($rawText -match '(?m)^-[ \t]+\*\*Boundary\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
+        AffectedRequirement = if (($rawText -match '(?m)^-[ \t]+\*\*Affected Requirement\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
+        AffectedIteration   = if (($rawText -match '(?m)^-[ \t]+\*\*Affected Iteration\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
+        ApprovingHuman      = if (($rawText -match '(?m)^-[ \t]+\*\*Approving Human\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
+        RecordedAt          = if (($rawText -match '(?m)^-[ \t]+\*\*Recorded At\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $Timestamp }
+        CommitReference     = if (($rawText -match '(?m)^-[ \t]+\*\*Commit Reference\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
         AuthorizationText   = $authorizationText
-        NextAction          = if (($rawText -match '(?m)^-\s+\*\*Next Action\*\*:\s*(.+?)\s*$')) { $Matches[1].Trim() } else { $null }
+        NextAction          = if (($rawText -match '(?m)^-[ \t]+\*\*Next Action\*\*:[ \t]*(.+?)[ \t]*$')) { $Matches[1].Trim() } else { $null }
         RawLines            = $EntryLines.ToArray()
         RawText             = $rawText
         RoutingStatus       = if (($rawText -match 'status=(honored|fell-back)')) { $Matches[1] } else { $null }
