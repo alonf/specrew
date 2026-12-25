@@ -4216,15 +4216,25 @@ function Test-SpecrewAuthorizationRecordMatchesTurn {
     }
     $answer = [string](& $get $Record 'answer')
     $recordText = & $norm (& $get $Record 'verdict_text')
-    if ($factType -ceq 'review-stop-answer' -and $answer -ceq 'judgment') {
-        # Feature 207 round 15 (finding-9b4c3d28f313a987): a free answer is an act of the TURN, never of the record. The turn is
-        # classified as the capture classified it, at a judgment stop; a turn that is any other act backs no free answer. A
-        # record that names no text is then matched by that act alone; one that holds a text must hold the turn's.
-        if ($turnKind -cne '') { return $false }
+    if ($asTyped) {
+        # Feature 207 round 16 (finding-1bd7f6c402107dac): ONE READING. The act of the turn behind a stop line, a free answer or an
+        # item deferral is the act the capture's own classifier reads in it (Resolve-SpecrewTypedAct, with a judgment stop
+        # waiting, where every stop line and any other reply has an act). The chain above is a second reading: it took a reply
+        # that opens with a first-person approval for a boundary verdict, so the answer the capture stored at a judgment stop was
+        # refused here at every launch; and it read a quoted stop line as the line. With one reading, a line the capture took
+        # is never refused here for its act, and a turn the capture took for something else backs no record of another act.
+        # Round 15 (finding-9b4c3d28f313a987): a free answer is an act of the TURN, never of the record. A record of one that
+        # names no text is matched by that act alone; one that holds a text must hold the turn's.
         $typed = Resolve-SpecrewTypedAct -Turn ([pscustomobject]@{ host = [string](& $get $Turn 'host'); message_id = 'record-check'; message_identity = 'declared'; origin = 'typed-user'; text = $turnText }) `
             -Pending ([pscustomobject]@{ Crossing = $null; Pause = [pscustomobject]@{ Kind = 'c-judgment'; Id = 'record-check' }; WorkshopQuestion = $null })
-        if ([string]$typed.Kind -cne 'stop-answer' -or [string]$typed.Answer -cne 'judgment') { return $false }
-        if ([string]::IsNullOrWhiteSpace($recordText)) { return $true }
+        $typedKind = [string]$typed.Kind
+        $typedFree = ($typedKind -ceq 'stop-answer' -and [string]$typed.Answer -ceq 'judgment')
+        if ($factType -ceq 'item-deferral') { if ($typedKind -cne 'item-deferral') { return $false } }
+        elseif ($answer -ceq 'judgment') {
+            if (-not $typedFree) { return $false }
+            if ([string]::IsNullOrWhiteSpace($recordText)) { return $true }
+        }
+        elseif ($typedKind -cne 'stop-answer' -or $typedFree) { return $false }
     }
     elseif (@($recordKinds).Count -gt 0 -and @($recordKinds) -cnotcontains $turnKind) { return $false }
     if ([string]::IsNullOrWhiteSpace($recordText)) { return $false }
