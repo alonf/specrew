@@ -61,6 +61,14 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
             -MessageId $record.MessageId -TranscriptPath $record.TranscriptPath 2>&1
     }
 
+    # Feature 207 round 16: the same capture, called in this process, for the tables that type many lines (each process the
+    # hook's way costs about three seconds, and the release sweep gives a test file a fixed time).
+    function script:Invoke-TypedHere([pscustomobject]$Project, [string]$Text) {
+        $record = Add-SpecrewTestTypedTranscriptRecord -Text $Text -MessageId ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $null = Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Project.root -Response $Text -HostKind 'claude' -SourceEvent 'UserPromptSubmit' `
+            -MessageId $record.MessageId -SessionId 's1' -TurnOrigin 'typed-user' -TranscriptPath $record.TranscriptPath 2>&1
+    }
+
     # What the review command does before a launch: land the typed lines bound to the open stop.
     function script:Invoke-Landing([pscustomobject]$Project) {
         return Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $Project.root -StoreRoot $Project.store -CampaignId $script:CampaignId
@@ -251,7 +259,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     ) {
         $project = script:New-AnswerProject -Name ('case-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -Reason 'fixture'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text $text
+        script:Invoke-TypedHere -Project $project -Text $text
         $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
         $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
         # Rewritten whole, as an edit that means to pass would be: the text, its hash, and the fields read from it.
@@ -298,7 +306,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     ) {
         $project = script:New-AnswerProject -Name ('one-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -NextHost 'copilot' -Reason 'fixture'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text $text
+        script:Invoke-TypedHere -Project $project -Text $text
         $files = @(Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json')
         $files.Count | Should -Be 1
         $fact = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
@@ -344,7 +352,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     It 'nor does its capture rewritten on one line' {
         $project = script:New-AnswerProject -Name 'several-lines-folded' -Kind 'c-judgment' -Reason 'containment-violated'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"
+        script:Invoke-TypedHere -Project $project -Text "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"
         $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
         $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
         $to = 'defer finding finding-0123456789abcdef to iteration 002 but only if it also fails on Linux'
@@ -754,7 +762,7 @@ Test-SpecrewTypedDeferralApproval -ProjectRoot $Root -ApprovalRecord (Get-Approv
             ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $Root -DecisionId $id) -join "`n") | ConvertFrom-Json }
         $typed = script:New-AnswerProject -Name 'e187a-one-line' -Kind 'a-budget-spent' -Reason 'budget-spent'
         script:Add-AnswerOpenFinding -Project $typed
-        script:Invoke-Typed -Project $typed -Text $script:DeferLine
+        script:Invoke-TypedHere -Project $typed -Text $script:DeferLine
         $null = script:Invoke-Landing -Project $typed
         $entry = [IO.File]::ReadAllText((& $script:LedgerPath $typed))
         $entry | Should -Match 'typed-stop-answer:[0-9a-f]{32}' -Because 'the premise: a canonical defer entry, from a line the human did type'
@@ -762,7 +770,7 @@ Test-SpecrewTypedDeferralApproval -ProjectRoot $Root -ApprovalRecord (Get-Approv
 
         $project = script:New-AnswerProject -Name 'e187a-two-lines' -Kind 'c-judgment' -Reason 'containment-violated'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text ($script:DeferLine + "`nbut only if it also fails on Linux")
+        script:Invoke-TypedHere -Project $project -Text ($script:DeferLine + "`nbut only if it also fails on Linux")
         $capture = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1 |
             ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json }
         New-Item -ItemType Directory -Path (Join-Path $project.root '.squad') -Force | Out-Null
