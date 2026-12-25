@@ -4,6 +4,25 @@
 # that closes stop (d), `defer finding <id> to <destination>` and `drop finding <id>` as the finding's disposition, and
 # free text at stop (c) as that stop's answer. A landed line is spent once.
 
+# THE HOOK'S SET (feature 207 round 16; the reviewer session's condition, 07:5x local, 25 Dec). A case types its line by
+# calling the capture in this process (script:Invoke-Typed), which keeps this file inside the release sweep's time for one
+# file. The cases below type theirs as the hook does, in a process of its own (script:Invoke-TypedAsHook, or a runner of
+# their own), so each kind of typed line this file covers is proven on the real path at least once. Do not thin this set
+# to save time; move cases to a second file instead.
+#   a deferral            'defer finding with a destination: recorded with it, and the finding closes'
+#   a drop                'drop finding: closes the open finding at stop (a), and with nothing left open the stop closes'
+#   a fix                 'the newest line for a finding wins: drop, then fix, lands fix and records the drop as superseded'
+#   an allowed reviewer   'allow reviewer: the hook captures it bound to stop (d), and the next launch records the reviewer, ...'
+#   a free answer         'free text at stop (c) is its answer: the stop closes'
+#   the halt              'the typed stop the review here that halted the review does not halt it again after a reset'
+#   an item deferral      every case of 'a task, requirement or hardening concern is deferred by the human''s typed line'
+#                         (their own runner), and 'an item deferral that goes on records nothing and is said'
+#   a reply that goes on  'a reply that goes on past a stop line records nothing and is said, at a <kind> stop', all four stops
+#   a scheduled prompt    'a line refused because a scheduled prompt sent it is recorded again when the human types it, and lands'
+#   round 16's scenarios  'a capture rewritten in other letter case ...: a drop typed with the id in capitals' and
+#                         'a first-person approval typed at a judgment stop answers it'
+# The allowance reset is not typed in this file; its typed cases are in review-stop-here.Tests.ps1, on the hook's path.
+
 BeforeAll {
     $script:RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/_load.ps1')
@@ -55,15 +74,16 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
 
     # Feature 203 T013 (B5F-066): the typed line as the host and the prompt hook leave it - Claude's transcript record of the
     # typed message, and the hook's capture given that message's id and transcript, so the line is used when it lands.
-    function script:Invoke-Typed([pscustomobject]$Project, [string]$Text) {
+    function script:Invoke-TypedAsHook([pscustomobject]$Project, [string]$Text) {
         $record = Add-SpecrewTestTypedTranscriptRecord -Text $Text -MessageId ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         $null = & pwsh -NoProfile -NonInteractive -File $script:CaptureRunner -RepoRoot $script:RepoRoot -Root $Project.root -Text $Text -HostKind 'claude' `
             -MessageId $record.MessageId -TranscriptPath $record.TranscriptPath 2>&1
     }
 
-    # Feature 207 round 16: the same capture, called in this process, for the tables that type many lines (each process the
-    # hook's way costs about three seconds, and the release sweep gives a test file a fixed time).
-    function script:Invoke-TypedHere([pscustomobject]$Project, [string]$Text) {
+    # Feature 207 round 16: the same capture, called in this process. Each process the hook's way costs about three seconds
+    # alone and far more beside other suites (the file took 626 s in a five-suite run), and the release sweep gives a test
+    # file a fixed time. Every case types its line this way unless it is in the hook's set, named at the top of this file.
+    function script:Invoke-Typed([pscustomobject]$Project, [string]$Text) {
         $record = Add-SpecrewTestTypedTranscriptRecord -Text $Text -MessageId ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         $null = Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Project.root -Response $Text -HostKind 'claude' -SourceEvent 'UserPromptSubmit' `
             -MessageId $record.MessageId -SessionId 's1' -TurnOrigin 'typed-user' -TranscriptPath $record.TranscriptPath 2>&1
@@ -78,7 +98,7 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
 Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     It 'allow reviewer: the hook captures it bound to stop (d), and the next launch records the reviewer, closing the stop' {
         $project = script:New-AnswerProject -Name 'allow' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
-        script:Invoke-Typed -Project $project -Text 'allow reviewer copilot'
+        script:Invoke-TypedAsHook -Project $project -Text 'allow reviewer copilot'
         $landed = script:Invoke-Landing -Project $project
         @($landed.landed).Count | Should -Be 1
         @(Get-ReviewCampaignAllowedReviewers -StoreRoot $project.store -CampaignId $script:CampaignId) | Should -Contain 'copilot'
@@ -89,7 +109,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     It 'drop finding: closes the open finding at stop (a), and with nothing left open the stop closes' {
         $project = script:New-AnswerProject -Name 'drop' -Kind 'a-budget-spent' -Reason 'budget-spent'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+        script:Invoke-TypedAsHook -Project $project -Text 'drop finding finding-0123456789abcdef'
         $null = script:Invoke-Landing -Project $project
         @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 0
         Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
@@ -98,7 +118,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     It 'defer finding with a destination: recorded with it, and the finding closes' {
         $project = script:New-AnswerProject -Name 'defer' -Kind 'a-budget-spent' -Reason 'budget-spent'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text 'defer finding finding-0123456789abcdef to B5F-099'
+        script:Invoke-TypedAsHook -Project $project -Text 'defer finding finding-0123456789abcdef to B5F-099'
         $null = script:Invoke-Landing -Project $project
         $disposition = (Get-ReviewCampaignFindingDispositions -StoreRoot $project.store -CampaignId $script:CampaignId).Values | Select-Object -First 1
         [string]$disposition.answer | Should -BeExactly 'defer'
@@ -108,7 +128,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
 
     It 'free text at stop (c) is its answer: the stop closes' {
         $project = script:New-AnswerProject -Name 'judgment' -Kind 'c-judgment' -Reason 'containment-violated'
-        script:Invoke-Typed -Project $project -Text 'Run it again on copilot and tell me if it writes again.'
+        script:Invoke-TypedAsHook -Project $project -Text 'Run it again on copilot and tell me if it writes again.'
         $null = script:Invoke-Landing -Project $project
         Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
     }
@@ -118,9 +138,9 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     It 'the newest line for a finding wins: drop, then fix, lands fix and records the drop as superseded' {
         $project = script:New-AnswerProject -Name 'supersede' -Kind 'a-budget-spent' -Reason 'budget-spent'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+        script:Invoke-TypedAsHook -Project $project -Text 'drop finding finding-0123456789abcdef'
         Start-Sleep -Milliseconds 20
-        script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+        script:Invoke-TypedAsHook -Project $project -Text 'fix finding finding-0123456789abcdef'
         $result = script:Invoke-Landing -Project $project
         $disposition = (Get-ReviewCampaignFindingDispositions -StoreRoot $project.store -CampaignId $script:CampaignId).Values | Select-Object -First 1
         [string]$disposition.answer | Should -BeExactly 'fix' -Because 'the human typed fix after drop'
@@ -252,14 +272,14 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     # line typed with the finding's id in capitals names no open finding and lands nothing; its capture, rewritten in small
     # letters with a new hash, passed that comparison and closed the finding. So did a destination rewritten in other letters.
     It 'a capture rewritten in other letter case is not what its turn said: <label>' -ForEach @(
-        @{ label = 'a drop typed with the id in capitals'; kind = 'a-budget-spent'; text = 'drop finding FINDING-0123456789ABCDEF'; to = 'drop finding finding-0123456789abcdef' }
-        @{ label = 'a deferral typed with the id in capitals'; kind = 'a-budget-spent'; text = 'defer finding FINDING-0123456789ABCDEF to iteration 002'; to = 'defer finding finding-0123456789abcdef to iteration 002' }
-        @{ label = 'a deferral whose destination is rewritten'; kind = 'a-budget-spent'; text = 'defer finding finding-0123456789abcdef to b5f-099'; to = 'defer finding finding-0123456789abcdef to B5F-099' }
-        @{ label = 'a free answer'; kind = 'c-judgment'; text = 'Do not run it on copilot.'; to = 'do not run it on COPILOT.' }
+        @{ label = 'a drop typed with the id in capitals'; kind = 'a-budget-spent'; text = 'drop finding FINDING-0123456789ABCDEF'; to = 'drop finding finding-0123456789abcdef'; hook = $true }
+        @{ label = 'a deferral typed with the id in capitals'; kind = 'a-budget-spent'; text = 'defer finding FINDING-0123456789ABCDEF to iteration 002'; to = 'defer finding finding-0123456789abcdef to iteration 002'; hook = $false }
+        @{ label = 'a deferral whose destination is rewritten'; kind = 'a-budget-spent'; text = 'defer finding finding-0123456789abcdef to b5f-099'; to = 'defer finding finding-0123456789abcdef to B5F-099'; hook = $false }
+        @{ label = 'a free answer'; kind = 'c-judgment'; text = 'Do not run it on copilot.'; to = 'do not run it on COPILOT.'; hook = $false }
     ) {
         $project = script:New-AnswerProject -Name ('case-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -Reason 'fixture'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-TypedHere -Project $project -Text $text
+        if ($hook) { script:Invoke-TypedAsHook -Project $project -Text $text } else { script:Invoke-Typed -Project $project -Text $text }
         $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
         $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
         # Rewritten whole, as an edit that means to pass would be: the text, its hash, and the fields read from it.
@@ -306,7 +326,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     ) {
         $project = script:New-AnswerProject -Name ('one-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -NextHost 'copilot' -Reason 'fixture'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-TypedHere -Project $project -Text $text
+        script:Invoke-Typed -Project $project -Text $text
         $folder = Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1'
         $files = @(if (Test-Path -LiteralPath $folder) { Get-ChildItem -LiteralPath $folder -Filter '*.json' })
         if ($stored -ceq '') { $files.Count | Should -Be 0 -Because 'a reply that goes on past a line that reads as a stop line records nothing'; return }
@@ -320,7 +340,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
 
     It 'a first-person approval typed at a judgment stop answers it' {
         $project = script:New-AnswerProject -Name 'first-person' -Kind 'c-judgment' -Reason 'containment-violated'
-        script:Invoke-Typed -Project $project -Text 'I approve - run it again on copilot.'
+        script:Invoke-TypedAsHook -Project $project -Text 'I approve - run it again on copilot.'
         @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
         Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
     }
@@ -353,7 +373,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     ) {
         $project = script:New-AnswerProject -Name ('goes-on-' + $kind) -Kind $kind -NextHost 'copilot' -Reason 'fixture'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text ($first + "`nbut only if it also fails on Linux")
+        script:Invoke-TypedAsHook -Project $project -Text ($first + "`nbut only if it also fails on Linux")
         $folder = Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1'
         @(if (Test-Path -LiteralPath $folder) { Get-ChildItem -LiteralPath $folder -Filter '*.json' }).Count | Should -Be 0 -Because 'the reply is no stop line and no answer'
         $journal = Join-Path $project.root '.specrew/runtime/authority-capture-drops.jsonl'
@@ -372,7 +392,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
 
     It 'an item deferral that goes on records nothing and is said' {
         $project = script:New-AnswerProject -Name 'goes-on-item' -Kind 'a-budget-spent' -Reason 'budget-spent'
-        script:Invoke-Typed -Project $project -Text "defer task T002 to beta45`nif it is still red by then"
+        script:Invoke-TypedAsHook -Project $project -Text "defer task T002 to beta45`nif it is still red by then"
         $folder = Join-Path $project.root '.specrew/authority/item-deferrals'
         @(if (Test-Path -LiteralPath $folder) { Get-ChildItem -LiteralPath $folder -Filter '*.json' -Recurse }).Count | Should -Be 0
         $journal = Join-Path $project.root '.specrew/runtime/authority-capture-drops.jsonl'
@@ -410,7 +430,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         Get-SpecrewAuthorityMultiLineRefusal -Text $text -HostKind 'claude' | Should -BeNullOrEmpty -Because 'the sweep reads the human''s own text'
         $project = script:New-AnswerProject -Name ('quoted-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind 'c-judgment' -Reason 'containment-violated'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-TypedHere -Project $project -Text $text
+        script:Invoke-Typed -Project $project -Text $text
         Test-Path -LiteralPath (Join-Path $project.root '.specrew/runtime/authority-capture-drops.jsonl') | Should -BeFalse
         @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
         Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
@@ -561,7 +581,7 @@ Describe 'one typed turn lands once, whatever its capture says (207 round 14)' {
     It 'the typed stop the review here that halted the review does not halt it again after a reset' {
         $project = script:New-AnswerProject -Name 'once-halt' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
         $null = Add-ReviewCampaignAllowedReviewerFact -StoreRoot $project.store -CampaignId $script:CampaignId -HostName 'codex' -AuthorizationRef 'typed' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
-        script:Invoke-Typed -Project $project -Text 'stop the review here'
+        script:Invoke-TypedAsHook -Project $project -Text 'stop the review here'
         @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
         Start-Sleep -Milliseconds 20
         $null = Write-ReviewCampaignBudgetResetFact -StoreRoot $project.store -Fact ([pscustomobject][ordered]@{
@@ -824,7 +844,7 @@ Test-SpecrewTypedDeferralApproval -ProjectRoot $Root -ApprovalRecord (Get-Approv
             ((& pwsh -NoProfile -NonInteractive -File $runner -RepoRoot $script:RepoRoot -Root $Root -DecisionId $id) -join "`n") | ConvertFrom-Json }
         $typed = script:New-AnswerProject -Name 'e187a-one-line' -Kind 'a-budget-spent' -Reason 'budget-spent'
         script:Add-AnswerOpenFinding -Project $typed
-        script:Invoke-TypedHere -Project $typed -Text $script:DeferLine
+        script:Invoke-Typed -Project $typed -Text $script:DeferLine
         $null = script:Invoke-Landing -Project $typed
         $entry = [IO.File]::ReadAllText((& $script:LedgerPath $typed))
         $entry | Should -Match 'typed-stop-answer:[0-9a-f]{32}' -Because 'the premise: a canonical defer entry, from a line the human did type'
