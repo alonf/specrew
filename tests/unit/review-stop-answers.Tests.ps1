@@ -470,6 +470,31 @@ Describe 'one typed turn lands once, whatever its capture says (207 round 14)' {
             (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeFalse -Because 'the human reset the allowance after they typed the halt'
         }
 
+        It 'a halt that stopped halfway is finished where it began, also when the next launch is another campaign''s' {
+            $project = script:New-AnswerProject -Name 'halfway-halt-elsewhere' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
+            $null = Add-ReviewCampaignAllowedReviewerFact -StoreRoot $project.store -CampaignId $script:CampaignId -HostName 'codex' -AuthorizationRef 'typed' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+            script:Invoke-Typed -Project $project -Text 'stop the review here'
+            $script:StopAtDecision = $true
+            { script:Invoke-Landing -Project $project } | Should -Throw '*the launch stopped here*'
+            $script:StopAtDecision = $false
+            $other = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '002'
+            $null = Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $other
+            Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
+            (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeTrue
+            (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $other).stopped_here | Should -BeFalse -Because 'one typed line halts one review'
+        }
+
+        It 'two lines replaced by one newer line each leave their own fact' {
+            $project = script:New-AnswerProject -Name 'replaced-twice' -Kind 'a-budget-spent' -Reason 'budget-spent'
+            script:Add-AnswerOpenFinding -Project $project
+            foreach ($text in 'drop finding finding-0123456789abcdef', 'drop finding finding-0123456789abcdef', 'fix finding finding-0123456789abcdef') {
+                script:Invoke-Typed -Project $project -Text $text
+                Start-Sleep -Milliseconds 20
+            }
+            @((script:Invoke-Landing -Project $project).landed | ForEach-Object { [string]$_.answer }) | Should -Be @('fix')
+            script:Get-AnswerFactCount -Project $project | Should -Be 3
+        }
+
         It 'a replaced line leaves its fact before the newer line lands, so a stop between them never lets it land' {
             $project = script:New-AnswerProject -Name 'halfway-replaced' -Kind 'a-budget-spent' -Reason 'budget-spent'
             script:Add-AnswerOpenFinding -Project $project

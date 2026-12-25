@@ -224,6 +224,26 @@ Describe 'one typed turn buys one reset and stops one round (207 round 14)' {
         foreach ($turn in 'TURN-ONE', 'turn-two', '') { Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $project.root -CampaignId $script:CampaignId -CaptureObservedAt $later -TurnIdentity $turn | Should -BeNullOrEmpty -Because "'$turn' is not that turn" }
     }
 
+    # Feature 207 round 15 (finding-bb754a0a24901bce): a halt typed between stops, stopped after its stop was written and before
+    # its decision, left a stop only a second typed line could close.
+    It 'a halt that stopped halfway is finished by <Path>, from the line already typed, and nobody is asked again' -ForEach @(
+        @{ Path = 'the relay command'; Arguments = @('--pause-choice', 'stop-here') }
+        @{ Path = 'the next launch'; Arguments = @() }
+    ) {
+        $project = script:New-HereProject -Name ('halfway-' + ($Path -replace '\W', '-')) -NoStop
+        $null = script:Invoke-Typed -Project $project -Text 'stop the review here'
+        Mock Write-ReviewCampaignPauseDecisionFact { throw 'the launch stopped here' }
+        { Invoke-ReviewCampaignHaltLanding -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $script:CampaignId } | Should -Throw '*the launch stopped here*'
+        [string](Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId).stop_reason | Should -BeExactly 'human-halt'
+        $result = script:Invoke-HereCli -Project $project -InSession -Arguments (@('--live', '--feature', '001-fixture', '--iteration', '001') + $Arguments)
+        $result.Text | Should -Not -Match 'no decision from them has been captured|Type one line'
+        Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
+        (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeTrue
+        @(script:Get-HereDecisionFacts -Project $project).Count | Should -Be 1
+        [string](Get-Content -LiteralPath (Join-Path $project.root '.specrew/review/pause-decision/stop-here.json') -Raw | ConvertFrom-Json).spent_at | Should -Not -BeNullOrEmpty
+        if ($Arguments.Count -gt 0) { $result.ExitCode | Should -Be 0; $result.Text | Should -Match 'already typed' }
+    }
+
     It 'a stop the review here that landed on one round is not relayed to another round''s stop: <Fact>' -ForEach @(
         @{ Fact = 'its decision landed' }
         @{ Fact = 'its acceptance landed and its sign-off did not' }
