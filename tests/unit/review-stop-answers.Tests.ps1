@@ -426,6 +426,84 @@ Describe 'one typed turn lands once, whatever its capture says (207 round 14)' {
         script:Get-AnswerFactCount -Project $project | Should -Be 1
     }
 
+    # Feature 207 round 15 (finding-bb754a0a24901bce, and its sibling): a launch can stop between any two writes of a landing. The next
+    # one finishes it from the line the human already typed.
+    Context 'a landing that stopped between two writes is finished by the next launch' {
+        BeforeEach {
+            $script:StopAtDecision = $false; $script:StopAtDisposition = ''
+            Mock Write-ReviewCampaignPauseDecisionFact { throw 'the launch stopped here' } -ParameterFilter { $script:StopAtDecision }
+            Mock Add-ReviewCampaignFindingDisposition { throw 'the launch stopped here' } -ParameterFilter { $script:StopAtDisposition -and $AuthorizationRef -like $script:StopAtDisposition }
+        }
+
+        It 'a typed halt whose stop was written and whose decision was not is finished, spent once, and asks nothing again' {
+            $project = script:New-AnswerProject -Name 'halfway-halt' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
+            $null = Add-ReviewCampaignAllowedReviewerFact -StoreRoot $project.store -CampaignId $script:CampaignId -HostName 'codex' -AuthorizationRef 'typed' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+            script:Invoke-Typed -Project $project -Text 'stop the review here'
+            $script:StopAtDecision = $true
+            { script:Invoke-Landing -Project $project } | Should -Throw '*the launch stopped here*'
+            $script:StopAtDecision = $false
+            $stop = Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId
+            [string]$stop.stop_reason | Should -BeExactly 'human-halt'
+            @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
+            Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
+            (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeTrue
+            $capture = Get-Content -LiteralPath (Join-Path $project.root '.specrew/review/pause-decision/stop-here.json') -Raw | ConvertFrom-Json
+            [string]$capture.authorization_ref | Should -BeExactly ('review-halt:' + [string]$stop.run_id)
+            @(Get-ReviewCampaignTurnLandings -StoreRoot $project.store -TurnIdentity ([string]$capture.turn_identity)).Count | Should -Be 1
+            @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0 -Because 'it is spent'
+        }
+
+        It 'a halt finished after an allowance reset does not close the review the reset reopened' {
+            $project = script:New-AnswerProject -Name 'halfway-halt-reset' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
+            $null = Add-ReviewCampaignAllowedReviewerFact -StoreRoot $project.store -CampaignId $script:CampaignId -HostName 'codex' -AuthorizationRef 'typed' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+            script:Invoke-Typed -Project $project -Text 'stop the review here'
+            $script:StopAtDecision = $true
+            { script:Invoke-Landing -Project $project } | Should -Throw '*the launch stopped here*'
+            $script:StopAtDecision = $false
+            Start-Sleep -Milliseconds 20
+            $null = Write-ReviewCampaignBudgetResetFact -StoreRoot $project.store -Fact ([pscustomobject][ordered]@{
+                    schema_version = '1.0'; fact_type = 'round-budget-reset'; campaign_id = $script:CampaignId; reset_id = 'reset-half-0001'
+                    authority_kind = 'human'; authorized_by = 'maintainer'; reason = ''; observed_at = [DateTimeOffset]::UtcNow.ToString('o') })
+            Start-Sleep -Milliseconds 20
+            $null = script:Invoke-Landing -Project $project
+            Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
+            (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeFalse -Because 'the human reset the allowance after they typed the halt'
+        }
+
+        It 'a replaced line leaves its fact before the newer line lands, so a stop between them never lets it land' {
+            $project = script:New-AnswerProject -Name 'halfway-replaced' -Kind 'a-budget-spent' -Reason 'budget-spent'
+            script:Add-AnswerOpenFinding -Project $project
+            script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+            Start-Sleep -Milliseconds 20
+            script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+            $script:StopAtDisposition = 'superseded-by:*'
+            { script:Invoke-Landing -Project $project } | Should -Throw '*the launch stopped here*'
+            $script:StopAtDisposition = ''
+            script:Edit-AnswerCapture -Project $project -Filter 'drop-*.json' -Change $script:Unspent
+            script:Edit-AnswerCapture -Project $project -Filter 'drop-*.json' -Change @{ observed_at = '2020-01-01T00:00:00.0000000+00:00' }
+            $null = script:Invoke-Landing -Project $project
+            script:Get-AnswerNewest -Project $project | Should -BeExactly 'fix'
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1 -Because 'the replaced drop never lands'
+        }
+
+        It 'at a dispute stop, a stop after the replaced line''s fact leaves the newer line to answer it' {
+            $project = script:New-AnswerProject -Name 'halfway-dispute' -Kind 'b-dispute-or-defer' -Reason 'fixture'
+            script:Add-AnswerOpenFinding -Project $project
+            script:Invoke-Typed -Project $project -Text 'drop finding finding-0123456789abcdef'
+            Start-Sleep -Milliseconds 20
+            script:Invoke-Typed -Project $project -Text 'fix finding finding-0123456789abcdef'
+            $script:StopAtDisposition = 'typed-stop-answer:*'
+            { script:Invoke-Landing -Project $project } | Should -Throw '*the launch stopped here*'
+            $script:StopAtDisposition = ''
+            script:Get-AnswerFactCount -Project $project | Should -Be 1 -Because 'the replaced line left its fact first'
+            @((script:Invoke-Landing -Project $project).landed | ForEach-Object { [string]$_.answer }) | Should -Be @('fix')
+            script:Get-AnswerNewest -Project $project | Should -BeExactly 'fix'
+            $fix = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter 'fix-*.json' | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json
+            $decision = Get-Content -LiteralPath (Join-Path $project.store "campaigns/$($script:CampaignId)/runs/run-answer-stop-1/pause-decision.json") -Raw | ConvertFrom-Json
+            [string]$decision.turn_identity | Should -BeExactly ([string]$fix.turn_identity) -Because 'the newest line is the human''s answer'
+        }
+    }
+
     It 'a line with no turn identity never lands: the sender check finds no turn to read' {
         $project = script:New-AnswerProject -Name 'once-no-turn' -Kind 'a-budget-spent' -Reason 'budget-spent'
         script:Add-AnswerOpenFinding -Project $project
