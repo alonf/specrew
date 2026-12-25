@@ -324,15 +324,10 @@ to `6c836ac2c` for rounds 10 and 11, and to `41b99bfc5` for round 12 on.
 
 ## Gap Ledger
 
-Both entries are deferred by the maintainer's typed lines at the review stop of 25 Dec. The engine registered each with
-its approving human in `.squad\decisions.md`, under the decision ids given.
+Both entries are deferred by the maintainer's typed lines at the review stop of 25 Dec. The engine registered each with its approving human in `.squad\decisions.md`, under the decision ids given.
 
-- **Round 17, `finding-9b4c3d28f313a987`** (major, still open in a narrower form): deferred - beta45; the check that a
-  stored review-stop line says what was typed does not see characters that display as nothing. Decision id
-  `defer-finding-finding-9b4c3d28f313a987-a043e11d`. DRIFT-093.
-- **Round 17, `finding-09a99961e075ea9e`** (major, new): deferred - beta45; in Claude Code a review-stop line with an
-  approval line in the same message is dropped without notice. Decision id
-  `defer-finding-finding-09a99961e075ea9e-561c2f82`. DRIFT-094.
+- **Round 17, `finding-9b4c3d28f313a987`** (major, still open in a narrower form): deferred - beta45; the check that a stored review-stop line says what was typed does not see characters that display as nothing. Decision id `defer-finding-finding-9b4c3d28f313a987-a043e11d`. DRIFT-093.
+- **Round 17, `finding-09a99961e075ea9e`** (major, new): deferred - beta45; in Claude Code a review-stop line with an approval line in the same message is dropped without notice. Decision id `defer-finding-finding-09a99961e075ea9e-561c2f82`. DRIFT-094.
 
 ## Independence
 

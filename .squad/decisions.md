@@ -30557,3 +30557,12 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Authorization Fact**: .specrew/review/stop-answer/run-crew-447d8caf25df5157eae4/defer-a043e11d867e1fa4.json
 - **Authorization Text**:
 > defer finding finding-9b4c3d28f313a987 to beta45
+
+## 2026-12-25T15:31:56Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: d3503f07e24c5a1131a9f8516c7112f21ae20c9f
+- **Recorded At**: 2026-12-25T15:31:52Z
