@@ -30566,3 +30566,12 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: d3503f07e24c5a1131a9f8516c7112f21ae20c9f
 - **Recorded At**: 2026-12-25T15:31:52Z
+
+## 2026-12-25T16:05:05Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: f105542c35717fd47e55e7330c0caa2cbd01e1f7
+- **Recorded At**: 2026-12-25T16:05:00Z
