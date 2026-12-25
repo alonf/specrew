@@ -796,3 +796,26 @@ Its run, 50609452404, went from 09:47 to 10:26 UTC on one attempt, and every job
 shards took 21.6, 27.4, 38.5 and 31.6 minutes from job start to job end. `publish-module` resolved the mode
 `publish-prerelease`, stamped the build b9b8b89f, ran a live `Publish-Module` for 0.40.0-beta43, and created the
 GitHub release. The PowerShell Gallery lists 0.40.0-beta43 as Specrew's newest version.
+
+## The beta44 dry run, green
+
+Run 51818976967 tested a13df67ab, the merge of 207's final head a8b363c25 into this branch, from 17:04 to 17:46 UTC on
+25 December (19:04 to 19:46 local). Every job succeeded on the first attempt, and `publish-module` ran `Publish-Module -WhatIf`,
+which uploads nothing and does not test the Gallery key. Specrew CI 51818993040, Test 51818993046 and Cross-Platform
+Validation 51818993160 are green on the same commit.
+
+| Shard | Files run | Files listed | Job time |
+| --- | --- | --- | --- |
+| 1 | 146 | 147 | 20.8 min |
+| 2 | 158 | 159 | 26.3 min |
+| 3 | 160 | 160 | 32.9 min |
+| 4 | 157 | 157 | 41.1 min |
+
+- **Coverage:** 621 files ran and passed. The two listed files that did not run are the start files of the beta44
+  exception; no other listed file is missing.
+- **`review-stop-answers`** took 263.5 of 600 s with 119 cases (change 15 in the risk and rollback plan).
+- **`message-identity`** took 723.5 of 1200 s, its longest yet (476.1 and 561.0 s in the two beta43 runs). It would
+  have been stopped at the 600 s that main's copy of the sweep still gives it.
+- **`deployed-engine-launch`** took 574.9 of 1400 s, **`validator-hardening-iteration2-approval-reuse`** 1080.1 of 1700 s.
+- **Nothing came within 80 %** of its limit. The highest were `validator-hardening-iteration2-over-claim` at 74 %
+  (1254.4 of 1700 s) and `presented-check` at 70 % (295.2 of 420 s).
