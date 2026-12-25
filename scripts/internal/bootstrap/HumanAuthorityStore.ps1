@@ -4167,7 +4167,7 @@ function Test-SpecrewAuthorizationRecordSender {
 function Test-SpecrewAuthorizationRecordMatchesTurn {
     # Feature 203 T013 (maintainer ruling 2026-11-12): does the record say what the turn it cites said? $true when the
     # record's kind is the turn's act and its text is the turn's own line (whitespace normalized; the turn may carry a
-    # same-line instruction after the phrase). A judgment answer keeps no text (FR-023), so only its kind is checked.
+    # same-line instruction after the phrase).
     [OutputType([bool])]
     param([AllowNull()]$Record, [AllowNull()]$Turn)
     if ($null -eq $Record -or $null -eq $Turn) { return $false }
@@ -4210,12 +4210,23 @@ function Test-SpecrewAuthorizationRecordMatchesTurn {
         return $false
     }
     $answer = [string](& $get $Record 'answer')
-    if ($factType -ceq 'review-stop-answer' -and $answer -ceq 'judgment') { return $true }
-    if (@($recordKinds).Count -gt 0 -and @($recordKinds) -cnotcontains $turnKind) { return $false }
     $recordText = & $norm (& $get $Record 'verdict_text')
+    if ($factType -ceq 'review-stop-answer' -and $answer -ceq 'judgment') {
+        # Feature 207 round 15 (finding-9b4c3d28f313a987): a free answer is an act of the TURN, never of the record. The turn is
+        # classified as the capture classified it, at a judgment stop; a turn that is any other act backs no free answer. A
+        # record that names no text is then matched by that act alone; one that holds a text must hold the turn's.
+        if ($turnKind -cne '') { return $false }
+        $typed = Resolve-SpecrewTypedAct -Turn ([pscustomobject]@{ host = [string](& $get $Turn 'host'); message_id = 'record-check'; message_identity = 'declared'; origin = 'typed-user'; text = $turnText }) `
+            -Pending ([pscustomobject]@{ Crossing = $null; Pause = [pscustomobject]@{ Kind = 'c-judgment'; Id = 'record-check' }; WorkshopQuestion = $null })
+        if ([string]$typed.Kind -cne 'stop-answer' -or [string]$typed.Answer -cne 'judgment') { return $false }
+        if ([string]::IsNullOrWhiteSpace($recordText)) { return $true }
+    }
+    elseif (@($recordKinds).Count -gt 0 -and @($recordKinds) -cnotcontains $turnKind) { return $false }
     if ([string]::IsNullOrWhiteSpace($recordText)) { return $false }
     foreach ($said in @((& $norm $own), (& $norm $turnText))) {
         if ($said -ceq $recordText) { return $true }
+        # Every word of these two lines counts (a destination, a free answer), so a shorter text is another line.
+        if ($factType -cin @('review-stop-answer', 'item-deferral')) { continue }
         if ($said.StartsWith($recordText + ' ') -or $said.StartsWith($recordText + '-')) { return $true }
     }
     return $false
