@@ -4499,6 +4499,110 @@ The following resolution strategies remain available if drift is detected later 
   answer, with no refusal", "a reply of several lines backs no record: not its first line as a deferral, and not a free
   answer", and "a reply of several lines is no typed deferral for the gate, whatever a defer entry names".
 
+### DRIFT-093 — Round 17 stored complete: round 16's fixes hold as far as they went, one finding still open in a narrower form and one new major; the maintainer deferred both to beta45 by typed lines, and the review ended with nothing open (records, iteration 1)
+
+- **The allowance reset**: the maintainer typed it at 14:32:38 local, 25 Dec; the stored record has it as a typed user
+  turn captured by the hook. The side branch's commits were moved onto the feature branch by fast-forward and pushed
+  (`a859af214..32ea6c594`, 14:34 local). CI on `32ea6c594` was green at 14:43 local (Specrew CI 51785826880, Test
+  51785826895, Cross-Platform Validation 51785826874).
+- **A launch refused first** (the crew's error): the crew launched at 14:43:51 local before applying the captured
+  reset. The budget gate refused it (`run-20261225-124356296-095b0325`, nothing invoked, nothing spent). A captured reset
+  does not open the budget by itself; the review command's `--remediate allowance-reset` applies it. Applied at 14:46:15
+  local (`reset-7f5dbcae8e6aff5a42a6`, two rounds). The order is: apply the reset, check it is stamped spent, then launch.
+- **Round 17**: on `32ea6c594`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261225-124628624-51a564ca`,
+  target digest `7c9cd3c067c72978d0abe62bbe36d1073d2594e2`.
+  - Launched at 14:46:24 local. Preflight ended at 16:31:33 local, 17 of 17 verification records successful (6,029 s of
+    lane time); the reviewer ran 339,547 ms, to 16:37:12 local; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **What it confirmed**: a stored line in other letter case is refused (DRIFT-091's first fix), and the capture's one
+    reading is used at read time (`finding-1bd7f6c402107dac`; the round raised nothing on it).
+  - **Still open, major**: `finding-9b4c3d28f313a987`, in a narrower form. **New, major**: `finding-09a99961e075ea9e`
+    (DRIFT-094).
+- **`finding-9b4c3d28f313a987`, the form still open**: the comparison of a stored stop line with the typed turn
+  (`HumanAuthorityStore.ps1:4280`) is PowerShell's `-ceq`, which follows the culture and does not see characters that
+  display as nothing (a soft hyphen, a zero-width space). The stop-line pattern takes any run of non-space characters as
+  the finding id, and the landing matches ids exactly.
+  - **Probed** in scratch checkouts with a private home, at `32ea6c594`: a drop line whose id holds such a character is
+    stored as typed and closes nothing. Its record rewritten without the character, with a new hash, passes the check,
+    lands and closes the finding. Rewritten with the old hash it is refused.
+  - So it takes both: a line typed with such a character in the id, and an edit of the stored record.
+  - At beta43 the untouched record itself landed and closed the finding, so beta44 is narrower than beta43 here.
+- **The maintainer's decision** (about 16:58 local, 25 Dec, relayed by the reviewer session with their words and the time):
+  in the reviewer session's question dialog they selected the option titled "Defer both, release (Recommended)", whose text
+  read: "You type two deferral lines and the sign-off lines in the 207 window. Both findings go to beta45 and into the
+  release notes as known issues. No new review round." It replaces, for these two findings, the standing word that every
+  finding is fixed in 207 (review.md, Round 1).
+- **How the deferrals were recorded**:
+  - With no stop waiting, a typed deferral line records nothing. The crew raised one deferral stop with the review
+    command's `--propose-defer` option, naming beta45 (17:00 local; `run-crew-447d8caf25df5157eae4`). It launches nothing
+    and spends nothing.
+  - The maintainer typed one deferral line for each finding in this session: for `finding-09a99961e075ea9e` at 17:06:56
+    local, the same line again at 17:07:55, and for `finding-9b4c3d28f313a987` at 17:11:33. All three are in the stored
+    record as typed user turns, bound to that stop. Nothing was applied until both findings had a line, since applying one
+    would have closed the stop.
+  - The worktree digest was checked equal to round 17's immediately before. The review command was run once (17:11:59
+    local). It applied both lines at 17:12:09 and 17:12:10 and marked the older of the two identical lines as replaced
+    by the newer.
+  - It started no round: "Specrew did not start another review round, because the review of these files has ended clean"
+    (`run-20261225-151210429-f64759c7`, not started, `review-tree-unchanged`). Nothing was launched or spent; the reset's
+    second round was not used.
+  - **The ledger**: the engine wrote two entries to `.squad/decisions.md`, each of type defer with destination beta45:
+    `defer-finding-finding-9b4c3d28f313a987-a043e11d` (authorization `typed-stop-answer:a043e11d867e1fa4b5f261a375593d26`)
+    and `defer-finding-finding-09a99961e075ea9e-561c2f82` (authorization
+    `typed-stop-answer:561c2f82d22133068bbb374cd2a33405`).
+  - Home MATCH (19 files) before and after. The review command is not run again in this iteration: the digest covers
+    the records, so a run after the record edits would start a round.
+- **Release text**: in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md`, the sentence that a stored record must
+  say what the message said word for word now names the characters that are not compared, and a known-issue entry says
+  what it takes and what to do.
+- **The preflight's time**: the lane `f203-i001-t008-suites` took 1,152.1 s of its 1,500 s (round 16: 757.7 s; round 15:
+  832.0 s). The next two were `f207-i001-turns` at 943.2 s and `f207-i001-review-engine` at 886.8 s. No lane or limit was
+  changed: that is a change to the verification plan and needs the maintainer's word.
+- **For beta45**:
+  1. **Both deferred findings** (this entry and DRIFT-094), in the class of proposal 211. For this one: compare typed
+     text and finding ids ordinally in every check that decides authority, tighten the finding id pattern, and refuse a
+     typed stop line that holds an invisible character at capture, as the ledger writers already do (E210).
+  2. **Split `tests/unit/review-stop-answers.Tests.ps1`** (119 cases; DRIFT-091's item 2), without thinning the set on
+     the hook's path.
+  3. **The growth of the lane `f203-i001-t008-suites`**, with the numbers above: at 77 % of its limit, one more slow
+     case could fail a round's preflight on time alone.
+  4. **A usability observation, from this deferral** (the reviewer session's note, 17:14 local): the typed-line route was
+     hard to use. The lines were first typed in another session's window, where they answer no stop; then one finding's
+     id was typed twice and the other's not at all. The engine behaved correctly each time. Two long ids that differ in
+     a few characters, typed as full lines in one particular window, is much to ask of a person.
+- **No pin move** (as for rounds 11 to 17).
+- **Class closure**: not closed in beta44. The class is a stored line bound to the turn that typed it. Closed so far:
+  letter case, one reading of the act, a stop line followed by ordinary words. Open, deferred to beta45 by the
+  maintainer and listed in the known open issues with what to do: the comparison's blindness to characters that display
+  as nothing, which needs an edited record as well (this entry), and DRIFT-094's case. The binding of a line to its
+  target stays open with proposals 211 and 222.
+
+### DRIFT-094 — In Claude Code a review-stop line with an approval line in the same message is dropped without notice and the approval is taken; found by round 17, unchanged from beta43, deferred to beta45 by the maintainer (major, iteration 1)
+
+- **Found by round 17**: `finding-09a99961e075ea9e` (major), at `HumanAuthorityStore.ps1:747`.
+- **The defect**: on a host that marks pastes (Claude Code), the reader of the approval form reduces a short message of
+  several lines to its one approval line. Stop lines and item deferrals are ordinary words to it. The refusal of a reply
+  that goes on past a stop line (DRIFT-092) looks at the reduced text, so it never sees the stop line.
+- **Effect**: one message holds a line that defers, drops or fixes a finding and, on another line, the line that resets
+  the review allowance. The reset is recorded. The stop line is not, with no refusal, no journal line and nothing said to
+  the human. The order of the two lines makes no difference.
+- **Probed** in scratch checkouts with a private home, through the hook's own capture path, at beta43, `a859af214` and
+  `32ea6c594`: identical at all three in Claude Code. So it was not introduced by 207, and it is not closed by DRIFT-092's
+  fix, which covers a stop line followed by ordinary words.
+  - On Codex the same message is refused and said, at all three.
+  - A deferral line with a round approval line below it records nothing at all three, and is journaled as a retired act.
+- **Decision**: deferred to beta45 by the maintainer's typed line at the deferral stop (DRIFT-093): ledger entry
+  `defer-finding-finding-09a99961e075ea9e-561c2f82`, authorization `typed-stop-answer:561c2f82d22133068bbb374cd2a33405`.
+  No fix in beta44.
+- **Release text**: the line under the fixes that such a reply is refused and said now names the one case where it is not
+  said, and a known-issue entry in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md` says to send each line alone
+  in its own message.
+- **For beta45** (with DRIFT-093's item 1): run the several-line check on the human's own text before the form is
+  reduced, and count a stop line or an item deferral as an act line in the form reader, in either order.
+- **Class closure**: not closed in beta44; open and deferred to beta45 by the maintainer, listed in the known open issues.
+  The class is a reply of several lines read as one act: closed for a stop line followed by ordinary words on every host
+  (DRIFT-092), open for a stop line beside an approval line in Claude Code.
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.
