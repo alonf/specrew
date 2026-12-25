@@ -194,6 +194,49 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be $open
     }
 
+    # Feature 207 round 15 (finding-9b4c3d28f313a987, still open): a record read as a free answer was accepted before anything in it
+    # was compared with the turn it cites, so a typed `fix` rewritten as free text, hash and all, answered the stop.
+    It 'what the capture says must be what the turn said: <label>' -ForEach @(
+        @{ label = 'a typed fix rewritten as a free answer'; kind = 'c-judgment'; text = 'fix finding finding-0123456789abcdef'; to = 'Carry on as you see fit.'; answer = 'judgment' }
+        @{ label = 'a free answer rewritten as another'; kind = 'c-judgment'; text = 'Do not run it again until I have looked.'; to = 'Run it again now.'; answer = 'judgment' }
+        @{ label = 'a deferral cut to a shorter destination'; kind = 'a-budget-spent'; text = 'defer finding finding-0123456789abcdef to iteration 002'; to = 'defer finding finding-0123456789abcdef to iteration'; answer = 'defer' }
+    ) {
+        $project = script:New-AnswerProject -Name ('said-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -Reason 'fixture'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $text
+        $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
+        $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        $capture.verdict_text = $to; $capture.answer = $answer; $capture.finding = ''; $capture.response_hash = Get-SpecrewHumanAuthorityHash -Text $to
+        [IO.File]::WriteAllText($file.FullName, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0 -Because 'the human did not type that'
+        [string](Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId).run_id | Should -BeExactly 'run-answer-stop-1'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
+    }
+
+    It 'only a turn that is itself a free answer backs a free answer: <turn>' -ForEach @(
+        @{ turn = 'Run it again on copilot and tell me if it writes again.'; backs = $true }
+        @{ turn = "Two things.`nRun it again, and use the other host."; backs = $true }
+        @{ turn = 'drop finding finding-0123456789abcdef'; backs = $false }
+        @{ turn = 'defer finding finding-0123456789abcdef to iteration 002'; backs = $false }
+        @{ turn = 'allow reviewer copilot'; backs = $false }
+        @{ turn = 'stop the review here'; backs = $false }
+        @{ turn = 'approved for allowance reset'; backs = $false }
+        @{ turn = 'approved for tasks'; backs = $false }
+        @{ turn = 'defer task T002 to beta45'; backs = $false }
+    ) {
+        $said = [pscustomobject]@{ host = 'claude'; text = $turn }
+        foreach ($text in @($turn, '')) {
+            $record = [pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'judgment'; verdict_text = $text }
+            Test-SpecrewAuthorizationRecordMatchesTurn -Record $record -Turn $said | Should -Be $backs -Because "the record holds '$text'"
+        }
+    }
+
+    It 'an item deferral cut to a shorter destination is not what its turn said' {
+        $said = [pscustomobject]@{ host = 'claude'; text = 'defer task T002 to iteration 002' }
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $said -Record ([pscustomobject]@{ fact_type = 'item-deferral'; verdict_text = 'defer task T002 to iteration 002' }) | Should -BeTrue
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $said -Record ([pscustomobject]@{ fact_type = 'item-deferral'; verdict_text = 'defer task T002 to iteration' }) | Should -BeFalse
+    }
+
     It 'the host allowed is the host the human typed, whatever the stored argument says' {
         $project = script:New-AnswerProject -Name 'fields-host' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
         script:Invoke-Typed -Project $project -Text 'allow reviewer copilot'
