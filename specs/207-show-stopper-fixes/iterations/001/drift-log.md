@@ -4603,6 +4603,51 @@ The following resolution strategies remain available if drift is detected later 
   The class is a reply of several lines read as one act: closed for a stop line followed by ordinary words on every host
   (DRIFT-092), open for a stop line beside an approval line in Claude Code.
 
+### DRIFT-095 — The review sign-off refused after both findings were deferred by typed lines, and needed the maintainer's partial sign-off line; E216 and E217 filed for beta45 (records, iteration 1)
+
+- **The records push**: `7096dc187` (review.md, DRIFT-093 and DRIFT-094, the two ledger entries) and `d3503f07e` (the
+  release text), pushed at 17:21 local, 25 Dec. The sign-off gate's own classifier read the whole change since
+  `32ea6c594` as records only. CI green on `d3503f07e` at 17:33 local (Specrew CI 51806366131, Test 51806366262,
+  Cross-Platform Validation 51806366236).
+- **The refusal**: the review sign-off sync in preflight-only mode reported success (17:23 local). The sync itself
+  refused at 17:24:02 local with `records-only-delta-over-non-authorizing-result`: only records changed since the last
+  review, "but that review did not finish with a result that can sign anything off". It offered a fresh review or the
+  partial sign-off line, and wrote a request for the files as they were (`override-2d6500a85c0ce23970cc7270`).
+- **The cause, E216 (major for the human's cost, beta45)**: for a change of records only, the sign-off gate keeps a
+  `findings` result when its own stored finding list has no blocking or major finding open, or when the human's
+  acceptance of that result is on record (the stop-here line). Round 17's stored result lists the new major as open.
+  The typed deferrals are in the campaign's finding ledger, which this rule does not read.
+  - So the review loop says the review "has ended clean" with nothing open, and the sign-off gate says the same result
+    signs nothing off.
+  - The preflight-only sync does not reach this gate, which is why it reported success three minutes earlier.
+  - It reaches users: anyone who defers every finding of a round by typed lines and then writes the review record is
+    refused at sign-off and needs one more typed line.
+  - The crew's route check for the deferral (DRIFT-093) proved the landing and the ended-clean state in scratch
+    checkouts and ran the gate's classifier, but did not run the sign-off sync over a result with deferred findings.
+- **The reviewer session's ruling** (17:27 local, 25 Dec): the engine's first way, the maintainer's typed partial
+  sign-off line; no further round; nothing written or committed until the line is captured.
+- **What followed**:
+  - The maintainer typed the partial sign-off line with a reason at 17:31:21 local. The stored record has it as a typed
+    user turn, bound to that request and its files; nothing had moved.
+  - The sync was run again at once (17:31:37 local) and passed: the gate's record reads allow,
+    `human-authorized-partial-override`. Home MATCH (19 files).
+  - The sign-off packet was shown at 17:34 local. The maintainer typed the review sign-off verdict at 17:49:16 local
+    (`auth-f75a4f6a3ad7…`, bound to `d3503f07e`).
+  - The boundary's records were committed and pushed as `1d7ad043c`.
+- **E217 (minor, beta45)**: once the iteration is at review sign-off, the governance check reads each line of a wrapped
+  Gap Ledger entry in review.md as an entry of its own and fails with "must classify the concern as fixed-now or
+  deferred". The same file passed twenty minutes earlier, before the phase moved. Each entry was put on one line in
+  `1d7ad043c`; no wording changed.
+- **Left uncommitted**: `.specrew/review/signoff-gate/latest.json`, a tracked file under a path the ignore rules
+  ignore, which every sign-off sync rewrites (the review-evidence ignore chore covers it); and
+  `.squad/active-features.yml`, which would carry this machine's name.
+- **Release text** (the reviewer session's ruling, 17:56 local): one known-issue line in `CHANGELOG.md` and
+  `docs/release-notes-v0.40.0-beta44.md` for E216, with what to do.
+- **Class closure**: not closed in beta44. E216 is open for beta45 and listed in the known open issues: the sign-off
+  gate should count typed deferrals of every finding as the human's answer, and the preflight-only sync should reach
+  that gate. E217 is open for beta45. The crew's part is closed as a practice: a route probe ends at the route's last
+  gate (retro, lesson 2).
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.

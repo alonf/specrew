@@ -118,6 +118,8 @@ date.
   notice and the approval is recorded; send each line alone in its own message. Unchanged from beta43.
 - The check that a stored review-stop line says what you typed does not see characters that display as nothing; an edited
   record of a line typed with one in its finding id would pass. Planned for the next beta.
+- After you defer every finding of a round by typed lines, the review sign-off step still refuses and asks for the partial
+  sign-off line; type it with your reason. Planned for the next beta.
 - A review that runs longer than about two hours by the clock, sleep included, or is closed with `--reconcile-run` later
   than that, counts as no review; run it again.
 - On Linux and macOS, do not let beta43 or earlier write to a project at the same time as beta44: an entry in a record can

@@ -180,6 +180,9 @@ These change how Specrew is tested, not what a project sees.
   stored record of that line were then edited to remove the character, with its hash recomputed, the check would pass it
   and the finding would close. It takes both: such a typed line, and an edit of the record. Type the id, or copy it from
   the terminal. A fix is planned for the next beta.
+- **After you defer every finding of a round by typed lines, the review sign-off step still refuses.** It asks for the
+  partial sign-off line. Type it with your reason, as the whole message, and the sign-off goes through. Your deferrals
+  stay recorded. A fix is planned for the next beta.
 - **On a host that gives Specrew no conversation file, such as Copilot CLI, a recorded line cannot be compared with what
   you typed.** Specrew uses the record as stored and records it as unverified.
 - **A review that runs longer than about two hours by the clock, sleep included, counts as no review.** Specrew measures
