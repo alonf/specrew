@@ -43,7 +43,9 @@ function New-MintFixture {
     New-Item -ItemType Directory -Force -Path (Join-Path $feature ('iterations\' + $Iteration + '\quality')) | Out-Null
     Set-Content -LiteralPath (Join-Path $feature 'spec.md') -Value "# Feature Specification: Feat`n`nBody." -Encoding UTF8
     foreach ($rel in $IterationFiles) {
-        Set-Content -LiteralPath (Join-Path $feature ('iterations\' + $Iteration + '\' + $rel)) -Value ("# {0}`n`n**Status**: fixture" -f $rel) -Encoding UTF8
+        # Feature 207 E191: the crossing into iteration-closeout is minted only over a closed hardening gate.
+        $body = if ($rel -eq 'quality/hardening-gate.md') { "# Hardening Gate`n`n**Overall Verdict**: ready`n**Post-Implementation Verification**: recorded in review.md`n**Verified At**: 2026-11-15T10:00:00Z" } else { ("# {0}`n`n**Status**: fixture" -f $rel) }
+        Set-Content -LiteralPath (Join-Path $feature ('iterations\' + $Iteration + '\' + $rel)) -Value $body -Encoding UTF8
     }
     Set-Content -LiteralPath (Join-Path $root '.gitignore') -Value ".specrew/`n" -Encoding UTF8
     & git -C $root init -q -b main

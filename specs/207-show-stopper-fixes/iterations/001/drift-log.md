@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 70
-**Resolution rate**: 81% (57/70 resolved; DRIFT-070, E153 fixed, open on E169, a known issue beyond 207; DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E154 to E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
+**Total drift events**: 75
+**Resolution rate**: 80% (60/75 resolved; DRIFT-075, E181, E182 and E184 fixed and E183 closed with its notes line; DRIFT-074, records, E186 filed for proposal 222; DRIFT-073, E169 partly fixed in 207 (P1, E185, HF10, the answered mode built) and its reader binding moved to proposal 222; DRIFT-072, records, closed by DRIFT-073 and DRIFT-075; DRIFT-071, E154 to E157 and E170 to E172 fixed, open on E173 to E180, filed for iteration 2; DRIFT-070, E153 fixed, E169 partly fixed in 207 and its binding moved to proposal 222 (DRIFT-073); DRIFT-069, E152 and E167 fixed, open on E168, filed for iteration 2; DRIFT-068, E162 fixed, open on E163 to E166, filed for iteration 2; DRIFT-066, records, open on E158 and E159; DRIFT-065, E149 fixed, open on E146 to E148, E150 and E151; DRIFT-049 open until E67 and E105 are fixed and both start files return to the release census;
 DRIFT-063, its fixes in and measured on a Mac, open on its two blocked cases and on E145; DRIFT-054, its fixes in, open on E122, E124b, E125 and E126;
 DRIFT-059, its fixes in, open on E132; DRIFT-061, open on E139 to E144; DRIFT-062, open on E134 to E138;
 DRIFT-055, its fixes in, open on E128; DRIFT-057, open on E129: DRIFT-001 and DRIFT-002, before the before-implement sync; DRIFT-003,
@@ -3261,7 +3261,7 @@ The following resolution strategies remain available if drift is detected later 
 - **Class closure**: E153 closed by its fix. E169 open, beyond 207's remaining budget. Next: the beta43 label and notes; after the
   beta, E154 to E156 and E157, before round 9.
 
-### DRIFT-071 — Round 8's turn-token and lint findings fixed (E154 to E156), E157 in its narrow form, and three fixes the sweeps found (E170 to E172); six entries filed (fix, iteration 1)
+### DRIFT-071 — Round 8's turn-token and lint findings fixed (E154 to E156), E157 in its narrow form, and three fixes the sweeps found (E170 to E172); eight entries filed (fix, iteration 1)
 
 - **Plan, as ruled** (the reviewer session, 22:22 on 19 Dec, with the maintainer's words of 22:19, "continue, we have a token
   budget for the new week"): E154 and E155, each red first with the sweep of every other read-then-write on the turn token; E156
@@ -3334,11 +3334,1319 @@ The following resolution strategies remain available if drift is detected later 
   - **E178** (after the beta): split `workshop-question-marker` (about 250 seconds alone here, one setup and 24 independent cases)
     into two files of 12 along its groups, with a shared support file and the lane registry change; measure the setup walk's
     share first. Until then the CI crew gives it 900 seconds in the release run (maintainer, about 23:55 on 19 Dec).
+  - **E179** (minor; asked by the reviewer session, 04:02 on 20 Dec): no governance check covers this file's Summary block, so
+    its event count and open list can fall behind the entries. They did after `0956e17da`, corrected in the commit that filed this.
+  - **E180** (minor; asked by the reviewer session, 12:08 on 20 Dec, from a read-only answer about a downstream update to beta43):
+    `.codex/` is in neither the review check's non-source list (`Test-SpecrewReviewAuthorshipSourcePath`,
+    `shared-governance.ps1:8243-8245` at `v0.40.0-beta43`) nor the review machinery list (`Get-ContinuousCoReviewMachineryPaths`,
+    `scripts/internal/continuous-co-review/worktree-reviewer.ps1:79`). In a Codex project, an update that rewrote
+    `.codex/agents/*.toml` would make a finished review look out of date, unless that folder holds a `.specrew-managed` marker.
+    No Codex agent content changed for existing projects between beta42 and beta43, so the beta43 update is not affected.
 - **Tests and checks**: each fix's own suite and its neighbours green, each in a private home, with the home hook files matched
   before and after every run; governance -ChangedOnly and the structural set (16 suites) green on every fix commit; the case-twin
   cases red and then green on Linux (WSL), with their controls on Windows.
-- **Class closure**: E154 to E157 and E170 to E172 closed by their fixes; E173 to E178 open as filed; E169 open as before. Next:
+- **Published** (20 Dec): `v0.40.0-beta43` was tagged by the maintainer on `b9b8b89f5`, the CI branch's merge of `7e935f5fe`. Publish run
+  50609452404 succeeded, the GitHub release exists, and the gallery shows 0.40.0-beta43 (reported by the reviewer session at 12:27 local).
+  Every change after it is beta44 material.
+- **Class closure**: E154 to E157 and E170 to E172 closed by their fixes; E173 to E180 open as filed; E169 open as before. Next:
   the beta43 notes brought up to this head, then lane timing and round 9.
+
+### DRIFT-072 — Four entries from the first downstream beta43 updates (E181 to E184); E169 and the four to be fixed in 207 (records, iteration 1)
+
+- **Decision** (relayed by the reviewer session at 21:11 on 20 Dec, with the user's words at about 21:10, "fix it"): E169 is fixed in
+  207, option 1 of the crew's choice draft: the E84a host-order guard reused in the eight DRIFT-070 readers. It starts with the
+  measurement the draft left open, the cost of the guard's packet search in every boundary sync. Under the standing word "fix all
+  findings in 207", E181 to E184 are fixed in 207 too. All of it is beta44 material, and round 9 reads it. On Cursor and Antigravity,
+  which have no readable transcript (E129), the choice between refused and unchecked goes to the user.
+- Found by the reviewer session on the first downstream updates from beta42 to beta43, and checked read-only by the crew in the code
+  at `6d5394aa4` and the two tags (asked 13:40 to 15:05, accepted 13:55 to 15:15 on 20 Dec):
+  - **E181** (minor): the governance check reads `.specrew/handoff-evidence.json` as hashtables (`ConvertFrom-Json -AsHashtable`,
+    `validate-governance.ps1:1909`). `Test-SpecrewHandoffBlockPresent` (`shared-governance.ps1:6898`) reads `response_text` through
+    `PSObject.Properties` (:6915), where a hashtable's keys are not properties, so the stored packet is never seen. Every event warns
+    `handoff-block-missing`, and the count is the event count. This is the cause of the known item "warns at every boundary, even when
+    the packet was shown". Nothing on that path changed between `v0.40.0-beta42` and `v0.40.0-beta43`, and `specrew update` does not
+    write the file. A project's rise from 2 to 8 warnings means its file holds 8 events. The writer keeps one event per commit and
+    boundary, so a boundary synced again with another commit adds one. Fix: also test `$responseText`, which `Get-ObjectPropertyString`
+    already reads from a hashtable (:1971).
+  - **E182** (major downstream): the composed `.github/agents/squad.agent.md` fails Specrew's own lint, and the sync cannot repair it.
+    - The file is Squad's. Specrew writes only the `specrew-governance` block between its markers (`Set-ManagedBlock`,
+      `deploy-squad-runtime.ps1:1009`), and no `.specrew-managed` hash covers it, so the next update rewrites the block.
+    - In the fragment, `14A.` and `14B.` (`specrew-governance.md:107` and :162) are not list markers, so their sub-items and the
+      six-section template's fence read as an indented code block. Alone, the fragment passes MD046. Composed, Squad's fenced blocks
+      come first, and MD046 fails: line 1522 in this repository's copy at `6d5394aa4` and in beta42's. It predates beta43.
+    - This repository's `.markdownlintignore` skips the file (B4F-161); projects get no such entry. The lint step skips only `.specrew`,
+      `.specify` and `.squad` (`shared-governance.ps1:5289`), and every beta43 update rewrites the file, so it is in the branch's diff.
+      `markdownlint --fix` does not repair MD046 (a fix pass on a copy changed nothing), so the sync stops with "Unfixable markdownlint
+      violations remain" (`sync-boundary-state.ps1:1665-1676`).
+    - Observed (14:30): a downstream review-signoff sync stopped on `squad.agent.md:1520: MD046`, and the arrival was not recorded.
+      Workaround until the fix (13:55): `<!-- markdownlint-disable-file MD046 -->` after the block's end marker. `Set-ManagedBlock`
+      replaces only the block and the blank lines around it, so a Specrew update keeps the line; a Squad upgrade was not checked.
+    - Addendum (15:05): with that line in, a second project's preflight reported 60 auto-fixable findings in the file (MD031 3, MD032
+      25, MD034 1, MD038 1, MD049 30), so every sync with the file in its diff rewrites Squad's file. Measured on copies with this
+      repository's `.markdownlint.json`: the fragment in its markers reports nothing alone; composed with the Squad 0.9.1 text, 59
+      findings fall in Squad's text and 1 (the MD046) in the block. MD049 depends on the file's first emphasis, and the fragment has one
+      single-asterisk emphasis (`*declares*`, :74), so at most one MD049 is the block's. The rest are Squad's own text.
+    - Fix, accepted 15:15: (1) the fragment: 14A and 14B as real list items or headings, and `*declares*` rewritten; (2) the lint step
+      skips the exact path `.github/agents/squad.agent.md` beside the machinery roots, as this repository already does; (3) a case in
+      an existing suite that composes the fragment after fenced text and lints it.
+  - **E183** (minor, release notes): "What `specrew update` brings in" does not say that the update rewrites the project's
+    `scripts/internal/agent-tasks` (`deploy-squad-runtime.ps1:994-995`), `scripts/internal/continuous-co-review` and the `.squad`
+    charters (:1124). All three downstream projects stopped on these changes. None of them stales a finished review downstream: the
+    digest strips them as deployed machinery (`worktree-reviewer.ps1:104` and :140-148, used by `reviewed-state-digest.ps1:418-433`).
+    Other files the update may write under `scripts/internal/` were not checked. Line for the beta44 notes, accepted 13:55: "It also
+    rewrites the project's copies of `scripts/internal/continuous-co-review/`, `scripts/internal/agent-tasks/` and the
+    `.squad/agents/*/charter.md` files, so they show as changed after the update; commit them with it. None of them makes a finished
+    review out of date."
+  - **E184** (minor, wording): `specrew review --propose-defer` refused each of the six findings of a downstream project's round 8 with
+    "Finding <id> is not open in this review, so there is nothing to defer", and the crew wrote review.md by hand.
+    - `Get-ReviewCampaignOpenFindings` (`review-campaign-orchestrator.ps1:1651`) decides. It is used by the crew's stop (:2215-2218)
+      and by the human's typed `defer finding` (:2007, :2070). A finding is open only at severity blocking or major (:1599, :1672),
+      until a later complete round resolves it on moved files or a typed defer or drop closes it.
+    - The campaign id is the feature and iteration (:2955), so an allowance reset does not change it. A verification round counts
+      like any other (:1661).
+    - The six were minor, so they were follow-ups (:1805). Follow-ups never hold the review open, and a review with follow-ups only
+      routes to a clean sign-off (`review-signoff-evidence-gate.ps1:1306-1310`). Confirmed on the project (14:40): the round completed,
+      and all six are minor, none demoted. An earlier refusal for "R4-4" was a review.md label, never a finding id (:2215).
+    - The defect is the wording. Refusals for beta44: "Finding <id> is a follow-up (<severity>), not an open finding. It does not hold
+      the review open, so there is nothing to defer: the sign-off lists it as a follow-up. Only blocking and major findings are
+      deferred or dropped. Nothing was recorded." For an id no finding has: "No finding in this review has the id <id>. Finding ids
+      look like finding-<16 hex>; the sign-off listing names each one. Nothing was recorded." E172, which reads task deferrals, is
+      not affected.
+- **Class closure**: records only. E169 and E181 to E184 are open and are to be fixed in 207 in this order: E169 (measurement first),
+  then E182, E184, E181 and E183.
+
+### DRIFT-073 — E169 partly fixed in 207 (guard speed-up, E185, HF10, answered mode built); the reader binding moved to proposal 222 (fix and records, iteration 1)
+
+- **Decision** (relayed by the reviewer session at 23:02 on 20 Dec, with the user's words, "Split it"): the cost of E169 grew from
+  about 3.5 to 4.5 points to about 6 to 7.5, and round 9 by about 800 to 1,000 lines, once the reader binding's decision groups
+  and its fixture work were counted. The user split it: 207 keeps what is pushed, and the binding goes to a proposal, required
+  before 0.40.0 stable next to feature 204. The user also answered that they approve boundaries on other hosts, not only Claude
+  and Codex, so refusing every approval on a host with no readable transcript is not acceptable to them.
+- **Fixed in 207**:
+  - **P1, the guard's speed** (aeea37e5c, test ea17b20d1, red 9). The host-order guard tests each line once, inline, before
+    parsing: the token as written (any case for the marker), or any JSON unicode escape, checked exactly by
+    Test-SpecrewHostOrderLineMayHold. Its result is shared in process, keyed by everything the decision reads. On a
+    106,031-line (260 MB) transcript: 10.8 s before, 2.5 to 3.6 s after, 19 ms for a shared call. The suite's oracle is the
+    same guard reading every line.
+  - **E185, filed and fixed with P1**: beta43's line filter was a case-sensitive match in front of a marker regex that ignores
+    case, and it skipped JSON-escaped tokens. A skipped newest packet made an older one the newest, which can turn a refusal
+    into an acceptance.
+  - **HF10** (a21e63ca4, test 3398a60ad, red 2; found by the reviewer session at 22:05): with case ignored, a letter written as
+    the escape of its other case's code point was skipped. The filter now takes both cases' escapes.
+  - **P3, the answered mode, built with no caller** (4a91d0676, test aa3228803, red 12):
+    - Test-SpecrewCitedVerdictAfterPacket -Mode answered: the newest packet marker for the boundary before the cited message
+      must name the entry's crossing.
+    - A transcript path from a stored record is read only where the host keeps its sessions, judged on the real path, never
+      inside the project (Test-SpecrewStoredTranscriptLocation, Resolve-SpecrewRealPath).
+    - Nothing calls it yet. Round 9's scope lists it as built for proposal 222.
+- **Moved to proposal 222** (proposals/222-bind-recorded-approvals-to-the-answered-packet.md):
+  - the binding at Test-SpecrewAuthorizationRecordSender, with the reviewer session's three conditions (every entry with a
+    boundary passes whatever its evidence source; one typed turn per entry; the shared result covers the calls);
+  - readers 3 to 8;
+  - decision groups A to D (hosts with no readable transcript, entries whose transcript is gone, entries written before
+    crossing ids, the out-of-band route), with the grandfather list;
+  - the 42-suite fixture helper plan and the Stop timing check.
+  No binding, fixture or reader work was written in 207, so nothing is kept aside.
+- **Renumbered** (the reviewer session at 23:35 on 20 Dec): first filed as proposal 221 in e8fd7f20f, a number main already gave
+  the idea-inbox proposal (merged 12 Dec, after 207 branched). It is 222; main's 221 row comes with the merge to main, not here.
+- **Beta44 notes (when written)**: E169 stays a known issue, reworded: "Approvals on record are checked for the words you typed,
+  not yet for the question they answered. Beta44 makes the check fast and builds the part that finds which question a typed
+  approval answered; using it for every recorded approval is planned before the stable release." E185 is listed as fixed: "An
+  approval could be checked against an older question when the newer one was written with escaped characters or in another
+  letter case."
+- **Class closure**: E169 partly fixed and closed for 207; the rest is proposal 222. E185 closed by its fix. E181 to E184 open as
+  in DRIFT-072, next in this order: E182, E184, E181, E183.
+
+### DRIFT-074 — E186 filed: Specrew hooks run under Grok Build through its Claude compatibility and record Grok turns as Claude (records, iteration 1; for proposal 222)
+
+- **Source** (the reviewer session at 23:55 on 20 Dec): the user installed Grok Build 2.0.25 and signed in; the reviewer
+  session read its shipped user guide read-only (the hooks, sessions, configuration and status line chapters).
+- **E186, filed (major; not fixed in 207; for proposal 222)**:
+  - **How it happens**: in a folder the user has trusted, Grok Build runs the project's `.claude/settings.json` hooks (its
+    Claude compatibility, on by default). It sends Claude's snake_case keys (`session_id`, `transcript_path`,
+    `hook_event_name` with Claude's event names) and sets `CLAUDE_PROJECT_DIR`, so Specrew's hooks take it for Claude
+    Code. Captured approvals are recorded with host `claude` and a `transcript_path` that names Grok's own session log
+    (`updates.jsonl` under Grok's sessions folder), in a format Specrew's Claude reader does not parse.
+  - **What tells them apart**: Grok also sets `GROK_SESSION_ID`, `GROK_HOOK_EVENT` and `GROK_WORKSPACE_ROOT`.
+  - **The untrusted case**: in an untrusted folder Grok skips project hooks silently, so no Specrew gate runs at all.
+  - **Next**: proposal 222 records the consequences and the probe plan (group A, open question 2). Telling Grok from Claude
+    in the hooks, a reader and location rule for Grok's log, and the Cursor-detection rename belong to 222 and the
+    host-support follow-up.
+- **Class closure**: records only. E186 open, for proposal 222.
+
+### DRIFT-075 — E181, E182 and E184 fixed; E183 closed with the ruled notes line (fix and records, iteration 1)
+
+- **E182 fixed** (major downstream): red 36d859b16 (2), fix 0885392c1, follow-up fad131bd4.
+  - The coordinator fragment's rules 14A and 14B are list items, so the composed Squad coordinator file passes MD046. This
+    repository's composed copy now lints clean.
+  - The boundary lint step skips `.github/agents/squad.agent.md` by its exact path. Every other agent file is still linted.
+  - fad131bd4 (the reviewer session, 00:10 on 21 Dec) drops this repository's `.markdownlintignore` entry for the file
+    (B4F-161), so this repository's lint covers the composed block.
+- **E184 fixed** (minor, wording): red 3ee612d45 (crew, 2) and 2bee9f588 (human, 2), fix a92d9b8d0.
+  - A line naming a follow-up is told it is a follow-up, with its severity. An id no finding in the review has is told it is
+    unknown, with the id shape. Both use the accepted wording.
+  - This applies to the crew's `--propose-defer` and `--dispute`, and to the human's typed defer, drop or fix line, which said
+    "the finding it names is not open" (the reviewer session, 00:10 on 21 Dec).
+  - A blocking or major finding already closed keeps the "not open" text.
+- **E181 fixed** (minor): red 4e74c58ad (1), fix 57837d230. The governance check also tests the event's stored response text,
+  read from the hashtable, so an event holding the handoff block no longer warns `handoff-block-missing`.
+- **E183 closed with the ruled notes line** (the reviewer session, 00:50 on 21 Dec), after checking the "other files" the
+  filing left unchecked:
+  - The update also rewrites `scripts/internal/atomic-write.ps1` (`deploy-squad-runtime.ps1:998-1000`). The digest strips it
+    downstream with the other two (`worktree-reviewer.ps1:144-146`). Accepted: the line names it.
+  - The update rewrites Specrew's block in a project's `.github/agents/squad.agent.md`. My first reading, that this makes a
+    finished review out of date, was wrong. The tree ids differ, but `Get-SpecrewReviewedTreeSourceDrift` counts only source
+    paths, and `Test-SpecrewReviewAuthorshipSourcePath` (`shared-governance.ps1:8250`) treats `.github/agents/` as not
+    source. Downstream evidence agrees: after beta43's update rewrote that block, one project's sign-off preflight
+    succeeded, and another's gate said only governance and records files had changed. The line names the file; no digest
+    change.
+  - **Line for the beta44 notes** (kept here until the notes file is made): "It also rewrites the project's copies of
+    `scripts/internal/continuous-co-review/`, `scripts/internal/agent-tasks/`, `scripts/internal/atomic-write.ps1`, the
+    `.squad/agents/*/charter.md` files and Specrew's block in `.github/agents/squad.agent.md`, so they show as changed after
+    the update; commit them with it. None of those makes a finished review out of date." It replaces the line in DRIFT-072.
+- **Class closure**: E181, E182, E183 and E184 closed. DRIFT-072's entries are all closed.
+
+### DRIFT-076 — Round 9 finished but its result could not be stored (E192); closed as abandoned; three findings from the unstored run (E152 open again, E193, E194) (records, iteration 1)
+
+- **The round**: run `run-20261222-003050580-b27f8fec` on `9d6031de4` (target digest `b5b8ccefcecad65dfc14b71727946e5ca7011a24`),
+  launched at 02:30:45 local on 22 Dec from the pinned live engine (`52d8c3ef1`) with `--timeout-seconds 3600`. The review
+  launch is paid from the campaign's review budget (the reviewer session's ruling, 02:32 on 22 Dec).
+  - All 17 preflight commands passed. The preflight ended at 7,101.5 s.
+  - The Codex reviewer ran from 04:29:46 to 04:42:47 local and wrote a complete candidate: verdict findings, "controller
+    verification: 17/17 commands succeeded".
+  - Storing it failed with `review-store-contract-invalid:schema-invalid:out-of-range:duration_ms` (exit 1, elapsed 7,882 s).
+    The run's slot was spent at the invocation, and claim 9 was left held.
+- **Closed** (the reviewer session's ruling, 04:48 on 22 Dec): `specrew-review.ps1 --reconcile-run` from the pinned engine (exit 0)
+  published a terminal result: completion partial, verdict incomplete, runtime outcome abandoned, `duration_ms` 0, cannot approve.
+  It wrote `00000009-abandoned` for the claim, and a pause, budget spent (2 of 2 since the last reset). The candidate is kept as
+  evidence outside the repository. Round 9 is not a stored review of record, and round 10 needs a new budget reset typed by the
+  user. The home hook files (19) were unchanged before the launch, after the round and after the reconcile.
+- **Where the preflight's 7,101 s went** (each command's own times in the run's implementer evidence):
+  - 176 s of setup before the first command, 6,884 s for the 17 commands (79 s of it between commands), and 41 s after.
+  - The six f207 lanes took 3,819 s, against the 4,362 s measured on `599244d0a` (DRIFT-064 and the round 9 scope).
+  - The eleven inherited f203 and f199 lanes and the governance command took 2,986 s. The crew had not measured them, so the
+    round's sizing counted only the f207 lanes. Whether they stay in round 10's preflight is the user's decision.
+- **E192, filed (major; fixed in 207)**: the stored review duration is measured from the start of the attempt, before the
+  preflight (`review-campaign-orchestrator.ps1`, about :3345 and :3549 in the pinned engine). `started_at` is the invocation time
+  (about :3550), and the ceiling of 7,330 s (`review-authority-core.ps1:19-27`) is sized for the invocation, its grace and the
+  controller's overhead only.
+  - A preflight longer than about 1 h 45 min plus a normal reviewer run makes a finished review unstorable, and its slot is spent
+    anyway. Round 8 stored 7,156,750 ms, 173 s under the ceiling.
+  - Fix (the reviewer session's design, 22 Dec): the stored duration measures the same interval as `started_at`, the invocation.
+    The ceiling stays invocation plus grace plus overhead. The reconciler and the recovery facts use the same start. Tests:
+    a long preflight followed by a short invocation stores, and an invocation over the ceiling is still refused.
+  - Round 10 runs on the pinned engine unless the user moves the pin, so the fix alone does not protect round 10.
+- **The run's findings, recorded from the unstored run** (they are not a round result; a stored round 10 judges the head; each
+  is fixed under the standing word, one bug per fix commit with its test):
+  - **E152 open again** (`finding-cb095654c75dc451`, `scripts/internal/bootstrap/HumanAuthorityStore.ps1`, about :3564-3569): a
+    `queued_command` record (`humanTurn` true) that shares the cited user record's uuid gets past the user-only competitor guard.
+    A re-pinned proof can keep an older approval while the full reader selects the queued rejection. DRIFT-069's fix covered user
+    records only.
+  - **E193** (major, `scripts/internal/agent-tasks/process-tree.ps1:244`): `Stop-SpecrewVerifiedProcess` reads a fresh
+    `Process` by id and checks its `StartTime`, but holds no OS handle; `Kill()` and the `taskkill` branch act on the number. If
+    the process exits and Windows gives its id to another process between the check and the kill, the other process is killed and
+    the journal names the first. Fix: open and keep the process handle before reading its creation time, and terminate through
+    that same handle.
+  - **E194** (major, `scripts/internal/continuous-co-review/review-macos-runtime-port.ps1:173`): the macOS runtime's stop
+    closure calls `Stop-ReviewMacProcessGroup` without a leader, after the host has been reaped. A nonempty first snapshot counts
+    as owned, so a process group id recycled for an unrelated group can get TERM and then KILL. Fix: keep the launch-time
+    identity or the verified members, and require a live match before the first signal; leave an unprovable number alone.
+  - Resolved in the candidate: E153, E154, E155 and E156 (`finding-ee3563f12f35a484`, `finding-1614c3b5cefa8e7f`,
+    `finding-0b6252889e9d4dd0`, `finding-904cecaf0412e15b`).
+- **Class closure**: records only. E152, E192, E193 and E194 open, to be fixed in 207.
+
+### DRIFT-077 — E187 to E191 filed; the beta44 release-check decision, a slip in the beta44 notes, and an open question (records, iteration 1)
+
+- **E187, filed (major; the reviewer session from downstream use; fix planned after beta44)**:
+  - Rule: `Test-NoGapClosurePolicy` (`validate-governance.ps1`) requires a canonical `Type: defer` entry with an approving human
+    in `.squad/decisions.md` for every Gap Ledger line marked deferred.
+  - Conflict: `specrew review --propose-defer` refuses minor findings as already follow-ups (E184), and the Gap Ledger has no
+    follow-up class. A project with minor findings has no governed way through, and its agent is pushed to hand-write approval
+    records in the human's name. A downstream agent offered exactly that; the reviewer session declined.
+  - Case 2, not yet checked: whether deferring a blocking or major finding at a review stop writes that entry
+    (`Add-StructuredDecisionsLedgerEntry` exists; no caller traced). The crew reproduces it in a temp project with a private home.
+  - Case 3, not yet checked: deferring a planned requirement.
+  - Workaround, now a beta44 known issue: list minor follow-ups outside the review's Gap Ledger.
+  - User decision, relayed by the reviewer session: "Yes" at about 02:35 local on 22 Dec, ship beta44 with E187 as a known issue.
+- **E188, filed (minor; wording)**: the missing derived-independent-review-block error says "Add it:" above a block marked "Do
+  not hand-edit". The intended remedy is to paste the block exactly, and nothing writes it automatically; the message should say
+  so.
+- **E189, filed (major)**: in `Test-SpecrewPlanLifecycleOnlyChange` (`shared-governance.ps1`, about :9581) the head group of
+  the line pattern takes the trailing space. `**Completed**:` becoming `**Completed**: 2026-12-22` gives two unequal heads, the
+  mask refuses, and closeout makes the review out of date. Introduced in `efc45504e`.
+- **E190, filed (minor)**: the closeout seal `.specrew-iteration-seal.json` is not among the record files of
+  `Test-SpecrewLifecycleExecutionRecordPath`, so it counts as source.
+- **E191, filed (major)**: the hardening rule (`validate-governance.ps1`, about :3218-3231) runs only when the iteration status
+  is complete. Closeout sets complete and seals `hardening-gate.md` at the same moment, so a gap shows only after the seal. Seen
+  at a downstream project's iteration 4 closeout.
+- **The beta44 release-check exception**: just before 00:47 local on 22 Dec the user chose "Skip both once more (Recommended)",
+  relayed by the reviewer session. The beta44 release check leaves out the two `specrew start` test files (E67 and E105), which
+  are fixed in 207's iteration 2.
+- **A slip in the beta44 release** (`eea46c4bf`): the notes (`docs/release-notes-v0.40.0-beta44.md:100`) and the CHANGELOG's
+  beta44 section (`CHANGELOG.md:43`) carried beta43's "By the maintainer's decision" line over before the user had decided it
+  for beta44; the beta43 exception was for beta43 alone. The decision above makes the line true, so it stays. Rule taken from
+  it: a draft that states a decision the user has not made for this release goes to the reviewer session as a question first.
+  The CI crew changes the census comment.
+- **Open question**: three crew helper scripts (the home check, the suite runner and the commit helper) went missing from the
+  crew's scratch folder between 00:52 and about 02:21 local on 22 Dec; the home check script had gone missing once before, on
+  14 Dec. The crew deleted nothing. They were restored byte for byte from their last version, and the home check matched.
+  The reviewer session's ruling: record it, do not investigate, add no monitoring, and report the time and files if it recurs.
+- **Class closure**: records only. E187 open, after beta44. E188 to E191 open; whether they are fixed in 207 is decided with the
+  reviewer session.
+
+### DRIFT-078 — The 11:12 decision; E194's known limit; E195 to E203 filed or fixed; the coverage line and the cap; a CI sighting (records, iteration 1)
+
+- **User decision, relayed by the reviewer session, 11:12 local on 22 Dec**: "Specrew is not usable before we have removed the
+  known blocking bugs and later provide the means to overcome issues." It replaces the decision of about 02:35 (ship beta44 with
+  E187 as a known issue): every known blocking bug is fixed before round 10, and when E187 is fixed its known-issue lines leave
+  the beta44 notes and the CHANGELOG.
+- **E194's known limit** (fixed in `abb80d61f`, D plus A): a host that dies abnormally right after a fast fork can leave a member
+  the run's own stop never saw, so that cleanup is missed, never misdirected.
+- **E195, fixed** (`ee606e43f` test, `ab4ad75a4` fix): a result whose reviewer never started is bounded by one 24-hour core
+  constant; an unmeasurable interval is stored as 0 with "; duration-unmeasurable".
+- **E196, fixed** (`b43e15828` test, `0e69df7d7` fix): from a read-only sweep of 29 Process reads, the one unsafe pattern, a
+  leader number held by a process whose start time cannot be read, read as an ended leader. The lease takeover case
+  (`co-review-lineage-lease.ps1`) is recorded for beta45: both readings of "unreadable" fail somewhere, so it needs a design.
+- **E197, fixed** (`8d0933f4c`, `7c300570a`): the retro gate accepts a deferred task verdict by the one rule governance applies.
+- **E198 and E199** stay on the fix list as ruled.
+- **E200, filed (major, user-facing)**: the coverage decision line `continue without coverage until the review phase` says it
+  lasts until the review phase, but its record binds to the tree the user saw (`Test-SpecrewCoverageDeferralCurrent`, the W52
+  binding): the next source change asks again. Seen on 22 Dec: typed at 11:37, asked again after the next fix commits. Fix in
+  207 by wording that tells the truth; widening the scope belongs in proposal 211.
+- **B5F-078 reproduced** (`docs/beta5-findings.md`): the packet-discipline cap refused a turn three times for the coverage
+  decision after that turn had already put the decision to the human; only the human's reply can clear the block.
+- **E201, filed (major; beta44 blocker; from a downstream project on beta43)**: after an iteration-closeout approval, the
+  authorization writer's rebind mints iteration-closeout -> plan carrying the old crossing's commit, tree and working boundary
+  (iteration-closeout), and every later approval carries them on. After a second approval past the closeout the ratchet reads
+  iteration-closeout as waiting and refuses every sync, so session_state is never refreshed. Design accepted: the rebind mints
+  from the approval's own commit with a truthful working boundary; a crossing whose working boundary was authorized in a cycle
+  that later authorizations closed is stale, not waiting, and the sync repairs it (rule (a) only).
+- **E202, filed (minor)**: an unpadded `--iteration 5` reaches the campaign identity check unpadded and is refused.
+- **E203, filed (minor)**: the hook-output journal's case (e) asserts exactly one line per append, while the dispatcher's
+  recovery re-flushes a buffer file by design (idempotent duplicates). Fix: count distinct record hashes.
+- **CI sighting, Cross-Platform Validation 51028685928 on `7c300570a`**: case (e) degraded once on Linux. One append waited past
+  the hook fire's 1000 ms lock budget (the DRIFT-023 class: the flock is unfair under back-to-back writers) and the recovery's
+  re-flush gave 4002 lines for 4000 appends. The first such failure in the last 40 Cross-Platform runs; nothing in `7c300570a`
+  touches the journal. The user's word, relayed by the reviewer session: "Rerun + trace"; the failed job was rerun once.
+- **Class closure**: records only.
+
+### DRIFT-079 — A spec-kit 403 in CI; E201, E202 and E203 fixed; a local Pester 6 trap (records, iteration 1)
+
+- **CI sighting, Cross-Platform Validation 51036662543 on `f668977d6`**: job "Ubuntu Validation", step "Test specrew init". uv
+  could not fetch spec-kit v0.12.9 ("The requested URL returned error: 403" from the spec-kit repository on GitHub), and the
+  init test then found no `.specify`. An external fetch failure, not caused by the batch. The user's word, relayed by the
+  reviewer session: "Rerun once" (about 13:00 local, 22 Dec). The failed job was rerun once (attempt 2, green), so `f668977d6`
+  is green on all three runs. If the 403 repeats across runs, the init test depends on a live GitHub fetch: a CI robustness
+  finding for the CI crew (cache or pin the fetch), not for 207.
+- **E201, fixed** (`d4e42dab8` test, red 2 + 7; `509a22679` fix): the closeout approval opens the next plan crossing at its own
+  commit with working boundary plan; an approved step passed by a later cycle reads stale, and the next sync repairs it.
+  The accepted design gained one condition: "approved, then a later cycle started" is also the shape of the current cycle's
+  same-named step arriving unapproved (three cycle-blind ratchet cases went red without it). So the record must be the approved
+  occurrence: its commit equals the approval's commit or is an ancestor of it, and without that evidence the answer is "not
+  stale". The repair is journaled in the runtime handover journal (`stale-pending-crossing-repaired`), not in this drift log,
+  and the sync says it in plain words, naming the old and new commits. `plan-sync-target-iteration` case (b) had pinned the
+  defect; the test commit changed it.
+- **E202, fixed** (`2f369aa49` test, red 1; `2ef9f5631` fix): an all-digit `--iteration` is padded to the folder it names in
+  the shared campaign identity resolver, so every campaign command gets it.
+- **E203, changed** (`b0e5f49c6`, test-only): journal case (e) counts distinct records. A re-flush repeat is not a loss; a
+  degraded episode (the DRIFT-023 class) still fails the case, now on its cause.
+- **Local Pester 6 trap**: WSL's default Pester is 6.0.0, which no longer loads `Assert-MockCalled`; 8 cases of
+  `review-public-campaign-command` failed there for that reason alone. CI pins Pester 5.7.1. Under Pester 5 the suite passed
+  40 with 1 skipped on Linux. The crew's local Linux runner now imports Pester 5 explicitly.
+- **Queued for the next batch**: the CI crew's honesty-registry shards patch, as its own commit.
+- **Class closure**: records only.
+
+### DRIFT-080 — E188 to E191, E198 and E199 fixed; E205 filed for beta45; E204's sweep; beta45 notes; a correction to 761e257d0 (records, iteration 1)
+
+- **E189, fixed** (`da8a76221` test, red 4; `b292ec1dd` fix): the plan mask's head group ends at the colon, in both bodies, so
+  `**Completed**:` becoming `**Completed**: 2026-12-22` is a lifecycle-only change again.
+- **E190, fixed** (`b4a8c4de3` test, red 1; `f47e2f934` fix): the closeout seal in an iteration folder is a record in both
+  bodies; the feature-level name is still not.
+- **E198, fixed** (`ff5a9e591` test, red 1; `222d926a2` fix): every file the reviewer scaffold writes is a record in both
+  bodies. The test derives the list from the scaffold's own write calls; `current-architecture.md` was the one it missed.
+- **E188, fixed** (`99b6ae820` test, red 2; `70c918c34` fix): both derived-block refusals say to paste the printed block
+  exactly as printed, and that pasting it unchanged is the intended remedy.
+- **E191, fixed in three steps**:
+  - (A), accepted by the reviewer session (`a22ecce94` test, red 4; `2d6d44e56` fix): the one crossing constructor does not
+    mint retro -> iteration-closeout while the hardening gate has an open item. The refusal is printed on stdout and stderr and
+    journaled (`closeout-crossing-not-minted-hardening-open`), and the sync exits 0 by the FR-024 convention.
+  - (B), the reviewer session's ruling for beta44 (`9ff41deab` test, red 3; `086921e48` fix): only the concern rows that
+    `Test-Phase2HardeningGate` refuses at plan status complete stop the crossing. A pending Post-Implementation Verification or
+    Verified At is not refused at complete by any check today (E205), so it stays T036's listed advice in the pending-verdict
+    artifact.
+  - (a), the reviewer session's ruling (`b6109de4d` test, red 2; `efcf5caf8` fix): on a sealed iteration, the concern refusal on
+    both checks names the governed way out: record what is true in `quality/hardening-gate.md`, run
+    `specrew reseal --feature <f> --iteration <NNN>`, and note the reason in the drift log. An unsealed iteration is not told
+    to re-seal.
+  - Ruled out or moved: (b) no warning downgrade; (c) whether an approved deferral with a recorded decision should close, and
+    the rule that a deferred-with-approval row always blocks closure, go into the E187 design; (d) reseal journaling its reason
+    into the drift log is a beta45 note.
+- **E205, filed (validator; not fixed in beta44; beta45)**: in `Test-IterationCloseoutEvidence` (`validate-governance.ps1`,
+  about :4177 and :4181), `if (Test-IsNullish $x -or $x.ToLowerInvariant().Contains('pending'))` passes `-or ...` to
+  `Test-IsNullish` as extra arguments. A Post-Implementation Verification or Verified At of "pending" is therefore never
+  refused; only an empty value is. Measured: "pending" gives False, "" gives True, and with parentheses "pending" gives True.
+  These are the only two lines in the repository with the pattern.
+  - Refusing was the intent: T036's helper `Get-SpecrewCloseoutOpenHardeningItems` lists a pending verification as open, and
+    both lines' remediation hints tell the user to record the verification.
+  - For beta45, with the design question it raises: what a truthful pending verification at closeout looks like, and whether
+    it closes. It joins E187 and proposal 211.
+- **E199, fixed** (`f3e219639` test, red: exit 1 at the first new check; `6715986b9` fix): the reviewer session's minimum,
+  keeping every existing token. An ecosystem the delta does not read gets a "(not scanned)" row and a "Not scanned:" line,
+  and the counts say "partial" or "not scanned", never 0. A scanner run that failed is "unscanned" with the tool's own error.
+  A changed ecosystem the tool does not cover is listed as not scanned. A not_executed test row shows n/a counts, and says that
+  the review scaffold did not run the tests itself, which is not a statement about the project's own test gate or CI. No
+  product code parses the digest values (grep). For beta45: the drift count from the pointer log, code-map ownership, C#
+  project edges, and managed files in the gap warning.
+- **B4F-119, seen again**: `feature-017-dashboard-core` and `feature-018-rich-dashboard` fail identically with and without
+  the E199 change. They are still wired to no CI job or lane.
+- **E204, filed (minor, test harness)**: `pause-choice` prints "all assertions pass" and sets no exit code.
+  - The CI crew's read-only sweep found that no suite can pass silently under its runner. Every runner judges by exit code,
+    and pause-choice's Assert-True throws, which gives exit 1 under -File. E204 narrows to a false-red risk.
+  - The fix is one commit in batch 4: `exit 0` at the end of the five in-process CI scripts whose green depends on the last
+    native command, all under `tests/integration`: `deploy-extension-missing-source-tolerance`, `gate-stop-skill`,
+    `managed-runtime-sidecar`, `managed-skill-stuck-preserving` and `unix-resolver-path-semantics`.
+  - For beta45, as a hardening note: the sweep's item 4, 22 suites whose bool-returning asserts would pass silently on a
+    future bare call.
+- **Correction to `761e257d0`'s explanation**: the commit says the suite exited 1 because its exit code was the last validator
+  run's, and that the lane's verdict depended on it. That is wrong. Under `pwsh -File`, normal termination is exit 0 even
+  when `$LASTEXITCODE` is nonzero (the CI crew checked on 7.6.11 Windows and 7.4.6 Linux). The file at the commit before
+  `761e257d0`, run with `pwsh -File` and a private home, printed "all passed" with an empty error stream. Run in-process
+  (`& script`, as the crew's runner does), it printed the same, and `$LASTEXITCODE` was 1 afterwards: that stale value is the
+  exit 1 the crew saw. The lane was not affected, and the added `exit 0` changes nothing there. The
+  pushed commit is not amended.
+- **Crew runner note** (not a product finding): the crew's suite runner treated a file as Pester when any line began with
+  "describe", case-insensitively. `reviewer-artifacts.ps1`, whose JavaScript fixture has `describe(`, ran as Pester and
+  printed "passed=0 failed=0". The check is now case-sensitive. No earlier saved run had a 0-test result.
+- **Beta45 notes, gathered**: whether a crossing-mint refusal exits nonzero; reseal journaling a reason into the drift log;
+  E205's design question with E187 and proposal 211; E199's rest; E204's item 4.
+- **Class closure**: E188, E189, E190, E191, E198 and E199 closed. E205 open, for beta45. E187 open, design first. E200 and
+  E204 in batch 4.
+
+### DRIFT-081 — E187 fixed (a to d, H2, m1, refinement 5); E206 and E207 fixed; the price file; m2 and E205 for beta45; m3 for proposal 211; three findings (records, iteration 1)
+
+- **User decisions, relayed by the reviewer session**:
+  - At about 23:05 local on 22 Dec (relayed 23:08): H2, an approved hardening deferral closes when its approval is the
+    human's typed deferral; the typed deferral of a planned task, a requirement and a hardening concern comes into 207
+    (E187c, with case 3 and m4 moved from proposal 211); E205 stays in beta45.
+  - At about 23:20 local on 22 Dec (relayed early on 23 Dec): the three line forms, approved word for word, for a task, a
+    requirement and a hardening concern (`defer task <id> to <destination>` and its two siblings).
+  - Both keep the 11:12 decision (DRIFT-078): every known blocking bug is fixed before round 10, and E187's known-issue
+    lines leave the beta44 notes and the CHANGELOG. They are removed in this commit.
+- **E187, fixed** in test-then-fix pairs:
+  - E187a (`6e970e53d` red 6, `20c000b7c` red 1, `911fec922` fix): the typed `defer finding <id> to <destination>` writes
+    the canonical defer entry through one guarded writer, `Write-SpecrewDeferDecisionEntry`, which takes only the capture
+    path and re-reads the human's captured line. The general ledger helpers refuse a defer entry, and a structural case
+    keeps the guarded writer's callers to the typed landings (the reviewer session's condition).
+  - E187b (`61a734675` red 4, `b43bc92c3` fix): a minor or note finding is a Gap Ledger follow-up,
+    `- <id> (minor|note): follow-up to <destination>`, with no approval; a blocking or major one listed that way is refused,
+    naming the typed line.
+  - H2 (`068d87765` red 2, `251836509` fix): a deferred-with-approval hardening concern closes only when its Approval
+    resolves to a defer entry with an approving human and a destination; where the capture store exists, the entry must
+    name a typed line there whose text matches its hash. Without the store (CI, a fresh clone) it is accepted by its form
+    (m3, below).
+  - m1 (`4e48f669e` red 1, `2fda9766d` fix): the two defer-entry refusals name `.squad\decisions.md` with one backslash.
+  - E187c (`91181b697` red 9, `6c0e575c4` test correction, still red 9; `4f7be344e` fix): the human defers a task, a
+    requirement or a hardening concern by typing its line. The prompt hook captures it, and the entry is written at the turn
+    end or the next prompt, because the sender check cannot pass at the prompt. A capture with no host record yet stays
+    pending for 30 minutes, then is refused; the outcome is said at the human's next message. `6c0e575c4` corrected the
+    Gap Ledger cases of `91181b697`: `pwsh -File` read the argument `- FR-002: ...` as a parameter name, the reader printed
+    nothing, and the empty answer read as no refusals.
+  - E187d (`b33618a94` red 1, `9e6d66878` fix): the review scaffold's Notes say a deferral is the human's typed line, that
+    Specrew records the decision, and that agents never write that entry.
+  - Refinement 5 (`c004d05ad`, docs): the same sentence in every instruction that asked for "recorded human approval" with
+    no way given: the coordinator block, the closeout refocus, the reviewer charter and the before-implement command, in
+    their sources and in this repository's generated copies. The generated lines were derived by running the bootstrap in
+    two exports (before and after the source change) with a private home, not written by hand.
+- **E206, fixed** (`8d6a4ba5a` red 1, `176117bfb` fix): a stop-answer finding line whose finding closed before its turn was
+  spent and listed as landed, because a bare `continue` inside a `switch` leaves only the switch. It now continues the
+  labelled loop. Found while fixing E187a.
+- **E207, fixed** (`b788cfd99` red 1, `f9cb2eca2` fix): the review scaffold builds `review.md` from a double-quoted
+  here-string, so its single backticks were escapes, and every scaffolded `review.md` listed the valid verdicts as `pass |`
+  then `eeds-work | locked`. The backticks are doubled. `tests/integration/drift-scenario.ps1` had pinned the broken output,
+  and its pattern changed in the fix commit. Found while fixing E187d.
+- **The price file, fixed** (`e48a99b2e` red 2, `859438bf3` fix, a patch applied unchanged):
+  `tests/support/f198-registry-durations.json` came to 207 from `devops/ci-speed` naming two files that are not on 207: its
+  purpose named the re-pricing helper, and it priced a suite that 207's registry does not run. `f198-registry-shards` now
+  checks that every priced suite is a registry suite and that every file the purpose names exists.
+- **Home re-baseline**: during the E187a neighbours, the home hook files changed from outside the crew's work: a VS Code
+  update and its Copilot plugin maintenance, 23:42 to 23:47 local on 22 Dec. Nothing was restored; the baseline was
+  re-taken, and every check since has matched.
+- **m3, for proposal 211**: `HasHumanApproval` reads the hand-writable Approving Human field of a ledger entry. H2's reader
+  checks the capture's hash and kind but not its sender, because the sender check lives in the human authority store, so a
+  hand-made capture with a matching hash passes locally; without the store, an entry passes by its form. Binding the
+  committed entry to a verified sender, in CI too, is proposal 211's.
+- **m2, for beta45**: `Add-StructuredDecisionsLedgerEntry` is defined twice in `shared-governance.ps1` (both copies, about
+  :6130 and :8079), and the later definition wins. No change in 207.
+- **E205's beta45 design** (still open; the user's decision above):
+  - Fix the precedence on both lines of `Test-IterationCloseoutEvidence` (now about :4216 and :4220).
+  - Match the value's own first word (`pending`, bare or in backticks), not a substring, so a line such as "verified at
+    gate level" that mentions pending later is not refused.
+  - The honest form of a verification not done at closeout is `deferred to <destination> (decision <id>)`, accepted when
+    its concern row is deferred with approval under H2. A plain `pending` is refused with that remedy.
+  - Measured cutover: 9 iterations of features 13 and up carry a pending line. The literal word in 045/002, 050/002 and
+    050/003, all complete; in 197/006 and 198/010, abandoned; only later in the text in 051/001, 051/002 and 182/004. None
+    is sealed and no `review.md` in the repository names a campaign run, so neither marker can serve as the cutover.
+    Proposal: a hardening-gate Schema bump that the scaffold writes from then on, with the strict rule only on the new
+    schema, so no closed record is refused after the fact.
+- **Findings, reported and not fixed**:
+  - This repository's committed generated agent files are older than a fresh generation: the reviewer copies under
+    `.claude`, `.agents`, `.codex`, `.specrew/team` and `.squad/agents`, `.github/agents/squad.agent.md` and the
+    before-implement agent file differ from one by 17 to 1118 lines. Refinement 5 applied only its own line, as ruled.
+  - `scaffold-reviewer-artifacts.ps1:2840` (both copies) ends in a single backtick inside a double-quoted here-string, so
+    it escapes the newline and the snapshot path loses its code span. Cosmetic; E207's sweep of the scaffold here-strings
+    found no other escape.
+  - The two closed `specs/050` review records that show `eeds-work | locked` stay as history.
+- **Beta45 notes, added**: m2; E205 with the design above.
+- **Class closure**: E187 (a, b, c, d, H2, m1, refinement 5), E206 and E207 closed, each with its red test
+  (`review-stop-answers`, `review-frame-and-evidence-honesty`); the price file closed by `f198-registry-shards`. Open: E205
+  and m2 for beta45; m3 for proposal 211; the three findings above.
+
+### DRIFT-082 — Round 10 stored: E152, E193 and E194 resolved; four new major findings (E210 to E213); the full sweep before the pin move; the reset step; E208 and E209 for beta45 (records, iteration 1)
+
+- **User decision, relayed by the reviewer session** (about 20:05 local on 23 Dec): the eleven inherited f203 and f199 lanes
+  stay in round 10's preflight, so it ran all 17 commands. The round 10 scope file's line now says so.
+- **The full sweep before the pin move** (DRIFT-057's rule; the user's decision at about 20:15 on 23 Dec, relayed: "run the
+  full sweep first. No waiver."). `sweep-full.ps1` on `6c836ac2c` from a temp clone, 20:08 to 21:41 local (5,526 s, no
+  standby):
+  - All 17 lanes passed (3,772 s). 348 of 349 suites passed.
+  - `tests/integration/validator-hardening-iteration2.ps1` was stopped by the sweep's 900 s per-suite limit, 7 checks in,
+    with no failed check.
+  - A rerun of that suite alone was void: the full sweep had left its suite checkout behind with no `.git`, and
+    `git worktree add` failed, so the suite ran in that stale tree (18 s, every validator case failing on the missing team
+    file). The reviewer session voided it. The folder is left for the user's decision.
+  - A second rerun, in a new worktree (the full commit id as the revision), passed: exit 0, 1,411 s, alone, with the
+    worktree's `.git` seen during the run and the checkout removed after.
+  - The reviewer session counted the sweep green: 17 of 17 lanes and 349 of 349 suites. The home hook files (19) matched
+    the baseline before and after every run, and the sweep reported no write to its redirected home.
+- **The pin move** (22:38 local on 23 Dec, the user's typed line): the live-engine pin went from `52d8c3ef1` to `6c836ac2c`;
+  the pinned copy's HEAD and tree (`6124f8aa5`) equal the commit's. The home hook files matched before and after.
+- **The reset**:
+  - The user typed the allowance reset at 22:40 local. The prompt hook captured it, human, unspent.
+  - The first launch (22:43) did not apply it: run `run-20261223-204334254-796835dc` paused at once with
+    `review-stop-open:a-budget-spent`, and the capture stayed unspent. A launch never reads a stored reset.
+  - `specrew-review.ps1 --remediate allowance-reset --ack-reason "..."` from the pinned engine (22:46:30, exit 0) checked the
+    capture's sender (typed by the human), wrote `reset-4c642d44adcaaa51ee52` bound to the typed turn, and stamped the capture
+    spent.
+  - The `--ack-reason` text was drafted by the reviewer session and used at 22:46:30. The user confirmed the same reason
+    afterwards, in the reviewer session (a choice there, not a typed line here). The reset's authority is the typed line at
+    22:40, which the sender check accepted.
+- **Round 10**: run `run-20261223-204703400-ed246c62` on `6c836ac2c` (target digest
+  `74f28bc8c457d7319e048b38b0270533a4951e6d`), launched at 22:46:59 local from the pinned engine with
+  `--timeout-seconds 3600`; grant `grant-bc7bf677cbeaae6db739` (the reset's window, 1 of 2 rounds).
+  - All 17 preflight commands passed; the preflight ended at 4,653.2 s.
+  - The Codex reviewer ran from 00:05:15 to 00:15:46 local on 24 Dec under verified containment.
+  - Stored: verdict findings, completion complete, current, cannot approve. `duration_ms` 631,375 against 5,285 s on the
+    launch's clock, so E192's fix holds: the stored duration starts at the invocation.
+  - The three earlier findings are resolved: `finding-cb095654c75dc451` (E152), `finding-5dd7f89e66c0f497` (E193) and
+    `finding-b12e4d0acc8a8b30` (E194).
+  - The home hook files matched before and after the launch.
+- **Four new findings, all major, all to be fixed in 207** (the user's standing word, relayed):
+  - **E210** (`finding-aa6e22b543a0c98c`, `extensions/specrew-speckit/scripts/shared-governance.ps1:6079`):
+    `Add-DecisionsLedgerEntry` checks each `Lines` element with a single-line anchored pattern but writes elements with
+    embedded line breaks, and writes the title as given. One element holding a `Type: defer` line and the other defer fields
+    on further lines writes a canonical defer entry with no captured human line, and the closure check accepts it.
+  - **E211** (`finding-a8fcaa7bca639b53`, `scripts/internal/bootstrap/HumanAuthorityStore.ps1:4826`):
+    `Write-SpecrewDeferDecisionEntry` reads the ledger, checks for a duplicate and replaces the file without the
+    `decisions.md.lock` the other ledger writers take. Two landings at the same time: the last replace drops the other's
+    decision, while both journal it as landed.
+  - **E212** (`finding-31db007d43b0206d`, `shared-governance.ps1:9372`): an item deferral is identified by its text alone.
+    The capture file name, the landing journal, the Authorization Ref and the Decision ID come from the text's hash. The same
+    line typed later for another feature is skipped as already landed, with no decision and no notice.
+  - **E213** (`finding-19c9a53186ac28cb`, `shared-governance.ps1:4218`): E201's stale-crossing rule finds the approved
+    occurrence by the record's commit, which comes from the agent-writable pending crossing or session state. Re-pointing a
+    waiting crossing's commit at an older approval of the same boundary makes it read as passed, and the ratchet allows
+    another advance. Its design goes to the reviewer session before code.
+- **Filed for beta45**:
+  - **E208**: the budget stop asks the human for the reset line, but nothing tells the agent to run
+    `--remediate allowance-reset` after it, and a plain launch ignores the stored reset and prints the same stop again. The
+    remediate step also takes an agent-written `--ack-reason`, where the engine says the reason is the human's own words.
+    Fix: the stop names the remediate step for the agent, or the launch applies a stored, unspent, sender-checked reset
+    itself; the reason is taken from the human's typed turn, or labelled as agent-written.
+  - **E209**: the progress line's `remaining<=` counts from the run request, so after a long preflight it shows 0.0 s for
+    the whole review and reads as a spent timeout; the reviewer's own timeout starts at the invocation. Fix: count the
+    remaining time from the invocation, the same split E192 made for the stored duration.
+- **For the CI crew** (sweep tooling and a slow suite; not 207 fixes):
+  - The more serious: `sweep-list.ps1` runs its suites when `git worktree add` fails, in whatever folder is there, and
+    reports them as results, so a green sweep can be wrong.
+  - The closing `git worktree remove --force` can fail without saying so and leave a tree with no `.git` behind.
+  - `validator-hardening-iteration2.ps1` takes 900 to 963 s in neighbour runs and 1,411 s alone (1,212 s alone on
+    `41b99bfc5`, DRIFT-085), past the sweep's 900 s default. Fix: speed it up, or give it a recorded per-suite limit.
+    Slowness from before 207.
+- **Observation, not a finding**: the reviewer's Codex process starts the user's own Codex MCP servers from the user's Codex
+  configuration. Whether containment should leave them out is a question for proposal 080 or a beta45 row.
+- **Class closure**: E152, E193 and E194 closed by round 10. Open: E210 to E213 (to be fixed in 207, each red first);
+  E208 and E209 for beta45; the CI crew items above.
+
+### DRIFT-083 — E210 to E213 fixed, each red first; busy ledger left pending; E213's limit and its bounded repair; a beta45 row and a proposal 211 item (records, iteration 1)
+
+- **E210** (`finding-aa6e22b543a0c98c`): `f6127994a` (test, red 1), `a200137f3` (fix), `77b9bca97` (a typed authorization
+  text holding a defer line stays quoted, green). `Add-DecisionsLedgerEntry` refuses a title or line with a line break and
+  checks the rendered entry for a defer line; the callers that passed free text flatten it to one line first.
+- **E211** (`finding-a8fcaa7bca639b53`): `451ae1fa3` (test, red 1), `aa9b6b5e4` (fix). `Write-SpecrewDeferDecisionEntry` holds
+  `decisions.md.lock` across its read, duplicate check and replace, with `Invoke-WithFileLock`'s protocol written out (the
+  module cannot load shared-governance). The lock sits inside the one guarded writer, so no second function writes a defer
+  entry.
+  - A ledger still locked after the tries throws `defer-entry-busy:`, and the item-deferral landing leaves that capture
+    pending, unjournaled and not set aside. The reviewer session accepted this.
+  - Busy and the 30-minute pending window (the reviewer session's note): the window applies only when the sender check
+    finds no record of the turn. A busy capture has passed that check, so the next landing finds the sender again and
+    retries; busy has no time limit. If the host's transcript record of the turn later disappears, the guarded writer's
+    own sender check refuses it, which is the general transcript-loss case, not a busy one.
+- **E212** (`finding-31db007d43b0206d`): `5e71d0765` (test, red 1), `8d7ee84e8` (fix). One occurrence identity, the hash of
+  the feature, iteration, item kind, item, typed turn and text hash, names the capture file, the landing journal key, the
+  Authorization Ref and the Decision ID. The guarded writer computes it from the capture's own fields. shared-governance
+  writes the same derivation out, because its capture writer may run beside an older module; a test holds the two equal.
+  A third reader took the ref as the text hash (the hardening Approval check); it reads both forms now.
+- **E213** (`finding-19c9a53186ac28cb`): `7fa2fc796` (tests: boundary-ratchet red 5, plan-sync-target-iteration red 2),
+  `6495576ec` (fix).
+  - **The limit, agreed with the reviewer session (about 01:2x local on 24 Dec)**: a crossing record rewritten to an exact
+    copy of a genuinely approved occurrence (its commit, its re-derived crossing id) passes every check against that
+    occurrence's authority facts. No authority fact records arrivals; only the agent-writable record does. So the stale
+    reading cannot be made unforgeable.
+  - **The repair, the reviewer session's ruling**: a stale reading opens no more than the newest arrival the human approved
+    (P, from `verdict_history`) and the step after it (`Get-SpecrewStaleReadingAllowedSteps`). The ratchet refuses anything
+    further with the waiting-step message, naming that next step. The finding's scenario now opens only retro.
+  - The downstream project's state was read by the reviewer session, read-only, and is carried as a test shape with
+    synthetic hashes: P is before-implement, so the review-signoff sync it needs goes through and retro or closeout is
+    refused. A separate "from equals P reads as waiting" rule from the first draft was dropped: it would have refused that
+    sync, and the bound already gives the right answer.
+  - **Approval order** (for a downstream report of "approval refused, stage-evidence-absent"): an approval typed against a
+    stale crossing record before any sync is refused as `stage-evidence-absent`, because stage evidence is read from the
+    record's own (old) commit. Run the boundary's sync first; it re-records the crossing at the current commit, and the
+    typed approval then lands. The integration case shows this order.
+- **Filed for beta45**: one shared lock helper that both `shared-governance.ps1` and the bootstrap store load, in place of
+  the two written-out copies of the `decisions.md.lock` protocol (`Invoke-WithFileLock` and the guarded defer writer), with a
+  parity test until then.
+- **For proposal 211, with m3**: the human test for a `verdict_history` entry (`Test-SpecrewVerdictHistoryEntryIsHuman`, the
+  same as the cycle-scoped matcher's) takes an entry the hook did not capture on its face when it names a human. P and the
+  steps a stale reading opens are only as strong as that test.
+- **Class closure**: E210 to E213 fixed locally, each red first, awaiting round 11. E208, E209 and the item above for
+  beta45.
+
+### DRIFT-084 — Round 11 stored incomplete: the reviewer's answer was refused as schema-invalid (E214); E210 and E211 reopened by its unstored answer; all three fixed, each red first; the lock-file limit; a beta45 row (records, iteration 1)
+
+- **Round 11**: run `run-20261224-001004687-699815ea` on `3fa80cb10` (target digest
+  `7c2712a677bee07a28d858b74cffe2d587469854`), launched at 02:10:00 local on 24 Dec from the pinned engine (`6c836ac2c`)
+  with `--timeout-seconds 3600`; grant `grant-6359e4a0c12a0b443e46`, the second and last round of
+  `reset-4c642d44adcaaa51ee52`.
+  - All 17 preflight commands passed; the preflight ended at 6,752.2 s. The Codex reviewer ran from 04:03:17 to 04:10:24
+    local under verified containment.
+  - **Stored**: verdict incomplete, completion none, runtime outcome `invalid-output`, validation invalid, current, cannot
+    approve; failure reason `schema-invalid: illegal-state:findings-verdict-requires-findings`; no findings and no
+    resolutions stored. `duration_ms` 427,125.
+  - The home hook files (19) matched before and after the launch.
+- **The reviewer's answer, not stored (evidence only, no authority)**: the candidate (a read-only copy kept outside the
+  repository, SHA-256 `58eeb977a710f104972a82548fc5064d8833e6fce0c439287101730e8a3712a4`) was complete, verdict findings, no
+  new findings, 21 paths read. It answered E213 (`finding-19c9a53186ac28cb`) and E212 (`finding-31db007d43b0206d`) resolved,
+  and E210 (`finding-aa6e22b543a0c98c`) and E211 (`finding-a8fcaa7bca639b53`) still open. The reviewer session checked it
+  read-only and confirmed the E210 reading at the head; it accepted the E211 reading without reproducing it.
+- **E214, new, major, fixed in 207** (the reviewer session's ruling, about 04:16 local): a complete review with no new
+  findings and a still-open earlier finding was refused as schema-invalid, and the round was spent. The engine had a legal
+  verdict for the case ("pass" with no findings keeps a still-open finding open), but nothing told the reviewer: the prompt
+  said "findings" means a result with findings, and the open-findings scope said not to report still-open findings again.
+  `f0ee2afaa` (test, red 2), `0882a09a5` (fix).
+  - The prompt and the open-findings scope now name the case: with no new findings the verdict follows the
+    `finding_resolutions` answers, and a still-open answer keeps its finding open whatever the verdict.
+  - The validator accepts "findings" with no findings only when an answer is still-open; "pass" with a still-open answer
+    stays legal; "findings" with no findings and no still-open answer stays illegal.
+  - The round 11 shape now stores as complete, its resolved answer on moved files closes its finding, the still-open one
+    stays open, and the loop does not end clean.
+  - **Harm**: the invalid round used the last round of `reset-4c642d44adcaaa51ee52`. The next round needs the user's
+    allowance reset.
+- **E210, reopened by round 11 (unstored candidate)**: the ledger reader matched fields with `\s`, which crosses a newline,
+  so an empty `- **Type**:` line took `defer` from the next line, and a bare `-` line joined `**Type**: defer` into a field.
+  Both passed the line guards and read as canonical defer entries the no-gap closure rule accepted. `5289f856d` (test, the
+  reviewer's scenario, red 1), `4fe420afd` (test, the bare-dash form found while fixing, red 1), `287e16937` (fix: every
+  field in that reader is read from its own line).
+- **E211, reopened by round 11 (unstored candidate)**: on Linux and macOS, unlink ignores the advisory lock .NET takes for
+  `FileShare.None`, so a release that deleted the lock file let a later writer lock a new file while another still held
+  the old one. `41641d569` (tests in four suites, red), `8f2c20e98` (fix).
+  - **The reviewer session's ruling** (about 04:2x local): Windows keeps delete-on-release (a held file cannot be deleted
+    there); Linux and macOS never unlink, in both implementations (`Invoke-WithFileLock`'s release and the defer writer's).
+    The lock names are ignored by exact name in the managed `.gitignore` and this repository's, never by a bare `*.lock`,
+    which would hide a user's own `yarn.lock` or `Cargo.lock`.
+  - **The lock files** are more than the five first named: `Update-LockedFileContent` also locks `.squad/config.json`,
+    `.specrew/iteration-config.yml`, `.specrew/reviewer-regression-log.md`, `.specrew/quality/known-traps.md` and each
+    iteration's `state.md`. All are named.
+  - **Gates that read untracked files**, each checked (condition A):
+    - excluded through the shared reader (`Get-SpecrewGitStatusEntries` leaves Specrew's lock names out): the
+      feature-closeout working-tree gate (it counted `specs/<f>/iterations/<n>/state.md.lock`; a test now holds it), gate
+      preflight, the boundary-sync status reads, the turn delta, the hook dispatcher, the worktree navigator and the shared
+      uncommitted-source check;
+    - excluded in place: the reviewed-state digest (a lock appearing after a review would have made the reviewed state
+      read as changed at sign-off; stripped by exact name, not as a strip glob, which would send every path through the
+      predicate) and the reviewer-closeout touched-file list;
+    - not gates: the digest's cache key, the handover refresh check, the pin clone check and the local-build check.
+  - **Known limit** (condition B): an older engine writing the same project still unlinks on release, so on Linux and
+    macOS the race remains until every writer runs the new release. A different lock path would break exclusion while
+    versions are mixed, which is worse.
+  - CI runs Windows; the non-Windows branch is tested through each release function's `-OnWindows` decision.
+- **Filed for beta45**: should a round that ends `invalid-output` because of the engine count against the allowance
+  (E208 family)? Counting is not changed in 207.
+- **Observation, not a finding**: the round 11 preflight took 6,752 s against round 10's 4,653 s. Every lane that started at
+  02:55 local or later ran at about twice its round-10 time and the earlier ones did not, a step change in time rather than
+  one lane (the largest, `f207-i001-review-engine`, is 27 percent of the growth). The reviewer session read it as machine
+  load. Nothing was rerun to measure it.
+- **Class closure**: E214, E210 and E211 fixed locally, each red first, awaiting the full sweep, the pin move and round 12.
+  E212 and E213 answered resolved only in the unstored candidate; they stay open until a stored round says so. The beta45
+  row above.
+
+### DRIFT-085 — Full sweep on the round 11 fix head: two suites red in the sweep, both green alone under the reviewer session's rerun ruling; the render path does not reach E210 or E211 (records, iteration 1)
+
+- **The sweep (DRIFT-057)**: `sweep-full.ps1` from a fresh temporary clone, `-Rev 41b99bfc52e39a1259aeb812ab25bd435d1fcff1`
+  (the clone at that commit, 0 status lines), 05:49:02 to 08:11:27 local on 24 Dec. Both checkouts were created (each
+  `.git` file seen while the run went on), so no suite ran in a folder without one.
+  - Suites: "349 suite(s), 2 failed, 0 known red, 0 spanned standby"; sign-off lane suites included; "CI suites not in
+    this sweep: 0".
+  - Lanes: all 17 exit 0; lanes wall 6,085 s (3,772 s in round 10's sweep). Sweep wall 8,533 s (5,526 s), no standby.
+    The machine ran about 1.6 times slower than in round 10's sweep.
+  - Home: the home hook files (19) matched before and after; 0 changed since the previous sweep, 0 during it, and 0 files
+    written to the redirected home.
+- **The two red suites**:
+  - `feature-018-render-budget.ps1`: "Render-budget fixture exceeded the 1.5 second budget (fastest of five 1,851 ms; runs
+    2,022, 2,189, 2,046, 1,851, 1,898 ms)". It passed in round 10's sweep.
+  - `validator-hardening-iteration2.ps1`: "script TIMED OUT after 900s", as in round 10's sweep.
+- **Ruling** (the reviewer session, 08:15 local, routine): one local rerun of each, alone, one after the other, from the
+  same clone, with a private home and the home hook files hashed before and after; no CI rerun.
+- **Call path, checked first**: the dashboard renderer dot-sources `shared-governance.ps1`, so the check traced one
+  snapshot and render of the fixture with command breakpoints at `41b99bfc5`. `New-DecisionsLedgerParsedEntry` (E210): no,
+  0 calls. `Get-SpecrewGitStatusEntries` (E211): no, 0 calls. The lock functions (`Test-SpecrewLockFilePath`,
+  `Invoke-WithFileLock`, `Complete-SpecrewFileLockRelease`): 0 calls. A control on functions the render does call counted
+  them (`ConvertTo-SpecrewDashboardLines` 1), so the breakpoints were live.
+- **Reruns at `41b99bfc5`**, both alone, home hook files matching before and after each, the clone still clean after:
+  - `validator-hardening-iteration2.ps1` with an 1,800 s limit: exit 0, 17 PASS lines, 1,212 s. Counted green on the
+    round 10 precedent (1,411 s alone).
+  - `feature-018-render-budget.ps1`: "PASS: Feature 018 render-budget fixture stayed within budget at 1,201 ms (fastest
+    of five; runs 1,715, 1,602, 1,649, 1,201, 1,252 ms)", 10 s. Passing alone; the sweep's miss was load, and neither fix is
+    on its path.
+- **Sweep tool, for the CI crew (beta45)**: the sweep's closing `git worktree remove --force` unregistered the suites
+  checkout, but its folder stayed on disk, probably because a file was held, and nothing reported it. The folder is kept,
+  with the sweep's clone, for the maintainer's decision.
+- **Class closure**: NONE — records only, no new finding. The render-budget miss was load (green alone, its path does not
+  reach either fix); the slow suite and the sweep-tool items are the CI crew's beta45 rows. E214, E210 and E211 await
+  the pin move and round 12.
+
+### DRIFT-086 — E211 completed after round 11, found in CI triage: a failed atomic write and the workshop authority store no longer unlink a lock file off Windows; HO-206-10's third sighting (records, iteration 1)
+
+- **CI triage**: on `0f4884725` (round 12's scope file, a records-only commit), Cross-Platform Validation run
+  51553764518 failed in one job, "Deterministic fake-provider review runtime (macos-latest)", job 159331844865, step
+  "Hook-output journal concurrent append (case e) and outage buffer" (`tests/unit/journal-fault-injection.tests.ps1`).
+  Specrew CI 51553764399 and Test 51553764477 passed; the ubuntu and windows jobs of the same matrix passed.
+  - Case (e)'s four writers recorded every append (4,000 of 4,000, none torn or missing, nothing degraded). Dispatcher
+    pair 1 exited 0; pairs 2 to 5 did not, and 8 of the 10 concurrent dispatchers journaled no stop reason.
+  - The same job passed this case on `41b99bfc5` (run 51502340600, job 159163749822) and on `d21276c2a` (run 51529362864,
+    job 159251740306). `41b99bfc5..0f4884725` differs only in the drift log and the scope file.
+  - **HO-206-10, third sighting**: the same symptom as 206's macOS run 43315180135 on `103a5e3b0` (2026-11-12, pairs 2 to
+    4), before any 207 code (`specs/203-beta5-stabilization/handback-to-next-bug-bash.md`, item 27; the second sighting,
+    Linux, 2026-12-01, had a different assertion). The dispatcher is self-contained and loads no shared-governance
+    (`scripts/internal/specrew-hook-dispatcher.ps1:1483`); its journal lock was not changed by 207.
+  - **Ruling** (the reviewer session, 11:5x local, routine): no rerun; a CI rerun of a red needs the maintainer's word.
+    Record the sighting, add a beta45 row, and get fresh CI on a new head.
+- **E211 completed** (`finding-a8fcaa7bca639b53`, completed after round 11, found in CI triage by the reviewer session):
+  `Remove-OrphanedAtomicWriteArtifacts` deleted `<path>.lock` unconditionally. It runs in the catch of
+  `Write-Utf8FileAtomic` (`shared-governance.ps1`) and of `Write-FileAtomically` (`sync-boundary-state.ps1`), usually
+  inside `Invoke-WithFileLock` while the caller still holds the lock. Off Windows that is an unlink of a held lock, the
+  release-then-delete shape DRIFT-084's rule forbids. The workshop authority store's two writers had the same shape on
+  every release. `3bdf1c84c` (test, red 1), `353b5fb42` (fix).
+  - `Remove-OrphanedAtomicWriteArtifacts` takes the same `-OnWindows` decision as the two release functions and deletes
+    the lock file only on Windows. Gated rather than dropped: no orphan case needs the delete off Windows (every lock is
+    opened with OpenOrCreate, so a leftover lock file is reopened, never refused), and on Windows the delete fails against
+    a held file and cleans an unheld leftover, exactly as before.
+  - `Complete-SpecrewWorkshopLockRelease` (`workshop-authority-store.ps1`) is the one release step of
+    `Write-SpecrewWorkshopRepairAuthorization` and `Write-SpecrewWorkshopAuthorityReceipt`, with the same decision. Their
+    lock files are under `.specrew/runtime/`, which is ignored, so no ignore name is added.
+- **Every delete of a lock path** in `scripts/` and `extensions/` (the `.specify` copies are byte-identical twins):
+  - gated by `-OnWindows`: `Complete-SpecrewFileLockRelease` (`Invoke-WithFileLock`), `Complete-SpecrewDeferLedgerLockRelease`
+    (`HumanAuthorityStore.ps1`), `Remove-OrphanedAtomicWriteArtifacts` (now), and `Complete-SpecrewWorkshopLockRelease`
+    (now, both workshop writers);
+  - not an advisory held lock: `HookJournalAccessor.ps1`'s `<journal>.append.lock` is a create-new claim whose existence
+    is the exclusion, so deleting the owned claim is its release (a stale claim is renamed, then deleted);
+  - never deleted (closed only): the hook dispatcher's journal lock, `turn-end-store.ps1`'s `turn-token.lock`, and
+    `HumanAuthorityStore.ps1`'s `pending-allowance-reset.lock`;
+  - not a delete: `worktree-reviewer.ps1`'s `*.lock` host-file pattern only classifies files in the reviewer's tree.
+- **Round 12's scope file** gains a point under focus 2 naming both functions; no pin move and no new sweep (the reviewer
+  session's ruling): round 12 reviews the head beyond the pin at `41b99bfc5`, as round 11 reviewed `3fa80cb10` over
+  `6c836ac2c`. `reset-b0bf4697aee52c50caf1` stands, with no grant minted.
+- **Filed for beta45**: "HO-206-10 macOS dispatcher-pair flake, now 3 sightings" (2026-11-12 macOS, 2026-12-01 Linux,
+  2026-12-24 macOS).
+- **Class closure**: E211 completed locally, red first, awaiting round 12 with E210 and E214. The guard is the new case in
+  `tests/unit/review-stop-answers.Tests.ps1`, which also checks that neither workshop writer deletes its lock file
+  itself. The beta45 row above.
+
+### DRIFT-087 — Round 12 lost to a laptop sleep and reconciled (E215, fixed); E210 and E214 reopened by its unstored leads, both fixed, each red first; the macOS rerun the maintainer chose (records, iteration 1)
+
+- **DRIFT-086 follow-up, the macOS rerun**: the maintainer's decision, relayed by the reviewer session with their words
+  and time: asked in the reviewer session at 13:32 local, 24 Dec, the maintainer chose "Rerun Mac job once
+  (Recommended)", whose option text read: "Rerun only the failed macOS job on 0f4884725, once. If it passes, push the E211
+  fix and launch round 12 on green. If it fails again, stop and report. Keeps 'previous push green first' intact; adds
+  about 10 minutes." The reviewer session added that its earlier ruling had overlooked "previous push green first".
+  - Cross-Platform Validation run 51553764518, attempt 2 (`gh run rerun 51553764518 --failed`): job 159406710139,
+    "Deterministic fake-provider review runtime (macos-latest)", succeeded; no job of the run is red. HO-206-10 did not
+    repeat on the rerun, so it stays at three sightings.
+  - Pushed `0f4884725..6a4326205`. CI on `6a4326205`: Specrew CI 51577209429, Test 51577209436 and Cross-Platform
+    Validation 51577209336, all success.
+- **Round 12, lost to a sleep**: launched at 13:50 local on `6a4326205`, the engine from the pin at `41b99bfc5`, codex,
+  timeout 3,600 s; home MATCH (19 files) before and after. Run `run-20261224-115006645-18a1e767`, grant
+  `grant-f4e86e855f20b430ea9a` (one slot, `reset-b0bf4697aee52c50caf1`).
+  - The preflight passed at elapsed 4,411 s; the system log shows Modern Standby from 13:51:25 to 14:00:11 inside it.
+  - The reviewer was invoked at 15:04:18. Its session log runs from 15:04:20 to 15:12:05 and holds no verdict and no
+    candidate. The machine entered Modern Standby at 15:13:14 and sleep at 16:22:55, and woke at 17:50:52 (the clock was
+    corrected from 14:23:04Z to 15:50:52Z).
+  - On wake the runtime returned ("terminalizing elapsed=14,415.8s"). The invocation measured about 10,004,500 ms against
+    the 7,330,000 ms ceiling, the ingest refused the result (`review-store-contract-invalid:schema-invalid:out-of-range:duration_ms`),
+    and `specrew-review.ps1:1568` exited 1 at 17:51:43. The run kept no terminal record: its claim (generation 12) stayed
+    held, its slot was spent, and the frozen target was removed.
+  - The monotonic source is `[Environment]::TickCount64`, which counts time asleep: on this machine it read 26,583 s
+    against 26,582 s since boot, after that day's sleep.
+  - **Unstored leads** (the reviewer's progress messages before the sleep, not a result): "I found a remaining E210 bypass
+    in the static trace: `de` + U+00AD (soft hyphen) + `fer` evades the writer's regex guard, while downstream PowerShell
+    equality treats it as `defer`." and "a separate E214 case where conflicting answers for one finding can remove it from
+    the open list." It also read the E212 and E213 line guards and the E211 lock paths as holding. The session log, the
+    implementer evidence and the run's records are kept in the crew's local evidence folder (not committed); the session
+    log's SHA-256 is `62ED9CDE71A75FE63F1E321F18F383961019EDBDA4EEB0A83CBB5877C834F8B9`.
+- **The run, reconciled** (the reviewer session's ruling, 18:1x local, routine): with the engine's own remedy, after reading
+  that a missing frozen target only skips the removal (`Get-ReviewRecoverySnapshot` builds from the recovery fact alone;
+  currentness and disposal are each caught). `specrew-review.ps1 --reconcile-run run-20261224-115006645-18a1e767 --json`
+  from the pin, 17:58 local, exit 0; home MATCH before and after.
+  - Published: verdict `incomplete`, completion `none`, runtime_outcome `abandoned`, validation `not-produced`,
+    can_approve_current false, review_collected false, no findings, failure_reason "restart-reconciliation: interrupted
+    invoked run verified dead and closed as spent/abandoned", duration_ms 0. The result has no `measurable` field: the
+    result contract carries none, and the stored reason is where E195 marks an unmeasured duration.
+  - The claim is retired (`00000012-abandoned.json`) and no claim is active on the lineage, so the next launch is not
+    claim-contended (read from the store; nothing launched). Disposal reported the target already gone.
+  - **Budget**: `Get-ReviewCampaignRoundBudgetState` reads rounds_used 0 of budget_total 2 from
+    `reset-b0bf4697aee52c50caf1`, continuation available. A round counts only when a complete review was collected, so
+    round 12 charged nothing; its grant slot is spent. Two rounds remain, not the one the reviewer session expected.
+- **E215** (new, major; the reviewer session's ruling, 18:1x local): "A review that outlives its duration bound (sleep,
+  suspend) is never stored: the result is refused as out-of-range duration_ms and the run is left with no terminal record."
+  The rule: an invoked run never ends without a terminal record. `e00c7e64d` (test, red 2), `236501d58` (fix).
+  - When the invoked interval is beyond the invocation-derived ceiling, the orchestrator closes the run as the reconciler
+    closes one: the duration goes through `Resolve-ReviewAuthorityMeasuredDuration` (0, and the stored reason carries
+    `duration-unmeasurable`), the outcome becomes `abandoned` (a containment violation is kept), and the ingest is told
+    the run was outside its bound, so no review is collected even for a complete pass candidate. The E195 rule stands: an
+    over-bound invoked result is never accepted as a review.
+  - The result is published, the claim released, the slot stays spent, and the next launch is not claim-contended. The
+    person reads that the review ran past its time bound (for example, because the computer slept), that the round was
+    closed without a result, and that the next review round can launch.
+  - The test replaces the E192 case that expected the throw: the fake clock jumps past the bound between the invocation's
+    start and its end, and a second launch on the lineage completes.
+- **E210 reopened** (`finding-aa6e22b543a0c98c`, round 12's unstored lead, verified read-only on PowerShell 7.6: `-eq`,
+  `-ceq`, `-in` and `switch` treat `de` + U+00AD + `fer` as `defer`, and so with a zero-width space or joiner;
+  `[string]::Equals` with Ordinal does not). Fixed as the class. `07de99fcf` (test, red 2), `703441d84` (fix).
+  - Writers: `Add-DecisionsLedgerEntry` refuses a title or any field value holding a Unicode format character (category
+    Cf) or another default-ignorable code point (`Test-SpecrewLedgerTextHasIgnorableCharacter`); every structured writer
+    reaches it. `Write-SpecrewDeferDecisionEntry` refuses a typed item, destination or text holding one
+    (`Test-SpecrewDeferLedgerTextHasIgnorableCharacter`, the same pattern, since that module cannot load
+    shared-governance).
+  - Readers, now ordinal through `Test-SpecrewLedgerValueEquals` and `Test-SpecrewLedgerValueIn` (OrdinalIgnoreCase,
+    as the `-eq` they replace was case-insensitive):
+    - `shared-governance.ps1`: `Get-InteractionModelAuthorizationEntries` (Type), `Get-ApprovalReferenceRecord`
+      (Decision ID, Title, Type), `Test-SpecrewTypedDeferralApproval` (Type, the deferred item),
+      `Get-RoutingEvidenceRecords` (Type, Affected Iteration), `Write-SpecrewItemDeferralAuthorization` (Type, Affected
+      Iteration, the deferred item), `Get-SpecrewDeferredReviewRowProblems` (Decision ID, the deferred item);
+    - `validate-governance.ps1`: `Test-NoGapClosurePolicy` (Type, Affected Iteration, Affected Requirement, the deferred
+      item twice), `Test-ReviewerRegressionDecisionsEntries` (Type twice), `Add-InteractionModelValidationErrors` (Type,
+      the normalized boundary);
+    - `scaffold-reviewer-artifacts.ps1`: `Get-RoutingFallbackCount` (Type, Affected Iteration).
+  - Left as they are, with the reason: Boundary is read through `Normalize-InteractionModelBoundaryName`, which turns
+    every character outside a-z and 0-9 into a dash, so an invisible character cannot pass as a boundary name; the
+    Approving Human is read through `Test-IsNullish`, a deny-list where the culture comparison errs toward "no human" and
+    an ordinal one would not; decision-id lookups in hashtables are already ordinal.
+  - The test also guards the class statically: in the ten authority readers, no culture-sensitive comparison takes a
+    ledger field, the deferred item or the normalized boundary as an operand.
+- **E214 reopened** (round 12's unstored lead, verified read-only: in
+  `Get-ReviewCampaignOpenFindings` any `resolved` answer closed the finding and a `still-open` answer for the same id was
+  skipped, in either order). `1466eba52` (test, red 1), `e96dacdc5` (fix): a finding the same review also answers
+  still-open stays open, whichever answer comes first. Identical duplicates are harmless; duplicates stay schema-valid,
+  because refusing them would throw away a whole review again.
+- **Observation, not a finding**: among E210's neighbours, `tests/integration/substantive-interaction-model-iteration2.ps1`
+  fails on a README pattern ("Feature 016 Interaction Model"), the same before and after the fix; the README was last
+  changed on 2026-09-01 and the test on 2026-05-15. Nothing was changed for it.
+- **No pin move and no new sweep** (the reviewer session's ruling): round 13 reviews the head beyond the pin at `41b99bfc5`,
+  as rounds 11 and 12 did. E215 matters to the engine only if the machine suspends; the reviewer session asks the
+  maintainer to keep the machine awake for round 13.
+- **Filed for beta45**: (a) a monotonic clock that excludes suspended time, or detecting a suspend, so a review across a
+  sleep is measured rather than closed (E215); (b) extending the E208-family row (DRIFT-084): should a round lost to a
+  suspend count against the allowance? Counting is not changed in 207.
+- **Class closure**: E215, E210 and E214 fixed locally, each red first, awaiting round 13. The guards are the E215 case in
+  `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`, the two E210 cases in
+  `tests/unit/review-stop-answers.Tests.ps1` (one of them static, over every authority reader) and the E214 case in
+  `tests/unit/review-loop-stops.Tests.ps1`. The beta45 rows above.
+
+### DRIFT-088 — Round 13 stored complete: E210 to E213 resolved; two new major findings, on the E214 and E215 fixes, both fixed, each red first; one round left on the reset (records, iteration 1)
+
+- **Round 13**: launched at 20:20:50 local, 24 Dec, on `edbdbad1c`, the engine from the pin at `41b99bfc5`, codex, timeout
+  3,600 s. The maintainer chose "Launch now (Recommended)" at 20:20 local, relayed by the reviewer session, and kept the
+  machine awake. CI on `edbdbad1c` was green (Specrew CI 51632160398, Test 51632160445, Cross-Platform Validation
+  51632160383).
+  - Run `run-20261224-182054805-9789aad4`, `grant-638375dbc16ceb32e602`, minted by the engine from
+    `reset-b0bf4697aee52c50caf1`; no approval was typed for the round and none was asked for. Preflight 4,100.8 s, 17 of 17
+    verification records successful; the reviewer ran 425,359 ms; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true, can_approve_current
+    false.
+  - **Resolved**, all four open since round 10: E213 (`finding-19c9a53186ac28cb`), E210 (`finding-aa6e22b543a0c98c`), E212
+    (`finding-31db007d43b0206d`) and E211 (`finding-a8fcaa7bca639b53`).
+  - **New, both major**: `finding-3ea8cce38126191d` and `finding-2370a0ff933d4267`, below. Both are defects in the fixes
+    DRIFT-087 records.
+- **Budget**: `Get-ReviewCampaignRoundBudgetState`, read from the pin at 22:22 local: rounds_used 1 of budget_total 2, from
+  `reset-b0bf4697aee52c50caf1`, continuation available, nothing in flight. Round 14 is the last round on this reset.
+- **`finding-3ea8cce38126191d`** (the E214 fix): the open-findings map ignored case while the still-open set was ordinal, so
+  `FINDING-<ID>` answered resolved closed `finding-<id>` that the same review kept open, and the loop could end clean.
+  `4b6ffcbef` (test, red 1), `aacd58f23` (fix).
+  - The rule (the reviewer session's ruling, 21:4x local): one comparer, exact and ordinal. An answer that names no open
+    finding exactly closes nothing. It is kept, not refused, because refusing it would throw a whole review away, which is
+    E214's harm. The result contract has no field for it, so the run's `report.md` lists every answer to an earlier finding
+    and whether it matched. Still-open wins over resolved for the same exact id.
+  - **Audit**, now ordinal: `Get-ReviewCampaignOpenFindings` (the open map, the reported map, the still-open set, the answer
+    statuses), `Get-ReviewCampaignFindingDispositions`, `Get-ReviewCampaignStopOtherFindings`,
+    `Get-ReviewCampaignNotOpenFindingExplanation`, the stop-answer landing (the newest-line map and both target lookups), the
+    crew stop writer's lookup, and `Write-SpecrewDeferDecisionEntry` (the typed line's finding against the recorded one).
+    The ingest copies ids; the loop state, the sign-off gate and the navigator read the open list and compare no id.
+  - Left as they are: `inline-review-gate-evaluator.ps1` (the older inline review path) and `review-retro-projection.ps1` (a
+    tie-break in a projection); neither reads a campaign's `finding_resolutions`.
+- **`finding-2370a0ff933d4267`** (the E215 fix): the over-bound rule held only on the live path. The recovery duration reader
+  dropped the measurable flag, so `--reconcile-run` ingested an over-bound run as a zero-length one, counted its complete
+  candidate as a review and let its resolved answers close findings. `5ed766a25` (test, red 1), `617f4f0e6` (fix).
+  - `Resolve-ReviewInvokedDurationBound` (`review-result-ingestor.ps1`) makes the one decision for both paths: duration 0
+    marked `duration-unmeasurable`, outcome `abandoned` (a containment violation is kept), the person's note, and the
+    outside-bound flag for the ingest. The reconciler keeps its own reason beside it and prints the note.
+  - **Known limit**: nothing records when the reviewer ended, so the reconciler measures up to the reconcile. A run
+    reconciled more than 7,330 s after its invocation, or after a reboot, collects no review even if its reviewer finished
+    in time. That loses a review rather than accepting one that cannot be shown to be in bound. Its words say so, and do not
+    claim that the review ran long.
+- **Gates** on `617f4f0e6`: governance exit 0, the structural set 16 of 16, home MATCH before and after.
+- **No pin move** (the reviewer session's ruling): both are engine paths that matter only for a crafted id spelling or a sleep
+  followed by a reconcile. Round 14 reviews the head beyond the pin at `41b99bfc5`, as rounds 11 to 13 did.
+- **Class closure**: both findings fixed locally, each red first, awaiting round 14. The guards are the exact-id case in
+  `tests/unit/review-loop-stops.Tests.ps1` (four answer shapes) and the reconcile case in
+  `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1` (over-bound, and within-bound unchanged). Both
+  paths now share one decision, so a change to one is a change to both.
+
+### DRIFT-089 — Round 14 stored complete: round 13's two findings resolved; two new major findings, both fixed, each red first, the first as a class; the maintainer's allowance reset for round 15 (records, iteration 1)
+
+- **Round 14**: on `721268eb4`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261224-203303551-a920c106`. CI on
+  that head was green (Specrew CI 51661130662, Test 51661130656, Cross-Platform Validation 51661130645).
+  - Preflight 4,462.2 s, 17 of 17 verification records successful; the reviewer ran 326,954 ms and ended at 23:54:08 local,
+    24 Dec; exit 0; home MATCH (19 files) after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **Resolved**: `finding-3ea8cce38126191d` and `finding-2370a0ff933d4267`.
+  - **New, both major**: `finding-9b4c3d28f313a987` and `finding-83b48d8d4beb3719`, below.
+- **Budget**: `reset-b0bf4697aee52c50caf1` is spent, 2 of 2. The maintainer typed the allowance reset in the crew's session,
+  captured by the hook at 00:44:23 local, 25 Dec, and applied from the pinned engine at 00:45:07:
+  `reset-dc066f7e74927214fcfc`, 0 of 2 rounds used. The reviewer session drafted the reason recorded with it: "Round 15
+  verifies the fixes for round 14's findings." It was typed after round 14 was stored, while the fixes were being finished.
+- **`finding-9b4c3d28f313a987`**: `Get-SpecrewStopAnswerAuthorizations` checked the typed text's hash and sender, then acted on
+  the answer, finding and argument stored beside it. A typed `fix` whose answer field was edited landed as a drop.
+  `6a1322d29` (test, red 4 of 52), `9b444f6bd` (fix): the three are read again from the verified text.
+  - **The class, by the reviewer session's ruling** (23:56 local, 24 Dec): every reader of a typed-line capture, each field it
+    acts on either derived from the verified text or checked against something the verification binds.
+  - **Second instance**: the closure check (`Test-SpecrewTypedDeferralApproval`) trusted the stored answer, so a typed drop
+    marked as a deferral backed a defer entry. `d02a3006b` (test, red 1 of 53), `bc54bf823` (fix, both copies).
+  - **Third instance, used twice** (the reviewer session's ruling, 00:2x local, 25 Dec: fix now, one rule): spent_at,
+    observed_at and run_id are writable too, and a landing took the current time. One typed line could buy a second allowance
+    reset, override the human's later line, answer a later stop, halt the review again after a reset, or reach a second
+    acceptance. `94d787467` (test, red 10), `d61bc2812` (fix). **The rule: a typed turn that already has a landed fact is only
+    stamped and said to be applied.** Landed facts are found by exact, ordinal turn identity in every campaign and run
+    (`Get-ReviewCampaignTurnLandings`; `Get-SpecrewLandedResetForAllowanceCapture` for resets).
+  - Three places the rule alone does not cover: (a) a line replaced by a newer one left no fact, so it now leaves its own,
+    marked `superseded-by:` in its reference. The one reader that picks a finding's disposition leaves marked facts out,
+    whatever their time (`7b7f5d7c3`, red 1; `881a2bca5`); its time, one tick before the newer's, is derived, not observed; (b) a dispute stop writes two facts, and when only the finding's was written after this
+    stop opened, the stop's is still written, once; before, that stop could never close; (c) `stop the review here` writes the
+    acceptance before the sign-off, and a sign-off that fails leaves the answer standing for that same round, so an
+    acceptance counts as a landing only for another round.
+  - A capture with no turn identity never reaches the rule: the sender check finds no turn and refuses it (tested).
+- **`finding-83b48d8d4beb3719`**: the reconciler subtracted two uptimes without knowing that both belong to one boot, so a
+  run reconciled after a reboot could read as a valid ten minutes. `69a172111` (test, red 3 of 33), `fc6583f42` (fix).
+  - The rule (the reviewer session's ruling, 23:56 local, 24 Dec): the interval is a measurement only when the uptime and the
+    UTC clock agree within 60 s, either way; a start missing on either clock is unmeasurable. It goes through
+    `Resolve-ReviewInvokedDurationBound`. No boot id and no schema change.
+  - **Known limit**: on Linux and macOS, where uptime leaves out a suspend, a reconcile after a suspend of more than 60 s
+    collects no review. That loses a review rather than accepting one.
+  - Two older fixtures gave clocks hours apart; they now agree, with the same expectations.
+- **What stays unproven, by the reviewer session's ruling** (shortly after 00:00 local, 25 Dec): what a line SAYS is now
+  always taken from the verified text, and it lands once; what it is BOUND TO is not provable while the agent can write every
+  file under `.specrew`. That is a design question. Fields that are neither derived nor bound:
+  1. The target: stop answer `run_id`, `campaign_id`, `stop_kind`; pause decision `run_id`; partial sign-off `request_id`,
+     `target_tree_id`, `campaign_id`; coverage deferral `covered_tree_at_deferral`, `current_tree_at_deferral`; item deferral
+     `feature`, `iteration`; workshop repair `proposal_id`. To proposal 211.
+  2. `spent_at`, now backed by the landed facts for the review lines. To proposal 211.
+  3. `observed_at`, which orders lines that have not landed. To proposal 211.
+  4. Boundary verdicts: `from_boundary`, `to_boundary`, `feature_ref`. To proposal 222 (before 0.40.0 stable).
+  5. Workshop receipts: `phase`, `lens`, `confirmation`, `confirmation_scope`, `delegation_breadth`, `answer_kind`. To
+     proposal 211.
+  6. The closure check's item-deferral branch: kind and hash, no sender check (m3). To proposal 211.
+- **Beta45, beside the suspend-aware clock** (DRIFT-087): the controller records when the runtime returned, so a reconcile can
+  measure the reviewer's own duration and keep a review that finished in time.
+- **Beta45, from a downstream project on beta43** (read-only observation, relayed by the reviewer session, 00:5x local, 25 Dec):
+  a context compaction during the design workshop is refocused with the general rules only. The refocus has a scope for each
+  lifecycle stage and none for an active workshop, though `.specrew/handover/workshop-question.json` holds the open lens, the
+  presented record and when it was presented. The session believed its last lens message was never sent and was about to
+  present it again. Nothing was lost that time. The risk: any ordinary typed reply confirms the open lens question, so a
+  message presented again in different words can be confirmed by a reply to the first one.
+  - Direction: while a workshop is active, the compaction and resume refocus read that file and say which lens is open, that
+    its message was already presented and when, and that the session waits for the typed reply and does not present it again.
+  - No existing row or proposal covers it; proposals 146 (refocus) and 172 (session bootstrap) are its nearest neighbours.
+- **CI coverage, seen by the CI crew and checked here**: `review-stop-answers.Tests.ps1` and
+  `review-replay-host-order.tests.ps1` run only in the review lanes (`f203-i001-t008-suites`, `f207-i001-turns`) and the
+  release census. No CI step of 207 runs them, so a green CI does not cover them. Adding suites to CI needs the maintainer's
+  word, after beta44.
+- **The release census limit** of `review-stop-answers.Tests.ps1` goes from 420 s to 600 s: the maintainer's choice, relayed at
+  22:47 local, 24 Dec ("Raise to 600 s (Recommended)"). The CI crew makes the change on its own branch. The suite took 327 s
+  here with this round's tests, beside three other suites.
+- **Release items in the same push**: `main` (`dac5be012`) merged at `b9a9d4f38`, proposal rows 221 and 222 both kept; the
+  beta44 notes and CHANGELOG brought up to date with rounds 10 to 14.
+- **No pin move** (as for rounds 11 to 14): round 15 reviews the head beyond the pin at `41b99bfc5`.
+- **Class closure**: both findings fixed; round 15 found both still open (DRIFT-090). The guards are the stored-field cases and "one typed turn lands
+  once" in `tests/unit/review-stop-answers.Tests.ps1`, its reset and relay cases in `tests/unit/review-stop-here.Tests.ps1`, and
+  the two-clock cases in `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`. The binding of a line to its
+  target is open, with proposals 211 and 222.
+
+### DRIFT-090 — Round 15 stored complete: both round 14 findings still open and one new major; all three fixed, each red first; the release text narrowed (records, iteration 1)
+
+- **Round 15**: on `c5a4ae703`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261224-231728460-693b6595`. CI on
+  that head was green (Specrew CI 51683654514, Test 51683654564, Cross-Platform Validation 51683654509).
+  - Launched at 01:17:24 local, 25 Dec. Preflight 5,973.3 s, 17 of 17 verification records successful; the reviewer ran
+    318,766 ms, from 02:57:43 to 03:03:02 local; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **Still open**: `finding-9b4c3d28f313a987` and `finding-83b48d8d4beb3719`. **New, major**: `finding-bb754a0a24901bce`.
+- **Budget**: `reset-dc066f7e74927214fcfc`, 1 of 2 rounds used. Round 16 is its second round and needs nothing typed.
+- **The reviewer session's rulings** (03:1x local, 25 Dec, under the maintainer's standing order to work around the clock):
+  fix all three now, each red first, then launch round 16 on the same reset.
+- **`finding-9b4c3d28f313a987`, still open**: round 14's fix read the answer from the verified text, but the check that a
+  record says what its turn said (`Test-SpecrewAuthorizationRecordMatchesTurn`) accepted any record read as a free answer
+  before it compared anything with the turn. A captured `fix` rewritten as free text, with a matching hash, answered a
+  judgment stop. `120b027fa` (test, red 10 of 75), `3b4f8ed68` (fix).
+  - **The rule**: a free answer is an act of the turn, never of the record. The turn's own line is classified as the capture
+    classified it; a turn that is a stop line, a halt, a reset, a deferral or an approval backs no free answer. A record
+    that holds a text must hold the turn's whole text.
+  - **Survey of that check and its callers, for a branch that accepts before it reads the turn**:
+    1. The free-answer branch: fixed.
+    2. The match that let a record hold only the start of its turn's line (kept for an approval with a same-line
+       instruction): a deferral cut to a shorter destination passed it. Stop lines and item deferrals are now matched whole.
+    3. `Test-SpecrewAuthorizationRecordSender` and the authority audit compare nothing when no turn could be read: a host
+       whose hook gives no conversation file (Copilot CLI), and a record older than the sender fields. Both are accepted as
+       unverified and journaled, by the maintainer's ruling of 2026-11-12. A known limit, to proposal 211.
+    4. The workshop-receipt branch reads the turn's text and compares its hash. No change.
+- **`finding-83b48d8d4beb3719`, still open**: a machine restarted within a minute of its last start keeps the two clocks
+  inside the 60 s tolerance. `bc7b9d569` (test, red 1 of 34), `182abfbe3` (fix).
+  - **The rule added, exact**: an uptime shorter than the UTC time since the invocation says the machine started after the
+    invocation, so the interval is no measurement. The tolerance stays as it was.
+  - One older fixture named an uptime of 55 s at 60 s after its invocation; it is now 61 s. The tolerance cases start an hour
+    after a start, so only the tolerance decides them.
+  - **Known limit**: a restart, then the UTC clock set back by about the time from the old start to the new one. Both rules
+    then read one boot. Recorded, not fixed.
+- **`finding-bb754a0a24901bce`, new**: a typed halt with no stop open lands by two writes, its stop and its decision. A launch
+  that stopped between them left a stop only a second typed line could close. `03658f96a` (test, red 4 of 79), `18ffc0f54`
+  (test, red 3 more: 6 of 81 in `review-stop-answers.Tests.ps1`, 1 of 15 in `review-stop-here.Tests.ps1`), `b14965b69` (fix).
+  - **The fix**: no new record. The stop's run ID is made from the captured line, so the next launch, and the relay command,
+    find the stop that line began and write its decision, then the stamp. It is found in whichever campaign it began, so one
+    typed line halts one review. The decision takes the stop's own time, so an allowance reset typed after the halt still
+    reopens the review.
+  - **A regression of that fix, caught by the wider suites before the push** (`39aaa528d`): the relay command loaded the
+    authority store ahead of its fail-closed check, so a damaged installation no longer refused (W64 in
+    `tests/unit/typed-authority-capture.tests.ps1`, red 1 of 88). The halt is now finished after that check.
+  - **The sibling, closed too** (`b385e322c`): a replaced line's marked fact was written after the newer line's, so a launch
+    that stopped between the replaced line's stamp and its fact left a line that could land later. The fact is now written
+    first, before the stamp and before the newer line lands. Two fixes came with it: two replaced lines that said the same
+    were filed under one time and the second write was refused, and a marked fact could answer a dispute stop.
+  - **What a stop between two writes now leaves**, per landing: a halt, finished by the next launch; a replaced line, already
+    marked; a finding line at a dispute stop, completed once (round 14); a deferral, whose ledger entry is not written twice
+    (E187). Not covered: an allowance reset written and not stamped is found by its turn (round 14), and a free answer is one
+    write.
+- **Release text** (the reviewer's fourth point, and the reviewer session's ruling): `CHANGELOG.md` and the beta44 notes said
+  without condition that a typed line is read from the human's words and applied once, and that a reconcile after a restart
+  is safe. Both now say where that holds: on a host whose conversation Specrew can read, and short of the clock case above.
+- **No pin move** (as for rounds 11 to 15): round 16 reviews the head beyond the pin at `41b99bfc5`.
+- **Class closure**: all three fixed, awaiting round 16. The guards: "what the capture says must be what the turn said" and
+  "a landing that stopped between two writes is finished by the next launch" in `tests/unit/review-stop-answers.Tests.ps1`,
+  the relay case in `tests/unit/review-stop-here.Tests.ps1`, and the restart case in
+  `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`. The binding of a line to its target stays open,
+  with proposals 211 and 222.
+
+### DRIFT-091 — Round 16 stored complete: two of round 15's three findings resolved, one still open and one new minor; both fixed, each red first; the allowance is spent and the fixes wait on a side branch (records, iteration 1)
+
+- **Round 16**: on `a859af214`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261225-020901526-6c2dd74f`. CI on
+  that head was green (Specrew CI 51705778157, Test 51705778171, Cross-Platform Validation 51705778159).
+  - Launched at 04:08:57 local, 25 Dec. Preflight ended at 05:39:07 local, 17 of 17 verification records successful; the
+    reviewer ran 417,515 ms, from 05:39:08 to 05:46:05 local; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **Resolved**: `finding-83b48d8d4beb3719` (a restart) and `finding-bb754a0a24901bce` (a landing stopped between two
+    writes). **Still open, major**: `finding-9b4c3d28f313a987`. **New, minor**: `finding-1bd7f6c402107dac`.
+- **Budget**: `reset-dc066f7e74927214fcfc`, 2 of 2 rounds used. A budget stop is open (`a-budget-spent`, 05:46:06 local).
+  Round 17 needs a new allowance reset, which is the maintainer's to type.
+- **The reviewer session's rulings** (05:5x to 07:5x local, 25 Dec, under the maintainer's standing order to work around
+  the clock): both fixes accepted as proposed. The work stays on a local side branch, `207-round-16-fixes`, and nothing
+  lands on the 207 branch until the maintainer chooses between a new allowance reset (round 17 on the fixed head) and no
+  more rounds (the open finding deferred at the budget stop, and beta44 signed off on `a859af214`). These records were
+  written on the side branch for that reason.
+- **`finding-9b4c3d28f313a987`, still open**: the check that a record says what its turn said
+  (`Test-SpecrewAuthorizationRecordMatchesTurn`) lowered both sides before comparing them. The reviewer's case: a finding is
+  open, and the human types the drop line with its id in capitals. That line names no open finding and lands nothing. Its
+  capture, rewritten in small letters with a new hash, passed the check and closed the finding. `a7fd8106d` (test, red 5 of
+  86), `13c01518e` (fix).
+  - **The rule**: a stop line, a free answer and an item deferral are compared with their turn as typed, letter case
+    included. Runs of whitespace are still folded. The capture stores the typed text as typed, so an untouched record
+    compares equal.
+  - **Survey of the other kinds, for a word whose letter case or line breaks change the act or its target**:
+    1. The fixed phrases (allowance reset, stop the review here, the coverage deferral, the workshop repair) name no target
+       in the human's own words. A message that goes on past the phrase's line is refused at read time already. No change.
+    2. A boundary approval names its boundary, which is matched without regard to case by design, and a message that goes
+       on past its line is refused at read time already. No change.
+    3. A partial sign-off carries a reason. A record that holds only the start of that reason passes, by the rule kept for
+       an approval with a same-line instruction. The reason is shown, never acted on. Recorded, not changed.
+    4. A boundary approval's record is not compared with the boundary it is filed under, and a first-person approval reads
+       as an approval at read time though the capture's classifier records none. Both are the binding of a line to its
+       target, a known limit with proposals 211 and 222.
+- **`finding-1bd7f6c402107dac`, new, a regression from `3b4f8ed68`**: at a judgment stop the human types a free answer that
+  opens with a first-person approval. The capture's classifier reads a boundary approval only when the message starts with
+  the approval word, so it stores the reply as the stop's answer. The read-time check named the turn's act by its own chain
+  of recognizers, took the reply for a boundary approval, and refused the untouched capture at every launch.
+  `7a69cd349` (test, red 5 of 99), `9fe3d52ff` (fix).
+  - **The rule, one reading**: for a stop line, a free answer and an item deferral, the act of the turn is the act
+    `Resolve-SpecrewTypedAct` reads in it, the classifier the capture used. A free answer backs a free answer, a stop line a
+    stop line, an item deferral an item deferral. A quoted stop line, which the capture takes for a free answer, no longer
+    backs a record of that line.
+  - **The guard**: a table of typed lines. Whatever the capture stored for each must read back as stored and be used.
+- **A third defect, found reading for that fix, is DRIFT-092**: not part of either finding.
+- **The test file's time**: `tests/unit/review-stop-answers.Tests.ps1` had 81 cases in round 15 and has 119 now. With 111
+  cases it took 347 s alone and 626 s beside four other suites, above the release sweep's time for one file (420 s; 600 s
+  on the release branch). `7914f3d74` and `89397f27e` (tests only, no assertion changed): every case calls the capture in
+  the test's own process, except a set named at the top of the file that keeps the hook's way, a process of its own, with
+  one case or more for each kind of typed line the file covers. Alone: 284 s with 119 cases. Beside four other suites: 467 s (was 626 s).
+  - **The faster cases still catch the defects** (the reviewer session's condition): the changed file, run alone on the
+    code before each fix, in scratch checkouts. Red 24 of 119 before
+    `13c01518e`, 19 before `9fe3d52ff`, 15 before `b55004d23` and 10 before `458d898e6`. Each fix's own cases are among
+    them, and no case that was red in a process of its own is green in the test's.
+  - **For scale**: the release sweep for beta43 (run 50609452404, four files at a time on the hosted runner) ran the heavy
+    suites of this area in 0.45 to 0.77 of the time they take here five at a time (`review-loop-stops` 279 s against
+    621 s, `message-identity` 561 s against 1,020 s, `deployed-engine-launch` 553 s against 839 s).
+  - **The reviewer session's ruling on the time** (08:1x local, 25 Dec): the exposure is the release sweep on the hosted
+    runner, estimated from the ratio above at 210 to 350 s. It is measured by the CI crew's dry run of the release sweep
+    on the final head, before any tag; above about 450 s there, a split or a limit change goes to the maintainer. The
+    hook's set and the cases with their own runners stay as they are.
+  - **A round's preflight** runs the file alone, in the lane `f203-i001-t008-suites` (14 suites one after another, 1,500 s).
+    That lane took 832.0 s in round 15 and 757.7 s in round 16.
+  - No split now: a new suite in the verification plan is a CI change and needs the maintainer's word. It is on the list
+    for beta45 below.
+- **For beta45**:
+  1. **The campaign reviewer is never told to check workshop decisions or the implementation rules, and is not pointed at
+     them** (the maintainer's confirmation at 04:21 local, 25 Dec, relayed by the reviewer session).
+     - `scripts/internal/continuous-co-review/reviewer-candidate-prompt.md` is the campaign path's whole prompt. It has no
+       word on workshop lens decisions, `implementation-rules.yml` or the plan's review obligations. That stance lives
+       only in `Get-ContinuousCoReviewSlimPrompt`, on the retired worktree path.
+     - `Resolve-ContinuousCoReviewWorktreeDesignContext` names `spec.md`, the latest `design-analysis.md`, the latest
+       `plan.md` and the data files under `contracts/`. It does not name `tasks.md`, the workshop records or
+       `implementation-rules.yml`. The reviewer's copy has `.specify`, `.squad`, `.specrew` and the host instruction files
+       stripped.
+     - The planner charter turns selected rules into review obligations in `plan.md` only for the code-implementation
+       manifest, no gate checks that the section exists, and the other lenses' rules have no route.
+     - Effect: a rule only a reviewer can check is applied only if the human gets it into the iteration plan, or the crew
+       passes `--design-context-ref`.
+     - The fix is an improvement and goes through a proposal. Nearest: 140 (the reviewer instruction surface), 145 and 163.
+  2. **`tests/unit/review-stop-answers.Tests.ps1` is a candidate for a split**, with the numbers above. Moving cases to a
+     second file is the way to make room; the set on the hook's path is not to be thinned.
+- **Release text**: one line added under the fixes in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md`, for
+  DRIFT-092. The claim that the stored record must say what the message said word for word holds with the first fix.
+- **No pin move** (as for rounds 11 to 16): a round 17 reviews the head beyond the pin at `41b99bfc5`.
+- **Class closure**: both fixed on the side branch, awaiting the maintainer's choice and, with a new reset, round 17. The
+  guards, in `tests/unit/review-stop-answers.Tests.ps1`: "a capture rewritten in other letter case is not what its turn
+  said", "a stop line and an item deferral are compared as typed, letter case included; an approval phrase is not", and
+  "what the capture stores for a typed line reads back as stored and is used". The binding of a line to its target stays
+  open, with proposals 211 and 222.
+
+### DRIFT-092 — A reply of several lines whose first line reads as a deferral was stored as a deferral and closed the finding; found by the crew, fixed red first, and such a reply is now refused at every stop and said (major, iteration 1)
+
+- **Found by the crew**, reading the recognizers for `finding-1bd7f6c402107dac` (DRIFT-091). No round reported it. The
+  reviewer session accepted it as major, as its own entry and not as part of `finding-9b4c3d28f313a987`. The same code is
+  in the `v0.40.0-beta43` tag.
+- **The defect**: a stop line is one line, and only the capture's classifier said so. The recognizer
+  (`Get-SpecrewStopAnswerShape`) folded line breaks into spaces. At a judgment stop the classifier takes any reply for the
+  stop's answer, and the writer then asked the recognizer, which read a reply of several lines as one long deferral.
+- **The probe**, on the code of `a859af214`: with a judgment stop open and one finding open, the human types the deferral
+  line for that finding to iteration 002, and on a second line "but only if it also fails on Linux".
+  - Stored: answer `defer`. Used at the next launch: landed 1.
+  - The finding closed, with the destination "iteration 002 but only if it also fails on Linux". The stop stayed open.
+  - The same two lines at a budget stop stored nothing, and nobody was told.
+  - The gate's own copy of the pattern (`Test-SpecrewTypedDeferralApproval`) read such a capture as a typed deferral too.
+- **The first fix**: `cda49fcb8` (test, red 7 of 111), `b55004d23` (fix). The recognizer answers none for text with a line
+  break inside it, so the classifier, the writer, the read-back of the stored fields and the read-time check read one
+  line. `Get-SpecrewItemDeferralShape` tests the same set of line breaks. The gate's copy refuses the same text. With this
+  fix alone the reply became the judgment stop's answer, and closed no finding.
+- **The human-facing check, and the reviewer session's ruling** (07:2x local, 25 Dec): taking that reply for the stop's
+  answer spends a stop the human very likely meant to answer with a conditional deferral, and at the other stops the reply
+  was dropped without a word. Ruling: refuse it at every stop, the judgment stop included, and say so.
+  `5a7f8c7f9` (test, red 10 of 119), `458d898e6` (fix).
+  - **The rule**: a line that answers a review stop, and a line that defers a task, requirement or hardening concern,
+    counts only when it is alone in its own message. A reply that goes on past such a line records nothing; the stop and
+    the finding stay as they were; the turn tells the human what was not recorded and what to send, and the refusal is
+    journaled in `.specrew/runtime/authority-capture-drops.jsonl`.
+  - **One recognizer**: the sweep that already refuses an approval that goes on
+    (`Get-SpecrewAuthorityMultiLineRefusal`) asks the same two shape functions for the first line of the human's own
+    text. There is no second pattern.
+  - **Where the notice appears**: wherever the same first line, sent alone, would have been recorded or reported. That is
+    everywhere: a stop line alone with no stop waiting is reported as such (E100), and an item deferral alone is recorded
+    or its refusal reported.
+  - **The refusal records nothing and blocks nothing**: the classifier returns no act, and the message reaches the agent
+    as any other turn.
+  - **Quoted text is not the human's own line**: a reply that quotes a suggested line (a quote mark, quotation marks or
+    backticks) and answers below it is the human's answer, with no refusal.
+- **Release text**: one line under the fixes in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md`.
+- **Class closure**: fixed on the side branch (DRIFT-091), awaiting the maintainer's choice and, with a new reset, round 17,
+  whose scope file names this seam and how it was found. The guards, in `tests/unit/review-stop-answers.Tests.ps1`: "the
+  recognizer reads one line", "a reply that goes on past a stop line records nothing and is said, at a <kind> stop" for
+  each of the four stops, "an item deferral that goes on records nothing and is said", "the notice says what was not
+  recorded and what to send, in the human's words", "a reply that quotes a suggested line and answers below it is the
+  answer, with no refusal", "a reply of several lines backs no record: not its first line as a deferral, and not a free
+  answer", and "a reply of several lines is no typed deferral for the gate, whatever a defer entry names".
+
+### DRIFT-093 — Round 17 stored complete: round 16's fixes hold as far as they went, one finding still open in a narrower form and one new major; the maintainer deferred both to beta45 by typed lines, and the review ended with nothing open (records, iteration 1)
+
+- **The allowance reset**: the maintainer typed it at 14:32:38 local, 25 Dec; the stored record has it as a typed user
+  turn captured by the hook. The side branch's commits were moved onto the feature branch by fast-forward and pushed
+  (`a859af214..32ea6c594`, 14:34 local). CI on `32ea6c594` was green at 14:43 local (Specrew CI 51785826880, Test
+  51785826895, Cross-Platform Validation 51785826874).
+- **A launch refused first** (the crew's error): the crew launched at 14:43:51 local before applying the captured
+  reset. The budget gate refused it (`run-20261225-124356296-095b0325`, nothing invoked, nothing spent). A captured reset
+  does not open the budget by itself; the review command's `--remediate allowance-reset` applies it. Applied at 14:46:15
+  local (`reset-7f5dbcae8e6aff5a42a6`, two rounds). The order is: apply the reset, check it is stamped spent, then launch.
+- **Round 17**: on `32ea6c594`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261225-124628624-51a564ca`,
+  target digest `7c9cd3c067c72978d0abe62bbe36d1073d2594e2`.
+  - Launched at 14:46:24 local. Preflight ended at 16:31:33 local, 17 of 17 verification records successful (6,029 s of
+    lane time); the reviewer ran 339,547 ms, to 16:37:12 local; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **What it confirmed**: a stored line in other letter case is refused (DRIFT-091's first fix), and the capture's one
+    reading is used at read time (`finding-1bd7f6c402107dac`; the round raised nothing on it).
+  - **Still open, major**: `finding-9b4c3d28f313a987`, in a narrower form. **New, major**: `finding-09a99961e075ea9e`
+    (DRIFT-094).
+- **`finding-9b4c3d28f313a987`, the form still open**: the comparison of a stored stop line with the typed turn
+  (`HumanAuthorityStore.ps1:4280`) is PowerShell's `-ceq`, which follows the culture and does not see characters that
+  display as nothing (a soft hyphen, a zero-width space). The stop-line pattern takes any run of non-space characters as
+  the finding id, and the landing matches ids exactly.
+  - **Probed** in scratch checkouts with a private home, at `32ea6c594`: a drop line whose id holds such a character is
+    stored as typed and closes nothing. Its record rewritten without the character, with a new hash, passes the check,
+    lands and closes the finding. Rewritten with the old hash it is refused.
+  - So it takes both: a line typed with such a character in the id, and an edit of the stored record.
+  - At beta43 the untouched record itself landed and closed the finding, so beta44 is narrower than beta43 here.
+- **The maintainer's decision** (about 16:58 local, 25 Dec, relayed by the reviewer session with their words and the time):
+  in the reviewer session's question dialog they selected the option titled "Defer both, release (Recommended)", whose text
+  read: "You type two deferral lines and the sign-off lines in the 207 window. Both findings go to beta45 and into the
+  release notes as known issues. No new review round." It replaces, for these two findings, the standing word that every
+  finding is fixed in 207 (review.md, Round 1).
+- **How the deferrals were recorded**:
+  - With no stop waiting, a typed deferral line records nothing. The crew raised one deferral stop with the review
+    command's `--propose-defer` option, naming beta45 (17:00 local; `run-crew-447d8caf25df5157eae4`). It launches nothing
+    and spends nothing.
+  - The maintainer typed one deferral line for each finding in this session: for `finding-09a99961e075ea9e` at 17:06:56
+    local, the same line again at 17:07:55, and for `finding-9b4c3d28f313a987` at 17:11:33. All three are in the stored
+    record as typed user turns, bound to that stop. Nothing was applied until both findings had a line, since applying one
+    would have closed the stop.
+  - The worktree digest was checked equal to round 17's immediately before. The review command was run once (17:11:59
+    local). It applied both lines at 17:12:09 and 17:12:10 and marked the older of the two identical lines as replaced
+    by the newer.
+  - It started no round: "Specrew did not start another review round, because the review of these files has ended clean"
+    (`run-20261225-151210429-f64759c7`, not started, `review-tree-unchanged`). Nothing was launched or spent; the reset's
+    second round was not used.
+  - **The ledger**: the engine wrote two entries to `.squad/decisions.md`, each of type defer with destination beta45:
+    `defer-finding-finding-9b4c3d28f313a987-a043e11d` (authorization `typed-stop-answer:a043e11d867e1fa4b5f261a375593d26`)
+    and `defer-finding-finding-09a99961e075ea9e-561c2f82` (authorization
+    `typed-stop-answer:561c2f82d22133068bbb374cd2a33405`).
+  - Home MATCH (19 files) before and after. The review command is not run again in this iteration: the digest covers
+    the records, so a run after the record edits would start a round.
+- **Release text**: in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md`, the sentence that a stored record must
+  say what the message said word for word now names the characters that are not compared, and a known-issue entry says
+  what it takes and what to do.
+- **The preflight's time**: the lane `f203-i001-t008-suites` took 1,152.1 s of its 1,500 s (round 16: 757.7 s; round 15:
+  832.0 s). The next two were `f207-i001-turns` at 943.2 s and `f207-i001-review-engine` at 886.8 s. No lane or limit was
+  changed: that is a change to the verification plan and needs the maintainer's word.
+- **For beta45**:
+  1. **Both deferred findings** (this entry and DRIFT-094), in the class of proposal 211. For this one: compare typed
+     text and finding ids ordinally in every check that decides authority, tighten the finding id pattern, and refuse a
+     typed stop line that holds an invisible character at capture, as the ledger writers already do (E210).
+  2. **Split `tests/unit/review-stop-answers.Tests.ps1`** (119 cases; DRIFT-091's item 2), without thinning the set on
+     the hook's path.
+  3. **The growth of the lane `f203-i001-t008-suites`**, with the numbers above: at 77 % of its limit, one more slow
+     case could fail a round's preflight on time alone.
+  4. **A usability observation, from this deferral** (the reviewer session's note, 17:14 local): the typed-line route was
+     hard to use. The lines were first typed in another session's window, where they answer no stop; then one finding's
+     id was typed twice and the other's not at all. The engine behaved correctly each time. Two long ids that differ in
+     a few characters, typed as full lines in one particular window, is much to ask of a person.
+- **No pin move** (as for rounds 11 to 17).
+- **Class closure**: not closed in beta44. The class is a stored line bound to the turn that typed it. Closed so far:
+  letter case, one reading of the act, a stop line followed by ordinary words. Open, deferred to beta45 by the
+  maintainer and listed in the known open issues with what to do: the comparison's blindness to characters that display
+  as nothing, which needs an edited record as well (this entry), and DRIFT-094's case. The binding of a line to its
+  target stays open with proposals 211 and 222.
+
+### DRIFT-094 — In Claude Code a review-stop line with an approval line in the same message is dropped without notice and the approval is taken; found by round 17, unchanged from beta43, deferred to beta45 by the maintainer (major, iteration 1)
+
+- **Found by round 17**: `finding-09a99961e075ea9e` (major), at `HumanAuthorityStore.ps1:747`.
+- **The defect**: on a host that marks pastes (Claude Code), the reader of the approval form reduces a short message of
+  several lines to its one approval line. Stop lines and item deferrals are ordinary words to it. The refusal of a reply
+  that goes on past a stop line (DRIFT-092) looks at the reduced text, so it never sees the stop line.
+- **Effect**: one message holds a line that defers, drops or fixes a finding and, on another line, the line that resets
+  the review allowance. The reset is recorded. The stop line is not, with no refusal, no journal line and nothing said to
+  the human. The order of the two lines makes no difference.
+- **Probed** in scratch checkouts with a private home, through the hook's own capture path, at beta43, `a859af214` and
+  `32ea6c594`: identical at all three in Claude Code. So it was not introduced by 207, and it is not closed by DRIFT-092's
+  fix, which covers a stop line followed by ordinary words.
+  - On Codex the same message is refused and said, at all three.
+  - A deferral line with a round approval line below it records nothing at all three, and is journaled as a retired act.
+- **Decision**: deferred to beta45 by the maintainer's typed line at the deferral stop (DRIFT-093): ledger entry
+  `defer-finding-finding-09a99961e075ea9e-561c2f82`, authorization `typed-stop-answer:561c2f82d22133068bbb374cd2a33405`.
+  No fix in beta44.
+- **Release text**: the line under the fixes that such a reply is refused and said now names the one case where it is not
+  said, and a known-issue entry in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md` says to send each line alone
+  in its own message.
+- **For beta45** (with DRIFT-093's item 1): run the several-line check on the human's own text before the form is
+  reduced, and count a stop line or an item deferral as an act line in the form reader, in either order.
+- **Class closure**: not closed in beta44; open and deferred to beta45 by the maintainer, listed in the known open issues.
+  The class is a reply of several lines read as one act: closed for a stop line followed by ordinary words on every host
+  (DRIFT-092), open for a stop line beside an approval line in Claude Code.
+
+### DRIFT-095 — The review sign-off refused after both findings were deferred by typed lines, and needed the maintainer's partial sign-off line; E216 and E217 filed for beta45 (records, iteration 1)
+
+- **The records push**: `7096dc187` (review.md, DRIFT-093 and DRIFT-094, the two ledger entries) and `d3503f07e` (the
+  release text), pushed at 17:21 local, 25 Dec. The sign-off gate's own classifier read the whole change since
+  `32ea6c594` as records only. CI green on `d3503f07e` at 17:33 local (Specrew CI 51806366131, Test 51806366262,
+  Cross-Platform Validation 51806366236).
+- **The refusal**: the review sign-off sync in preflight-only mode reported success (17:23 local). The sync itself
+  refused at 17:24:02 local with `records-only-delta-over-non-authorizing-result`: only records changed since the last
+  review, "but that review did not finish with a result that can sign anything off". It offered a fresh review or the
+  partial sign-off line, and wrote a request for the files as they were (`override-2d6500a85c0ce23970cc7270`).
+- **The cause, E216 (major for the human's cost, beta45)**: for a change of records only, the sign-off gate keeps a
+  `findings` result when its own stored finding list has no blocking or major finding open, or when the human's
+  acceptance of that result is on record (the stop-here line). Round 17's stored result lists the new major as open.
+  The typed deferrals are in the campaign's finding ledger, which this rule does not read.
+  - So the review loop says the review "has ended clean" with nothing open, and the sign-off gate says the same result
+    signs nothing off.
+  - The preflight-only sync does not reach this gate, which is why it reported success three minutes earlier.
+  - It reaches users: anyone who defers every finding of a round by typed lines and then writes the review record is
+    refused at sign-off and needs one more typed line.
+  - The crew's route check for the deferral (DRIFT-093) proved the landing and the ended-clean state in scratch
+    checkouts and ran the gate's classifier, but did not run the sign-off sync over a result with deferred findings.
+- **The reviewer session's ruling** (17:27 local, 25 Dec): the engine's first way, the maintainer's typed partial
+  sign-off line; no further round; nothing written or committed until the line is captured.
+- **What followed**:
+  - The maintainer typed the partial sign-off line with a reason at 17:31:21 local. The stored record has it as a typed
+    user turn, bound to that request and its files; nothing had moved.
+  - The sync was run again at once (17:31:37 local) and passed: the gate's record reads allow,
+    `human-authorized-partial-override`. Home MATCH (19 files).
+  - The sign-off packet was shown at 17:34 local. The maintainer typed the review sign-off verdict at 17:49:16 local
+    (`auth-f75a4f6a3ad7…`, bound to `d3503f07e`).
+  - The boundary's records were committed and pushed as `1d7ad043c`.
+- **E217 (minor, beta45)**: once the iteration is at review sign-off, the governance check reads each line of a wrapped
+  Gap Ledger entry in review.md as an entry of its own and fails with "must classify the concern as fixed-now or
+  deferred". The same file passed twenty minutes earlier, before the phase moved. Each entry was put on one line in
+  `1d7ad043c`; no wording changed.
+- **Left uncommitted**: `.specrew/review/signoff-gate/latest.json`, a tracked file under a path the ignore rules
+  ignore, which every sign-off sync rewrites (the review-evidence ignore chore covers it); and
+  `.squad/active-features.yml`, which would carry this machine's name.
+- **Release text** (the reviewer session's ruling, 17:56 local): one known-issue line in `CHANGELOG.md` and
+  `docs/release-notes-v0.40.0-beta44.md` for E216, with what to do.
+- **Class closure**: not closed in beta44. E216 is open for beta45 and listed in the known open issues: the sign-off
+  gate should count typed deferrals of every finding as the human's answer, and the preflight-only sync should reach
+  that gate. E217 is open for beta45. The crew's part is closed as a practice: a route probe ends at the route's last
+  gate (retro, lesson 2).
 
 ### Notes
 

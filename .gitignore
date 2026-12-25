@@ -70,6 +70,14 @@ Thumbs.db
 .agents/hooks.json
 # Machine-local Pester/NUnit report: discloses origin paths and machine identity.
 testResults.xml
+# Feature 207 E211: Specrew's own lock files stay on disk off Windows after release. Exact names, never a bare *.lock.
+.squad/decisions.md.lock
+.squad/config.json.lock
+.specrew/closed-iterations.yml.lock
+.specrew/iteration-config.yml.lock
+.specrew/reviewer-regression-log.md.lock
+.specrew/quality/known-traps.md.lock
+specs/*/iterations/*/state.md.lock
 
 # Review runtime evidence and captured-authority facts are runtime state, never tracked
 # (the review-evidence ruling; the store is the authority, git is not its mirror)

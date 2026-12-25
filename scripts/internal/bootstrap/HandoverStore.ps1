@@ -1705,6 +1705,10 @@ function Invoke-SpecrewTypedAuthorityCapture {
                 elseif ((Get-Command Get-SpecrewStopAnswerShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewStopAnswerShape -Text $Response)) {
                     $expectedWriter = 'Write-SpecrewStopAnswerAuthorization'
                 }
+                # Feature 207 E187c: a typed item deferral is recorded by its own writer.
+                elseif ((Get-Command Get-SpecrewItemDeferralShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewItemDeferralShape -Text $Response)) {
+                    $expectedWriter = 'Write-SpecrewItemDeferralAuthorization'
+                }
             }
             $legacy = [bool](Test-SpecrewLegacyTurnRecorded -ProjectRoot $ProjectRoot -LegacyTurnId $legacyTurnId `
                     -ContentHash $contentHash -HostKind $HostKind -SinceUtc $TurnArrival -ExpectedWriter $expectedWriter)
@@ -1806,7 +1810,11 @@ function Invoke-SpecrewTypedAuthorityCapture {
                 [string]$act.Reason -cnotin @('not-standalone', 'already-recorded', 'origin-unconfirmed')) {
                 $nrReason = [string]$act.Reason
                 $nrShape = if ($null -ne $rawShape) { $rawShape } else { [pscustomobject]@{ Kind = $(if ([string]::IsNullOrWhiteSpace([string]$act.Shape)) { 'stop-answer' } else { [string]$act.Shape }); Retype = $typedLine } }
-                if ($nrReason -ceq 'missing-destination') { $nrShape = [pscustomobject]@{ Kind = 'stop-answer'; Retype = ('{0} to <destination>' -f $typedLine.TrimEnd('.').Trim()) } }
+                if ($nrReason -ceq 'missing-destination') {
+                    # Feature 207 E187c: an item deferral's line keeps its own kind, so it is said as deferring an item.
+                    $nrKind = if ([string]$act.Shape -ceq 'item-deferral') { 'item-deferral' } else { 'stop-answer' }
+                    $nrShape = [pscustomobject]@{ Kind = $nrKind; Retype = ('{0} to <destination>' -f (($typedLine.TrimEnd('.').Trim()) -replace '(?i)\s+to$', '')) }
+                }
             }
             elseif ($null -ne $act -and [string]$act.Kind -cnotin @('none', 'boundary-verdict', 'workshop-reply') -and [string]$act.Answer -cne 'judgment' -and
                 [string]::IsNullOrWhiteSpace((Get-SpecrewTypedActWriterName -Act $act))) {
@@ -2043,6 +2051,11 @@ function Update-SpecrewRollingHandover {
             -HostKind $fromHost -SourceEvent $Source -NowUtc $NowUtc `
             -TurnPosition 'prompt-entry' -TurnArrival $NowUtc -MessageId $MessageId -SessionId $SessionId -TurnOrigin $TurnOrigin -MessageIdentity $MessageIdentity -PromptEvent $PromptEvent -TranscriptPath $TranscriptPath
         $promptActKey = [string]$script:SpecrewTypedAuthorityLastKey
+        # Feature 207 E187c: a typed item deferral captured earlier is written to the ledger once its message can be checked (the
+        # prompt hook runs before the host records the message, so the turn end and the next message both run this).
+        if (Get-Command Invoke-SpecrewItemDeferralLanding -ErrorAction SilentlyContinue) {
+            try { $null = Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc } catch { $null = $_ }
+        }
         # T017 (DA-2 condition 2): an approval an earlier turn end found not recorded on this host is said here,
         # once, in the turn the human reads.
         $notRecordedDisclosure = $null
@@ -2516,6 +2529,11 @@ function Update-SpecrewRollingHandover {
                 }
             }
             catch { $null = $_ }
+        }
+        # Feature 207 E187c: a typed item deferral captured earlier is written to the ledger once its message can be checked (the
+        # prompt hook runs before the host records the message, so the turn end and the next message both run this).
+        if (Get-Command Invoke-SpecrewItemDeferralLanding -ErrorAction SilentlyContinue) {
+            try { $null = Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc } catch { $null = $_ }
         }
     }
 

@@ -235,6 +235,49 @@ if ($Mode -eq 'timeout') { Start-Sleep -Seconds 30 }
         (Get-Process -Id $childPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty
     }
 
+    # E194: the host leads the review's group, so it asks the group to end before it exits, while no other group can have
+    # its number, and reports who was still there. The run's own stop, after the host is gone, then has nothing to prove.
+    It 'the process-group host ends its own group before a clean exit, and reports that it is empty (E194)' -Skip:$IsWindows {
+        $root = Join-Path $TestDrive 'host-own-group'; $invocation = New-T057Invocation -Root $root
+        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 60
+        $spec = & $harness.build_process $invocation @{}
+        $readyPath = Join-Path $root 'host-ready.json'
+        $startInfo = [Diagnostics.ProcessStartInfo]::new(); $startInfo.FileName = $script:PwshPath
+        foreach ($a in @('-NoProfile', '-File', (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/review-posix-process-host.ps1'), '-Mode', 'process-group', '-ReadyPath', $readyPath)) { [void]$startInfo.ArgumentList.Add($a) }
+        $startInfo.UseShellExecute = $false; $startInfo.RedirectStandardInput = $true; $startInfo.RedirectStandardOutput = $true; $startInfo.RedirectStandardError = $true
+        $hostProcess = [Diagnostics.Process]::Start($startInfo)
+        try {
+            $errorRead = $hostProcess.StandardError.ReadToEndAsync()
+            (Wait-ReviewPosixReadyFile -Path $readyPath -ExpectedMode process-group) | Should -Not -BeNullOrEmpty
+            $payload = [ordered]@{
+                executable = $script:PwshPath; argument_list = @($spec.argument_list); working_directory = [string]$spec.working_directory
+                environment_delta = [ordered]@{ SPECREW_REFOCUS_DISABLE = '1' }; prompt_transport = 'argument'; stdin_text = $null
+                timeout_seconds = 60; termination_wait_milliseconds = 5000; drain_timeout_milliseconds = 2000
+            }
+            $hostProcess.StandardInput.Write(($payload | ConvertTo-Json -Compress -Depth 6)); $hostProcess.StandardInput.Close()
+            $output = $hostProcess.StandardOutput.ReadToEnd()
+            $hostProcess.WaitForExit(30000) | Should -BeTrue
+            $hostProcess.ExitCode | Should -Be 0 -Because $errorRead.Result
+            $line = @($output -split "`r?`n" | Where-Object { $_ -like 'specrew-posix-host-group:*' })
+            $line.Count | Should -Be 1 -Because "the host writes its last word once; it wrote: $output"
+            @(($line[0].Substring('specrew-posix-host-group:'.Length) | ConvertFrom-Json).members).Count | Should -Be 0 -Because 'the reviewer''s child ended when the host asked its group to end'
+            $childPid = [int]([IO.File]::ReadAllText($harness.child_pid_path))
+            (Get-Process -Id $childPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty -Because 'the host ended its own group before it exited'
+        }
+        finally { if (-not $hostProcess.HasExited) { $hostProcess.Kill($true) }; $hostProcess.Dispose() }
+    }
+
+    It 'a clean exit through the process-group runtime leaves no descendant, and its own stop proves the group (E194)' -Skip:$IsWindows {
+        $root = Join-Path $TestDrive 'pgid-clean'; $invocation = New-T057Invocation -Root $root
+        $scripts = New-T057FixtureScripts -Root $root; $harness = New-T057Harness -Invocation $invocation -Scripts $scripts -Mode complete -TimeoutSeconds 60
+        $port = New-ReviewMacOSRuntimePort -TimeoutSeconds 60 -TerminationGraceSeconds 0 -CapabilityProbe { [pscustomobject]@{ ok = $true; reason = 'fixture-posix-pgid-ready' } }
+        $runtime = & $port.invoke $harness $invocation {} @{}
+        $runtime.runtime_outcome | Should -Be 'completed' -Because $runtime.failure_reason
+        $runtime.termination_verified | Should -BeTrue -Because $runtime.failure_reason
+        $childPid = [int]([IO.File]::ReadAllText($harness.child_pid_path))
+        (Get-Process -Id $childPid -ErrorAction SilentlyContinue) | Should -BeNullOrEmpty
+    }
+
     It 'reaps a clean-exit descendant through the real current-OS POSIX containment' -Skip:$IsWindows {
         if (-not (Assert-T057CapabilityOrSkip)) { return }
         $root = Join-Path $TestDrive 'clean'; $invocation = New-T057Invocation -Root $root
@@ -457,6 +500,48 @@ Describe 'E116: a process group is signalled only while it is provably the revie
         }
     }
 
+    # E194: the run's own stop comes after its host, the group's leader, has ended and been reaped, so the number is free.
+    # It signals only a group in which a process the run saw while the host led it is still running, with its start time.
+    Context 'macOS: the run''s own stop proves the group before its first signal (E194)' {
+        It 'signals nothing, and writes down whom it left alone, when <Case>' -TestCases @(
+            @{ Case = 'a stranger''s new group has the number'; Scenario = 'stop-group-recycled-after-the-host-ended'; Left = @('stranger', 'strangers-child') }
+            @{ Case = 'no process in the group was ever seen by the run'; Scenario = 'stop-no-member-was-seen'; Left = @('unknown') }
+            @{ Case = 'the descriptor carries no look at all'; Scenario = 'stop-descriptor-without-a-look'; Left = @('reviewer') }
+        ) {
+            param($Case, $Scenario, $Left)
+            $r = Get-E116 $Scenario
+            $r.sent | Should -BeNullOrEmpty -Because 'an unprovable number is left alone'
+            @($r.left) | Should -Be $Left
+            $r.returned.reason | Should -Be 'group-not-provable'
+            $spared = @($r.returned.journal | Where-Object { $_.event -eq 'process-spared' -and $_.reason -eq 'group-not-provable' })
+            $spared.Count | Should -Be $Left.Count
+        }
+
+        It 'counts a process born while the host leads the group' {
+            $r = Get-E116 'look-while-the-host-leads'
+            @($r.returned) | Should -Be @(900001, 900002, 900070)
+        }
+
+        It 'keeps what it saw before when the host has ended and a stranger has the number' {
+            $r = Get-E116 'look-after-the-host-ended'
+            @($r.returned) | Should -Be @(900001, 900002)
+        }
+
+        It 'ends a process the host saw in its group last, after it asked the group to end' {
+            $r = Get-E116 'host-reports-a-stubborn-member'
+            @($r.returned.known) | Should -Be @(900080)
+            $r.sent | Should -Be 'TERM KILL'
+            @($r.left).Count | Should -Be 0
+        }
+
+        It 'signals nothing when the host said its group was empty as it ended' {
+            $r = Get-E116 'host-reports-an-empty-group'
+            @($r.returned.known).Count | Should -Be 0
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left) | Should -Be @('stranger', 'strangers-child')
+        }
+    }
+
     Context 'the shared stop and close' {
         It 'signals nothing for <Case> when the leader is gone (R10, R14)' -TestCases @(
             @{ Case = 'a stop from a stored record'; Scenario = 'shared-stop-from-a-record-leader-gone' }
@@ -513,6 +598,21 @@ Describe 'E116: a process group is signalled only while it is provably the revie
             $r = Get-E116 $Scenario
             $r.sent | Should -Be 'TERM'
             @($r.left) | Should -Be @('stranger')
+        }
+
+        # E196: an unreadable start time is not an ended leader. The number is held, so the group is left alone and the
+        # journal says why; nothing is signalled by the number.
+        It 'signals nothing when a process with an unreadable start time holds the leader''s number: <Case> (E196)' -TestCases @(
+            @{ Case = 'the run''s own stop'; Scenario = 'shared-own-stop-leader-number-unreadable' }
+            @{ Case = 'the run''s own close'; Scenario = 'shared-own-close-leader-number-unreadable' }
+        ) {
+            param($Case, $Scenario)
+            $r = Get-E116 $Scenario
+            $r.error | Should -BeNullOrEmpty
+            $r.sent | Should -BeNullOrEmpty
+            @($r.left) | Should -Be @('unreadable-holder')
+            $records = @($r.returned)
+            @($records | Where-Object { $_.event -eq 'process-spared' -and $_.reason -eq 'identity-unreadable' -and [int]$_.pid -eq 900001 }).Count | Should -Be 1
         }
     }
 }

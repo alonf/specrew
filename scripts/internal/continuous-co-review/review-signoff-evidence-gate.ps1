@@ -476,7 +476,9 @@ function Test-ReviewCampaignPlanChangeIsLifecycleOnly {
     $enum = @('planning', 'executing', 'reviewing', 'retro', 'complete', 'abandoned')
     $placeholder = '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$'
     $datePattern = '^\d{4}-\d{2}-\d{2}$'
-    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:[ \t]*)(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
+    # Feature 207 E189: the head ends at the colon. The space after it is not part of the head, so a blank `**Completed**:`
+    # and the dated `**Completed**: 2026-12-22` share one head; the value is compared trimmed.
+    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:)[ \t]*(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
     # The one line the mirror adds: a Completed line with a date, in a plan that had none.
     if ($new.Count -eq $old.Count + 1 -and @($old | Where-Object { $_ -cmatch '^\*\*Completed\*\*:' }).Count -eq 0) {
         $added = @(for ($i = 0; $i -lt $new.Count; $i++) {
@@ -838,6 +840,12 @@ function Test-ReviewCampaignPathIsFeatureProcessRecord {
     foreach ($name in $recordFiles) {
         if ($relative.Equals($name, $Comparison)) { return $true }
     }
+    # Feature 207 E190: the closeout seal is written into the iteration folder as the closeout's last act, so it is a record
+    # there. Nothing writes that name at the feature level, where it stays source.
+    if ($iteration.Success -and $relative.Equals('.specrew-iteration-seal.json', $comparison)) { return $true }
+    # Feature 207 E198: the reviewer scaffold writes current-architecture.md in the feature folder (the iteration-level files
+    # it writes are in the list above); records-only-source-repo-narrowed derives that set from the scaffold's write calls.
+    if (-not $iteration.Success -and $relative.Equals('current-architecture.md', $comparison)) { return $true }
     # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d): a closeout* name and the descendants of quality/,
     # checklists/, dashboards/ and gates/ are records only when they are a record KIND, the document and data forms the
     # lifecycle writes there. Anything else is source wherever it sits (a script under quality/ can run). This list is for

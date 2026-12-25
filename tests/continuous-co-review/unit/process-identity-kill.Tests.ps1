@@ -172,6 +172,47 @@ Describe 'E114 R1: the reaper kills nothing it cannot prove belongs to the run' 
     }
 }
 
+Describe 'E193: the verified kill holds the process handle from the identity check through the kill' -Skip:(-not $IsWindows) {
+    # Round 9 (unstored run): for a Process found by its number, .NET opens a temporary handle to read StartTime and closes
+    # it, and Kill() opens another by number; taskkill acts on the number. Between the check and the kill the process can
+    # exit and Windows can give its number to another process, which is then killed. Windows does not reuse a number while
+    # a handle to the process is open, so the handle is opened (SafeHandle) before the start time is read and held until
+    # the kill is done. The fake records the order: what was read, and whether the handle was held at the time.
+    BeforeEach {
+        $script:FakeLog = [Collections.Generic.List[string]]::new()
+        $script:Fake = [pscustomobject]@{ Held = $false; FailHandle = $false; Start = [datetime]::Now.AddMinutes(-3) }
+        $script:Fake | Add-Member -MemberType ScriptProperty -Name SafeHandle -Value {
+            $script:FakeLog.Add('handle'); if ($this.FailHandle) { throw 'Access is denied' }; $this.Held = $true; return 'fake-handle' }
+        $script:Fake | Add-Member -MemberType ScriptProperty -Name StartTime -Value { $script:FakeLog.Add('start-time held=' + $this.Held); return $this.Start }
+        $script:Fake | Add-Member -MemberType NoteProperty -Name ProcessName -Value 'fake-process'
+        $script:Fake | Add-Member -MemberType NoteProperty -Name HasExited -Value $false
+        $script:Fake | Add-Member -MemberType ScriptMethod -Name Kill -Value { $script:FakeLog.Add('kill held=' + $this.Held) }
+        $script:Fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $script:FakeLog.Add('dispose'); $this.Held = $false }
+        Mock -CommandName Get-Process -MockWith { $script:Fake }
+        Mock -CommandName taskkill -MockWith { $script:FakeLog.Add('taskkill held=' + $script:Fake.Held) }
+    }
+
+    It 'opens the handle before reading the start time, and kills while it is held' {
+        $journal = [Collections.Generic.List[object]]::new()
+        Stop-SpecrewVerifiedProcess -ProcessId 424242 -ExpectedStartedAt $script:Fake.Start.ToUniversalTime() -Reason 'e193' -Journal $journal
+        ($script:FakeLog -join ' | ') | Should -BeExactly 'handle | start-time held=True | kill held=True | dispose'
+        @($journal | Where-Object { $_.event -eq 'process-kill' }).Count | Should -Be 1
+    }
+
+    It 'asks the process to close by its number only while the handle is held (graceful)' {
+        Stop-SpecrewVerifiedProcess -ProcessId 424242 -ExpectedStartedAt $script:Fake.Start.ToUniversalTime() -Reason 'e193' -Graceful
+        ($script:FakeLog -join ' | ') | Should -BeExactly 'handle | start-time held=True | taskkill held=True | dispose'
+    }
+
+    It 'spares a process whose handle cannot be opened, without reading its start time or killing it' {
+        $script:Fake.FailHandle = $true
+        $journal = [Collections.Generic.List[object]]::new()
+        Stop-SpecrewVerifiedProcess -ProcessId 424242 -ExpectedStartedAt $script:Fake.Start.ToUniversalTime() -Reason 'e193' -Journal $journal
+        @($script:FakeLog | Where-Object { $_ -like 'kill*' -or $_ -like 'taskkill*' -or $_ -like 'start-time*' }).Count | Should -Be 0
+        @($journal | Where-Object { $_.event -eq 'process-spared' -and $_.reason -eq 'handle-unavailable' }).Count | Should -Be 1
+    }
+}
+
 Describe 'E114 R2: the walk counts only real descendants' -Skip:(-not $IsWindows) {
     BeforeAll {
         $script:T0 = [datetime]::Now.AddHours(-1)
@@ -508,9 +549,11 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
             @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'try { [IO.File]::WriteAllText((Join-Path ([string]$Descriptor.path) ''cgroup.kill''), ''1'', [Text.UTF8Encoding]::new($false)) } catch { $null = $_ }'; why = 'the kernel ends the members of the review''s own cgroup; no process number is involved' }
             @{ file = ($ccr + 'review-linux-runtime-port.ps1'); count = 1; text = 'try { if (-not $probe.HasExited) { $probe.Kill($true); [void]$probe.WaitForExit(5000) } } catch { $null = $_ }'; why = $held }
             @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'public static extern int killpg(int pgrp, int sig);'; why = 'the declaration' }
-            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = '$send = { param($group, $signal) try { $null = [SpecrewReviewMacSignalNative]::killpg($group, $(if ($signal -eq ''KILL'') { 9 } else { 15 })) } catch { $null = $_ } }'; why = 'the group signal of Stop-SpecrewProcessGroup: the group of the reviewer host this run started, or one whose living leader matched the record; KILL only while the group is provably the same one' }
+            @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = '$send = { param($group, $signal) try { $null = [SpecrewReviewMacSignalNative]::killpg($group, $(if ($signal -eq ''KILL'') { 9 } else { 15 })) } catch { $null = $_ } }'; why = 'the group signal of Stop-SpecrewProcessGroup: a group in which a process this run saw while its host led the group is still running with its start time (E194), or one whose living leader matched the record; KILL only while the group is provably the same one' }
             @{ file = ($ccr + 'review-macos-runtime-port.ps1'); count = 1; text = 'try { if (-not $process.HasExited) { $process.Kill($true); [void]$process.WaitForExit(5000) } } catch { $null = $_ }'; why = $held }
             @{ file = ($ccr + 'review-posix-process-host.ps1'); count = 1; text = 'try { $reviewer.Kill($true) } catch { $null = $_ }'; why = $held }
+            @{ file = ($ccr + 'review-posix-process-host.ps1'); count = 1; text = 'public static extern int kill(int pid, int sig);'; why = 'the declaration' }
+            @{ file = ($ccr + 'review-posix-process-host.ps1'); count = 1; text = '$null = [SpecrewReviewPosixSessionNative]::kill(-$PID, 15)'; why = 'E194: the host asks its own group to end while it still leads it; no other group can have its number while it lives' }
             @{ file = ($ccr + 'review-target-port.ps1'); count = 1; text = 'try { $process.Kill($true) } catch { }'; why = $held }
             @{ file = ($ccr + 'test-evidence-recorder.ps1'); count = 1; text = 'try { $proc.Kill($true) } catch { $null = $_ }'; why = $held }
             @{ file = ($ccr + 'worktree-reviewer.ps1'); count = 1; text = 'try { $proc.Kill($true) } catch { $null = $_ }'; why = $held }

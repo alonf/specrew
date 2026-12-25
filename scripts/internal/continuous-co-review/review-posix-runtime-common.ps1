@@ -65,6 +65,23 @@ function Test-ReviewPosixProcessDead {
     catch { return $true }
 }
 
+function Read-ReviewPosixHostGroupReport {
+    # E194: the host's last word, one line on its own output: the processes it saw in its group after it asked them to end,
+    # while it still led the group. $null when the host wrote none (it ended abnormally, or it is a cgroup host) or its
+    # output did not close in time.
+    param([Parameter(Mandatory)]$Drain, [Parameter(Mandatory)][IO.MemoryStream]$Output, [int]$TimeoutMilliseconds = 2000)
+    try {
+        if (-not $Drain.Wait($TimeoutMilliseconds) -or -not $Drain.IsCompletedSuccessfully) { return $null }
+        $text = [Text.Encoding]::UTF8.GetString($Output.ToArray())
+        $line = @($text -split "`r?`n" | Where-Object { $_.StartsWith('specrew-posix-host-group:', [StringComparison]::Ordinal) }) | Select-Object -Last 1
+        if ($null -eq $line) { return $null }
+        $report = $line.Substring('specrew-posix-host-group:'.Length) | ConvertFrom-Json -Depth 6
+        if ($null -eq $report -or $null -eq $report.PSObject.Properties['members']) { return $null }
+        return $report
+    }
+    catch { return $null }
+}
+
 function New-ReviewPosixRuntimePort {
     [CmdletBinding()]
     param(
@@ -80,7 +97,10 @@ function New-ReviewPosixRuntimePort {
         [Parameter(Mandatory)][scriptblock]$StopContainment,
         [Parameter(Mandatory)][scriptblock]$WaitContainmentEmpty,
         [Parameter(Mandatory)][scriptblock]$CleanupContainment,
-        [Parameter(Mandatory)][scriptblock]$RecoverContainment
+        [Parameter(Mandatory)][scriptblock]$RecoverContainment,
+        # E194: called with ($descriptor, $null) while the host runs, and with ($descriptor, <the host's last report>) or
+        # ($descriptor, $null) once before the stop, so a containment proven by membership can keep what it saw.
+        [scriptblock]$RefreshContainment
     )
     $validateSpecCommand = ${function:Test-ReviewRuntimeProcessSpec}
     $resolveExecutableCommand = ${function:Resolve-ReviewPosixExecutable}
@@ -89,6 +109,7 @@ function New-ReviewPosixRuntimePort {
     $testDeadCommand = ${function:Test-ReviewPosixProcessDead}
     $writeProgressCommand = ${function:Write-ReviewRuntimeProgressSample}
     $testOutputActivityCommand = ${function:Test-ReviewRuntimeOutputActivity}
+    $readHostReportCommand = ${function:Read-ReviewPosixHostGroupReport}
     $handshakeTimeoutMilliseconds = $script:ReviewPosixContainmentHandshakeTimeoutMilliseconds
     $nestedTerminationWaitMilliseconds = $script:ReviewPosixNestedTerminationWaitMilliseconds
     $nestedDrainTimeoutMilliseconds = $script:ReviewPosixNestedDrainTimeoutMilliseconds
@@ -139,7 +160,9 @@ function New-ReviewPosixRuntimePort {
             $process = [Diagnostics.Process]::new(); $process.StartInfo = $startInfo
             if (-not $process.Start()) { throw 'posix-runtime-host-start-returned-false' }
             $started = $true
-            $stdoutDrain = $process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+            # The host's own output is only its last report (E194); the reviewer's output never reaches it.
+            $hostOutput = [IO.MemoryStream]::new()
+            $stdoutDrain = $process.StandardOutput.BaseStream.CopyToAsync($hostOutput)
             $stderrDrain = $process.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
             $ready = & $waitReadyCommand -Path $readyPath -ExpectedMode $HostMode -TimeoutMilliseconds $handshakeTimeoutMilliseconds
             if ($null -eq $ready -or [int]$ready.pid -ne $process.Id) { throw "$Platform-containment-handshake-failed" }
@@ -179,10 +202,15 @@ function New-ReviewPosixRuntimePort {
                 $exited = $process.WaitForExit($slice)
                 if (-not $exited) {
                     & $writeProgressCommand -Progress $progress -CandidateResultPath ([string]$spec.candidate_result_path) -ProcessTreeLive $true
+                    if ($RefreshContainment) { try { $null = & $RefreshContainment $descriptor $null } catch { $null = $_ } }
                 }
             }
             $exitCode = if ($exited) { $process.ExitCode } else { $null }
             $timedOut = (-not $exited) -or ($exitCode -eq 124)
+            if ($RefreshContainment) {
+                $hostReport = if ($exited) { & $readHostReportCommand -Drain $stdoutDrain -Output $hostOutput } else { $null }
+                try { $null = & $RefreshContainment $descriptor $hostReport } catch { $null = $_ }
+            }
             & $StopContainment $descriptor $(if ($timedOut) { $TerminationGraceSeconds } else { 0 })
             if (-not $process.HasExited) { [void]$process.WaitForExit(5000) }
             $streamState = & $waitOutputDrainsCommand -StdoutDrain $stdoutDrain -StderrDrain $stderrDrain -TimeoutMilliseconds 5000

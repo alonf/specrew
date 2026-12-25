@@ -138,6 +138,7 @@ ASCII only
 
 @'
 {"boundary_events":[
+  {"commit":"aaa1111","boundary":"implement","response_text":"=== SPECREW HANDOFF ===\nSTOPPED AT: implement\nRESUME WITH: approve\n=== END SPECREW HANDOFF ==="},
   {"commit":"abc1234","boundary":"implement","response_text":"No durable handoff here."},
   {"commit":"def5678","boundary":"implement","response_text":"Context resumed without handoff.","compaction_marker":true}
 ]}
@@ -238,6 +239,14 @@ foreach ($check in @(
         Write-Host $validatorText
         exit 1
     }
+}
+
+# Feature 207 E181: the check reads handoff-evidence.json as hashtables, so an event whose stored response_text holds the
+# handoff block (here a legacy block, on an event that is not the boundary's latest, so the packet validator does not run on
+# it) was warned handoff-block-missing all the same: every event warned, and the count was the event count.
+if (-not (Assert-NotMatch -Text $validatorText -Pattern 'handoff-block-missing: Boundary commit aaa1111' -Message 'An event whose stored response_text holds the handoff block was warned handoff-block-missing (E181).')) {
+    Write-Host $validatorText
+    exit 1
 }
 
 if (-not (Assert-NotMatch -Text $validatorText -Pattern 'proposals/999-internal\.md' -Message 'Internal-reference check scanned excluded proposal handoff prose.')) {

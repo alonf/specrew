@@ -12,6 +12,7 @@ BeforeAll {
     $script:Utf8 = [Text.UTF8Encoding]::new($false)
     $script:SessionSignals = @(Get-SpecrewAgentSessionSignalNames)
     $script:OpenId = 'finding-0123456789abcdef'
+    $script:FollowUpId = 'finding-00000000000000f1'
 
     # Every sentence of the deleted pause decision and menu (review-authority-core.ps1 before a0ab0ca0).
     $script:OldSentences = @(
@@ -26,7 +27,7 @@ BeforeAll {
     }
 
     # A project during implement whose last run brought back part of a review with one major finding, which stays open.
-    function script:New-CrewProject([string]$Name) {
+    function script:New-CrewProject([string]$Name, [switch]$WithFollowUp) {
         $root = Join-Path $TestDrive $Name
         New-Item -ItemType Directory -Path (Join-Path $root '.specrew'), (Join-Path $root 'specs/001-fixture/iterations/001'), (Join-Path $root 'src') -Force | Out-Null
         [IO.File]::WriteAllText((Join-Path $root 'specs/001-fixture/spec.md'), '# Fixture design context', $script:Utf8)
@@ -50,6 +51,10 @@ BeforeAll {
             currentness = 'current'; validation = 'valid'; can_approve_current = $false; summary = 'half'
             findings = @([pscustomobject][ordered]@{ finding_id = $script:OpenId; source_local_id = 'l1'; lineage_id = 'lin-0123456789abcdef'; severity = 'major'; title = 'Empty store'; description = 'Failure scenario: an empty store throws.'; location = 'src/app.ps1:1'; relevance = 'current'; resolution = 'open'; demoted = $false; demoted_from = '' })
             started_at = '2026-11-09T08:00:00Z'; ended_at = '2026-11-09T08:01:00Z'; duration_ms = 60000; examined_paths = @('src/app.ps1'); review_collected = $false
+        }
+        if ($WithFollowUp) {
+            # Feature 207 E184: a minor finding is a follow-up; it never holds the review open.
+            $partial.findings = @($partial.findings) + @([pscustomobject][ordered]@{ finding_id = $script:FollowUpId; source_local_id = 'l2'; lineage_id = 'lin-fedcba9876543210'; severity = 'minor'; title = 'Wording'; description = 'A label reads oddly.'; location = 'src/app.ps1:1'; relevance = 'current'; resolution = 'open'; demoted = $false; demoted_from = '' })
         }
         Request-ReviewAuthorityClaim -StoreRoot $store -CampaignId $script:CampaignId -RunId 'run-crew-partial' -TargetLineage 'lin-001-fixture' -ObservedAt '2026-11-09T08:00:00Z' | Out-Null
         Publish-ReviewRunResultFact -StoreRoot $store -CampaignId $script:CampaignId -RunId 'run-crew-partial' -Fact $partial | Out-Null
@@ -141,6 +146,21 @@ Describe 'the crew''s stop writers refuse in plain words and write nothing (FR-0
         @(script:Get-OpenStops -Project $project).Count | Should -Be 0
     }
 
+    It 'a follow-up is refused as a follow-up, with its severity, and nothing is recorded (E184)' {
+        $project = script:New-CrewProject -Name 'follow-up-finding' -WithFollowUp
+        $result = script:Invoke-CrewCli -Project $project -Arguments @('--feature', '001-fixture', '--iteration', '001', '--propose-defer', $script:FollowUpId, '--to', 'iteration 2')
+        $result.ExitCode | Should -Not -Be 0
+        $result.Text | Should -Match ([regex]::Escape("Finding $($script:FollowUpId) is a follow-up (minor), not an open finding. It does not hold the review open, so there is nothing to defer: the sign-off lists it as a follow-up. Only blocking and major findings are deferred or dropped. Nothing was recorded."))
+        $result.Text | Should -Not -Match 'is not open in this review'
+        @(script:Get-OpenStops -Project $project).Count | Should -Be 0
+    }
+    It 'an id no finding in this review has is refused as unknown, with the id shape (E184)' {
+        $project = script:New-CrewProject -Name 'no-such-finding' -WithFollowUp
+        $result = script:Invoke-CrewCli -Project $project -Arguments @('--feature', '001-fixture', '--iteration', '001', '--propose-defer', 'R4-4', '--to', 'iteration 2')
+        $result.ExitCode | Should -Not -Be 0
+        $result.Text | Should -Match ([regex]::Escape('No finding in this review has the id R4-4. Finding ids look like finding-<16 hex>; the sign-off listing names each one. Nothing was recorded.'))
+        @(script:Get-OpenStops -Project $project).Count | Should -Be 0
+    }
     It '<Flag> without its <Missing> is refused' -ForEach @(
         @{ Flag = '--dispute'; Missing = '--reason'; Arguments = @('--dispute', 'finding-0123456789abcdef') }
         @{ Flag = '--propose-defer'; Missing = '--to'; Arguments = @('--propose-defer', 'finding-0123456789abcdef') }

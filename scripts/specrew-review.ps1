@@ -1027,7 +1027,8 @@ if (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.Remediate)) {
                         $landedReset = $null
                         try {
                             $landedReset = Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $resolvedProjectPath `
-                                -CampaignId ([string]$guardIdentity.campaign_id) -CaptureObservedAt $capturedAllowanceReset.observed_at
+                                -CampaignId ([string]$guardIdentity.campaign_id) -CaptureObservedAt $capturedAllowanceReset.observed_at `
+                                -TurnIdentity $(if ($capturedAllowanceReset.PSObject.Properties['turn_identity']) { [string]$capturedAllowanceReset.turn_identity } else { '' })
                         }
                         catch { $landedReset = $null }
                         if ($null -ne $landedReset) {
@@ -1299,6 +1300,18 @@ if ($Live) {
                     }
                     Assert-SpecrewAuthorityMachineryReady -Action 'record that decision' `
                         -RequiredFunctions @('Get-SpecrewPauseDecisionAuthorization', 'Complete-SpecrewPauseDecisionAuthorization', 'Test-SpecrewInsideAgentSession')
+                    # Feature 207 round 15 (finding-bb754a0a24901bce): the waiting stop may be a halt the human typed between stops,
+                    # stopped before its decision was written. It is finished here from that same line, with the store this path
+                    # just loaded and checked, and they are not asked for it again.
+                    if ([string](Get-ReviewAuthorityProperty -Object $outstanding -Name 'stop_reason') -ceq 'human-halt') {
+                        $finishedHalt = $null
+                        try { $finishedHalt = Invoke-ReviewCampaignHaltLanding -ProjectRoot $resolvedProjectPath -StoreRoot $campaignStoreRoot -CampaignId $answerIdentity.campaign_id -FinishOnly }
+                        catch { $finishedHalt = $null }
+                        if ($null -ne $finishedHalt) {
+                            Write-Host 'The line they already typed to stop the review here is now recorded, and the review is stopped here. Nothing more is needed from them.' -ForegroundColor Green
+                            exit 0
+                        }
+                    }
                 }
                 if ($choice -ceq 'stop-here' -and
                     (Get-Command -Name 'Test-SpecrewInsideAgentSession' -ErrorAction SilentlyContinue) -and
@@ -1308,6 +1321,13 @@ if ($Live) {
                     # SPECREW-AUTHORITY-CONSUMER: pause-decision
                     try { $pauseDecisionAuthorization = Get-SpecrewPauseDecisionAuthorization -ProjectRoot $resolvedProjectPath -Choice $choice -RunId $answeredRunId }
                     catch { $pauseDecisionAuthorization = $null }
+                    # Feature 207 round 14: a typed line that already stopped a round is stamped, and is no decision for this one.
+                    if ($null -ne $pauseDecisionAuthorization -and
+                        (Test-ReviewCampaignStopHereTurnUsed -StoreRoot $campaignStoreRoot -Capture $pauseDecisionAuthorization -CampaignId ([string]$answerIdentity.campaign_id) -RunId $answeredRunId)) {
+                        $null = Complete-SpecrewPauseDecisionAuthorization -ProjectRoot $resolvedProjectPath -Choice $choice -AuthorizationRef 'already-applied'
+                        $pauseDecisionAuthorization = $null
+                        Write-Host 'The line they typed was already applied to an earlier review stop, so it does not answer this one.' -ForegroundColor Yellow
+                    }
                     # Feature 203 T008 step (iii) (FR-025; maintainer ruling 2026-11-09): --pause-choice stop-here only relays the
                     # human's captured, unspent typed line - in a session or at their own terminal alike.
                     if ($null -eq $pauseDecisionAuthorization) {
@@ -1399,6 +1419,11 @@ if ($Live) {
                     if (-not $Json -and -not $Quiet) { Write-Host ("Your answer to the review stop was recorded: {0}" -f [string]$landedAnswer.verdict_text) -ForegroundColor Cyan }
                 }
                 foreach ($skippedAnswer in @($stopLanding.skipped)) {
+                    # Feature 207 round 14: an applied line that was only stamped is no failure to land.
+                    if ([string]$skippedAnswer.reason -ceq 'already-applied') {
+                        if (-not $Json -and -not $Quiet) { Write-Host ("Your answer was already applied: {0}" -f [string]$skippedAnswer.answer.verdict_text) -ForegroundColor Cyan }
+                        continue
+                    }
                     [Console]::Error.WriteLine(("[specrew-review] WARN STOP_ANSWER_NOT_LANDED {0}: {1}" -f [string]$skippedAnswer.reason, [string]$skippedAnswer.answer.verdict_text))
                 }
             }
@@ -1468,6 +1493,10 @@ if ($Live) {
                         $restoredNote = [string](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'slot_restored_note')
                         if (-not [string]::IsNullOrWhiteSpace($restoredNote)) { Write-Host $restoredNote -ForegroundColor Cyan }
                     }
+                    # Feature 207 E215: a run closed because it outlived its duration bound (the machine slept) says so in plain
+                    # words, and that the next round can launch - not only the machine reason above.
+                    $durationBoundNote = [string](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'duration_bound_note')
+                    if (-not [string]::IsNullOrWhiteSpace($durationBoundNote)) { Write-Host $durationBoundNote -ForegroundColor Cyan }
                     if ([string]$campaignRun.result.runtime_outcome -ceq 'timed-out') {
                         $windowText = if ($campaignRun.PSObject.Properties['resolved_timeout_seconds']) { [string]$campaignRun.resolved_timeout_seconds } else { [string]$tos }
                         Write-Host ("The review ran out of time after {0} seconds, so it produced no usable result. Reviews of this size often need a longer window: raise co_review_timeout_seconds in .specrew/config.yml, or pass --timeout-seconds on the next run, then run the review again." -f $windowText) -ForegroundColor Yellow

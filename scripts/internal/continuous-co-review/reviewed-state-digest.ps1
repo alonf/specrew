@@ -592,6 +592,13 @@ function Get-ContinuousCoReviewReviewedStateDigest {
                     $toStrip += $staged
                 }
             }
+            # Feature 207 E211 (reopened by round 11): off Windows Specrew's own lock files stay on disk after release, untracked
+            # in a project whose .gitignore predates the ignore lines; one appearing after a review would make the reviewed
+            # state look changed. Matched by exact name, one regex a path, not through the strip globs above: a glob that is
+            # not a '/**' subtree sends every path through the predicate (PRED-BETA4-018).
+            if (Get-Command -Name 'Test-SpecrewLockFilePath' -ErrorAction SilentlyContinue) {
+                $toStrip += @($rawStaged | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) -and (Test-SpecrewLockFilePath -Path ([string]$_)) -and $toStrip -cnotcontains [string]$_ })
+            }
             Invoke-ContinuousCoReviewGitPathBatch -GitArgs @('rm', '--cached', '--quiet') -Paths $toStrip
         }
 

@@ -30523,3 +30523,64 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: c06728c14c0841274e359784d1ee5536153e3eae
 - **Recorded At**: 2026-12-06T08:42:27Z
+
+## 2026-12-25T15:12:09Z — Deferred finding finding-09a99961e075ea9e to beta45 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-09a99961e075ea9e-561c2f82
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\207-show-stopper-fixes\iterations\001
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-25T15:12:09Z
+- **Next Action**: deferred to beta45
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-09a99961e075ea9e
+- **Destination**: beta45
+- **Authorization Ref**: typed-stop-answer:561c2f82d22133068bbb374cd2a33405
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-447d8caf25df5157eae4/defer-561c2f82d2213306-0ce5e102bc2c.json
+- **Authorization Text**:
+> defer finding finding-09a99961e075ea9e to beta45
+
+## 2026-12-25T15:12:10Z — Deferred finding finding-9b4c3d28f313a987 to beta45 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-9b4c3d28f313a987-a043e11d
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\207-show-stopper-fixes\iterations\001
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-25T15:12:10Z
+- **Next Action**: deferred to beta45
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-9b4c3d28f313a987
+- **Destination**: beta45
+- **Authorization Ref**: typed-stop-answer:a043e11d867e1fa4b5f261a375593d26
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-447d8caf25df5157eae4/defer-a043e11d867e1fa4.json
+- **Authorization Text**:
+> defer finding finding-9b4c3d28f313a987 to beta45
+
+## 2026-12-25T15:31:56Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: d3503f07e24c5a1131a9f8516c7112f21ae20c9f
+- **Recorded At**: 2026-12-25T15:31:52Z
+
+## 2026-12-25T16:05:05Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: f105542c35717fd47e55e7330c0caa2cbd01e1f7
+- **Recorded At**: 2026-12-25T16:05:00Z
+
+## 2026-12-25T16:34:40Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 64bf10bd621e877625a30044b22b70c10f95d48e
+- **Recorded At**: 2026-12-25T16:34:34Z

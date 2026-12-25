@@ -777,6 +777,19 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $gate.finalization_commit | Should -Be $finalizationCommit
     }
 
+    It 'reads an unpadded --iteration as the iteration folder it names (E202)' {
+        # Feature 207 E202: `specrew review --iteration 5` handed "5" straight to the identity resolver, which accepts
+        # only three or more digits and threw review-campaign-active-iteration-unresolved on a project whose folder is
+        # 005. The session's iteration was already padded; the one given on the command line now is too.
+        $root = New-PublicCampaignRepo -Root (Join-Path $TestDrive 'unpadded-iteration') -IterationNumber '005'
+        $identity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $root -FeatureId '001-demo' -IterationNumber '5' -RunId 'run-unpadded'
+        $identity.iteration_number | Should -Be '005'
+        $padded = Resolve-ReviewCampaignPublicIdentity -RepoRoot $root -FeatureId '001-demo' -IterationNumber '005' -RunId 'run-unpadded'
+        $identity.campaign_id | Should -Be $padded.campaign_id
+        { Resolve-ReviewCampaignPublicIdentity -RepoRoot $root -FeatureId '001-demo' -IterationNumber '5a' -RunId 'run-unpadded' } |
+            Should -Throw -ExpectedMessage '*review-campaign-active-iteration-unresolved*'
+    }
+
     It 'reports missing explicit-call scope before finalization validation or publication' {
         $root = New-PublicCampaignRepo -Root (Join-Path $TestDrive 'finalization-explicit-scope-missing')
         $store = Join-Path $TestDrive 'finalization-explicit-scope-missing-store'

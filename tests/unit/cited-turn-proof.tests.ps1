@@ -451,6 +451,12 @@ try {
                 param($s) Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text 'no, one service is wrong')) } }
         @{ Name = 'uuid: a newer copy of the cited record, same text, another session'; Fixture = 'bound'; Add = {
                 param($s) Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Cited.Uuid -PromptId $s.Cited.PromptId -Text $s.Cited.Text -Session 'other')) } }
+        # Round 9 (E152 open again, finding-cb095654c75dc451): a message typed while the crew works is a queued_command
+        # attachment, and the full reader takes it as a candidate under its own uuid. One with the cited record's uuid is bound
+        # through the same hook output, so the lookup takes the newer of the two.
+        @{ Name = 'uuid: a newer queued message (humanTurn true) with the cited record''s uuid and other text'; Fixture = 'bound'; Add = {
+                param($s) Add-Line $s.Transcript (ConvertTo-Line ([ordered]@{ type = 'attachment'; uuid = $s.Cited.Uuid; parentUuid = ''; sessionId = 's'; timestamp = '2026-12-12T11:00:00.000Z'
+                            attachment = [ordered]@{ type = 'queued_command'; prompt = 'no, change the agenda'; commandMode = 'prompt'; humanTurn = $true; origin = [ordered]@{ kind = 'human' } } })) } }
     )
     foreach ($route in $routes) {
         $s = if ($route.Fixture -eq 'missed') { New-MissedScenario } else { New-BoundScenario -Text 'approved, the agenda is right' }

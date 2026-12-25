@@ -345,7 +345,7 @@ if (-not $DryRun -and $Mode -ne 'get') {
     }
 
     $lockedOutDisplay = if ($nextState.locked_out_agents.Count -gt 0) { $nextState.locked_out_agents -join ', ' } else { '(none)' }
-    $notesDisplay = if (Test-IsNullish $nextState.notes) { '(none)' } else { $nextState.notes }
+    $notesDisplay = if (Test-IsNullish $nextState.notes) { '(none)' } else { Get-DecisionLedgerSingleLine -Value ([string]$nextState.notes) }
     $relativeIterationDirectory = [System.IO.Path]::GetRelativePath($projectRoot, $resolvedIterationDirectory) -replace '/', '\'
     Add-StructuredDecisionsLedgerEntry -ProjectRoot $projectRoot -Title $entryTitle -Type 'escalation' -AffectedRequirement 'repair-escalation policy' -AffectedIteration $relativeIterationDirectory -NextAction 'none' -Rationale ("Repair escalation state changed to '{0}' for artifact '{1}'." -f $nextState.status, $(if (Test-IsNullish $nextState.artifact) { '(none)' } else { $nextState.artifact })) -DetailLines @(
         "- **Iteration**: $resolvedIterationDirectory"

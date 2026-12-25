@@ -4,6 +4,128 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
+## [0.40.0-beta44] - 2026-12-25
+
+Feature 207, the show-stopper fixes, iteration 1, after beta43. **BETA** - this prerelease is not a stable promotion. The
+full notes, including the known open issues, are in
+[docs/release-notes-v0.40.0-beta44.md](https://github.com/alonf/specrew/blob/v0.40.0-beta44/docs/release-notes-v0.40.0-beta44.md).
+
+### Install the module, then update each project
+
+Install `0.40.0-beta44`, then in each project commit or stash your work and run `specrew update`. A project that skips
+the update has its next review refused with `review-engine-version-mismatch` until it runs it. The update also rewrites
+the project's copies of Specrew's review and agent-task scripts, `scripts/internal/atomic-write.ps1`, the crew charters
+and Specrew's block in `.github/agents/squad.agent.md`; commit them with it. None of those makes a finished review out of
+date.
+
+### Changed
+
+- **A deferral is the human's typed line, Specrew records it, and agents never write that entry.** A minor finding is a
+  Gap Ledger follow-up with no approval.
+
+### Fixed
+
+#### Deferral
+
+- **A task, a requirement or a hardening concern is deferred by typing its line**: `defer task <id> to <destination>`,
+  `defer requirement <id> to <destination>` or `defer hardening <concern> to <destination>`. Specrew records the decision
+  and says what it recorded, or why it refused, at your next message. (207 E187)
+- **A finding deferred at a review stop with `defer finding <id> to <destination>` gets its entry in
+  `.squad/decisions.md`**, so its Gap Ledger line passes the governance check. (207 E187)
+- **Agents never write a deferral entry**: the general ledger helpers refuse one, and the instructions, charters and
+  review template say so. (207 E187)
+- **A minor or note finding is a follow-up**, `- <id> (minor|note): follow-up to <destination>`, with no approval; a
+  blocking or major one listed that way is refused. (207 E187)
+- **A hardening concern the human deferred no longer blocks closeout** when its approval names the recorded deferral.
+  (207 E187)
+- **Deferring a minor finding says it is a follow-up** that never holds the review open, with its severity; an unknown
+  finding id is told so, with the id's shape. (207 E184)
+- **No free text can pass as a deferral entry** in `.squad/decisions.md`, by a line break or an invisible character.
+  (207 E210)
+- **The same deferral line typed for another feature or iteration is recorded as its own decision.** (207 E212)
+- **Two writers no longer lose each other's entry in `.squad/decisions.md`**; on Linux and macOS lock files now stay.
+  (207 E211)
+
+#### Review engine and rounds
+
+- **A finished review is stored even after a long preflight**: the stored duration measures the reviewer's run.
+  (207 E192)
+- **A review that ended before its reviewer started is stored**, up to 24 hours; an unmeasurable time is stored as 0,
+  marked. (207 E195)
+- **Stopping a review's process never stops another program** that took its number: on Windows the process is held from
+  check to stop (207 E193); on macOS only a group proven to be the review's is signalled (207 E194); on Linux and macOS a
+  process with an unreadable start time is left alone (207 E196).
+- **A stop answer whose finding closed before its turn is left unused.** (207 E206)
+- **`--iteration 5` names the folder `005`.** (207 E202)
+- **A finished review with no new findings and an earlier one still open is stored**, not thrown away. (207 E214)
+- **An earlier finding closes only on a clear answer**: conflicting answers keep it open, and an answer with an unknown
+  finding id closes nothing and is listed in the report. (207 E214)
+- **A review interrupted by the computer going to sleep ends with a stored result**, never a pass, also when it is closed
+  later with `--reconcile-run`. After a restart it collects no review; the one case not caught is in the known open
+  issues. (207 E215)
+- **What you type at a review stop is read from your own words and applied once**, on a host whose conversation Specrew
+  can read: an edited record can neither change what the line says nor use it a second time. Which stop a line answers is
+  not yet proven, on Copilot CLI the record is used as stored, and characters that display as nothing are not yet
+  compared; all three are in the known open issues.
+- **A typed line that was half applied when the session stopped is finished by the next review launch**, and you are not
+  asked for it again.
+- **A reply that goes on past a deferral line is never taken as a deferral, and you are told**, with one case in Claude
+  Code where you are not told; it is in the known issues.
+
+#### Closeout and records
+
+- **Dating an empty `Completed` line at closeout keeps a finished review current.** (207 E189)
+- **The closeout seal and the scaffold's architecture file count as records.** (207 E190, E198)
+- **Closeout is not offered while the hardening gate has an item the closeout check refuses**; a sealed iteration is told
+  how to re-seal. (207 E191)
+- **The retrospective accepts a task deferred at the review** by the governance check's rule. (207 E197)
+- **The independence-block refusal says to paste the printed block exactly.** (207 E188)
+- **The dependency report says "not scanned" for an ecosystem it did not scan**, never 0. (207 E199)
+- **A new review record lists the valid verdicts intact.** (207 E207)
+
+#### Approvals and boundaries
+
+- **An approval is no longer read from an older message** when a newer queued message shares its id (207 E152), or when
+  the newer question was stored with escaped characters or in another letter case (207 E185); the approval-order check is
+  fast on long conversations.
+- **An edited crossing record cannot open several boundaries at once.** (207 E213)
+- **Later approvals after an iteration-closeout approval no longer leave every boundary sync refused**; the sync repairs
+  the passed crossing and says so. (207 E201)
+- **The coverage decision says it covers the source as it stands**; the next source change asks again. (207 E200)
+- **A boundary sync no longer stops on Specrew's block in the Squad coordinator file**: the block passes the Markdown
+  check (MD046), and the boundary's check skips `.github/agents/squad.agent.md` by its exact path. (207 E182)
+- **The governance check no longer warns `handoff-block-missing` at every boundary.** (207 E181)
+
+#### CI and tests
+
+- The deterministic CI gate runs in four parts and the honesty registry in three shards, each suite exactly once; the
+  in-process CI test scripts end with `exit 0` (207 E204); the journal test counts distinct records (207 E203).
+
+### Known issues
+
+- Approvals on record are checked for the words you typed, not yet for the question they answered; planned before the
+  stable release.
+- Grok Build (formerly Cursor) runs Specrew's Claude Code hooks and is recorded as Claude Code; in a folder you have not
+  trusted it runs no Specrew check. Support for it as its own host is planned before the stable release.
+- Notes written into `plan.md` after the last review round still count against the review, by design; templates are not
+  delivered between builds of one version; `specrew update` does not refresh the ignore rules; five agent folders from
+  earlier betas stay.
+- A project still on beta43 whose boundary sync stops on MD046 in `.github/agents/squad.agent.md` can append
+  `<!-- markdownlint-disable-file MD046 -->` at the very end of that file, after Specrew's block, until it updates (the
+  release notes give the details; a `.markdownlintignore` line would make a finished review look out of date).
+- Specrew cannot yet prove which stop, round or lens a typed line was for; that record is a file an agent could change.
+- In Claude Code, a review-stop line with an approval line below or above it in the same message is dropped without
+  notice and the approval is recorded; send each line alone in its own message. Unchanged from beta43.
+- The check that a stored review-stop line says what you typed does not see characters that display as nothing; an edited
+  record of a line typed with one in its finding id would pass. Planned for the next beta.
+- After you defer every finding of a round by typed lines, the review sign-off step still refuses and asks for the partial
+  sign-off line; type it with your reason. Planned for the next beta.
+- A review that runs longer than about two hours by the clock, sleep included, or is closed with `--reconcile-run` later
+  than that, counts as no review; run it again.
+- On Linux and macOS, do not let beta43 or earlier write to a project at the same time as beta44: an entry in a record can
+  be lost. Small `.lock` files stay beside Specrew's records there.
+- By the maintainer's decision, the release check leaves out two `specrew start` test files (207 E67 and E105).
+
 ## [0.40.0-beta43] - 2026-12-19
 
 Feature 207, the show-stopper fixes, iteration 1, after beta42. **BETA** - this prerelease is not a stable promotion. The

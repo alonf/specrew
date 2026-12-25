@@ -166,7 +166,12 @@ try {
     $verdictB = Add-SpecrewBoundaryAuthorization -ProjectRoot $rootB -CurrentBoundary 'retro' -AuthorizedBoundary 'iteration-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for iteration-closeout' -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null
     Assert-True ($null -ne $verdictB) '(b) the closeout verdict is recorded'
     $crossingB0 = (Read-Enforcement -Root $rootB).pending_crossing
-    Assert-True ($null -ne $crossingB0 -and [string]$crossingB0.to_boundary -eq 'plan' -and [string]$crossingB0.working_boundary -eq 'iteration-closeout') '(b) the rebind at authorization MINTS iteration-closeout -> plan (002/plan.md exists), working boundary still iteration-closeout'
+    # Feature 207 E201: the rebind used to keep the closed crossing's working boundary (iteration-closeout) and its commit;
+    # every later approval then carried them, and the ratchet read the closeout as waiting. The crossing it mints names its
+    # own to-boundary as the working boundary, as the sync does, at the approval's own commit.
+    $headB0 = (@(& git -C $rootB rev-parse HEAD 2>&1))[0].ToString().Trim()
+    Assert-True ($null -ne $crossingB0 -and [string]$crossingB0.to_boundary -eq 'plan' -and [string]$crossingB0.working_boundary -eq 'plan') ('(b) the rebind at authorization MINTS iteration-closeout -> plan (002/plan.md exists) with the working boundary plan (got: {0})' -f $(if ($null -ne $crossingB0) { [string]$crossingB0.working_boundary } else { 'none' }))
+    Assert-True ($null -ne $crossingB0 -and [string]$crossingB0.boundary_commit_hash -eq $headB0) '(b) at the approval''s own commit'
     Assert-True (@(Read-RefusedIterations -Root $rootB).Count -eq 0) '(b) and refuses nothing'
     $null = & git -C $rootB add -A 2>&1; $null = & git -C $rootB commit -q -m 'closeout authorized' 2>&1
     $syncB = Invoke-PlanSync -Root $rootB
@@ -178,6 +183,134 @@ try {
     $crossingB = (Read-Enforcement -Root $rootB).pending_crossing
     Assert-True ($null -ne $crossingB -and [string]$crossingB.from_boundary -eq 'iteration-closeout' -and [string]$crossingB.to_boundary -eq 'plan') '(b) the crossing the verdict opened SURVIVES the sync - the sync did not overwrite it with null'
     Assert-True ($null -ne $crossingB -and [string]$crossingB.working_boundary -eq 'plan') '(b) and now carries the working boundary plan'
+
+    # ============ (c) E201: a project already holding beta43's stale crossing ===========================
+    # The downstream shape: the closeout approval's rebind left the crossing at working boundary iteration-closeout, at the
+    # closed iteration's commit, and the plan and tasks approvals carried it. Every sync was then refused as a waiting
+    # closeout. The sync must repair it: re-mint at HEAD, record the session's real iteration, journal the repair, and add
+    # or remove no approval.
+    Write-Host '  --- (c) E201: a stale crossing carried past two approvals of the next iteration, then the next sync ---'
+    $rootC = New-ClosedFirstIterationRepo; $roots.Add($rootC) | Out-Null
+    Invoke-Scaffold002 -Root $rootC
+    # The closed iteration has its hardening gate, as a real one does, so the tasks approval's rebind can carry the
+    # crossing (it checks the owed gate in the session's iteration, which still names 001).
+    New-Item -ItemType Directory -Force -Path (Join-Path $rootC 'specs/001-fixture/iterations/001/quality') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $rootC 'specs/001-fixture/iterations/001/quality/hardening-gate.md'), "# Hardening Gate: 001`n", [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'hardening gate 001' 2>&1
+    $oldHeadC = (@(& git -C $rootC rev-parse HEAD 2>&1))[0].ToString().Trim()
+    $citeC = New-SpecrewCitedVerdictTurn -Text 'approved for iteration-closeout' -ProjectRoot $rootC
+    $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $rootC -CurrentBoundary 'retro' -AuthorizedBoundary 'iteration-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for iteration-closeout' -EvidenceSource 'hook-captured-from-transcript' @citeC 2>$null
+    # Put beta43's shape in place (a no-op before the fix, which minted exactly this).
+    $ctxPathC = Join-Path $rootC '.specrew/start-context.json'
+    $ctxC = Get-Content -LiteralPath $ctxPathC -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -Depth 32
+    $pcC = $ctxC['boundary_enforcement']['pending_crossing']
+    Assert-True ($null -ne $pcC -and [string]$pcC['to_boundary'] -eq 'plan') '(c) the closeout verdict opened iteration-closeout -> plan'
+    $staleArgs = @{ FromBoundary = [string]$pcC['from_boundary']; ToBoundary = [string]$pcC['to_boundary']; WorkingBoundary = 'iteration-closeout'; BoundaryCommitHash = $oldHeadC; ArtifactStateId = (Get-SpecrewGitArtifactStateId -ProjectRoot $rootC -BoundaryCommitHash $oldHeadC); RecordedAt = [string]$pcC['recorded_at']; Owner = [string]$pcC['owner'] }
+    $staleArgs += Get-SpecrewCrossingIdentityFeatureArgs -Map $pcC
+    $staleC = New-SpecrewBoundaryCrossingIdentity @staleArgs
+    $ctxC['boundary_enforcement']['pending_crossing'] = $staleC
+    [IO.File]::WriteAllText($ctxPathC, ($ctxC | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'closeout authorized (stale crossing)' 2>&1
+    $citeP = New-SpecrewCitedVerdictTurn -Text 'approved for plan' -ProjectRoot $rootC
+    $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $rootC -CurrentBoundary 'iteration-closeout' -AuthorizedBoundary 'plan' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for plan' -EvidenceSource 'hook-captured-from-transcript' @citeP 2>$null
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'plan authorized' 2>&1
+    $citeT = New-SpecrewCitedVerdictTurn -Text 'approved for tasks' -ProjectRoot $rootC
+    $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $rootC -CurrentBoundary 'plan' -AuthorizedBoundary 'tasks' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for tasks' -EvidenceSource 'hook-captured-from-transcript' @citeT 2>$null
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'tasks authorized' 2>&1
+    $enfC = Read-Enforcement -Root $rootC
+    Assert-True ([string]$enfC.last_authorized_boundary -eq 'tasks') ('(c) the ledger holds the plan and tasks approvals (cursor: {0})' -f [string]$enfC.last_authorized_boundary)
+    $approvalsC = @($enfC.verdict_history).Count
+    # 002's own hardening gate, which the before-implement crossing owes in the iteration the work is in.
+    New-Item -ItemType Directory -Force -Path (Join-Path $rootC 'specs/001-fixture/iterations/002/quality') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $rootC 'specs/001-fixture/iterations/002/quality/hardening-gate.md'), "# Hardening Gate: 002`n", [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'hardening gate 002' 2>&1
+    $unC = Get-SpecrewUnreconciledBoundary -ProjectRoot $rootC
+    Assert-True ($null -eq $unC) ('(c) the carried closeout is stale, not waiting (got: {0})' -f $(if ($null -ne $unC) { $unC | ConvertTo-Json -Compress } else { 'none' }))
+    $headC = (@(& git -C $rootC rev-parse HEAD 2>&1))[0].ToString().Trim()
+    $syncC = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $syncWrapper -ProjectPath $rootC -BoundaryType before-implement -FeatureRef 001-fixture -AuthCommitHash $headC 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    $syncCode = $LASTEXITCODE
+    if ($syncCode -ne 0) { Write-Host ('  sync output: ' + $syncC) }
+    Assert-True ($syncCode -eq 0) '(c) the next sync (before-implement) is not refused as a waiting closeout'
+    $afterC = Get-Content -LiteralPath $ctxPathC -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 32
+    Assert-True ([string]$afterC.session_state.boundary_type -eq 'before-implement' -and [string]$afterC.session_state.iteration_number -eq '002') ('(c) the session now names before-implement in iteration 002 (got: {0} / {1})' -f [string]$afterC.session_state.boundary_type, [string]$afterC.session_state.iteration_number)
+    $pcAfter = $afterC.boundary_enforcement.pending_crossing
+    Assert-True ($null -ne $pcAfter -and [string]$pcAfter.working_boundary -eq 'before-implement' -and [string]$pcAfter.boundary_commit_hash -eq $headC) ('(c) the crossing is re-minted at HEAD for before-implement (got: {0} at {1})' -f $(if ($null -ne $pcAfter) { [string]$pcAfter.working_boundary } else { 'none' }), $(if ($null -ne $pcAfter) { [string]$pcAfter.boundary_commit_hash } else { '' }))
+    Assert-True (@($afterC.boundary_enforcement.verdict_history).Count -eq $approvalsC) '(c) and the sync added or removed no approval'
+    $journalC = Join-Path $rootC '.specrew/runtime/handover-journal.jsonl'
+    $repairs = @(if (Test-Path -LiteralPath $journalC) { Get-Content -LiteralPath $journalC -Encoding UTF8 | Where-Object { $_ -match 'stale-pending-crossing-repaired' } | ForEach-Object { $_ | ConvertFrom-Json } })
+    $plainLine = 'Specrew repaired an out-of-date step record. It still pointed at ''iteration-closeout'' (commit {0})' -f $oldHeadC.Substring(0, 9)
+    Assert-True ($syncC.Contains($plainLine) -and $syncC.Contains(('It now points at ''before-implement'' in iteration 002 (commit {0})' -f $headC.Substring(0, 9)))) '(c) the sync''s own output tells the human, in plain words, that the record was repaired, naming the old and new commits'
+    Assert-True ($repairs.Count -eq 1 -and [string]$repairs[0].old_working_boundary -eq 'iteration-closeout' -and [string]$repairs[0].old_boundary_commit_hash -eq $oldHeadC -and [string]$repairs[0].new_boundary_commit_hash -eq $headC) ('(c) the repair is journaled once, naming the old and new crossing (entries: {0})' -f $repairs.Count)
+
+    # ============ (d) E213: the downstream shape one approval later =====================================
+    # Round 10's finding-19c9a53186ac28cb: the stale reading rests on a commit the agent can write, so under it the ratchet
+    # opens only the step after the newest human-approved arrival. The downstream project's real state (read by the reviewer
+    # session, carried here as a shape): before-implement approved in the new iteration, and the crossing before-implement ->
+    # review-signoff still naming working boundary iteration-closeout at the closed iteration's commit. The review-signoff
+    # sync goes through and the human's typed approval of it lands; a sync past it is refused with the waiting-step message.
+    Write-Host '  --- (d) E213: the stale crossing one approval later, then syncs past and to review-signoff ---'
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'before-implement synced' 2>&1
+    $citeBI = New-SpecrewCitedVerdictTurn -Text 'approved for before-implement' -ProjectRoot $rootC
+    $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $rootC -CurrentBoundary 'tasks' -AuthorizedBoundary 'before-implement' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for before-implement' -EvidenceSource 'hook-captured-from-transcript' @citeBI 2>$null
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'before-implement authorized' 2>&1
+    Assert-True ([string](Read-Enforcement -Root $rootC).last_authorized_boundary -eq 'before-implement') '(d) the ledger holds the before-implement approval'
+    $ctxD = Get-Content -LiteralPath $ctxPathC -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -Depth 32
+    $pcD = $ctxD['boundary_enforcement']['pending_crossing']
+    $basisD = if ($null -ne $pcD) { $pcD } else { $pcC }
+    $staleArgsD = @{ FromBoundary = 'before-implement'; ToBoundary = 'review-signoff'; WorkingBoundary = 'iteration-closeout'; BoundaryCommitHash = $oldHeadC; ArtifactStateId = (Get-SpecrewGitArtifactStateId -ProjectRoot $rootC -BoundaryCommitHash $oldHeadC); RecordedAt = [string]$basisD['recorded_at']; Owner = [string]$basisD['owner'] }
+    $staleArgsD += Get-SpecrewCrossingIdentityFeatureArgs -Map $basisD
+    $ctxD['boundary_enforcement']['pending_crossing'] = New-SpecrewBoundaryCrossingIdentity @staleArgsD
+    $ctxD['session_state']['boundary_type'] = 'iteration-closeout'
+    $ctxD['session_state']['auth_commit_hash'] = $oldHeadC
+    [IO.File]::WriteAllText($ctxPathC, ($ctxD | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'the downstream stale shape' 2>&1
+    $unD = Get-SpecrewUnreconciledBoundary -ProjectRoot $rootC
+    Assert-True ($null -eq $unD) ('(d) the carried closeout still reads stale, not waiting (got: {0})' -f $(if ($null -ne $unD) { $unD | ConvertTo-Json -Compress } else { 'none' }))
+    # The review-signoff stage's own evidence, as a real iteration has it before its sign-off.
+    [IO.File]::WriteAllText((Join-Path $rootC 'specs/001-fixture/iterations/002/review.md'), "# Review: 002`n", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $rootC 'specs/001-fixture/iterations/002/state.md'), "# State: 002`n`n**Current Phase**: before-implement`n**Iteration Status**: in-progress`n**Last Completed Task**: T001`n**Tasks Remaining**: none`n**In Progress**: none`n", [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'review 002' 2>&1
+    # Each sync past review-signoff runs in its own copy of the project, so nothing it might write reaches the path below.
+    foreach ($skip in 'retro', 'iteration-closeout') {
+        $probe = Join-Path ([IO.Path]::GetTempPath()) ('psti-probe-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); $roots.Add($probe) | Out-Null
+        Copy-Item -LiteralPath $rootC -Destination $probe -Recurse -Force
+        $headD = (@(& git -C $probe rev-parse HEAD 2>&1))[0].ToString().Trim()
+        $skipOut = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $syncWrapper -ProjectPath $probe -BoundaryType $skip -FeatureRef 001-fixture -AuthCommitHash $headD 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        $skipCode = $LASTEXITCODE
+        Assert-True ($skipCode -ne 0 -and $skipOut.Contains("the earlier 'review-signoff' step is still waiting for your approval")) ('(d) a {0} sync is refused with the waiting-step message naming review-signoff (exit {1}): {2}' -f $skip, $skipCode, $(if ($skipCode -ne 0 -and $skipOut.Contains('still waiting')) { '' } else { $skipOut.Substring(0, [Math]::Min(400, $skipOut.Length)) }))
+    }
+    # A completed, clean review round of this tree, as the human's review round leaves it (the sign-off gate reads it).
+    $seed = Join-Path ([IO.Path]::GetTempPath()) ('psti-seed-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1'); $roots.Add($seed) | Out-Null
+    [IO.File]::WriteAllText($seed, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $RepoRoot 'scripts/internal/continuous-co-review/_load.ps1')
+$store = Join-Path $Root '.specrew/review/authority'
+$campaign = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '002'
+$digest = [string](Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Root).tree_id
+$result = [pscustomobject][ordered]@{
+    schema_version = '1.0'; campaign_id = $campaign; run_id = 'run-e213-clean'; target_digest = $digest; harness_id = 'fixture'
+    completion = 'complete'; verdict = 'pass'; runtime_outcome = 'completed'; termination_verified = $true; containment = 'verified'
+    currentness = 'current'; validation = 'valid'; can_approve_current = $true; failure_reason = $null; summary = 'clean'; findings = @()
+    started_at = '2026-12-24T00:00:00Z'; ended_at = '2026-12-24T00:01:00Z'; duration_ms = 60000
+}
+Request-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'run-e213-clean' -TargetLineage 'lin-001-fixture' -ObservedAt '2026-12-24T00:00:00Z' | Out-Null
+Publish-ReviewRunResultFact -StoreRoot $store -CampaignId $campaign -RunId 'run-e213-clean' -Fact $result | Out-Null
+Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'run-e213-clean' -TargetLineage 'lin-001-fixture' -Disposition released -ObservedAt '2026-12-24T00:01:00Z' | Out-Null
+'@, [Text.UTF8Encoding]::new($false))
+    $seedOut = & pwsh -NoProfile -NonInteractive -File $seed -RepoRoot $repoRoot -Root $rootC 2>&1
+    if ($LASTEXITCODE -ne 0) { Write-Host ('  seed output: ' + ($seedOut -join ' ')) }
+    $headD = (@(& git -C $rootC rev-parse HEAD 2>&1))[0].ToString().Trim()
+    $syncD = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $syncWrapper -ProjectPath $rootC -BoundaryType review-signoff -FeatureRef 001-fixture -AuthCommitHash $headD 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    $syncDCode = $LASTEXITCODE
+    if ($syncDCode -ne 0) { Write-Host ('  sync output: ' + $syncD) }
+    Assert-True ($syncDCode -eq 0) '(d) the review-signoff sync goes through: neither the stale working boundary nor its commit blocks it'
+    $null = & git -C $rootC add -A 2>&1; $null = & git -C $rootC commit -q -m 'review-signoff synced' 2>&1
+    $citeRS = New-SpecrewCitedVerdictTurn -Text 'approved for review-signoff' -ProjectRoot $rootC
+    $landed = Add-SpecrewBoundaryAuthorization -ProjectRoot $rootC -CurrentBoundary 'before-implement' -AuthorizedBoundary 'review-signoff' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for review-signoff' -EvidenceSource 'hook-captured-from-transcript' @citeRS 2>$null
+    $enfD = Read-Enforcement -Root $rootC
+    Assert-True ($null -ne $landed -and [string]$enfD.last_authorized_boundary -eq 'review-signoff') ('(d) the human''s typed review-signoff approval lands (cursor: {0})' -f [string]$enfD.last_authorized_boundary)
+    Assert-True ($null -eq (Get-SpecrewUnreconciledBoundary -ProjectRoot $rootC)) '(d) and nothing is left waiting'
 
     # ============ the check itself, both callers' shapes ==============================================
     Write-Host '  --- the check derives nothing; the constructor resolves the target from the working boundary ---'

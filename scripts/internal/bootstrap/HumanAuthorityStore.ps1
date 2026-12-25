@@ -177,6 +177,18 @@ function Get-SpecrewHumanAuthorityHash {
     return ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([string]$Text)))).ToLowerInvariant()
 }
 
+function Get-SpecrewItemDeferralOccurrence {
+    # Feature 207 E212: THE IDENTITY OF ONE TYPED ITEM DEFERRAL - the feature, the iteration, the item kind and id, the typed
+    # turn and the text, hashed. The capture's file name, the landing journal's key, the Authorization Ref and the Decision ID
+    # all come from it, so the same line typed for another feature or iteration is its own deferral, and one turn captured
+    # twice is the same one. Before it they came from the text's hash alone, and the second feature's line overwrote the
+    # landed capture and was skipped as landed. shared-governance.ps1 computes the same value
+    # (Get-SpecrewItemDeferralOccurrenceHash), since the capture writer there may run beside an older copy of this module.
+    param([AllowEmptyString()][string]$Feature, [AllowEmptyString()][string]$Iteration, [AllowEmptyString()][string]$ItemKind,
+        [AllowEmptyString()][string]$Item, [AllowEmptyString()][string]$TurnIdentity, [AllowEmptyString()][string]$ResponseHash)
+    return (Get-SpecrewHumanAuthorityHash -Text (@('item-deferral', $Feature, $Iteration, $ItemKind, $Item, $TurnIdentity, $ResponseHash) -join "`n"))
+}
+
 function ConvertTo-SpecrewHumanAuthoritySourceEvent {
     param([AllowNull()][string]$SourceEvent)
     $key = ([string]$SourceEvent).Trim().ToLowerInvariant() -replace '[-_]', ''
@@ -726,6 +738,30 @@ function Get-SpecrewAuthorityMultiLineRefusal {
             HostKind  = [string]$HostKind
         }
     }
+    # Feature 207 round 16 (the reviewer session's ruling, 07:2x local, 25 Dec): A LINE COUNTS ONLY ALONE IN ITS OWN MESSAGE, AND
+    # A REFUSAL IS ALWAYS SAID. The review-stop lines and the item deferral had the one-line rule and no voice: a reply that
+    # went on past such a line recorded nothing at a budget, dispute or host stop and nobody was told, and at a judgment stop
+    # it was taken for the stop's answer. They join this sweep, so the classifier refuses the reply at every stop
+    # (not-standalone, reported) and the turn says so. One recognizer: the first line of the human's own text is asked of
+    # the two shape functions, and the line breaks are the ones they refuse.
+    $ownLines = @([regex]::Split($Text.Trim(), '\r\n|[\r\n\v\f\u0085\u2028\u2029]'))
+    if ($ownLines.Count -gt 1 -and -not [string]::IsNullOrWhiteSpace((@($ownLines | Select-Object -Skip 1) -join ''))) {
+        $ownFirst = (([string]$ownLines[0]) -replace '\s+', ' ').Trim()
+        $ownKind = ''
+        if ((Get-Command Get-SpecrewStopAnswerShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewStopAnswerShape -Text $ownFirst)) { $ownKind = 'stop-answer' }
+        elseif ((Get-Command Get-SpecrewItemDeferralShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewItemDeferralShape -Text $ownFirst)) { $ownKind = 'item-deferral' }
+        if ($ownKind -cne '') {
+            return [pscustomobject]@{
+                Kind      = $ownKind
+                FirstLine = $ownFirst
+                LineCount = 1 + @($ownLines | Select-Object -Skip 1 | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+                Retype    = $ownFirst
+                Reason    = 'multi-line'
+                Options   = @()
+                HostKind  = [string]$HostKind
+            }
+        }
+    }
     # T018 (FR-029): on a host that marks no pastes the phrase must stand alone, wherever it sits in the message. A phrase
     # on a later line - typed below a paste the host cannot mark, as in B4F-125 - is refused with that reason, not
     # passed over in silence because the first line was something else. Co-review round 6: the same on a host that marks
@@ -761,6 +797,13 @@ function Get-SpecrewAuthorityMultiLineDisclosure {
     }
     $shown = [string]$Refusal.FirstLine
     if ($shown.Length -gt 80) { $shown = $shown.Substring(0, 77) + '...' }
+    # Feature 207 round 16: a line that answers a review stop, and an item deferral, in the human's words (the wording is the
+    # reviewer session's, 07:2x local, 25 Dec). No same-line instruction form exists for these, so none is offered.
+    if ([string]$Refusal.Kind -cin @('stop-answer', 'item-deferral')) {
+        $reads = if ([string]$Refusal.Kind -ceq 'item-deferral') { 'a deferral of a task, requirement or hardening concern' } else { 'an answer to the review stop' }
+        $nothing = if ([string]$Refusal.Kind -ceq 'item-deferral') { 'deferred' } else { 'deferred, dropped, fixed or allowed' }
+        return ("Specrew: your reply was received but NOT recorded. Its first line reads as {0} ('{1}'), but the message has {2} more line(s), and such a line counts only when it is alone in its own message. Nothing was {3}, and nothing else changed. To use the line, send it alone. To answer in your own words, send your answer without that line at the top." -f $reads, $shown, ([int]$Refusal.LineCount - 1), $nothing)
+    }
     $refusalHost = if ($Refusal.PSObject.Properties['HostKind']) { [string]$Refusal.HostKind } else { '' }
     if (-not [string]::IsNullOrWhiteSpace($refusalHost) -and -not (Test-SpecrewHostMarksPastes -HostKind $refusalHost)) {
         return ("Specrew: your reply was received but NOT recorded as a {0}. Its first line is '{1}', but the message continues for {2} more line(s), and on this host Specrew cannot tell a paste from typing, so a verdict is ONE line - the phrase alone, or the phrase with a same-line instruction after a dash. Nothing you wrote is lost and no authority was changed. To record it, send a message that is exactly one line: '{3}' or '{3} - <your instructions>'." -f $Refusal.Kind, $shown, ([int]$Refusal.LineCount - 1), $Refusal.Retype)
@@ -797,7 +840,8 @@ function Write-SpecrewAuthorityMultiLineDrop {
                 first_line = $shown; line_count = [int]$Refusal.LineCount
                 host_kind = [string]$HostKind; source_event = [string]$SourceEvent; recorded_at = $NowUtc
                 turn_identity = [string]$TurnIdentity; turn_identity_source = $(if ([string]::IsNullOrWhiteSpace($TurnIdentity)) { '' } else { 'refused-message' })
-                fix = ("send exactly one line: '{0}' or '{0} - <your instructions>'" -f [string]$Refusal.Retype)
+                fix = $(if ([string]$Refusal.Kind -cin @('stop-answer', 'item-deferral')) { "send the line alone in its own message: '{0}'" -f [string]$Refusal.Retype }
+                    else { "send exactly one line: '{0}' or '{0} - <your instructions>'" -f [string]$Refusal.Retype })
             }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $dropJournal -Encoding UTF8
         [Console]::Error.WriteLine(("[specrew-authority] YOUR {0} WAS NOT RECORDED. {1}" -f ([string]$Refusal.Kind).ToUpperInvariant().Replace('-', ' '), $message))
     }
@@ -1440,15 +1484,48 @@ function Get-SpecrewTypedActIdentity {
 
 function Get-SpecrewStopAnswerShape {
     # The review-stop lines of FR-011 that no older recognizer reads. One line, the phrase alone. $null when none.
+    # Feature 207 round 16: ONE LINE, DECIDED HERE. The patterns fold runs of whitespace, and a line break is whitespace, so a
+    # reply that went on past its first line read as one stop line whose destination swallowed the rest. The classifier
+    # refused such a reply before asking; the writer, the read-back of the stored fields and the read-time check asked
+    # without refusing. The rule now lives in the one recognizer they all ask: text with any line break inside it is no stop
+    # line (blank lines after the line are trimmed first). Get-SpecrewItemDeferralShape reads the same way.
     [OutputType([pscustomobject])]
     param([AllowNull()][AllowEmptyString()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    if ($Text.Trim() -match '[\r\n\v\f\u0085\u2028\u2029]') { return $null }
     $line = ($Text.Trim() -replace '\s+', ' ')
     if ($line -match '(?i)^defer\s+finding\s+(?<id>\S+)\s+to\s+(?<to>\S.*?)\s*\.?$') { return [pscustomobject]@{ Answer = 'defer'; Finding = $Matches['id']; Argument = $Matches['to'] } }
     if ($line -match '(?i)^defer\s+finding\s+(?<id>\S+)\s*\.?$') { return [pscustomobject]@{ Answer = 'defer'; Finding = $Matches['id']; Argument = '' } }
     if ($line -match '(?i)^drop\s+finding\s+(?<id>\S+)\s*\.?$') { return [pscustomobject]@{ Answer = 'drop'; Finding = $Matches['id']; Argument = '' } }
     if ($line -match '(?i)^fix\s+finding\s+(?<id>\S+)\s*\.?$') { return [pscustomobject]@{ Answer = 'fix'; Finding = $Matches['id']; Argument = '' } }
     if ($line -match '(?i)^allow\s+reviewer\s+(?<host>[a-z][a-z0-9-]*)\s*\.?$') { return [pscustomobject]@{ Answer = 'allow-reviewer'; Finding = ''; Argument = $Matches['host'].ToLowerInvariant() } }
+    return $null
+}
+
+function Get-SpecrewItemDeferralShape {
+    # Feature 207 E187c (the user's decision, relayed by the reviewer session at 23:08 local, 22 Dec; the three forms approved by
+    # the user word for word, relayed 00:2x local, 23 Dec): the human's typed deferral of an item of the plan. One line, the
+    # phrase alone: `defer task <id> to <destination>`, `defer requirement <id> to <destination>`, `defer hardening <concern> to
+    # <destination>`. $null when the line is none of them; Destination '' when it names none. A concern may hold spaces and the
+    # word 'to', so a hardening line keeps everything after its kind as Rest, and the writer splits Rest against the concern
+    # rows (Item is the text before the first ' to ', for messages only).
+    [OutputType([pscustomobject])]
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    if ($Text.Trim() -match '[\r\n\v\f\u0085\u2028\u2029]') { return $null }
+    $line = (($Text.Trim() -replace '\s+', ' ').TrimEnd('.')).Trim()
+    if ($line -match '(?i)^defer (?<kind>task|requirement) (?<id>\S+) to (?<to>\S.*)$') {
+        return [pscustomobject]@{ ItemKind = $Matches['kind'].ToLowerInvariant(); Item = $Matches['id']; Destination = $Matches['to']; Rest = ('{0} to {1}' -f $Matches['id'], $Matches['to']) }
+    }
+    if ($line -match '(?i)^defer (?<kind>task|requirement) (?<id>\S+)(?: to)?$') {
+        return [pscustomobject]@{ ItemKind = $Matches['kind'].ToLowerInvariant(); Item = $Matches['id']; Destination = ''; Rest = $Matches['id'] }
+    }
+    if ($line -match '(?i)^defer hardening (?<rest>\S.*)$') {
+        $rest = $Matches['rest']
+        $split = [regex]::Match($rest, '(?i)^(?<item>\S.*?) to (?<to>\S.*)$')
+        if ($split.Success) { return [pscustomobject]@{ ItemKind = 'hardening'; Item = $split.Groups['item'].Value; Destination = $split.Groups['to'].Value; Rest = $rest } }
+        return [pscustomobject]@{ ItemKind = 'hardening'; Item = ($rest -replace '(?i) to$', ''); Destination = ''; Rest = $rest }
+    }
     return $null
 }
 
@@ -1477,14 +1554,16 @@ function Resolve-SpecrewTypedAct {
     $question = & $prop $Pending 'WorkshopQuestion'
 
     # What act, if any, the human's own standalone text is. A reader that throws is a form that cannot be read.
-    $form = $null; $shape = $null; $verdict = $null; $stop = $null
+    $form = $null; $shape = $null; $verdict = $null; $stop = $null; $itemDeferral = $null
     try {
         $form = Resolve-SpecrewApprovalForm -Text $text -HostKind $hostKind
         $own = [string]$form.Text
         if ([string]::IsNullOrWhiteSpace([string]$form.Reason) -and -not [string]::IsNullOrWhiteSpace($own)) {
             $shape = Get-SpecrewTypedAuthorityShape -Text $own
             if ($null -eq $shape -and -not (Test-SpecrewAuthorityMessageContinues -Text $own)) { $stop = Get-SpecrewStopAnswerShape -Text $own }
-            if ($null -eq $shape -and $null -eq $stop) {
+            # Feature 207 E187c: the human's typed deferral of a task, requirement or hardening concern.
+            if ($null -eq $shape -and $null -eq $stop -and -not (Test-SpecrewAuthorityMessageContinues -Text $own)) { $itemDeferral = Get-SpecrewItemDeferralShape -Text $own }
+            if ($null -eq $shape -and $null -eq $stop -and $null -eq $itemDeferral) {
                 if (-not (Get-Command Test-SpecrewHumanVerdictToken -ErrorAction SilentlyContinue)) { throw 'the boundary verdict reader is not loaded' }
                 # DA-3: the phrase starts the message. The verdict reader alone took 'I approved for tasks yesterday' as an
                 # approval of the waiting crossing, as the prompt-entry verdict path still does until T004.
@@ -1497,8 +1576,8 @@ function Resolve-SpecrewTypedAct {
         $act.Shape = 'unreadable'
         return (& $none 'form-unreadable' $true)
     }
-    $isAct = ($null -ne $shape -or $null -ne $stop -or $null -ne $verdict)
-    $act.Shape = if ($null -ne $shape) { [string]$shape.Kind } elseif ($null -ne $stop) { 'stop-answer' } elseif ($null -ne $verdict) { 'boundary-verdict' } else { '' }
+    $isAct = ($null -ne $shape -or $null -ne $stop -or $null -ne $itemDeferral -or $null -ne $verdict)
+    $act.Shape = if ($null -ne $shape) { [string]$shape.Kind } elseif ($null -ne $stop) { 'stop-answer' } elseif ($null -ne $itemDeferral) { 'item-deferral' } elseif ($null -ne $verdict) { 'boundary-verdict' } else { '' }
 
     # Who wrote it (FR-015, FR-019). Never reported: the human did not type it, so telling them it was "not recorded"
     # would be false (measure c). A compaction summary quotes the human's earlier approvals (R4, Claude 2.1.312).
@@ -1593,6 +1672,12 @@ function Resolve-SpecrewTypedAct {
         $routed = & $route 'stop-answer' $pauseId ([string]$stop.Answer) ([string]$stop.Argument)
         if (-not [string]::IsNullOrWhiteSpace([string]$stop.Finding)) { $routed.Target = ('{0}#{1}' -f $pauseId, [string]$stop.Finding) }
         return $routed
+    }
+    if ($null -ne $itemDeferral) {
+        # Feature 207 E187c: an item deferral answers nothing that waits; its writer checks the item against the plan. Without a
+        # destination it records nothing and the human is told the line to type.
+        if ([string]::IsNullOrWhiteSpace([string]$itemDeferral.Destination)) { return (& $none 'missing-destination' $true) }
+        return (& $route 'item-deferral' ('{0} {1}' -f [string]$itemDeferral.ItemKind, [string]$itemDeferral.Item) ([string]$itemDeferral.ItemKind) ([string]$itemDeferral.Rest))
     }
     # A boundary verdict pairs with the durable pending crossing, never with a marker (FR-019).
     if ($null -eq $crossing) { return (& $none 'no-pending-crossing' $true) }
@@ -1788,6 +1873,7 @@ function Get-SpecrewTypedActWriterName {
     switch ([string]$Act.Kind) {
         'top-up' { return 'Write-SpecrewAllowanceResetAuthorization' }
         'coverage-deferral' { return 'Write-SpecrewCoverageDeferralAuthorization' }
+        'item-deferral' { return 'Write-SpecrewItemDeferralAuthorization' }
         'partial-signoff' { return 'Write-SpecrewReviewSignoffOverrideAuthorization' }
         'workshop-repair' { return 'Write-SpecrewWorkshopRepairAuthorization' }
         'stop-answer' {
@@ -2219,7 +2305,228 @@ function Get-SpecrewTypedTurnNames {
     return [string[]]@($names | Select-Object -Unique)
 }
 
+function Test-SpecrewHostOrderLineMayHold {
+    # Feature 207 E169 P1 and E185 (the reviewer session's rulings, 21:25 and 21:40 on 20 Dec): WHETHER A RAW JSONL LINE CAN
+    # HOLD THE TOKEN once a JSON parser has read it. True when the line holds it as written (any case with -IgnoreCase), or
+    # when it holds a JSON unicode escape and the token matches with any of its characters written as one. JSON writes a
+    # letter, digit or hyphen only raw or as an escape, so a false answer means no parser can find the token in the line.
+    # Beta43's filter was a case-sensitive Contains in front of an IgnoreCase marker regex, and missed escaped tokens: a
+    # skipped newest marker made an older one "newest", which can turn a refusal into an acceptance.
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Line, [AllowNull()][AllowEmptyString()][string]$Token, [switch]$IgnoreCase)
+    if ([string]::IsNullOrEmpty($Line) -or [string]::IsNullOrEmpty($Token)) { return $false }
+    $comparison = if ($IgnoreCase) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if ($Line.IndexOf($Token, $comparison) -ge 0) { return $true }
+    $escapeStart = ([string][char]92) + 'u'
+    if ($Line.IndexOf($escapeStart, [StringComparison]::Ordinal) -lt 0) { return $false }
+    if ($null -eq (Get-Variable -Name 'SpecrewHostOrderTokenPatterns' -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:SpecrewHostOrderTokenPatterns = [System.Collections.Generic.Dictionary[string, regex]]::new([StringComparer]::Ordinal)
+    }
+    $patternKey = $(if ($IgnoreCase) { 'i|' } else { 'c|' }) + $Token
+    $pattern = $null
+    if (-not $script:SpecrewHostOrderTokenPatterns.TryGetValue($patternKey, [ref]$pattern)) {
+        $escaped = [regex]::Escape([string][char]92) + 'u'
+        $hexOf = {
+            # Each hex digit of the escape in either case, as JSON allows.
+            param([char]$C)
+            return ((([int]$C).ToString('x4').ToCharArray() | ForEach-Object { if ([char]::IsLetter($_)) { '[' + [char]::ToLowerInvariant($_) + [char]::ToUpperInvariant($_) + ']' } else { [string]$_ } }) -join '')
+        }
+        $pieces = foreach ($character in $Token.ToCharArray()) {
+            # With case ignored, a letter may be written as the escape of either of its cases (the reviewer session, 22:05 on
+            # 20 Dec): the IgnoreCase option folds the raw letter, never the code point inside an escape.
+            $lower = [char]::ToLowerInvariant($character); $upper = [char]::ToUpperInvariant($character)
+            $forms = if ($IgnoreCase -and $lower -cne $upper) { @($lower, $upper) } else { @($character) }
+            $escapes = @($forms | ForEach-Object { $escaped + (& $hexOf $_) })
+            '(?:' + [regex]::Escape([string]$character) + '|' + ($escapes -join '|') + ')'
+        }
+        $options = [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+        if ($IgnoreCase) { $options = $options -bor [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
+        $pattern = [regex]::new(($pieces -join ''), $options)
+        $script:SpecrewHostOrderTokenPatterns[$patternKey] = $pattern
+    }
+    return $pattern.IsMatch($Line)
+}
+
+function Resolve-SpecrewRealPath {
+    # Feature 207 E169 P3: WHERE A PATH REALLY IS - every link on the way followed, and on Windows each name as the disk
+    # spells it (a short 8.3 alias or another case gives the long name). '..' is taken as the OS takes it: by the text on
+    # Windows, on the disk after the links before it elsewhere. $null when any part does not exist or cannot be followed.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Path, [int]$Depth = 0)
+    if ([string]::IsNullOrWhiteSpace($Path) -or $Depth -gt 16) { return $null }
+    try {
+        $start = if ($IsWindows) { [IO.Path]::GetFullPath($Path) } else { [IO.Path]::Combine([IO.Directory]::GetCurrentDirectory(), $Path) }
+        $root = [IO.Path]::GetPathRoot($start)
+        if ([string]::IsNullOrEmpty($root)) { return $null }
+        $current = $root
+        $separators = [char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        foreach ($segment in $start.Substring($root.Length).Split($separators, [StringSplitOptions]::RemoveEmptyEntries)) {
+            if ($segment -ceq '.') { continue }
+            if ($segment -ceq '..') { $parent = [IO.Path]::GetDirectoryName($current); if (-not [string]::IsNullOrEmpty($parent)) { $current = $parent }; continue }
+            if ($segment.IndexOfAny([char[]]@('*', '?')) -ge 0) { return $null }
+            $next = [IO.Path]::Combine($current, $segment)
+            if ($IsWindows) {
+                $spelled = @([IO.Directory]::EnumerateFileSystemEntries($current, $segment))
+                if ($spelled.Count -ne 1) { return $null }
+                $next = [string]$spelled[0]
+            }
+            $info = if ([IO.Directory]::Exists($next)) { [IO.FileSystemInfo][IO.DirectoryInfo]::new($next) } elseif ([IO.File]::Exists($next)) { [IO.FileSystemInfo][IO.FileInfo]::new($next) } else { return $null }
+            if ($null -ne $info.LinkTarget) {
+                $target = $info.ResolveLinkTarget($true)
+                if ($null -eq $target) { return $null }
+                $next = Resolve-SpecrewRealPath -Path $target.FullName -Depth ($Depth + 1)
+                if ($null -eq $next) { return $null }
+            }
+            $current = $next
+        }
+        return $current
+    }
+    catch { return $null }
+}
+
+function Get-SpecrewHostSessionHome {
+    # Feature 207 E169 P3: the host's own folder, where its session transcripts live: Claude CLAUDE_CONFIG_DIR, else
+    # ~/.claude; Codex CODEX_HOME, else ~/.codex. $null for any other host.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$HostKey)
+    $variable = switch -CaseSensitive ($HostKey) { 'claude' { 'CLAUDE_CONFIG_DIR' } 'codex' { 'CODEX_HOME' } default { $null } }
+    if ($null -eq $variable) { return $null }
+    $set = [Environment]::GetEnvironmentVariable($variable)
+    if (-not [string]::IsNullOrWhiteSpace($set)) { return [string]$set }
+    $userHome = if ($IsWindows) { [string]$env:USERPROFILE } else { [string]$env:HOME }
+    if ([string]::IsNullOrWhiteSpace($userHome)) { $userHome = [string]$HOME }
+    if ([string]::IsNullOrWhiteSpace($userHome)) { return $null }
+    return (Join-Path $userHome ('.' + $HostKey))
+}
+
+function Test-SpecrewStoredTranscriptLocation {
+    # Feature 207 E169 P3 (the reviewer session's ruling, 21:25 on 20 Dec): A TRANSCRIPT PATH READ FROM A STORED RECORD IS
+    # READ ONLY WHERE THE HOST KEEPS ITS SESSIONS. Claude: <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/<session
+    # id>.jsonl. Codex: <CODEX_HOME or ~/.codex>/sessions/**/rollout-*-<session id>.jsonl. Never inside the project, whatever
+    # the host folder is set to. Judged on the real path (Resolve-SpecrewRealPath), so .. and links cannot move a file into
+    # place. Without a recorded session id the name must still have a session id's shape. A path the host's hook handed in
+    # during the hook is trusted as it is and does not come here. Returns { Ok; Reason; Path } - Path the real path.
+    [OutputType([pscustomobject])]
+    param(
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [AllowNull()][AllowEmptyString()][string]$TranscriptPath,
+        [AllowNull()][AllowEmptyString()][string]$SessionId,
+        [AllowNull()][AllowEmptyString()][string]$ProjectRoot
+    )
+    $refuse = { param([string]$Why) [pscustomobject]@{ Ok = $false; Reason = ('transcript-location:' + $Why); Path = $null } }
+    $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
+    $homePath = Get-SpecrewHostSessionHome -HostKey $hostKey
+    if ($null -eq $homePath) { return (& $refuse 'host-keeps-no-sessions') }
+    $real = Resolve-SpecrewRealPath -Path $TranscriptPath
+    if ($null -eq $real) { return (& $refuse 'unresolvable') }
+    $homeReal = Resolve-SpecrewRealPath -Path $homePath
+    if ($null -eq $homeReal) { return (& $refuse 'host-folder-unresolvable') }
+    if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction SilentlyContinue)) {
+        $pathIdentityHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'continuous-co-review/path-identity.ps1'
+        if (Test-Path -LiteralPath $pathIdentityHelper -PathType Leaf) { . $pathIdentityHelper }
+    }
+    $comparisonFor = {
+        # Case from the volume, through the path-identity primitive; when it cannot tell, the direction that refuses more.
+        param([string]$At, [string]$WhenUndetermined)
+        $fallback = if ($WhenUndetermined -ceq 'same') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction SilentlyContinue)) { return $fallback }
+        try { return (Get-ContinuousCoReviewPathComparison -Path $At -WhenUndetermined $WhenUndetermined) } catch { return $fallback }
+    }
+    $isWithin = { param([string]$Child, [string]$Parent, [StringComparison]$How) $p = $Parent.TrimEnd([char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)); return ([string]::Equals($Child, $p, $How) -or $Child.StartsWith($p + [IO.Path]::DirectorySeparatorChar, $How)) }
+    if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
+        $projectReal = Resolve-SpecrewRealPath -Path $ProjectRoot
+        if ($null -eq $projectReal) { return (& $refuse 'project-unresolvable') }
+        if (& $isWithin $real $projectReal (& $comparisonFor $projectReal 'same')) { return (& $refuse 'inside-project') }
+    }
+    $how = & $comparisonFor $homeReal 'distinct'
+    $guidShape = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+    $sid = ([string]$SessionId).Trim()
+    if (-not [string]::IsNullOrEmpty($sid) -and $sid -cnotmatch ('^' + $guidShape + '$')) { return (& $refuse 'session-id-malformed') }
+    $name = [IO.Path]::GetFileName($real)
+    if ($hostKey -ceq 'claude') {
+        $folder = [IO.Path]::GetDirectoryName($real)
+        $projects = [IO.Path]::Combine($homeReal, 'projects')
+        if ([string]::IsNullOrEmpty($folder) -or -not [string]::Equals([IO.Path]::GetDirectoryName($folder), $projects, $how)) { return (& $refuse 'outside-host-sessions') }
+        $named = if ([string]::IsNullOrEmpty($sid)) { $name -cmatch ('^' + $guidShape + '\.jsonl$') } else { $name -ceq ($sid + '.jsonl') }
+        if (-not $named) { return (& $refuse 'not-the-session-file') }
+    }
+    else {
+        if (-not (& $isWithin $real ([IO.Path]::Combine($homeReal, 'sessions')) $how) -or [string]::Equals($real, [IO.Path]::Combine($homeReal, 'sessions'), $how)) { return (& $refuse 'outside-host-sessions') }
+        $named = if ([string]::IsNullOrEmpty($sid)) { $name -cmatch ('^rollout-.+-' + $guidShape + '\.jsonl$') } else { $name.StartsWith('rollout-', [StringComparison]::Ordinal) -and $name.EndsWith(('-' + $sid + '.jsonl'), [StringComparison]::Ordinal) }
+        if (-not $named) { return (& $refuse 'not-the-session-file') }
+    }
+    return [pscustomobject]@{ Ok = $true; Reason = 'located'; Path = $real }
+}
+
+function Get-SpecrewHostOrderMemoKey {
+    # Feature 207 E169 P1 (ruling (b)): the key of the guard's shared result, from everything its decision reads: the mode,
+    # the host, the turn's ids, the boundary and crossing, each transcript the scan can read (path, length, last write) and
+    # the project's start-context (its bytes, which the time rule reads). $null when the call is not shared: a prompt-time
+    # read (it reads the clock), or anything that cannot be read for the key. P3: the session id and the host's folder, which
+    # the answered mode's location rule reads.
+    [OutputType([string])]
+    param([string]$HostKey, [string]$TranscriptPath, $Turn, [string]$ToBoundary, [string]$CrossingId, [string]$CurrentTranscriptPath, [string]$ProjectRoot, [string]$Mode, [bool]$PromptTime, [string]$SessionId)
+    if ($PromptTime) { return $null }
+    try {
+        $stat = { param([string]$Path) if ([string]::IsNullOrWhiteSpace($Path) -or -not [IO.File]::Exists($Path)) { return '-' }; $i = [IO.FileInfo]::new([IO.Path]::GetFullPath($Path)); return ('{0}|{1}|{2}' -f $i.FullName, $i.Length, $i.LastWriteTimeUtc.Ticks) }
+        $get = { param($n) if ($null -ne $Turn -and $Turn.PSObject.Properties[$n]) { [string]$Turn.$n } else { '' } }
+        $parts = [System.Collections.Generic.List[string]]::new()
+        foreach ($value in @($Mode, $HostKey, (& $get 'record_uuid').Trim(), (& $get 'message_id').Trim(), ([string]$ToBoundary).Trim().ToLowerInvariant(), ([string]$CrossingId).Trim().ToLowerInvariant(), ([string]$SessionId).Trim(), [string](Get-SpecrewHostSessionHome -HostKey $HostKey))) { $parts.Add([string]$value) | Out-Null }
+        $parts.Add((& $stat $TranscriptPath)) | Out-Null
+        $parts.Add((& $stat $CurrentTranscriptPath)) | Out-Null
+        if ($HostKey -ceq 'claude' -and -not [string]::IsNullOrWhiteSpace($TranscriptPath) -and [IO.File]::Exists($TranscriptPath)) {
+            $siblings = @([IO.Directory]::EnumerateFiles([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($TranscriptPath)), '*.jsonl') | Sort-Object -Property { $_ } -CaseSensitive)
+            foreach ($sibling in $siblings) { $parts.Add((& $stat $sibling)) | Out-Null }
+        }
+        $context = '-'
+        if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
+            $contextFile = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/start-context.json'
+            $context = [IO.Path]::GetFullPath($ProjectRoot) + '|'
+            if ([IO.File]::Exists($contextFile)) { $context += [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($contextFile))) }
+        }
+        $parts.Add($context) | Out-Null
+        return ($parts -join [string][char]31)
+    }
+    catch { return $null }
+}
+
 function Test-SpecrewCitedVerdictAfterPacket {
+    # Feature 207 E169 P1 (the reviewer session's ruling (b), 21:25 on 20 Dec): THE HOST-ORDER GUARD, WITH ITS RESULT SHARED IN
+    # THIS PROCESS. The readers of one boundary sync each ask the same question; the first call scans and the others reuse its
+    # answer while nothing the decision reads has changed (Get-SpecrewHostOrderMemoKey). Process memory only, never written to
+    # disk. The decision itself is Invoke-SpecrewCitedVerdictOrderScan's.
+    [OutputType([pscustomobject])]
+    param(
+        [AllowNull()][AllowEmptyString()][string]$HostKind,
+        [AllowNull()][AllowEmptyString()][string]$TranscriptPath,
+        [AllowNull()]$Turn,
+        [AllowNull()][AllowEmptyString()][string]$ToBoundary,
+        [AllowNull()][AllowEmptyString()][string]$CrossingId,
+        [AllowNull()][AllowEmptyString()][string]$CurrentTranscriptPath,
+        [AllowNull()][AllowEmptyString()][string]$ProjectRoot,
+        [switch]$PromptTime,
+        # Feature 207 E169 P3: 'waiting' (the crossing waiting now, read during the hook) or 'answered' (which packet a stored
+        # verdict's turn answered, for a later reader; its transcript path comes from a stored record, so its location is
+        # checked). SessionId is the recorded session, which names the host's transcript file.
+        [ValidateSet('waiting', 'answered')][string]$Mode = 'waiting',
+        [AllowNull()][AllowEmptyString()][string]$SessionId
+    )
+    $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
+    $readEveryLine = $null -ne (Get-Variable -Name 'SpecrewHostOrderReadEveryLine' -Scope Script -ErrorAction SilentlyContinue) -and [bool]$script:SpecrewHostOrderReadEveryLine
+    $key = if ($readEveryLine) { $null } else { Get-SpecrewHostOrderMemoKey -HostKey $hostKey -TranscriptPath $TranscriptPath -Turn $Turn -ToBoundary $ToBoundary -CrossingId $CrossingId -CurrentTranscriptPath $CurrentTranscriptPath -ProjectRoot $ProjectRoot -Mode $Mode -PromptTime ([bool]$PromptTime -and $Mode -ceq 'waiting') -SessionId $SessionId }
+    if ($null -eq (Get-Variable -Name 'SpecrewHostOrderMemo' -Scope Script -ErrorAction SilentlyContinue) -or $null -eq $script:SpecrewHostOrderMemo) {
+        $script:SpecrewHostOrderMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    }
+    $known = $null
+    if ($null -ne $key -and $script:SpecrewHostOrderMemo.TryGetValue($key, [ref]$known)) {
+        return [pscustomobject]@{ Ok = [bool]$known.Ok; Applies = [bool]$known.Applies; Reason = [string]$known.Reason }
+    }
+    $decided = Invoke-SpecrewCitedVerdictOrderScan @PSBoundParameters
+    if ($null -ne $key) { $script:SpecrewHostOrderMemo[$key] = [pscustomobject]@{ Ok = [bool]$decided.Ok; Applies = [bool]$decided.Applies; Reason = [string]$decided.Reason } }
+    return $decided
+}
+
+function Invoke-SpecrewCitedVerdictOrderScan {
     # Feature 207 E84a (i) (the reviewer session's rulings C1 and C2, 13 Dec): HOST ORDER IS THE MAIN GUARD FOR A CITED
     # BOUNDARY VERDICT. It counts only when the newest packet marker for its boundary - searched by the host's own record
     # time across the cited turn's transcript, the session files beside it, and the current transcript - names the
@@ -2239,11 +2546,24 @@ function Test-SpecrewCitedVerdictAfterPacket {
         [AllowNull()][AllowEmptyString()][string]$CurrentTranscriptPath,
         # Feature 207 E84a P1: where the waiting crossing's recorded time is read, when no packet can be.
         [AllowNull()][AllowEmptyString()][string]$ProjectRoot,
-        [switch]$PromptTime
+        [switch]$PromptTime,
+        [ValidateSet('waiting', 'answered')][string]$Mode = 'waiting',
+        [AllowNull()][AllowEmptyString()][string]$SessionId
     )
     $result = { param([bool]$Ok, [bool]$Applies, [string]$Reason) [pscustomobject]@{ Ok = $Ok; Applies = $Applies; Reason = $Reason } }
     $hostKey = ([string]$HostKind).Trim().ToLowerInvariant()
     if ($hostKey -cnotin @('claude', 'codex')) { return (& $result $true $false 'host-order-not-applicable') }
+    $answered = $Mode -ceq 'answered'
+    if ($answered) {
+        # Feature 207 E169 P3: a stored record's path - nothing is read until it is shown to be the host's own session file,
+        # and from then on its real path is the one read. A stored entry names its crossing; one that does not is refused.
+        $PromptTime = $false
+        if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not [IO.File]::Exists($TranscriptPath)) { return (& $result $false $true 'no-transcript') }
+        $located = Test-SpecrewStoredTranscriptLocation -HostKind $hostKey -TranscriptPath $TranscriptPath -SessionId $SessionId -ProjectRoot $ProjectRoot
+        if (-not $located.Ok) { return (& $result $false $true ([string]$located.Reason)) }
+        $TranscriptPath = [string]$located.Path
+        if ([string]::IsNullOrWhiteSpace($CrossingId)) { return (& $result $false $true 'entry-names-no-crossing') }
+    }
     if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not [IO.File]::Exists($TranscriptPath)) {
         # A prompt-time read with no transcript names no record to place; a cited record must be in its transcript.
         if ($PromptTime) { return (& $result $true $false 'no-transcript-at-prompt') }
@@ -2273,13 +2593,25 @@ function Test-SpecrewCitedVerdictAfterPacket {
     # Where the cited record sits in its file: its line and its host time.
     $citedLine = -1; $citedTime = $null; $lineCount = 0
     $index = 0
+    # Feature 207 E169 P1 and E185: each line is tested once, inline, before anything else - the token as written, or any JSON
+    # unicode escape - and only a line that passes is checked exactly (Test-SpecrewHostOrderLineMayHold) and parsed. The test
+    # holds for every line a parser can accept, so the scan decides as one that parses every line; the per-line statements
+    # it skips were most of the guard's time (10.8 s on a 106,031-line transcript). The differential tests set
+    # SpecrewHostOrderReadEveryLine to read every line, as their oracle.
+    $readEveryLine = $null -ne (Get-Variable -Name 'SpecrewHostOrderReadEveryLine' -Scope Script -ErrorAction SilentlyContinue) -and [bool]$script:SpecrewHostOrderReadEveryLine
+    $script:SpecrewHostOrderScanCount = 1 + $(if ($null -ne (Get-Variable -Name 'SpecrewHostOrderScanCount' -Scope Script -ErrorAction SilentlyContinue) -and $null -ne $script:SpecrewHostOrderScanCount) { [int]$script:SpecrewHostOrderScanCount } else { 0 })
+    $escapeStart = ([string][char]92) + 'u'
+    $needle = if ($hostKey -ceq 'claude') { $recordUuid } else { $messageId }
+    if ([string]::IsNullOrEmpty($needle)) { $needle = $null }
     foreach ($line in [IO.File]::ReadLines($citedFile)) {
         $index++
+        if ($null -eq $needle -or $citedLine -ge 0) { continue }
+        if (-not $readEveryLine -and -not $line.Contains($needle) -and -not $line.Contains($escapeStart)) { continue }
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        $hit = $false
-        if ($hostKey -ceq 'claude' -and -not [string]::IsNullOrWhiteSpace($recordUuid) -and $line.Contains($recordUuid)) { $hit = $true }
-        elseif ($hostKey -ceq 'codex' -and -not [string]::IsNullOrWhiteSpace($messageId) -and $line.Contains($messageId) -and $line.Contains('turn_context')) { $hit = $true }
-        if (-not $hit -or $citedLine -ge 0) { continue }
+        if (-not $readEveryLine) {
+            if (-not (Test-SpecrewHostOrderLineMayHold -Line $line -Token $needle)) { continue }
+            if ($hostKey -ceq 'codex' -and -not (Test-SpecrewHostOrderLineMayHold -Line $line -Token 'turn_context')) { continue }
+        }
         $o = $null
         try { $o = $line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
         $match = if ($hostKey -ceq 'claude') { $o.PSObject.Properties['uuid'] -and [string]$o.uuid -ceq $recordUuid }
@@ -2292,6 +2624,71 @@ function Test-SpecrewCitedVerdictAfterPacket {
         if (-not $PromptTime) { return (& $result $false $true 'turn-not-in-transcript') }
         $citedLine = $lineCount + 1
         $citedTime = [DateTimeOffset]::UtcNow
+    }
+
+    # A line's packet marker for this boundary, read as the host wrote it: { Time; Crossing }, or $null. An assistant record
+    # only - a typed message quoting a marker presents nothing - and its content's last marker.
+    $markerOf = {
+        param([string]$Line)
+        if ([string]::IsNullOrWhiteSpace($Line)) { return $null }
+        if (-not $readEveryLine -and -not (Test-SpecrewHostOrderLineMayHold -Line $Line -Token 'SPECREW-VERDICT-BOUNDARY' -IgnoreCase)) { return $null }
+        $o = $null
+        try { $o = $Line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { return $null }
+        $content = $null
+        if ($hostKey -ceq 'claude') {
+            if ([string](Get-SpecrewConversationProp $o 'type') -cne 'assistant' -or -not $o.PSObject.Properties['message'] -or $null -eq $o.message) { return $null }
+            $content = Get-SpecrewConversationProp $o.message 'content'
+        }
+        else {
+            $payload = Get-SpecrewConversationProp $o 'payload'
+            if ([string](Get-SpecrewConversationProp $o 'type') -cne 'response_item' -or $null -eq $payload -or [string](Get-SpecrewConversationProp $payload 'role') -cne 'assistant') { return $null }
+            $content = Get-SpecrewConversationProp $payload 'content'
+        }
+        $found = $markerRx.Matches(((Get-SpecrewConversationContentText -Content $content) -join "`n"))
+        if ($found.Count -eq 0) { return $null }
+        $marker = $found[$found.Count - 1]
+        if ($marker.Groups[2].Value.Trim().ToLowerInvariant() -cne $to) { return $null }
+        return [pscustomobject]@{ Time = (& $readTime $o); Crossing = $marker.Groups[3].Value.Trim().ToLowerInvariant() }
+    }
+
+    if ($answered) {
+        # Feature 207 E169 P3 (the reviewer session's ruling, 21:25 on 20 Dec): WHICH PACKET THE TURN ANSWERED - the newest
+        # marker for the boundary before the cited record. In its own file that is the last one above it; on Claude, a
+        # session file beside it may hold a newer one written before the turn (an approval typed in a fresh session answers
+        # the packet the previous session showed). Packets after the turn - the crossings that came next - do not matter.
+        $answeredMarker = $null
+        $index = 0
+        foreach ($line in [IO.File]::ReadLines($citedFile)) {
+            $index++
+            if ($index -ge $citedLine) { break }
+            if (-not $readEveryLine -and $line.IndexOf('SPECREW-VERDICT-BOUNDARY', [StringComparison]::OrdinalIgnoreCase) -lt 0 -and -not $line.Contains($escapeStart)) { continue }
+            $read = & $markerOf $line
+            if ($null -ne $read) { $answeredMarker = $read }
+        }
+        # A marker with no host time cannot be ordered against another file's; then the cited file's own order decides.
+        if ($hostKey -ceq 'claude' -and $null -ne $citedTime -and ($null -eq $answeredMarker -or $null -ne $answeredMarker.Time)) {
+            try {
+                foreach ($sibling in [IO.Directory]::EnumerateFiles([IO.Path]::GetDirectoryName($citedFile), '*.jsonl')) {
+                    $full = [IO.Path]::GetFullPath($sibling)
+                    if (& $samePath $full $citedFile) { continue }
+                    # A link in the host's folder is not one of its session files.
+                    if ($null -ne [IO.FileInfo]::new($full).LinkTarget) { continue }
+                    # A file last written before the newest marker so far cannot hold a newer one.
+                    if ($null -ne $answeredMarker -and [IO.File]::GetLastWriteTimeUtc($full) -lt $answeredMarker.Time.UtcDateTime) { continue }
+                    foreach ($line in [IO.File]::ReadLines($full)) {
+                        if (-not $readEveryLine -and $line.IndexOf('SPECREW-VERDICT-BOUNDARY', [StringComparison]::OrdinalIgnoreCase) -lt 0 -and -not $line.Contains($escapeStart)) { continue }
+                        $read = & $markerOf $line
+                        if ($null -eq $read -or $null -eq $read.Time -or $read.Time -ge $citedTime) { continue }
+                        if ($null -eq $answeredMarker -or $read.Time -gt $answeredMarker.Time) { $answeredMarker = $read }
+                    }
+                }
+            }
+            catch { $null = $_ }
+        }
+        if ($null -eq $answeredMarker) { return (& $result $false $true 'no-answered-packet') }
+        if ([string]::IsNullOrWhiteSpace($answeredMarker.Crossing)) { return (& $result $false $true 'answered-packet-names-no-crossing') }
+        if ($answeredMarker.Crossing -cne ([string]$CrossingId).Trim().ToLowerInvariant()) { return (& $result $false $true 'answered-another-crossing') }
+        return (& $result $true $true 'answered-packet')
     }
 
     # Every packet marker for this boundary, in the cited file, the session files beside it written since the turn, and the
@@ -2319,30 +2716,14 @@ function Test-SpecrewCitedVerdictAfterPacket {
         $index = 0
         foreach ($line in [IO.File]::ReadLines($file)) {
             $index++
-            if ([string]::IsNullOrWhiteSpace($line) -or -not $line.Contains('SPECREW-VERDICT-BOUNDARY')) { continue }
-            $o = $null
-            try { $o = $line | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
-            # An assistant record only: a typed message quoting a marker presents nothing.
-            $content = $null
-            if ($hostKey -ceq 'claude') {
-                if ([string](Get-SpecrewConversationProp $o 'type') -cne 'assistant' -or -not $o.PSObject.Properties['message'] -or $null -eq $o.message) { continue }
-                $content = Get-SpecrewConversationProp $o.message 'content'
-            }
-            else {
-                $payload = Get-SpecrewConversationProp $o 'payload'
-                if ([string](Get-SpecrewConversationProp $o 'type') -cne 'response_item' -or $null -eq $payload -or [string](Get-SpecrewConversationProp $payload 'role') -cne 'assistant') { continue }
-                $content = Get-SpecrewConversationProp $payload 'content'
-            }
-            $parts = Get-SpecrewConversationContentText -Content $content
-            $text = $parts -join "`n"
-            $found = $markerRx.Matches($text)
-            if ($found.Count -eq 0) { continue }
-            $marker = $found[$found.Count - 1]
-            if ($marker.Groups[2].Value.Trim().ToLowerInvariant() -cne $to) { continue }
-            $time = & $readTime $o
+            # E169 P1 and E185: the marker in any case, as the marker regex reads it, or a line with a JSON unicode escape.
+            if (-not $readEveryLine -and $line.IndexOf('SPECREW-VERDICT-BOUNDARY', [StringComparison]::OrdinalIgnoreCase) -lt 0 -and -not $line.Contains($escapeStart)) { continue }
+            $read = & $markerOf $line
+            if ($null -eq $read) { continue }
+            $time = $read.Time
             # A marker with no host time is placed by its line in the cited file; in another file it cannot be placed.
             if ($null -eq $time -and -not $isCited) { continue }
-            $candidate = [pscustomobject]@{ File = $file; Line = $index; Time = $time; Crossing = $marker.Groups[3].Value.Trim().ToLowerInvariant(); IsCited = $isCited }
+            $candidate = [pscustomobject]@{ File = $file; Line = $index; Time = $time; Crossing = $read.Crossing; IsCited = $isCited }
             if ($null -eq $newest) { $newest = $candidate; continue }
             $later = if ($null -ne $candidate.Time -and $null -ne $newest.Time -and $candidate.Time -ne $newest.Time) { $candidate.Time -gt $newest.Time }
             elseif ((& $samePath $candidate.File $newest.File)) { $candidate.Line -gt $newest.Line }
@@ -2826,6 +3207,8 @@ function Write-SpecrewAuthorityNotRecordedReport {
         # Feature 207 E100: what IS waiting for a reply when the act found nothing of its own kind waiting (the boundary
         # crossing, named), so the line can say where the human's answer is wanted. Empty when nothing waits.
         [AllowEmptyString()][string]$Waiting = '',
+        # Feature 207 E187c: what the item deferral's writer found (why it refused, or what it recorded), in its own words.
+        [AllowEmptyString()][string]$Detail = '',
         [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
     )
     $journal = Get-SpecrewAuthorityNotRecordedJournalPath -ProjectRoot $ProjectRoot
@@ -2843,9 +3226,13 @@ function Write-SpecrewAuthorityNotRecordedReport {
         (([pscustomobject][ordered]@{
                 event = 'authority-phrase-not-recorded'; phrase = [string]$Shape.Kind; reason = $Reason
                 retype = [string]$Shape.Retype; typed = [string]$Typed; choice = $shapeChoice; entry_key = $EntryKey; host_kind = [string]$HostKind
-                session_id = [string]$SessionId; waiting = [string]$Waiting; recorded_at = $NowUtc
+                session_id = [string]$SessionId; waiting = [string]$Waiting; detail = [string]$Detail; recorded_at = $NowUtc
             }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
-        if ($Reason -ceq 'no-stop-waiting') {
+        if ([string]$Shape.Kind -ceq 'item-deferral') {
+            $said = if ($Reason -ceq 'item-deferral-recorded') { 'RECORDED' } else { 'WAS NOT RECORDED' }
+            [Console]::Error.WriteLine(("[specrew-authority] '{0}' {1}: {2}" -f $(if ($Typed) { $Typed } else { [string]$Shape.Retype }), $said, $(if ($Detail) { $Detail } else { $Reason })))
+        }
+        elseif ($Reason -ceq 'no-stop-waiting') {
             [Console]::Error.WriteLine(("[specrew-authority] '{0}' WAS NOT RECORDED: no review stop is waiting for an answer now." -f [string]$Shape.Retype))
         }
         elseif ($Reason -ceq 'retired-act' -and $shapeChoice -ceq 'abandon') {
@@ -2871,6 +3258,8 @@ function Test-SpecrewNotRecordedReportSettled {
     [OutputType([bool])]
     param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)]$Row)
     try {
+        # Feature 207 E187c: an item deferral's line says what happened to it, recorded or refused, so it is never settled away.
+        if ([string]$Row.phrase -ceq 'item-deferral') { return $false }
         if ([string]$Row.phrase -ceq 'boundary-verdict') {
             if (-not (Get-Command Get-SpecrewPendingVerdictState -ErrorAction SilentlyContinue)) { return $false }
             $pending = Get-SpecrewPendingVerdictState -ProjectRoot $ProjectRoot
@@ -2937,7 +3326,19 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
             $typed = if ($row.PSObject.Properties['typed'] -and -not [string]::IsNullOrWhiteSpace([string]$row.typed)) { [string]$row.typed } else { [string]$row.retype }
             # Feature 203 T006 (FR-026): each reason in its own words - what Specrew looked for, and what it took the message for.
             $readsAs = if ([string]$row.phrase -ceq 'allowance-reset') { 'a reset of a spent review allowance, and no review is paused waiting for one' } else { 'an answer to a review stop, and no review stop is waiting for one' }
-            if ($reason -ceq 'form-unreadable') {
+            $detail = if ($row.PSObject.Properties['detail']) { ([string]$row.detail).Trim() } else { '' }
+            if ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-recorded') {
+                ("Specrew: your '{0}' is recorded: {1}" -f $typed, $detail)
+            }
+            elseif ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'missing-destination') {
+                $itemShape = Get-SpecrewItemDeferralShape -Text $typed
+                $what = if ($null -eq $itemShape) { 'an item' } elseif ([string]$itemShape.ItemKind -ceq 'hardening') { 'a hardening concern' } else { 'a ' + [string]$itemShape.ItemKind }
+                ("Specrew: your '{0}' was received but not recorded - deferring {1} needs a destination, so nothing was deferred. Nothing you wrote is lost. To defer it, type: '{2}'." -f $typed, $what, [string]$row.retype)
+            }
+            elseif ([string]$row.phrase -ceq 'item-deferral' -and -not [string]::IsNullOrWhiteSpace($detail)) {
+                ("Specrew: your '{0}' was not recorded - {1}" -f $typed, $detail)
+            }
+            elseif ($reason -ceq 'form-unreadable') {
                 ("Specrew: your '{0}' was received but not recorded - Specrew could not read the message to tell what it approves, so it approved nothing. Nothing you wrote is lost. To record it, type it again on its own: '{0}'." -f $typed)
             }
             elseif ($reason -ceq 'no-stop-waiting') {
@@ -3212,7 +3613,8 @@ function Get-SpecrewCitedTurnProofContext {
     #   - history (a ledger row without a prompt event under the record's base key) and the id-and-text key itself: the
     #     key carries the message ID, so the message-ID scan finds the record and refuses ('competitor');
     #   - the uuid: a newer user line with this record's uuid sits under the same hook output and is bound with it; any
-    #     user line with the uuid after the chosen one refuses ('competitor', E167). An exact duplicate is refused by the
+    #     user line with the uuid after the chosen one refuses ('competitor', E167), and so does a queued message (a
+    #     queued_command attachment) with the uuid after it ('competitor', E152 in round 9). An exact duplicate is refused by the
     #     message-ID scan as well, so a duplicated line is never proved (it costs a transcript read, never a wrong answer);
     #   - a key written with a \u escape, which a byte scan cannot see: the escape guards refuse ('escaped').
     # tests/unit/cited-turn-proof.tests.ps1 case 24 holds one row per route; a route found later is one more row there.
@@ -3271,6 +3673,10 @@ function Get-SpecrewCitedTurnProofContext {
             $attachment = & $prop $r 'attachment'
             $attachmentType = [string](& $prop $attachment 'type')
             $childUuid = [string](& $prop $r 'uuid')
+            # E152, round 9 (finding-cb095654c75dc451): a queued message is a candidate of the full reader under its own uuid,
+            # whatever its sender fields say. A newer one with this record's uuid is bound through the same hook output, and the
+            # lookup takes it, exactly as it takes a newer user line with the uuid above.
+            if ($attachmentType -ceq 'queued_command' -and $line.Start -gt $chosen.Start -and $childUuid -ceq $RecordUuid) { return (& $refuse 'competitor') }
             if ($attachmentType -ceq 'queued_command' -or [string]::IsNullOrWhiteSpace($childUuid)) { continue }
             $parent = [string](& $prop $r 'parentUuid')
             if (-not $inChain.Contains($parent)) { continue }
@@ -3799,12 +4205,17 @@ function Test-SpecrewAuthorizationRecordSender {
 function Test-SpecrewAuthorizationRecordMatchesTurn {
     # Feature 203 T013 (maintainer ruling 2026-11-12): does the record say what the turn it cites said? $true when the
     # record's kind is the turn's act and its text is the turn's own line (whitespace normalized; the turn may carry a
-    # same-line instruction after the phrase). A judgment answer keeps no text (FR-023), so only its kind is checked.
+    # same-line instruction after the phrase).
     [OutputType([bool])]
     param([AllowNull()]$Record, [AllowNull()]$Turn)
     if ($null -eq $Record -or $null -eq $Turn) { return $false }
     $get = { param($o, $n) if ($o -is [System.Collections.IDictionary]) { $o[$n] } elseif ($null -ne $o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
-    $norm = { param($t) (([string]$t) -replace '\s+', ' ').Trim().ToLowerInvariant() }
+    # Feature 207 round 16 (finding-9b4c3d28f313a987): in a stop line, an item deferral and a free answer every letter is part of
+    # what the line says. A finding's id is matched as typed, and a destination and an answer are kept as typed, so a capture
+    # rewritten in other letter case says another line. These are compared as typed, runs of whitespace apart. A fixed phrase
+    # names its target with no word of the human's own choosing, so its letter case is not part of what it says.
+    $asTyped = ([string](& $get $Record 'fact_type')) -cin @('review-stop-answer', 'item-deferral')
+    $norm = { param($t) $folded = (([string]$t) -replace '\s+', ' ').Trim(); if ($asTyped) { $folded } else { $folded.ToLowerInvariant() } }
     $turnText = [string](& $get $Turn 'text')
     $own = $turnText
     try { $form = Resolve-SpecrewApprovalForm -Text $turnText -HostKind ([string](& $get $Turn 'host')); if (-not [string]::IsNullOrWhiteSpace([string]$form.Text)) { $own = [string]$form.Text } } catch { $own = $turnText }
@@ -3814,6 +4225,7 @@ function Test-SpecrewAuthorizationRecordMatchesTurn {
     try { $shape = Get-SpecrewTypedAuthorityShape -Text $own } catch { $shape = $null }
     if ($null -ne $shape) { $turnKind = [string]$shape.Kind }
     elseif ($null -ne (Get-SpecrewStopAnswerShape -Text $own)) { $turnKind = 'stop-answer' }
+    elseif ($null -ne (Get-SpecrewItemDeferralShape -Text $own)) { $turnKind = 'item-deferral' }
     elseif ((Get-Command Test-SpecrewHumanVerdictToken -ErrorAction SilentlyContinue) -and [bool](Test-SpecrewHumanVerdictToken -Text $own).IsApproval) { $turnKind = 'boundary-verdict' }
     # The record's kind.
     $factType = [string](& $get $Record 'fact_type')
@@ -3823,6 +4235,7 @@ function Test-SpecrewAuthorizationRecordMatchesTurn {
         'review-stop-answer' { @('stop-answer', 'pause-decision') }
         'review-signoff-partial-override' { @('partial-review-signoff') }
         'coverage-deferral' { @('coverage-deferral') }
+        'item-deferral' { @('item-deferral') }
         'workshop-repair' { @('workshop-repair') }
         default {
             if (-not [string]::IsNullOrWhiteSpace([string](& $get $Record 'to_boundary'))) { @('boundary-verdict') }
@@ -3840,12 +4253,33 @@ function Test-SpecrewAuthorizationRecordMatchesTurn {
         return $false
     }
     $answer = [string](& $get $Record 'answer')
-    if ($factType -ceq 'review-stop-answer' -and $answer -ceq 'judgment') { return $true }
-    if (@($recordKinds).Count -gt 0 -and @($recordKinds) -cnotcontains $turnKind) { return $false }
     $recordText = & $norm (& $get $Record 'verdict_text')
+    if ($asTyped) {
+        # Feature 207 round 16 (finding-1bd7f6c402107dac): ONE READING. The act of the turn behind a stop line, a free answer or an
+        # item deferral is the act the capture's own classifier reads in it (Resolve-SpecrewTypedAct, with a judgment stop
+        # waiting, where every stop line and any other reply has an act). The chain above is a second reading: it took a reply
+        # that opens with a first-person approval for a boundary verdict, so the answer the capture stored at a judgment stop was
+        # refused here at every launch; and it read a quoted stop line as the line. With one reading, a line the capture took
+        # is never refused here for its act, and a turn the capture took for something else backs no record of another act.
+        # Round 15 (finding-9b4c3d28f313a987): a free answer is an act of the TURN, never of the record. A record of one that
+        # names no text is matched by that act alone; one that holds a text must hold the turn's.
+        $typed = Resolve-SpecrewTypedAct -Turn ([pscustomobject]@{ host = [string](& $get $Turn 'host'); message_id = 'record-check'; message_identity = 'declared'; origin = 'typed-user'; text = $turnText }) `
+            -Pending ([pscustomobject]@{ Crossing = $null; Pause = [pscustomobject]@{ Kind = 'c-judgment'; Id = 'record-check' }; WorkshopQuestion = $null })
+        $typedKind = [string]$typed.Kind
+        $typedFree = ($typedKind -ceq 'stop-answer' -and [string]$typed.Answer -ceq 'judgment')
+        if ($factType -ceq 'item-deferral') { if ($typedKind -cne 'item-deferral') { return $false } }
+        elseif ($answer -ceq 'judgment') {
+            if (-not $typedFree) { return $false }
+            if ([string]::IsNullOrWhiteSpace($recordText)) { return $true }
+        }
+        elseif ($typedKind -cne 'stop-answer' -or $typedFree) { return $false }
+    }
+    elseif (@($recordKinds).Count -gt 0 -and @($recordKinds) -cnotcontains $turnKind) { return $false }
     if ([string]::IsNullOrWhiteSpace($recordText)) { return $false }
     foreach ($said in @((& $norm $own), (& $norm $turnText))) {
         if ($said -ceq $recordText) { return $true }
+        # Every word of these two lines counts (a destination, a free answer), so a shorter text is another line.
+        if ($factType -cin @('review-stop-answer', 'item-deferral')) { continue }
         if ($said.StartsWith($recordText + ' ') -or $said.StartsWith($recordText + '-')) { return $true }
     }
     return $false
@@ -4236,6 +4670,26 @@ function Write-SpecrewStopAnswerAuthorization {
     return $fact
 }
 
+function Set-SpecrewStopAnswerFieldsFromText {
+    # Feature 207 round 14 (finding-9b4c3d28f313a987): the capture file is writable, and answer, finding and argument are only
+    # a reading of the typed text. The text is what the hash and the sender check cover, so the three are read from it again,
+    # by the recognizer the capture used, and the stored ones are never acted on. Text that is no stop line is an answer in
+    # the human's own words, which only a judgment stop takes. $false when the record is neither. Run before the sender
+    # check, which reads the answer.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Fact)
+    $value = { param($name) if ($Fact.PSObject.Properties[$name]) { [string]$Fact.$name } else { '' } }
+    $shape = Get-SpecrewStopAnswerShape -Text (& $value 'verdict_text')
+    if ($null -ne $shape) { $answer = [string]$shape.Answer; $finding = [string]$shape.Finding; $argument = [string]$shape.Argument }
+    elseif ((& $value 'answer') -ceq 'judgment' -and (& $value 'stop_kind') -ceq 'c-judgment') { $answer = 'judgment'; $finding = ''; $argument = '' }
+    else { return $false }
+    if ($answer -ceq 'defer' -and [string]::IsNullOrWhiteSpace($argument)) { return $false }
+    $Fact | Add-Member -NotePropertyName answer -NotePropertyValue $answer -Force
+    $Fact | Add-Member -NotePropertyName finding -NotePropertyValue $finding -Force
+    $Fact | Add-Member -NotePropertyName argument -NotePropertyValue $argument -Force
+    return $true
+}
+
 function Get-SpecrewStopAnswerAuthorizations {
     # The unspent typed stop lines bound to one stop, oldest first, each with its path. A record whose text does not hash to
     # its recorded hash, or that is not the human's, is not authority and is skipped. Given -CampaignId (iteration review
@@ -4249,6 +4703,7 @@ function Get-SpecrewStopAnswerAuthorizations {
         try { $fact = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
         if ($null -eq $fact -or [string]$fact.fact_type -cne 'review-stop-answer' -or [string]$fact.authority_kind -cne 'human') { continue }
         if ([string]$fact.response_hash -cne (Get-SpecrewHumanAuthorityHash -Text ([string]$fact.verdict_text))) { continue }
+        if (-not (Set-SpecrewStopAnswerFieldsFromText -Fact $fact)) { continue }
         if ([string]$fact.run_id -cne $RunId) { continue }
         if (-not [string]::IsNullOrWhiteSpace($CampaignId) -and [string]$fact.campaign_id -cne $CampaignId) { continue }
         if (-not [string]::IsNullOrWhiteSpace([string]$fact.spent_at)) { continue }
@@ -4273,6 +4728,290 @@ function Complete-SpecrewStopAnswerAuthorization {
     else { [IO.File]::WriteAllText($Path, $json, [Text.UTF8Encoding]::new($false)) }
     $verified = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop
     return (-not [string]::IsNullOrWhiteSpace([string]$verified.spent_at))
+}
+
+function Get-SpecrewItemDeferralRoot {
+    # Feature 207 E187c: where the human's typed item deferrals are captured (gitignored, as the rest of .specrew/authority/).
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    return Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/authority/item-deferrals'
+}
+
+function Get-SpecrewIterationCampaignId {
+    # The review campaign id an iteration's stops and claims carry: Get-ReviewCampaignIdForIteration's derivation, for the code
+    # that reads campaign records without the review modules loaded (the hooks).
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber)
+    $slug = ($FeatureId.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+    if ([string]::IsNullOrWhiteSpace($slug)) { $slug = 'review' }
+    if ($slug.Length -gt 44) {
+        $token = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($FeatureId))).ToLowerInvariant().Substring(0, 12)
+        $slug = $slug.Substring(0, 31).TrimEnd('-') + '-' + $token
+    }
+    return ('cmp-{0}-i{1}' -f $slug, $IterationNumber)
+}
+
+function Invoke-SpecrewItemDeferralLanding {
+    # Feature 207 E187c: writes the canonical defer entry for each captured item deferral once the human's message can be
+    # checked. The prompt hook captures the line before the host writes the message's record, so the sender check cannot
+    # run there; the turn end and the next message run this. Per capture: landed before (journaled) - nothing; the message's
+    # record not found yet - left for the next run, for up to 30 minutes; otherwise the guarded writer writes the entry or
+    # refuses it. A refused capture is set aside (renamed .refused), so no reader can take it for the human's deferral. The
+    # human is told either way at their next message. Returns the outcomes; never throws.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')))
+    $outcomes = [System.Collections.Generic.List[object]]::new()
+    try {
+        $root = [IO.Path]::GetFullPath($ProjectRoot)
+        $store = Get-SpecrewItemDeferralRoot -ProjectRoot $root
+        if (-not [IO.Directory]::Exists($store)) { return @() }
+        $journal = Join-Path $store 'landings.jsonl'
+        $landed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        if ([IO.File]::Exists($journal)) {
+            foreach ($line in [IO.File]::ReadAllLines($journal)) {
+                try { $row = $line | ConvertFrom-Json -ErrorAction Stop; if ([string]$row.outcome -ceq 'landed') { [void]$landed.Add([string]$row.fact) } } catch { $null = $_ }
+            }
+        }
+        $now = [DateTimeOffset]::Parse($NowUtc, [Globalization.CultureInfo]::InvariantCulture)
+        foreach ($file in @([IO.Directory]::GetFiles($store, '*.json') | Where-Object { $_.EndsWith('.json', [StringComparison]::OrdinalIgnoreCase) } | Sort-Object)) {
+            $name = [IO.Path]::GetFileName($file)
+            if ($landed.Contains($name)) { continue }
+            $fact = $null
+            try { $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { $fact = $null }
+            $field = { param([string]$Name) if ($null -ne $fact -and $fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
+            $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $root -TurnIdentity (& $field 'turn_identity') -Purpose 'item deferral' -HostKind (& $field 'host_kind') -NoRecord
+            if (-not [bool]$sender.accepted -and [string]$sender.reason -ceq 'turn-not-found') {
+                $observed = $null
+                try { $observed = [DateTimeOffset]::Parse((& $field 'observed_at'), [Globalization.CultureInfo]::InvariantCulture) } catch { $observed = $null }
+                if ($null -ne $observed -and ($now - $observed).TotalMinutes -lt 30) { $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the message is not recorded yet' }) | Out-Null; continue }
+            }
+            $outcome = 'landed'; $why = ''; $result = $null
+            try { $result = Write-SpecrewDeferDecisionEntry -ProjectRoot $root -CapturePath $file -NowUtc $NowUtc }
+            catch { $outcome = 'refused'; $why = (([string]$_.Exception.Message) -replace '^defer-entry-refused:', '') }
+            # Feature 207 E211: a ledger another writer held past the writer's tries is not a refusal. The capture stays as it is,
+            # unjournaled, for the next landing.
+            if ($outcome -ceq 'refused' -and $why -clike 'defer-entry-busy:*') {
+                $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the decisions ledger is busy' }) | Out-Null
+                continue
+            }
+            $decisionId = if ($null -ne $result) { [string]$result.decision_id } else { '' }
+            (([pscustomobject][ordered]@{ fact = $name; outcome = $outcome; reason = $why; decision_id = $decisionId; recorded_at = $NowUtc }) | ConvertTo-Json -Compress) |
+                Add-Content -LiteralPath $journal -Encoding UTF8
+            $typed = & $field 'verdict_text'
+            $kindWord = switch (& $field 'item_kind') { 'task' { 'task' } 'requirement' { 'requirement' } 'hardening' { 'hardening concern' } default { 'item' } }
+            if ($outcome -ceq 'landed') {
+                $iteration = & $field 'iteration'
+                $detail = ("{0} {1} of iteration {2} is deferred to {3}, by decision {4} in .squad/decisions.md." -f $kindWord, (& $field 'item'), $iteration, (& $field 'destination'), $decisionId)
+                $iterationDirectory = Join-Path $root ('specs/{0}/iterations/{1}' -f (& $field 'feature'), $iteration)
+                if ([IO.File]::Exists((Join-Path $iterationDirectory '.specrew-iteration-seal.json'))) {
+                    $detail += (" Iteration {1} is sealed: record the deferral in its records, then run 'specrew reseal --feature {0} --iteration {1}', and note the reason in the drift log." -f (& $field 'feature'), $iteration)
+                }
+            }
+            else {
+                try { [IO.File]::Move($file, ($file + '.refused'), $true) } catch { $null = $_ }
+                $detail = ("Specrew could not confirm the line ({0}), so nothing was deferred. Nothing you wrote is lost. To defer it, type the line again yourself in the terminal session." -f $why)
+            }
+            $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $root -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = $typed }) -EntryKey ('item-deferral:' + $name) `
+                -HostKind (& $field 'host_kind') -SessionId (& $field 'session_id') -Reason $(if ($outcome -ceq 'landed') { 'item-deferral-recorded' } else { 'item-deferral-refused' }) -Typed $typed -Detail $detail -NowUtc $NowUtc
+            $outcomes.Add([pscustomobject]@{ fact = $name; outcome = $outcome; reason = $why; decision_id = $decisionId }) | Out-Null
+        }
+    }
+    catch { $null = $_ }
+    return $outcomes.ToArray()
+}
+
+function Test-SpecrewDeferLedgerTextHasIgnorableCharacter {
+    # Feature 207 E210 (reopened after round 12's unstored lead; the reviewer session's ruling, 18:1x local, 24 Dec): the same
+    # rule as Test-SpecrewLedgerTextHasIgnorableCharacter in shared-governance.ps1, which this module cannot load - a Unicode
+    # format character (category Cf) or another default-ignorable code point. PowerShell's culture comparison skips them, so
+    # ('de' + U+00AD + 'fer') -ceq 'defer' is True. Keep the two patterns identical (review-stop-answers.Tests.ps1 checks both).
+    [OutputType([bool])]
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $false }
+    return [regex]::IsMatch($Text, '[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8]|\uDB40[\uDC00-\uDFFF]|\uD82F[\uDCA0-\uDCA3]|\uD834[\uDD73-\uDD7A]')
+}
+
+function Complete-SpecrewDeferLedgerLockRelease {
+    # Feature 207 E211 (reopened by round 11, finding-a8fcaa7bca639b53): the release step of the defer writer's decisions.md
+    # lock, the same as Complete-SpecrewFileLockRelease in shared-governance.ps1 (which this module cannot load). Windows
+    # refuses to delete a file another process holds, so the lock file is removed after closing it, as before. Off Windows
+    # unlink ignores the advisory lock, so a later holder could lock a new file while another still holds the old one: there
+    # the lock file is never unlinked. Known limit: an older engine still unlinks on release until every writer runs this.
+    param(
+        [AllowNull()][IO.FileStream]$LockStream,
+        [Parameter(Mandatory)][string]$LockPath,
+        [bool]$OnWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
+    )
+    if ($null -ne $LockStream) { $LockStream.Dispose() }
+    if ($OnWindows) {
+        try { [IO.File]::Delete($LockPath) } catch { $null = $_ }
+    }
+}
+
+function Write-SpecrewDeferDecisionEntry {
+    # SPECREW-AUTHORITY-CONTROL: defer-entry
+    # SPECREW-AUTHORITY-CONSUMER: item-deferral
+    # Feature 207 E187a (the reviewer session's ruling, 23:08 local, 22 Dec; the user decided the policy points): THE ONE
+    # WRITER OF A CANONICAL `Type: defer` ENTRY in .squad/decisions.md, the entry the closure rules read (the Gap Ledger's
+    # no-gap rule in validate-governance.ps1). Before it, the human's typed `defer finding <id> to <destination>` landed only
+    # as a fact in the gitignored authority store, so the closure rule refused the very deferral the human made, and an agent
+    # was left to hand-write an approval record in the human's name.
+    # It takes the file of a captured typed line and nothing else: no approver, text, item or destination comes from the
+    # caller. It re-reads the capture and writes only when the line is a deferral the human typed: a human fact inside this
+    # project's capture store, its text hashing to the recorded hash, the text read again naming the same item and
+    # destination, and the sender check accepting its turn. Anything else throws 'defer-entry-refused:<why>' and writes
+    # nothing. The same capture written twice adds no second entry (keyed on its Authorization Ref).
+    # Feature 207 E187c: the captures it takes are a typed stop line (`defer finding <id> to <destination>`, in the stop's
+    # folder) and a typed item deferral (`defer task|requirement|hardening ... to <destination>`, in the item-deferral store).
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][string]$CapturePath,
+        [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
+    )
+    $refuse = { param([string]$Why) throw ('defer-entry-refused:' + $Why) }
+    $root = [IO.Path]::GetFullPath($ProjectRoot)
+    $capture = [IO.Path]::GetFullPath($CapturePath)
+    if (-not [IO.File]::Exists($capture)) { & $refuse 'the captured line does not exist' }
+    $fact = $null
+    try { $fact = Get-Content -LiteralPath $capture -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { $fact = $null }
+    if ($null -eq $fact) { & $refuse 'the captured line cannot be read' }
+    $field = { param([string]$Name) if ($fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
+    $factType = & $field 'fact_type'
+    if ($factType -cnotin @('review-stop-answer', 'item-deferral') -or (& $field 'authority_kind') -cne 'human') { & $refuse 'not a typed stop line of the human' }
+    $text = & $field 'verdict_text'
+    $hash = & $field 'response_hash'
+    $specsRoot = Join-Path $root 'specs'
+    $iterationRelative = $null
+    if ($factType -ceq 'review-stop-answer') {
+        if ((& $field 'answer') -cne 'defer') { & $refuse 'the typed line is not a deferral' }
+        # Only a capture in this project's own store, in its stop's folder. Compared ordinally on every volume: a spelling that
+        # differs only in case is refused, the safe direction for a writer of authority (this module cannot reach the
+        # path-identity primitive).
+        $runId = & $field 'run_id'
+        if ([string]::IsNullOrWhiteSpace($runId) -or $runId -match '[\\/]' -or $runId -match '^\.+$') { & $refuse 'the captured line names no stop' }
+        $expected = [IO.Path]::GetFullPath((Join-Path (Join-Path (Get-SpecrewStopAnswerRoot -ProjectRoot $root) $runId) ([IO.Path]::GetFileName($capture))))
+        if (-not [string]::Equals($expected, $capture, [StringComparison]::Ordinal)) { & $refuse 'the captured line is not in this project''s capture store' }
+        if ($hash -cne (Get-SpecrewHumanAuthorityHash -Text $text)) { & $refuse 'the captured text does not match its recorded hash' }
+        $shape = Get-SpecrewStopAnswerShape -Text $text
+        if ($null -eq $shape -or [string]$shape.Answer -cne 'defer' -or -not [string]::Equals([string]$shape.Finding, [string](& $field 'finding'), [StringComparison]::Ordinal) -or
+            [string]::IsNullOrWhiteSpace([string]$shape.Argument) -or [string]$shape.Argument -cne (& $field 'argument')) {
+            & $refuse 'the captured text does not name the recorded finding and destination'
+        }
+        if (-not (Test-SpecrewAuthorizationRecordSender -ProjectRoot $root -Record $fact -Purpose 'stop answer' -ReadOnly)) { & $refuse 'the human did not type this line' }
+        # The iteration is the one the stop's campaign was opened for (Get-ReviewCampaignIdForIteration's derivation, read back).
+        $campaignId = & $field 'campaign_id'
+        if ([IO.Directory]::Exists($specsRoot)) {
+            foreach ($featureDirectory in [IO.Directory]::EnumerateDirectories($specsRoot)) {
+                $feature = [IO.Path]::GetFileName($featureDirectory)
+                $iterationsRoot = Join-Path $featureDirectory 'iterations'
+                if (-not [IO.Directory]::Exists($iterationsRoot)) { continue }
+                foreach ($iterationDirectory in [IO.Directory]::EnumerateDirectories($iterationsRoot)) {
+                    $iteration = [IO.Path]::GetFileName($iterationDirectory)
+                    if ($iteration -match '^\d{3,}$' -and (Get-SpecrewIterationCampaignId -FeatureId $feature -IterationNumber $iteration) -ceq $campaignId) { $iterationRelative = 'specs\{0}\iterations\{1}' -f $feature, $iteration }
+                }
+            }
+        }
+        if ($null -eq $iterationRelative) { & $refuse ("no iteration of this project belongs to the stop's campaign '{0}'" -f $campaignId) }
+        $itemKind = 'finding'
+        $item = [string]$shape.Finding
+        $destination = [string]$shape.Argument
+        $authorizationRef = 'typed-stop-answer:' + $hash.Substring(0, 32)
+        $title = 'Deferred finding {0} to {1} (typed at the review stop)' -f $item, $destination
+        $rationale = 'the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.'
+    }
+    else {
+        $expected = [IO.Path]::GetFullPath((Join-Path (Get-SpecrewItemDeferralRoot -ProjectRoot $root) ([IO.Path]::GetFileName($capture))))
+        if (-not [string]::Equals($expected, $capture, [StringComparison]::Ordinal)) { & $refuse 'the captured line is not in this project''s capture store' }
+        if ($hash -cne (Get-SpecrewHumanAuthorityHash -Text $text)) { & $refuse 'the captured text does not match its recorded hash' }
+        $itemKind = & $field 'item_kind'
+        $item = & $field 'item'
+        $destination = & $field 'destination'
+        $shape = Get-SpecrewItemDeferralShape -Text $text
+        $named = $false
+        if ($null -ne $shape -and [string]$shape.ItemKind -ceq $itemKind -and -not [string]::IsNullOrWhiteSpace($item) -and -not [string]::IsNullOrWhiteSpace($destination)) {
+            if ($itemKind -ceq 'hardening') {
+                # The concern as its row names it, then ' to ', then the destination as typed.
+                $rest = [string]$shape.Rest
+                $named = ($rest.Length -gt $item.Length + 4 -and $rest.Substring(0, $item.Length).Equals($item, [StringComparison]::OrdinalIgnoreCase) -and
+                    $rest.Substring($item.Length) -ceq (' to ' + $destination))
+            }
+            else { $named = ([string]$shape.Item -ceq $item -and [string]$shape.Destination -ceq $destination) }
+        }
+        if (-not $named) { & $refuse 'the captured text does not name the recorded item and destination' }
+        if (-not (Test-SpecrewAuthorizationRecordSender -ProjectRoot $root -Record $fact -Purpose 'item deferral' -ReadOnly)) { & $refuse 'the human did not type this line' }
+        $feature = & $field 'feature'
+        $iteration = & $field 'iteration'
+        if ($feature -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or $iteration -notmatch '^\d{3,}$' -or
+            -not [IO.Directory]::Exists((Join-Path $specsRoot ('{0}/iterations/{1}' -f $feature, $iteration)))) {
+            & $refuse ("the captured line names no iteration of this project ('{0}', '{1}')" -f $feature, $iteration)
+        }
+        $iterationRelative = 'specs\{0}\iterations\{1}' -f $feature, $iteration
+        # Feature 207 E212: this occurrence's identity, computed here from the capture's own fields, never taken from it.
+        $hash = Get-SpecrewItemDeferralOccurrence -Feature $feature -Iteration $iteration -ItemKind $itemKind -Item $item -TurnIdentity (& $field 'turn_identity') -ResponseHash (& $field 'response_hash')
+        $authorizationRef = 'typed-item-deferral:' + $hash.Substring(0, 32)
+        $title = 'Deferred {0} {1} to {2} (typed by the human)' -f $itemKind, $item, $destination
+        $rationale = 'the human typed this deferral; Specrew wrote this entry from the captured line.'
+    }
+    # Feature 207 E210 (reopened after round 12): no value with a character a reader may not see, as every ledger writer refuses.
+    if ((Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $item) -or (Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $destination) -or
+        (Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $text)) {
+        & $refuse 'the typed line holds an invisible formatting character, which reads as a different word to different readers; type the deferral again without it'
+    }
+
+    $ledgerDirectory = Join-Path $root '.squad'
+    $ledgerPath = Join-Path $ledgerDirectory 'decisions.md'
+    $decisionId = ('defer-{0}-{1}-{2}' -f $itemKind, (($item.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')), $hash.Substring(0, 8))
+    # Feature 207 E211: the read, the duplicate check and the replace run under decisions.md.lock, the lock every other ledger
+    # writer takes (Invoke-WithFileLock in shared-governance.ps1, which this module cannot load: the same protocol here - an
+    # exclusive open of '<ledger>.lock', 50 tries 100 ms apart, released by Complete-SpecrewDeferLedgerLockRelease, which removes
+    # the lock file only on Windows: 207 E211 reopened by round 11). Without it, two writers each
+    # replaced the file from their own read and the last replace dropped the other's entry. A ledger still locked after the
+    # tries throws 'defer-entry-busy:', which is not a refusal: the capture is left for the next landing.
+    [IO.Directory]::CreateDirectory($ledgerDirectory) | Out-Null
+    $lockPath = $ledgerPath + '.lock'
+    $lockStream = $null
+    for ($attempt = 0; $attempt -lt 50 -and $null -eq $lockStream; $attempt++) {
+        try { $lockStream = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+        catch [System.IO.IOException] { Start-Sleep -Milliseconds 100 }
+    }
+    if ($null -eq $lockStream) { throw 'defer-entry-busy:the decisions ledger stayed locked by another writer; the deferral is left for the next landing' }
+    try {
+        $existing = if ([IO.File]::Exists($ledgerPath)) { [IO.File]::ReadAllText($ledgerPath) } else { '' }
+        if ($existing -match ('(?m)^- \*\*Authorization Ref\*\*: ' + [regex]::Escape($authorizationRef) + '\s*$')) {
+            return [pscustomobject]@{ written = $false; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
+        }
+        $recordedAt = ([DateTimeOffset]::Parse($NowUtc, [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+        $relativeCapture = [IO.Path]::GetRelativePath($root, $capture) -replace '\\', '/'
+        $newline = if ($existing.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $entry = @(
+            ('## {0} {1} {2}' -f $recordedAt, [char]0x2014, $title)
+            ''
+            "- **Decision ID**: $decisionId"
+            '- **Type**: defer'
+            ('- **Affected Requirement**: {0}' -f $(if ($itemKind -ceq 'requirement') { $item } else { '(none)' }))
+            "- **Affected Iteration**: $iterationRelative"
+            '- **Approving Human**: the human, by typed line'
+            "- **Recorded At**: $recordedAt"
+            "- **Next Action**: deferred to $destination"
+            "- **Rationale**: $rationale"
+            "- **Deferred Item**: $itemKind $item"
+            "- **Destination**: $destination"
+            "- **Authorization Ref**: $authorizationRef"
+            "- **Authorization Fact**: $relativeCapture"
+            '- **Authorization Text**:'
+            ('> ' + $text)
+        ) -join $newline
+        $content = if ([string]::IsNullOrWhiteSpace($existing)) { '# Decisions Ledger' + $newline } else { $existing.TrimEnd() + $newline }
+        $content += $newline + $entry + $newline
+        [IO.Directory]::CreateDirectory($ledgerDirectory) | Out-Null
+        $temporary = $ledgerPath + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+        [IO.File]::WriteAllText($temporary, $content, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temporary, $ledgerPath, $true)
+        return [pscustomobject]@{ written = $true; decision_id = $decisionId; path = $ledgerPath; authorization_ref = $authorizationRef }
+    }
+    finally {
+        Complete-SpecrewDeferLedgerLockRelease -LockStream $lockStream -LockPath $lockPath
+    }
 }
 
 function Test-SpecrewPauseDecisionPhrase {
@@ -4769,8 +5508,26 @@ function Get-SpecrewLandedResetForAllowanceCapture {
         [Parameter(Mandatory)][string]$ProjectRoot,
         [Parameter(Mandatory)][AllowEmptyString()][string]$CampaignId,
         # As stored: the capture's own [datetime] keeps its instant; a string is parsed (round 9, after DRIFT-004).
-        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object]$CaptureObservedAt
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object]$CaptureObservedAt,
+        # Feature 207 round 14 (the reviewer session's ruling, 25 Dec): the capture's typed turn. ONE TYPED TURN BUYS ONE RESET.
+        # The capture's observed_at is writable, so a later date slipped past the comparison below; a landed reset names the
+        # turn that bought it, and is found by it in any campaign. A capture with no turn gets the comparison alone, though the
+        # reset's reader refuses such a capture before this is asked.
+        [AllowNull()][AllowEmptyString()][string]$TurnIdentity = ''
     )
+    $turn = ([string]$TurnIdentity).Trim()
+    $campaignsRoot = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/review/authority/campaigns'
+    if ($turn -and [IO.Directory]::Exists($campaignsRoot)) {
+        foreach ($campaignDirectory in [IO.Directory]::EnumerateDirectories($campaignsRoot)) {
+            $resetsDirectory = Join-Path $campaignDirectory 'budget-resets'
+            if (-not [IO.Directory]::Exists($resetsDirectory)) { continue }
+            foreach ($file in [IO.Directory]::EnumerateFiles($resetsDirectory, '*.json')) {
+                $reset = $null
+                try { $reset = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
+                if ($null -ne $reset -and $reset.PSObject.Properties['turn_identity'] -and [string]::Equals(([string]$reset.turn_identity).Trim(), $turn, [StringComparison]::Ordinal)) { return $reset }
+            }
+        }
+    }
     if ([string]::IsNullOrWhiteSpace($CampaignId) -or $null -eq $CaptureObservedAt -or [string]::IsNullOrWhiteSpace([string]$CaptureObservedAt)) { return $null }
     $root = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) ('.specrew/review/authority/campaigns/' + $CampaignId + '/budget-resets')
     if (-not [IO.Directory]::Exists($root)) { return $null }

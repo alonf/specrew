@@ -12,7 +12,7 @@
     },
     {
       "path": "commands/speckit.specrew-speckit.before-implement.md",
-      "sha256": "7b3081a187b44b60e7a2d2f4c4a7750671fc78ff27dd88a262ebf850f4633af0"
+      "sha256": "46cee7cfd6685720712496944780e29eac2a1d846d5bdc75238e5d1e8678297a"
     },
     {
       "path": "commands/speckit.specrew-speckit.before-plan.md",
@@ -212,7 +212,7 @@
     },
     {
       "path": "refocus/iteration-closeout.md",
-      "sha256": "3ec0797688dc1101a5df5e427568edde2916eb06bfb045c370570d1ed5dbc5e5"
+      "sha256": "ca307c418130ec518d412e94ce4e2dc765796c76bdbcb845565d8080659b7f5e"
     },
     {
       "path": "refocus/plan.md",
@@ -288,7 +288,7 @@
     },
     {
       "path": "scripts/git-status-entries.ps1",
-      "sha256": "1ce6d660a0b7852897253537bcb2988e845d617f752abb7b14abcafa125aefd9"
+      "sha256": "6223e7d1814fec5c7fdcbf4b3fe95bd52390d713a9b781d2d1b3850197262c04"
     },
     {
       "path": "scripts/initialize-workshop-controller-state.ps1",
@@ -336,7 +336,7 @@
     },
     {
       "path": "scripts/manage-escalation-state.ps1",
-      "sha256": "eff62b8df745aa35880aa74c7d4aea1c2a81371f1257d7ca0ce4a18e5890bc80"
+      "sha256": "e3b8f267dc914aee591ba87cda0132b554a8d9ff01c39323b6b057236e001989"
     },
     {
       "path": "scripts/manage-reviewer-regression.ps1",
@@ -408,19 +408,19 @@
     },
     {
       "path": "scripts/scaffold-retro-artifact.ps1",
-      "sha256": "65a23f2ac672b80a467669e29b02157568fe9fc97406f5acdacef6c29cf9b621"
+      "sha256": "5732d6d276f1a407661a50592908a26ff3fd067c84603d976b6abce5c71650b1"
     },
     {
       "path": "scripts/scaffold-review-artifact.ps1",
-      "sha256": "936b81d2faf70f814d785e3d271014da207c7889158962cbe1939676447d23b4"
+      "sha256": "60fbd8fa95ce386a2ffbf8ec0650cf7cfd8d274d88c40376217920a66670ec23"
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
-      "sha256": "6d1821df21190f628915ab846bd827ec6a48eceb9ac3b3e5161359a7bf2af783"
+      "sha256": "ee56dff84b45109c04f825e11cb4524ab8c1a70523bd1f7a9dca3e9421bc5827"
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "4a8462116c68034015d87bc3cc5c7ed8bf052e7db33f7aed4973e3e1a3a04d51"
+      "sha256": "36d66b3a523500146415fc32f17b99019e6f05bb5f822520b4b5128795a8faad"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -432,7 +432,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "6c8e7008ac405e9b81c670f205f2086d06de5f4a382f1036cc14aea15ab42e4d"
+      "sha256": "234adebf21b416a763e3a805132e2bfc9fc2f3c14f48ab74f1aeb68e6c4e18c9"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -468,7 +468,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "7e111aae20a379befdf177d1be841842cc5ba808f80b2445e85605db46f29157"
+      "sha256": "6ecdbff1462566c59879034bb95ea59758a67167f97763bd128f32110088adb7"
     },
     {
       "path": "scripts/validate-versions.ps1",
@@ -488,7 +488,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "45bbaa4bea812aae1e2409ba1236f4751c3f9a4cb3536c8e7c78213101f87f7c"
+      "sha256": "2e8c27a96c5ab43e4e2e5442af673d890041f844d8eafc4c0d9fad17e57a7674"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",
@@ -504,7 +504,7 @@
     },
     {
       "path": "squad-templates/agents/reviewer/charter.md",
-      "sha256": "73e8aa75e0f95b15bc4a20d23b0f6478b25ecaa3350f9c1aa25a6627ff8a683f"
+      "sha256": "a4c9acf54352e7105134df84ef496889e9aa9eb7f4d2c435033da861bc2c13f9"
     },
     {
       "path": "squad-templates/agents/spec-steward/charter.md",
@@ -528,7 +528,7 @@
     },
     {
       "path": "squad-templates/coordinator/specrew-governance.md",
-      "sha256": "d59dd338aa55629d8e1f3c3d214c973bd17bb2b44125947dfa3d6970659d1189"
+      "sha256": "920f3dfc3d8a1a796364d206c0b76171589127d8015da9ac7845b40e124f2db3"
     },
     {
       "path": "squad-templates/directives/drift-reporting.md",

@@ -53,6 +53,17 @@ function Get-SpecrewProcessStartTime {
     finally { if ($null -ne $p) { $p.Dispose() } }
 }
 
+function Test-SpecrewProcessNumberHeld {
+    # Whether a running process holds the number at all, whatever can be read about it. Get-SpecrewProcessStartTime
+    # gives $null both when no process has the number and when one does but its start time cannot be read (macOS
+    # proc_pidinfo on another user's process); a caller that would act on "not running" asks this first (E196).
+    param([Parameter(Mandatory)][int]$ProcessId)
+    $p = $null
+    try { $p = Get-Process -Id $ProcessId -ErrorAction Stop; return ($null -ne $p) }
+    catch { return $false }
+    finally { if ($null -ne $p) { try { $p.Dispose() } catch { $null = $_ } } }
+}
+
 function Write-SpecrewProcessKillRecord {
     # One journal record to the caller's list and/or JSONL file. Never throws: a journal failure cannot change a kill.
     param(
@@ -224,8 +235,9 @@ function Get-SpecrewProcessTreeDescendants {
 
 function Stop-SpecrewVerifiedProcess {
     # Kill ONE process, and only if it is still the process the decision was made on: open it, compare its start
-    # time with -ExpectedStartedAt, and kill that same handle. -Graceful asks it to close instead (Windows:
-    # `taskkill /PID` without /T or /F; Unix: SIGTERM). Journals the kill, the spare or the failure. Never throws.
+    # time with -ExpectedStartedAt, and kill that same handle (on Windows the handle is opened first and held through
+    # the kill, E193). -Graceful asks it to close instead (Windows: `taskkill /PID` without /T or /F, while the handle
+    # is held; Unix: SIGTERM). Journals the kill, the spare or the failure. Never throws.
     param(
         [Parameter(Mandatory)][int]$ProcessId,
         [AllowNull()]$ExpectedStartedAt,
@@ -240,6 +252,23 @@ function Stop-SpecrewVerifiedProcess {
     $p = $null
     try {
         try { $p = Get-Process -Id $ProcessId -ErrorAction Stop } catch { return }
+        # Feature 207 E193: the handle first, held until this function returns. A Process found by its number holds no
+        # handle: reading StartTime opens one and closes it, Kill() opens another by the number, and taskkill acts on the
+        # number, so a process that exits between the check and the kill can hand its number to another, which would be
+        # killed. Windows does not reuse a number while a handle to the process is open, and once SafeHandle is read .NET
+        # answers StartTime and Kill() through it. A process whose handle cannot be opened cannot be proven: it is spared.
+        # PowerShell turns an exception in a property getter into $null on member access, so the value is checked, not
+        # only the catch (measured: (Get-Process -Id 4).SafeHandle is $null with no error when not elevated).
+        if ($IsWindows) {
+            $heldHandle = $null
+            try { $heldHandle = $p.SafeHandle } catch { $heldHandle = $null }
+            if ($null -eq $heldHandle -or ($heldHandle -is [System.Runtime.InteropServices.SafeHandle] -and $heldHandle.IsInvalid)) {
+                $spareImage = $Image
+                if ([string]::IsNullOrWhiteSpace($spareImage)) { try { $spareImage = [string]$p.ProcessName } catch { $spareImage = $null } }
+                Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $ProcessId -Image $spareImage -StartedAt $null -Reason 'handle-unavailable' -RootPid $RootPid -Mode $Mode
+                return
+            }
+        }
         $observed = $null
         try { $observed = $p.StartTime.ToUniversalTime() } catch { $observed = $null }
         $img = $Image
@@ -576,7 +605,9 @@ function Stop-SpecrewProcessGroup {
     <#
         Ask the group to end (TERM), watch it for the grace time, and end it (KILL) only if it is still provably the
         same group. The caller has established that the group is the run's when this is called; -Leader (pid and
-        started_at) says it did so by a living leader, which the first look must then show.
+        started_at) says it did so by a living leader, which the first look must then show. -KnownMembers (E194) says it
+        did so by processes it saw in the group while its leader lived: one of them, with its start time, must be in the
+        first look, or nothing is sent ('group-not-provable'). An empty -KnownMembers proves nothing.
         -SendSignal receives the group's number and 'TERM' or 'KILL'.
         Returns @{ ended; asked; reason; look }: ended is $true only when the group was seen empty; asked, when TERM was
         sent; look is the last one taken.
@@ -586,7 +617,8 @@ function Stop-SpecrewProcessGroup {
         [Parameter(Mandatory)][int]$ProcessGroupId,
         [ValidateRange(0, 60)][int]$GraceSeconds = 5,
         [Parameter(Mandatory)][scriptblock]$SendSignal,
-        [AllowNull()]$Leader
+        [AllowNull()]$Leader,
+        [AllowNull()][AllowEmptyCollection()][object[]]$KnownMembers
     )
     $asked = $false
     $answer = { param($ended, $why, $look) [pscustomobject]@{ ended = $ended; asked = $asked; reason = $why; look = $look } }
@@ -594,6 +626,7 @@ function Stop-SpecrewProcessGroup {
     if (-not $before.ok) { return (& $answer $false 'list-unreadable' $before) }
     if (@($before.members).Count -eq 0) { return (& $answer $true 'empty' $before) }
     if ($null -ne $Leader -and -not (Test-SpecrewProcessGroupUnbroken -Before @($Leader) -Now $before.members)) { return (& $answer $false 'leader-not-running' $before) }
+    if ($PSBoundParameters.ContainsKey('KnownMembers') -and -not (Test-SpecrewProcessGroupUnbroken -Before @($KnownMembers) -Now $before.members)) { return (& $answer $false 'group-not-provable' $before) }
 
     & $SendSignal $ProcessGroupId 'TERM'
     $asked = $true
@@ -699,6 +732,13 @@ function Stop-SpecrewProcessContainment {
                     -Reason $(if ($null -eq $rootStart) { 'identity-unproven' } else { 'identity-mismatch' }) -RootPid $rootPid -Mode $mode
                 return
             }
+            # E196: a process holds the leader's number but its start time cannot be read. That is not our ended
+            # leader, so the number is not closed as ours (R11 applies only when no process holds it): missed, never
+            # misdirected.
+            if ($null -eq $leader -and (Test-SpecrewProcessNumberHeld -ProcessId $pgid)) {
+                Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $pgid -Image $null -StartedAt $null -Reason 'identity-unreadable' -RootPid $rootPid -Mode $mode
+                return
+            }
             if ($null -eq $leader -and -not $StartedByThisRun) {
                 Write-SpecrewGroupSparedRecord -Look (Get-SpecrewProcessGroupMembers -ProcessGroupId $pgid) -ProcessGroupId $pgid -Reason 'leader-not-running' -Journal $Journal -JournalPath $JournalPath
                 return
@@ -756,6 +796,11 @@ function Close-SpecrewProcessContainment {
         if ($null -ne $leader -and -not (Test-SpecrewProcessStartMatch -Observed $leader.started_at -Expected $rootStart)) {
             Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $pgid -Image $leader.image -StartedAt $leader.started_at `
                 -Reason $(if ($null -eq $rootStart) { 'identity-unproven' } else { 'identity-mismatch' }) -RootPid ([int]$Containment.child_pid) -Mode 'pgid'
+            return
+        }
+        # E196: the number is held by a process whose start time cannot be read; not our ended leader.
+        if ($null -eq $leader -and (Test-SpecrewProcessNumberHeld -ProcessId $pgid)) {
+            Write-SpecrewProcessKillRecord -Journal $Journal -JournalPath $JournalPath -EventName 'process-spared' -ProcessId $pgid -Image $null -StartedAt $null -Reason 'identity-unreadable' -RootPid ([int]$Containment.child_pid) -Mode 'pgid'
             return
         }
         $left = Get-SpecrewProcessGroupMembers -ProcessGroupId $pgid

@@ -1275,7 +1275,7 @@ function Add-SpecrewBoundarySyncWarningLedgerEntry {
         ('- **Boundary Type**: {0}' -f $BoundaryType)
         ('- **Latest Recorded Boundary**: {0}' -f $(if ($null -ne $LatestBoundary -and $LatestBoundary.boundary_type) { $LatestBoundary.boundary_type } else { '(none)' }))
         ('- **Recorded At**: {0}' -f ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')))
-        ('- **Warning**: {0}' -f $Message)
+        ('- **Warning**: {0}' -f (Get-DecisionLedgerSingleLine -Value $Message))
     )
 
     Add-DecisionsLedgerEntry -ProjectRoot $ProjectRoot -Title ('Boundary sync warning: {0}' -f $BoundaryType) -Lines $lines | Out-Null
@@ -1411,8 +1411,8 @@ function Publish-SpecrewConstraintChangeRecords {
                 ('- **Change Key**: {0}' -f $change.ChangeKey)
                 ('- **Boundary Attempt**: {0}' -f $BoundaryType)
                 ('- **Artifact**: {0}' -f $change.ArtifactPath)
-                ('- **Previous Value**: {0}' -f $change.PreviousValue)
-                ('- **Current Value**: {0}' -f $change.CurrentValue)
+                ('- **Previous Value**: {0}' -f (Get-DecisionLedgerSingleLine -Value ([string]$change.PreviousValue)))
+                ('- **Current Value**: {0}' -f (Get-DecisionLedgerSingleLine -Value ([string]$change.CurrentValue)))
                 ('- **Previous Auth Commit**: {0}' -f $change.PreviousCommitHash)
                 ('- **Current Auth Commit**: {0}' -f $change.CurrentCommitHash)
                 '- **Authority**: This record makes the edit visible; it does not authorize the change.'
@@ -2140,6 +2140,22 @@ function Invoke-SpecrewBoundaryStateSync {
         -ProjectRoot $paths.ProjectRoot `
         -RequestedBoundary $BoundaryType | Out-Null
 
+    # Feature 207 E201: a crossing record left at a step the human approved and a later iteration cycle has moved past
+    # (the ratchet read it as clean above) names the closed iteration in the session too. Unless an iteration was given,
+    # this sync works in the active iteration - the newest folder, as the review campaign resolves it - so the copies
+    # it checks and the session it writes are the ones the work is in. The crossing itself is re-recorded below at
+    # this sync's commit, and the repair is journaled once.
+    $staleWorking = $null
+    try { $staleWorking = (Get-SpecrewWorkingBoundaryReading -ProjectRoot $paths.ProjectRoot).Stale } catch { $staleWorking = $null }
+    if ($null -ne $staleWorking -and [string]::IsNullOrWhiteSpace($effectiveIterationNumber) -and -not [string]::IsNullOrWhiteSpace($effectiveFeatureRef)) {
+        try {
+            $staleFeaturePath = Resolve-SpecrewFeatureDirectory -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
+            $activeIterationDir = Resolve-SpecrewIterationStateTruthDirectory -FeaturePath $staleFeaturePath -IterationNumber $null
+            if ($null -ne $activeIterationDir) { $effectiveIterationNumber = Normalize-SpecrewIterationNumber -IterationNumber $activeIterationDir.Name }
+        }
+        catch { $null = $_ }
+    }
+
     Invoke-SpecrewIterationStateTruthGate `
         -ProjectRoot $paths.ProjectRoot `
         -BoundaryType $BoundaryType `
@@ -2286,7 +2302,30 @@ function Invoke-SpecrewBoundaryStateSync {
             -WorkingBoundary $BoundaryType `
             -BoundaryCommitHash $effectiveAuthCommitHash `
             -RecordedAt $sessionState.recorded_at `
-            -OpenNextCrossingWhenBoundaryAuthorized | Out-Null
+            -OpenNextCrossingWhenBoundaryAuthorized `
+            -AnnounceMintRefusal | Out-Null
+        if ($null -ne $staleWorking) {
+            $repairedScope = $null
+            try {
+                $repairedState = Get-SpecrewBoundaryEnforcementState -ProjectRoot $paths.ProjectRoot
+                if ($repairedState.State.Contains('pending_crossing')) { $repairedScope = ConvertTo-SpecrewBoundaryMap -Value $repairedState.State['pending_crossing'] }
+            }
+            catch { $repairedScope = $null }
+            $oldScope = $staleWorking.Scope
+            $oldRepairCommit = if ($null -ne $oldScope -and $oldScope.Contains('boundary_commit_hash')) { [string]$oldScope['boundary_commit_hash'] } else { $null }
+            $newRepairWorking = if ($null -ne $repairedScope) { [string]$repairedScope['working_boundary'] } else { [string]$BoundaryType }
+            $newRepairCommit = if ($null -ne $repairedScope) { [string]$repairedScope['boundary_commit_hash'] } else { [string]$effectiveAuthCommitHash }
+            $null = Write-SpecrewStaleCrossingRepair -ProjectRoot $paths.ProjectRoot `
+                -OldWorkingBoundary ([string]$staleWorking.WorkingBoundary) `
+                -OldBoundaryCommitHash $oldRepairCommit `
+                -NewWorkingBoundary $newRepairWorking `
+                -NewBoundaryCommitHash $newRepairCommit `
+                -Iteration ([string]$sessionState.iteration_number) -NowUtc $sessionState.recorded_at
+            # The same repair in plain words on the sync's normal output, so the human reading it learns what changed.
+            $shortCommit = { param([string]$c) if ([string]::IsNullOrWhiteSpace($c)) { 'no commit' } else { 'commit ' + $c.Trim().Substring(0, [Math]::Min(9, $c.Trim().Length)) } }
+            Write-Host ("Specrew repaired an out-of-date step record. It still pointed at '{0}' ({1}), which was approved and which a later iteration has moved past. It now points at '{2}' in iteration {3} ({4}). No approval was added or removed." -f `
+                    [string]$staleWorking.WorkingBoundary, (& $shortCommit $oldRepairCommit), $newRepairWorking, [string]$sessionState.iteration_number, (& $shortCommit $newRepairCommit))
+        }
         $pendingVerdictStop = Sync-SpecrewPendingVerdictStopArtifact -ProjectRoot $paths.ProjectRoot -SessionState $sessionState
     }
     catch {

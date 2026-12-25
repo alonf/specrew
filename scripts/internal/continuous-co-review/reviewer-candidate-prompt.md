@@ -54,6 +54,10 @@ A blocking or major finding without that clause is recorded as minor. Minor find
 array, number, or boolean. Omit it when there is no grounded source location.
 A complete pass has `completion="complete"`, `verdict="pass"`, and an empty findings array. A complete
 result with findings uses `verdict="findings"`. A partial result always uses `verdict="incomplete"`.
+When the review scope lists open findings from earlier rounds and you have no new findings, the verdict
+follows your finding_resolutions answers: `verdict="pass"` when every listed finding is resolved, or
+`verdict="findings"` with an empty findings array when any is still-open. A still-open answer keeps that
+finding open whatever the verdict.
 Report only code-review findings grounded in the frozen workspace. Never invent a clean result to satisfy
 the schema.
 

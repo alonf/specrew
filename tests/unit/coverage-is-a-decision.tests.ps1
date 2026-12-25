@@ -293,6 +293,21 @@ Describe 'W52 the decision stop and the packet line, wired' {
         $block.Contains('never record a decision on their behalf') | Should -BeTrue
     }
 
+    It 'the deferral says it covers the product source as it stands, and the next product source change asks again (207 E200)' {
+        # The record binds to the tree the human saw (Test-SpecrewCoverageDeferralCurrent): the next product source
+        # change asks again, whatever the phrase's own words say. The typed phrase is unchanged; what is said
+        # about it must not promise more than the record keeps.
+        $provider = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'extensions\specrew-speckit\scripts\specrew-conformance-provider.ps1') -Raw -Encoding UTF8
+        $block = [regex]::Match($provider, "(?s)elseif \(\`$blockKind -eq 'coverage-decision'\) \{\s*\r?\n\s*# W52.+?\r?\n            \}").Value
+        $deferralLine = @($block -split '\r?\n' | Where-Object { $_.Contains('`continue without coverage until the review phase` -') })
+        $deferralLine.Count | Should -Be 1 -Because 'the stop states the consequence on the deferral line'
+        $deferralLine[0] | Should -Match ([regex]::Escape('the product source as it stands now'))
+        $deferralLine[0] | Should -Match ([regex]::Escape('the next product source change asks again'))
+        $capped = [regex]::Match($provider, "(?s)elseif \(\`$cappedKind -eq 'coverage-decision'\) \{.+?\r?\n            \}").Value
+        $capped | Should -Not -BeNullOrEmpty
+        $capped | Should -Match ([regex]::Escape('the next product source change asks again')) -Because 'the capped reminder offers the same decision and must not promise more'
+    }
+
     It 'every packet source carries the standing coverage line' {
         $sync = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'scripts\internal\sync-boundary-state.ps1') -Raw -Encoding UTF8
         $sync.Contains('Get-SpecrewReviewCoverageLine') | Should -BeTrue -Because 'boundary packets render from the pending-verdict artifact'

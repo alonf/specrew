@@ -139,3 +139,4 @@ foreach ($root in $staleRoots) {
 
 Write-Pass "specrew-gate-stop: disallowed-tools enforcement, Claude host scope, six-section packet, no-picker verdict, Claude routing, .specify mirror parity, and scoped deployment all present"
 Write-Host "`ngate-stop skill: all assertions pass" -ForegroundColor Green
+exit 0
