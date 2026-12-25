@@ -216,6 +216,8 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
     It 'only a turn that is itself a free answer backs a free answer: <turn>' -ForEach @(
         @{ turn = 'Run it again on copilot and tell me if it writes again.'; backs = $true }
         @{ turn = "Two things.`nRun it again, and use the other host."; backs = $true }
+        @{ turn = 'I approve - run it again on copilot.'; backs = $true }
+        @{ turn = 'We approve of the fix, run it again.'; backs = $true }
         @{ turn = 'drop finding finding-0123456789abcdef'; backs = $false }
         @{ turn = 'defer finding finding-0123456789abcdef to iteration 002'; backs = $false }
         @{ turn = 'allow reviewer copilot'; backs = $false }
@@ -273,6 +275,41 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         # A fixed phrase has no word whose letters name a target, so its case is not part of what it says.
         $reset = [pscustomobject]@{ host = 'claude'; text = 'Approved for allowance reset' }
         Test-SpecrewAuthorizationRecordMatchesTurn -Turn $reset -Record ([pscustomobject]@{ fact_type = 'allowance-reset-approval'; verdict_text = 'approved for allowance reset' }) | Should -BeTrue
+    }
+
+    # Feature 207 round 16 (finding-1bd7f6c402107dac): ONE READING. The read-time check named the turn's act by its own chain of
+    # recognizers, which takes a first-person approval for a boundary verdict. The capture's classifier does not, and at a
+    # judgment stop it stores such a reply as that stop's answer; the untouched capture was then refused at every launch. Each
+    # row is typed as the hook receives it, and whatever the capture stored must read back as stored and be used.
+    It 'what the capture stores for a typed line reads back as stored and is used: <label>' -ForEach @(
+        @{ label = 'a drop'; kind = 'a-budget-spent'; text = 'drop finding finding-0123456789abcdef'; stored = 'drop' }
+        @{ label = 'a drop with the id in capitals'; kind = 'a-budget-spent'; text = 'drop finding FINDING-0123456789ABCDEF'; stored = 'drop' }
+        @{ label = 'a deferral in mixed case with a full stop'; kind = 'a-budget-spent'; text = 'Defer finding finding-0123456789abcdef to Iteration 002.'; stored = 'defer' }
+        @{ label = 'an allowed reviewer in capitals'; kind = 'd-host-outside-order'; text = 'Allow reviewer COPILOT'; stored = 'allow-reviewer' }
+        @{ label = 'a stop line at a judgment stop'; kind = 'c-judgment'; text = 'drop finding finding-0123456789abcdef'; stored = 'drop' }
+        @{ label = 'a free answer'; kind = 'c-judgment'; text = 'Run it again on copilot and tell me if it writes again.'; stored = 'judgment' }
+        @{ label = 'a free answer of several lines'; kind = 'c-judgment'; text = "Two things.`nRun it again, and use the other host."; stored = 'judgment' }
+        @{ label = 'a free answer that opens with a first-person approval'; kind = 'c-judgment'; text = 'I approve - run it again on copilot.'; stored = 'judgment' }
+        @{ label = 'a free answer that opens with a first-person plural approval'; kind = 'c-judgment'; text = 'We approve of the fix, run it again.'; stored = 'judgment' }
+        @{ label = 'a quoted stop line'; kind = 'c-judgment'; text = '"drop finding finding-0123456789abcdef"'; stored = 'judgment' }
+    ) {
+        $project = script:New-AnswerProject -Name ('one-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -NextHost 'copilot' -Reason 'fixture'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $text
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json')
+        $files.Count | Should -Be 1
+        $fact = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
+        [string]$fact.answer | Should -BeExactly $stored
+        Set-SpecrewStopAnswerFieldsFromText -Fact $fact | Should -BeTrue
+        [string]$fact.answer | Should -BeExactly $stored -Because 'the fields are read from the text again, by the reading the capture used'
+        Test-SpecrewAuthorizationRecordSender -ProjectRoot $project.root -Record $fact -Purpose 'stop answer' -ReadOnly | Should -BeTrue -Because 'the capture is untouched'
+    }
+
+    It 'a first-person approval typed at a judgment stop answers it' {
+        $project = script:New-AnswerProject -Name 'first-person' -Kind 'c-judgment' -Reason 'containment-violated'
+        script:Invoke-Typed -Project $project -Text 'I approve - run it again on copilot.'
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
+        Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
     }
 
     It 'the host allowed is the host the human typed, whatever the stored argument says' {
