@@ -251,7 +251,7 @@ above); none was deferred or dropped.
 | 14 | `finding-83b48d8d4beb3719` (major) | `review-run-reconciler.ps1:116` | `69a172111` | `fc6583f42` | still open in round 15 |
 | 15 | `finding-9b4c3d28f313a987`, still open | `HumanAuthorityStore.ps1:4213` | `120b027fa` | `3b4f8ed68` | awaits round 16 |
 | 15 | `finding-83b48d8d4beb3719`, still open | `review-run-reconciler.ps1:116` | `bc7b9d569` | `182abfbe3` | awaits round 16 |
-| 15 | `finding-bb754a0a24901bce` (major) | `review-campaign-orchestrator.ps1:2462` | `03658f96a`, `18ffc0f54` | `b14965b69`, `b385e322c` | awaits round 16 |
+| 15 | `finding-bb754a0a24901bce` (major) | `review-campaign-orchestrator.ps1:2462` | `03658f96a`, `18ffc0f54` | `b14965b69`, `b385e322c`, `39aaa528d` | awaits round 16 |
 
 Three defects of the review engine itself were found by these rounds and are not campaign findings:
 

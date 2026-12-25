@@ -4342,6 +4342,9 @@ The following resolution strategies remain available if drift is detected later 
     find the stop that line began and write its decision, then the stamp. It is found in whichever campaign it began, so one
     typed line halts one review. The decision takes the stop's own time, so an allowance reset typed after the halt still
     reopens the review.
+  - **A regression of that fix, caught by the wider suites before the push** (`39aaa528d`): the relay command loaded the
+    authority store ahead of its fail-closed check, so a damaged installation no longer refused (W64 in
+    `tests/unit/typed-authority-capture.tests.ps1`, red 1 of 88). The halt is now finished after that check.
   - **The sibling, closed too** (`b385e322c`): a replaced line's marked fact was written after the newer line's, so a launch
     that stopped between the replaced line's stamp and its fact left a line that could land later. The fact is now written
     first, before the stamp and before the newer line lands. Two fixes came with it: two replaced lines that said the same
