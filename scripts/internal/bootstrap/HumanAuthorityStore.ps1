@@ -4172,7 +4172,12 @@ function Test-SpecrewAuthorizationRecordMatchesTurn {
     param([AllowNull()]$Record, [AllowNull()]$Turn)
     if ($null -eq $Record -or $null -eq $Turn) { return $false }
     $get = { param($o, $n) if ($o -is [System.Collections.IDictionary]) { $o[$n] } elseif ($null -ne $o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
-    $norm = { param($t) (([string]$t) -replace '\s+', ' ').Trim().ToLowerInvariant() }
+    # Feature 207 round 16 (finding-9b4c3d28f313a987): in a stop line, an item deferral and a free answer every letter is part of
+    # what the line says. A finding's id is matched as typed, and a destination and an answer are kept as typed, so a capture
+    # rewritten in other letter case says another line. These are compared as typed, runs of whitespace apart. A fixed phrase
+    # names its target with no word of the human's own choosing, so its letter case is not part of what it says.
+    $asTyped = ([string](& $get $Record 'fact_type')) -cin @('review-stop-answer', 'item-deferral')
+    $norm = { param($t) $folded = (([string]$t) -replace '\s+', ' ').Trim(); if ($asTyped) { $folded } else { $folded.ToLowerInvariant() } }
     $turnText = [string](& $get $Turn 'text')
     $own = $turnText
     try { $form = Resolve-SpecrewApprovalForm -Text $turnText -HostKind ([string](& $get $Turn 'host')); if (-not [string]::IsNullOrWhiteSpace([string]$form.Text)) { $own = [string]$form.Text } } catch { $own = $turnText }
