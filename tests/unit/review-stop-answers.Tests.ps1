@@ -226,7 +226,7 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         @{ turn = "Two things.`nRun it again, and use the other host."; backs = $true }
         @{ turn = 'I approve - run it again on copilot.'; backs = $true }
         @{ turn = 'We approve of the fix, run it again.'; backs = $true }
-        @{ turn = "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"; backs = $true }
+        @{ turn = "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"; backs = $false }
         @{ turn = 'drop finding finding-0123456789abcdef'; backs = $false }
         @{ turn = 'defer finding finding-0123456789abcdef to iteration 002'; backs = $false }
         @{ turn = 'allow reviewer copilot'; backs = $false }
@@ -301,13 +301,15 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         @{ label = 'a free answer that opens with a first-person approval'; kind = 'c-judgment'; text = 'I approve - run it again on copilot.'; stored = 'judgment' }
         @{ label = 'a free answer that opens with a first-person plural approval'; kind = 'c-judgment'; text = 'We approve of the fix, run it again.'; stored = 'judgment' }
         @{ label = 'a quoted stop line'; kind = 'c-judgment'; text = '"drop finding finding-0123456789abcdef"'; stored = 'judgment' }
-        @{ label = 'several lines whose first reads as a deferral'; kind = 'c-judgment'; text = "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"; stored = 'judgment' }
-        @{ label = 'several lines whose first reads as a drop'; kind = 'c-judgment'; text = "drop finding finding-0123456789abcdef`nand run it again"; stored = 'judgment' }
+        @{ label = 'several lines whose first reads as a deferral'; kind = 'c-judgment'; text = "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"; stored = '' }
+        @{ label = 'several lines whose first reads as a drop'; kind = 'c-judgment'; text = "drop finding finding-0123456789abcdef`nand run it again"; stored = '' }
     ) {
         $project = script:New-AnswerProject -Name ('one-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -NextHost 'copilot' -Reason 'fixture'
         script:Add-AnswerOpenFinding -Project $project
         script:Invoke-TypedHere -Project $project -Text $text
-        $files = @(Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json')
+        $folder = Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1'
+        $files = @(if (Test-Path -LiteralPath $folder) { Get-ChildItem -LiteralPath $folder -Filter '*.json' })
+        if ($stored -ceq '') { $files.Count | Should -Be 0 -Because 'a reply that goes on past a line that reads as a stop line records nothing'; return }
         $files.Count | Should -Be 1
         $fact = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
         [string]$fact.answer | Should -BeExactly $stored
@@ -339,31 +341,91 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         if ($answer -ceq '') { $shape | Should -BeNullOrEmpty } else { [string]$shape.Answer | Should -BeExactly $answer }
     }
 
-    It 'a reply of several lines at a judgment stop answers the stop and closes no finding' {
-        $project = script:New-AnswerProject -Name 'several-lines' -Kind 'c-judgment' -Reason 'containment-violated'
+    # Feature 207 round 16 (the reviewer session's ruling, 07:2x local, 25 Dec): A LINE COUNTS ONLY ALONE IN ITS OWN MESSAGE, AND A
+    # REFUSAL IS ALWAYS SAID. A reply that went on past a line that reads as a stop line recorded nothing at a budget, dispute
+    # or host stop, and nobody was told; at a judgment stop it was taken for the stop's answer. It now records nothing at
+    # every stop, the stop and the finding stay as they were, and the human is told what to send.
+    It 'a reply that goes on past a stop line records nothing and is said, at a <kind> stop' -ForEach @(
+        @{ kind = 'a-budget-spent'; first = 'defer finding finding-0123456789abcdef to iteration 002' }
+        @{ kind = 'b-dispute-or-defer'; first = 'drop finding finding-0123456789abcdef' }
+        @{ kind = 'c-judgment'; first = 'defer finding finding-0123456789abcdef to iteration 002' }
+        @{ kind = 'd-host-outside-order'; first = 'allow reviewer copilot' }
+    ) {
+        $project = script:New-AnswerProject -Name ('goes-on-' + $kind) -Kind $kind -NextHost 'copilot' -Reason 'fixture'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-Typed -Project $project -Text "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"
-        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
-        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1 -Because 'the human set a condition; they typed no deferral'
-        @((Get-ReviewCampaignFindingDispositions -StoreRoot $project.store -CampaignId $script:CampaignId).Values).Count | Should -Be 0
-        Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
-    }
-
-    It 'nor does its capture rewritten on one line' {
-        $project = script:New-AnswerProject -Name 'several-lines-folded' -Kind 'c-judgment' -Reason 'containment-violated'
-        script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-TypedHere -Project $project -Text "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"
-        $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
-        $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
-        $to = 'defer finding finding-0123456789abcdef to iteration 002 but only if it also fails on Linux'
-        $capture.verdict_text = $to; $capture.response_hash = Get-SpecrewHumanAuthorityHash -Text $to
-        $capture.answer = 'defer'; $capture.finding = 'finding-0123456789abcdef'; $capture.argument = 'iteration 002 but only if it also fails on Linux'
-        [IO.File]::WriteAllText($file.FullName, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
-        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0 -Because 'the human typed two lines, and no deferral'
-        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
+        script:Invoke-Typed -Project $project -Text ($first + "`nbut only if it also fails on Linux")
+        $folder = Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1'
+        @(if (Test-Path -LiteralPath $folder) { Get-ChildItem -LiteralPath $folder -Filter '*.json' }).Count | Should -Be 0 -Because 'the reply is no stop line and no answer'
+        $journal = Join-Path $project.root '.specrew/runtime/authority-capture-drops.jsonl'
+        Test-Path -LiteralPath $journal | Should -BeTrue -Because 'a refusal is always said'
+        $rows = @(Get-Content -LiteralPath $journal | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+        $rows.Count | Should -Be 1
+        [string]$rows[0].phrase | Should -BeExactly 'stop-answer'
+        [string]$rows[0].reason | Should -BeExactly 'multi-line'
+        [string]$rows[0].first_line | Should -BeExactly $first
+        [int]$rows[0].line_count | Should -Be 2
+        [string]$rows[0].fix | Should -BeExactly ("send the line alone in its own message: '{0}'" -f $first)
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0
         [string](Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId).run_id | Should -BeExactly 'run-answer-stop-1'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
     }
 
+    It 'an item deferral that goes on records nothing and is said' {
+        $project = script:New-AnswerProject -Name 'goes-on-item' -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Invoke-Typed -Project $project -Text "defer task T002 to beta45`nif it is still red by then"
+        $folder = Join-Path $project.root '.specrew/authority/item-deferrals'
+        @(if (Test-Path -LiteralPath $folder) { Get-ChildItem -LiteralPath $folder -Filter '*.json' -Recurse }).Count | Should -Be 0
+        $journal = Join-Path $project.root '.specrew/runtime/authority-capture-drops.jsonl'
+        Test-Path -LiteralPath $journal | Should -BeTrue -Because 'a refusal is always said'
+        $rows = @(Get-Content -LiteralPath $journal | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+        $rows.Count | Should -Be 1
+        [string]$rows[0].phrase | Should -BeExactly 'item-deferral'
+        [string]$rows[0].first_line | Should -BeExactly 'defer task T002 to beta45'
+    }
+
+    It 'the notice says what was not recorded and what to send, in the human''s words' {
+        $stop = Get-SpecrewAuthorityMultiLineRefusal -Text "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux`n`nand on macOS" -HostKind 'claude'
+        [string]$stop.Kind | Should -BeExactly 'stop-answer'
+        Get-SpecrewAuthorityMultiLineDisclosure -Refusal $stop | Should -BeExactly ("Specrew: your reply was received but NOT recorded. Its first line reads as an answer to the review stop " +
+            "('defer finding finding-0123456789abcdef to iteration 002'), but the message has 2 more line(s), and such a line counts only when it is alone in its own message. " +
+            "Nothing was deferred, dropped, fixed or allowed, and nothing else changed. To use the line, send it alone. To answer in your own words, send your answer without that line at the top.")
+        $item = Get-SpecrewAuthorityMultiLineRefusal -Text "defer task T002 to beta45`nif it is still red by then" -HostKind 'claude'
+        [string]$item.Kind | Should -BeExactly 'item-deferral'
+        Get-SpecrewAuthorityMultiLineDisclosure -Refusal $item | Should -BeExactly ("Specrew: your reply was received but NOT recorded. Its first line reads as a deferral of a task, requirement or hardening concern " +
+            "('defer task T002 to beta45'), but the message has 1 more line(s), and such a line counts only when it is alone in its own message. " +
+            "Nothing was deferred, and nothing else changed. To use the line, send it alone. To answer in your own words, send your answer without that line at the top.")
+        # A line alone, with blank lines after it or not, is refused by nothing; neither is a reply whose first line is no such line.
+        foreach ($alone in @('defer finding finding-0123456789abcdef to iteration 002', "drop finding finding-0123456789abcdef`r`n`r`n", 'defer task T002 to beta45', "Two things.`nRun it again.")) {
+            Get-SpecrewAuthorityMultiLineRefusal -Text $alone -HostKind 'claude' | Should -BeNullOrEmpty
+        }
+        # An approval that goes on keeps its own refusal and its own words.
+        [string](Get-SpecrewAuthorityMultiLineRefusal -Text "approved for allowance reset`nand then stop" -HostKind 'claude').Kind | Should -BeExactly 'allowance-reset'
+    }
+
+    It 'a reply that quotes a suggested line and answers below it is the answer, with no refusal: <label>' -ForEach @(
+        @{ label = 'a quote mark'; text = "> defer finding finding-0123456789abcdef to iteration 002`nNo. Fix it in this iteration." }
+        @{ label = 'quotation marks'; text = "`"defer finding finding-0123456789abcdef to iteration 002`"`nNo. Fix it in this iteration." }
+        @{ label = 'backticks'; text = "``defer finding finding-0123456789abcdef to iteration 002```nNo. Fix it in this iteration." }
+    ) {
+        Get-SpecrewAuthorityMultiLineRefusal -Text $text -HostKind 'claude' | Should -BeNullOrEmpty -Because 'the sweep reads the human''s own text'
+        $project = script:New-AnswerProject -Name ('quoted-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind 'c-judgment' -Reason 'containment-violated'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-TypedHere -Project $project -Text $text
+        Test-Path -LiteralPath (Join-Path $project.root '.specrew/runtime/authority-capture-drops.jsonl') | Should -BeFalse
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 1
+        Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1 -Because 'the human deferred nothing'
+    }
+
+    It 'a reply of several lines backs no record: not its first line as a deferral, and not a free answer' {
+        $text = "defer finding finding-0123456789abcdef to iteration 002`nbut only if it also fails on Linux"
+        $said = [pscustomobject]@{ host = 'claude'; text = $text }
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $said -Record ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'defer'
+                verdict_text = 'defer finding finding-0123456789abcdef to iteration 002 but only if it also fails on Linux' }) | Should -BeFalse
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $said -Record ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'defer'
+                verdict_text = 'defer finding finding-0123456789abcdef to iteration 002' }) | Should -BeFalse
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $said -Record ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'judgment'; verdict_text = $text }) | Should -BeFalse
+    }
     It 'the host allowed is the host the human typed, whatever the stored argument says' {
         $project = script:New-AnswerProject -Name 'fields-host' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
         script:Invoke-Typed -Project $project -Text 'allow reviewer copilot'
@@ -768,12 +830,15 @@ Test-SpecrewTypedDeferralApproval -ProjectRoot $Root -ApprovalRecord (Get-Approv
         $entry | Should -Match 'typed-stop-answer:[0-9a-f]{32}' -Because 'the premise: a canonical defer entry, from a line the human did type'
         [bool](& $ask $typed.root $entry).Approved | Should -BeTrue -Because 'the premise: the gate takes the deferral the human typed'
 
+        # A capture no hook wrote: the typed deferral's own record, its text made two lines and its hash made to match.
         $project = script:New-AnswerProject -Name 'e187a-two-lines' -Kind 'c-judgment' -Reason 'containment-violated'
         script:Add-AnswerOpenFinding -Project $project
-        script:Invoke-TypedHere -Project $project -Text ($script:DeferLine + "`nbut only if it also fails on Linux")
-        $capture = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1 |
-            ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json }
-        New-Item -ItemType Directory -Path (Join-Path $project.root '.squad') -Force | Out-Null
+        $capture = Get-Content -LiteralPath (script:Get-DeferCapture -Project $typed).FullName -Raw | ConvertFrom-Json
+        $capture.verdict_text = $script:DeferLine + "`nbut only if it also fails on Linux"
+        $capture.response_hash = Get-SpecrewHumanAuthorityHash -Text ([string]$capture.verdict_text)
+        $folder = Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1'
+        New-Item -ItemType Directory -Path $folder, (Join-Path $project.root '.squad') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $folder 'defer-0000000000000000.json'), ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
         [IO.File]::WriteAllText((& $script:LedgerPath $project), ($entry -replace 'typed-stop-answer:[0-9a-f]{32}', ('typed-stop-answer:' + ([string]$capture.response_hash).Substring(0, 32))), $script:Utf8)
         $answer = & $ask $project.root $entry
         [bool]$answer.Approved | Should -BeFalse -Because 'the human typed two lines here, and no deferral'
