@@ -587,7 +587,7 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         Test-Path -LiteralPath (Join-Path $context.store 'campaigns/cmp-demo/runs/run-one/result.json') | Should -BeFalse
         (Get-ReviewRunReconciliationPlan -StoreRoot $context.store -CampaignId cmp-demo -RunId run-one -TargetLineage lin-code).actions | Should -Be @('publish-spent-abandoned-result', 'retire-claim-abandoned')
 
-        $recoveryClock = New-ReviewFixtureClockPort -UtcValues @('2026-07-16T00:01:00Z') -MonotonicValues @(55100)
+        $recoveryClock = New-ReviewFixtureClockPort -UtcValues @('2026-07-16T00:01:00Z') -MonotonicValues @(61000)
         $recovered = Invoke-ReviewRunReconciliation -StoreRoot $context.store -CampaignId cmp-demo -RunId run-one -TargetLineage lin-code `
             -TargetPort $observedTarget -RuntimePort (New-ReviewFixtureRuntimePort) -ClockPort $recoveryClock
         $recovered.status | Should -Be 'terminal'

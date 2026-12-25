@@ -120,7 +120,10 @@ function Get-ReviewRecoveryDurationMilliseconds {
     # by the UTC clock. Across a reboot the UTC interval exceeds the uptime difference by at least the uptime the machine
     # had at the invocation, so the interval is measured only when both clocks give it, within the tolerance. A UTC step
     # either way, and a suspend where uptime does not count it (Linux, macOS), read as unmeasurable too. A start that either
-    # clock does not name is unmeasurable, never taken from the other. observed_ms is then -1, which
+    # clock does not name is unmeasurable, never taken from the other.
+    # 207 round 15 (the same finding; the reviewer session's ruling, 25 Dec): a machine restarted within a minute of its last
+    # start keeps the two within the tolerance. So one exact rule stands beside it: an uptime shorter than the UTC time since
+    # the invocation says the machine started after the invocation. observed_ms is then -1, which
     # Resolve-ReviewInvokedDurationBound reads as it reads any interval that is no measurement.
     param([Parameter(Mandatory)]$Fact, [Parameter(Mandatory)]$ClockPort)
     $observed = -1L
@@ -128,9 +131,10 @@ function Get-ReviewRecoveryDurationMilliseconds {
     $startUtc = $null
     try { $startUtc = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $Fact -Name 'invocation_started_at') -FieldName 'invocation_started_at' } catch { $startUtc = $null }
     if ($null -ne $startMono -and $null -ne $startUtc) {
-        $byUptime = [long](& $ClockPort.monotonic_ms) - [long]$startMono
+        $uptime = [long](& $ClockPort.monotonic_ms)
+        $byUptime = $uptime - [long]$startMono
         $byUtc = ((ConvertTo-ReviewAuthorityTimestamp -Value (& $ClockPort.utc_now) -FieldName 'recovery-clock') - $startUtc).TotalMilliseconds
-        if ([Math]::Abs($byUtc - $byUptime) -le $script:ReviewRecoveryClockToleranceMs) { $observed = $byUptime }
+        if ($uptime -ge $byUtc -and [Math]::Abs($byUtc - $byUptime) -le $script:ReviewRecoveryClockToleranceMs) { $observed = $byUptime }
     }
     $measured = Resolve-ReviewAuthorityMeasuredDuration -ObservedMs $observed -MaximumMs ([long](Get-ReviewAuthorityTimingLimits).max_duration_ms)
     return [pscustomobject]@{ observed_ms = $observed; duration_ms = [long]$measured.duration_ms; measurable = [bool]$measured.measurable }
