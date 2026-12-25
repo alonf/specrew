@@ -4363,6 +4363,142 @@ The following resolution strategies remain available if drift is detected later 
   `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`. The binding of a line to its target stays open,
   with proposals 211 and 222.
 
+### DRIFT-091 — Round 16 stored complete: two of round 15's three findings resolved, one still open and one new minor; both fixed, each red first; the allowance is spent and the fixes wait on a side branch (records, iteration 1)
+
+- **Round 16**: on `a859af214`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261225-020901526-6c2dd74f`. CI on
+  that head was green (Specrew CI 51705778157, Test 51705778171, Cross-Platform Validation 51705778159).
+  - Launched at 04:08:57 local, 25 Dec. Preflight ended at 05:39:07 local, 17 of 17 verification records successful; the
+    reviewer ran 417,515 ms, from 05:39:08 to 05:46:05 local; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **Resolved**: `finding-83b48d8d4beb3719` (a restart) and `finding-bb754a0a24901bce` (a landing stopped between two
+    writes). **Still open, major**: `finding-9b4c3d28f313a987`. **New, minor**: `finding-1bd7f6c402107dac`.
+- **Budget**: `reset-dc066f7e74927214fcfc`, 2 of 2 rounds used. A budget stop is open (`a-budget-spent`, 05:46:06 local).
+  Round 17 needs a new allowance reset, which is the maintainer's to type.
+- **The reviewer session's rulings** (05:5x to 07:5x local, 25 Dec, under the maintainer's standing order to work around
+  the clock): both fixes accepted as proposed. The work stays on a local side branch, `207-round-16-fixes`, and nothing
+  lands on the 207 branch until the maintainer chooses between a new allowance reset (round 17 on the fixed head) and no
+  more rounds (the open finding deferred at the budget stop, and beta44 signed off on `a859af214`). These records were
+  written on the side branch for that reason.
+- **`finding-9b4c3d28f313a987`, still open**: the check that a record says what its turn said
+  (`Test-SpecrewAuthorizationRecordMatchesTurn`) lowered both sides before comparing them. The reviewer's case: a finding is
+  open, and the human types the drop line with its id in capitals. That line names no open finding and lands nothing. Its
+  capture, rewritten in small letters with a new hash, passed the check and closed the finding. `a7fd8106d` (test, red 5 of
+  86), `13c01518e` (fix).
+  - **The rule**: a stop line, a free answer and an item deferral are compared with their turn as typed, letter case
+    included. Runs of whitespace are still folded. The capture stores the typed text as typed, so an untouched record
+    compares equal.
+  - **Survey of the other kinds, for a word whose letter case or line breaks change the act or its target**:
+    1. The fixed phrases (allowance reset, stop the review here, the coverage deferral, the workshop repair) name no target
+       in the human's own words. A message that goes on past the phrase's line is refused at read time already. No change.
+    2. A boundary approval names its boundary, which is matched without regard to case by design, and a message that goes
+       on past its line is refused at read time already. No change.
+    3. A partial sign-off carries a reason. A record that holds only the start of that reason passes, by the rule kept for
+       an approval with a same-line instruction. The reason is shown, never acted on. Recorded, not changed.
+    4. A boundary approval's record is not compared with the boundary it is filed under, and a first-person approval reads
+       as an approval at read time though the capture's classifier records none. Both are the binding of a line to its
+       target, a known limit with proposals 211 and 222.
+- **`finding-1bd7f6c402107dac`, new, a regression from `3b4f8ed68`**: at a judgment stop the human types a free answer that
+  opens with a first-person approval. The capture's classifier reads a boundary approval only when the message starts with
+  the approval word, so it stores the reply as the stop's answer. The read-time check named the turn's act by its own chain
+  of recognizers, took the reply for a boundary approval, and refused the untouched capture at every launch.
+  `7a69cd349` (test, red 5 of 99), `9fe3d52ff` (fix).
+  - **The rule, one reading**: for a stop line, a free answer and an item deferral, the act of the turn is the act
+    `Resolve-SpecrewTypedAct` reads in it, the classifier the capture used. A free answer backs a free answer, a stop line a
+    stop line, an item deferral an item deferral. A quoted stop line, which the capture takes for a free answer, no longer
+    backs a record of that line.
+  - **The guard**: a table of typed lines. Whatever the capture stored for each must read back as stored and be used.
+- **A third defect, found reading for that fix, is DRIFT-092**: not part of either finding.
+- **The test file's time**: `tests/unit/review-stop-answers.Tests.ps1` had 81 cases in round 15 and has 119 now. With 111
+  cases it took 347 s alone and 626 s beside four other suites, above the release sweep's time for one file (420 s; 600 s
+  on the release branch). `7914f3d74` and `89397f27e` (tests only, no assertion changed): every case calls the capture in
+  the test's own process, except a set named at the top of the file that keeps the hook's way, a process of its own, with
+  one case or more for each kind of typed line the file covers. Alone: 284 s with 119 cases. Beside four other suites: 467 s (was 626 s).
+  - **The faster cases still catch the defects** (the reviewer session's condition): the changed file, run alone on the
+    code before each fix, in scratch checkouts. Red 24 of 119 before
+    `13c01518e`, 19 before `9fe3d52ff`, 15 before `b55004d23` and 10 before `458d898e6`. Each fix's own cases are among
+    them, and no case that was red in a process of its own is green in the test's.
+  - **For scale**: the release sweep for beta43 (run 50609452404, four files at a time on the hosted runner) ran the heavy
+    suites of this area in 0.45 to 0.77 of the time they take here five at a time (`review-loop-stops` 279 s against
+    621 s, `message-identity` 561 s against 1,020 s, `deployed-engine-launch` 553 s against 839 s).
+  - **The reviewer session's ruling on the time** (08:1x local, 25 Dec): the exposure is the release sweep on the hosted
+    runner, estimated from the ratio above at 210 to 350 s. It is measured by the CI crew's dry run of the release sweep
+    on the final head, before any tag; above about 450 s there, a split or a limit change goes to the maintainer. The
+    hook's set and the cases with their own runners stay as they are.
+  - **A round's preflight** runs the file alone, in the lane `f203-i001-t008-suites` (14 suites one after another, 1,500 s).
+    That lane took 832.0 s in round 15 and 757.7 s in round 16.
+  - No split now: a new suite in the verification plan is a CI change and needs the maintainer's word. It is on the list
+    for beta45 below.
+- **For beta45**:
+  1. **The campaign reviewer is never told to check workshop decisions or the implementation rules, and is not pointed at
+     them** (the maintainer's confirmation at 04:21 local, 25 Dec, relayed by the reviewer session).
+     - `scripts/internal/continuous-co-review/reviewer-candidate-prompt.md` is the campaign path's whole prompt. It has no
+       word on workshop lens decisions, `implementation-rules.yml` or the plan's review obligations. That stance lives
+       only in `Get-ContinuousCoReviewSlimPrompt`, on the retired worktree path.
+     - `Resolve-ContinuousCoReviewWorktreeDesignContext` names `spec.md`, the latest `design-analysis.md`, the latest
+       `plan.md` and the data files under `contracts/`. It does not name `tasks.md`, the workshop records or
+       `implementation-rules.yml`. The reviewer's copy has `.specify`, `.squad`, `.specrew` and the host instruction files
+       stripped.
+     - The planner charter turns selected rules into review obligations in `plan.md` only for the code-implementation
+       manifest, no gate checks that the section exists, and the other lenses' rules have no route.
+     - Effect: a rule only a reviewer can check is applied only if the human gets it into the iteration plan, or the crew
+       passes `--design-context-ref`.
+     - The fix is an improvement and goes through a proposal. Nearest: 140 (the reviewer instruction surface), 145 and 163.
+  2. **`tests/unit/review-stop-answers.Tests.ps1` is a candidate for a split**, with the numbers above. Moving cases to a
+     second file is the way to make room; the set on the hook's path is not to be thinned.
+- **Release text**: one line added under the fixes in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md`, for
+  DRIFT-092. The claim that the stored record must say what the message said word for word holds with the first fix.
+- **No pin move** (as for rounds 11 to 16): a round 17 reviews the head beyond the pin at `41b99bfc5`.
+- **Class closure**: both fixed on the side branch, awaiting the maintainer's choice and, with a new reset, round 17. The
+  guards, in `tests/unit/review-stop-answers.Tests.ps1`: "a capture rewritten in other letter case is not what its turn
+  said", "a stop line and an item deferral are compared as typed, letter case included; an approval phrase is not", and
+  "what the capture stores for a typed line reads back as stored and is used". The binding of a line to its target stays
+  open, with proposals 211 and 222.
+
+### DRIFT-092 — A reply of several lines whose first line reads as a deferral was stored as a deferral and closed the finding; found by the crew, fixed red first, and such a reply is now refused at every stop and said (major, iteration 1)
+
+- **Found by the crew**, reading the recognizers for `finding-1bd7f6c402107dac` (DRIFT-091). No round reported it. The
+  reviewer session accepted it as major, as its own entry and not as part of `finding-9b4c3d28f313a987`. The same code is
+  in the `v0.40.0-beta43` tag.
+- **The defect**: a stop line is one line, and only the capture's classifier said so. The recognizer
+  (`Get-SpecrewStopAnswerShape`) folded line breaks into spaces. At a judgment stop the classifier takes any reply for the
+  stop's answer, and the writer then asked the recognizer, which read a reply of several lines as one long deferral.
+- **The probe**, on the code of `a859af214`: with a judgment stop open and one finding open, the human types the deferral
+  line for that finding to iteration 002, and on a second line "but only if it also fails on Linux".
+  - Stored: answer `defer`. Used at the next launch: landed 1.
+  - The finding closed, with the destination "iteration 002 but only if it also fails on Linux". The stop stayed open.
+  - The same two lines at a budget stop stored nothing, and nobody was told.
+  - The gate's own copy of the pattern (`Test-SpecrewTypedDeferralApproval`) read such a capture as a typed deferral too.
+- **The first fix**: `cda49fcb8` (test, red 7 of 111), `b55004d23` (fix). The recognizer answers none for text with a line
+  break inside it, so the classifier, the writer, the read-back of the stored fields and the read-time check read one
+  line. `Get-SpecrewItemDeferralShape` tests the same set of line breaks. The gate's copy refuses the same text. With this
+  fix alone the reply became the judgment stop's answer, and closed no finding.
+- **The human-facing check, and the reviewer session's ruling** (07:2x local, 25 Dec): taking that reply for the stop's
+  answer spends a stop the human very likely meant to answer with a conditional deferral, and at the other stops the reply
+  was dropped without a word. Ruling: refuse it at every stop, the judgment stop included, and say so.
+  `5a7f8c7f9` (test, red 10 of 119), `458d898e6` (fix).
+  - **The rule**: a line that answers a review stop, and a line that defers a task, requirement or hardening concern,
+    counts only when it is alone in its own message. A reply that goes on past such a line records nothing; the stop and
+    the finding stay as they were; the turn tells the human what was not recorded and what to send, and the refusal is
+    journaled in `.specrew/runtime/authority-capture-drops.jsonl`.
+  - **One recognizer**: the sweep that already refuses an approval that goes on
+    (`Get-SpecrewAuthorityMultiLineRefusal`) asks the same two shape functions for the first line of the human's own
+    text. There is no second pattern.
+  - **Where the notice appears**: wherever the same first line, sent alone, would have been recorded or reported. That is
+    everywhere: a stop line alone with no stop waiting is reported as such (E100), and an item deferral alone is recorded
+    or its refusal reported.
+  - **The refusal records nothing and blocks nothing**: the classifier returns no act, and the message reaches the agent
+    as any other turn.
+  - **Quoted text is not the human's own line**: a reply that quotes a suggested line (a quote mark, quotation marks or
+    backticks) and answers below it is the human's answer, with no refusal.
+- **Release text**: one line under the fixes in `CHANGELOG.md` and `docs/release-notes-v0.40.0-beta44.md`.
+- **Class closure**: fixed on the side branch (DRIFT-091), awaiting the maintainer's choice and, with a new reset, round 17,
+  whose scope file names this seam and how it was found. The guards, in `tests/unit/review-stop-answers.Tests.ps1`: "the
+  recognizer reads one line", "a reply that goes on past a stop line records nothing and is said, at a <kind> stop" for
+  each of the four stops, "an item deferral that goes on records nothing and is said", "the notice says what was not
+  recorded and what to send, in the human's words", "a reply that quotes a suggested line and answers below it is the
+  answer, with no refusal", "a reply of several lines backs no record: not its first line as a deferral, and not a free
+  answer", and "a reply of several lines is no typed deferral for the gate, whatever a defer entry names".
+
 ### Notes
 
 - This artifact was scaffolded before review starts so drift can be logged immediately when detected.

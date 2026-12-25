@@ -92,6 +92,8 @@ folders.
   CLI, these checks cannot run; see the known open issues.
 - **A typed line that was half applied when the session stopped is finished by the next review launch.** This covers
   `stop the review here` typed between stops, and a line you replaced with a newer one. You are not asked to type it again.
+- **A reply of several lines is never taken as a deferral, and you are told.** Before, a deferral line followed by more
+  lines could be recorded as a deferral to a destination that included those lines.
 
 ### Closeout and records
 

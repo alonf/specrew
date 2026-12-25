@@ -68,6 +68,7 @@ date.
   not yet proven, and on Copilot CLI the record is used as stored; both are in the known open issues.
 - **A typed line that was half applied when the session stopped is finished by the next review launch**, and you are not
   asked for it again.
+- **A reply of several lines is never taken as a deferral, and you are told.**
 
 #### Closeout and records
 
