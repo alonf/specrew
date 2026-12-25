@@ -237,6 +237,44 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         Test-SpecrewAuthorizationRecordMatchesTurn -Turn $said -Record ([pscustomobject]@{ fact_type = 'item-deferral'; verdict_text = 'defer task T002 to iteration' }) | Should -BeFalse
     }
 
+    # Feature 207 round 16 (finding-9b4c3d28f313a987, still open): the record and the turn were compared in small letters. A
+    # line typed with the finding's id in capitals names no open finding and lands nothing; its capture, rewritten in small
+    # letters with a new hash, passed that comparison and closed the finding. So did a destination rewritten in other letters.
+    It 'a capture rewritten in other letter case is not what its turn said: <label>' -ForEach @(
+        @{ label = 'a drop typed with the id in capitals'; kind = 'a-budget-spent'; text = 'drop finding FINDING-0123456789ABCDEF'; to = 'drop finding finding-0123456789abcdef' }
+        @{ label = 'a deferral typed with the id in capitals'; kind = 'a-budget-spent'; text = 'defer finding FINDING-0123456789ABCDEF to iteration 002'; to = 'defer finding finding-0123456789abcdef to iteration 002' }
+        @{ label = 'a deferral whose destination is rewritten'; kind = 'a-budget-spent'; text = 'defer finding finding-0123456789abcdef to b5f-099'; to = 'defer finding finding-0123456789abcdef to B5F-099' }
+        @{ label = 'a free answer'; kind = 'c-judgment'; text = 'Do not run it on copilot.'; to = 'do not run it on COPILOT.' }
+    ) {
+        $project = script:New-AnswerProject -Name ('case-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) -Kind $kind -Reason 'fixture'
+        script:Add-AnswerOpenFinding -Project $project
+        script:Invoke-Typed -Project $project -Text $text
+        $file = Get-ChildItem -LiteralPath (Join-Path $project.root '.specrew/review/stop-answer/run-answer-stop-1') -Filter '*.json' | Select-Object -First 1
+        $capture = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        # Rewritten whole, as an edit that means to pass would be: the text, its hash, and the fields read from it.
+        $capture.verdict_text = $to; $capture.response_hash = Get-SpecrewHumanAuthorityHash -Text $to
+        $shape = Get-SpecrewStopAnswerShape -Text $to
+        if ($null -ne $shape) { $capture.finding = [string]$shape.Finding; $capture.argument = [string]$shape.Argument }
+        [IO.File]::WriteAllText($file.FullName, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        @((script:Invoke-Landing -Project $project).landed).Count | Should -Be 0 -Because 'the human did not type that'
+        [string](Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId).run_id | Should -BeExactly 'run-answer-stop-1'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
+    }
+
+    It 'a stop line and an item deferral are compared as typed, letter case included; an approval phrase is not' {
+        $drop = [pscustomobject]@{ host = 'claude'; text = 'Drop finding FINDING-0123456789ABCDEF' }
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $drop -Record ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'drop'; verdict_text = 'Drop  finding FINDING-0123456789ABCDEF ' }) | Should -BeTrue -Because 'runs of spaces are not what the line says'
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $drop -Record ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'drop'; verdict_text = 'drop finding finding-0123456789abcdef' }) | Should -BeFalse
+        $item = [pscustomobject]@{ host = 'claude'; text = 'defer task T002 to Beta45' }
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $item -Record ([pscustomobject]@{ fact_type = 'item-deferral'; verdict_text = 'defer task T002 to Beta45' }) | Should -BeTrue
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $item -Record ([pscustomobject]@{ fact_type = 'item-deferral'; verdict_text = 'defer task t002 to beta45' }) | Should -BeFalse
+        $free = [pscustomobject]@{ host = 'claude'; text = 'Do not run it on copilot.' }
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $free -Record ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'judgment'; verdict_text = 'do not run it on COPILOT.' }) | Should -BeFalse
+        # A fixed phrase has no word whose letters name a target, so its case is not part of what it says.
+        $reset = [pscustomobject]@{ host = 'claude'; text = 'Approved for allowance reset' }
+        Test-SpecrewAuthorizationRecordMatchesTurn -Turn $reset -Record ([pscustomobject]@{ fact_type = 'allowance-reset-approval'; verdict_text = 'approved for allowance reset' }) | Should -BeTrue
+    }
+
     It 'the host allowed is the host the human typed, whatever the stored argument says' {
         $project = script:New-AnswerProject -Name 'fields-host' -Kind 'd-host-outside-order' -NextHost 'copilot' -Reason 'host-order-exhausted'
         script:Invoke-Typed -Project $project -Text 'allow reviewer copilot'
