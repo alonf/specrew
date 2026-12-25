@@ -1216,6 +1216,18 @@ if ($Live) {
                 }
                 $campaignStoreRoot = Join-Path $resolvedProjectPath '.specrew/review/authority'
                 $answerIdentity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $resolvedProjectPath -FeatureId ([string]$FeatureId) -IterationNumber ([string]$IterationNumber) -RunId ([string]$parsedArgs.RunId)
+                # Feature 207 round 15 (finding-bb754a0a24901bce): a halt the human typed between stops, stopped before its decision
+                # was written, is finished here from that same line. They are not asked for it again.
+                $finishedHalt = $null
+                try {
+                    $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewPauseDecisionAuthorization', 'Complete-SpecrewPauseDecisionAuthorization') -ProjectRoot $resolvedProjectPath
+                    $finishedHalt = Invoke-ReviewCampaignHaltLanding -ProjectRoot $resolvedProjectPath -StoreRoot $campaignStoreRoot -CampaignId $answerIdentity.campaign_id -FinishOnly
+                }
+                catch { $finishedHalt = $null }
+                if ($null -ne $finishedHalt) {
+                    Write-Host 'The line they already typed to stop the review here is now recorded, and the review is stopped here. Nothing more is needed from them.' -ForegroundColor Green
+                    exit 0
+                }
                 $outstanding = Get-ReviewCampaignPendingPause -StoreRoot $campaignStoreRoot -CampaignId $answerIdentity.campaign_id
                 # A SILENT FAILURE INVITES THE WORST AVAILABLE DIAGNOSIS.
                 #

@@ -2107,6 +2107,12 @@ function Invoke-ReviewCampaignStopAnswerLanding {
     }
     $stopRunId = [string](Get-ReviewAuthorityProperty -Object $stop -Name 'run_id')
     $stopKind = [string](Get-ReviewAuthorityProperty -Object $stop -Name 'stop_kind')
+    # Feature 207 round 15 (finding-bb754a0a24901bce): an open stop the human's own halt wrote is that halt, stopped before its
+    # decision. It is finished from the line they typed, and they are asked nothing.
+    if ([string](Get-ReviewAuthorityProperty -Object $stop -Name 'stop_reason') -ceq 'human-halt') {
+        $halt = Invoke-ReviewCampaignHaltLanding -ProjectRoot $ProjectRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -FinishOnly
+        if ($null -ne $halt) { return [pscustomobject]@{ landed = @($halt); skipped = @() } }
+    }
     $answerRef = { param($a) 'typed-stop-answer:' + ([string]$a.response_hash).Substring(0, [Math]::Min(32, ([string]$a.response_hash).Length)) }
     # What happens to each line is decided once, by the plan the stop text reads too (Resolve-ReviewCampaignStopAnswerPlan).
     # Feature 207 round 14: a line whose turn already has a landed fact is taken out first, so it neither lands nor counts as
@@ -2441,8 +2447,11 @@ function Invoke-ReviewCampaignHaltLanding {
     # The typed `stop the review here`, captured with no stop open (bound to no run), lands as a stop of its own: a pause
     # fact (stop (c), reason human-halt) answered `stop-here` in the same act, then the capture is spent. Returns the capture
     # it landed, or $null when there is none.
+    # Feature 207 round 15 (finding-bb754a0a24901bce): the stop's run ID is made from the captured line, so a landing that stopped
+    # after writing the stop is found again by it, and finished: the same decision, at the stop's own time, then the stamp.
+    # -FinishOnly finishes such a halt and starts none, for a caller whose campaign already has a stop open.
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$FinishOnly)
     if (-not (Get-Command -Name 'Get-SpecrewPauseDecisionAuthorization' -ErrorAction SilentlyContinue)) { return $null }
     $capture = Get-SpecrewPauseDecisionAuthorization -ProjectRoot $ProjectRoot -Choice stop-here
     if ($null -eq $capture -or -not [string]::IsNullOrWhiteSpace([string]$capture.run_id)) { return $null }
@@ -2451,15 +2460,29 @@ function Invoke-ReviewCampaignHaltLanding {
         $null = Complete-SpecrewPauseDecisionAuthorization -ProjectRoot $ProjectRoot -Choice stop-here -AuthorizationRef 'already-applied'
         return $null
     }
-    $at = [DateTimeOffset]::UtcNow.ToString('o')
-    $digest = 'unresolved'
-    try { $state = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $ProjectRoot; if ($null -ne $state -and [bool]$state.ok) { $digest = [string]$state.tree_id } } catch { $digest = 'unresolved' }
-    $budget = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $CampaignId
-    $runId = 'run-halt-' + (Get-ReviewCampaignStableToken -Value ('{0}/{1}' -f $CampaignId, [string]$capture.response_hash + [string]$capture.observed_at) -Length 20)
-    $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed ([int]$budget.rounds_used) -BudgetTotal ([Math]::Max(1, [int]$budget.budget_total))
-    $fact = New-ReviewCampaignPendingPauseFact -CampaignId $CampaignId -RunId $runId -TargetDigest $digest -Decision $decision -ObservedAt $at -StopKind 'c-judgment' -StopReason 'human-halt'
-    $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue 'The human stopped the review here between stops.' -Force
-    $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact
+    $haltRunId = { param([string]$Id) 'run-halt-' + (Get-ReviewCampaignStableToken -Value ('{0}/{1}' -f $Id, [string]$capture.response_hash + [string]$capture.observed_at) -Length 20) }
+    # One typed line halts one review: a halt this line began in another campaign is finished there.
+    $campaigns = Join-Path $StoreRoot 'campaigns'
+    if ([IO.Directory]::Exists($campaigns)) {
+        foreach ($directory in [IO.Directory]::EnumerateDirectories($campaigns)) {
+            $id = [IO.Path]::GetFileName($directory)
+            if ([IO.File]::Exists([IO.Path]::Combine($directory, 'runs', (& $haltRunId $id), 'pending-pause.json'))) { $CampaignId = $id; break }
+        }
+    }
+    $runId = & $haltRunId $CampaignId
+    $started = @(Get-ReviewCampaignPauseRecords -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.run_id -ceq $runId }) | Select-Object -First 1
+    if ($null -ne $started) { $at = ConvertTo-ReviewObservedTimestampString -Value (Get-ReviewAuthorityProperty -Object $started.pause -Name 'observed_at') }
+    elseif ($FinishOnly) { return $null }
+    else {
+        $at = [DateTimeOffset]::UtcNow.ToString('o')
+        $digest = 'unresolved'
+        try { $state = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $ProjectRoot; if ($null -ne $state -and [bool]$state.ok) { $digest = [string]$state.tree_id } } catch { $digest = 'unresolved' }
+        $budget = Get-ReviewCampaignRoundBudgetState -StoreRoot $StoreRoot -CampaignId $CampaignId
+        $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed ([int]$budget.rounds_used) -BudgetTotal ([Math]::Max(1, [int]$budget.budget_total))
+        $fact = New-ReviewCampaignPendingPauseFact -CampaignId $CampaignId -RunId $runId -TargetDigest $digest -Decision $decision -ObservedAt $at -StopKind 'c-judgment' -StopReason 'human-halt'
+        $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue 'The human stopped the review here between stops.' -Force
+        $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact
+    }
     $haltTurn = if ($capture.PSObject.Properties['turn_identity']) { [string]$capture.turn_identity } else { '' }
     $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $StoreRoot -Fact (New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $runId -Choice stop-here -ObservedAt $at -TurnIdentity $haltTurn)
     if (Get-Command -Name 'Complete-SpecrewPauseDecisionAuthorization' -ErrorAction SilentlyContinue) {
