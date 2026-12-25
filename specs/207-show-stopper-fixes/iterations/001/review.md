@@ -2,7 +2,7 @@
 
 **Schema**: v1
 **Reviewed**: 2026-12-25
-**Overall Verdict**: needs-rework: round 14's two findings are fixed, the first as a class; the round that verifies them, round 15, follows on the maintainer's allowance reset of 25 Dec
+**Overall Verdict**: needs-rework: round 15 left round 14's two findings open and found one more; all three are fixed, and round 16, the second round of the allowance reset of 25 Dec, verifies them
 
 This record covers the review campaign of iteration 001 while it runs. It is written after each round, as a
 records-only change; the sign-off section is added after the last round.
@@ -10,7 +10,7 @@ records-only change; the sign-off section is added after the last round.
 ## Independent review
 
 Campaign `cmp-207-show-stopper-fixes-i001`, reviewer Codex, code writer Claude, on the whole tree at each round's
-head, launched from the pinned engine (`52d8c3ef1` for rounds 1 to 9; the later pins are under Rounds 6 to 14). Budget:
+head, launched from the pinned engine (`52d8c3ef1` for rounds 1 to 9; the later pins are under Rounds 6 to 15). Budget:
 the feature plan's 3 rounds (grant `grant-4160102612f15ff3775e`, from the before-implement verdict `auth-565c77dbf…`),
 then the maintainer's allowance resets. Home hook files are hashed before and after every round.
 
@@ -30,6 +30,7 @@ then the maintainer's allowance resets. Home hook files are hashed before and af
 | 12 | `run-20261224-115006645-18a1e767` | `6a4326205` | none stored | Lost to a machine sleep (E215) and reconciled; its unstored leads reopened E210 and E214, fixed red first (DRIFT-087) |
 | 13 | `run-20261224-182054805-9789aad4` | `edbdbad1c` | 2 major | Round 10's four resolved; both new findings fixed, red first (DRIFT-088) |
 | 14 | `run-20261224-203303551-a920c106` | `721268eb4` | 2 major | Round 13's two resolved; both new findings fixed, red first, the first as a class (DRIFT-089) |
+| 15 | `run-20261224-231728460-693b6595` | `c5a4ae703` | 1 major, 2 still open | Round 14's two still open, one new; all three fixed, red first (DRIFT-090) |
 
 ## Round 1
 
@@ -246,8 +247,11 @@ above); none was deferred or dropped.
 | 10 | E213, `finding-19c9a53186ac28cb` (major) | `shared-governance.ps1:4218` | `7fa2fc796` | `6495576ec` | round 13 |
 | 13 | `finding-3ea8cce38126191d` (major) | `review-campaign-orchestrator.ps1:1694` | `4b6ffcbef` | `aacd58f23` | round 14 |
 | 13 | `finding-2370a0ff933d4267` (major) | `review-run-reconciler.ps1:199` | `5ed766a25` | `617f4f0e6` | round 14 |
-| 14 | `finding-9b4c3d28f313a987` (major) | `HumanAuthorityStore.ps1:4626` | `6a1322d29`, `d02a3006b`, `94d787467`, `7b7f5d7c3` | `9b444f6bd`, `bc54bf823`, `d61bc2812`, `881a2bca5` | awaits round 15 |
-| 14 | `finding-83b48d8d4beb3719` (major) | `review-run-reconciler.ps1:116` | `69a172111` | `fc6583f42` | awaits round 15 |
+| 14 | `finding-9b4c3d28f313a987` (major) | `HumanAuthorityStore.ps1:4626` | `6a1322d29`, `d02a3006b`, `94d787467`, `7b7f5d7c3` | `9b444f6bd`, `bc54bf823`, `d61bc2812`, `881a2bca5` | still open in round 15 |
+| 14 | `finding-83b48d8d4beb3719` (major) | `review-run-reconciler.ps1:116` | `69a172111` | `fc6583f42` | still open in round 15 |
+| 15 | `finding-9b4c3d28f313a987`, still open | `HumanAuthorityStore.ps1:4213` | `120b027fa` | `3b4f8ed68` | awaits round 16 |
+| 15 | `finding-83b48d8d4beb3719`, still open | `review-run-reconciler.ps1:116` | `bc7b9d569` | `182abfbe3` | awaits round 16 |
+| 15 | `finding-bb754a0a24901bce` (major) | `review-campaign-orchestrator.ps1:2462` | `03658f96a`, `18ffc0f54` | `b14965b69`, `b385e322c` | awaits round 16 |
 
 Three defects of the review engine itself were found by these rounds and are not campaign findings:
 

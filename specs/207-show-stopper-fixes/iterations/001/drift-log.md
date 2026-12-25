@@ -4296,10 +4296,69 @@ The following resolution strategies remain available if drift is detected later 
 - **Release items in the same push**: `main` (`dac5be012`) merged at `b9a9d4f38`, proposal rows 221 and 222 both kept; the
   beta44 notes and CHANGELOG brought up to date with rounds 10 to 14.
 - **No pin move** (as for rounds 11 to 14): round 15 reviews the head beyond the pin at `41b99bfc5`.
-- **Class closure**: both findings fixed, awaiting round 15. The guards are the stored-field cases and "one typed turn lands
+- **Class closure**: both findings fixed; round 15 found both still open (DRIFT-090). The guards are the stored-field cases and "one typed turn lands
   once" in `tests/unit/review-stop-answers.Tests.ps1`, its reset and relay cases in `tests/unit/review-stop-here.Tests.ps1`, and
   the two-clock cases in `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`. The binding of a line to its
   target is open, with proposals 211 and 222.
+
+### DRIFT-090 — Round 15 stored complete: both round 14 findings still open and one new major; all three fixed, each red first; the release text narrowed (records, iteration 1)
+
+- **Round 15**: on `c5a4ae703`, the engine from the pin at `41b99bfc5`, codex. Run `run-20261224-231728460-693b6595`. CI on
+  that head was green (Specrew CI 51683654514, Test 51683654564, Cross-Platform Validation 51683654509).
+  - Launched at 01:17:24 local, 25 Dec. Preflight 5,973.3 s, 17 of 17 verification records successful; the reviewer ran
+    318,766 ms, from 02:57:43 to 03:03:02 local; exit 0; home MATCH (19 files) before and after.
+  - Stored: verdict `findings`, completion `complete`, currentness `current`, review_collected true.
+  - **Still open**: `finding-9b4c3d28f313a987` and `finding-83b48d8d4beb3719`. **New, major**: `finding-bb754a0a24901bce`.
+- **Budget**: `reset-dc066f7e74927214fcfc`, 1 of 2 rounds used. Round 16 is its second round and needs nothing typed.
+- **The reviewer session's rulings** (03:1x local, 25 Dec, under the maintainer's standing order to work around the clock):
+  fix all three now, each red first, then launch round 16 on the same reset.
+- **`finding-9b4c3d28f313a987`, still open**: round 14's fix read the answer from the verified text, but the check that a
+  record says what its turn said (`Test-SpecrewAuthorizationRecordMatchesTurn`) accepted any record read as a free answer
+  before it compared anything with the turn. A captured `fix` rewritten as free text, with a matching hash, answered a
+  judgment stop. `120b027fa` (test, red 10 of 75), `3b4f8ed68` (fix).
+  - **The rule**: a free answer is an act of the turn, never of the record. The turn's own line is classified as the capture
+    classified it; a turn that is a stop line, a halt, a reset, a deferral or an approval backs no free answer. A record
+    that holds a text must hold the turn's whole text.
+  - **Survey of that check and its callers, for a branch that accepts before it reads the turn**:
+    1. The free-answer branch: fixed.
+    2. The match that let a record hold only the start of its turn's line (kept for an approval with a same-line
+       instruction): a deferral cut to a shorter destination passed it. Stop lines and item deferrals are now matched whole.
+    3. `Test-SpecrewAuthorizationRecordSender` and the authority audit compare nothing when no turn could be read: a host
+       whose hook gives no conversation file (Copilot CLI), and a record older than the sender fields. Both are accepted as
+       unverified and journaled, by the maintainer's ruling of 2026-11-12. A known limit, to proposal 211.
+    4. The workshop-receipt branch reads the turn's text and compares its hash. No change.
+- **`finding-83b48d8d4beb3719`, still open**: a machine restarted within a minute of its last start keeps the two clocks
+  inside the 60 s tolerance. `bc7b9d569` (test, red 1 of 34), `182abfbe3` (fix).
+  - **The rule added, exact**: an uptime shorter than the UTC time since the invocation says the machine started after the
+    invocation, so the interval is no measurement. The tolerance stays as it was.
+  - One older fixture named an uptime of 55 s at 60 s after its invocation; it is now 61 s. The tolerance cases start an hour
+    after a start, so only the tolerance decides them.
+  - **Known limit**: a restart, then the UTC clock set back by about the time from the old start to the new one. Both rules
+    then read one boot. Recorded, not fixed.
+- **`finding-bb754a0a24901bce`, new**: a typed halt with no stop open lands by two writes, its stop and its decision. A launch
+  that stopped between them left a stop only a second typed line could close. `03658f96a` (test, red 4 of 79), `18ffc0f54`
+  (test, red 3 more: 6 of 81 in `review-stop-answers.Tests.ps1`, 1 of 15 in `review-stop-here.Tests.ps1`), `b14965b69` (fix).
+  - **The fix**: no new record. The stop's run ID is made from the captured line, so the next launch, and the relay command,
+    find the stop that line began and write its decision, then the stamp. It is found in whichever campaign it began, so one
+    typed line halts one review. The decision takes the stop's own time, so an allowance reset typed after the halt still
+    reopens the review.
+  - **The sibling, closed too** (`b385e322c`): a replaced line's marked fact was written after the newer line's, so a launch
+    that stopped between the replaced line's stamp and its fact left a line that could land later. The fact is now written
+    first, before the stamp and before the newer line lands. Two fixes came with it: two replaced lines that said the same
+    were filed under one time and the second write was refused, and a marked fact could answer a dispute stop.
+  - **What a stop between two writes now leaves**, per landing: a halt, finished by the next launch; a replaced line, already
+    marked; a finding line at a dispute stop, completed once (round 14); a deferral, whose ledger entry is not written twice
+    (E187). Not covered: an allowance reset written and not stamped is found by its turn (round 14), and a free answer is one
+    write.
+- **Release text** (the reviewer's fourth point, and the reviewer session's ruling): `CHANGELOG.md` and the beta44 notes said
+  without condition that a typed line is read from the human's words and applied once, and that a reconcile after a restart
+  is safe. Both now say where that holds: on a host whose conversation Specrew can read, and short of the clock case above.
+- **No pin move** (as for rounds 11 to 15): round 16 reviews the head beyond the pin at `41b99bfc5`.
+- **Class closure**: all three fixed, awaiting round 16. The guards: "what the capture says must be what the turn said" and
+  "a landing that stopped between two writes is finished by the next launch" in `tests/unit/review-stop-answers.Tests.ps1`,
+  the relay case in `tests/unit/review-stop-here.Tests.ps1`, and the restart case in
+  `tests/continuous-co-review/unit/review-campaign-orchestrator.Tests.ps1`. The binding of a line to its target stays open,
+  with proposals 211 and 222.
 
 ### Notes
 
