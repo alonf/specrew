@@ -83,10 +83,15 @@ folders.
   lists it. (207 E214)
 - **A review interrupted by the computer going to sleep ends with a stored result.** The run is closed as abandoned, with
   the reason, and is never counted as a pass. Before, it ended in an error and left the run open. Closing it later with
-  `specrew review --reconcile-run <run-id>` follows the same rule, also after a restart. (207 E215)
-- **What you type at a review stop is what counts, once.** The answer is read from your own words, never from a field
-  stored beside them, and one typed line is applied once: it cannot buy a second round allowance, override a line you typed
-  later, or answer a later stop. Type a line again and it counts again.
+  `specrew review --reconcile-run <run-id>` follows the same rule. After a restart it collects no review; one case is not
+  caught, and is listed under the known open issues. (207 E215)
+- **What you type at a review stop is what counts, once, where Specrew can read the conversation.** The answer is read from
+  your own words, never from a field stored beside them, and the stored record must say what your message said, word for
+  word. One typed line is applied once: it cannot buy a second round allowance, override a line you typed later, or answer
+  a later stop. Type a line again and it counts again. On a host that gives Specrew no conversation file, such as Copilot
+  CLI, these checks cannot run; see the known open issues.
+- **A typed line that was half applied when the session stopped is finished by the next review launch.** This covers
+  `stop the review here` typed between stops, and a line you replaced with a newer one. You are not asked to type it again.
 
 ### Closeout and records
 
@@ -162,12 +167,16 @@ These change how Specrew is tested, not what a project sees.
   are Specrew's own team, no longer shipped and no longer updated. If you do not use them, you can delete them.
 - **Specrew cannot yet prove which question a typed line was for.** What the line says is always read from your own words,
   but the record of the stop, round or lens it answers is an ordinary file in the project that an agent could change.
+- **On a host that gives Specrew no conversation file, such as Copilot CLI, a recorded line cannot be compared with what
+  you typed.** Specrew uses the record as stored and records it as unverified.
 - **A review that runs longer than about two hours by the clock, sleep included, counts as no review.** Specrew measures
   the time from the reviewer's start, and nothing records when the reviewer finished. So a run that you close with
   `specrew review --reconcile-run` more than about two hours after its reviewer started, or after a restart, collects no
   review, even if the reviewer finished in time. So does one closed after the computer's clock was changed or, on Linux
   and macOS, after a sleep of more than a minute. Keep the computer awake during a review; if this happens, run the review
   again.
+- **One restart is not noticed**: a restart during a review, followed by the computer's clock being set back by about as
+  long as it had been running before. A review closed with `specrew review --reconcile-run` after that can be collected.
 - **On Linux and macOS, do not let two Specrew versions write to the same project at the same time.** Beta43 and earlier
   still delete a lock file when they release it, so with one of them running beside beta44 two writers can get in at once
   and one entry in a record such as `.squad/decisions.md` can be lost. Update every copy that works on the project, and

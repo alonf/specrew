@@ -61,9 +61,13 @@ date.
 - **An earlier finding closes only on a clear answer**: conflicting answers keep it open, and an answer with an unknown
   finding id closes nothing and is listed in the report. (207 E214)
 - **A review interrupted by the computer going to sleep ends with a stored result**, never a pass, also when it is closed
-  later with `--reconcile-run`. (207 E215)
-- **What you type at a review stop is read from your own words and applied once**: an edited record can neither change it
-  nor use it a second time.
+  later with `--reconcile-run`. After a restart it collects no review; the one case not caught is in the known open
+  issues. (207 E215)
+- **What you type at a review stop is read from your own words and applied once**, on a host whose conversation Specrew
+  can read: an edited record can neither change what the line says nor use it a second time. Which stop a line answers is
+  not yet proven, and on Copilot CLI the record is used as stored; both are in the known open issues.
+- **A typed line that was half applied when the session stopped is finished by the next review launch**, and you are not
+  asked for it again.
 
 #### Closeout and records
 
