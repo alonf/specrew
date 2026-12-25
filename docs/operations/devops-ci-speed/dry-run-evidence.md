@@ -819,3 +819,16 @@ Validation 51818993160 are green on the same commit.
 - **`deployed-engine-launch`** took 574.9 of 1400 s, **`validator-hardening-iteration2-approval-reuse`** 1080.1 of 1700 s.
 - **Nothing came within 80 %** of its limit. The highest were `validator-hardening-iteration2-over-claim` at 74 %
   (1254.4 of 1700 s) and `presented-check` at 70 % (295.2 of 420 s).
+
+## The beta44 release run, green
+
+The tag `v0.40.0-beta44` was pushed on a13df67ab at 20:23 local on 25 December by the reviewer session, at the
+maintainer's request: "i am not at home, using the phone to write this. can you tag it for me?" (about 20:22 local,
+relayed by the reviewer session). Run 51828696385 went from 18:23 to 18:58 UTC on one attempt, and every job succeeded.
+The four census shards took 25.4, 33.2, 26.0 and 23.2 minutes. The PowerShell Gallery lists 0.40.0-beta44 as Specrew's
+newest version, published at 18:57:42 UTC, and the GitHub release followed at 18:58:07 UTC with the module zip.
+
+- **Coverage:** the same 621 of 623 listed files ran and passed; the other two are the beta44 exception.
+- **To watch:** `review-loop-stops` took 495.3 of 600 s, 83 % of its limit and the only file above 80 % (375.5 s in the
+  dry run on the same commit). `review-stop-answers` took 368.4 of 600 s (263.5 s in the dry run).
+- **No limit is changed by this record.**
