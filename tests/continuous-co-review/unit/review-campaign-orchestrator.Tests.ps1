@@ -535,9 +535,9 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         $start = [DateTimeOffset]'2026-07-16T01:00:00Z'
         $measure = {
             param($Fact, [long]$UtcOffsetMs)
-            Get-ReviewRecoveryDurationMilliseconds -Fact ([pscustomobject]$Fact) -ClockPort (New-ReviewFixtureClockPort -UtcValues @($start.AddMilliseconds($UtcOffsetMs).ToString('o')) -MonotonicValues @(600100))
+            Get-ReviewRecoveryDurationMilliseconds -Fact ([pscustomobject]$Fact) -ClockPort (New-ReviewFixtureClockPort -UtcValues @($start.AddMilliseconds($UtcOffsetMs).ToString('o')) -MonotonicValues @(4200000))
         }
-        $whole = @{ invocation_started_at = $start.ToString('o'); invocation_started_monotonic_ms = 100 }
+        $whole = @{ invocation_started_at = $start.ToString('o'); invocation_started_monotonic_ms = 3600000 }
         foreach ($offset in @(600000, 540000, 660000)) {
             $good = & $measure $whole $offset
             $good.measurable | Should -BeTrue -Because "UTC interval $offset"
@@ -545,9 +545,9 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
         }
         foreach ($offset in @(539999, 660001)) { (& $measure $whole $offset).measurable | Should -BeFalse -Because "UTC interval $offset" }
         foreach ($partial in @(
-                @{ invocation_started_monotonic_ms = 100 }
-                @{ invocation_started_at = ''; invocation_started_monotonic_ms = 100 }
-                @{ invocation_started_at = 'not a time'; invocation_started_monotonic_ms = 100 }
+                @{ invocation_started_monotonic_ms = 3600000 }
+                @{ invocation_started_at = ''; invocation_started_monotonic_ms = 3600000 }
+                @{ invocation_started_at = 'not a time'; invocation_started_monotonic_ms = 3600000 }
                 @{ invocation_started_at = $start.ToString('o') }
                 @{ invocation_started_at = $start.ToString('o'); invocation_started_monotonic_ms = $null }
             )) {
@@ -556,6 +556,24 @@ Describe 'Synchronous review campaign orchestration through ports (T048)' {
             $bad.duration_ms | Should -Be 0
         }
     }
+
+    It 'measures nothing when the uptime now is shorter than the time since the invocation: the machine started after it (round 15)' {
+        # finding-83b48d8d4beb3719, still open: invoked 30 s after a start, restarted 5 s later, up again 10 s after that. The two
+        # clocks then differ by 45 s, inside the tolerance.
+        $start = [DateTimeOffset]'2026-07-16T01:00:00Z'
+        foreach ($case in @(
+                @{ from = 30000; now = 585000; measurable = $false; why = 'the reviewer''s reboot' }
+                @{ from = 30000; now = 599999; measurable = $false; why = 'one millisecond short' }
+                @{ from = 30000; now = 630000; measurable = $true; why = 'no reboot, invoked 30 s after a start' }
+                @{ from = 0; now = 600000; measurable = $true; why = 'no reboot, invoked as the machine started' }
+            )) {
+            $read = Get-ReviewRecoveryDurationMilliseconds -Fact ([pscustomobject]@{ invocation_started_at = $start.ToString('o'); invocation_started_monotonic_ms = $case.from }) `
+                -ClockPort (New-ReviewFixtureClockPort -UtcValues @($start.AddMilliseconds(600000).ToString('o')) -MonotonicValues @($case.now))
+            $read.measurable | Should -Be $case.measurable -Because $case.why
+            $read.duration_ms | Should -Be $(if ($case.measurable) { 600000 } else { 0 }) -Because $case.why
+        }
+    }
+
     It 'leaves an invoked crash unclosed until recovery verifies terminal state' {
         $context = Initialize-OrchestratorContext -Root (Join-Path $TestDrive 'crash')
         $fixtureTarget = New-ReviewFixtureTargetPort -SnapshotPath $context.snapshot -TargetDigest digest-one
