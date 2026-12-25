@@ -1452,9 +1452,15 @@ function Get-SpecrewTypedActIdentity {
 
 function Get-SpecrewStopAnswerShape {
     # The review-stop lines of FR-011 that no older recognizer reads. One line, the phrase alone. $null when none.
+    # Feature 207 round 16: ONE LINE, DECIDED HERE. The patterns fold runs of whitespace, and a line break is whitespace, so a
+    # reply that went on past its first line read as one stop line whose destination swallowed the rest. The classifier
+    # refused such a reply before asking; the writer, the read-back of the stored fields and the read-time check asked
+    # without refusing. The rule now lives in the one recognizer they all ask: text with any line break inside it is no stop
+    # line (blank lines after the line are trimmed first). Get-SpecrewItemDeferralShape reads the same way.
     [OutputType([pscustomobject])]
     param([AllowNull()][AllowEmptyString()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    if ($Text.Trim() -match '[\r\n\v\f\u0085\u2028\u2029]') { return $null }
     $line = ($Text.Trim() -replace '\s+', ' ')
     if ($line -match '(?i)^defer\s+finding\s+(?<id>\S+)\s+to\s+(?<to>\S.*?)\s*\.?$') { return [pscustomobject]@{ Answer = 'defer'; Finding = $Matches['id']; Argument = $Matches['to'] } }
     if ($line -match '(?i)^defer\s+finding\s+(?<id>\S+)\s*\.?$') { return [pscustomobject]@{ Answer = 'defer'; Finding = $Matches['id']; Argument = '' } }
@@ -1474,7 +1480,7 @@ function Get-SpecrewItemDeferralShape {
     [OutputType([pscustomobject])]
     param([AllowNull()][AllowEmptyString()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
-    if ($Text.Trim() -match '[\r\n]') { return $null }
+    if ($Text.Trim() -match '[\r\n\v\f\u0085\u2028\u2029]') { return $null }
     $line = (($Text.Trim() -replace '\s+', ' ').TrimEnd('.')).Trim()
     if ($line -match '(?i)^defer (?<kind>task|requirement) (?<id>\S+) to (?<to>\S.*)$') {
         return [pscustomobject]@{ ItemKind = $Matches['kind'].ToLowerInvariant(); Item = $Matches['id']; Destination = $Matches['to']; Rest = ('{0} to {1}' -f $Matches['id'], $Matches['to']) }
