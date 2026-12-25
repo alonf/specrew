@@ -87,13 +87,14 @@ folders.
   caught, and is listed under the known open issues. (207 E215)
 - **What you type at a review stop is what counts, once, where Specrew can read the conversation.** The answer is read from
   your own words, never from a field stored beside them, and the stored record must say what your message said, word for
-  word. One typed line is applied once: it cannot buy a second round allowance, override a line you typed later, or answer
+  word; characters that display as nothing are not yet compared (see the known open issues). One typed line is applied once: it cannot buy a second round allowance, override a line you typed later, or answer
   a later stop. Type a line again and it counts again. On a host that gives Specrew no conversation file, such as Copilot
   CLI, these checks cannot run; see the known open issues.
 - **A typed line that was half applied when the session stopped is finished by the next review launch.** This covers
   `stop the review here` typed between stops, and a line you replaced with a newer one. You are not asked to type it again.
-- **A reply of several lines is never taken as a deferral, and you are told.** Before, a deferral line followed by more
-  lines could be recorded as a deferral to a destination that included those lines.
+- **A reply that goes on past a deferral line is never taken as a deferral, and you are told.** Before, a deferral line
+  followed by more lines could be recorded as a deferral to a destination that included those lines. In one case in Claude
+  Code you are not told; see the known open issues.
 
 ### Closeout and records
 
@@ -169,6 +170,16 @@ These change how Specrew is tested, not what a project sees.
   are Specrew's own team, no longer shipped and no longer updated. If you do not use them, you can delete them.
 - **Specrew cannot yet prove which question a typed line was for.** What the line says is always read from your own words,
   but the record of the stop, round or lens it answers is an ordinary file in the project that an agent could change.
+- **In Claude Code, a review-stop line with an approval line below it in the same message is dropped without notice.** If
+  one message holds a line that defers, drops or fixes a finding and, on another line, an approval line such as the one
+  that resets the review allowance, Specrew records the approval and not the first line, and does not say so. The order of
+  the two lines makes no difference. On Codex and Copilot CLI such a message records nothing and you are told. This is
+  unchanged from beta43. Send each line alone in its own message. A fix is planned for the next beta.
+- **The check that a stored review-stop line says what you typed does not see characters that display as nothing**, such
+  as a soft hyphen or a zero-width space. A line whose finding id holds one names no finding and closes nothing. But if the
+  stored record of that line were then edited to remove the character, with its hash recomputed, the check would pass it
+  and the finding would close. It takes both: such a typed line, and an edit of the record. Type the id, or copy it from
+  the terminal. A fix is planned for the next beta.
 - **On a host that gives Specrew no conversation file, such as Copilot CLI, a recorded line cannot be compared with what
   you typed.** Specrew uses the record as stored and records it as unverified.
 - **A review that runs longer than about two hours by the clock, sleep included, counts as no review.** Specrew measures

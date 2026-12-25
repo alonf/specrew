@@ -65,10 +65,12 @@ date.
   issues. (207 E215)
 - **What you type at a review stop is read from your own words and applied once**, on a host whose conversation Specrew
   can read: an edited record can neither change what the line says nor use it a second time. Which stop a line answers is
-  not yet proven, and on Copilot CLI the record is used as stored; both are in the known open issues.
+  not yet proven, on Copilot CLI the record is used as stored, and characters that display as nothing are not yet
+  compared; all three are in the known open issues.
 - **A typed line that was half applied when the session stopped is finished by the next review launch**, and you are not
   asked for it again.
-- **A reply of several lines is never taken as a deferral, and you are told.**
+- **A reply that goes on past a deferral line is never taken as a deferral, and you are told**, with one case in Claude
+  Code where you are not told; it is in the known issues.
 
 #### Closeout and records
 
@@ -112,6 +114,10 @@ date.
   `<!-- markdownlint-disable-file MD046 -->` at the very end of that file, after Specrew's block, until it updates (the
   release notes give the details; a `.markdownlintignore` line would make a finished review look out of date).
 - Specrew cannot yet prove which stop, round or lens a typed line was for; that record is a file an agent could change.
+- In Claude Code, a review-stop line with an approval line below or above it in the same message is dropped without
+  notice and the approval is recorded; send each line alone in its own message. Unchanged from beta43.
+- The check that a stored review-stop line says what you typed does not see characters that display as nothing; an edited
+  record of a line typed with one in its finding id would pass. Planned for the next beta.
 - A review that runs longer than about two hours by the clock, sleep included, or is closed with `--reconcile-run` later
   than that, counts as no review; run it again.
 - On Linux and macOS, do not let beta43 or earlier write to a project at the same time as beta44: an entry in a record can
