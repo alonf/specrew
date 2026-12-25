@@ -23,6 +23,7 @@ $stderrPath = Join-Path $scratchRoot 'runner.stderr'
 $timeoutChildPidPath = Join-Path $scratchRoot 'timeout-child.pid'
 $drainChildPidPath = Join-Path $scratchRoot 'drain-child.pid'
 $runner = $null
+. (Join-Path $repoRoot 'tests/support/owned-process.ps1')
 
 try {
     New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
@@ -36,7 +37,7 @@ if ($env:SPECREW_TEST_SQUAD_HANG -ceq '1') {
     $child = Start-Process -FilePath ([Environment]::ProcessPath) `
         -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120') `
         -PassThru
-    [IO.File]::WriteAllText($env:SPECREW_TEST_CHILD_PID_PATH, [string]$child.Id)
+    [IO.File]::WriteAllText($env:SPECREW_TEST_CHILD_PID_PATH, ($child.Id.ToString() + ' ' + $child.StartTime.ToUniversalTime().ToString('o')))
     while ($true) { Start-Sleep -Seconds 1 }
 }
 
@@ -45,7 +46,7 @@ if ($env:SPECREW_TEST_SQUAD_DRAIN_HANG -ceq '1') {
         -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120') `
         -NoNewWindow `
         -PassThru
-    [IO.File]::WriteAllText($env:SPECREW_TEST_DRAIN_CHILD_PID_PATH, [string]$child.Id)
+    [IO.File]::WriteAllText($env:SPECREW_TEST_DRAIN_CHILD_PID_PATH, ($child.Id.ToString() + ' ' + $child.StartTime.ToUniversalTime().ToString('o')))
     Write-Output 'root-exited-after-spawning-output-holder'
     exit 0
 }
@@ -78,6 +79,7 @@ $ErrorActionPreference = 'Stop'
 $env:PATH = (Join-Path $ScratchRoot 'bin') + [IO.Path]::PathSeparator + $env:PATH
 . (Join-Path $RepoRoot 'scripts\init\_utilities.ps1')
 . (Join-Path $RepoRoot 'scripts\init\squad-deploy.ps1')
+. (Join-Path $RepoRoot 'tests/support/owned-process.ps1')
 
 $probeRoot = Join-Path $ScratchRoot 'probe-root'
 $projectRoot = Join-Path $ScratchRoot 'project'
@@ -107,9 +109,10 @@ finally {
 $timeoutChildPid = 0
 $timeoutChildAlive = $false
 $timeoutChildPidPath = Join-Path $ScratchRoot 'timeout-child.pid'
-if (Test-Path -LiteralPath $timeoutChildPidPath -PathType Leaf) {
-    $timeoutChildPid = [int](Get-Content -LiteralPath $timeoutChildPidPath -Raw -Encoding UTF8)
-    $timeoutChildAlive = $null -ne (Get-Process -Id $timeoutChildPid -ErrorAction SilentlyContinue)
+$timeoutChild = Read-OwnedProcess -Path $timeoutChildPidPath
+if ($null -ne $timeoutChild) {
+    $timeoutChildPid = $timeoutChild.pid
+    $timeoutChildAlive = Test-OwnedProcessAlive -Owned $timeoutChild
 }
 
 $drainCallReturned = $false
@@ -135,14 +138,11 @@ finally {
 $drainChildPid = 0
 $drainChildAliveAfterCleanup = $false
 $drainChildPidPath = Join-Path $ScratchRoot 'drain-child.pid'
-if (Test-Path -LiteralPath $drainChildPidPath -PathType Leaf) {
-    $drainChildPid = [int](Get-Content -LiteralPath $drainChildPidPath -Raw -Encoding UTF8)
-    $drainChild = Get-Process -Id $drainChildPid -ErrorAction SilentlyContinue
-    if ($null -ne $drainChild) {
-        try { $drainChild.Kill($true) } catch { }
-        try { [void]$drainChild.WaitForExit(5000) } catch { }
-    }
-    $drainChildAliveAfterCleanup = $null -ne (Get-Process -Id $drainChildPid -ErrorAction SilentlyContinue)
+$drainChild = Read-OwnedProcess -Path $drainChildPidPath
+if ($null -ne $drainChild) {
+    $drainChildPid = $drainChild.pid
+    Stop-OwnedProcess -Owned $drainChild
+    $drainChildAliveAfterCleanup = Test-OwnedProcessAlive -Owned $drainChild
 }
 
 [ordered]@{
@@ -256,25 +256,14 @@ finally {
         try { $runner.StandardInput.Close() } catch { }
         $runner.Dispose()
     }
-    if (Test-Path -LiteralPath $timeoutChildPidPath -PathType Leaf) {
-        $timeoutChildPid = [int](Get-Content -LiteralPath $timeoutChildPidPath -Raw -Encoding UTF8)
-        $timeoutChild = Get-Process -Id $timeoutChildPid -ErrorAction SilentlyContinue
-        if ($null -ne $timeoutChild) {
-            try { $timeoutChild.Kill($true) } catch { }
-        }
-    }
-    if (Test-Path -LiteralPath $drainChildPidPath -PathType Leaf) {
-        $drainChildPid = [int](Get-Content -LiteralPath $drainChildPidPath -Raw -Encoding UTF8)
-        $drainChild = Get-Process -Id $drainChildPid -ErrorAction SilentlyContinue
-        if ($null -ne $drainChild) {
-            try { $drainChild.Kill($true) } catch { }
-        }
-    }
+    Stop-OwnedProcess -RecordPath $timeoutChildPidPath
+    Stop-OwnedProcess -RecordPath $drainChildPidPath
     if (Test-Path -LiteralPath $scratchRoot) {
         Remove-Item -LiteralPath $scratchRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
+try { Assert-OwnedProcessesEnded } catch { Write-Fail $_.Exception.Message }
 if ($script:Failed) { exit 1 }
 Write-Pass 'Squad 0.11.0 live-console hidden-prompt regression is closed'
 exit 0

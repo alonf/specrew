@@ -34,7 +34,9 @@ function New-DeployedFixture {
     $null = New-Item -ItemType Directory -Force $deployScripts
     $null = New-Item -ItemType Directory -Force $deployKnowledge
     $null = New-Item -ItemType Directory -Force (Join-Path $dir '.specrew')
-    foreach ($s in @('work-kind-validator.ps1', 'work-kind-common.ps1', 'provider-adapter.ps1', 'provider-generic.ps1')) {
+    # git-status-entries.ps1: the shared git readers provider-adapter.ps1 loads (feature 207 round 5 sweep, group #1); a
+    # deployed project's managed extension scripts carry it.
+    foreach ($s in @('work-kind-validator.ps1', 'work-kind-common.ps1', 'provider-adapter.ps1', 'provider-generic.ps1', 'git-status-entries.ps1')) {
         $src = Join-Path $srcScripts $s
         if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $deployScripts $s) }
     }

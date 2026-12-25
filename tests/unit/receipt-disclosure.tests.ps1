@@ -21,6 +21,7 @@ $storeSource = Join-Path $repoRoot 'extensions/specrew-speckit/scripts/workshop-
 . $storeSource
 . (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
 . (Join-Path $repoRoot 'scripts/internal/specrew-consumer-language.ps1')
+. (Join-Path $repoRoot 'tests/support/workshop-shown-question.ps1')
 
 function New-WorkshopFixture {
     param([ValidateSet('product-domain', 'agenda')][string]$Phase = 'product-domain', [switch]$ProductRecorded)
@@ -45,7 +46,7 @@ function New-WorkshopFixture {
     [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ($ctx | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     return $root
 }
-function Invoke-Provider { param([string]$Root, [string]$Reply, [string]$Origin, [string]$Session) $extra = @(if ($Origin) { "--turn-origin", $Origin }) + @(if ($Session) { "--session-id", $Session }); return ((& pwsh -NoProfile -File $provider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply @extra 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
+function Invoke-Provider { param([string]$Root, [string]$Reply, [string]$Origin, [string]$Session) $extra = @(if ($Origin) { "--turn-origin", $Origin }) + @(if ($Session) { "--session-id", $Session }); $shown = Add-SpecrewTestShownQuestion -ProjectRoot $Root; return ((& pwsh -NoProfile -File $provider --project-root $Root --host-kind claude --source-event UserPromptSubmit --last-user-message $Reply --transcript-path $shown @extra 2>&1 | ForEach-Object { [string]$_ }) -join "`n") }
 # T022 (FR-033): the latest outcome, from the session's own record (a session-less call keeps one at the runtime root).
 function Get-OutcomePath { param([string]$Root, [string]$Session) return (Get-SpecrewWorkshopReceiptOutcomePath -ProjectRoot $Root -HostKind 'claude' -SessionId $Session) }
 function Read-Outcomes { param([string]$Root, [string]$Session) $p = Get-OutcomePath $Root $Session; if (-not (Test-Path -LiteralPath $p)) { return @() }; return @((Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json).last) }

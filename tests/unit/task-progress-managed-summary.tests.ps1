@@ -160,11 +160,15 @@ try {
     Set-Content -LiteralPath $statePath -Value $legacy -Encoding UTF8
     Invoke-Update
     $after6 = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8
-    if ($after6 -notmatch '\*\*Current Phase\*\*:\s*before-implement' -or
-        $after6 -match '\*\*Current Phase\*\*:\s*implement') {
-        Fail 'Case 6: non-canonical task-progress state was not healed safely.'
+    # Feature 207 T005 (E13, FR-014; the reviewer session's ruling of 7 Dec): mapping "implement" to before-implement
+    # was a phase no boundary reached, and could move an iteration that is in review back to before-implement. The
+    # task-progress writer now leaves the phase line as it finds it; the boundary sync's crossing mirror replaces a
+    # non-canonical phase with its boundary's (task-progress-phase case 7 runs the real sync on such a fixture).
+    if ($after6 -notmatch '\*\*Current Phase\*\*:\s*implement\s' -or
+        $after6 -match '\*\*Current Phase\*\*:\s*before-implement') {
+        Fail 'Case 6: the task-progress writer changed a phase line it does not own.'
     }
-    Write-Pass 'Case 6: legacy implement phase heals to canonical before-implement'
+    Write-Pass 'Case 6: the task-progress writer leaves a legacy implement phase as it finds it; the boundary sync replaces it'
 
     Write-Host ''
     Write-Host '=== task-progress-managed-summary.tests.ps1: all assertions passed ===' -ForegroundColor Green

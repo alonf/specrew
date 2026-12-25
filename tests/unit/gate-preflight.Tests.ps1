@@ -21,6 +21,26 @@ Describe 'Boundary gate preflight' {
             & git -C $root commit -qm baseline
             return $root
         }
+
+        function New-TaskStateRepo {
+            # E161/E162 (feature 207): the ledger as Specrew's own writer writes it (ConvertTo-TaskProgressContent, loaded
+            # in this function's scope only) and state.md's two lists as given, in the writer's own list form
+            # (ConvertTo-TaskProgressIdList); then the real preflight at before-implement.
+            param([string]$Name, [string[]]$Tasks, [string[]]$Remaining, [string[]]$InProgress)
+            . (Join-Path $repoRoot 'scripts/internal/task-progress.ps1')
+            $root = New-PreflightRepo $Name
+            $iteration = Join-Path $root 'specs/001-demo/iterations/001'
+            $null = New-Item -ItemType Directory -Path (Join-Path $iteration 'quality') -Force
+            Set-Content -LiteralPath (Join-Path $iteration 'plan.md') -Value '# Plan'
+            Set-Content -LiteralPath (Join-Path $iteration 'quality/hardening-gate.md') -Value '# Gate'
+            $map = [ordered]@{}
+            foreach ($t in $Tasks) { $at = $t.LastIndexOf('='); $map[$t.Substring(0, $at)] = [ordered]@{ title = 'task'; status = $t.Substring($at + 1); started_at = $null; completed_at = $null; blocked_reason = $null } }
+            [IO.File]::WriteAllText((Join-Path $iteration 'tasks-progress.yml'), (ConvertTo-TaskProgressContent -FeatureRef '001-demo' -IterationNumber '001' -Tasks $map))
+            Set-Content -LiteralPath (Join-Path $iteration 'state.md') -Value ("# State`n`n**Tasks Remaining**: {0}`n**In Progress**: {1}`n" -f (ConvertTo-TaskProgressIdList -TaskIds $Remaining), (ConvertTo-TaskProgressIdList -TaskIds $InProgress))
+            & git -C $root add .
+            & git -C $root commit -qm tasks
+            return (Invoke-SpecrewGatePreflight -ProjectRoot $root -BoundaryType before-implement -FeatureRef 001-demo -IterationNumber 001)
+        }
     }
 
     It 'treats the remote push check as not applicable for local-only projects' {
@@ -81,6 +101,172 @@ Describe 'Boundary gate preflight' {
         $result = Invoke-SpecrewGatePreflight -ProjectRoot $root -BoundaryType before-implement -FeatureRef 001-demo -IterationNumber 001
         $result.ok | Should -BeFalse
         ($result.checks | Where-Object name -eq task-state).status | Should -Be fail
+    }
+
+    Context 'E161 (feature 207): the task-state check reads every task id the ledger writer writes' {
+        It 'reads ids such as D01, RV and V02 and finds state.md in agreement' {
+            $result = New-TaskStateRepo -Name 'ids-agree' -Tasks @('D01=done', 'RV=pending', 'V02=blocked', 'RW=done') -Remaining @('RV', 'V02') -InProgress @()
+            $check = $result.checks | Where-Object name -eq task-state
+            $check.status | Should -Be pass
+            $check.evidence.task_count | Should -Be 4
+        }
+
+        It 'fails when state.md names no remaining task while RV is still pending' {
+            $result = New-TaskStateRepo -Name 'ids-disagree' -Tasks @('D01=done', 'RV=pending', 'RW=done') -Remaining @() -InProgress @()
+            ($result.checks | Where-Object name -eq task-state).status | Should -Be fail
+        }
+
+        It 'never gives the status under V02 to the T task before it' {
+            $result = New-TaskStateRepo -Name 'ids-mixed' -Tasks @('T001=pending', 'V02=done') -Remaining @('T001') -InProgress @()
+            $check = $result.checks | Where-Object name -eq task-state
+            $check.status | Should -Be pass
+            $check.evidence.task_count | Should -Be 2
+        }
+    }
+
+    Context 'E162 (feature 207): the task-state check asks only what every writer of state.md agrees on' {
+        BeforeAll {
+            function Invoke-WriterStatePreflight {
+                # The ledger by Specrew's own writer (ConvertTo-TaskProgressContent) and state.md's lists by its own
+                # summary writer (Update-IterationStateFromTaskProgress), loaded in this function's scope only; then the
+                # real preflight. Returns the task-state check and the two lists the writer wrote.
+                param([string]$Name, [string[]]$Tasks)
+                . (Join-Path $repoRoot 'scripts/internal/task-progress.ps1')
+                $root = New-PreflightRepo $Name
+                $iteration = Join-Path $root 'specs/001-demo/iterations/001'
+                $null = New-Item -ItemType Directory -Path (Join-Path $iteration 'quality') -Force
+                Set-Content -LiteralPath (Join-Path $iteration 'plan.md') -Value "# Plan`n`n**Status**: executing`n"
+                Set-Content -LiteralPath (Join-Path $iteration 'quality/hardening-gate.md') -Value '# Gate'
+                Set-Content -LiteralPath (Join-Path $iteration 'state.md') -Value "# State`n`n**Current Phase**: before-implement`n**Iteration Status**: executing`n**Last Completed Task**: (none)`n**Tasks Remaining**: (none)`n**In Progress**: (none)`n"
+                $map = [ordered]@{}
+                foreach ($t in $Tasks) { $at = $t.LastIndexOf('='); $map[$t.Substring(0, $at)] = [ordered]@{ title = 'task'; status = $t.Substring($at + 1); started_at = $null; completed_at = $null; blocked_reason = $null } }
+                [IO.File]::WriteAllText((Join-Path $iteration 'tasks-progress.yml'), (ConvertTo-TaskProgressContent -FeatureRef '001-demo' -IterationNumber '001' -Tasks $map))
+                $written = Update-IterationStateFromTaskProgress -ProjectRoot $root -FeatureRef '001-demo' -IterationNumber '001' -Tasks $map
+                & git -C $root add .
+                & git -C $root commit -qm tasks
+                $result = Invoke-SpecrewGatePreflight -ProjectRoot $root -BoundaryType before-implement -FeatureRef 001-demo -IterationNumber 001
+                return [pscustomobject]@{ Check = ($result.checks | Where-Object name -eq task-state); Written = $written }
+            }
+        }
+
+        It 'passes the state.md the writer writes with one task done, one in progress and one pending' {
+            $r = Invoke-WriterStatePreflight -Name 'writer-mixed' -Tasks @('T001=done', 'T002=in-progress', 'T003=pending')
+            $r.Written.TasksRemaining | Should -Be 'T003'
+            $r.Written.InProgress | Should -Be 'T002'
+            $r.Check.status | Should -Be pass
+        }
+
+        It 'passes the downstream shape: all done but three in progress, nothing remaining' {
+            $r = Invoke-WriterStatePreflight -Name 'writer-downstream' -Tasks @('D01=done', 'C01=done', 'U01=in-progress', 'A01=done', 'V02=in-progress', 'RV=in-progress', 'RW=done')
+            $r.Written.TasksRemaining | Should -Be '(none)'
+            $r.Written.InProgress | Should -Be 'U01, V02, RV'
+            $r.Check.status | Should -Be pass
+        }
+
+        It 'passes what the writer writes for blocked, deferred and needs-rework tasks' {
+            $r = Invoke-WriterStatePreflight -Name 'writer-others' -Tasks @('T001=done', 'T002=blocked', 'T003=deferred', 'T004=needs-rework', 'T005=pending')
+            $r.Written.TasksRemaining | Should -Be 'T003, T004, T005, T002'
+            $r.Written.InProgress | Should -Be '(none)'
+            $r.Check.status | Should -Be pass
+        }
+
+        It 'checks nothing about blocked, deferred and needs-rework, wherever state.md puts them' {
+            foreach ($placing in @(@('T002, T003, T004', '(none)'), @('(none)', 'T002, T003, T004'), @('(none)', '(none)'))) {
+                $r = New-TaskStateRepo -Name ('unasserted-' + [guid]::NewGuid().ToString('N').Substring(0, 6)) -Tasks @('T001=done', 'T002=blocked', 'T003=deferred', 'T004=needs-rework') -Remaining @($placing[0] -split ', ' | Where-Object { $_ -ne '(none)' }) -InProgress @($placing[1] -split ', ' | Where-Object { $_ -ne '(none)' })
+                ($r.checks | Where-Object name -eq task-state).status | Should -Be pass -Because ("Remaining '{0}', In Progress '{1}'" -f $placing[0], $placing[1])
+            }
+        }
+
+        It 'names each disagreeing task, its ledger status and the list it was expected in, and the two lines to write' {
+            $r = New-TaskStateRepo -Name 'disagree-all' -Tasks @('T001=done', 'T002=in-progress', 'T003=pending', 'T004=blocked') -Remaining @('T001', 'T009') -InProgress @()
+            $check = $r.checks | Where-Object name -eq task-state
+            $check.status | Should -Be fail
+            $check.message | Should -Match 'T002 \(in-progress\): expected under In Progress'
+            $check.message | Should -Match 'T001 \(done\): expected in neither list'
+            $check.message | Should -Match 'T003 \(pending\): expected under Tasks Remaining or In Progress'
+            $check.message | Should -Match 'T009: named under Tasks Remaining but not in tasks-progress\.yml'
+            $check.message | Should -Match ([regex]::Escape('**Tasks Remaining**: T003, T004'))
+            $check.message | Should -Match ([regex]::Escape('**In Progress**: T002'))
+            $check.message | Should -Not -Match 'T004 \('
+        }
+    }
+
+    Context 'E162 (feature 207): a state.md last written by the resume helper reaches the preflight as it is' {
+        BeforeAll {
+            function Invoke-ResumeStatePreflight {
+                # The ledger by Specrew's own writer, a plan whose task rows say the same, then resume-iteration.ps1 writes
+                # state.md (as the specrew-iteration-resume skill runs it), then the real preflight. No boundary sync
+                # rewrites state.md before its preflight (the structural guard below), so this file is what it reads.
+                param([string]$Name, [string[]]$Tasks, [string]$Mode = 'continue')
+                . (Join-Path $repoRoot 'scripts/internal/task-progress.ps1')
+                $root = New-PreflightRepo $Name
+                $iteration = Join-Path $root 'specs/001-demo/iterations/001'
+                $null = New-Item -ItemType Directory -Path (Join-Path $iteration 'quality') -Force
+                Set-Content -LiteralPath (Join-Path $iteration 'quality/hardening-gate.md') -Value '# Gate'
+                $planStatus = @{ 'done' = 'done'; 'in-progress' = 'in-progress'; 'pending' = 'planned'; 'blocked' = 'blocked'; 'deferred' = 'deferred'; 'needs-rework' = 'needs-rework' }
+                $map = [ordered]@{}
+                $rows = foreach ($t in $Tasks) {
+                    $at = $t.LastIndexOf('='); $id = $t.Substring(0, $at); $st = $t.Substring($at + 1)
+                    $map[$id] = [ordered]@{ title = 'task'; status = $st; started_at = $null; completed_at = $null; blocked_reason = $null }
+                    '| {0} | task | FR-001 | US1 | 1 | Implementer | {1} |' -f $id, $planStatus[$st]
+                }
+                Set-Content -LiteralPath (Join-Path $iteration 'plan.md') -Value ("# Plan`n`n**Status**: executing`n`n## Tasks`n`n| Task | Title | Requirement | Story | Effort | Owner | Status |`n| ---- | ----- | ----------- | ----- | ------ | ----- | ------ |`n" + ($rows -join "`n") + "`n")
+                [IO.File]::WriteAllText((Join-Path $iteration 'tasks-progress.yml'), (ConvertTo-TaskProgressContent -FeatureRef '001-demo' -IterationNumber '001' -Tasks $map))
+                $before = "# State`n`n**Current Phase**: before-implement`n**Iteration Status**: executing`n**Last Completed Task**: (none)`n**Tasks Remaining**: (none)`n**In Progress**: (none)`n**Updated**: 2026-12-19T00:00:00Z`n"
+                [IO.File]::WriteAllText((Join-Path $iteration 'state.md'), $before)
+                $resume = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/resume-iteration.ps1') -IterationDirectory $iteration -ResumeMode $Mode -PassThru 2>&1 | ForEach-Object { [string]$_ })
+                $after = [IO.File]::ReadAllText((Join-Path $iteration 'state.md'))
+                & git -C $root add .
+                & git -C $root commit -qm resumed
+                $result = Invoke-SpecrewGatePreflight -ProjectRoot $root -BoundaryType before-implement -FeatureRef 001-demo -IterationNumber 001
+                $value = { param($label) if ($after -match ('(?m)^\*\*' + $label + '\*\*:\s*(.+?)\s*$')) { $Matches[1] } else { $null } }
+                return [pscustomobject]@{ Check = ($result.checks | Where-Object name -eq task-state); Rewritten = ($after -cne $before); Remaining = (& $value 'Tasks Remaining'); InProgress = (& $value 'In Progress'); Resume = ($resume -join "`n") }
+            }
+        }
+
+        It 'with a blocked task (all six statuses) the helper in continue mode writes nothing, and the preflight reads the file as it was' {
+            $r = Invoke-ResumeStatePreflight -Name 'resume-six' -Tasks @('T001=done', 'T002=in-progress', 'T003=pending', 'T004=blocked', 'T005=deferred', 'T006=needs-rework')
+            $r.Rewritten | Should -BeFalse -Because $r.Resume
+            $r.Check.status | Should -Be fail
+            $r.Check.message | Should -Match 'T002 \(in-progress\): expected under In Progress'
+        }
+
+        It 'passes what the helper writes in continue mode for done, in-progress, pending, deferred and needs-rework' {
+            $r = Invoke-ResumeStatePreflight -Name 'resume-five' -Tasks @('T001=done', 'T002=in-progress', 'T003=pending', 'T005=deferred', 'T006=needs-rework')
+            $r.Rewritten | Should -BeTrue -Because $r.Resume
+            $r.Remaining | Should -Be 'T003'
+            $r.InProgress | Should -Be 'T002, T006'
+            $r.Check.status | Should -Be pass -Because $r.Check.message
+        }
+
+        It 'passes the continue-mode move of a pending task into In Progress' {
+            $r = Invoke-ResumeStatePreflight -Name 'resume-move' -Tasks @('T001=done', 'T002=pending', 'T003=pending', 'T005=deferred')
+            $r.Rewritten | Should -BeTrue -Because $r.Resume
+            $r.Remaining | Should -Be 'T003'
+            $r.InProgress | Should -Be 'T002'
+            $r.Check.status | Should -Be pass -Because $r.Check.message
+        }
+
+        It 'fails what the helper writes in replan mode, which empties In Progress while the ledger has a task in progress' {
+            $r = Invoke-ResumeStatePreflight -Name 'resume-replan' -Tasks @('T001=done', 'T002=in-progress', 'T003=pending') -Mode 'replan'
+            $r.Rewritten | Should -BeTrue -Because $r.Resume
+            $r.InProgress | Should -Be '(none)'
+            $r.Check.status | Should -Be fail
+            $r.Check.message | Should -Match 'T002 \(in-progress\): expected under In Progress'
+        }
+    }
+
+    It 'E162: no boundary sync writes the task summary of state.md before its preflight' {
+        # The narrow rule stands because state.md reaches the preflight as its last writer left it. If a sync starts
+        # rewriting state.md from the ledger first, this fails: the strict rule (task-progress.ps1's lists) could then be
+        # reconsidered.
+        $syncPath = Join-Path $repoRoot 'scripts/internal/sync-boundary-state.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($syncPath, [ref]$null, [ref]$null)
+        $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+        $preflight = @($commands | Where-Object { $_.GetCommandName() -ceq 'Invoke-SpecrewGatePreflight' })
+        $preflight.Count | Should -Be 1
+        $writers = @($commands | Where-Object { $_.GetCommandName() -in @('Sync-IterationTaskProgress', 'Update-IterationStateFromTaskProgress', 'Set-TaskStatus', 'Set-TaskComplete', 'Set-TaskBlocked') -and $_.Extent.StartOffset -lt $preflight[0].Extent.StartOffset })
+        $writers.Count | Should -Be 0 -Because (@($writers | ForEach-Object { $_.Extent.Text }) -join '; ')
     }
 
     It 'fails before a review-signoff packet when review.md is absent' {

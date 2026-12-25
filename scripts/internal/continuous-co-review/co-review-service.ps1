@@ -50,24 +50,32 @@ function Get-ContinuousCoReviewWorktreeIdentity {
     # working-tree changes by construction - do not key dedup on it directly).
     param([Parameter(Mandatory)][string]$RepoRoot)
     $resolved = (Resolve-Path -LiteralPath $RepoRoot).Path
-    $prefixRaw = (& git -C $resolved rev-parse --show-prefix 2>$null)
-    $prefix = if ($null -ne $prefixRaw) { ([string]$prefixRaw).Trim().TrimEnd('/') } else { '' }
-    $treeId = if ([string]::IsNullOrWhiteSpace($prefix)) {
-        (& git -C $resolved rev-parse 'HEAD^{tree}' 2>$null)
+    # Feature 207 round 5 sweep (D): the prefix and the tree id through the shared single-value reader (its own process,
+    # UTF-8, only the final newline removed), the prefix untrimmed but for git's one trailing '/', and the tree id only
+    # when git succeeded. A trimmed prefix (' lead café/' -> 'lead café') or one decoded by the console's code page named
+    # no tree, and git rev-parse then printed its argument back, which became the identity. HEAD:<path> is relative to
+    # the top level from any folder inside the work tree, so the project folder itself is the working directory.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
     }
-    else {
-        $gitRoot = (& git -C $resolved rev-parse --show-toplevel 2>$null).Trim()
-        (& git -C $gitRoot rev-parse "HEAD:$prefix" 2>$null)
-    }
-    if ([string]::IsNullOrWhiteSpace($treeId)) { return $null }
-    return ([string]$treeId).Trim()
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return $null }
+    $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--show-prefix')
+    if (-not $prefixRead.Ok) { return $null }
+    $prefix = [string]$prefixRead.Value
+    if ($prefix.EndsWith('/')) { $prefix = $prefix.Substring(0, $prefix.Length - 1) }
+    $treeArgument = if ([string]::IsNullOrEmpty($prefix)) { 'HEAD^{tree}' } else { "HEAD:$prefix" }
+    $treeRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--verify', '--quiet', $treeArgument)
+    if (-not $treeRead.Ok -or [string]::IsNullOrEmpty([string]$treeRead.Value)) { return $null }
+    return [string]$treeRead.Value
 }
 
 # Feature 203 T015 (B5F-051 site 13): how long a failed lease handoff waits for the stopped supervisor to exit.
 $script:ContinuousCoReviewSupervisorStopWaitSeconds = 10
 
 function Wait-ContinuousCoReviewProcessExit {
-    # T015: process termination is asynchronous - Stop-Process returns before the process is gone. Wait, bounded,
+    # T015: process termination is asynchronous - the kill returns before the process is gone. Wait, bounded,
     # so a caller that promises "the reviewer was stopped" can say so truthfully. A process that is already gone,
     # or cannot be opened, counts as exited.
     param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][int]$TimeoutSeconds)
@@ -181,6 +189,9 @@ function Start-ContinuousCoReviewServiceRun {
     # 2.8s baseline on WSL). The detached-entry self-redirects its own stdio (CreateProcess has no console/shell
     # redirection, so the entry.out.log is written from inside the entry, not by the parent).
     $supPid = $null
+    # E114: the supervisor's process object, opened as soon as its number is known and held until the registry names
+    # it. Its start time is what lets a later reap prove the number is still this supervisor's.
+    $supProc = $null
     if ($IsWindows) {
         try {
             $quoted = @('"' + (Get-Command pwsh).Source + '"') + @($spawnArgs | ForEach-Object { '"' + (([string]$_) -replace '"', '\"') + '"' })
@@ -201,6 +212,9 @@ function Start-ContinuousCoReviewServiceRun {
             throw "Win32_Process.Create failed (rc=$rc)"
         }
         $supPid = [int]$spawn.ProcessId
+        # Win32_Process.Create hands back a number, not a handle. Opened here, milliseconds after the spawn, the number
+        # can only be another process's if the new pwsh has already exited and its number was reused in that time.
+        try { $supProc = [System.Diagnostics.Process]::GetProcessById($supPid) } catch { $supProc = $null }
     }
     else {
         try {
@@ -216,7 +230,11 @@ function Start-ContinuousCoReviewServiceRun {
             throw
         }
         $supPid = [int]$proc.Id
+        $supProc = $proc
     }
+    # Reading the start time also opens the handle, which on Windows keeps the number from being reused while we hold it.
+    $supStartedAt = $null
+    if ($null -ne $supProc) { try { $supStartedAt = $supProc.StartTime.ToUniversalTime() } catch { $supStartedAt = $null } }
     # Stamp the lease's owner PROCESS to the reviewer supervisor now that it exists, so crash recovery tracks the
     # process actually running the review (not the parent that acquired the lease). REQUIRED POST-SPAWN
     # TRANSACTION (review finding f5, run 20260714T215545754): if this handoff fails, the lease still names the
@@ -228,7 +246,13 @@ function Start-ContinuousCoReviewServiceRun {
     try { $handoffOk = [bool](Update-ContinuousCoReviewLineageLeaseOwnerProcess -RepoRoot $resolved -LineageId $LineageId -Generation $TreeId -OwnerToken $leaseOwnerToken -OwnerPid $supPid) }
     catch { $handoffOk = $false }
     if (-not $handoffOk) {
-        try { Stop-Process -Id $supPid -Force -ErrorAction Stop } catch { [Console]::Error.WriteLine("[co-review] WARN SUPERVISOR_STOP_FAILED pid=$supPid after a failed lease owner handoff: $($_.Exception.Message)") }
+        # E114: by identity, through the process opened at the spawn, and journaled in the run folder.
+        $stopRecords = [System.Collections.Generic.List[object]]::new()
+        try {
+            Stop-SpecrewVerifiedProcess -ProcessId $supPid -ExpectedStartedAt $supStartedAt -Reason 'failed lease owner handoff' -RootPid $supPid -Mode 'handoff' -Journal $stopRecords -JournalPath (Join-Path $runDir 'process-kills.jsonl')
+            foreach ($r in @($stopRecords | Where-Object { $_.event -ne 'process-kill' })) { [Console]::Error.WriteLine("[co-review] WARN SUPERVISOR_STOP_FAILED pid=$supPid after a failed lease owner handoff: $($r.event): $($r.reason)") }
+        }
+        catch { [Console]::Error.WriteLine("[co-review] WARN SUPERVISOR_STOP_FAILED pid=$supPid after a failed lease owner handoff: $($_.Exception.Message)") }
         $stopped = Wait-ContinuousCoReviewProcessExit -ProcessId $supPid -TimeoutSeconds $script:ContinuousCoReviewSupervisorStopWaitSeconds
         if (-not $stopped) { [Console]::Error.WriteLine("[co-review] WARN SUPERVISOR_STILL_RUNNING pid=$supPid $($script:ContinuousCoReviewSupervisorStopWaitSeconds) s after it was stopped") }
         $null = Complete-ContinuousCoReviewLineageLease -RepoRoot $resolved -LineageId $LineageId -Generation $TreeId -OwnerToken $leaseOwnerToken
@@ -238,7 +262,9 @@ function Start-ContinuousCoReviewServiceRun {
         & $writeReg $null 'failed' @{ failure_reason = ('lease-owner-handoff-failed: the supervisor could not be stamped as the lease owner; {0}' -f $stopText) }
         throw "lease-owner-handoff-failed for run $RunId (lineage '$LineageId', generation '$TreeId'): the lease could not be re-stamped to the supervisor; $stopText."
     }
-    & $writeReg $supPid 'running' @{ lineage_id = $LineageId; generation = $TreeId; owner_token = $leaseOwnerToken }
+    $running = @{ lineage_id = $LineageId; generation = $TreeId; owner_token = $leaseOwnerToken }
+    if ($null -ne $supStartedAt) { $running.supervisor_started_at = $supStartedAt.ToString('o') }
+    & $writeReg $supPid 'running' $running
     return [pscustomobject]@{ run_id = $RunId; run_dir = $runDir; status = 'running'; supervisor_pid = $supPid; tree_id = $TreeId; detached = $true; lineage_id = $LineageId; generation = $TreeId }
 }
 

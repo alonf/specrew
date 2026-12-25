@@ -31,34 +31,45 @@ function Get-SpecrewGatePreflightStatus {
     param([Parameter(Mandatory)][string]$ProjectRoot)
 
     $records = New-Object System.Collections.Generic.List[object]
-    $lines = @(& git -C $ProjectRoot status --porcelain=v1 --untracked-files=all 2>$null)
-    if ($LASTEXITCODE -ne 0) { throw "git status failed for '$ProjectRoot'." }
-    foreach ($line in $lines) {
-        $text = [string]$line
-        if ($text.Length -lt 4) { continue }
-        $path = $text.Substring(3).Trim()
-        if ($path -match ' -> (?<destination>.+)$') { $path = $Matches['destination'].Trim() }
-        $normalized = $path.Replace('\', '/')
+    # Feature 207 round 2 (finding-711a4cc7460f83fa): the shared NUL-separated reader, so a path with a space or a
+    # non-ASCII character is read literally - plain porcelain quoted it, and it then matched no lint repair and no
+    # governance-record pattern. A rename is one entry, under its new path.
+    # -ProjectRelative: the patterns below and the lint step's repaired paths are relative to the project root, which can
+    # be nested inside the repository (review round 6 sweep, string-only sites).
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -ProjectRelative
+    if (-not $status.Ok) { throw "git status failed for '$ProjectRoot'." }
+    foreach ($entry in @($status.Entries)) {
+        $normalized = [string]$entry.Path
         $writer = if ($normalized -match '^(?:\.specrew|\.specify|\.squad)(?:/|$)' -or
             $normalized -match '^specs/[^/]+/iterations/[0-9]+/(?:state\.md|tasks-progress\.yml|drift-log\.md|review\.md|retro\.md|dashboard\.md|quality(?:/|$))') {
             'governance-record'
         }
         else { 'product-or-methodology' }
-        $records.Add([pscustomobject][ordered]@{ status = $text.Substring(0, 2); path = $normalized; writer = $writer }) | Out-Null
+        $records.Add([pscustomobject][ordered]@{ status = [string]$entry.Status; path = $normalized; writer = $writer }) | Out-Null
     }
     return $records.ToArray()
 }
+
+# Feature 207 E161 (the reviewer session, beside E160): A TASK ID IS WHAT THE LEDGER WRITER WRITES, not T and digits. The
+# writer (ConvertTo-TaskProgressContent) writes each Task cell of the plan's table as it is (both plan-table parsers take
+# the cell trimmed, with no other rule), and its own reader (Get-TaskProgressState) takes any key without a colon; so a
+# project's ids may be D01, RV or 'RV 2'. Both readers below take the same ids as the validator's ledger reader
+# (Get-SpecrewLedgerTaskStatuses, E160): no colon, no space at either end.
+function Get-SpecrewGatePreflightTaskIdPattern { return '[^\s:](?:[^:]*[^\s:])?' }
 
 function Get-SpecrewGatePreflightTaskState {
     param([Parameter(Mandatory)][string]$Path)
     $tasks = [ordered]@{}
     $current = $null
     foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
-        if ($line -match '^  (?<id>T\d+):\s*$') {
+        if ($line -match ('^  (?<id>' + (Get-SpecrewGatePreflightTaskIdPattern) + '):\s*$')) {
             $current = $Matches['id']
             $tasks[$current] = $null
             continue
         }
+        # Any other line at a task key's depth or shallower ends the task before it: a status line under a key not taken
+        # is given to no task.
+        if ($line -match '^ {0,2}\S') { $current = $null; continue }
         if ($null -ne $current -and $line -match '^    status:\s*["'']?(?<status>[^"''#\s]+)') {
             $tasks[$current] = $Matches['status'].Trim().ToLowerInvariant()
         }
@@ -69,7 +80,7 @@ function Get-SpecrewGatePreflightTaskState {
 function ConvertFrom-SpecrewGatePreflightIdList {
     param([AllowNull()][string]$Value)
     if ([string]::IsNullOrWhiteSpace($Value) -or $Value -match '^\(?none\)?$') { return @() }
-    return @($Value -split '\s*,\s*' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^T\d+$' })
+    return @($Value -split '\s*,\s*' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match ('^' + (Get-SpecrewGatePreflightTaskIdPattern) + '$') })
 }
 
 function Get-SpecrewGatePreflightEnforcementMode {
@@ -94,6 +105,9 @@ function Invoke-SpecrewGatePreflight {
         [Parameter(Mandatory)][ValidateSet('specify', 'clarify', 'plan', 'tasks', 'before-implement', 'review-signoff', 'retro', 'iteration-closeout', 'feature-closeout')][string]$BoundaryType,
         [AllowNull()][string]$FeatureRef,
         [AllowNull()][string]$IterationNumber,
+        # Feature 207 T011 (E20, FR-009): files this sync's lint gate repaired that were clean before it (relative,
+        # '/'-separated). The working-tree check does not count them and names them.
+        [AllowEmptyCollection()][string[]]$LintRepairedPaths = @(),
         [switch]$FailOnError
     )
 
@@ -203,9 +217,17 @@ function Invoke-SpecrewGatePreflight {
     }
 
     $statusRecords = @(Get-SpecrewGatePreflightStatus -ProjectRoot $root)
-    $nonRecordStatus = @($statusRecords | Where-Object { $_.writer -ne 'governance-record' })
+    $lintRepairedStatus = @($statusRecords | Where-Object { $_.writer -ne 'governance-record' -and @($LintRepairedPaths) -ccontains [string]$_.path })
+    $nonRecordStatus = @($statusRecords | Where-Object { $_.writer -ne 'governance-record' -and @($LintRepairedPaths) -cnotcontains [string]$_.path })
+    $lintRepairedNote = if ($lintRepairedStatus.Count -gt 0) {
+        (" The lint step repaired {0} file(s) in this sync that were clean before it; they are not counted, and the boundary commit carries them: {1}." -f $lintRepairedStatus.Count, (@($lintRepairedStatus | ForEach-Object { $_.path }) -join ', '))
+    }
+    else { '' }
     if ($nonRecordStatus.Count -gt 0) {
-        $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status fail -Message ("The boundary tree has {0} uncommitted product/methodology path(s); commit or dispose them before rendering a packet." -f $nonRecordStatus.Count) -Evidence $statusRecords)) | Out-Null
+        $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status fail -Message (("The boundary tree has {0} uncommitted product/methodology path(s); commit or dispose them before rendering a packet." -f $nonRecordStatus.Count) + $lintRepairedNote) -Evidence $statusRecords)) | Out-Null
+    }
+    elseif ($lintRepairedStatus.Count -gt 0) {
+        $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status pass -Message (("Only the lint step's own repairs and {0} writer-owned governance record path(s) are uncommitted." -f ($statusRecords.Count - $lintRepairedStatus.Count)) + $lintRepairedNote) -Evidence $statusRecords)) | Out-Null
     }
     elseif ($statusRecords.Count -gt 0) {
         $checks.Add((New-SpecrewGatePreflightCheck -Name 'working-tree' -Status pass -Message ("Only {0} writer-owned governance record path(s) are uncommitted; they are classified explicitly and do not disguise product work." -f $statusRecords.Count) -Evidence $statusRecords)) | Out-Null
@@ -222,18 +244,55 @@ function Invoke-SpecrewGatePreflight {
         $tasks = Get-SpecrewGatePreflightTaskState -Path $taskPath
         $allowed = @('pending', 'in-progress', 'done', 'blocked', 'needs-rework', 'deferred')
         $bad = @($tasks.GetEnumerator() | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.Value) -or [string]$_.Value -notin $allowed })
-        $expectedRemaining = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -ne 'done' } | ForEach-Object { [string]$_.Key } | Sort-Object)
-        $expectedProgress = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -eq 'in-progress' } | ForEach-Object { [string]$_.Key } | Sort-Object)
+        # Feature 207 E162 (the reviewer session's ruling): ONLY WHAT EVERY WRITER OF state.md AGREES ON. Two writers write
+        # the two lists by different rules: task-progress.ps1 (Update-IterationStateFromTaskProgress, from the ledger) puts
+        # every status but done and in-progress under Tasks Remaining; resume-iteration.ps1 (from the plan's cells) leaves
+        # blocked and deferred in neither list, puts needs-rework under In Progress, and in continue mode moves a pending
+        # task into In Progress. No boundary sync rewrites state.md before this check (sync-boundary-state.ps1 runs it
+        # before any state write), so the file is what its last writer left. The check asks: every in-progress task is
+        # under In Progress; no done task is in either list; every pending task is in one of the two lists; both lists
+        # name only ledger tasks. Nothing about blocked, deferred or needs-rework. Before, it expected every task not done
+        # under Tasks Remaining, and the state.md task-progress.ps1 writes failed whenever a task was in progress.
         $remainingValue = Get-SpecrewGatePreflightMarkdownValue -Path $statePath -Label 'Tasks Remaining'
         $progressValue = Get-SpecrewGatePreflightMarkdownValue -Path $statePath -Label 'In Progress'
-        $actualRemaining = @(ConvertFrom-SpecrewGatePreflightIdList -Value $remainingValue | Sort-Object)
-        $actualProgress = @(ConvertFrom-SpecrewGatePreflightIdList -Value $progressValue | Sort-Object)
-        $consistent = $bad.Count -eq 0 -and ($expectedRemaining -join ',') -ceq ($actualRemaining -join ',') -and ($expectedProgress -join ',') -ceq ($actualProgress -join ',')
+        $actualRemaining = @(ConvertFrom-SpecrewGatePreflightIdList -Value $remainingValue)
+        $actualProgress = @(ConvertFrom-SpecrewGatePreflightIdList -Value $progressValue)
+        $disagreements = New-Object System.Collections.Generic.List[string]
+        foreach ($entry in $tasks.GetEnumerator()) {
+            $id = [string]$entry.Key; $taskStatus = [string]$entry.Value
+            $inRemaining = $actualRemaining -ccontains $id; $inProgress = $actualProgress -ccontains $id
+            if ($taskStatus -ceq 'in-progress' -and -not $inProgress) {
+                $disagreements.Add(('{0} (in-progress): expected under In Progress' -f $id)) | Out-Null
+            }
+            elseif ($taskStatus -ceq 'done' -and ($inRemaining -or $inProgress)) {
+                $disagreements.Add(('{0} (done): expected in neither list, named under {1}' -f $id, $(if ($inRemaining) { 'Tasks Remaining' } else { 'In Progress' }))) | Out-Null
+            }
+            elseif ($taskStatus -ceq 'pending' -and -not $inRemaining -and -not $inProgress) {
+                $disagreements.Add(('{0} (pending): expected under Tasks Remaining or In Progress' -f $id)) | Out-Null
+            }
+        }
+        foreach ($listed in $actualRemaining) {
+            if (-not $tasks.Contains($listed)) { $disagreements.Add(('{0}: named under Tasks Remaining but not in tasks-progress.yml' -f $listed)) | Out-Null }
+        }
+        foreach ($listed in $actualProgress) {
+            if (-not $tasks.Contains($listed)) { $disagreements.Add(('{0}: named under In Progress but not in tasks-progress.yml' -f $listed)) | Out-Null }
+        }
+        $consistent = $bad.Count -eq 0 -and $disagreements.Count -eq 0
         if ($consistent) {
             $checks.Add((New-SpecrewGatePreflightCheck -Name 'task-state' -Status pass -Message 'Task status values and state.md summaries agree.' -Evidence @{ task_count = $tasks.Count })) | Out-Null
         }
         else {
-            $checks.Add((New-SpecrewGatePreflightCheck -Name 'task-state' -Status fail -Message 'tasks-progress.yml contains an invalid status or disagrees with state.md Tasks Remaining/In Progress.' -Evidence @{ invalid = @($bad | ForEach-Object { "{0}:{1}" -f $_.Key, $_.Value }); expected_remaining = $expectedRemaining; actual_remaining = $actualRemaining; expected_in_progress = $expectedProgress; actual_in_progress = $actualProgress })) | Out-Null
+            # The repair: the two lines as task-progress.ps1 writes them from the ledger (no command rewrites them on its own;
+            # marking a task through the task writer does).
+            $writerProgress = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -ceq 'in-progress' } | ForEach-Object { [string]$_.Key })
+            $writerBlocked = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -ceq 'blocked' } | ForEach-Object { [string]$_.Key })
+            $writerPending = @($tasks.GetEnumerator() | Where-Object { [string]$_.Value -notin @('done', 'complete', 'in-progress', 'blocked') } | ForEach-Object { [string]$_.Key })
+            $asLine = { param([string[]]$Ids) if (@($Ids).Count -gt 0) { @($Ids) -join ', ' } else { '(none)' } }
+            $parts = New-Object System.Collections.Generic.List[string]
+            foreach ($b in $bad) { $parts.Add(("{0} has status '{1}', which is not one of {2}" -f $b.Key, $b.Value, ($allowed -join ', '))) | Out-Null }
+            foreach ($d in $disagreements) { $parts.Add($d) | Out-Null }
+            $message = ("tasks-progress.yml and state.md disagree: {0}. To repair, write these two lines in state.md, as the task writer writes them from tasks-progress.yml: '**Tasks Remaining**: {1}' and '**In Progress**: {2}' (marking a task through the task writer rewrites them too)." -f ($parts -join '; '), (& $asLine (@($writerPending) + @($writerBlocked))), (& $asLine $writerProgress))
+            $checks.Add((New-SpecrewGatePreflightCheck -Name 'task-state' -Status fail -Message $message -Evidence @{ invalid = @($bad | ForEach-Object { "{0}:{1}" -f $_.Key, $_.Value }); disagreements = @($disagreements); actual_remaining = $actualRemaining; actual_in_progress = $actualProgress })) | Out-Null
         }
     }
     else {

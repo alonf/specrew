@@ -34,6 +34,15 @@ if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction 
     . (Join-Path $PSScriptRoot 'path-identity.ps1')
 }
 
+# The shared git reader (Invoke-SpecrewGitNulRecords): loaded when present, from the source tree's extension scripts or
+# a deployed project's .specify copy, as checkpoint-diff-provider.ps1 loads it. Never required at load; each reader
+# below fails closed without it (feature 207 round 5 sweep, groups #10 to #12).
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
+}
+
 function New-ContinuousCoReviewSignoffGateDecision {
     param(
         [Parameter(Mandatory)]
@@ -278,14 +287,20 @@ function Test-ReviewCampaignFinalizationEnvelope {
     }
     catch { return & $fail 'digest-policy-unavailable' }
 
+    # Both reads are NUL-separated through the shared reader (feature 207 round 5 sweep, group #10): read as lines, a
+    # machinery file whose name git quotes was not recognised as stripped, and a valid finalization was refused.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return & $fail 'git-reader-unavailable' }
     foreach ($comparison in @(
         @{ left = $reviewedDigest; right = $reviewedCommit; reason = 'reviewed-digest-not-parent-state' },
         @{ left = $CurrentDigest; right = $finalizationCommit; reason = 'current-state-not-finalization-commit' }
     )) {
-        $differences = @(& git -C $root -c core.quotepath=false diff --name-only --no-renames ([string]$comparison.left) ([string]$comparison.right) 2>$null)
-        if ($LASTEXITCODE -ne 0) { return & $fail ([string]$comparison.reason) }
-        foreach ($path in $differences) {
-            if (-not (Test-ContinuousCoReviewDigestPathDenied -Path ([string]$path).Replace('\', '/') -Denylist $stripPatterns)) {
+        $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('diff', '--name-only', '-z', '--no-renames', [string]$comparison.left, [string]$comparison.right)
+        if (-not $diffRun.Ok) { return & $fail ([string]$comparison.reason) }
+        foreach ($path in @($diffRun.Records)) {
+            # git's path as it is (-FromGit): a backslash in it is part of a file's name. Rewritten, a root file
+            # `.specrew\evil.json` read as stripped machinery and a finalization the digest never covered was valid
+            # (feature 207 round 5 sweep, the backslash group).
+            if (-not (Test-ContinuousCoReviewDigestPathDenied -Path ([string]$path) -Denylist $stripPatterns -FromGit)) {
                 return & $fail ([string]$comparison.reason)
             }
         }
@@ -299,11 +314,14 @@ function Test-ReviewCampaignFinalizationEnvelope {
         $null = $allowed.Add("$iterationRoot/$name")
     }
     $changedPaths = [Collections.Generic.List[string]]::new()
-    $entries = @(& git -C $root -c core.quotepath=false diff-tree --no-commit-id --name-status --no-renames -r $reviewedCommit $finalizationCommit 2>$null)
-    if ($LASTEXITCODE -ne 0 -or $entries.Count -eq 0) { return & $fail 'finalization-diff-empty-or-unresolvable' }
-    foreach ($entry in $entries) {
-        if ([string]$entry -cnotmatch '^(?<status>[AM])\t(?<path>.+)$') { return & $fail 'finalization-diff-status-denied' }
-        $path = [string]$Matches.path
+    # -z --name-status: each entry is two records, the status and then the path.
+    $treeRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', '-z', $reviewedCommit, $finalizationCommit)
+    $entries = @($treeRun.Records)
+    if (-not $treeRun.Ok -or $entries.Count -eq 0) { return & $fail 'finalization-diff-empty-or-unresolvable' }
+    if ($entries.Count % 2 -ne 0) { return & $fail 'finalization-diff-status-denied' }
+    for ($i = 0; $i -lt $entries.Count; $i += 2) {
+        if ([string]$entries[$i] -cnotmatch '^[AM]$') { return & $fail 'finalization-diff-status-denied' }
+        $path = [string]$entries[$i + 1]
         if (-not $allowed.Contains($path)) { return & $fail ('finalization-path-denied:' + $path) }
         $changedPaths.Add($path) | Out-Null
     }
@@ -380,6 +398,10 @@ function Get-SpecrewCarriedSignoffOverrideAuthorization {
     if ([string]::IsNullOrWhiteSpace($CurrentTreeId) -or [string]::IsNullOrWhiteSpace($CampaignId)) { return $null }
     $root = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/review/signoff-gate/override-authorizations'
     if (-not [IO.Directory]::Exists($root)) { return $null }
+    # The moved paths are read NUL-separated through the shared reader (feature 207 round 5 sweep, group #11): read as
+    # lines, a record whose name git quotes read as source and the acceptance did not carry. Without the reader nothing
+    # carries.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $null }
     $best = $null
     foreach ($file in @(Get-ChildItem -LiteralPath $root -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
         $fact = $null
@@ -394,17 +416,94 @@ function Get-SpecrewCarriedSignoffOverrideAuthorization {
         if ($accepted -ceq [string]$CurrentTreeId) { continue }
         $changed = @()
         try {
-            $output = & git -C $ProjectRoot diff --no-renames --name-only $accepted $CurrentTreeId 2>$null
-            if ($LASTEXITCODE -ne 0) { continue }
-            $changed = @(@($output) | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--no-renames', '--name-only', '-z', $accepted, $CurrentTreeId)
+            if (-not $diffRun.Ok) { continue }
+            $changed = @($diffRun.Records)
         }
         catch { continue }
         if (@($changed).Count -eq 0) { continue }
-        if (-not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $changed -RepoRoot $ProjectRoot -FeatureId $FeatureId)) { continue }
+        if (-not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $changed -RepoRoot $ProjectRoot -FeatureId $FeatureId -ReviewedTree $accepted -CurrentTree ([string]$CurrentTreeId))) { continue }
         # Newest acceptance wins, so a later one supersedes an earlier carry.
         if ($null -eq $best -or [string]$fact.observed_at -gt [string]$best.observed_at) { $best = $fact }
     }
     return $best
+}
+
+function Test-ReviewCampaignPathIsIterationPlan {
+    # Feature 207 E147: an iteration's plan.md of the active feature (specs/<feature>/iterations/<n>/plan.md), compared
+    # under the project volume's rule, like the gate's other path checks. The feature-level plan.md is not one.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path,
+        [AllowNull()][AllowEmptyString()][string]$FeatureId,
+        [Parameter(Mandatory)][StringComparison]$Comparison
+    )
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrWhiteSpace($FeatureId)) { return $false }
+    $featurePrefix = 'specs/' + $FeatureId.Trim().Trim('/') + '/'
+    if (-not $Path.StartsWith($featurePrefix, $Comparison)) { return $false }
+    $segments = $Path.Substring($featurePrefix.Length).Split('/')
+    return ($segments.Count -eq 3 -and $segments[0].Equals('iterations', $Comparison) -and
+        -not [string]::IsNullOrEmpty($segments[1]) -and $segments[2].Equals('plan.md', $Comparison))
+}
+function Test-ReviewCampaignPlanChangeIsLifecycleOnly {
+    # Feature 207 E147: the gate's standalone copy of shared-governance's Test-SpecrewPlanLifecycleOnlyChange, for a gate
+    # loaded without it (or beside an older shared-governance that lacks it). Delegates when the shared function is
+    # loaded; the body below is the same logic, held equal by plan-lifecycle-write-keeps-review.tests.ps1. Specrew's own
+    # Status and Completed lines in an iteration's plan.md are a record change; anything else in plan.md is not.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$OldTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$NewTree,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path
+    )
+    if (Get-Command -Name 'Test-SpecrewPlanLifecycleOnlyChange' -ErrorAction SilentlyContinue) {
+        return [bool](Test-SpecrewPlanLifecycleOnlyChange -ProjectRoot $ProjectRoot -OldTree $OldTree -NewTree $NewTree -Path $Path)
+    }
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    foreach ($tree in @($OldTree, $NewTree)) { if ([string]$tree -cnotmatch '^[0-9a-f]{40}(?:[0-9a-f]{24})?$') { return $false } }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $false }
+    $texts = [System.Collections.Generic.List[string]]::new()
+    foreach ($tree in @($OldTree, $NewTree)) {
+        $run = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('cat-file', 'blob', ($tree + ':' + $Path))
+        if (-not $run.Ok -or @($run.Records).Count -ne 1) { return $false }
+        $texts.Add([string]@($run.Records)[0])
+    }
+    $old = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[0], '(?<=\n)'))
+    $new = [System.Collections.Generic.List[string]]::new([string[]][regex]::Split($texts[1], '(?<=\n)'))
+    $enum = @('planning', 'executing', 'reviewing', 'retro', 'complete', 'abandoned')
+    $placeholder = '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$'
+    $datePattern = '^\d{4}-\d{2}-\d{2}$'
+    # Feature 207 E189: the head ends at the colon. The space after it is not part of the head, so a blank `**Completed**:`
+    # and the dated `**Completed**: 2026-12-22` share one head; the value is compared trimmed.
+    $linePattern = '^(?<head>\*\*(?<label>Status|Completed)\*\*:)[ \t]*(?<value>[^\r\n]*?)[ \t]*(?<eol>\r?\n?)$'
+    # The one line the mirror adds: a Completed line with a date, in a plan that had none.
+    if ($new.Count -eq $old.Count + 1 -and @($old | Where-Object { $_ -cmatch '^\*\*Completed\*\*:' }).Count -eq 0) {
+        $added = @(for ($i = 0; $i -lt $new.Count; $i++) {
+                $m = [regex]::Match($new[$i], $linePattern)
+                if ($m.Success -and $m.Groups['label'].Value -ceq 'Completed' -and $m.Groups['value'].Value -cmatch $datePattern) { $i }
+            })
+        if ($added.Count -eq 1) { $new.RemoveAt($added[0]) }
+    }
+    if ($new.Count -ne $old.Count) { return $false }
+    for ($i = 0; $i -lt $old.Count; $i++) {
+        if ($old[$i] -ceq $new[$i]) { continue }
+        $a = [regex]::Match($old[$i], $linePattern)
+        $b = [regex]::Match($new[$i], $linePattern)
+        if (-not $a.Success -or -not $b.Success) { return $false }
+        if ($a.Groups['head'].Value -cne $b.Groups['head'].Value -or $a.Groups['eol'].Value -cne $b.Groups['eol'].Value) { return $false }
+        $before = $a.Groups['value'].Value.Trim()
+        $after = $b.Groups['value'].Value.Trim()
+        if ($a.Groups['label'].Value -ceq 'Status') {
+            if ($before.ToLowerInvariant() -cin $enum -and $after.ToLowerInvariant() -cin $enum) { continue }
+            return $false
+        }
+        if ($before -match $placeholder -and $after -cmatch $datePattern) { continue }
+        return $false
+    }
+    return $true
 }
 
 function Test-ReviewCampaignPathIsRecordKind {
@@ -518,7 +617,12 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
         [AllowNull()][AllowEmptyString()][string]$RepoRoot,
         # The ACTIVE feature. Only ITS records tree can be records-only; another feature's tree is
         # ordinary content. Absent, no specs/ path counts as records - fail closed.
-        [AllowNull()][AllowEmptyString()][string]$FeatureId
+        [AllowNull()][AllowEmptyString()][string]$FeatureId,
+        # Feature 207 E147: the reviewed tree and the current tree the changed paths were read between. Given both, an
+        # iteration's plan.md whose change is only Specrew's own Status and Completed lines is read by content and counts
+        # as records. Absent, plan.md stays source, as before (fail closed).
+        [AllowNull()][AllowEmptyString()][string]$ReviewedTree,
+        [AllowNull()][AllowEmptyString()][string]$CurrentTree
     )
 
     if ($null -eq $ChangedPaths -or @($ChangedPaths).Count -eq 0) { return $false }
@@ -584,9 +688,21 @@ function Test-ReviewCampaignDeltaIsRecordsOnly {
     # wrong-source mistake as an $IsWindows shortcut. 'distinct' keeps an undetermined volume STALING:
     # this predicate can only ever quiet the surface, so undetermined must never let it.
     $comparison = Get-ContinuousCoReviewPathComparison -Path $resolvedRoot -WhenUndetermined 'distinct'
+    # No path is trimmed of spaces, and only an empty one is skipped (feature 207 round 5 sweep, group #12): trimmed, a
+    # change under a top-level folder named " specs" read as the active feature's records, and a file named " " was
+    # skipped - both left a review current that the change had moved past.
+    # Nor rewritten '\' -> '/': every caller passes paths git gave, in which a backslash is part of a name - rewritten,
+    # the root file 'specs\<feature>\review.md' read as the feature's records (feature 207 round 5 sweep).
     foreach ($raw in @($ChangedPaths)) {
-        $path = ([string]$raw -replace '\\', '/').Trim().Trim('/')
-        if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        $path = ([string]$raw).Trim('/')
+        if ([string]::IsNullOrEmpty($path)) { continue }
+        # Feature 207 E147: the crossing mirror's own Status and Completed write into an iteration's plan.md is a record
+        # change, read by content between the two trees; any other change to plan.md falls through and stays source.
+        if (-not [string]::IsNullOrWhiteSpace($ReviewedTree) -and -not [string]::IsNullOrWhiteSpace($CurrentTree) -and
+            (Test-ReviewCampaignPathIsIterationPlan -Path $path -FeatureId $FeatureId -Comparison $comparison) -and
+            (Test-ReviewCampaignPlanChangeIsLifecycleOnly -ProjectRoot $resolvedRoot -OldTree $ReviewedTree -NewTree $CurrentTree -Path $path)) {
+            continue
+        }
         # Feature 203 T022: in the source repo, text is records only in named places; .specify and
         # non-Markdown docs are source. Wrong "records" is unread text that agents execute;
         # wrong "source" costs one review round. Apply this before machinery or shared classification.
@@ -724,6 +840,12 @@ function Test-ReviewCampaignPathIsFeatureProcessRecord {
     foreach ($name in $recordFiles) {
         if ($relative.Equals($name, $Comparison)) { return $true }
     }
+    # Feature 207 E190: the closeout seal is written into the iteration folder as the closeout's last act, so it is a record
+    # there. Nothing writes that name at the feature level, where it stays source.
+    if ($iteration.Success -and $relative.Equals('.specrew-iteration-seal.json', $comparison)) { return $true }
+    # Feature 207 E198: the reviewer scaffold writes current-architecture.md in the feature folder (the iteration-level files
+    # it writes are in the list above); records-only-source-repo-narrowed derives that set from the scaffold's write calls.
+    if (-not $iteration.Success -and $relative.Equals('current-architecture.md', $comparison)) { return $true }
     # Round 2 of 203 iteration 002's review (finding-7a5e1b6f01a5008d): a closeout* name and the descendants of quality/,
     # checklists/, dashboards/ and gates/ are records only when they are a record KIND, the document and data forms the
     # lifecycle writes there. Anything else is source wherever it sits (a script under quality/ can run). This list is for
@@ -810,9 +932,12 @@ function Get-ReviewCampaignChangedPathsSinceResult {
         & git -C $root cat-file -e ("{0}^{{tree}}" -f $digest) 2>$null
         if ($LASTEXITCODE -ne 0) { return $null }
     }
-    $paths = @(& git -C $root -c core.quotepath=false diff --name-only --no-renames $ReviewedDigest $CurrentDigest 2>$null)
-    if ($LASTEXITCODE -ne 0) { return $null }
-    return @($paths | ForEach-Object { ([string]$_).Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    # NUL-separated through the shared reader, and no path trimmed (feature 207 round 5 sweep, group #12). Without the
+    # reader the answer is unknown.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return $null }
+    $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $root -Arguments @('diff', '--name-only', '-z', '--no-renames', $ReviewedDigest, $CurrentDigest)
+    if (-not $diffRun.Ok) { return $null }
+    return @($diffRun.Records)
 }
 
 function Test-ReviewCampaignResultReleasesBoundary {
@@ -952,7 +1077,7 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         # terminal path: the exemption exists so that WRITING DOWN what a review is about cannot
         # invalidate that review, and a round in flight has exactly the same claim to it.
         if ($null -ne $ChangedPathsSinceActiveRun -and
-            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceActiveRun -RepoRoot $RepoRoot -FeatureId $FeatureId)) {
+            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceActiveRun -RepoRoot $RepoRoot -FeatureId $FeatureId -ReviewedTree ([string]$ActiveRun.target_digest) -CurrentTree $CurrentDigest)) {
             return New-ReviewCampaignVerdictPacketDecision -Route 'review-running' -Reason 'current-review-in-flight-records-only-delta' -Message 'A review of your files is still running; only governance and records files have changed since it started, so it still covers your project. There is nothing for you to decide yet.' -CampaignId $CampaignId -RunId $activeRunId -TargetDigest $CurrentDigest -ImplementerAction 'poll-existing-run'
         }
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-stale' -Reason 'in-flight-review-target-moved' -Message 'The review that is running started from an earlier version of your files, so it cannot sign off what you have now.' -CampaignId $CampaignId -RunId $activeRunId -TargetDigest $CurrentDigest -ImplementerAction 'complete-or-reconcile-then-rerun-current'
@@ -1040,7 +1165,7 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         # FR-009: only reviewable content stales a review. Machinery and the lifecycle records tree
         # are not reviewable content, so recording what a review found cannot invalidate it.
         if ($null -ne $ChangedPathsSinceResult -and
-            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceResult -RepoRoot $RepoRoot -FeatureId $FeatureId)) {
+            (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths $ChangedPathsSinceResult -RepoRoot $RepoRoot -FeatureId $FeatureId -ReviewedTree ([string]$latest.target_digest) -CurrentTree $CurrentDigest)) {
             # THE EXEMPTION PRESERVES AN ALREADY-AUTHORIZING RESULT; IT NEVER PROMOTES ONE.
             #
             # My own regression, found by round 5. Setting GateAllows here unconditionally meant a

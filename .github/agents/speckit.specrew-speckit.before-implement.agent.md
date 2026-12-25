@@ -21,7 +21,7 @@ Before implementation starts, confirm the active iteration artifacts are approve
    - test-integrity targets
 5. For a Phase 2 hardening slice, confirm the hardening gate status is implementation-ready:
    - explicit sign-off is recorded, or
-   - each unresolved critical concern has explicit human developer deferral approval recorded
+   - each unresolved critical concern is deferred by the human's typed `defer hardening <concern> to <destination>`; Specrew records the decision, and agents never write that entry
 6. Do not treat `TBD`, omitted rationale, or agent-only deferral decisions as implementation-ready for critical security, resilience, or operational concerns.
 7. Keep later quality behavior truthful. Do not claim dedicated bug-hunter execution, strongest-class routing enforcement, known-traps workflows, or quality-drift automation are already active unless the current slice actually delivered them.
 

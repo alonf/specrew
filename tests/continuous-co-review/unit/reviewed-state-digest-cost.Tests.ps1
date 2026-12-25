@@ -125,6 +125,43 @@ Describe 'reviewed-state digest: cheaper, and byte-identical' {
         finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    It 'feature 207 round 2 sweep (reader 10): a staged rename is one entry - its source record is not read as a truncated path' {
+        # `status -z` writes a rename as "R  <new>\0<old>\0". The key's loop took every NUL item as "XY path" and cut
+        # three characters off the source record, so `src/a.ps1` reached `git ls-files` as `/a.ps1`.
+        $root = Join-Path ([IO.Path]::GetTempPath()) ('rsd-rename-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Directory -Path (Join-Path $root 'src') -Force | Out-Null
+        try {
+            & git -C $root init --quiet
+            & git -C $root config core.autocrlf false
+            [IO.File]::WriteAllText((Join-Path $root 'src/a.ps1'), "'a'`n")
+            & git -C $root add -A
+            & git -C $root -c user.name=T -c user.email=t@x.invalid commit --quiet -m base
+            & git -C $root mv src/a.ps1 src/b.ps1
+            (@(& git -C $root status --porcelain=v1) -join '|') | Should -Match '^R  src/a\.ps1 -> src/b\.ps1$' -Because 'fixture: one staged rename'
+            $lsFilesPaths = [System.Collections.Generic.List[string]]::new()
+            $gitCalls = [System.Collections.Generic.List[string]]::new()
+            # The key reads git through the shared NUL reader (feature 207 round 5 sweep, #13): the stand-in records
+            # that reader's calls, in a child scope, and hands each to the real one.
+            $realNulReader = ${function:Invoke-SpecrewGitNulRecords}
+            $key = & {
+                function Invoke-SpecrewGitNulRecords {
+                    param([string]$ProjectRoot, [string[]]$Arguments)
+                    $gitCalls.Add(($Arguments -join ' '))
+                    if ($Arguments.Count -gt 0 -and $Arguments[0] -eq 'ls-files') {
+                        $afterSeparator = $Arguments.IndexOf('--')
+                        if ($afterSeparator -ge 0) { foreach ($p in @($Arguments | Select-Object -Skip ($afterSeparator + 1))) { $lsFilesPaths.Add(($p -replace '^:\(literal\)', '')) } }
+                    }
+                    & $realNulReader -ProjectRoot $ProjectRoot -Arguments $Arguments
+                }
+                Get-ContinuousCoReviewDigestWorktreeKey -RepoRoot $root
+            }
+            $key | Should -Not -BeNullOrEmpty
+            @($gitCalls | Where-Object { $_ -like 'ls-files*' }).Count | Should -Be 1 -Because ('fixture: the stand-in sees the key''s one ls-files call (calls: {0})' -f ($gitCalls -join ' | '))
+            (@($lsFilesPaths) -join ',') | Should -Be 'src/b.ps1' -Because 'the rename is one entry under its new path; its source record is consumed, never cut into "/a.ps1"'
+        }
+        finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     It 'R1 repro B: same-length content with its mtime put back - the advisory cached read is stale, the default (authority) read is not' {
         $root = Join-Path ([IO.Path]::GetTempPath()) ('rsd-mtime-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         New-Item -ItemType Directory -Path $root -Force | Out-Null

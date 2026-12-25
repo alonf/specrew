@@ -107,17 +107,6 @@ function Get-SpecrewIsolatedTaskSessionId {
     return 'unknown'
 }
 
-function Import-SpecrewIsolatedTaskProcessTree {
-    # Load the co-located process-tree.ps1 sibling (co-deployed via FileList) for the reaper's
-    # child-tree kill. Best-effort: a miss degrades Stop-SpecrewIsolatedTask to single-pid kills.
-    if (Get-Command -Name 'Stop-SpecrewProcessContainment' -ErrorAction SilentlyContinue) { return $true }
-    $helper = Join-Path $PSScriptRoot 'process-tree.ps1'
-    if (Test-Path -LiteralPath $helper -PathType Leaf) {
-        try { . $helper; return $true } catch { $null = $_ }
-    }
-    return $false
-}
-
 function New-SpecrewIsolatedTaskWorktree {
     <#
         Materialize a read-only snapshot of $TreeId into an EPHEMERAL dir OUTSIDE the repo.
@@ -151,10 +140,25 @@ function New-SpecrewIsolatedTaskWorktree {
     # fall back to $RepoRoot/.git only if git cannot resolve it. (iter-007 real-host dogfood: the project
     # WAS a subdir, so $RepoRoot/.git did not exist and `git --git-dir=... archive` failed exit 128 at the
     # fire step - the navigator reached FIRE but could not materialize the read-only review worktree.)
+    # Feature 207 round 5 sweep (D): the git dir through the shared single-value reader (its own process, UTF-8, only
+    # the final newline removed), loaded from the extension's scripts when present; through the native pipe a console
+    # whose code page is not UTF-8 decoded a repository folder named 'café' wrongly and git archive failed. Without the
+    # reader, the native read stays, as before.
     $gitDir = $null
-    $resolvedGitDir = (& git -C $RepoRoot rev-parse --absolute-git-dir 2>$null)
-    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($resolvedGitDir)) {
-        $gitDir = ([string]$resolvedGitDir).Trim()
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        $specrewGitReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReader)) { try { . $specrewGitReader } catch { $null = $_ } }
+    }
+    if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+        $gitDirRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--absolute-git-dir')
+        if ($gitDirRead.Ok -and -not [string]::IsNullOrEmpty([string]$gitDirRead.Value)) { $gitDir = [string]$gitDirRead.Value }
+    }
+    else {
+        $resolvedGitDir = (& git -C $RepoRoot rev-parse --absolute-git-dir 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($resolvedGitDir)) {
+            $gitDir = ([string]$resolvedGitDir).Trim()
+        }
     }
     if ([string]::IsNullOrWhiteSpace($gitDir)) { $gitDir = Join-Path $RepoRoot '.git' }
     $worktreeDir = Join-Path $EphemeralRoot ('specrew-itask-' + [guid]::NewGuid().ToString('N'))
@@ -329,6 +333,9 @@ function Start-SpecrewIsolatedTask {
     }
     if ($IsWindows) { $spArgs.WindowStyle = 'Hidden' }   # Windows-only; omit on Unix
     $proc = Start-Process @spArgs
+    # E114: the supervisor's start time, recorded with its PID so a later reap can prove the PID is still its own.
+    $supStartedAt = $null
+    try { $supStartedAt = $proc.StartTime.ToUniversalTime().ToString('o') } catch { $supStartedAt = $null }
 
     # Record the supervisor pid by MERGING into the CURRENT on-disk registry - NOT by rewriting the
     # stale pre-spawn object (co-review finding f1, run 20260708T112353271): a FAST supervisor may
@@ -340,11 +347,13 @@ function Start-SpecrewIsolatedTask {
     try {
         $cur = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
         $cur | Add-Member -NotePropertyName 'supervisor_pid' -NotePropertyValue $proc.Id -Force
+        if ($null -ne $supStartedAt) { $cur | Add-Member -NotePropertyName 'supervisor_started_at' -NotePropertyValue $supStartedAt -Force }
         Write-SpecrewFileAtomic -Path $registryPath -Content (($cur | ConvertTo-Json -Depth 8))
     }
     catch {
         # Unreadable current state (should not happen - we just wrote it): never lose the pid.
         $registry.supervisor_pid = $proc.Id
+        if ($null -ne $supStartedAt) { $registry | Add-Member -NotePropertyName 'supervisor_started_at' -NotePropertyValue $supStartedAt -Force }
         Write-SpecrewFileAtomic -Path $registryPath -Content (($registry | ConvertTo-Json -Depth 8))
     }
 
@@ -392,17 +401,28 @@ function Stop-SpecrewIsolatedTask {
         $Registry = Get-Content -LiteralPath $RegistryPath -Raw | ConvertFrom-Json
     }
 
+    # E114: this reaper acts on PIDs recorded by a launcher that may have died long ago, so the numbers are the
+    # likeliest of all to belong to someone else by now. It kills a recorded process only when the running process
+    # holding the number started when the registry says it did; with no recorded start, or a different one, it
+    # kills nothing and journals why to <run_dir>/process-kills.jsonl.
+    $runDirForJournal = if ($Registry.PSObject.Properties.Name -contains 'run_dir') { [string]$Registry.run_dir } else { '' }
+    $journalPath = if (-not [string]::IsNullOrWhiteSpace($runDirForJournal)) { Join-Path $runDirForJournal 'process-kills.jsonl' } else { $null }
+    # Loaded HERE, in this function's own scope: a helper dot-sourced inside another function is gone when that
+    # function returns. The identity-checked kill (Stop-SpecrewVerifiedProcess) is the one this reaper needs.
+    $treeLoaded = [bool](Get-Command -Name 'Stop-SpecrewVerifiedProcess' -ErrorAction SilentlyContinue)
+    if (-not $treeLoaded) {
+        $treeHelper = Join-Path $PSScriptRoot 'process-tree.ps1'
+        if (Test-Path -LiteralPath $treeHelper -PathType Leaf) { try { . $treeHelper; $treeLoaded = $true } catch { $treeLoaded = $false } }
+    }
+
     # 1) Kill the supervisor if still alive (zombie from a dead launcher's orphan, or a stuck loop).
     #    On Windows this ALSO kills the reviewer tree by construction: the dying supervisor's job
     #    handle closes and KILL_ON_JOB_CLOSE reaps every job member (T100).
     $supPid = $null
     if ($Registry.PSObject.Properties.Name -contains 'supervisor_pid') { $supPid = $Registry.supervisor_pid }
-    if ($supPid) {
-        $alive = $null
-        try { $alive = Get-Process -Id ([int]$supPid) -ErrorAction Stop } catch { $alive = $null }
-        if ($alive) {
-            try { Stop-Process -Id ([int]$supPid) -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
-        }
+    $supStart = if ($Registry.PSObject.Properties.Name -contains 'supervisor_started_at') { $Registry.supervisor_started_at } else { $null }
+    if ($supPid -and $treeLoaded) {
+        Stop-SpecrewVerifiedProcess -ProcessId ([int]$supPid) -ExpectedStartedAt $supStart -Reason ('reaper: supervisor ({0})' -f $Reason) -RootPid ([int]$supPid) -Mode 'reaper' -JournalPath $journalPath
     }
 
     # 1b) T100: kill the recorded CHILD tree too - the case this reaper exists for is a supervisor
@@ -411,8 +431,10 @@ function Stop-SpecrewIsolatedTask {
     #     walk) recorded by the supervisor at spawn make the orphaned reviewer tree killable here.
     $childPid = $null
     $childPgid = $null
+    $childStart = $null
     if ($Registry.PSObject.Properties.Name -contains 'child_pid') { $childPid = $Registry.child_pid }
     if ($Registry.PSObject.Properties.Name -contains 'child_pgid') { $childPgid = $Registry.child_pgid }
+    if ($Registry.PSObject.Properties.Name -contains 'child_started_at') { $childStart = $Registry.child_started_at }
     if (-not $childPid -and -not $childPgid) {
         # T091: the detached-ENTRY path (co-review-service) is not the isolated-task supervisor, so its
         # registry carries no child_*; the reviewer's pids flow via heartbeat TELEMETRY into the run
@@ -427,23 +449,18 @@ function Stop-SpecrewIsolatedTask {
                     if ($null -ne $tel) {
                         if ($tel.PSObject.Properties.Name -contains 'child_pid') { $childPid = $tel.child_pid }
                         if ($tel.PSObject.Properties.Name -contains 'child_pgid') { $childPgid = $tel.child_pgid }
+                        if ($tel.PSObject.Properties.Name -contains 'child_started_at') { $childStart = $tel.child_started_at }
                     }
                 }
             }
         }
         catch { $null = $_ }
     }
-    if ($childPid -or $childPgid) {
-        $treeLoaded = Import-SpecrewIsolatedTaskProcessTree
-        if ($treeLoaded -and $childPid) {
-            $mode = if ($childPgid -and -not $IsWindows) { 'pgid' } else { 'tree-kill' }
-            $desc = [pscustomobject]@{ mode = $mode; child_pid = [int]$childPid; child_pgid = $childPgid; job_handle = $null }
-            try { Stop-SpecrewProcessContainment -Containment $desc -GraceSeconds 2 } catch { $null = $_ }
-        }
-        elseif ($childPid) {
-            # Degraded (helper missing): at least the direct child dies.
-            try { Stop-Process -Id ([int]$childPid) -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
-        }
+    if (($childPid -or $childPgid) -and $treeLoaded -and $childPid) {
+        # With the helper missing nothing is killed: a kill by bare number is exactly what E114 removed.
+        $mode = if ($childPgid -and -not $IsWindows) { 'pgid' } else { 'tree-kill' }
+        $desc = [pscustomobject]@{ mode = $mode; child_pid = [int]$childPid; child_pgid = $childPgid; job_handle = $null; child_started_at = $childStart }
+        try { Stop-SpecrewProcessContainment -Containment $desc -GraceSeconds 2 -JournalPath $journalPath -Reason ('reaper: child tree ({0})' -f $Reason) } catch { $null = $_ }
     }
 
     # 2) Remove the orphaned worktree if it survived.

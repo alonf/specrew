@@ -55,7 +55,7 @@ function New-MirrorFixture {
         '**Updated**: 2026-08-29T00:00:00Z', '', '## Execution Summary', '', '- Execution is in progress.', ''
     ) -join "`n"
     Set-Content -LiteralPath (Join-Path $iter 'state.md') -Value $state -Encoding UTF8
-    Set-Content -LiteralPath (Join-Path $iter 'quality/hardening-gate.md') -Value "# Hardening Gate`n`n**Overall Verdict**: ready" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $iter 'quality/hardening-gate.md') -Value "# Hardening Gate`n`n**Overall Verdict**: ready`n**Post-Implementation Verification**: recorded in review.md`n**Verified At**: 2026-11-15T10:00:00Z" -Encoding UTF8
     foreach ($rel in $Extra) { Set-Content -LiteralPath (Join-Path $iter $rel) -Value ("# {0}" -f $rel) -Encoding UTF8 }
     Set-Content -LiteralPath (Join-Path $root '.gitignore') -Value ".specrew/`n" -Encoding UTF8
     & git -C $root init -q -b main

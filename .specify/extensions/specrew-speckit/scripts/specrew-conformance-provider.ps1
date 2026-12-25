@@ -70,6 +70,52 @@ $script:SpecrewLongTurnAssistantEntries = 15  # maintainer 2026-07-14 fixture (d
 # when it renders one, and this provider reads that record. $SpecrewReentryHeaders survives only as the
 # diagnostic header count in the journal row, which observes and decides nothing.
 
+function Test-SpecrewProductDomainRecordPath {
+    # True when a path the turn changed is a workshop's product-domain record. Extracted from the provider's main body,
+    # behaviour unchanged (feature 207 round 5 sweep, inventory group C).
+    param([AllowNull()][AllowEmptyString()][string]$Path)
+    # The path git gave, as it is: a backslash in it is part of a name, and rewritten, a root file
+    # 'workshop\product-domain.md' read as the record (feature 207 round 5 sweep).
+    return ([string]$Path -match '(^|/)workshop/product-domain\.(md|yml)$')
+}
+
+function Test-SpecrewTurnPathInsideWorkshop {
+    # True when a path the turn changed is part of the workshop - its records, the lens applicability, the workshop
+    # question, the scaffolded spec - or, during an active workshop, ordinary repository documentation the human asked
+    # for (W26 below). Extracted from the provider's main body, behaviour unchanged (feature 207 round 5 sweep,
+    # inventory group C).
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Path,
+        [AllowNull()][string]$WorkshopSpecPath,
+        [bool]$WorkshopIntermediate
+    )
+    # The path git gave, as it is: a backslash in it is part of a name, and rewritten, a root file
+    # 'specs\f\workshop\a.md' read as a workshop record and a material turn went quiet (feature 207 round 5 sweep).
+    $normalizedTurnPath = [string]$Path
+    return ($normalizedTurnPath -match '(^|/)workshop/' -or
+        $normalizedTurnPath -match '(^|/)lens-applicability\.json$' -or
+        $normalizedTurnPath -match '(^|/)\.specrew/handover/workshop-question\.json$' -or
+        (-not [string]::IsNullOrEmpty($WorkshopSpecPath) -and $normalizedTurnPath.Equals($WorkshopSpecPath, [StringComparison]::OrdinalIgnoreCase)) -or
+        # W26: PROJECT DOCUMENTATION THE HUMAN ASKED FOR IS NOT A SURPRISE EITHER.
+        #
+        # The exemption's own ruling says a workshop-record turn is exempt because "the
+        # material that moved IS the workshop record for the question just answered, and it
+        # cannot surprise the human who co-authored it". A README the human asked for in
+        # that same conversation cannot surprise them either - but the rule proxied
+        # "co-authored" as "path is a workshop record", so asking for a README mid-workshop
+        # produced a five-heading re-entry packet about a file the human had just requested.
+        # Measured 2026-08-19 on a downstream walk: correct enforcement, wrong proportion.
+        #
+        # Scoped to an ACTIVE WORKSHOP and to ordinary repo documentation. Everything the
+        # guard exists for is untouched: `specs/` stays outside (premature spec authoring is
+        # the drift it catches), and so does every source, test, script and machinery path.
+        ($WorkshopIntermediate -and
+            $normalizedTurnPath -notmatch '^specs/' -and
+            ($normalizedTurnPath -match '(?i)(^|/)(README|LICENSE|LICENCE|NOTICE|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY|SUPPORT)(\.[A-Za-z0-9]+)?$' -or
+             $normalizedTurnPath -match '(?i)(^|/)\.(gitignore|gitattributes|editorconfig)$' -or
+             $normalizedTurnPath -match '(?i)^docs/')))
+}
+
 function Get-SpecrewBlockCount {
     # Consecutive-block count for THIS advance ($Key = "<working>|<lastAuth>"). 0 if absent / a DIFFERENT advance /
     # unreadable. Keyed by the advance identity (NOT a time window): the count accumulates across consecutive
@@ -673,7 +719,9 @@ function Resolve-SpecrewWorkshopQuestionPause {
 
         $question = $null
         if (-not [string]::IsNullOrWhiteSpace($LastAssistantText)) {
-            $questionLines = @($LastAssistantText -split "`r?`n" | Where-Object { $_.TrimEnd().EndsWith('?') } | Select-Object -Last 1)
+            # Feature 207 E84b: the question is read without the two lines it now ends with.
+            $questionText = if (Get-Command Remove-SpecrewWorkshopQuestionLines -ErrorAction SilentlyContinue) { Remove-SpecrewWorkshopQuestionLines -Text $LastAssistantText } else { $LastAssistantText }
+            $questionLines = @($questionText -split "`r?`n" | Where-Object { $_.TrimEnd().EndsWith('?') } | Select-Object -Last 1)
             if ($questionLines.Count -eq 1 -and -not [string]::IsNullOrWhiteSpace([string]$questionLines[0])) { $question = ([string]$questionLines[0]).Trim() }
         }
         $result.valid = $true
@@ -735,12 +783,23 @@ function Test-SpecrewScopedFeatureRef {
 function Update-SpecrewWorkshopQuestionHandover {
     # A small local projection makes an interrupted workshop resumable without becoming authority. Classification
     # never reads this file; the exact, strict feature/iteration applicability artifact decides.
-    param([string]$ProjectRoot, $Decision)
+    #
+    # Feature 207 E84b, -Presentation: 'marker-v1' - the question was shown with its two lines, in the message
+    # -PresentedRecord names; 'marker-missing' - this turn showed no marked question, so an existing record stays as it is;
+    # 'transcript-unavailable' - the host gave nothing to read. The prompt hook makes its own check and never relies on this.
+    param([string]$ProjectRoot, $Decision, [string]$Presentation = 'transcript-unavailable', [string]$PresentedRecord = '')
     $path = Join-Path $ProjectRoot '.specrew/handover/workshop-question.json'
     try {
         if ($null -eq $Decision -or -not [bool]$Decision.valid) {
             if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
             return
+        }
+        if ($Presentation -eq 'marker-missing' -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+            # The prompt hook trusts a record without a presentation when the last message is its question: an update left it,
+            # and no turn end of this version has run since. This is one, so a record still without it did not come that way.
+            $kept = $null
+            try { $kept = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 20 -ErrorAction Stop } catch { $kept = $null }
+            if ($null -ne $kept -and $kept.PSObject.Properties['presentation'] -and -not [string]::IsNullOrWhiteSpace([string]$kept.presentation)) { return }
         }
         $dir = Split-Path -Parent $path
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -751,6 +810,7 @@ function Update-SpecrewWorkshopQuestionHandover {
             phase = $phase; agenda_status = [string]$Decision.agenda_status
             question = [string]$Decision.question; message_hash = [string]$Decision.message_hash
             artifact_path = [string]$Decision.artifact_path
+            presentation = $Presentation; presented_record = $PresentedRecord
             recorded_at = [DateTimeOffset]::UtcNow.ToString('o')
         }
         if ($phase -eq 'agenda' -and $Decision.PSObject.Properties['agenda_digest'] -and
@@ -758,6 +818,15 @@ function Update-SpecrewWorkshopQuestionHandover {
             $null -ne $Decision.agenda_binding) {
             $record['agenda_digest'] = [string]$Decision.agenda_digest
             $record['agenda_binding'] = $Decision.agenda_binding
+        }
+        # Feature 207 E94: a record that would differ only in its time is left as it is (a duplicate delivery of one Stop).
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            try {
+                $withoutTime = { param($Map) $m = $Map | ConvertTo-Json -Depth 6 | ConvertFrom-Json -AsHashtable; $m.Remove('recorded_at'); $m | ConvertTo-Json -Depth 6 -Compress }
+                $existing = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+                if ((& $withoutTime $existing) -ceq (& $withoutTime $record)) { return }
+            }
+            catch { $null = $_ }
         }
         $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
         try {
@@ -780,6 +849,10 @@ $structuredQuestionTextArg = $null
 $lastUserMessageArg = $null
 $turnOriginArg = $null
 $sessionStartSourceArg = $null
+# Feature 207 E154: the prompt event's message id and its kind, from the dispatcher's turn record, so the turn token tells
+# a second delivery of one prompt from a new prompt with the same words.
+$messageIdArg = $null
+$messageIdentityArg = $null
 for ($i = 0; $i -lt $args.Count; $i++) {
     if ($args[$i] -eq '--host-kind' -and ($i + 1) -lt $args.Count) { $hostKindArg = [string]$args[$i + 1] }
     elseif ($args[$i] -eq '--source-event' -and ($i + 1) -lt $args.Count) { $sourceEventArg = [string]$args[$i + 1] }
@@ -791,6 +864,8 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     elseif ($args[$i] -eq '--last-user-message' -and ($i + 1) -lt $args.Count) { $lastUserMessageArg = [string]$args[$i + 1] }
     elseif ($args[$i] -eq '--turn-origin' -and ($i + 1) -lt $args.Count) { $turnOriginArg = [string]$args[$i + 1] }
     elseif ($args[$i] -eq '--session-start-source' -and ($i + 1) -lt $args.Count) { $sessionStartSourceArg = [string]$args[$i + 1] }
+    elseif ($args[$i] -eq '--message-id' -and ($i + 1) -lt $args.Count) { $messageIdArg = [string]$args[$i + 1] }
+    elseif ($args[$i] -eq '--message-identity' -and ($i + 1) -lt $args.Count) { $messageIdentityArg = [string]$args[$i + 1] }
 }
 
 try {
@@ -891,7 +966,14 @@ try {
         # forever. It carries the token and the script's path; the kinds are in the skill and the contract.
         try {
             if ($null -ne $turnEndPaths -and (Get-Command Write-SpecrewTurnToken -ErrorAction SilentlyContinue)) {
-                $issuedToken = [string](Write-SpecrewTurnToken -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -ReuseUnconsumed)
+                # Feature 207 E98 (R-a): a prompt event names its prompt, so the store can tell a second delivery of this
+                # prompt (keep the token) from the next prompt (a new token, even while the last turn's Stop still runs).
+                # E154: by the host's message identity where it gives one, not by the words.
+                $tokenPromptEvent = ($eventLower -ne 'sessionstart')
+                $tokenPromptKey = if ($tokenPromptEvent -and (Get-Command Get-SpecrewTurnPromptKey -ErrorAction SilentlyContinue)) {
+                    [string](Get-SpecrewTurnPromptKey -PromptText $lastUserMessageArg -MessageId $messageIdArg -MessageIdentity $messageIdentityArg -HostKind $hostKindArg)
+                } else { '' }
+                $issuedToken = [string](Write-SpecrewTurnToken -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -ReuseUnconsumed -PromptEvent:$tokenPromptEvent -PromptKey $tokenPromptKey)
                 if (-not [string]::IsNullOrWhiteSpace($issuedToken)) {
                     Write-Output ("[specrew-turn] Last tool call; return is for you, author the reply: pwsh -File .specify/extensions/specrew-speckit/scripts/declare-turn-end.ps1 -Kind <boundary|in-flight|conversational> -Token {0}" -f $issuedToken)
                 }
@@ -1258,8 +1340,8 @@ try {
         $workshopConflictState = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -eq 'workshop-decision-binding-conflict')
         $workshopRepairState = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -in $workshopRepairReasons)
         $changedPathsForWorkshopRepair = @()
-        try { $changedPathsForWorkshopRepair = @($materialSignal.changed_paths | ForEach-Object { ([string]$_).Replace([char]92, [char]47) }) } catch { $changedPathsForWorkshopRepair = @() }
-        $productDomainRecordChanged = @($changedPathsForWorkshopRepair | Where-Object { $_ -match '(^|/)workshop/product-domain\.(md|yml)$' }).Count -gt 0
+        try { $changedPathsForWorkshopRepair = @($materialSignal.changed_paths | ForEach-Object { [string]$_ }) } catch { $changedPathsForWorkshopRepair = @() }
+        $productDomainRecordChanged = @($changedPathsForWorkshopRepair | Where-Object { Test-SpecrewProductDomainRecordPath -Path $_ }).Count -gt 0
         $missingWorkshopController = ($productDomainRecordChanged -and $materialStop -and -not $hasPending -and -not $hasActiveLifecycleBoundary -and [string]::IsNullOrWhiteSpace($activeIterationNumber) -and $null -ne $workshopQuestion -and [string]$workshopQuestion.reason -eq 'workshop-applicability-absent')
     }
 
@@ -1392,12 +1474,64 @@ try {
         }
         catch { $null = $_ }
     }
+    # Feature 207 E84b: the store that reads a shown question, from beside this provider, before the question text is read. Here
+    # only for a workshop file that says it records typed answers: the state reader is stricter once the store is loaded, so a
+    # file from before that contract would read as invalid and its question would not be recorded at all. This decides where the
+    # store is loaded and nothing else: the marker is looked for either way, because the agent can write that file.
+    $questionStore = Join-Path $PSScriptRoot 'workshop-authority-store.ps1'
+    if ($null -ne $workshopQuestion -and -not [string]::IsNullOrWhiteSpace([string]$workshopQuestion.artifact_path) -and
+        -not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $questionStore -PathType Leaf)) {
+        try {
+            $workshopFile = Get-Content -LiteralPath ([string]$workshopQuestion.artifact_path) -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 20 -ErrorAction Stop
+            if ($workshopFile.PSObject.Properties['human_turn_contract'] -and [string]$workshopFile.human_turn_contract -ceq 'typed-turns-v1') { . $questionStore }
+        }
+        catch { $null = $_ }
+        Set-StrictMode -Off  # the store turns it on where it is loaded; this hook runs without it
+    }
     # Re-resolve only to enrich the non-authoritative handover projection with the visible question, if one exists.
     # Artifact classification remains identical whether the host emitted plain prose, a question tool, or a comment.
     $workshopQuestion = Resolve-SpecrewWorkshopQuestionPause -ProjectRoot $projectRoot -BootstrapDir $bootstrapDir -ActiveFeatureRef $activeFeatureRef -ActiveIterationNumber $activeIterationNumber -HasActiveLifecycleBoundary $hasActiveLifecycleBoundary -StartContextState $startContextState -LastAssistantText $lastAssistantText -HasPendingVerdict $hasPending -WorkshopFeatureCandidates $workshopIntakeCandidates
     $workshopIntermediate = ($null -ne $workshopQuestion -and [bool]$workshopQuestion.valid)
     $workshopConflict = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -eq 'workshop-decision-binding-conflict')
     $workshopRepair = ($null -ne $workshopQuestion -and [string]$workshopQuestion.reason -in $workshopRepairReasons)
+    # Feature 207 E94 (the user's word, relayed by the reviewer session: "Yes, and do it quick, I am blocked", 18:03, 13 Dec):
+    # THE WORKSHOP RECORD IS WRITTEN AS SOON AS THE DECISION IS MADE. It was written at the end of the Stop's work, after the
+    # receipt lookups, the presented-crossing work and the fire dedupe, so a Stop the dispatcher's budget stopped in between
+    # left it on the closed lens and the answer to the lens just shown was refused. The decision itself is unchanged and
+    # as strict as before: it comes from the workshop state read, which verifies the typed receipts, never from the agent's
+    # own text. A duplicate delivery of the same Stop reaches the same decision, and the writer leaves an identical record
+    # as it is, so a duplicate still rewrites nothing.
+    #
+    # Feature 207 E84b: ONLY A QUESTION THAT WAS SHOWN IS RECORDED AS SHOWN. The newest marked question since the human's last
+    # typed message decides, wherever this Stop falls: a Stop that was blocked, or that came after a follow-up message, reaches
+    # the same record. A message without the two lines leaves an open record alone.
+    $workshopPresentation = 'transcript-unavailable'; $workshopPresentedRecord = ''; $workshopQuestionLines = @()
+    if ($workshopIntermediate) {
+        try {
+            # In a scope of its own, so a store loaded here reaches nothing after it.
+            $look = & {
+                param([string]$Store, $Question, [AllowNull()][string]$Transcript)
+                if (-not (Get-Command Find-SpecrewWorkshopShownQuestion -ErrorAction SilentlyContinue)) { . $Store }
+                $name = @{ FeatureRef = [string]$Question.feature_ref; Phase = [string]$Question.phase; Lens = [string]$Question.lens }
+                $found = Find-SpecrewWorkshopShownQuestion -TranscriptPath $Transcript
+                if ($found.text) { $found.text = Remove-SpecrewWorkshopQuestionLines -Text ([string]$found.text) }
+                [pscustomobject]@{ lines = @(Get-SpecrewWorkshopQuestionLines @name); found = $found; named = [bool](Test-SpecrewWorkshopMarkerNames -Marker $found.marker @name) }
+            } $questionStore $workshopQuestion $transcriptPathArg
+            $workshopQuestionLines = @($look.lines); $shownQuestion = $look.found
+            if ([string]$shownQuestion.status -in @('marked', 'unmarked', 'start-not-read')) { $workshopPresentation = 'marker-missing' }
+            if ($look.named) {
+                $workshopPresentation = 'marker-v1'; $workshopPresentedRecord = [string]$shownQuestion.record_id
+                $shownText = ([string]$shownQuestion.text -replace '\s+', ' ').Trim()
+                if ($shownText -cne [string]$workshopQuestion.question) {
+                    # The question came before this last message, so the record is made from the question's own text.
+                    $workshopQuestion = Resolve-SpecrewWorkshopQuestionPause -ProjectRoot $projectRoot -BootstrapDir $bootstrapDir -ActiveFeatureRef $activeFeatureRef -ActiveIterationNumber $activeIterationNumber -HasActiveLifecycleBoundary $hasActiveLifecycleBoundary -StartContextState $startContextState -LastAssistantText $shownText -HasPendingVerdict $hasPending -WorkshopFeatureCandidates $workshopIntakeCandidates
+                    $workshopIntermediate = ($null -ne $workshopQuestion -and [bool]$workshopQuestion.valid)
+                }
+            }
+        }
+        catch { $null = $_ }
+    }
+    Update-SpecrewWorkshopQuestionHandover -ProjectRoot $projectRoot -Decision $(if ($workshopIntermediate) { $workshopQuestion } else { $null }) -Presentation $workshopPresentation -PresentedRecord $workshopPresentedRecord
     $preScaffoldWorkshopAttempt = ($preScaffoldWorkshopCandidate -and
         -not [string]::IsNullOrWhiteSpace($lastAssistantText) -and
         $lastAssistantText -match '(?i)\bproduct[- ]domain\b' -and
@@ -1531,9 +1665,7 @@ try {
         catch { $null = $_ }
     }
 
-    # Persist/clear the non-authoritative re-entry record only for a NEW observable Stop. A duplicate hook
-    # delivery returned above, so it neither rewrites the record nor creates a second visible pause.
-    Update-SpecrewWorkshopQuestionHandover -ProjectRoot $projectRoot -Decision $(if ($workshopIntermediate) { $workshopQuestion } else { $null })
+    # (The non-authoritative re-entry record is persisted or cleared right after the workshop decision above - E94.)
 
     # --- block decision: does this stop owe the packet, and is the packet absent? ---
     # BOUNDARY stops (HasPendingVerdict) owe the packet regardless of workshop state. Material stops are intermediate
@@ -1717,8 +1849,8 @@ try {
     # product source exists beyond the last DELIVERED review, coverage is actually falling behind -
     # and that gets ONE first-class decision stop, not silence and not a nag. Exhaustion with zero
     # source drift stays silent (planning is not uncovered work). A recorded deferral - the human's
-    # typed `continue without coverage until the review phase` - keeps it silent until the review
-    # phase, because CHOSEN absence is honest; ACCUMULATED absence is the thing this release exists
+    # typed `continue without coverage until the review phase` - keeps it silent while no product source
+    # has moved past the tree they saw (Test-SpecrewCoverageDeferralCurrent; 207 E200), because CHOSEN absence is honest; ACCUMULATED absence is the thing this release exists
     # to prevent. Gated on material stops with implementation authorized, so trivial stops and
     # pre-implement stages never pay the coverage math.
     $coverageDecisionBlock = $false
@@ -1811,33 +1943,12 @@ try {
     else { $null }
     if ($blockKind -eq 'material' -and $canAssess -and $null -ne $materialSignal) {
         $turnPaths = @()
-        try { $turnPaths = @($materialSignal.changed_paths | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }) }
+        # Only an empty path is skipped: a file named ' ' is a changed file (feature 207 round 5 sweep).
+        try { $turnPaths = @($materialSignal.changed_paths | Where-Object { -not [string]::IsNullOrEmpty([string]$_) }) }
         catch { $turnPaths = @() }
         if (@($turnPaths).Count -gt 0) {
             $outsideWorkshop = @($turnPaths | Where-Object {
-                    $normalizedTurnPath = ([string]$_).Replace([char]92, [char]47)
-                    -not ($normalizedTurnPath -match '(^|/)workshop/' -or
-                        $normalizedTurnPath -match '(^|/)lens-applicability\.json$' -or
-                        $normalizedTurnPath -match '(^|/)\.specrew/handover/workshop-question\.json$' -or
-                        ($null -ne $workshopSpecPath -and $normalizedTurnPath.Equals($workshopSpecPath, [StringComparison]::OrdinalIgnoreCase)) -or
-                        # W26: PROJECT DOCUMENTATION THE HUMAN ASKED FOR IS NOT A SURPRISE EITHER.
-                        #
-                        # The exemption's own ruling says a workshop-record turn is exempt because "the
-                        # material that moved IS the workshop record for the question just answered, and it
-                        # cannot surprise the human who co-authored it". A README the human asked for in
-                        # that same conversation cannot surprise them either - but the rule proxied
-                        # "co-authored" as "path is a workshop record", so asking for a README mid-workshop
-                        # produced a five-heading re-entry packet about a file the human had just requested.
-                        # Measured 2026-08-19 (KeyContextAI walk): correct enforcement, wrong proportion.
-                        #
-                        # Scoped to an ACTIVE WORKSHOP and to ordinary repo documentation. Everything the
-                        # guard exists for is untouched: `specs/` stays outside (premature spec authoring is
-                        # the drift it catches), and so does every source, test, script and machinery path.
-                        ($workshopIntermediate -and
-                            $normalizedTurnPath -notmatch '^specs/' -and
-                            ($normalizedTurnPath -match '(?i)(^|/)(README|LICENSE|LICENCE|NOTICE|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY|SUPPORT)(\.[A-Za-z0-9]+)?$' -or
-                             $normalizedTurnPath -match '(?i)(^|/)\.(gitignore|gitattributes|editorconfig)$' -or
-                             $normalizedTurnPath -match '(?i)^docs/')))
+                    -not (Test-SpecrewTurnPathInsideWorkshop -Path ([string]$_) -WorkshopSpecPath $workshopSpecPath -WorkshopIntermediate ([bool]$workshopIntermediate))
                 })
             $workshopRecordOnlyTurn = (@($outsideWorkshop).Count -eq 0)
             if ($workshopIntermediate) { $workshopOutsidePaths = @($outsideWorkshop | Select-Object -First 3) }
@@ -2132,11 +2243,23 @@ try {
                 # the crucial one - running uncovered becomes a CHOSEN, RECORDED fact the signoff gate
                 # can later distinguish from nobody noticing.
                 $w52Line = if (Get-Command Get-SpecrewReviewCoverageLine -ErrorAction SilentlyContinue) { [string](Get-SpecrewReviewCoverageLine -ProjectRoot $projectRoot) } else { '' }
-                [void]$sb.AppendLine('Specrew: your review allowance is exhausted, and product source has moved beyond the last delivered review - coverage is now falling behind, and running without it is a decision only the human can make.')
+                # Feature 207 E157: what moved, in words that never call a plan "product source" nor code only a plan. The
+                # changed plan still counts and the three decisions below are unchanged; the advice says where such notes go.
+                $w52Wording = $null
+                if ($null -ne $coverageDecisionState -and (Get-Command Get-SpecrewReviewDriftWording -ErrorAction SilentlyContinue)) {
+                    try { $w52Wording = Get-SpecrewReviewDriftWording -Paths @($coverageDecisionState.source_drift) -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $projectRoot) } catch { $w52Wording = $null }
+                }
+                $w52Moved = if ($null -ne $w52Wording) { [string]$w52Wording.moved } else { 'product source has moved beyond the last delivered review' }
+                $w52Advice = if ($null -ne $w52Wording) { [string]$w52Wording.advice } else { '' }
+                [void]$sb.AppendLine(('Specrew: your review allowance is exhausted, and {0} - coverage is now falling behind, and running without it is a decision only the human can make.' -f $w52Moved))
                 if (-not [string]::IsNullOrWhiteSpace($w52Line)) { [void]$sb.AppendLine($w52Line) }
+                if (-not [string]::IsNullOrWhiteSpace($w52Advice)) {
+                    if (-not $w52Line.Contains($w52Advice)) { [void]$sb.AppendLine($w52Advice) }
+                    [void]$sb.AppendLine('While the changed plan stands it counts, and the decision below is still theirs to make.')
+                }
                 [void]$sb.AppendLine('Present their three decisions the way this system presents every decision - typed replies with the consequence stated on each, never numbered:')
                 [void]$sb.AppendLine('  - `approved for allowance reset` - replenishes the review rounds; you then run the reset with their reason and reviews resume')
-                [void]$sb.AppendLine('  - `continue without coverage until the review phase` - implementation continues uncovered, and their choice is RECORDED so the review phase knows the absence was deliberate, not unnoticed')
+                [void]$sb.AppendLine('  - `continue without coverage until the review phase` - implementation continues uncovered for the product source as it stands now, and their choice is RECORDED so the review phase knows the absence was deliberate, not unnoticed; it covers that source only, so the next product source change asks again (changes to records alone do not)')
                 [void]$sb.AppendLine('  - `hold implementation here` - no further product source until they decide otherwise; nothing is recorded and nothing runs')
                 [void]$sb.AppendLine('Each decision is their typed reply as a normal chat message - a reply inside a question UI or picker is not captured.')
                 [void]$sb.AppendLine('Wait for one of those typed replies. Do not continue writing product source while this decision is theirs to make, and never record a decision on their behalf.')
@@ -2384,7 +2507,14 @@ try {
                 $corrections.Add('[specrew-conformance] BOUNDARY REMAINS UNRECORDABLE - do NOT render boundary-verdict options and do NOT include any boundary approval comment; no crossing exists to approve, and asking for the evidence-producing approvals the requirement itself names remains your job. Run the project''s Specrew start/bootstrap path so the boundary ledger exists, then stop again.') | Out-Null
             }
             elseif ($cappedKind -eq 'coverage-decision') {
-                $corrections.Add('[specrew-conformance] COVERAGE DECISION still unmade - the allowance is exhausted, source has moved beyond the last delivered review, and the block cap has released this stop. The decision is still the human''s: `approved for allowance reset`, `continue without coverage until the review phase`, or `hold implementation here` - each as their typed reply in a normal chat message, because a reply inside a question UI or picker is not captured. Surface it; do not continue implementing as if it were made.') | Out-Null
+                # Feature 207 E157: the same words for what moved as the Stop block, and the advice when a plan moved.
+                $capWording = $null
+                if ($null -ne $coverageDecisionState -and (Get-Command Get-SpecrewReviewDriftWording -ErrorAction SilentlyContinue)) {
+                    try { $capWording = Get-SpecrewReviewDriftWording -Paths @($coverageDecisionState.source_drift) -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $projectRoot) } catch { $capWording = $null }
+                }
+                $capMoved = if ($null -ne $capWording) { [string]$capWording.moved } else { 'source has moved beyond the last delivered review' }
+                $corrections.Add('[specrew-conformance] COVERAGE DECISION still unmade - the allowance is exhausted, ' + $capMoved + ', and the block cap has released this stop. The decision is still the human''s: `approved for allowance reset`, `continue without coverage until the review phase`, or `hold implementation here` (the deferral covers the product source as it stands, so the next product source change asks again) - each as their typed reply in a normal chat message, because a reply inside a question UI or picker is not captured. Surface it; do not continue implementing as if it were made.') | Out-Null
+                if ($null -ne $capWording -and -not [string]::IsNullOrWhiteSpace([string]$capWording.advice)) { $corrections.Add(('[specrew-conformance] ' + [string]$capWording.advice)) | Out-Null }
             }
             elseif ($cappedKind -eq 'unauthorized-source') {
                 $corrections.Add('[specrew-conformance] UNAUTHORIZED SOURCE still present - product source was written without the before-implement verdict, and the block cap has released this stop. The condition is still unmet: surface the work to the human and ask for their verdict or their revert decision. Do not continue implementing.') | Out-Null
@@ -2395,6 +2525,10 @@ try {
             else {
                 $corrections.Add("[specrew-conformance] BOUNDARY VERDICT MARKER still missing or wrong - run declare-turn-end.ps1 -Kind boundary -Token <the token from the latest [specrew-turn] line> and include your packet with the four response lines and the SPECREW-VERDICT-BOUNDARY marker it returns in your reply.") | Out-Null
             }
+        }
+        # Feature 207 E84b: a forgotten marker never holds the turn; the agent is told, and asks again with it.
+        if ($workshopPresentation -eq 'marker-missing' -and $workshopQuestionLines.Count -eq 2 -and -not [string]::IsNullOrWhiteSpace($lastAssistantText) -and $lastAssistantText -match '[?\uFF1F\u061F]') {
+            $corrections.Add(("[specrew-conformance] If this was a workshop question, ask it again, and end the message with these two lines exactly, or the human's answer cannot be recorded:`n{0}" -f ($workshopQuestionLines -join "`n"))) | Out-Null
         }
         if ($intakeHit) { $corrections.Add(("[specrew-conformance] INTAKE QUESTION while an active feature exists`n`nYou asked the human what to build, but a feature is already in flight (spec exists at {0}). Do NOT restart intake - read it and continue the active feature." -f $specPath)) | Out-Null }
         if ($rawHit) { $corrections.Add("[specrew-conformance] RAW SPEC KIT invocation detected`n`nDo NOT run the un-governed 'specify workflow' automation - route through the Specrew design workshop and the governed /speckit.* commands so the gates are honored.") | Out-Null }
@@ -2461,7 +2595,10 @@ try {
     # any check, before or after this one, keeps the turn and its token, so the reply to the block can be declared.
     if ($null -ne $turnEndPaths -and (Get-Command Write-SpecrewTurnCommitPending -ErrorAction SilentlyContinue)) {
         $pendingWritten = $false
-        try { $pendingWritten = [bool](Write-SpecrewTurnCommitPending -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -DeclarationKind $turnEndKind -Passed ([string]::IsNullOrWhiteSpace($blockReason))) } catch { $pendingWritten = $false }
+        # Feature 207 E98 (R-b): the token this judgment was made under - the one this hook read at the start of this Stop,
+        # unless the declaration carried another, in which case this Stop judged under none and removes nothing.
+        $judgedToken = if ($turnEndTokenMismatch) { '' } else { [string]$turnEndOwnToken }
+        try { $pendingWritten = [bool](Write-SpecrewTurnCommitPending -StateRoot ([string]$turnEndPaths.StateRoot) -TurnId ([string]$turnEndPaths.TurnId) -DeclarationKind $turnEndKind -Passed ([string]::IsNullOrWhiteSpace($blockReason)) -Token $judgedToken) } catch { $pendingWritten = $false }
         if (-not $pendingWritten) {
             [Console]::Error.WriteLine(("[specrew-conformance] WARN TURN_COMMIT_UNRECORDED cannot record this Stop's judgment at '{0}'; the turn stays open until a Stop can record it." -f ([string]$turnEndPaths.StateRoot)))
         }
@@ -2469,6 +2606,10 @@ try {
 
     # --- emit: a block sentinel (the dispatcher force-continues), else the plain inject nudges, else nothing ---
     if (-not [string]::IsNullOrWhiteSpace($blockReason)) {
+        # Feature 207 E84b: the answer to this block becomes the last thing on screen, so it carries the open question on.
+        if ($workshopPresentation -eq 'marker-v1' -and $workshopQuestionLines.Count -eq 2) {
+            $blockReason += ("`n`nThe workshop question you asked is still open. End your next message with the same question and these two lines exactly:`n{0}" -f ($workshopQuestionLines -join "`n"))
+        }
         Write-Output ("<<<SPECREW-STOP-BLOCK>>>`n" + $blockReason)
     }
     elseif ($corrections.Count -gt 0) {

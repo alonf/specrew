@@ -75,8 +75,10 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'specs\020-session-state-durability\
 
 Sync-IterationTaskProgress -ProjectRoot $projectRoot -FeatureRef '020-session-state-durability' -IterationNumber '002' | Out-Null
 $stateAfterInitialSync = Get-Content -LiteralPath (Join-Path $iterationRoot 'state.md') -Raw -Encoding UTF8
-if ($stateAfterInitialSync -notmatch '\*\*Current Phase\*\*:\s*before-implement' -or $stateAfterInitialSync -notmatch 'Execution has not started yet') {
-    Write-Fail 'Not-started task reconciliation should keep state.md in a planning/not-started shape.'
+# Feature 207 T005 (FR-014): this fixture's state.md has no Current Phase, and the writer must not invent one. This
+# assertion used to require "Current Phase: before-implement" - the invented phase itself.
+if ($stateAfterInitialSync -match '\*\*Current Phase\*\*' -or $stateAfterInitialSync -notmatch 'Execution has not started yet') {
+    Write-Fail 'Not-started task reconciliation should keep state.md in a not-started shape and invent no Current Phase.'
     exit 1
 }
 Write-Pass 'Not-started task reconciliation keeps state.md consistent'
@@ -111,11 +113,12 @@ Write-Pass 'Complete transition refreshes iteration state.md'
 
 Set-TaskStatus -ProjectRoot $projectRoot -FeatureRef '020-session-state-durability' -IterationNumber '002' -TaskId 'I2-T001' -Status 'pending' | Out-Null
 $stateAfterPending = Get-Content -LiteralPath (Join-Path $iterationRoot 'state.md') -Raw -Encoding UTF8
-if ($stateAfterPending -notmatch '\*\*Current Phase\*\*:\s*before-implement' -or $stateAfterPending -notmatch '\*\*Iteration Status\*\*:\s*not-started') {
-    Write-Fail 'Pending-only task state should not be labeled as implement.'
+# Feature 207 T005 (FR-014): no phase is invented by any transition, so state.md still has none.
+if ($stateAfterPending -match '\*\*Current Phase\*\*' -or $stateAfterPending -notmatch '\*\*Iteration Status\*\*:\s*not-started') {
+    Write-Fail 'Pending-only task state should be not-started, with no invented Current Phase.'
     exit 1
 }
-Write-Pass 'Pending-only task state remains before-implement/not-started'
+Write-Pass 'Pending-only task state remains not-started, with no invented phase'
 Set-TaskComplete -ProjectRoot $projectRoot -FeatureRef '020-session-state-durability' -IterationNumber '002' -TaskId 'I2-T001' | Out-Null
 
 $blockedWithoutReasonFailed = $false

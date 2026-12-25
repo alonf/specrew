@@ -243,9 +243,16 @@ Describe 'the records name the turn that authorized them (FR-024, FR-041)' {
             -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -StopKind 'b-dispute-or-defer' -StopReason 'dispute'
         $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $store -Fact $stop
         # Bound to the open stop, as the capture binds them (campaign, run and stop kind).
+        # Feature 207 E187a: a deferral writes the canonical defer entry from the captured line itself, so the deferral here is
+        # a line the human typed, captured by the real writer; a deferral with no captured line now lands nothing.
+        $deferText = 'defer finding finding-0123456789abcdef to iteration 002'
+        $deferTurn = New-SpecrewTypedTurnFixture -ProjectRoot $project.root -Text $deferText
+        $null = Write-SpecrewStopAnswerAuthorization -ProjectRoot $project.root -Response $deferText -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnIdentity $deferTurn.TurnIdentity
+        $deferAnswer = @(Get-SpecrewStopAnswerAuthorizations -ProjectRoot $project.root -RunId 'run-answer-stop' -CampaignId $script:CampaignId)[0]
+        $deferAnswer | Should -Not -BeNullOrEmpty -Because 'the typed deferral is captured bound to the open stop'
         $answers = @(
             [pscustomobject]@{ answer = 'allow-reviewer'; argument = 'copilot'; finding = ''; response_hash = ('e' * 64); turn_identity = 'turn-allow'; path = ''; campaign_id = $script:CampaignId; run_id = 'run-answer-stop'; stop_kind = 'b-dispute-or-defer' }
-            [pscustomobject]@{ answer = 'defer'; argument = 'iteration 002'; finding = 'finding-0123456789abcdef'; response_hash = ('f' * 64); turn_identity = 'turn-defer'; path = ''; campaign_id = $script:CampaignId; run_id = 'run-answer-stop'; stop_kind = 'b-dispute-or-defer' }
+            $deferAnswer
         )
         $landing = Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $project.root -StoreRoot $store -CampaignId $script:CampaignId `
             -ReadAnswers { param($runId) $answers }.GetNewClosure() -CompleteAnswer { param($answer, $ref) $true }
@@ -254,9 +261,9 @@ Describe 'the records name the turn that authorized them (FR-024, FR-041)' {
         $allowed = @(Get-ChildItem -LiteralPath (Join-Path $campaignDir 'allowed-reviewers') -Filter '*.json')[0]
         [string]((Get-Content -LiteralPath $allowed.FullName -Raw | ConvertFrom-Json).turn_identity) | Should -BeExactly 'turn-allow'
         $disposition = @(Get-ChildItem -LiteralPath (Join-Path $campaignDir 'finding-dispositions') -Filter '*.json')[0]
-        [string]((Get-Content -LiteralPath $disposition.FullName -Raw | ConvertFrom-Json).turn_identity) | Should -BeExactly 'turn-defer'
+        [string]((Get-Content -LiteralPath $disposition.FullName -Raw | ConvertFrom-Json).turn_identity) | Should -BeExactly $deferTurn.TurnIdentity
         $answered = Join-Path $store ("campaigns/{0}/runs/run-answer-stop/pause-decision.json" -f $script:CampaignId)
-        [string]((Get-Content -LiteralPath $answered -Raw | ConvertFrom-Json).turn_identity) | Should -BeExactly 'turn-defer'
+        [string]((Get-Content -LiteralPath $answered -Raw | ConvertFrom-Json).turn_identity) | Should -BeExactly $deferTurn.TurnIdentity
     }
 
     It 'the typed "stop the review here" names its turn on the capture and on the pause decision it lands' {

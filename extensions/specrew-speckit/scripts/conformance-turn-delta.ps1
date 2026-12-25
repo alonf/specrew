@@ -12,23 +12,50 @@ function Get-SpecrewHookGitSnapshot {
     # SPECREW_HOOK_GIT_SNAPSHOT, when it describes $ProjectRoot; $null otherwise, and the caller asks git itself exactly as
     # before. A snapshot about another root, an unreadable file or an unknown schema is never used. The same reader lives
     # in scripts/internal/bootstrap/ProjectMetadataAccessor.ps1 for the bootstrap side; a test keeps the two identical.
+    # Feature 207 E91 (the reviewer session's ruling, 13 Dec): the snapshot is used only when its bytes hash to the SHA-256
+    # the dispatcher put in this process's environment (SPECREW_HOOK_GIT_SNAPSHOT_SHA256). A missing hash (an older
+    # dispatcher), a mismatch or an unreadable file: git is asked directly, and the first such fallback in this process is
+    # said once on standard error, where the dispatcher records it in .specrew/runtime/hook-handoff-fallbacks.jsonl.
     [OutputType([pscustomobject])]
     param([AllowNull()][AllowEmptyString()][string]$ProjectRoot)
     $path = [string]$env:SPECREW_HOOK_GIT_SNAPSHOT
     if ([string]::IsNullOrWhiteSpace($path) -or [string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    $unverified = {
+        param([string]$Reason)
+        $key = 'SpecrewHookHandoffUnverified.git-snapshot'
+        if ($null -ne [System.AppDomain]::CurrentDomain.GetData($key)) { return }
+        [System.AppDomain]::CurrentDomain.SetData($key, $Reason)
+        [Console]::Error.WriteLine(('WARN HOOK_HANDOFF_UNVERIFIED kind=git-snapshot reason={0}: the git snapshot handed over for this hook run was not used; git was asked directly.' -f $Reason))
+    }
+    $loaded = $null
     try {
         $cached = Get-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-        $snapshot = if ($null -ne $cached -and [string]$cached.path -ceq $path) { $cached.snapshot } else { $null }
-        if ($null -eq $snapshot) {
-            if (-not [System.IO.File]::Exists($path)) { return $null }
-            $snapshot = [System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
-            Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value ([pscustomobject]@{ path = $path; snapshot = $snapshot })
+        $loaded = if ($null -ne $cached -and [string]$cached.path -ceq $path) { $cached } else { $null }
+        if ($null -eq $loaded) {
+            $want = ([string]$env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256).Trim().ToLowerInvariant()
+            $failure = $null
+            $snapshot = $null
+            if ($want -cnotmatch '^[0-9a-f]{64}$') { $failure = 'hash-missing' }
+            elseif (-not [System.IO.File]::Exists($path)) { $failure = 'unreadable' }
+            else {
+                $bytes = [System.IO.File]::ReadAllBytes($path)
+                if (([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))).ToLowerInvariant() -cne $want) { $failure = 'hash-mismatch' }
+                else { $snapshot = [System.Text.UTF8Encoding]::new($false).GetString($bytes) | ConvertFrom-Json -ErrorAction Stop }
+            }
+            $loaded = [pscustomobject]@{ path = $path; snapshot = $snapshot; failure = $failure }
+            Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value $loaded
         }
+        if ($null -ne $loaded.failure) { & $unverified ([string]$loaded.failure); return $null }
+        $snapshot = $loaded.snapshot
         $wanted = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
-        if ([string]$snapshot.schema -cne '1' -or [string]$snapshot.project_root -cne $wanted) { return $null }
+        if ([string]$snapshot.schema -cne '2' -or [string]$snapshot.project_root -cne $wanted) { return $null }
         return $snapshot
     }
-    catch { return $null }
+    catch {
+        # A snapshot that could not be read is not used; a failure after it was verified is the caller's, as before.
+        if ($null -eq $loaded) { & $unverified 'unreadable' }
+        return $null
+    }
 }
 
 function Get-SpecrewHookTranscriptTailLines {
@@ -40,22 +67,55 @@ function Get-SpecrewHookTranscriptTailLines {
     #              first line when the window starts mid-file); the lines come back as that reader returns them.
     #   -MinLines: Get-Content -Tail semantics instead - the last MinLines complete lines, answered only when the window
     #              holds that many complete lines or the whole file.
+    # Feature 207 E91 (the reviewer session's ruling, 13 Dec): the hand-off is used only when its bytes are the bytes the
+    # dispatcher wrote. The dispatcher puts the SHA-256 of the record and of the window into this process's environment
+    # (SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256, SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256); both files sit in a shared temp
+    # folder, and a same-length rewrite of the window turned a typed send-back into a captured approval. The window's
+    # path and the transcript's path come only from a record whose bytes matched. A missing hash (an older dispatcher), a
+    # mismatch or an unreadable file: the transcript is read directly, and the first such fallback in this process is said
+    # once on standard error, where the dispatcher records it in .specrew/runtime/hook-handoff-fallbacks.jsonl.
     # The same reader lives in scripts/internal/bootstrap/ConversationCaptureAccessor.ps1 for the bootstrap side; a test
     # keeps the two identical.
     [OutputType([string[]])]
     param([AllowNull()][string]$Path, [int]$MaxBytes = 2097152, [int]$MinLines = 0)
     $metaPath = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL
     if ([string]::IsNullOrWhiteSpace($metaPath) -or [string]::IsNullOrWhiteSpace($Path)) { return $null }
+    $sha256 = { param([byte[]]$Bytes) ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($Bytes))).ToLowerInvariant() }
+    $unverified = {
+        param([string]$Reason)
+        $key = 'SpecrewHookHandoffUnverified.transcript-tail'
+        if ($null -ne [System.AppDomain]::CurrentDomain.GetData($key)) { return }
+        [System.AppDomain]::CurrentDomain.SetData($key, $Reason)
+        [Console]::Error.WriteLine(('WARN HOOK_HANDOFF_UNVERIFIED kind=transcript-tail reason={0}: the transcript tail handed over for this hook run was not used; the transcript was read directly.' -f $Reason))
+    }
+    $handOver = $null
     try {
         $cached = Get-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
         $handOver = if ($null -ne $cached -and [string]$cached.meta_path -ceq $metaPath) { $cached } else { $null }
         if ($null -eq $handOver) {
-            if (-not [System.IO.File]::Exists($metaPath)) { return $null }
-            $meta = [System.IO.File]::ReadAllText($metaPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
-            if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { return $null }
-            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path) }
+            $wantMeta = ([string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256).Trim().ToLowerInvariant()
+            $wantTail = ([string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256).Trim().ToLowerInvariant()
+            $failure = $null
+            $meta = $null
+            $bytes = $null
+            if ($wantMeta -cnotmatch '^[0-9a-f]{64}$' -or $wantTail -cnotmatch '^[0-9a-f]{64}$') { $failure = 'hash-missing' }
+            elseif (-not [System.IO.File]::Exists($metaPath)) { $failure = 'unreadable' }
+            else {
+                $metaBytes = [System.IO.File]::ReadAllBytes($metaPath)
+                if ((& $sha256 $metaBytes) -cne $wantMeta) { $failure = 'meta-mismatch' }
+                else {
+                    $meta = [System.Text.UTF8Encoding]::new($false).GetString($metaBytes) | ConvertFrom-Json -ErrorAction Stop
+                    if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { $failure = 'unreadable' }
+                    else {
+                        $bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path)
+                        if ((& $sha256 $bytes) -cne $wantTail) { $failure = 'hash-mismatch' }
+                    }
+                }
+            }
+            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = $bytes; failure = $failure }
             Set-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -Value $handOver
         }
+        if ($null -ne $handOver.failure) { & $unverified ([string]$handOver.failure); return $null }
         $meta = $handOver.meta
         if ([string]$meta.source_path -cne [System.IO.Path]::GetFullPath($Path)) { return $null }
         $sourceLength = [int64]$meta.source_length
@@ -73,7 +133,11 @@ function Get-SpecrewHookTranscriptTailLines {
         if (-not $wholeFile -and $parts.Count -lt $MinLines) { return $null }
         return , @($parts | Select-Object -Last $MinLines)
     }
-    catch { return $null }
+    catch {
+        # A hand-off that could not be read is not used; a failure after it was verified is the caller's, as before.
+        if ($null -eq $handOver) { & $unverified 'unreadable' }
+        return $null
+    }
 }
 
 function Get-SpecrewTurnHash {
@@ -93,10 +157,11 @@ function Get-SpecrewTurnPathFingerprint {
     )
 
     try {
-        $nativePath = $RelativePath -replace '/', [System.IO.Path]::DirectorySeparatorChar
-        $fullPath = Join-Path $ProjectRoot $nativePath
-        if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { return 'missing' }
-        return (Get-FileHash -LiteralPath $fullPath -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+        # Path.Combine and [IO.File], not Join-Path / Test-Path / Get-FileHash: off Windows those turn a backslash in a
+        # name git gave into '/' and read a different file (feature 207 round 5 sweep). The same lower-case hex SHA-256.
+        $fullPath = [System.IO.Path]::Combine($ProjectRoot, $RelativePath)
+        if (-not [System.IO.File]::Exists($fullPath)) { return 'missing' }
+        return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($fullPath))).ToLowerInvariant()
     }
     catch { return 'unreadable' }
 }
@@ -115,40 +180,59 @@ function Get-SpecrewTurnSnapshot {
     }
 
     try {
-        # Feature 203 T025: the hook run's one git snapshot answers these when it describes this project; its listing is
-        # the exact command below (porcelain v1, every untracked file, core.quotepath=false, `-- .`).
+        # Feature 203 T025: the hook run's one git snapshot answers these when it describes this project. Feature 207
+        # round 2 sweep (readers 3 and 4): its listing is the shared reader's entries (schema 2), each path taken as git
+        # wrote it - never re-parsed - and a rename under its new path.
+        $statusItems = [System.Collections.Generic.List[object]]::new()
         $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
         if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok -and [bool]$hookSnapshot.status_ok) {
-            $prefix = ([string]$hookSnapshot.prefix).Trim() -replace '\\', '/'
+            # The prefix as git gave it, never trimmed or rewritten (feature 207 round 5 sweep, D).
+            $prefix = [string]$hookSnapshot.prefix
             $head = if ([bool]$hookSnapshot.head_ok) { [string]$hookSnapshot.head } else { '(unborn)' }
-            $statusLines = @($hookSnapshot.status_lines | ForEach-Object { [string]$_ })
+            foreach ($snapshotEntry in @($hookSnapshot.status_entries)) {
+                $statusItems.Add([pscustomobject]@{ status = [string]$snapshotEntry.status; path = [string]$snapshotEntry.path }) | Out-Null
+            }
         }
         else {
+            # Feature 207 round 2 sweep (reader 1): the ONE git status reader, from beside this script. Plain porcelain quoted
+            # a name with a space, a tab or a double quote even under core.quotepath=false, and the line parse split any name
+            # containing " -> " as a rename. Without the reader the turn snapshot is unavailable, never guessed. Loaded first:
+            # the prefix below is read through its single-value reader too.
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) -or -not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+                $statusReader = Join-Path $PSScriptRoot 'git-status-entries.ps1'
+                if (Test-Path -LiteralPath $statusReader -PathType Leaf) { try { . $statusReader } catch { $null = $_ } }
+            }
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) -or -not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { $empty.reason = 'status-reader-unavailable'; return $empty }
+
             $inside = ([string](& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)).Trim()
             if ($LASTEXITCODE -ne 0 -or $inside -ne 'true') { return $empty }
-            $prefix = ([string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)).Trim() -replace '\\', '/'
-            if ($LASTEXITCODE -ne 0) { return $empty }
+            # The project's prefix through the shared single-value reader: its own process, UTF-8, only the final newline
+            # removed (feature 207 round 5 sweep, D). Read through the native pipe and trimmed, a subfolder ' lead café'
+            # lost its leading space (and its 'é' on a console whose code page is not UTF-8), and every changed path was
+            # recorded under the wrong name.
+            $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-prefix')
+            if (-not $prefixRead.Ok) { return $empty }
+            $prefix = [string]$prefixRead.Value
 
             $head = ([string](& git -C $ProjectRoot rev-parse HEAD 2>$null)).Trim()
             if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { $head = '(unborn)' }
-
-            $statusLines = @(& git -c core.quotepath=false -C $ProjectRoot status --porcelain=v1 --untracked-files=all -- . 2>$null)
-            if ($LASTEXITCODE -ne 0) { return $empty }
+            $read = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @('.')
+            if (-not $read.Ok) { return $empty }
+            foreach ($readEntry in @($read.Entries)) {
+                $statusItems.Add([pscustomobject]@{ status = [string]$readEntry.Status; path = [string]$readEntry.Path }) | Out-Null
+            }
         }
 
         $entries = [System.Collections.Generic.List[object]]::new()
-        foreach ($rawLine in $statusLines) {
-            $line = [string]$rawLine
-            if ($line.Length -lt 4) { continue }
-            $status = $line.Substring(0, 2)
-            $path = $line.Substring(3).Trim()
-            if ($path -match ' -> ') { $path = ($path -split ' -> ')[-1] }
-            $path = $path.Trim('"') -replace '\\', '/'
+        foreach ($statusItem in $statusItems) {
+            $status = [string]$statusItem.status
+            $path = [string]$statusItem.path
             if (-not [string]::IsNullOrWhiteSpace($prefix) -and $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 $path = $path.Substring($prefix.Length)
             }
             $path = $path.TrimStart('/')
-            if ([string]::IsNullOrWhiteSpace($path) -or $path -match $script:SpecrewTurnManagedPathPattern) { continue }
+            # Only an empty path is skipped: a file named ' ' is a changed file (feature 207 round 5 sweep).
+            if ([string]::IsNullOrEmpty($path) -or $path -match $script:SpecrewTurnManagedPathPattern) { continue }
             $entries.Add([pscustomobject]@{
                     path = $path
                     status = $status

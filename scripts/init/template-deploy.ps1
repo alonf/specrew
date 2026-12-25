@@ -3,11 +3,21 @@
 # Depends on: scripts/init/_utilities.ps1 (Ensure-DirectoryExists, Get-SpecrewExecutionLayout, Add-Action)
 #
 # Functions:
+#   - Test-SpecrewProjectAgentFile     Whether a file below .squad/agents is the project's own
 #   - Copy-TemplateTree                Recursive template copy with diff/preserve semantics
 #   - Invoke-BundledTemplateDeployment Deploy .specify/.squad/.github trees from templates/
 #   - Test-BootstrappedProjectState    Validate the .specify/.squad/.github expected layout exists
 
 Set-StrictMode -Version Latest
+
+function Test-SpecrewProjectAgentFile {
+    # Feature 207 E124a: the one answer for init and update. An agent's history is what that agent learned in this project. The five
+    # agents below were Specrew's own team and are no longer shipped; a project that got them keeps its files. Neither is written,
+    # deleted or marked when it is there.
+    [OutputType([bool])]
+    param([Parameter(Mandatory = $true)][string]$TargetPath)
+    return $TargetPath.Replace('\', '/') -match '/\.squad/agents/(?:[^/]+/history\.md$|(?:data|laforge|picard|troi|worf)/)'
+}
 
 function Copy-TemplateTree {
     param(
@@ -53,7 +63,7 @@ function Copy-TemplateTree {
         }
 
         if (Test-Path -LiteralPath $targetPath -PathType Leaf) {
-            if (-not $OverwriteExisting) {
+            if (-not $OverwriteExisting -or (Test-SpecrewProjectAgentFile -TargetPath $targetPath)) {
                 $preserved++
                 continue
             }
@@ -204,7 +214,7 @@ function Invoke-BundledTemplateDeployment {
 
     foreach ($deployment in $deployments) {
         if ($deployment.HadExisting -and -not $ForceRefresh) {
-            Add-Action -Actions $Actions -Step 'template-copy' -Outcome ("preserved existing {0}; re-run with -Force to refresh bundled templates" -f $deployment.Name)
+            Add-Action -Actions $Actions -Step 'template-copy' -Outcome ("preserved existing {0}; re-run with -Force to refresh bundled templates (commit first: your edits to them are overwritten)" -f $deployment.Name)
             continue
         }
 

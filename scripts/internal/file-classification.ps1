@@ -42,6 +42,16 @@ $script:SpecrewPerSessionPatterns = @(
     '.specrew/workshop-visuals/'
     '.agents/hooks.json'
     '.claude/settings.local.json'
+    # Feature 207 E211 (reopened by round 11): Specrew's own lock files, which stay on disk off Windows after release. Exact
+    # names only: a bare '*.lock' would hide a user's committed yarn.lock, Cargo.lock, poetry.lock or flake.lock. The ones
+    # under .specrew/.cache/ are covered above; Test-SpecrewLockFilePath (git-status-entries.ps1) matches the same set.
+    '.squad/decisions.md.lock'
+    '.squad/config.json.lock'
+    '.specrew/closed-iterations.yml.lock'
+    '.specrew/iteration-config.yml.lock'
+    '.specrew/reviewer-regression-log.md.lock'
+    '.specrew/quality/known-traps.md.lock'
+    'specs/*/iterations/*/state.md.lock'
     # Machine-local test report. Untracked and matched by no ignore rule, it was pulled into the
     # frozen review candidate by the untracked-product-file rule, where its NUnit environment and
     # suite attributes disclose the origin working directory, machine/user identity, and absolute
@@ -141,7 +151,9 @@ function Test-PathMatchesPerSession {
     [OutputType([bool])]
     param([Parameter(Mandatory = $true)][string]$Path)
 
-    $normalized = $Path -replace '\\', '/'
+    # git's path as it is: a backslash in it is part of a name, and rewritten, a user's root file
+    # '.squad\sessions\notes.md' read as per-session and was untracked (feature 207 round 5 sweep).
+    $normalized = [string]$Path
     foreach ($pattern in $script:SpecrewPerSessionPatterns) {
         if ($pattern.EndsWith('/')) {
             if ($normalized.StartsWith($pattern, [System.StringComparison]::Ordinal)) { return $true }
@@ -175,14 +187,31 @@ function Remove-TrackedPerSessionFiles {
             return @()
         }
 
-        $tracked = @(git ls-files)
-        $toRemove = @($tracked | Where-Object { Test-PathMatchesPerSession -Path $_ })
+        # The tracked list is read NUL-separated through the shared reader, and each path is removed as a literal
+        # pathspec (feature 207 round 5 sweep, group #18): read as lines, a per-session file whose name git quotes
+        # failed the per-session prefix and stayed tracked. The reader is loaded when present - from the extension
+        # scripts beside this one or the project's .specify copy - and without it nothing is untracked, and the
+        # warning says why.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+            $statusReader = @((Join-Path $PSScriptRoot '../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not [string]::IsNullOrWhiteSpace([string]$statusReader)) { try { . $statusReader } catch { $null = $_ } }
+        }
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+            Write-Warning "Per-session files were not untracked: Specrew's shared git reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
+            return @()
+        }
+        $listed = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-files', '-z')
+        if (-not $listed.Ok) {
+            return @()
+        }
+        $toRemove = @(@($listed.Records) | Where-Object { Test-PathMatchesPerSession -Path $_ })
         if ($toRemove.Count -eq 0) {
             return @()
         }
 
         foreach ($path in $toRemove) {
-            git rm --cached --quiet -- $path 2>$null | Out-Null
+            git --literal-pathspecs rm --cached --quiet -- $path 2>$null | Out-Null
         }
         return $toRemove
     }

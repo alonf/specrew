@@ -80,11 +80,13 @@ function Get-SpecrewConversationContentText {
         if (-not [string]::IsNullOrWhiteSpace($Content)) { $parts.Add([string]$Content) | Out-Null }
         return , $parts.ToArray()
     }
+    # Feature 207 E79 part A7: the part's text is read directly (Get-SpecrewConversationProp's reading, without a call a part).
     foreach ($c in @($Content)) {
         if ($null -eq $c) { continue }
-        if ($c -is [string]) { if (-not [string]::IsNullOrWhiteSpace($c)) { $parts.Add([string]$c) | Out-Null }; continue }
-        $t = Get-SpecrewConversationProp $c 'text'
-        if (-not [string]::IsNullOrWhiteSpace([string]$t)) { $parts.Add([string]$t) | Out-Null }
+        if ($c -is [string]) { if (-not [string]::IsNullOrWhiteSpace($c)) { [void]$parts.Add([string]$c) }; continue }
+        $textProperty = $c.PSObject.Properties['text']
+        $t = if ($null -ne $textProperty) { $textProperty.Value } else { $null }
+        if (-not [string]::IsNullOrWhiteSpace([string]$t)) { [void]$parts.Add([string]$t) }
     }
     return , $parts.ToArray()
 }
@@ -100,8 +102,11 @@ function Test-SpecrewConversationMetaFlag {
     # /compact entry's promptId. It is the host's text, never the human's, and it routinely quotes approval lines.
     # Today the one-line rule keeps it from minting; T018 lets a phrase on its own line count, so this flag is what
     # keeps a summary out of authority from here on.
+    # Feature 207 E79 part A7: read directly (Get-SpecrewConversationProp's reading, without a call a name).
+    $properties = $Object.PSObject.Properties
     foreach ($name in @('isMeta', 'is_meta', 'isCompactSummary', 'is_compact_summary')) {
-        $value = Get-SpecrewConversationProp $Object $name
+        $property = $properties[$name]
+        $value = if ($null -ne $property) { $property.Value } else { $null }
         if ($value -is [bool] -and [bool]$value) { return $true }
         if ([string]$value -match '(?i)^\s*(?:true|1)\s*$') { return $true }
     }
@@ -138,22 +143,55 @@ function Get-SpecrewHookTranscriptTailLines {
     #              first line when the window starts mid-file); the lines come back as that reader returns them.
     #   -MinLines: Get-Content -Tail semantics instead - the last MinLines complete lines, answered only when the window
     #              holds that many complete lines or the whole file.
+    # Feature 207 E91 (the reviewer session's ruling, 13 Dec): the hand-off is used only when its bytes are the bytes the
+    # dispatcher wrote. The dispatcher puts the SHA-256 of the record and of the window into this process's environment
+    # (SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256, SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256); both files sit in a shared temp
+    # folder, and a same-length rewrite of the window turned a typed send-back into a captured approval. The window's
+    # path and the transcript's path come only from a record whose bytes matched. A missing hash (an older dispatcher), a
+    # mismatch or an unreadable file: the transcript is read directly, and the first such fallback in this process is said
+    # once on standard error, where the dispatcher records it in .specrew/runtime/hook-handoff-fallbacks.jsonl.
     # The same reader lives in scripts/internal/bootstrap/ConversationCaptureAccessor.ps1 for the bootstrap side; a test
     # keeps the two identical.
     [OutputType([string[]])]
     param([AllowNull()][string]$Path, [int]$MaxBytes = 2097152, [int]$MinLines = 0)
     $metaPath = [string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL
     if ([string]::IsNullOrWhiteSpace($metaPath) -or [string]::IsNullOrWhiteSpace($Path)) { return $null }
+    $sha256 = { param([byte[]]$Bytes) ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($Bytes))).ToLowerInvariant() }
+    $unverified = {
+        param([string]$Reason)
+        $key = 'SpecrewHookHandoffUnverified.transcript-tail'
+        if ($null -ne [System.AppDomain]::CurrentDomain.GetData($key)) { return }
+        [System.AppDomain]::CurrentDomain.SetData($key, $Reason)
+        [Console]::Error.WriteLine(('WARN HOOK_HANDOFF_UNVERIFIED kind=transcript-tail reason={0}: the transcript tail handed over for this hook run was not used; the transcript was read directly.' -f $Reason))
+    }
+    $handOver = $null
     try {
         $cached = Get-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
         $handOver = if ($null -ne $cached -and [string]$cached.meta_path -ceq $metaPath) { $cached } else { $null }
         if ($null -eq $handOver) {
-            if (-not [System.IO.File]::Exists($metaPath)) { return $null }
-            $meta = [System.IO.File]::ReadAllText($metaPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
-            if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { return $null }
-            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path) }
+            $wantMeta = ([string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_META_SHA256).Trim().ToLowerInvariant()
+            $wantTail = ([string]$env:SPECREW_HOOK_TRANSCRIPT_TAIL_SHA256).Trim().ToLowerInvariant()
+            $failure = $null
+            $meta = $null
+            $bytes = $null
+            if ($wantMeta -cnotmatch '^[0-9a-f]{64}$' -or $wantTail -cnotmatch '^[0-9a-f]{64}$') { $failure = 'hash-missing' }
+            elseif (-not [System.IO.File]::Exists($metaPath)) { $failure = 'unreadable' }
+            else {
+                $metaBytes = [System.IO.File]::ReadAllBytes($metaPath)
+                if ((& $sha256 $metaBytes) -cne $wantMeta) { $failure = 'meta-mismatch' }
+                else {
+                    $meta = [System.Text.UTF8Encoding]::new($false).GetString($metaBytes) | ConvertFrom-Json -ErrorAction Stop
+                    if ([string]$meta.schema -cne '1' -or -not [System.IO.File]::Exists([string]$meta.tail_path)) { $failure = 'unreadable' }
+                    else {
+                        $bytes = [System.IO.File]::ReadAllBytes([string]$meta.tail_path)
+                        if ((& $sha256 $bytes) -cne $wantTail) { $failure = 'hash-mismatch' }
+                    }
+                }
+            }
+            $handOver = [pscustomobject]@{ meta_path = $metaPath; meta = $meta; bytes = $bytes; failure = $failure }
             Set-Variable -Name 'SpecrewHookTranscriptTailCache' -Scope Script -Value $handOver
         }
+        if ($null -ne $handOver.failure) { & $unverified ([string]$handOver.failure); return $null }
         $meta = $handOver.meta
         if ([string]$meta.source_path -cne [System.IO.Path]::GetFullPath($Path)) { return $null }
         $sourceLength = [int64]$meta.source_length
@@ -171,7 +209,11 @@ function Get-SpecrewHookTranscriptTailLines {
         if (-not $wholeFile -and $parts.Count -lt $MinLines) { return $null }
         return , @($parts | Select-Object -Last $MinLines)
     }
-    catch { return $null }
+    catch {
+        # A hand-off that could not be read is not used; a failure after it was verified is the caller's, as before.
+        if ($null -eq $handOver) { & $unverified 'unreadable' }
+        return $null
+    }
 }
 
 function Get-SpecrewTranscriptTailLines {
@@ -744,6 +786,22 @@ function Get-SpecrewPromptEntryBoundaryVerdict {
     return $result
 }
 
+function Get-SpecrewBoundaryLineDisagreement {
+    # Feature 207 E103: THE MARKER IS INVISIBLE, THE LINE ABOVE IT IS WHAT THE HUMAN READ. A packet ends with
+    # `Boundary: <from> -> <to>`, then its marker. Returns the visible `<from> -> <to>` when that line names another
+    # boundary than the marker, else $null - also when the packet has no such line, as packets from before this rule.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Text, [int]$MarkerIndex, [string]$FromBoundary, [string]$ToBoundary)
+    if ([string]::IsNullOrEmpty($Text) -or $MarkerIndex -le 0 -or $MarkerIndex -gt $Text.Length) { return $null }
+    $above = @($Text.Substring(0, $MarkerIndex) -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -cne '<!--' })
+    if ($above.Count -eq 0) { return $null }
+    $line = [regex]::Match($above[-1].Trim('*', '_', '`', ' '), '^Boundary:[*_]*\s*([a-z-]+)\s*(?:->|→|to)\s*([a-z-]+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $line.Success) { return $null }
+    $canonical = { param([string]$Name) $v = $Name.Trim().ToLowerInvariant(); if (Get-Command Normalize-SpecrewCanonicalBoundaryType -ErrorAction SilentlyContinue) { try { $v = [string](Normalize-SpecrewCanonicalBoundaryType -Boundary $v) } catch { $null = $_ } }; $v }
+    if ((& $canonical $line.Groups[1].Value) -ceq (& $canonical $FromBoundary) -and (& $canonical $line.Groups[2].Value) -ceq (& $canonical $ToBoundary)) { return $null }
+    return ('{0} -> {1}' -f $line.Groups[1].Value.ToLowerInvariant(), $line.Groups[2].Value.ToLowerInvariant())
+}
+
 function Get-SpecrewCapturedBoundaryVerdict {
     # F-174 iteration 011 (T004, FR-026): read the host transcript for the human's verdict on a rendered boundary
     # VERDICT packet. The verdict is tied to a boundary ONLY via the packet's stable machine marker
@@ -765,7 +823,7 @@ function Get-SpecrewCapturedBoundaryVerdict {
     # can cite that turn and re-read it; both are empty when the verdict came from the prompt this hook was handed.
     # Feature 203 T005 (FR-019): WaitingMarkerInTail says whether the waiting crossing's own packet marker is in the tail
     # this reader read; $null when no crossing waits or it could not tell.
-    $result = [pscustomobject]@{ Found = $false; FromBoundary = $null; ToBoundary = $null; VerdictText = $null; HumanText = $null; Reason = 'no-transcript'; MarkerCrossingId = $null; MessageId = ''; TurnText = ''; EntryId = ''; WaitingMarkerInTail = $null }
+    $result = [pscustomobject]@{ Found = $false; FromBoundary = $null; ToBoundary = $null; VerdictText = $null; HumanText = $null; Reason = 'no-transcript'; MarkerCrossingId = $null; MessageId = ''; TurnText = ''; EntryId = ''; WaitingMarkerInTail = $null; Detail = '' }
     if ([string]::IsNullOrWhiteSpace($TranscriptPath) -or -not (Test-Path -LiteralPath $TranscriptPath -PathType Leaf)) { return $result }
     # F-197 iter-004 (T070, #2885): one shared memoized parse (path,mtime,MaxLines); finalize with -Raw here.
     # The shared extract holds only user/assistant message turns; a tail with no message turns falls through to
@@ -921,6 +979,15 @@ function Get-SpecrewCapturedBoundaryVerdict {
             }
         }
 
+        # Feature 207 E103: the human approved the boundary they read, not the one in the marker they could not see.
+        $visibleBoundary = Get-SpecrewBoundaryLineDisagreement -Text ([string]$turns[$i].text) -MarkerIndex $mm.Index -FromBoundary $mFrom -ToBoundary $mTo
+        if (-not [string]::IsNullOrWhiteSpace($visibleBoundary)) {
+            $result.Reason = 'boundary-line-contradicts-marker'
+            $result.Detail = ("Specrew: your approval was not recorded: the message you were shown said '{0}', but it was prepared for '{1} -> {2}'. Nothing you wrote is lost and no approval was changed. The crew will show the decision again; after reading it, to approve it, send: approved for {2}" -f $visibleBoundary, $mFrom, $mTo) +
+                "`nTell the human this. Show the packet again in this reply, ending with the boundary line and the marker exactly as the turn-end script prints them."
+            return $result
+        }
+
         $result.Found = $true
         $result.FromBoundary = $mFrom
         $result.ToBoundary = $mTo
@@ -1041,37 +1108,47 @@ function Get-SpecrewConversationTurnRolePartsFromObject {
     $o = $Object
 
     $role = $null; $parts = @()
-    $typeVal = [string](Get-SpecrewConversationProp $o 'type')
-    $topRole = Get-SpecrewConversationProp $o 'role'
-    $msg = Get-SpecrewConversationProp $o 'message'
-    $payload = Get-SpecrewConversationProp $o 'payload'
-    $data = Get-SpecrewConversationProp $o 'data'
-    $sourceVal = [string](Get-SpecrewConversationProp $o 'source')
+    # Feature 207 E79 part A7 (the reviewer session's ruling, 13:22 local, 12 Dec): every property is read directly, as
+    # Get-SpecrewConversationProp reads it (the value when the object has the property, else null), without a function
+    # call a read: this runs on every transcript record a Stop reads.
+    $props = $o.PSObject.Properties
+    $p = $props['type']; $typeVal = if ($null -ne $p) { [string]$p.Value } else { '' }
+    $p = $props['role']; $topRole = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['message']; $msg = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['payload']; $payload = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['data']; $data = if ($null -ne $p) { $p.Value } else { $null }
+    $p = $props['source']; $sourceVal = if ($null -ne $p) { [string]$p.Value } else { '' }
+    $payloadType = ''
+    if ($null -ne $payload) { $p = $payload.PSObject.Properties['type']; if ($null -ne $p) { $payloadType = [string]$p.Value } }
 
     if (-not [string]::IsNullOrWhiteSpace([string]$topRole) -and $null -ne $msg) {
         # Cursor: top-level role + message.content[]
         $role = [string]$topRole
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $msg 'content')
+        $p = $msg.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     elseif ($typeVal -in @('user', 'assistant') -and $null -ne $msg) {
         # Claude: type in {user,assistant} + message.content[]
         $role = $typeVal
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $msg 'content')
+        $p = $msg.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
-    elseif ($typeVal -eq 'response_item' -and $null -ne $payload -and [string](Get-SpecrewConversationProp $payload 'type') -eq 'message') {
+    elseif ($typeVal -eq 'response_item' -and $null -ne $payload -and $payloadType -eq 'message') {
         # Codex: response_item -> payload.role + payload.content[] (input_text/output_text/text)
-        $role = [string](Get-SpecrewConversationProp $payload 'role')
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $payload 'content')
+        $p = $payload.PSObject.Properties['role']; $role = if ($null -ne $p) { [string]$p.Value } else { '' }
+        $p = $payload.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     elseif ($typeVal -match '^(user|assistant)\.message$' -and $null -ne $data) {
         # Copilot: the TYPE prefix carries the role (data has no role field); data.content is the text string
         $role = $matches[1]
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $data 'content')
+        $p = $data.PSObject.Properties['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     elseif ($sourceVal -eq 'USER_EXPLICIT' -and $typeVal -eq 'USER_INPUT') {
         # Antigravity: explicit human turns are top-level content wrapped in <USER_REQUEST>...</USER_REQUEST>.
         $role = 'user'
-        $content = [string](Get-SpecrewConversationProp $o 'content')
+        $p = $props['content']; $content = if ($null -ne $p) { [string]$p.Value } else { '' }
         $m = [regex]::Match($content, '<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
         if ($m.Success) { $content = [string]$m.Groups[1].Value }
         $parts = Get-SpecrewConversationContentText $content
@@ -1079,7 +1156,8 @@ function Get-SpecrewConversationTurnRolePartsFromObject {
     elseif ($sourceVal -eq 'MODEL' -and $typeVal -eq 'PLANNER_RESPONSE') {
         # Antigravity: assistant planner response is top-level content.
         $role = 'assistant'
-        $parts = Get-SpecrewConversationContentText (Get-SpecrewConversationProp $o 'content')
+        $p = $props['content']
+        $parts = Get-SpecrewConversationContentText $(if ($null -ne $p) { $p.Value } else { $null })
     }
     else { return $null }
 
@@ -1200,13 +1278,17 @@ function Get-SpecrewTranscriptParsedTurns {
             if ($null -ne $copilotData) { $entryId = [string](Get-SpecrewConversationProp $copilotData 'messageId') }
             if ([string]::IsNullOrWhiteSpace($entryId)) { $entryId = [string](Get-SpecrewConversationProp $o 'uuid') }
             if ([string]::IsNullOrWhiteSpace($entryId)) { $entryId = [string](Get-SpecrewConversationProp $o 'id') }
-            $rp | Add-Member -NotePropertyName message_id -NotePropertyValue $messageId -Force
-            $rp | Add-Member -NotePropertyName entry_id -NotePropertyValue $entryId -Force
             # ConvertFrom-Json turns an ISO timestamp into a local DateTime; keep it as UTC ISO text.
             $entryTime = Get-SpecrewConversationProp $o 'timestamp'
             $entryTimeText = if ($entryTime -is [datetime]) { $entryTime.ToUniversalTime().ToString('o') } else { [string]$entryTime }
-            $rp | Add-Member -NotePropertyName timestamp -NotePropertyValue $entryTimeText -Force
-            $turns.Add($rp) | Out-Null
+            # Feature 207 E79 part A4: the turn is built once - the role/parts fields in their order, then its message id,
+            # entry id and time - instead of three Add-Member calls on each of up to 500 turns per Stop.
+            $fields = [ordered]@{}
+            foreach ($field in $rp.PSObject.Properties) { $fields[$field.Name] = $field.Value }
+            $fields['message_id'] = $messageId
+            $fields['entry_id'] = $entryId
+            $fields['timestamp'] = $entryTimeText
+            $turns.Add([pscustomobject]$fields) | Out-Null
         }
     }
     $arr = @($turns.ToArray())

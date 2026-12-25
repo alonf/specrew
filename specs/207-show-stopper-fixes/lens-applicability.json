@@ -1,0 +1,247 @@
+{
+  "schema_version": "1.1",
+  "workshop_intake": true,
+  "confirmation_required": true,
+  "agenda_contract": "complete-coverage-v1",
+  "human_turn_contract": "typed-turns-v1",
+  "agenda_status": "confirmed",
+  "selected": [
+    "requirements-nfr",
+    "ui-ux",
+    "security-compliance",
+    "data-storage",
+    "integration-api",
+    "devops-operations",
+    "architecture-core",
+    "observability-resilience",
+    "code-implementation"
+  ],
+  "agenda": {
+    "requirements-nfr": {
+      "depth": "medium",
+      "decision": "What each fix must do to count as done, and what must keep working for projects deployed by the released version"
+    },
+    "ui-ux": {
+      "depth": "light",
+      "decision": "The standard that every changed refusal and notice text must meet"
+    },
+    "security-compliance": {
+      "depth": "medium",
+      "decision": "How approvals, defers and resets are bound to the right request and reported, and what a failed-preflight diagnosis may show"
+    },
+    "data-storage": {
+      "depth": "light",
+      "decision": "Whether stored records are read tolerantly or migrated: the sign-off request, defer entries, the record list and the two task-status records"
+    },
+    "integration-api": {
+      "depth": "medium",
+      "decision": "The shape of the new task-status command, and of the update path for projects on the released version"
+    },
+    "devops-operations": {
+      "depth": "medium",
+      "decision": "The three iterations and their order, the engine pin for this worktree, the verification plan and the release path"
+    },
+    "architecture-core": {
+      "depth": "light",
+      "decision": "Where collected refusals live, and making the read of task progress stop writing"
+    },
+    "observability-resilience": {
+      "depth": "light",
+      "decision": "What a failed check shows on the console, and what the lane results keep"
+    },
+    "code-implementation": {
+      "depth": "light",
+      "decision": "The coding rules for the fixes, and the reviewer host"
+    }
+  },
+  "skipped": {
+    "component-design": "No new component: the task-status command and one managed-path helper are decided in integration-api and architecture-core"
+  },
+  "agenda_confirmation": "human-confirmed",
+  "agenda_confirmation_scope": "lens-selection",
+  "agenda_turn_receipt": "99e17c9e6f3ca3ca7fe2ee61db3187181cf4af135283a4f239ce218a6bce7d5a",
+  "agenda_digest": "1000493e4f82f5da6e7da02eef647434455bbc86cc3653693b7b234fb4f83fdd",
+  "workshop": {
+    "requirements-nfr": {
+      "agenda": [
+        "Which qualities drive this feature, and in what order?",
+        "Which constraints are mandatory?",
+        "Which requirements need a measurable threshold?",
+        "What proves the quality beyond the happy path?",
+        "Which failures must the design expect?",
+        "What service level and alerting is expected?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. Five qualities drive the design, in order: records stay true about who decided what; every refusal can be acted on; projects on the release keep working through update; platform length limits are respected; reading state never writes it. Thresholds: hook commands under 4,095 characters, lint launches under a stated limit below 32,767, capped path lists, a session start that changes no tracked file. Proof: a failing test per fix and an end-to-end replay with a carried task and a deferred finding. Expected failures are reported, never silent. No service level stated; no compliance obligation.",
+      "depth": "medium",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/requirements-nfr.md - the quality-priority table",
+      "bindings": {
+        "quality-priority": "truthful-records-first",
+        "acceptance-proof": "end-to-end-replay",
+        "slo-alerting": "none-stated"
+      },
+      "human_turn_receipt": "81b7ef7463550eb071d4226dee20a81bc74d76cd2819519d76a973336d69ad44"
+    },
+    "ui-ux": {
+      "agenda": [
+        "What is the source of truth for the texts?",
+        "What form must a changed refusal or notice take?",
+        "What are the interruption and recovery paths?",
+        "Who reads the interface?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. The interface is terminal text. Every refusal this feature changes says what could not be done, what it found with the files by name (a long list capped), that the work is safe only when true, and one next step. One Stop block carries one instruction. A turn the human did not type gets no notice. A capture line follows the approval's own instructions. Plain words, ids with titles, no banned machinery nouns.",
+      "depth": "light",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/ui-ux.md - the form of a refusal",
+      "bindings": {
+        "refusal-form": "found-files-one-next-step"
+      },
+      "human_turn_receipt": "c1b98b756ec4da2516a447861ceeea041d22bad62801454227212733a71ff0c7"
+    },
+    "security-compliance": {
+      "agenda": [
+        "What data is sensitive, and what must never be logged?",
+        "Which actions need a record?",
+        "Who or what is the threat?",
+        "How is a typed line bound to the right request and its failure reported?",
+        "What may a failed-preflight diagnosis show?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. A partial sign-off line binds only to a request of the active campaign and a spent request is cleared (reviewer session). A defer at a budget stop takes the light form: the texts say the partial line is still needed, the release routes are unchanged (the maintainer's words of 20:55:47, relayed). The sign-off listing names deferred and dropped findings. The reset line gets a notice at capture and its reason is read from the typed line's tail; no withdrawal or expiry. A stop answer that cannot be written is reported at every site. A turn the human did not type gets neither a record nor a notice, and an updated project's host setting carries the peer-message rule. A failed preflight shows only engine-owned facts; sealed records are unchanged. The Codex claim step (row 18) is deferred. Compliance: none; data residency: not stated.",
+      "depth": "medium",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/security-compliance.md - trust boundaries from the typed turn to the authority stores",
+      "bindings": {
+        "e15-partial-request": "bind-active-campaign-clear-spent",
+        "e18-defer-signoff": "light-texts-only",
+        "diagnosis-disclosure": "engine-owned-facts-only",
+        "row-18-claim-step": "deferred"
+      },
+      "human_turn_receipt": "f8ee05dd00fd98ff3172159d591d0095acac4022f09fad4b3cbc9fdd633aaed6"
+    },
+    "data-storage": {
+      "agenda": [
+        "Is new persistent storage needed?",
+        "What owns each record?",
+        "How is retention handled?",
+        "Are stored records migrated or read tolerantly?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. No new store. Stored records are read tolerantly and nothing is migrated: a leftover request from another campaign is ignored or cleared, either slash is accepted in a defer entry, a listing without the new kind reads as today. A task's status is one fact in two records (the ledger and plan.md's Status column) and the task-status command writes both. A spent sign-off request is removed; a superseded authorization is not kept as a copy. The iteration seal joins the list of execution records. Data residency: not stated; carried over: projects deployed by 0.40.0-beta41 and 0.40.0.",
+      "depth": "light",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/data-storage.md - the records this feature touches",
+      "bindings": {
+        "stored-records": "tolerant-read-no-migration",
+        "task-status-records": "ledger-and-plan-status"
+      },
+      "human_turn_receipt": "a56bb559c05d672881c627c16ecc9e38302d564bdcdc2038e41b58cbb7d6095e"
+    },
+    "integration-api": {
+      "agenda": [
+        "Who owns the contracts, and which outside limits must be honoured?",
+        "What is the shape of the task-status command?",
+        "What is the update path for projects on the released version?",
+        "How is compatibility tested?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. The task-status command is an extension command registered beside the other lifecycle commands, not a new top-level command. It takes an iteration, a plan task id and a status in the plan's words, writes the ledger and plan.md's Status together, and a repeat changes nothing. The update replaces Specrew's own hook entries whatever their length, keeps the user's hooks, and leaves a host setting with the current rules; the hook health check names an over-long command with the update as its fix. The lint launch passes relative paths in batches sized by length and names a failed launch; deployed and managed files are left out. Versioning is additive. Compatibility is tested by replaying a released-form settings file. The workshop skill's checkpoint example runs as written.",
+      "depth": "medium",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/integration-api.md - the task-status command and the update path",
+      "bindings": {
+        "task-status-command": "extension-command",
+        "update-path": "replaces-released-hook-entries",
+        "versioning": "additive"
+      },
+      "human_turn_receipt": "36e209776204ba59a8335cb737397aa9e4120f16ebf46e10c780b9ced075f6a2"
+    },
+    "devops-operations": {
+      "agenda": [
+        "Which environments must behave the same?",
+        "What are the iterations and their order?",
+        "What happens to the inherited verification plan?",
+        "What is the release path and the rollback?",
+        "What must an operator be able to diagnose?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. Three iterations: first what unblocks this feature's own work and the Windows limits, then task state and the validator deadlocks, then review authority and the walk findings, ending with the acceptance replay; the four display-only entries come last and are the first to cut (accepted by the reviewer session). The verification plan carries the ten inherited lane commands, replaces the governance command tied to a sealed 203 iteration, adds one lane, and the preflight is measured before the first round. CI is the existing GitHub Actions workflows. No interim beta; the next beta follows the merge. Left open as the maintainer's alone: the engine pin for this worktree, the hook launcher, existing claim entries of merged features, and every push, pull request and merge. Operators and budget: not stated.",
+      "depth": "medium",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/devops-operations.md - how the work reaches a project",
+      "bindings": {
+        "iterations": "three",
+        "release-path": "beta-after-merge",
+        "verification-plan": "carry-ten-replace-governance-add-lane",
+        "engine-pin": "maintainer-decision-open"
+      },
+      "human_turn_receipt": "ea4f7cb8788f7028ae4e3cfcfbab53d684c794fee16e1c047ad4cf10d68f276b"
+    },
+    "architecture-core": {
+      "agenda": [
+        "Which design method governs the structure?",
+        "Which building blocks do the fixes touch?",
+        "Where do collected refusals live?",
+        "Does the read of task progress keep writing?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. The existing structure is kept: host hooks, dispatcher, providers and stores, governed commands; every fix is made inside the module that owns the behaviour. Refusals collected takes the light form: state-truth issues join the preflight's list (reviewer session). The read of task progress stops writing; only a change to a task entry writes, and the callers of that function are listed and covered. Lists and host settings stay data. Where two sites ask the same question they call one function. The simpler reversible option wins where two would do.",
+      "depth": "light",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/architecture-core.md - the structure the fixes sit in",
+      "bindings": {
+        "decomposition": "existing-structure-no-new-component",
+        "e22-refusals-collected": "state-truth-joined-to-preflight",
+        "task-progress-read": "read-only"
+      },
+      "human_turn_receipt": "db036b780e8f1a39a43887c688b68417529d455d4d1d52540f1a5f2ee9d2c5f4"
+    },
+    "observability-resilience": {
+      "agenda": [
+        "What must be reported to understand a failure?",
+        "Which errors are expected and which exceptional?",
+        "What retry or timeout pattern applies?",
+        "What should not be logged?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. Every failure is reported where the person is already looking: a failed preflight shows the command id, exit code and timed-out-or-not on the console while saved run records stay without command output; a failed lane command keeps its last lines; a boundary refusal names its files and state-truth issues arrive in the same list; a lint launch that cannot start is named; a typed line that cannot be written is said in that turn. Existing ids are used for correlation. The hook health check gains the length check. No new retry. Reply texts and command output are not logged.",
+      "depth": "light",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/observability-resilience.md - what a failure shows",
+      "bindings": {
+        "diagnosis-disclosure": "engine-owned-facts-only",
+        "new-retries": "none"
+      },
+      "human_turn_receipt": "7701ef9e8b821e8e68282f5b38e3532e15b0b0a579f583d6dba706e729429e74"
+    },
+    "code-implementation": {
+      "agenda": [
+        "Is there a coding guideline or example project to follow?",
+        "Which rules apply to the fixes?",
+        "Is any new dependency needed?",
+        "Which host reviews the code?"
+      ],
+      "decision": "Delegated by the maintainer's typed reply of 2026-12-02 21:21:42 local (all remaining lenses); decided by the crew, with the reviewer session's input where named in the record. No new guideline or example project: feature 207 inherits feature 203's implementation rules, with ten custom rules for this feature (seven carried, three new: failing test first and one bug per fix commit, a private home in tests, sibling branches covered). Stack unchanged: PowerShell 7, Markdown, YAML, JSON. No new dependency. Reviewer host: codex, the maintainer's own typed choice at the agenda confirmation.",
+      "depth": "light",
+      "moved_on": true,
+      "confirmation": "human-delegated",
+      "confirmation_scope": "explicit-delegation",
+      "diagram": "workshop/code-implementation.md - what is carried from feature 203 and what is new",
+      "bindings": {
+        "reviewer-host": "codex",
+        "dependency-policy": "no-new-dependency"
+      },
+      "human_turn_receipt": "74fa3b858e09997694c1825344541caad3d5c6b495138411a852f887f88af3d9"
+    }
+  }
+}

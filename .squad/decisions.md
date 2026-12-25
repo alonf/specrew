@@ -30446,3 +30446,141 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: 90efa85db32c5a3f94d24d6e6d2aa5f644409ee9
 - **Recorded At**: 2026-12-02T00:07:54Z
+
+## 2026-12-02T22:07:40Z — Boundary sync: specify
+
+- **Boundary Type**: specify
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: (none)
+- **Task ID**: (none)
+- **Auth Commit Hash**: 9dd67b61cf6ce1d1b1d0e3bd11078fb8e73e9025
+- **Recorded At**: 2026-12-02T22:07:39Z
+
+## 2026-12-04T14:36:13Z — Boundary sync: clarify
+
+- **Boundary Type**: clarify
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: (none)
+- **Task ID**: (none)
+- **Auth Commit Hash**: 2f0d941cdb0a42ad8d195e96ce358c63759ac168
+- **Recorded At**: 2026-12-04T14:36:11Z
+
+## 2026-12-05T22:11:18Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: ccfb223975d795c11597409f316620b164c94db1
+- **Recorded At**: 2026-12-05T22:11:17Z
+
+## 2026-12-05T22:11:36Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: plan
+- **Recorded At**: 2026-12-05T22:11:36Z
+- **Warning**: Expected next boundary 'tasks' but received 'plan'.
+
+## 2026-12-05T22:11:37Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: ccfb223975d795c11597409f316620b164c94db1
+- **Recorded At**: 2026-12-05T22:11:36Z
+
+## 2026-12-05T22:48:24Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: plan
+- **Recorded At**: 2026-12-05T22:48:24Z
+- **Warning**: Expected next boundary 'tasks' but received 'plan'.
+
+## 2026-12-05T22:48:25Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 63296811de098f1705b97430f53bd539c7ca3a6c
+- **Recorded At**: 2026-12-05T22:48:24Z
+
+## 2026-12-05T23:34:31Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 4ff50d7beb48c5616d2eea7c15980a53b1a8ef91
+- **Recorded At**: 2026-12-05T23:34:30Z
+
+## 2026-12-06T08:42:28Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: c06728c14c0841274e359784d1ee5536153e3eae
+- **Recorded At**: 2026-12-06T08:42:27Z
+
+## 2026-12-25T15:12:09Z — Deferred finding finding-09a99961e075ea9e to beta45 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-09a99961e075ea9e-561c2f82
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\207-show-stopper-fixes\iterations\001
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-25T15:12:09Z
+- **Next Action**: deferred to beta45
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-09a99961e075ea9e
+- **Destination**: beta45
+- **Authorization Ref**: typed-stop-answer:561c2f82d22133068bbb374cd2a33405
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-447d8caf25df5157eae4/defer-561c2f82d2213306-0ce5e102bc2c.json
+- **Authorization Text**:
+> defer finding finding-09a99961e075ea9e to beta45
+
+## 2026-12-25T15:12:10Z — Deferred finding finding-9b4c3d28f313a987 to beta45 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-9b4c3d28f313a987-a043e11d
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\207-show-stopper-fixes\iterations\001
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-25T15:12:10Z
+- **Next Action**: deferred to beta45
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-9b4c3d28f313a987
+- **Destination**: beta45
+- **Authorization Ref**: typed-stop-answer:a043e11d867e1fa4b5f261a375593d26
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-447d8caf25df5157eae4/defer-a043e11d867e1fa4.json
+- **Authorization Text**:
+> defer finding finding-9b4c3d28f313a987 to beta45
+
+## 2026-12-25T15:31:56Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: d3503f07e24c5a1131a9f8516c7112f21ae20c9f
+- **Recorded At**: 2026-12-25T15:31:52Z
+
+## 2026-12-25T16:05:05Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: f105542c35717fd47e55e7330c0caa2cbd01e1f7
+- **Recorded At**: 2026-12-25T16:05:00Z
+
+## 2026-12-25T16:34:40Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 001
+- **Task ID**: (none)
+- **Auth Commit Hash**: 64bf10bd621e877625a30044b22b70c10f95d48e
+- **Recorded At**: 2026-12-25T16:34:34Z

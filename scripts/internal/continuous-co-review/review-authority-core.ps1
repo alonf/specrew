@@ -25,6 +25,13 @@ $script:ReviewAuthorityMaxDurationMilliseconds = [long](
     $script:ReviewAuthorityMaxTerminationGraceSeconds +
     $script:ReviewAuthorityOrchestrationOverheadAllowanceSeconds
 ) * 1000L
+# Feature 207 E195: a result whose reviewer never started (preflight-failed, claim-contended, launch-failed) measures
+# the attempt, and the preflight alone runs every suite in the verification plan, so no invocation ceiling describes it.
+# One absolute bound, a day, says only that a longer or negative interval is not a measurement: the writer stores 0
+# and marks the reason (Resolve-ReviewAuthorityMeasuredDuration). It is a core constant, never a stored or per-plan
+# value. An INVOKED result over the invocation-derived ceiling above stays refused; the run reconciler is its remedy.
+$script:ReviewAuthorityMaxPreInvocationDurationMilliseconds = 86400000L
+$script:ReviewAuthorityPreInvocationOutcomes = @('preflight-failed', 'claim-contended', 'launch-failed')
 
 function Get-ReviewAuthorityTimingLimits {
     return [pscustomobject][ordered]@{
@@ -32,7 +39,17 @@ function Get-ReviewAuthorityTimingLimits {
         max_termination_grace_seconds = $script:ReviewAuthorityMaxTerminationGraceSeconds
         orchestration_overhead_allowance_seconds = $script:ReviewAuthorityOrchestrationOverheadAllowanceSeconds
         max_duration_ms = $script:ReviewAuthorityMaxDurationMilliseconds
+        max_pre_invocation_duration_ms = $script:ReviewAuthorityMaxPreInvocationDurationMilliseconds
     }
+}
+
+function Resolve-ReviewAuthorityMeasuredDuration {
+    # The one rule for an observed interval that cannot be a measurement: negative (a reboot reset the monotonic
+    # source) or beyond its bound (an administrative delay is not runtime). It is published as 0, never clamped or
+    # fabricated, and measurable says which it was so the writer can mark the record.
+    param([Parameter(Mandatory)][long]$ObservedMs, [Parameter(Mandatory)][long]$MaximumMs)
+    if ($ObservedMs -lt 0 -or $ObservedMs -gt $MaximumMs) { return [pscustomobject]@{ duration_ms = 0L; measurable = $false } }
+    return [pscustomobject]@{ duration_ms = $ObservedMs; measurable = $true }
 }
 
 function Get-ReviewAuthorityCandidateLimits {
@@ -632,7 +649,11 @@ function Test-ReviewAuthorityContractObject {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'summary' -Errors $errors -MaxLength $candidateLimits.max_summary_characters
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'started_at' -Errors $errors -MaxLength 64
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'ended_at' -Errors $errors -MaxLength 64
-            Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'duration_ms' -Errors $errors -Minimum 0 -Maximum $script:ReviewAuthorityMaxDurationMilliseconds
+            # E195: a result whose reviewer never started is bounded by the pre-invocation day; an invoked one by the
+            # invocation ceiling. An unknown outcome is refused above and takes the stricter bound here.
+            $outcomeProperty = $InputObject.PSObject.Properties['runtime_outcome']
+            $durationMaximum = if ($null -ne $outcomeProperty -and $script:ReviewAuthorityPreInvocationOutcomes -ccontains [string]$outcomeProperty.Value) { $script:ReviewAuthorityMaxPreInvocationDurationMilliseconds } else { $script:ReviewAuthorityMaxDurationMilliseconds }
+            Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'duration_ms' -Errors $errors -Minimum 0 -Maximum $durationMaximum
             # W33. Carried into the terminal record so the coverage a verdict rests on survives the
             # projection. The declared-coverage rule was reachable only because nothing downstream
             # could see what the reviewer said it had read.
@@ -895,7 +916,17 @@ function Test-ReviewAuthorityContractObject {
         if ($completion -ceq 'partial' -and $verdict -cne 'incomplete') { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:partial-requires-incomplete-verdict' }
         if ($completion -ceq 'complete' -and $verdict -ceq 'incomplete') { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:complete-cannot-be-incomplete' }
         if ($verdict -ceq 'pass' -and $findingCount -gt 0) { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:pass-cannot-have-findings' }
-        if ($verdict -ceq 'findings' -and $findingCount -eq 0) { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:findings-verdict-requires-findings' }
+        if ($verdict -ceq 'findings' -and $findingCount -eq 0) {
+            # Feature 207 E214: with no new findings, the verdict follows the finding_resolutions answers, so "findings" with an
+            # empty findings array is legal only when an earlier finding is answered still-open. "pass" with a still-open answer
+            # stays legal too; the still-open answer keeps that finding open whatever the verdict.
+            # The property reader returns an array unenumerated: assigned first, then piped, so each answer is its own item.
+            $answers = Get-ReviewAuthorityProperty -Object $InputObject -Name 'finding_resolutions'
+            $stillOpenAnswers = @($answers | Where-Object {
+                    $null -ne $_ -and $_ -isnot [string] -and [string](Get-ReviewAuthorityProperty -Object $_ -Name 'status') -ceq 'still-open'
+                })
+            if ($stillOpenAnswers.Count -eq 0) { Add-ReviewAuthorityError -Errors $errors -Message 'illegal-state:findings-verdict-requires-findings' }
+        }
     }
     elseif ($ContractName -ceq 'ReviewResult') {
         $completion = [string](Get-ReviewAuthorityProperty -Object $InputObject -Name 'completion')

@@ -565,7 +565,7 @@ param(
     [string]$HostBinding,
     [string]$BindingId,
     [string]$ModulePath,
-    [int]$ProviderTimeoutSeconds = 20
+    [int]$ProviderTimeoutSeconds = 45
 )
 # An encoded host command leaves the baked binding out (it alone would near the command-line limit) and names it by
 # content id instead; deploy writes it to the store beside this launcher's folder once. Only the file the command

@@ -43,7 +43,9 @@ function New-MintFixture {
     New-Item -ItemType Directory -Force -Path (Join-Path $feature ('iterations\' + $Iteration + '\quality')) | Out-Null
     Set-Content -LiteralPath (Join-Path $feature 'spec.md') -Value "# Feature Specification: Feat`n`nBody." -Encoding UTF8
     foreach ($rel in $IterationFiles) {
-        Set-Content -LiteralPath (Join-Path $feature ('iterations\' + $Iteration + '\' + $rel)) -Value ("# {0}`n`n**Status**: fixture" -f $rel) -Encoding UTF8
+        # Feature 207 E191: the crossing into iteration-closeout is minted only over a closed hardening gate.
+        $body = if ($rel -eq 'quality/hardening-gate.md') { "# Hardening Gate`n`n**Overall Verdict**: ready`n**Post-Implementation Verification**: recorded in review.md`n**Verified At**: 2026-11-15T10:00:00Z" } else { ("# {0}`n`n**Status**: fixture" -f $rel) }
+        Set-Content -LiteralPath (Join-Path $feature ('iterations\' + $Iteration + '\' + $rel)) -Value $body -Encoding UTF8
     }
     Set-Content -LiteralPath (Join-Path $root '.gitignore') -Value ".specrew/`n" -Encoding UTF8
     & git -C $root init -q -b main
@@ -154,8 +156,12 @@ function Write-Transcript { param([string]$Root, [string]$Marker, [string]$Reply
         @{ role = 'assistant'; text = ("boundary packet. {0} What's your verdict?" -f $Marker) },
         @{ role = 'user'; text = $Reply })
     # Feature 203 T004: the human entry in Claude's recorded shape (promptId, origin), so the writer can cite and re-read it.
+    # Feature 207 E84a C: every record carries the uuid and timestamp a real Claude record always has; the host-order
+    # check finds the cited record by its uuid. The packet is written before the reply.
+    $at = [DateTimeOffset]::UtcNow.AddSeconds(-2)
     $lines = foreach ($t in $turns) {
-        $entry = @{ type = $t.role; message = @{ role = $t.role; content = @(@{ type = 'text'; text = $t.text }) } }
+        $at = $at.AddSeconds(1)
+        $entry = @{ type = $t.role; uuid = [guid]::NewGuid().ToString(); timestamp = $at.ToString('o'); message = @{ role = $t.role; content = @(@{ type = 'text'; text = $t.text }) } }
         if ($t.role -eq 'user') { $entry['promptId'] = 'prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12); $entry['origin'] = @{ kind = 'human' }; $entry['turnOrigin'] = 'human'; $entry['promptSource'] = 'typed' }
         ($entry | ConvertTo-Json -Depth 8 -Compress)
     }

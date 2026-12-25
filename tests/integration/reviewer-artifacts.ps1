@@ -391,6 +391,19 @@ reviewer:
 | reviewer | Reviewer | `.squad/agents/reviewer/charter.md` | baseline |
 '@, [System.Text.UTF8Encoding]::new($false))
 
+# Feature 207 E199: a downstream .NET project's closeout report said changed=0 and vulnerability=0 while its NuGet packages
+# were never read and only npm was scanned. A changed manifest of an ecosystem the delta does not read must say "not
+# scanned", never 0. Staged, so it is in the changed set like the .gitkeep above.
+$null = New-Item -ItemType Directory -Path (Join-Path $projectRoot 'src\App') -Force
+[System.IO.File]::WriteAllText((Join-Path $projectRoot 'src\App\App.csproj'), @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>
+'@, [System.Text.UTF8Encoding]::new($false))
+@(& git -C $projectRoot add 'src/App/App.csproj' 2>&1) | Out-Null
+
 $omissionIterationDirectory = Join-Path $projectRoot 'specs\001-sample\iterations\006'
 $null = New-Item -ItemType Directory -Path $omissionIterationDirectory -Force
 
@@ -482,6 +495,8 @@ if ($LASTEXITCODE -ne 0) {
 $omissionOutput = $omissionResult -join "`n"
 $omissionDiagramContent = Get-Content -LiteralPath (Join-Path $omissionIterationDirectory 'review-diagrams.md') -Raw -Encoding UTF8
 $omissionIndexContent = Get-Content -LiteralPath (Join-Path $omissionIterationDirectory 'reviewer-index.md') -Raw -Encoding UTF8
+$omissionDependencyContent = Get-Content -LiteralPath (Join-Path $omissionIterationDirectory 'dependency-report.md') -Raw -Encoding UTF8
+$omissionCoverageContent = Get-Content -LiteralPath (Join-Path $omissionIterationDirectory 'coverage-evidence.md') -Raw -Encoding UTF8
 $omissionCurrentArchitectureContent = Get-Content -LiteralPath (Join-Path $projectRoot 'specs\001-sample\current-architecture.md') -Raw -Encoding UTF8
 $omissionSecuritySurfacePath = Join-Path $omissionIterationDirectory 'security-surface.md'
 
@@ -499,9 +514,42 @@ foreach ($check in @(
         @{ Content = $omissionDiagramContent; Pattern = 'Flow diagram omitted:'; Failure = 'Review diagrams did not record the flow omission reason.' },
         @{ Content = $omissionIndexContent; Pattern = 'security-surface\.md omitted:'; Failure = 'Reviewer index did not explain the omitted security surface.' },
         @{ Content = $omissionCurrentArchitectureContent; Pattern = 'not generated for this iteration'; Failure = 'Current architecture did not record the omitted security surface state.' },
-        @{ Content = $omissionOutput; Pattern = 'SPECREW_REVIEW schema=v1 iter=006 feature=001-sample verdict=accepted tasks=2/2 reqs=2 files=7 new_deps=1 vuln=unscanned cov=not_executed escalations=0 drift=0/0 index=specs\\001-sample\\iterations\\006\\reviewer-index\.md'; Failure = 'Omission-path closeout output did not emit the expected digest.' }
+        @{ Content = $omissionDependencyContent; Pattern = '\| nuget \| \(not scanned\) \|'; Failure = 'E199: the dependency delta did not show the unread nuget manifest as not scanned.' },
+        @{ Content = $omissionDependencyContent; Pattern = 'Not scanned: nuget \(src/App/App\.csproj\)'; Failure = 'E199: the dependency report did not name the unread manifest.' },
+        @{ Content = $omissionDependencyContent; Pattern = 'not_scanned: .*nuget'; Failure = 'E199: the vulnerability section did not list nuget as not scanned.' },
+        @{ Content = $omissionIndexContent; Pattern = 'Dependencies: changed=1 \(npm\); not scanned: nuget \| new_to_project=partial \| vulnerability=unscanned'; Failure = 'E199: the summary claimed a count for an ecosystem it did not read.' },
+        @{ Content = $omissionCoverageContent; Pattern = '\| \(none configured\) \| not_executed \| n/a \| n/a \|'; Failure = 'E199: a not_executed row still reported pass and fail counts of 0.' },
+        @{ Content = $omissionCoverageContent; Pattern = 'did not run the tests itself'; Failure = 'E199: the coverage section did not say what not_executed means.' },
+        @{ Content = $omissionIndexContent; Pattern = 'Coverage execution: not_executed \(the review scaffold did not run the tests itself'; Failure = 'E199: the triage hint read as if no tests ran.' },
+        @{ Content = $omissionOutput; Pattern = 'SPECREW_REVIEW schema=v1 iter=006 feature=001-sample verdict=accepted tasks=2/2 reqs=2 files=8 new_deps=partial vuln=unscanned cov=not_executed escalations=0 drift=0/0 index=specs\\001-sample\\iterations\\006\\reviewer-index\.md'; Failure = 'Omission-path closeout output did not emit the expected digest.' }
     )) {
     if (-not (Assert-Contains -Content $check.Content -Pattern $check.Pattern -FailureMessage $check.Failure)) {
+        exit 1
+    }
+}
+
+# Feature 207 E199 (ii): how a scanner's run is read, with the run injected. A scan that failed (npm audit's ENOLOCK) is
+# not "scanned, 0", and a changed ecosystem the tool does not cover makes the count partial.
+$scaffoldTokens = $null; $scaffoldErrors = $null
+$scaffoldAst = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$scaffoldTokens, [ref]$scaffoldErrors)
+$outcomeFn = $scaffoldAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Resolve-VulnerabilityScanOutcome' }, $true) | Select-Object -First 1
+if (-not $outcomeFn) {
+    Write-Fail 'E199: Resolve-VulnerabilityScanOutcome (how a scanner run is read) was not found in the reviewer scaffold.'
+    exit 1
+}
+. ([scriptblock]::Create($outcomeFn.Extent.Text))
+$failedScan = Resolve-VulnerabilityScanOutcome -Tool 'npm' -Version '10.0.0' -ExitCode 1 -Output @('{', '  "error": {', '    "code": "ENOLOCK",', '    "summary": "This command requires an existing lockfile."', '  }', '}') -ChangedEcosystems @('npm')
+$partialScan = Resolve-VulnerabilityScanOutcome -Tool 'npm' -Version '10.0.0' -ExitCode 0 -Output @('{ "vulnerabilities": {} }') -ChangedEcosystems @('npm', 'nuget')
+$findingScan = Resolve-VulnerabilityScanOutcome -Tool 'npm' -Version '10.0.0' -ExitCode 1 -Output @('lodash HIGH prototype pollution', 'minimist CRITICAL') -ChangedEcosystems @('npm')
+$dotnetScan = Resolve-VulnerabilityScanOutcome -Tool 'dotnet' -Version '9.0.100' -ExitCode 0 -Output @('The given project has no vulnerable packages.') -ChangedEcosystems @('nuget')
+foreach ($check in @(
+        @{ Ok = ($failedScan.Status -eq 'unscanned' -and $failedScan.Count -eq 'unscanned' -and $failedScan.Reason -match 'npm failed \(exit 1\)' -and $failedScan.Reason -match 'ENOLOCK'); Failure = "E199: a failed npm audit read as '$($failedScan.Status), $($failedScan.Count)' ($($failedScan.Reason))." },
+        @{ Ok = ($partialScan.Status -eq 'scanned' -and $partialScan.Count -eq 'partial' -and (@($partialScan.NotScanned) -join ',') -eq 'nuget' -and $partialScan.RawCount -eq '0'); Failure = "E199: an npm-only scan of an npm+nuget change read as '$($partialScan.Count)' (not scanned: $(@($partialScan.NotScanned) -join ','))." },
+        @{ Ok = ($findingScan.Status -eq 'scanned' -and $findingScan.Count -eq '2'); Failure = "E199: a scan with two HIGH/CRITICAL lines read as '$($findingScan.Status), $($findingScan.Count)'." },
+        @{ Ok = ($dotnetScan.Status -eq 'scanned' -and $dotnetScan.Count -eq '0' -and @($dotnetScan.NotScanned).Count -eq 0); Failure = "E199: a clean dotnet scan of a nuget change read as '$($dotnetScan.Status), $($dotnetScan.Count)'." }
+    )) {
+    if (-not $check.Ok) {
+        Write-Fail $check.Failure
         exit 1
     }
 }

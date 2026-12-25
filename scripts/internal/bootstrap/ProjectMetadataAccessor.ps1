@@ -570,6 +570,12 @@ function Get-SpecrewWorkshopLifecycleState {
                 return New-WorkshopStateResult -Status 'invalid' -Reason 'workshop-pre-agenda-spec-size-invalid' -AgendaStatus $agendaStatus
             }
 
+            # Feature 207 E127: the human typed the phrase that skips the workshop, and the product-domain answer is recorded.
+            if ($humanTurnContract -eq 'typed-turns-v1' -and (Get-Command Test-SpecrewWorkshopSkipStands -ErrorAction SilentlyContinue) -and
+                (Test-SpecrewWorkshopSkipStands -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef)) {
+                return New-WorkshopStateResult -Status 'complete' -Reason 'workshop-skipped-by-human' -AgendaStatus $agendaStatus
+            }
+
             return New-WorkshopStateResult -Status 'active' -Reason 'workshop-pre-agenda-active' `
                 -Remaining @('product-domain') -CurrentLens 'product-domain' -AgendaStatus $agendaStatus
         }
@@ -785,23 +791,50 @@ function Get-SpecrewHookGitSnapshot {
     # SPECREW_HOOK_GIT_SNAPSHOT, when it describes $ProjectRoot; $null otherwise, and the caller asks git itself exactly as
     # before. A snapshot about another root, an unreadable file or an unknown schema is never used. The same reader lives
     # in scripts/internal/bootstrap/ProjectMetadataAccessor.ps1 for the bootstrap side; a test keeps the two identical.
+    # Feature 207 E91 (the reviewer session's ruling, 13 Dec): the snapshot is used only when its bytes hash to the SHA-256
+    # the dispatcher put in this process's environment (SPECREW_HOOK_GIT_SNAPSHOT_SHA256). A missing hash (an older
+    # dispatcher), a mismatch or an unreadable file: git is asked directly, and the first such fallback in this process is
+    # said once on standard error, where the dispatcher records it in .specrew/runtime/hook-handoff-fallbacks.jsonl.
     [OutputType([pscustomobject])]
     param([AllowNull()][AllowEmptyString()][string]$ProjectRoot)
     $path = [string]$env:SPECREW_HOOK_GIT_SNAPSHOT
     if ([string]::IsNullOrWhiteSpace($path) -or [string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
+    $unverified = {
+        param([string]$Reason)
+        $key = 'SpecrewHookHandoffUnverified.git-snapshot'
+        if ($null -ne [System.AppDomain]::CurrentDomain.GetData($key)) { return }
+        [System.AppDomain]::CurrentDomain.SetData($key, $Reason)
+        [Console]::Error.WriteLine(('WARN HOOK_HANDOFF_UNVERIFIED kind=git-snapshot reason={0}: the git snapshot handed over for this hook run was not used; git was asked directly.' -f $Reason))
+    }
+    $loaded = $null
     try {
         $cached = Get-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-        $snapshot = if ($null -ne $cached -and [string]$cached.path -ceq $path) { $cached.snapshot } else { $null }
-        if ($null -eq $snapshot) {
-            if (-not [System.IO.File]::Exists($path)) { return $null }
-            $snapshot = [System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -ErrorAction Stop
-            Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value ([pscustomobject]@{ path = $path; snapshot = $snapshot })
+        $loaded = if ($null -ne $cached -and [string]$cached.path -ceq $path) { $cached } else { $null }
+        if ($null -eq $loaded) {
+            $want = ([string]$env:SPECREW_HOOK_GIT_SNAPSHOT_SHA256).Trim().ToLowerInvariant()
+            $failure = $null
+            $snapshot = $null
+            if ($want -cnotmatch '^[0-9a-f]{64}$') { $failure = 'hash-missing' }
+            elseif (-not [System.IO.File]::Exists($path)) { $failure = 'unreadable' }
+            else {
+                $bytes = [System.IO.File]::ReadAllBytes($path)
+                if (([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))).ToLowerInvariant() -cne $want) { $failure = 'hash-mismatch' }
+                else { $snapshot = [System.Text.UTF8Encoding]::new($false).GetString($bytes) | ConvertFrom-Json -ErrorAction Stop }
+            }
+            $loaded = [pscustomobject]@{ path = $path; snapshot = $snapshot; failure = $failure }
+            Set-Variable -Name 'SpecrewHookGitSnapshotCache' -Scope Script -Value $loaded
         }
+        if ($null -ne $loaded.failure) { & $unverified ([string]$loaded.failure); return $null }
+        $snapshot = $loaded.snapshot
         $wanted = [System.IO.Path]::GetFullPath($ProjectRoot).TrimEnd([char]'\', [char]'/')
-        if ([string]$snapshot.schema -cne '1' -or [string]$snapshot.project_root -cne $wanted) { return $null }
+        if ([string]$snapshot.schema -cne '2' -or [string]$snapshot.project_root -cne $wanted) { return $null }
         return $snapshot
     }
-    catch { return $null }
+    catch {
+        # A snapshot that could not be read is not used; a failure after it was verified is the caller's, as before.
+        if ($null -eq $loaded) { & $unverified 'unreadable' }
+        return $null
+    }
 }
 
 function Test-SpecrewIsGitRepoRoot {
@@ -810,7 +843,7 @@ function Test-SpecrewIsGitRepoRoot {
     # $ProjectRoot IS the top-level (a linked worktree root also returns empty -> passes); a NON-empty prefix ==
     # $ProjectRoot sits BELOW some repo's root (nested); a non-zero exit == not a git repo at all. Why this and
     # not `--show-toplevel` + a path-compare: the toplevel path comes back in git's casing/slash form and a temp
-    # root under an 8.3-short HOME ($env:TEMP = C:\Users\ALON~1.HOM) never string-equals git's C:\Users\alon.HOME
+    # root under an 8.3-short HOME ($env:TEMP = C:\Users\NAME~1.DOM) never string-equals git's C:\Users\name.DOMAIN
     # -> a false "nested" on the developer's own machine. --show-prefix sidesteps all path normalization. The
     # gate exists so Get-SpecrewSessionDelta never runs `git status` against a PARENT repo it merely lives inside
     # (e.g. a non-repo project root under a HOME that is itself a worktree) - that scan walks the WHOLE parent
@@ -848,14 +881,29 @@ function Get-SpecrewGitScanScope {
     try {
         # Feature 203 T025: the hook run's one git snapshot answers this when it describes this project.
         $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
+        # The prefix is taken as git gave it, never trimmed (feature 207 round 5 sweep, D): a project under ' lead café'
+        # has the prefix ' lead café/', and a trimmed one matched no path, so every file was listed under the folder name.
         if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok) {
-            return [pscustomobject]@{ InWorkTree = $true; Prefix = ([string]$hookSnapshot.prefix).Trim() }
+            return [pscustomobject]@{ InWorkTree = $true; Prefix = [string]$hookSnapshot.prefix }
         }
         $inside = (& git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null)
         if ($LASTEXITCODE -ne 0 -or ([string]$inside).Trim() -ne 'true') {
             return [pscustomobject]@{ InWorkTree = $false; Prefix = '' }
         }
-        $prefix = ([string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)).Trim()
+        # Read through the shared single-value reader (its own process, UTF-8, only the final newline removed), found
+        # where the session delta finds the status reader; through the native pipe the console's code page decoded it.
+        # Without the reader - a project deployed before it shipped - the native read stays, untrimmed.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+            $valueReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not [string]::IsNullOrWhiteSpace([string]$valueReader)) { try { . $valueReader } catch { $null = $_ } }
+        }
+        if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+            $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-prefix')
+            if (-not $prefixRead.Ok) { return [pscustomobject]@{ InWorkTree = $false; Prefix = '' } }
+            return [pscustomobject]@{ InWorkTree = $true; Prefix = [string]$prefixRead.Value }
+        }
+        $prefix = [string](& git -C $ProjectRoot rev-parse --show-prefix 2>$null)
         return [pscustomobject]@{ InWorkTree = $true; Prefix = $prefix }
     }
     catch { return [pscustomobject]@{ InWorkTree = $false; Prefix = '' } }
@@ -879,6 +927,7 @@ function Get-SpecrewEmptySessionDelta {
         managed_file_count    = 0
         new_commits           = @()
         new_commit_count      = 0
+        status_warning        = ''
     }
 }
 
@@ -908,9 +957,8 @@ function Get-SpecrewSessionDelta {
     if (-not $scanScope.InWorkTree) { return Get-SpecrewEmptySessionDelta }
 
     $branch = ''; $headShort = ''; $headSubject = ''
-    # Feature 203 T025: the hook run's one git snapshot carries the branch, the short HEAD and the subject. Its status
-    # listing is taken with core.quotepath=false, so a path with non-ASCII characters reads as itself here rather than
-    # git's octal-quoted form; the files listed are the same.
+    # Feature 203 T025: the hook run's one git snapshot carries the branch, the short HEAD and the subject, and (schema 2)
+    # the shared reader's status entries, read below.
     $hookSnapshot = Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot
     if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.rev_parse_ok -and [bool]$hookSnapshot.head_ok) {
         $branch = ([string]$hookSnapshot.branch).Trim(); $headShort = ([string]$hookSnapshot.head_short).Trim(); $headSubject = ([string]$hookSnapshot.subject).Trim()
@@ -922,19 +970,38 @@ function Get-SpecrewSessionDelta {
     }
 
     $uncommittedFiles = @()
+    $statusWarning = ''
     try {
-        # --untracked-files=all expands untracked DIRECTORIES (e.g. specs/) into their individual files so the
-        # user's real work (specs/<feature>/spec.md, workshop/<lens>.md) surfaces instead of a bare "specs/".
-        # `-- .` confines the scan to $ProjectRoot's subtree (the cwd via -C) so a nested project never walks the
-        # parent repo. status --porcelain returns REPO-ROOT-relative paths, so strip the subtree prefix back to
-        # project-relative (Prefix='' at the repo root -> the strip is a no-op).
-        $porcelain = if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.status_ok) {
-            @($hookSnapshot.status_lines | ForEach-Object { [string]$_ }) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+        # Every untracked file is listed on its own, so the user's real work (specs/<feature>/spec.md,
+        # workshop/<lens>.md) surfaces instead of a bare "specs/". `-- .` confines the scan to $ProjectRoot's subtree so
+        # a nested project never walks the parent repo; paths come back REPO-ROOT-relative, so the subtree prefix is
+        # stripped back to project-relative (Prefix='' at the repo root -> the strip is a no-op).
+        # Feature 207 round 2 sweep (reader 4): the paths are the ONE git status reader's - from the hook snapshot's
+        # entries, or read here through the reader - so a path with a space or a non-ASCII character and a rename's new
+        # path are listed as themselves; the plain porcelain lines quoted, escaped and wrote "old -> new". When nothing
+        # can be read, orientation carries one warning saying so (the dispatcher's, when its snapshot has one).
+        $statusPaths = $null
+        if ($null -ne $hookSnapshot -and [bool]$hookSnapshot.status_ok) {
+            $statusPaths = @(@($hookSnapshot.status_entries) | ForEach-Object { [string]$_.path })
         }
-        else { @(& git -C $ProjectRoot status --porcelain --untracked-files=all -- . 2>$null) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } }
-        $uncommittedFiles = @($porcelain | ForEach-Object {
-                $p = ($_ -replace '^..\s+', '').Trim()
-                if ($scanScope.Prefix -and $p) { $p = ($p -replace ('^' + [regex]::Escape($scanScope.Prefix)), '') }
+        else {
+            if ($null -ne $hookSnapshot -and $hookSnapshot.PSObject.Properties['status_warning']) { $statusWarning = [string]$hookSnapshot.status_warning }
+            if (-not (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue)) {
+                $statusReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $ProjectRoot '.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+                    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+                if (-not [string]::IsNullOrWhiteSpace([string]$statusReader)) { try { . $statusReader } catch { $null = $_ } }
+            }
+            if (Get-Command -Name 'Get-SpecrewGitStatusEntries' -ErrorAction SilentlyContinue) {
+                $read = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @('.')
+                if ($read.Ok) { $statusPaths = @(@($read.Entries) | ForEach-Object { [string]$_.Path }) }
+            }
+            elseif ([string]::IsNullOrWhiteSpace($statusWarning)) {
+                $statusWarning = "Uncommitted files could not be listed this turn: Specrew's git status reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
+            }
+        }
+        $uncommittedFiles = @(@($statusPaths) | ForEach-Object {
+                $p = [string]$_
+                if ($scanScope.Prefix -and $p.StartsWith([string]$scanScope.Prefix, [System.StringComparison]::Ordinal)) { $p = $p.Substring(([string]$scanScope.Prefix).Length) }
                 $p
             } | Where-Object { $_ })
     }
@@ -974,6 +1041,7 @@ function Get-SpecrewSessionDelta {
         managed_file_count    = $managedFiles.Count
         new_commits           = @($newCommits | Select-Object -First $MaxCommits)
         new_commit_count      = $newCommits.Count
+        status_warning        = $statusWarning
     }
 }
 

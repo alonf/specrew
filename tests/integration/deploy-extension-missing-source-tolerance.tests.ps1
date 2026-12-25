@@ -162,3 +162,4 @@ finally {
 
 Write-Host ''
 Write-Host 'All deploy-extension-missing-source-tolerance tests passed.' -ForegroundColor Green
+exit 0

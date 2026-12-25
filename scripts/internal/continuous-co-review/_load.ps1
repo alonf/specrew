@@ -16,6 +16,9 @@ $proposal197ReviewerModules = @(
     # question. Consumers also carry a guarded dot-source, because a primitive must stay reachable from
     # a consumer loaded WITHOUT this loader (DRIFT-198-I009-018).
     'reparse-tag-policy.ps1'
+    # Feature 207 E86: where the human authority store is loaded from (the root an entry point set, else beside this engine
+    # only when the engine lies outside the project). Loaded beside the containment primitives it uses.
+    'human-authority-store-root.ps1'
     # F-198 iter-006 / T041: ONE fail-closed terminal-authority cutover seam. It is loaded first so
     # every legacy/new consumer gets the same mutually-exclusive decision.
     'review-authority-cutover.ps1'

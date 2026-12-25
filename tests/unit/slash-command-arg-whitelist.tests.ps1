@@ -41,6 +41,7 @@ function Assert-Contains {
 
 $repoRoot = (Resolve-Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..')).Path
 $specrew = Join-Path $repoRoot 'scripts\specrew.ps1'
+. (Join-Path $repoRoot 'tests/support/reviewer-stub.ps1')
 
 Write-Host ''
 Write-Host '=== Slash-Command Argument Whitelist Unit Tests ===' -ForegroundColor Cyan
@@ -147,7 +148,21 @@ try {
         boundary_enforcement = [ordered]@{ verdict_history = @([ordered]@{ from_boundary = 'tasks'; to_boundary = 'before-implement'; verdict_text = 'approved for before-implement'; feature_ref = $liveFeature; recorded_at = '2026-01-01T00:00:00Z'; authorization_id = 'auth-whitelist-live' }) }
     }
     Set-Content -LiteralPath (Join-Path $liveScratch '.specrew\start-context.json') -Value ($liveContext | ConvertTo-Json -Depth 8) -Encoding UTF8
-    $result = Invoke-Specrew -CommandArgs @('review', '--live', '--project-path', $liveScratch, '--feature', $liveFeature, '--iteration', $liveIteration)
+    # Feature 207 E87: the preflight refusal was this case's only guard. The run now also gets a PATH on which only stubs can
+    # be found, proven with the runtime's resolver before it runs; a run that starts a stub fails the case.
+    $liveStubDir = $liveScratch + '-stub'
+    $liveStubMarker = $liveStubDir + '-started.txt'
+    $liveStubCommands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+    $null = New-SpecrewTestReviewerStub -Directory $liveStubDir -Marker $liveStubMarker -CommandName $liveStubCommands
+    $liveSafePath = Get-SpecrewTestReviewerSafePath -StubDirectory $liveStubDir
+    Assert-SpecrewTestReviewerStubResolves -StubDirectory $liveStubDir -Path $liveSafePath -CommandName $liveStubCommands -RepoRoot $repoRoot
+    $livePathBefore = $env:PATH
+    try {
+        $env:PATH = $liveSafePath
+        $result = Invoke-Specrew -CommandArgs @('review', '--live', '--project-path', $liveScratch, '--feature', $liveFeature, '--iteration', $liveIteration)
+    }
+    finally { $env:PATH = $livePathBefore }
+    Assert-True -Condition (-not (Test-Path -LiteralPath $liveStubMarker)) -Message 'specrew review --live started no reviewer stub'
     Assert-True -Condition (-not ($result.Output -like '*Unsupported argument*')) -Message 'specrew review --live passes whitelist check'
     Assert-True -Condition ($result.ExitCode -ne 0) -Message 'specrew review --live with incomplete deterministic preflight exits non-zero'
     if ($result.Output -notlike '*verification-not-configured*' -or $result.Output -notlike '*Invoked: False*') {
@@ -158,6 +173,7 @@ try {
 }
 finally {
     Remove-Item -LiteralPath $liveScratch -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($stubLeftover in @(($liveScratch + '-stub'), ($liveScratch + '-stub-started.txt'))) { Remove-Item -LiteralPath $stubLeftover -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # --- Test 8: --help is always accepted (whitelisted flag) ---

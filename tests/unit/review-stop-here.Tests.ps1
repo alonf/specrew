@@ -13,9 +13,21 @@ BeforeAll {
         . (Join-Path $script:RepoRoot ('scripts/internal/bootstrap/' + $dependency + '.ps1'))
     }
     . (Join-Path $script:RepoRoot 'tests/support/cited-typed-turn.ps1')
+    . (Join-Path $script:RepoRoot 'tests/support/reviewer-stub.ps1')
     $script:CampaignId = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '001'
     $script:Utf8 = [Text.UTF8Encoding]::new($false)
     $script:SessionSignals = @(Get-SpecrewAgentSessionSignalNames)
+
+    # Feature 207 E87 (the reviewer session's ruling, 13 Dec): this suite ran its children with the real home. Every process
+    # it starts now gets a private one (HOME, USERPROFILE and SPECREW_USER_HOME_OVERRIDE), given back in AfterAll.
+    $script:HomeNames = @('HOME', 'USERPROFILE', 'SPECREW_USER_HOME_OVERRIDE')
+    $script:SavedHome = @{}
+    foreach ($name in $script:HomeNames) { $script:SavedHome[$name] = [Environment]::GetEnvironmentVariable($name) }
+    $script:PrivateHome = Join-Path $TestDrive 'private-home'
+    [IO.Directory]::CreateDirectory($script:PrivateHome) | Out-Null
+    [Environment]::SetEnvironmentVariable('HOME', $script:PrivateHome)
+    [Environment]::SetEnvironmentVariable('USERPROFILE', $script:PrivateHome)
+    [Environment]::SetEnvironmentVariable('SPECREW_USER_HOME_OVERRIDE', $script:PrivateHome)
 
     $script:CaptureRunner = Join-Path $TestDrive 'capture-runner.ps1'
     [IO.File]::WriteAllText($script:CaptureRunner, @'
@@ -94,7 +106,20 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
             $out = Join-Path $TestDrive ('cli-' + [guid]::NewGuid().ToString('N'))
             [IO.File]::WriteAllText("$out.in", '')
             $argumentList = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $script:RepoRoot 'scripts/specrew-review.ps1'), '-ProjectPath', $Project.root) + $Arguments
-            $process = Start-Process -FilePath 'pwsh' -ArgumentList $argumentList -RedirectStandardInput "$out.in" -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err" -NoNewWindow -PassThru -Wait
+            # Feature 207 E87: the child can find only stubs, proven with the runtime's resolver before it runs.
+            $stubDir = "$out-stub"
+            $marker = "$out-reviewer-started.txt"
+            $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+            $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
+            $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+            Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $script:RepoRoot
+            $pathBefore = $env:PATH
+            try {
+                $env:PATH = $safePath
+                $process = Start-Process -FilePath 'pwsh' -ArgumentList $argumentList -RedirectStandardInput "$out.in" -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err" -NoNewWindow -PassThru -Wait
+            }
+            finally { $env:PATH = $pathBefore }
+            if (Test-Path -LiteralPath $marker) { throw ('the launch started a reviewer stub: ' + (Get-Content -LiteralPath $marker -Raw)) }
             $text = (Get-Content -LiteralPath "$out.out" -Raw -ErrorAction SilentlyContinue) + (Get-Content -LiteralPath "$out.err" -Raw -ErrorAction SilentlyContinue)
             return [pscustomobject]@{ ExitCode = $process.ExitCode; Text = ((($text -replace "`e\[[0-9;]*m", '') -replace '\s*\|\s+', ' ') -replace '\s+', ' ') }
         }
@@ -104,6 +129,10 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     function script:Get-HereDecisionFacts([pscustomobject]$Project) {
         return @(Get-ReviewCampaignPauseRecords -StoreRoot $Project.store -CampaignId $script:CampaignId | Where-Object { $_.answered })
     }
+}
+
+AfterAll {
+    foreach ($name in $script:HomeNames) { [Environment]::SetEnvironmentVariable($name, $script:SavedHome[$name]) }
 }
 
 Describe '--pause-choice stop-here only relays a captured, unspent typed line (FR-025)' {
@@ -159,5 +188,89 @@ Describe 'stop the review here with no stop open halts the loop for the active c
         }
         $null = Write-ReviewCampaignBudgetResetFact -StoreRoot $project.store -Fact $reset
         (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeFalse -Because 'the reset reopens the review'
+    }
+}
+
+# Feature 207 round 14, the class (the reviewer session's ruling, 25 Dec): one typed turn lands once. The landing's half is in
+# review-stop-answers.Tests.ps1; here, the reset and the relayed stop the review here, through the review command.
+Describe 'one typed turn buys one reset and stops one round (207 round 14)' {
+    It 'an approval whose reset landed buys no second one when its capture is unstamped and dated later; typed again, it does' {
+        $project = script:New-HereProject -Name 'once-reset'
+        $arguments = @('--remediate', 'allowance-reset', '--ack-reason', 'fixture', '--feature', '001-fixture', '--iteration', '001')
+        $count = { @(Get-ChildItem -LiteralPath (Join-Path $project.store "campaigns/$($script:CampaignId)/budget-resets") -Filter '*.json' -ErrorAction SilentlyContinue).Count }
+        $null = script:Invoke-Typed -Project $project -Text 'approved for allowance reset'
+        $first = script:Invoke-HereCli -Project $project -InSession -Arguments $arguments
+        $first.ExitCode | Should -Be 0 -Because $first.Text
+        (& $count) | Should -Be 1
+        $file = Join-Path $project.root '.specrew/review/allowance-reset/pending-allowance-reset.json'
+        $capture = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        $capture.spent_at = $null; $capture.observed_at = [DateTimeOffset]::UtcNow.ToString('o')
+        [IO.File]::WriteAllText($file, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        $again = script:Invoke-HereCli -Project $project -InSession -Arguments $arguments
+        (& $count) | Should -Be 1 -Because 'one typed approval buys one reset'
+        $again.ExitCode | Should -Not -Be 0
+        $null = script:Invoke-Typed -Project $project -Text 'approved for allowance reset'
+        $retyped = script:Invoke-HereCli -Project $project -InSession -Arguments $arguments
+        $retyped.ExitCode | Should -Be 0 -Because $retyped.Text
+        (& $count) | Should -Be 2
+    }
+
+    It 'a reset landed in another campaign is found by its turn' {
+        $project = script:New-HereProject -Name 'once-reset-campaign'
+        $other = Get-ReviewCampaignIdForIteration -FeatureId '001-fixture' -IterationNumber '002'
+        $null = Write-ReviewCampaignBudgetResetFact -StoreRoot $project.store -Fact (New-ReviewCampaignBudgetResetFact -CampaignId $other -AuthorizedBy 'human' -Reason 'fixture' -ObservedAt '2026-11-09T08:00:00Z' -TurnIdentity 'turn-one')
+        $later = '2026-11-10T08:00:00Z'
+        Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $project.root -CampaignId $script:CampaignId -CaptureObservedAt $later -TurnIdentity 'turn-one' | Should -Not -BeNullOrEmpty
+        foreach ($turn in 'TURN-ONE', 'turn-two', '') { Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $project.root -CampaignId $script:CampaignId -CaptureObservedAt $later -TurnIdentity $turn | Should -BeNullOrEmpty -Because "'$turn' is not that turn" }
+    }
+
+    # Feature 207 round 15 (finding-bb754a0a24901bce): a halt typed between stops, stopped after its stop was written and before
+    # its decision, left a stop only a second typed line could close.
+    It 'a halt that stopped halfway is finished by <Path>, from the line already typed, and nobody is asked again' -ForEach @(
+        @{ Path = 'the relay command'; Arguments = @('--pause-choice', 'stop-here') }
+        @{ Path = 'the next launch'; Arguments = @() }
+    ) {
+        $project = script:New-HereProject -Name ('halfway-' + ($Path -replace '\W', '-')) -NoStop
+        $null = script:Invoke-Typed -Project $project -Text 'stop the review here'
+        Mock Write-ReviewCampaignPauseDecisionFact { throw 'the launch stopped here' }
+        { Invoke-ReviewCampaignHaltLanding -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $script:CampaignId } | Should -Throw '*the launch stopped here*'
+        [string](Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId).stop_reason | Should -BeExactly 'human-halt'
+        $result = script:Invoke-HereCli -Project $project -InSession -Arguments (@('--live', '--feature', '001-fixture', '--iteration', '001') + $Arguments)
+        $result.Text | Should -Not -Match 'no decision from them has been captured|Type one line'
+        Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
+        (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeTrue
+        @(script:Get-HereDecisionFacts -Project $project).Count | Should -Be 1
+        [string](Get-Content -LiteralPath (Join-Path $project.root '.specrew/review/pause-decision/stop-here.json') -Raw | ConvertFrom-Json).spent_at | Should -Not -BeNullOrEmpty
+        if ($Arguments.Count -gt 0) { $result.ExitCode | Should -Be 0; $result.Text | Should -Match 'already typed' }
+    }
+
+    It 'a stop the review here that landed on one round is not relayed to another round''s stop: <Fact>' -ForEach @(
+        @{ Fact = 'its decision landed' }
+        @{ Fact = 'its acceptance landed and its sign-off did not' }
+    ) {
+        $project = script:New-HereProject -Name ('once-relay-' + ($Fact -replace '\W', '-'))
+        $null = script:Invoke-Typed -Project $project -Text 'stop the review here'
+        $file = Join-Path $project.root '.specrew/review/pause-decision/stop-here.json'
+        $capture = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        [string]$capture.run_id | Should -BeExactly 'run-here-stop-1'
+        if ($Fact -ceq 'its decision landed') {
+            $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $project.store -Fact (New-ReviewCampaignPauseDecisionFact -CampaignId $script:CampaignId -RunId 'run-here-stop-1' -Choice stop-here -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity ([string]$capture.turn_identity))
+        }
+        else {
+            $null = Write-ReviewCampaignHumanDispositionFact -StoreRoot $project.store -Fact ([pscustomobject][ordered]@{
+                    schema_version = '1.0'; fact_type = 'human-disposition'; disposition_id = 'disposition-0123456789abcdef0123'; campaign_id = $script:CampaignId; run_id = 'run-here-stop-1'; target_digest = ('a' * 40)
+                    decision = 'accept-current'; authority_kind = 'human'; authorized_by = 'human'; authorization_ref = 'pause-stop-here:run-here-stop-1'; rationale = 'fixture'
+                    observed_at = [DateTimeOffset]::UtcNow.ToString('o'); turn_identity = [string]$capture.turn_identity })
+        }
+        Start-Sleep -Milliseconds 20
+        $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
+        $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $project.store -Fact (New-ReviewCampaignPendingPauseFact -CampaignId $script:CampaignId -RunId 'run-here-stop-2' `
+                -TargetDigest ('b' * 40) -Decision $decision -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -StopKind 'a-budget-spent' -StopReason 'budget-spent')
+        $capture.run_id = 'run-here-stop-2'
+        [IO.File]::WriteAllText($file, ($capture | ConvertTo-Json -Depth 8), $script:Utf8)
+        $result = script:Invoke-HereCli -Project $project -InSession -Arguments @('--live', '--feature', '001-fixture', '--iteration', '001', '--pause-choice', 'stop-here')
+        $result.ExitCode | Should -Not -Be 0
+        $result.Text | Should -Match 'no decision from them has been captured'
+        [string](Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).spent_at | Should -Not -BeNullOrEmpty -Because 'the line was already applied'
     }
 }

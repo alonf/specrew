@@ -152,6 +152,37 @@ if ($squadResult -notmatch '"IncludesProse":\s*true') {
 Write-Pass 'Get-ChangedMarkdownFiles excludes .squad/ logs but keeps prose docs (closeout-gate false-positive fix)'
 Remove-Item -LiteralPath $squadFixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
 
+# Test 9: Feature 207 E182 (the reviewer session's ruling, 20 Dec): the Squad coordinator file the update composes,
+# .github/agents/squad.agent.md, is skipped by its exact path, beside the machinery roots. It is Squad's file with
+# Specrew's managed blocks in it, and a lint repair rewrites both; a downstream boundary sync stopped on its MD046. Every
+# other agent file, and a file that only shares the name elsewhere, is still linted.
+$agentFixtureRoot = Join-Path -Path $repoRoot -ChildPath '.scratch\boundary-sync-gate-agent-exclusion'
+if (Test-Path -LiteralPath $agentFixtureRoot) { Remove-Item -LiteralPath $agentFixtureRoot -Recurse -Force }
+$null = New-Item -ItemType Directory -Path (Join-Path -Path $agentFixtureRoot -ChildPath '.github\agents') -Force
+$null = New-Item -ItemType Directory -Path (Join-Path -Path $agentFixtureRoot -ChildPath 'docs') -Force
+$null = & git -C $agentFixtureRoot init --quiet 2>&1
+foreach ($rel in @('.github\agents\squad.agent.md', '.github\agents\speckit.plan.agent.md', 'docs\squad.agent.md')) {
+    [IO.File]::WriteAllText((Join-Path -Path $agentFixtureRoot -ChildPath $rel), "# Doc$([Environment]::NewLine)", [System.Text.UTF8Encoding]::new($false))
+}
+$invokeAgents = @"
+. '$sharedGovernance'
+`$files = @(Get-ChangedMarkdownFiles -ProjectRoot '$agentFixtureRoot')
+[pscustomobject]@{
+    IncludesCoordinator = [bool](`$files | Where-Object { `$_ -match '[\\/]\.github[\\/]agents[\\/]squad\.agent\.md$' })
+    IncludesOtherAgent  = [bool](`$files | Where-Object { `$_ -match '[\\/]\.github[\\/]agents[\\/]speckit\.plan\.agent\.md$' })
+    IncludesNameElsewhere = [bool](`$files | Where-Object { `$_ -match '[\\/]docs[\\/]squad\.agent\.md$' })
+} | ConvertTo-Json
+"@
+$agentResult = pwsh -NoProfile -Command $invokeAgents 2>&1 | Out-String
+Remove-Item -LiteralPath $agentFixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
+if ($agentResult -notmatch '"IncludesCoordinator":\s*false') {
+    Write-Fail ".github/agents/squad.agent.md was NOT skipped by the gate. Result:`n$agentResult"
+}
+if ($agentResult -notmatch '"IncludesOtherAgent":\s*true' -or $agentResult -notmatch '"IncludesNameElsewhere":\s*true') {
+    Write-Fail "another agent file, or a file sharing the coordinator's name elsewhere, was wrongly skipped. Result:`n$agentResult"
+}
+Write-Pass 'Get-ChangedMarkdownFiles skips the composed Squad coordinator file by its exact path and keeps every other .md (E182)'
+
 Write-Host ''
 Write-Host 'Boundary-sync markdownlint gate integration: all assertions pass'
 exit 0

@@ -26,14 +26,24 @@ function Resolve-ContinuousCoReviewWorktreeBaseline {
     # (never silently guess a branch or review everything). The empty-tree baseline is reserved for exactly ONE
     # case - the explicit successful greenfield result (a repo whose only branch is the feature branch).
     param([Parameter(Mandatory)][string]$RepoRoot, [string]$Trunk)
-    $gitRoot = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null).Trim()
-    if ([string]::IsNullOrWhiteSpace($gitRoot)) { return $null }
+    # Feature 207 round 5 sweep (D): the top level through the shared single-value reader (its own process, UTF-8, only
+    # the final newline removed), untrimmed; through the native pipe a console whose code page is not UTF-8 decoded a
+    # folder named 'café' wrongly and the trunk resolver refused with 'has no commits'. Without the reader, the native
+    # read stays, as before.
+    $gitRoot = if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+        $gitRootRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--show-toplevel')
+        if ($gitRootRead.Ok) { [string]$gitRootRead.Value } else { '' }
+    }
+    else { [string](& git -C $RepoRoot rev-parse --show-toplevel 2>$null) }
+    if ([string]::IsNullOrEmpty($gitRoot)) { return $null }
 
     if (-not (Get-Command -Name 'Resolve-ContinuousCoReviewTrunkRef' -ErrorAction SilentlyContinue)) {
         $resolverPath = Join-Path $PSScriptRoot 'co-review-trunk-resolver.ps1'
         if (Test-Path -LiteralPath $resolverPath -PathType Leaf) { . $resolverPath }
     }
-    $resolvedTrunk = Resolve-ContinuousCoReviewTrunkRef -RepoRoot $gitRoot -Trunk $Trunk
+    # git runs from the top level; the configured co_review_trunk is the PROJECT's (.specrew/config.yml under $RepoRoot,
+    # which can be nested inside the repository; review round 6 sweep, G4).
+    $resolvedTrunk = Resolve-ContinuousCoReviewTrunkRef -RepoRoot $gitRoot -Trunk $Trunk -ConfigRoot $RepoRoot
 
     # FAIL-LOUD on EVERY ok=false (ambiguous, explicit-trunk-unresolvable, no-commit-repo): surface the resolver's
     # configuration instruction rather than silently guessing or reviewing everything.
@@ -760,14 +770,22 @@ function Invoke-ContinuousCoReviewWorktreeReviewRun {
             # the reviewer must inspect, never edit, the certified fire-time tree. This is MONITORED
             # confinement, not OS-enforced filesystem isolation (a dedicated process identity + worktree-only
             # ACL isolation is recorded as a separate future proposal, not T015 scope).
-            $reviewerOutputAllow = @('.review/findings.jsonl')
+            # The allowlist compares by the volume's own rule, as the hash maps do (review round 7 sweep, C5): -notcontains
+            # ignores case, so on a case-sensitive volume a NEW '.review/Findings.jsonl' planted beside the real output
+            # passed as the reviewer's own output.
+            $reviewerOutputAllow = [System.Collections.Generic.HashSet[string]]::new(
+                [string[]]@('.review/findings.jsonl'),
+                (Get-ContinuousCoReviewPathComparer -Path $wt.worktree_path -WhenUndetermined 'distinct'))
             $reviewerPreHashes = Get-ContinuousCoReviewWorktreeSourceHashes -WorktreePath $wt.worktree_path
             # T016 (FR-011/SC-003) MONITORED containment: the origin roots the reviewer tree must NOT reach - the
             # SAME two T013 guards against (the governance RepoRoot + the git top-level). Violations accumulate
             # PASSIVELY across heartbeats (NEVER a mid-flight kill); the loud origin-side fail is applied at the
             # reviewer's natural end (below). child_pid rides the existing reviewer telemetry.
             $containmentOriginRoots = @($RepoRoot)
-            try { $cgt = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null); if (-not [string]::IsNullOrWhiteSpace($cgt)) { $containmentOriginRoots += ([string]$cgt).Trim() } } catch { $null = $_ }
+            # The top level through the shared single-value reader, untrimmed (feature 207 round 5 sweep, D); the native
+            # read stays only when the reader is missing, so the monitor never loses the git root.
+            if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) { $cgtRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--show-toplevel'); if ($cgtRead.Ok -and -not [string]::IsNullOrEmpty([string]$cgtRead.Value)) { $containmentOriginRoots += [string]$cgtRead.Value } }
+            else { try { $cgt = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null); if (-not [string]::IsNullOrWhiteSpace($cgt)) { $containmentOriginRoots += ([string]$cgt).Trim() } } catch { $null = $_ } }
             $containmentViolations = [System.Collections.Generic.List[object]]::new()
             $containmentSeen = [System.Collections.Generic.HashSet[string]]::new(
                 (Get-ContinuousCoReviewPathComparer -Path $RepoRoot -WhenUndetermined 'distinct'))
@@ -816,10 +834,10 @@ function Invoke-ContinuousCoReviewWorktreeReviewRun {
             $reviewerTamperedPaths = New-Object System.Collections.Generic.List[string]
             # MODIFIED or DELETED pre-existing file (source, .review authority, OR tracked config under a
             # host dir) -> tampering, unless it is the reviewer's own findings output.
-            foreach ($k in $reviewerPreHashes.Keys) { if ((-not $reviewerPostHashes.ContainsKey($k) -or $reviewerPostHashes[$k] -ne $reviewerPreHashes[$k]) -and ($reviewerOutputAllow -notcontains $k)) { [void]$reviewerTamperedPaths.Add($k) } }
+            foreach ($k in $reviewerPreHashes.Keys) { if ((-not $reviewerPostHashes.ContainsKey($k) -or $reviewerPostHashes[$k] -ne $reviewerPreHashes[$k]) -and (-not $reviewerOutputAllow.Contains($k))) { [void]$reviewerTamperedPaths.Add($k) } }
             # NEW file -> tampering, UNLESS it is the reviewer's findings output OR legitimate host session
             # state (a NEW file under a volatile host-runtime dir). A new file anywhere else is planted.
-            foreach ($k in $reviewerPostHashes.Keys) { if ((-not $reviewerPreHashes.ContainsKey($k)) -and ($reviewerOutputAllow -notcontains $k) -and -not (Test-ContinuousCoReviewIsHostChurnPath -RelativePath $k)) { [void]$reviewerTamperedPaths.Add($k) } }
+            foreach ($k in $reviewerPostHashes.Keys) { if ((-not $reviewerPreHashes.ContainsKey($k)) -and (-not $reviewerOutputAllow.Contains($k)) -and -not (Test-ContinuousCoReviewIsHostChurnPath -RelativePath $k)) { [void]$reviewerTamperedPaths.Add($k) } }
             if ($reviewerTamperedPaths.Count -gt 0) {
                 $currentPhase = 'reviewer-tamper'
                 $tamperSpend = Get-ContinuousCoReviewRoundSpendClass -InputMaterialized $true -ModelInvoked $true -ProducedReview $false

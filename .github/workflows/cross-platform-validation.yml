@@ -331,6 +331,15 @@ jobs:
           & pwsh -NoProfile -NonInteractive -File ./tests/unit/turn-draft-intake.tests.ps1
           if ($LASTEXITCODE -ne 0) { throw 'turn-draft-intake-failed' }
 
+      # Feature 207 E54: the feature-closeout gate skips a git warning on stderr instead of dying on it. Each platform
+      # raises its own real warning (Windows: a path past 260 characters; Linux and macOS: a folder with no
+      # permissions). No CI job ran this suite off Windows before, and its Linux fixture had never been real.
+      - name: Feature-closeout gate survives a git warning (E54)
+        shell: pwsh
+        run: |
+          & pwsh -NoProfile -NonInteractive -File ./tests/unit/closeout-gate-git-warnings.tests.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'closeout-gate-git-warnings-failed' }
+
       - name: Prepare bounded cgroup v2 root for privileged Linux review-process tests
         if: runner.os == 'Linux'
         shell: bash

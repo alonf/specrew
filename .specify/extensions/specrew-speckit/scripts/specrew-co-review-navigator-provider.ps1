@@ -172,6 +172,28 @@ try {
         exit 0
     }
 
+    # Feature 207 E86: name the human authority store before the navigator reads it (the stop surface's typed stop lines,
+    # the escalation latch's typed turn). A deployed engine has no store beside it, and whatever is there is the project
+    # tree's. Candidates in order - the pin's store, the source-repository layout this provider sits in, SPECREW_MODULE_PATH,
+    # the installed module - each taken only when its final path lies outside the project, so a planted copy that looks like
+    # the source repository, or a pin record pointing into the project, is passed over. With none, no root is set and an
+    # engine inside the project refuses as authority-store-unavailable.
+    try {
+        if (-not (Get-Command -Name 'Select-ContinuousCoReviewHumanAuthorityStoreRoot' -ErrorAction SilentlyContinue)) {
+            . (Join-Path (Split-Path -Parent $logicPath) 'human-authority-store-root.ps1')
+        }
+        $storeRootCandidates = [System.Collections.Generic.List[string]]::new()
+        if ($null -ne $liveEngine -and [bool]$liveEngine.Pin.Configured -and -not [string]::IsNullOrWhiteSpace([string]$liveEngine.Root)) {
+            $storeRootCandidates.Add((Join-Path ([string]$liveEngine.Root) 'bootstrap'))
+        }
+        $sourceRepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+        if (-not [string]::IsNullOrWhiteSpace($sourceRepoRoot)) { $storeRootCandidates.Add((Join-Path $sourceRepoRoot 'scripts/internal/bootstrap')) }
+        if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_MODULE_PATH)) { $storeRootCandidates.Add((Join-Path $env:SPECREW_MODULE_PATH 'scripts/internal/bootstrap')) }
+        foreach ($installedCandidate in @(Get-ContinuousCoReviewInstalledStoreRootCandidates)) { $storeRootCandidates.Add($installedCandidate) }
+        Set-ContinuousCoReviewHumanAuthorityStoreRoot -BootstrapDirectory ([string](Select-ContinuousCoReviewHumanAuthorityStoreRoot -ProjectRoot $projectRoot -Candidates $storeRootCandidates.ToArray()))
+    }
+    catch { Write-CoReviewNavigatorTrace -ProjectRoot $projectRoot -Action 'store-root-unset' -Reason ([string]$_.Exception.Message) }
+
     # Optional config scalar: the co-review timeout (mirrors co_review_gate_enforcement). Read best-effort
     # from .specrew config if present; else the navigator's safe default applies.
     $navParams = @{ RepoRoot = $projectRoot }

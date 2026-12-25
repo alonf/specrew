@@ -55,7 +55,11 @@ function Get-ContinuousCoReviewConfiguredTrunk {
 function Resolve-ContinuousCoReviewTrunkRef {
     param(
         [Parameter(Mandatory)][string]$RepoRoot,
-        [AllowEmptyString()][string]$Trunk = ''   # an explicit override (e.g. the CLI --trunk); wins over config
+        [AllowEmptyString()][string]$Trunk = '',  # an explicit override (e.g. the CLI --trunk); wins over config
+        # The project whose .specrew/config.yml holds co_review_trunk, when git runs from another folder: a caller that
+        # runs git from the repository's top level passes the project root, which can be nested inside it (review round
+        # 6 sweep, G4). Defaults to $RepoRoot.
+        [AllowEmptyString()][string]$ConfigRoot = ''
     )
     $mk = {
         param([bool]$ok, $ref, [string]$source, [string]$message)
@@ -72,7 +76,8 @@ function Resolve-ContinuousCoReviewTrunkRef {
 
     # 1. EXPLICIT co_review_trunk (override wins over config). Try the bare name, then origin/<name>
     #    (a fresh checkout may hold the trunk only as a remote-tracking ref - the F5/145 case).
-    $explicit = if (-not [string]::IsNullOrWhiteSpace($Trunk)) { $Trunk.Trim() } else { Get-ContinuousCoReviewConfiguredTrunk -RepoRoot $RepoRoot }
+    $configRootUsed = if ([string]::IsNullOrEmpty($ConfigRoot)) { $RepoRoot } else { $ConfigRoot }
+    $explicit = if (-not [string]::IsNullOrWhiteSpace($Trunk)) { $Trunk.Trim() } else { Get-ContinuousCoReviewConfiguredTrunk -RepoRoot $configRootUsed }
     if (-not [string]::IsNullOrWhiteSpace($explicit)) {
         $explicitCandidates = @($explicit)
         if ($explicit -notmatch '/') { $explicitCandidates += "origin/$explicit" }

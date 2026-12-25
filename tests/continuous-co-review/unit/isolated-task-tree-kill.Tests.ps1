@@ -8,7 +8,10 @@ Describe 'isolated-task-supervisor tree-kill (T091/FR-037)' {
 
     BeforeAll {
         $script:Supervisor = (Resolve-Path (Join-Path $PSScriptRoot '..' '..' '..' 'scripts' 'internal' 'agent-tasks' 'isolated-task-supervisor.ps1')).Path
+        . (Join-Path $PSScriptRoot '../../support/owned-process.ps1')
     }
+
+    AfterEach { Assert-OwnedProcessesEnded }
 
     It 'kills the reviewer GRANDCHILD on timeout (no orphan)' {
         $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ccr-t091-" + [guid]::NewGuid().ToString('N'))
@@ -23,7 +26,7 @@ Describe 'isolated-task-supervisor tree-kill (T091/FR-037)' {
             # sleeps far past the timeout, records its pid, then sleeps itself so the harness is alive
             # when the supervisor's deadline fires.
             # Hidden on Windows (else every grandchild opens a visible terminal); param unsupported on Unix.
-            $command = "`$sp = @{ FilePath='pwsh'; ArgumentList=@('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru=`$true }; if (`$IsWindows) { `$sp.WindowStyle='Hidden' }; `$gc = Start-Process @sp; Set-Content -LiteralPath '$gcPidFile' -Value `$gc.Id; Start-Sleep -Seconds 300"
+            $command = "`$sp = @{ FilePath='pwsh'; ArgumentList=@('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru=`$true }; if (`$IsWindows) { `$sp.WindowStyle='Hidden' }; `$gc = Start-Process @sp; $(Get-OwnedProcessRecorder -Path $gcPidFile -Variable gc); Start-Sleep -Seconds 300"
 
             $job = [ordered]@{
                 run_id        = 't091-treekill'
@@ -45,20 +48,16 @@ Describe 'isolated-task-supervisor tree-kill (T091/FR-037)' {
             & pwsh -NoProfile -NonInteractive -File $Supervisor -JobPath $jobPath 2>&1 | Out-Null
 
             Test-Path -LiteralPath $gcPidFile | Should -BeTrue -Because 'the harness must have spawned + recorded the grandchild before the timeout'
-            $gcPid = [int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())
 
             # The grandchild must be GONE - not orphaned past the supervisor's tree-kill.
-            $alive = Get-Process -Id $gcPid -ErrorAction SilentlyContinue
-            $alive | Should -BeNullOrEmpty -Because 'Stop-IsolatedTaskTree must kill the reviewer grandchild, not orphan it (the WSL-gated bug)'
+            Test-OwnedProcessAlive -Owned (Read-OwnedProcess -Path $gcPidFile) | Should -BeFalse -Because 'Stop-IsolatedTaskTree must kill the reviewer grandchild, not orphan it (the WSL-gated bug)'
 
             # The supervisor must report the run as timed-out.
             $status = Get-Content -LiteralPath $job.status_path -Raw | ConvertFrom-Json
             $status.timed_out | Should -BeTrue
         }
         finally {
-            if (Test-Path -LiteralPath $gcPidFile) {
-                try { Stop-Process -Id ([int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())) -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
-            }
+            Stop-OwnedProcess -RecordPath $gcPidFile
             Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
         }
     }

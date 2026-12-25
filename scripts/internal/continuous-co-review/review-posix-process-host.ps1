@@ -11,6 +11,9 @@ Set-StrictMode -Version Latest
 if (-not (Get-Command -Name 'Wait-ReviewRuntimeOutputDrains' -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot 'review-runtime-contract.ps1')
 }
+if (-not (Get-Command -Name 'Get-SpecrewProcessGroupMembers' -ErrorAction SilentlyContinue)) {
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'agent-tasks/process-tree.ps1')
+}
 
 function Initialize-ReviewPosixSessionType {
     if ('SpecrewReviewPosixSessionNative' -as [type]) { return }
@@ -22,8 +25,47 @@ public static class SpecrewReviewPosixSessionNative
 {
     [DllImport("libc", SetLastError = true)]
     public static extern int setsid();
+
+    [DllImport("libc", SetLastError = true)]
+    public static extern int kill(int pid, int sig);
+
+    private static PosixSignalRegistration termRegistration;
+
+    // The host asks its own group to end; it must not end itself before it has watched the group and reported.
+    public static void KeepRunningOnTerm()
+    {
+        if (termRegistration == null) { termRegistration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context => { context.Cancel = true; }); }
+    }
 }
 '@
+}
+
+function Stop-ReviewPosixHostOwnGroup {
+    # E194: in process-group mode this host leads the review's group, and while it lives no other group can have its number,
+    # so asking the group to end is aimed at the review's processes and nobody else. It asks (TERM, which it ignores itself),
+    # watches for the wait, and writes one line on its own output: the processes still in its group, seen while it led it.
+    # The controller ends those, and only those, after this host has gone. No line when the group could not be read.
+    # Never throws, and never changes the host's exit code.
+    param([Parameter(Mandatory)][int]$WaitMilliseconds)
+    try {
+        [SpecrewReviewPosixSessionNative]::KeepRunningOnTerm()
+        $null = [SpecrewReviewPosixSessionNative]::kill(-$PID, 15)
+        $watch = [Diagnostics.Stopwatch]::StartNew(); $others = $null
+        do {
+            $look = Get-SpecrewProcessGroupMembers -ProcessGroupId $PID
+            # The `ps` this host runs is in its group too, and has ended by the time it is looked up: only a process that
+            # is still running (its name could be read) counts.
+            $others = $null
+            if ($look.ok) { $others = @($look.members | Where-Object { [int]$_.pid -ne $PID -and $null -ne $_.image }) }
+            if ($null -ne $others -and $others.Count -eq 0) { break }
+            [Threading.Thread]::Sleep(50)
+        } while ($watch.ElapsedMilliseconds -lt $WaitMilliseconds)
+        if ($null -eq $others) { return }
+        $members = @($others | ForEach-Object { [ordered]@{ pid = [int]$_.pid; started_at = $(if ($null -ne $_.started_at) { ([datetime]$_.started_at).ToUniversalTime().ToString('o') } else { $null }) } })
+        [Console]::Out.WriteLine('specrew-posix-host-group:' + ([ordered]@{ members = $members } | ConvertTo-Json -Compress -Depth 4))
+        [Console]::Out.Flush()
+    }
+    catch { $null = $_ }
 }
 
 try {
@@ -99,6 +141,7 @@ try {
     try { $reviewer.StandardOutput.Close() } catch { $null = $_ }
     try { $reviewer.StandardError.Close() } catch { $null = $_ }
     $reviewer.Dispose()
+    if ($Mode -ceq 'process-group') { Stop-ReviewPosixHostOwnGroup -WaitMilliseconds $terminationWaitMilliseconds }
     if ($reviewerTimedOut) { exit 124 }
     # Descendants can legitimately retain the reviewer's pipe handles after its root exits. The
     # outer controller owns the containment and reaps those descendants after this host returns;

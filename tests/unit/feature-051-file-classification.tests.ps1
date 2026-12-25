@@ -130,6 +130,36 @@ finally {
     Remove-Item -LiteralPath $projB -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Feature 207 E211 (reopened by round 11): on Linux and macOS a Specrew lock file is never unlinked on release, so the
+# managed .gitignore names each of Specrew's lock files exactly. Never a bare '*.lock': that would hide a user's own
+# committed yarn.lock, Cargo.lock, poetry.lock or flake.lock.
+$specrewLockPatterns = @('.squad/decisions.md.lock', '.squad/config.json.lock', '.specrew/closed-iterations.yml.lock',
+    '.specrew/iteration-config.yml.lock', '.specrew/reviewer-regression-log.md.lock', '.specrew/quality/known-traps.md.lock',
+    'specs/*/iterations/*/state.md.lock')
+foreach ($p in $specrewLockPatterns) { Assert-True ($script:SpecrewPerSessionPatterns -contains $p) "207 E211: the managed .gitignore names Specrew's lock '$p'" }
+Assert-True (@($script:SpecrewPerSessionPatterns | Where-Object { [string]$_ -match '(?:^|/)\*+\.lock$' }).Count -eq 0) '207 E211: no bare *.lock pattern in the managed .gitignore'
+$projL = New-TempDir
+try {
+    $null = & git -C $projL init --quiet 2>&1
+    Update-GitignoreForSession -ProjectRoot $projL | Out-Null
+    foreach ($name in '.squad/decisions.md.lock', 'specs/001-x/iterations/001/state.md.lock', '.specrew/iteration-config.yml.lock') {
+        $null = & git -C $projL check-ignore -q --no-index -- $name 2>&1
+        Assert-True ($LASTEXITCODE -eq 0) "207 E211: a project's generated .gitignore ignores '$name'"
+    }
+    foreach ($name in 'yarn.lock', 'Cargo.lock', 'docs/notes.md.lock', 'specs/001-x/state.md.lock') {
+        $null = & git -C $projL check-ignore -q --no-index -- $name 2>&1
+        Assert-True ($LASTEXITCODE -eq 1) "207 E211: a project's generated .gitignore leaves '$name' visible"
+    }
+    foreach ($name in '.squad/decisions.md.lock', 'specs/207-show-stopper-fixes/iterations/001/state.md.lock') {
+        $null = & git -C $repoRoot check-ignore -q --no-index -- $name 2>&1
+        Assert-True ($LASTEXITCODE -eq 0) "207 E211: this repository's .gitignore ignores '$name'"
+    }
+    $global:LASTEXITCODE = 0
+}
+finally {
+    Remove-Item -LiteralPath $projL -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host ""
 Write-Host "All Feature-051 file-classification (US2) acceptance tests passed." -ForegroundColor Green
 exit 0

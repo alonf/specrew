@@ -16,7 +16,8 @@
 # the disabled markerless fallback run again, DEC-198-GOV-003's shape (case 3b; `verdict-capture-blocks` C10-C17 pin it too); accept the "from" boundary (case 4b); drop the mismatch report (case
 # 4); drop the prompt-time line for a bare approval (case 5); drop the turn end's report (case 6); drop the shown check
 # (cases 7, 8, 9); read the compact SessionStart as clearing the shown record (case 1) or any other as keeping it (case 11);
-# read a raw boundary name instead of its canonical one (case 10); drop the artifact comparison (case 12).
+# read a raw boundary name instead of its canonical one (case 10); drop the artifact comparison (case 12); skip the comparison of the
+# visible boundary line with the marker (case 14).
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -73,7 +74,8 @@ function Get-VerdictCount { param([string]$Root) return @((Read-Enforcement -Roo
 function New-Line {
     # One transcript entry as Claude writes it: a human entry carries its prompt id, origin and timestamp.
     param([string]$Role, [string]$Text, [string]$At)
-    $entry = [ordered]@{ type = $Role; timestamp = $At; message = @{ role = $Role; content = @(@{ type = 'text'; text = $Text }) } }
+    # Feature 207 E84a C: and the uuid a real Claude record always has; the host-order check finds the cited record by it.
+    $entry = [ordered]@{ type = $Role; uuid = [guid]::NewGuid().ToString(); timestamp = $At; message = @{ role = $Role; content = @(@{ type = 'text'; text = $Text }) } }
     if ($Role -eq 'user') { $entry['promptId'] = 'prompt-' + [guid]::NewGuid().ToString('N').Substring(0, 12); $entry['origin'] = @{ kind = 'human' }; $entry['turnOrigin'] = 'human'; $entry['promptSource'] = 'typed' }
     return ($entry | ConvertTo-Json -Depth 8 -Compress)
 }
@@ -324,6 +326,31 @@ try {
     Assert-True ($c13.WaitingMarkerInTail -eq $false) 'the packet has left the tail of the rollout'
     $null = Send-Prompt -Root $r13 -Session 'sess-c13' -Tx $tx13 -Text 'approved for before-implement' -HostKind 'codex'
     Assert-True ([string](Read-Enforcement -Root $r13).last_authorized_boundary -eq 'before-implement') "the verdict records on Codex (got '$((Read-Enforcement -Root $r13).last_authorized_boundary)')"
+
+    # Feature 207 E103: the marker is invisible, so the human could not see which boundary their approval would go to. A packet
+    # now ends with a line that says it, then the marker. When the two name different boundaries the human approved the one
+    # they read, so the approval is not recorded for the other.
+    Write-Host 'Case 14 (E103): the boundary the human read is the one the approval is recorded for'
+    $marker14 = '<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement -->'
+    $visible14 = [ordered]@{ 'plan -> tasks' = $false; 'plan -> before-implement' = $false; 'tasks -> review-signoff' = $false; 'tasks -> before-implement' = $true }
+    foreach ($line in $visible14.Keys) {
+        $r14 = New-PairingFixture -From 'tasks' -To 'before-implement'
+        $tx14 = Write-Transcript -Root $r14 -Lines @((New-Line -Role assistant -At '2026-08-29T00:01:00Z' -Text "The packet.`n`nBoundary: $line`n$marker14"))
+        $out14 = Send-Prompt -Root $r14 -Session 'sess-c14' -Tx $tx14 -Text 'approved for before-implement'
+        if ($visible14[$line]) { Assert-True ((Get-VerdictCount -Root $r14) -eq 1) "'$line' above its own marker: recorded (got $(Get-VerdictCount -Root $r14))"; continue }
+        Assert-True ((Get-VerdictCount -Root $r14) -eq 0) "'$line' above another boundary's marker: not recorded (got $(Get-VerdictCount -Root $r14))"
+        Assert-True ((Test-Told -Output $out14 -Phrase 'approved for before-implement') -and $out14.Contains("'$line'") -and $out14.Contains("'tasks -> before-implement'")) "and the human is told both names and what to do (got '$out14')"
+        Assert-True ($out14 -match 'Show the packet again in this reply') 'and the agent is told to show the packet again'
+    }
+    $r14 = New-PairingFixture -From 'tasks' -To 'before-implement'
+    [IO.File]::WriteAllText((Join-Path $r14 '.specrew\runtime\pending-verdict-stop.md'), (@('# Specrew Pending Verdict Stop', '', 'Boundary to ask for: tasks -> before-implement', 'Human approval phrase: approved for before-implement', 'Marker last line exactly:', $marker14) -join "`n"), [Text.UTF8Encoding]::new($false))
+    Push-Location -LiteralPath $r14
+    try {
+        $prompted = (& pwsh -NoProfile -File $conformance --host-kind claude --source-event UserPromptSubmit --session-id 'sess-c14' --last-user-message 'Continue.' --turn-origin typed-user --message-identity declared --message-id 'prompt-c14' 2>&1) -join "`n"
+        $handed = @(& pwsh -NoProfile -File $declare -Kind boundary -Summary 'packet' -Token ([regex]::Match($prompted, '-Token\s+([0-9a-f]{16,})').Groups[1].Value) 2>&1 | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+    }
+    finally { Pop-Location }
+    Assert-True ($handed.Count -ge 2 -and $handed[-1] -ceq $marker14 -and $handed[-2] -ceq 'Boundary: tasks -> before-implement') "the turn-end script hands out the visible line, then the marker (got '$(@($handed | Select-Object -Last 2) -join ' | ')')"
 }
 finally {
     $env:SPECREW_MODULE_PATH = $savedModulePath

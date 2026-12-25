@@ -24,7 +24,10 @@ Describe 'Orientation banner renders the full prerelease version (T011 / FR-019)
         # SC-010 names this value. It is asserted LITERALLY, independent of the manifest under test.
         # Beta4 (ruled 2026-09-11): the channel moved with the Prerelease line; this literal moves with it.
         # Beta4.1 (ruled 2026-10-25): 'beta41', since a gallery prerelease label may not contain a dot.
-        $script:ExpectedVersion = '0.40.0-beta41'
+        # beta42 (the user's plan, 2026-12-14): feature 207 iteration 1 cut as an interim beta.
+        # beta43 (the user's plan, 2026-12-19): feature 207 iteration 1 after beta42.
+        # beta44 (the reviewer session's ruling, 2026-12-21): feature 207 iteration 1 after beta43.
+        $script:ExpectedVersion = '0.40.0-beta44'
         $script:ModuleVersion = '0.40.0'
         $manifest = Import-PowerShellDataFile -Path (Join-Path $script:RepoRoot 'Specrew.psd1')
         $script:ManifestVersionText = '{0}-{1}' -f [string]$manifest.ModuleVersion, ([string]$manifest.PrivateData.PSData.Prerelease).Trim()
@@ -75,7 +78,7 @@ Describe 'Orientation banner renders the full prerelease version (T011 / FR-019)
 
         # And it must not still be advertising a different prerelease of the same version. A label is
         # matched whole: '0.40.0-beta4' is a prefix of '0.40.0-beta41', and must not match inside it.
-        $otherLabels = @('beta1', 'beta2', 'beta3', 'beta4', 'beta41', 'rc1') | Where-Object { $expected -notlike "*-$_" }
+        $otherLabels = @('beta1', 'beta2', 'beta3', 'beta4', 'beta41', 'beta42', 'beta43', 'beta44', 'rc1') | Where-Object { $expected -notlike "*-$_" }
         foreach ($stale in $otherLabels) {
             $notes | Should -Not -Match ([regex]::Escape("0.40.0-$stale") + '(?![0-9A-Za-z])') -Because "the notes still mention $stale while the package ships $expected"
         }

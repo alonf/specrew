@@ -33,7 +33,7 @@ points and the next agent-owned step. Run the script as the turn's **last tool c
 pwsh -File .specify/extensions/specrew-speckit/scripts/declare-turn-end.ps1 -Kind boundary -Summary '<what this turn did>' -Token <the token from the latest [specrew-turn] line>
 ```
 
-The return is for you, never your reply: the four response lines and the marker from the pending crossing.
+The return is for you, never your reply: the four response lines, the boundary line and the marker from the pending crossing.
 Send your authored packet with those lines in it, marker last. A tool result or declaration cannot
 substitute for presentation; Stop reads the reply itself - the six sections with content specific to this
 boundary, a file link under What Needs Your Review that resolves, the four response lines and the marker.
@@ -108,8 +108,12 @@ message is rendered, but read by the Stop hook to capture the human's verdict an
 boundary:
 
 ```text
+Boundary: <from> -> <to>
 <!-- SPECREW-VERDICT-BOUNDARY: <from> -> <to> -->
 ```
+
+The line above the marker is for the human, who cannot see the marker: it says which boundary their approval is for.
+Copy both as the script prints them. When they name different boundaries, the approval is not recorded.
 
 The script copies it from `.specrew/runtime/pending-verdict-stop.md`'s `Marker last line exactly` value;
 that artifact wins over phase inference, especially after a multi-boundary over-advance. If the artifact

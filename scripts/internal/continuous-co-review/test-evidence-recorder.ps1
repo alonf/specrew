@@ -241,11 +241,21 @@ function Copy-ContinuousCoReviewImplementerEvidence {
             return $false
         }
         $originRoots = @((Resolve-Path -LiteralPath $RepoRoot).Path)
-        try {
-            $gitTop = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null)
-            if (-not [string]::IsNullOrWhiteSpace([string]$gitTop)) { $originRoots += ([string]$gitTop) }
+        # Feature 207 round 5 sweep (D): the top level through the shared single-value reader (its own process, UTF-8,
+        # only the final newline removed); through the native pipe a console whose code page is not UTF-8 decoded a
+        # repository folder named 'café' wrongly and its absolute path was never scrubbed. The native read stays only
+        # when the reader is missing, so the scrub never loses the top level.
+        if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+            $gitTopRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--show-toplevel')
+            if ($gitTopRead.Ok -and -not [string]::IsNullOrEmpty([string]$gitTopRead.Value)) { $originRoots += [string]$gitTopRead.Value }
         }
-        catch { $null = $_ }
+        else {
+            try {
+                $gitTop = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null)
+                if (-not [string]::IsNullOrWhiteSpace([string]$gitTop)) { $originRoots += ([string]$gitTop) }
+            }
+            catch { $null = $_ }
+        }
         $scrubbed = ConvertTo-ContinuousCoReviewOriginRelativized -Content ($record | ConvertTo-Json -Depth 8) -OriginRoots $originRoots
         $stream = [IO.File]::Open($outputFull, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
         try {

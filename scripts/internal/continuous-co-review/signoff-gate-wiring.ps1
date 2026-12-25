@@ -168,7 +168,10 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
             throw "continuous-co-review gate loader not found at '$gateLoaderPath'."
         }
         . $gateLoaderPath
-        $humanAuthorityPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'bootstrap/HumanAuthorityStore.ps1'
+        # Feature 207 E86: the store comes from the root the entry point set (or beside this engine only when the engine
+        # lies outside the project), never from the project tree; a deployed engine with no root throws
+        # authority-store-unavailable, reported below as the infrastructure failure it is.
+        $humanAuthorityPath = Join-Path (Resolve-ContinuousCoReviewHumanAuthorityStoreDirectory -ProjectRoot $ProjectRoot) 'HumanAuthorityStore.ps1'
         if (-not (Test-Path -LiteralPath $humanAuthorityPath -PathType Leaf)) {
             throw "human authority store not found at '$humanAuthorityPath'."
         }

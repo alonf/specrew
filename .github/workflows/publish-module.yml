@@ -96,7 +96,10 @@ jobs:
     # measures the same environment the package is built in. NEVER add continue-on-error or an `if`
     # that can skip this - a gate that can be waved through is not a gate.
     runs-on: windows-latest
-    timeout-minutes: 90
+    # 207 (E101): 90 to 120 minutes for beta42, the maintainer's words of 14 Dec 2026: "Yes, 900 s and 120 min
+    # (Recommended)". The census ran 78.5 of its 90 minutes in dry run 49237799938, and three suites now run to 600 or
+    # 900 seconds instead of stopping at 420.
+    timeout-minutes: 120
 
     steps:
       - name: Checkout code
@@ -164,7 +167,18 @@ jobs:
           PROGRESS_PREFERENCE_NOTE: 'set below in the step body'
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          ./tests/full-powershell-test-sweep.ps1 -MaxParallel 4 -PerFileTimeoutSeconds 420
+          # ONE-TIME EXCEPTION FOR BETA42 ONLY - REMOVE AFTER BETA42 (the maintainer's exception, 11:07 on 14 Dec 2026:
+          # "Yes, exception for beta42 (Recommended)"). Both files test `specrew start` only; sessions opened through
+          # the SessionStart hook reach neither path. Each stays a listed known issue in the beta42 release notes and
+          # is fixed in feature 207 afterwards:
+          #   start-recovery-flow.tests.ps1 - E67, the stale-session cleanup confirmation has no path without a console.
+          #   start-command-non-interactive-first-run.tests.ps1 - E105, its own 300-second limit on a whole
+          #   start-command.ps1 run (about 75 seconds alone) is crossed under this census's four-way overlap.
+          $betaException = @(
+            'tests/integration/start-recovery-flow.tests.ps1'
+            'tests/integration/start-command-non-interactive-first-run.tests.ps1'
+          )
+          ./tests/full-powershell-test-sweep.ps1 -MaxParallel 4 -PerFileTimeoutSeconds 420 -ExcludeRelativePath $betaException
           if ($LASTEXITCODE -ne 0) {
             Write-Host 'Release gate FAILED: at least one test file on disk did not pass.' -ForegroundColor Red
             Write-Host 'The verification lanes are a curated subset; this gate is the whole tree.' -ForegroundColor Yellow

@@ -76,7 +76,16 @@ BeforeAll {
     # that changed the frozen copy). Every invocation's review scope is kept in $script:StopScopes.
     $script:StopScopes = [System.Collections.Generic.List[string]]::new()
     function script:New-StopPorts([pscustomobject]$Repo, [string]$Kind, [string]$HostName = '') {
-        $findingCount = if ($Kind -cin @('clean', 'violated', 'resolved', 'still-open', 'docs-only')) { 0 } else { 1 }
+        # Feature 207 E214: 'two-findings' (a complete review with two majors) and 'round11' (round 11's shape: a complete
+        # review with no new findings, verdict "findings", answering the first open finding resolved and the rest still-open).
+        # Feature 207 E214 (reopened after round 12's unstored lead): 'conflict-resolved-first' and 'conflict-still-open-first'
+        # answer every open finding twice, resolved and still-open, in that order or the other; 'duplicate-resolved' answers
+        # every open finding resolved twice.
+        # Feature 207 round 13 (finding-3ea8cce38126191d): 'case-resolved-first' and 'case-still-open-first' answer every open
+        # finding still-open by its exact id and resolved by the same id in upper case, in either order; 'case-only-resolved'
+        # answers each only resolved, in upper case; 'unknown-resolved' answers each still-open and also answers resolved an id
+        # no finding has (finding-0123456789abcdef).
+        $findingCount = if ($Kind -cin @('clean', 'violated', 'resolved', 'still-open', 'docs-only', 'round11', 'conflict-resolved-first', 'conflict-still-open-first', 'duplicate-resolved', 'case-resolved-first', 'case-still-open-first', 'case-only-resolved', 'unknown-resolved')) { 0 } elseif ($Kind -ceq 'two-findings') { 2 } else { 1 }
         # 'docs-only': a complete clean review that declares it examined only README.md (round B finding 2).
         $examined = if ($Kind -ceq 'docs-only') { @('README.md') } else { @('src/app.ps1') }
         $title = if ($Kind -ceq 'reworded') { 'Store lookup throws when empty' } else { 'Empty store {0}' }
@@ -84,10 +93,18 @@ BeforeAll {
         $findings = @(for ($i = 1; $i -le $findingCount; $i++) {
                 [pscustomobject][ordered]@{ local_id = "local-$i"; severity = 'major'; title = ($title -f $i); description = "Get-Answer reads the store. Failure scenario: when the store is empty, step $i throws instead of returning null."; location = $line }
             })
-        $answer = if ($Kind -cin @('resolved', 'still-open')) { $Kind } else { '' }
+        if ($Kind -cin @('mixed', 'mixed-violated', 'mixed-partial')) {
+            # Feature 207 E118: beside the major, a blocking finding with no failure scenario (the ingestor marks it down), a minor and a note.
+            $findings += @(
+                [pscustomobject][ordered]@{ local_id = 'local-down'; severity = 'blocking'; title = 'Lock is never released'; description = 'The lock stays held after an error.'; location = 'src/app.ps1:7' }
+                [pscustomobject][ordered]@{ local_id = 'local-minor'; severity = 'minor'; title = 'Wording of the help text'; description = 'The help text repeats a word.'; location = 'src/app.ps1:8' }
+                [pscustomobject][ordered]@{ local_id = 'local-note'; severity = 'note'; title = 'A longer name would help'; description = 'The name is short.'; location = 'src/app.ps1:9' }
+            )
+        }
+        $answer = if ($Kind -cin @('resolved', 'still-open', 'round11', 'conflict-resolved-first', 'conflict-still-open-first', 'duplicate-resolved', 'case-resolved-first', 'case-still-open-first', 'case-only-resolved', 'unknown-resolved')) { $Kind } else { '' }
         $scopes = $script:StopScopes
-        $completion = if ($Kind -ceq 'partial') { 'partial' } else { 'complete' }
-        $verdict = if ($Kind -ceq 'partial') { 'incomplete' } elseif ($findingCount -gt 0) { 'findings' } else { 'pass' }
+        $completion = if ($Kind -cin @('partial', 'mixed-partial')) { 'partial' } else { 'complete' }
+        $verdict = if ($Kind -cin @('partial', 'mixed-partial')) { 'incomplete' } elseif ($findingCount -gt 0 -or $Kind -cin @('round11', 'conflict-resolved-first', 'conflict-still-open-first', 'case-resolved-first', 'case-still-open-first', 'unknown-resolved')) { 'findings' } else { 'pass' }
         $candidate = [pscustomobject][ordered]@{ schema_version = '1.0'; run_id = 'x'; target_digest = 'x'; completion = $completion; verdict = $verdict; summary = 'stop fixture'; findings = $findings; examined_paths = @($examined) }
         $mismatch = ($Kind -ceq 'mismatch')
         $prompt = Join-Path $Repo.root 'prompt.txt'
@@ -103,7 +120,22 @@ BeforeAll {
                 $scopes.Add([string]$invocation.review_scope) | Out-Null
                 if ($answer) {
                     $given = @([regex]::Matches([string]$invocation.review_scope, 'finding-[0-9a-f]{16}') | ForEach-Object { $_.Value } | Select-Object -Unique)
-                    $payload | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @($given | ForEach-Object { [pscustomobject][ordered]@{ finding_id = $_; status = $answer } })
+                    $answers = for ($g = 0; $g -lt $given.Count; $g++) {
+                        $upper = $given[$g].ToUpperInvariant()
+                        if ($answer -ceq 'case-resolved-first') { [pscustomobject][ordered]@{ finding_id = $upper; status = 'resolved' }; [pscustomobject][ordered]@{ finding_id = $given[$g]; status = 'still-open' }; continue }
+                        if ($answer -ceq 'case-still-open-first') { [pscustomobject][ordered]@{ finding_id = $given[$g]; status = 'still-open' }; [pscustomobject][ordered]@{ finding_id = $upper; status = 'resolved' }; continue }
+                        if ($answer -ceq 'case-only-resolved') { [pscustomobject][ordered]@{ finding_id = $upper; status = 'resolved' }; continue }
+                        if ($answer -ceq 'unknown-resolved') { [pscustomobject][ordered]@{ finding_id = $given[$g]; status = 'still-open' }; if ($g -eq 0) { [pscustomobject][ordered]@{ finding_id = 'finding-0123456789abcdef'; status = 'resolved' } }; continue }
+                        $statuses = switch -CaseSensitive ($answer) {
+                            'round11' { , @($(if ($g -eq 0) { 'resolved' } else { 'still-open' })) }
+                            'conflict-resolved-first' { , @('resolved', 'still-open') }
+                            'conflict-still-open-first' { , @('still-open', 'resolved') }
+                            'duplicate-resolved' { , @('resolved', 'resolved') }
+                            default { , @($answer) }
+                        }
+                        foreach ($status in @($statuses)) { [pscustomobject][ordered]@{ finding_id = $given[$g]; status = $status } }
+                    }
+                    $payload | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @($answers)
                 }
                 [IO.File]::WriteAllText([string]$invocation.candidate_result_path, ($payload | ConvertTo-Json -Depth 20 -Compress), [Text.UTF8Encoding]::new($false))
                 [pscustomobject]@{ exit_code = 0; output_activity = $true }
@@ -112,7 +144,9 @@ BeforeAll {
         if ($HostName) { $harness | Add-Member -NotePropertyName host -NotePropertyValue $HostName -Force }
         $runtime = switch ($Kind) {
             'partial' { New-ReviewFixtureRuntimePort -Outcome timed-out }
+            'mixed-partial' { New-ReviewFixtureRuntimePort -Outcome timed-out }
             'violated' { New-ReviewFixtureRuntimePort -Outcome completed -Containment violated }
+            'mixed-violated' { New-ReviewFixtureRuntimePort -Outcome completed -Containment violated }
             default { New-ReviewFixtureRuntimePort -Outcome completed }
         }
         return [pscustomobject]@{
@@ -284,6 +318,81 @@ Describe 'stop (c): a reviewer that changed the frozen copy (the 2026-11-09 ruli
     }
 }
 
+Describe 'every stop counts the findings that do not hold the review open, and names each one marked down (feature 207 E118)' {
+    BeforeAll {
+        $script:MixedLine = 'Also reported: 3 other findings that do not hold the review open (1 marked down to minor, named here; 1 minor; 1 note).'
+        $script:MarkedDown = '(?m)^  - finding-[0-9a-f]{16} \(reported as blocking, recorded as minor because it states no concrete failure scenario\) Lock is never released at src/app\.ps1:7$'
+        # The stop as each place renders it, without the lines of the decision, which must stay as they are.
+        function script:Assert-MixedStop([string]$Surface) {
+            $Surface | Should -BeLike ('*' + $script:MixedLine + '*')
+            $Surface | Should -Match $script:MarkedDown
+            $Surface | Should -Not -Match 'Wording of the help text|A longer name would help' -Because 'a finding the reviewer itself reported as minor is counted, not named'
+        }
+        function script:Get-MarkedDownId([pscustomobject]$Repo) {
+            return [string]@(Get-ReviewAuthorityCampaignRunResults -StoreRoot $Repo.store -CampaignId $script:CampaignId | ForEach-Object { $_.findings } | Where-Object { $_.demoted })[0].finding_id
+        }
+    }
+
+    It 'stop (a): the round that writes it, and the launch it refuses' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-a')
+        script:Set-StopBudgetGrant -Repo $repo -Total 2
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-a-1' -Kind clean
+        script:Add-StopFix -Repo $repo -Number 1
+        $round = script:Invoke-StopRound -Repo $repo -RunId 'run-other-a-2' -Kind mixed
+        script:Assert-MixedStop -Surface (@($round.pause.surface) -join "`n")
+        script:Add-StopFix -Repo $repo -Number 2
+        $next = script:Invoke-StopRound -Repo $repo -RunId 'run-other-a-3' -Kind mixed
+        $surface = @($next.pause_surface) -join "`n"
+        script:Assert-MixedStop -Surface $surface
+        $surface | Should -Match '2 of 2 rounds used; 1 finding open\.' -Because 'the count of open findings stays the maintainer''s: blocking and major only'
+        $surface | Should -Not -Match ('(fix|defer|drop) finding ' + (script:Get-MarkedDownId -Repo $repo)) -Because 'no line is offered for a finding that is not open'
+    }
+
+    It 'stop (c), when the reviewer changed the frozen copy' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-c')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-c-1' -Kind mixed-violated
+        script:Assert-MixedStop -Surface (@((script:Invoke-StopRound -Repo $repo -RunId 'run-other-c-2' -Kind clean).pause_surface) -join "`n")
+    }
+
+    It 'a stop the crew raises' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-crew')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-crew-1' -Kind mixed
+        $stop = Add-ReviewCampaignCrewStop -StoreRoot $repo.store -CampaignId $script:CampaignId -Kind ask -Text 'per host or per campaign?'
+        $stop.written | Should -BeTrue
+        script:Assert-MixedStop -Surface (@($stop.surface) -join "`n")
+    }
+
+    It 'a run that brought back only part of a review counts too' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-partial')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-p-1' -Kind mixed-partial
+        $stop = Add-ReviewCampaignCrewStop -StoreRoot $repo.store -CampaignId $script:CampaignId -Kind ask -Text 'per host or per campaign?'
+        script:Assert-MixedStop -Surface (@($stop.surface) -join "`n")
+    }
+
+    It 'says there are none when the last complete round reported none, whatever an earlier round reported' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'other-none')
+        script:Set-StopBudgetGrant -Repo $repo -Total 2
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-n-1' -Kind mixed
+        script:Add-StopFix -Repo $repo -Number 1
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-other-n-2' -Kind findings
+        $surface = @((script:Invoke-StopRound -Repo $repo -RunId 'run-other-n-3' -Kind clean).pause_surface) -join "`n"
+        $surface | Should -Match '(?m)^Also reported: no other findings\.$'
+        $surface | Should -Not -Match 'Lock is never released'
+    }
+
+    It 'no caller in the product leaves them out' {
+        $calls = @(foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'scripts') -Recurse -File -Filter '*.ps1')) {
+                $ast = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Format-ReviewCampaignStopSurface' }, $true)
+            })
+        $calls.Count | Should -BeGreaterOrEqual 4 -Because 'a check that reads no call proves nothing'
+        @($calls | Where-Object { $_.Extent.Text -cnotmatch ' -OtherFindings ' } | ForEach-Object { '{0}:{1}' -f (Split-Path -Leaf $_.Extent.File), $_.Extent.StartLineNumber }) | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'stop (d) and infra_failure_cap: a free run still counts, and an exhausted order is a pause fact (FR-009, FR-006(d))' {
     It 'an identity mismatch is free and writes no stop, but counts toward infra_failure_cap: two move the round to the next reviewer' {
         $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'mismatch')
@@ -448,5 +557,101 @@ Describe 'an open finding closes only on the reviewer''s explicit resolved on mo
         $null = script:Invoke-StopRound -Repo $repo -RunId 'run-id-moved-2' -Kind resolved
         @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 0
         (Get-ReviewCampaignLoopState -StoreRoot $repo.store -CampaignId $script:CampaignId).ended_clean | Should -BeTrue
+    }
+
+    It 'round 11''s shape stores as complete: no new findings, verdict findings, one answer resolved and one still-open (207 E214)' {
+        # Round 11's candidate: a complete review, no new findings, verdict "findings", earlier findings answered resolved and
+        # still-open. The validator threw the whole review away as schema-invalid and the round was spent.
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'e214-round11')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-e214-1' -Kind two-findings
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 2
+        script:Add-StopFix -Repo $repo -Number 1
+        $second = script:Invoke-StopRound -Repo $repo -RunId 'run-e214-2' -Kind round11
+        [string]$second.result.validation | Should -BeExactly 'valid' -Because ([string]$second.result.failure_reason)
+        [string]$second.result.completion | Should -BeExactly 'complete'
+        [string]$second.result.verdict | Should -BeExactly 'findings'
+        [bool]$second.result.can_approve_current | Should -BeFalse
+        $given = @([regex]::Matches([string]$script:StopScopes[-1], 'finding-[0-9a-f]{16}') | ForEach-Object { $_.Value } | Select-Object -Unique)
+        $given.Count | Should -Be 2 -Because 'the reviewer was given both open findings'
+        $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId | ForEach-Object { [string]$_.finding_id })
+        $open.Count | Should -Be 1 -Because 'the resolved answer on moved files closes its finding'
+        $open[0] | Should -BeExactly $given[1] -Because 'the still-open answer keeps its finding open'
+        (Get-ReviewCampaignLoopState -StoreRoot $repo.store -CampaignId $script:CampaignId).ended_clean | Should -BeFalse
+        (script:Get-StopCounter -Repo $repo).rounds_used | Should -Be 2
+        [string]$script:StopScopes[-1] | Should -Match 'no new findings' -Because 'the reviewer is told which verdict this case takes'
+    }
+
+    It 'conflicting answers for one finding keep it open, in either order, and identical duplicates are harmless (207 E214, reopened after round 12)' {
+        # Round 12's unstored lead: two finding_resolutions entries for one finding_id, one resolved and one still-open, dropped
+        # the finding from the open list, because any resolved answer closed it and a still-open answer for the same id was
+        # skipped. Still-open wins. Duplicates stay schema-valid: refusing them would throw away a whole review again.
+        foreach ($kind in @('conflict-resolved-first', 'conflict-still-open-first')) {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive ('e214-' + $kind))
+            script:Set-StopBudgetGrant -Repo $repo -Total 3
+            $null = script:Invoke-StopRound -Repo $repo -RunId ('run-' + $kind + '-1') -Kind two-findings
+            $before = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId | ForEach-Object { [string]$_.finding_id })
+            $before.Count | Should -Be 2
+            script:Add-StopFix -Repo $repo -Number 1
+            $second = script:Invoke-StopRound -Repo $repo -RunId ('run-' + $kind + '-2') -Kind $kind
+            [string]$second.result.validation | Should -BeExactly 'valid' -Because ([string]$second.result.failure_reason)
+            [string]$second.result.completion | Should -BeExactly 'complete' -Because 'duplicate answers stay schema-valid, so the review is kept'
+            @($second.result.finding_resolutions).Count | Should -Be 4 -Because "each open finding was answered twice ($kind)"
+            $after = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId | ForEach-Object { [string]$_.finding_id })
+            $after.Count | Should -Be 2 -Because "a still-open answer keeps its finding open whatever else the review says about it ($kind)"
+            @($after | Sort-Object) | Should -Be @($before | Sort-Object)
+        }
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'e214-duplicate-resolved')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-duplicate-resolved-1' -Kind two-findings
+        script:Add-StopFix -Repo $repo -Number 1
+        $second = script:Invoke-StopRound -Repo $repo -RunId 'run-duplicate-resolved-2' -Kind duplicate-resolved
+        [string]$second.result.validation | Should -BeExactly 'valid' -Because ([string]$second.result.failure_reason)
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 0 -Because 'identical resolved answers close their finding once, harmlessly'
+    }
+
+    It 'a finding is answered by its exact id only: a differently cased id closes nothing and is reported unmatched, in either order (207 round 13)' {
+        # Round 13's finding-3ea8cce38126191d: the open-findings map ignored case while the still-open set was ordinal, so a
+        # still-open answer for finding-<id> and a resolved answer for FINDING-<ID> closed the finding and the loop could end
+        # clean. One rule now: exact, ordinal, canonical ids. An answer that names no open finding exactly closes nothing, is
+        # kept (the review stays valid; refusing it would throw the review away), and the report lists it as unmatched.
+        foreach ($kind in @('case-resolved-first', 'case-still-open-first', 'case-only-resolved', 'unknown-resolved')) {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive ('r13-' + $kind))
+            script:Set-StopBudgetGrant -Repo $repo -Total 3
+            $null = script:Invoke-StopRound -Repo $repo -RunId ('run-' + $kind + '-1') -Kind two-findings
+            $before = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId | ForEach-Object { [string]$_.finding_id })
+            $before.Count | Should -Be 2
+            script:Add-StopFix -Repo $repo -Number 1
+            $second = script:Invoke-StopRound -Repo $repo -RunId ('run-' + $kind + '-2') -Kind $kind
+            [string]$second.result.validation | Should -BeExactly 'valid' -Because ([string]$second.result.failure_reason)
+            [string]$second.result.completion | Should -BeExactly 'complete' -Because "an unmatched answer keeps the review ($kind)"
+            $after = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId | ForEach-Object { [string]$_.finding_id })
+            $after.Count | Should -Be 2 -Because "only an answer naming the finding's exact id can close it ($kind)"
+            [System.Linq.Enumerable]::SequenceEqual([string[]]@($after | Sort-Object), [string[]]@($before | Sort-Object)) | Should -BeTrue
+            (Get-ReviewCampaignLoopState -StoreRoot $repo.store -CampaignId $script:CampaignId).ended_clean | Should -BeFalse -Because "the loop does not end clean while a finding is open ($kind)"
+            $report = [IO.File]::ReadAllText((Join-Path $repo.store ('campaigns/{0}/runs/run-{1}-2/report.md' -f $script:CampaignId, $kind)))
+            $report | Should -Match 'unmatched' -Because "the report names the answer that closed nothing ($kind)"
+            $unmatchedId = if ($kind -ceq 'unknown-resolved') { 'finding-0123456789abcdef' } else { $before[0].ToUpperInvariant() }
+            $report.Contains($unmatchedId) | Should -BeTrue -Because "the unmatched id is listed ($kind)"
+        }
+    }
+    It 'a findings verdict with no findings stays illegal unless an earlier finding is answered still-open; pass with still-open stays legal (207 E214)' {
+        $make = {
+            param([string]$Verdict, [object[]]$Answers)
+            $candidate = [pscustomobject][ordered]@{ schema_version = '1.0'; run_id = 'run-20261224-001004687-699815ea'; target_digest = '7c2712a677bee07a28d858b74cffe2d587469854'; completion = 'complete'; verdict = $Verdict
+                summary = 'e214'; findings = @(); examined_paths = @('src/app.ps1') }
+            if ($null -ne $Answers) { $candidate | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @($Answers) }
+            return (Test-ReviewAuthorityContractObject -ContractName ReviewerCandidate -InputObject $candidate)
+        }
+        $resolved = [pscustomobject][ordered]@{ finding_id = 'finding-0123456789abcdef'; status = 'resolved' }
+        $stillOpen = [pscustomobject][ordered]@{ finding_id = 'finding-fedcba9876543210'; status = 'still-open' }
+        $unanswered = & $make 'findings' $null
+        @($unanswered.errors) | Should -Contain 'illegal-state:findings-verdict-requires-findings' -Because 'no finding and no answer'
+        $allResolved = & $make 'findings' @($resolved)
+        @($allResolved.errors) | Should -Contain 'illegal-state:findings-verdict-requires-findings' -Because 'every answer is resolved, so nothing is open'
+        $withStillOpen = & $make 'findings' @($resolved, $stillOpen)
+        [bool]$withStillOpen.valid | Should -BeTrue -Because (@($withStillOpen.errors) -join ', ')
+        $passStillOpen = & $make 'pass' @($stillOpen)
+        [bool]$passStillOpen.valid | Should -BeTrue -Because (@($passStillOpen.errors) -join ', ')
     }
 }

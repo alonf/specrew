@@ -140,7 +140,7 @@ function Test-ReviewArtifact {
     $checks = @(
         @{ Pattern = '\*\*Overall Verdict\*\*:\s*accepted'; Failure = 'Review artifact did not record the requested accepted verdict.' },
         @{ Pattern = '\| T-900 \| FR-008 \| needs-work \|'; Failure = 'Review artifact is missing the seeded task verdict row.' },
-        @{ Pattern = 'invoke specrew-drift-check in batch and update drift-log\.md before accepting the iteration'; Failure = 'Review artifact is missing the drift-check escalation note.' }
+        @{ Pattern = 'invoke `?specrew-drift-check`? in batch and update drift-log\.md before accepting the iteration'; Failure = 'Review artifact is missing the drift-check escalation note.' }
     )
 
     foreach ($check in $checks) {

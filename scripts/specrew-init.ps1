@@ -109,6 +109,54 @@ if (-not (Test-Path -LiteralPath $initCrewBootstrapPath -PathType Leaf)) {
 }
 . $initCrewBootstrapPath
 
+function Set-ProjectGitLineEndings {
+    # core.autocrlf and core.safecrlf for this repository, each only when git has no value for it at any level: a value there is the
+    # user's choice, and it covers all their files (feature 207 E133). Returns one line per setting for init's summary.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectPath,
+
+        [switch]$DryRun
+    )
+
+    $onWindows = $IsWindows -or $env:OS -eq 'Windows_NT'
+    $settings = @(
+        @{
+            Name  = 'core.autocrlf'
+            Value = $(if ($onWindows) { 'true' } else { 'input' })
+            Why   = $(if ($onWindows) { 'it stores text files with LF and writes them with CRLF' } else { 'it stores text files with LF' })
+        }
+        @{ Name = 'core.safecrlf'; Value = 'false'; Why = 'the first commit shows no line-ending warning for each file' }
+    )
+    foreach ($setting in $settings) {
+        $name = $setting.Name
+        $current = @(& git -C $ProjectPath config --get $name 2>$null) -join ''
+        $readCode = $global:LASTEXITCODE
+        $global:LASTEXITCODE = 0
+        if ($readCode -eq 0) {
+            "left $name=$current as it is: git already has this value"
+        }
+        elseif ($readCode -ne 1) {
+            # 1 is git's answer for a name without a value; anything else means that it could not tell.
+            "left $name as it is: git could not read its settings (exit code $readCode)"
+        }
+        elseif ($DryRun) {
+            "would set $name=$($setting.Value) for this repository only, because git had no value for it: $($setting.Why)"
+        }
+        else {
+            & git -C $ProjectPath config --local $name $setting.Value 2>$null
+            $writeCode = $global:LASTEXITCODE
+            $global:LASTEXITCODE = 0
+            if ($writeCode -eq 0) {
+                "set $name=$($setting.Value) for this repository only, because git had no value for it: $($setting.Why)"
+            }
+            else {
+                "could not set $name (git exit code $writeCode); nothing else depends on it"
+            }
+        }
+    }
+}
+
 function Get-ManagedAgentsBlock {
     param(
         [Parameter(Mandatory = $true)]
@@ -444,10 +492,10 @@ if ($alreadyBootstrapped -and -not $Force) {
         Add-Action -Actions $actions -Step 'squad-init' -Outcome 'preserved existing .squad'
     }
     Add-Action -Actions $actions -Step 'template-source' -Outcome ("{0}: {1}" -f $executionLayout.Mode, $executionLayout.TemplateRoot)
-    Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .specify; re-run with -Force to refresh bundled templates'
+    Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .specify; re-run with -Force to refresh bundled templates (commit first: your edits to them are overwritten)'
     if (-not $SpecKitExtensionOnly) {
-        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .squad; re-run with -Force to refresh bundled templates'
-        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .github; re-run with -Force to refresh bundled templates'
+        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .squad; re-run with -Force to refresh bundled templates (commit first: your edits to them are overwritten)'
+        Add-Action -Actions $actions -Step 'template-copy' -Outcome 'preserved existing .github; re-run with -Force to refresh bundled templates (commit first: your edits to them are overwritten)'
     }
 
     if ($DryRun) {
@@ -494,7 +542,7 @@ if ($alreadyBootstrapped -and -not $Force) {
         }
         else {
             Add-Action -Actions $actions -Step 'bootstrap-validation' -Outcome 'validated .specify templates, .squad agents, .github workflows, and .github/agents/squad.agent.md'
-            Write-Host ("Specrew is already bootstrapped in '{0}'. Re-run with -Force to refresh bundled templates." -f $resolvedProjectPath) -ForegroundColor Yellow
+            Write-Host ("Specrew is already bootstrapped in '{0}'. Re-run with -Force to refresh bundled templates. Commit first: your edits to them are overwritten and no copy is kept." -f $resolvedProjectPath) -ForegroundColor Yellow
         }
     }
 
@@ -1022,27 +1070,17 @@ else {
 }
 
 Write-Step 'Configuring git for boundary-commit hygiene'
-# F-040 dogfooding fix (calc-v2 + tip-calc 2026-05-23): when the project is in a git repo,
-# silence the LF/CRLF warning wall that otherwise dumps 150+ lines on the user during
-# `git add` for the very first boundary commit. Use `core.safecrlf=false` (warnings off) +
-# `core.autocrlf=true` on Windows / `input` on POSIX (right normalization). Both are scoped
-# to THIS repo only via `git config --local`, so we don't touch the user's global config.
+# The first boundary commit otherwise shows a line-ending warning for every file (F-040 dogfooding fix, 2026-05-23).
 $gitRepoCheck = Test-Path -LiteralPath (Join-Path $resolvedProjectPath '.git') -PathType Container
-if ($gitRepoCheck -and -not $DryRun) {
+if ($gitRepoCheck) {
     try {
-        & git -C $resolvedProjectPath config --local core.safecrlf false 2>$null
-        $global:LASTEXITCODE = 0
-        $autocrlfValue = if ($IsWindows -or $env:OS -eq 'Windows_NT') { 'true' } else { 'input' }
-        & git -C $resolvedProjectPath config --local core.autocrlf $autocrlfValue 2>$null
-        $global:LASTEXITCODE = 0
-        Add-Action -Actions $actions -Step 'git-config' -Outcome ("set local core.safecrlf=false + core.autocrlf={0} to suppress harmless CRLF warnings on first commit" -f $autocrlfValue)
+        foreach ($outcome in @(Set-ProjectGitLineEndings -ProjectPath $resolvedProjectPath -DryRun:$DryRun)) {
+            Add-Action -Actions $actions -Step 'git-config' -Outcome $outcome
+        }
     }
     catch {
         Add-Action -Actions $actions -Step 'git-config' -Outcome ("skipped (git config failed: {0})" -f $_.Exception.Message)
     }
-}
-elseif ($gitRepoCheck -and $DryRun) {
-    Add-Action -Actions $actions -Step 'git-config' -Outcome 'would set local core.safecrlf + core.autocrlf to suppress CRLF warnings'
 }
 else {
     Add-Action -Actions $actions -Step 'git-config' -Outcome 'skipped (no .git directory found; this is not a git repo yet)'

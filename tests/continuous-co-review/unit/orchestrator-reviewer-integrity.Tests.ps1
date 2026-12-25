@@ -105,6 +105,40 @@ Describe 'orchestrator does NOT auto-run verification, and integrity-checks the 
         finally { Remove-Item -LiteralPath $repo, $rd -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    # Review round 7 sweep, C5. The reviewer-output allowlist was checked with -notcontains, which compares without case,
+    # while the before and after hash maps key on the volume's own rule. On a case-sensitive volume a NEW
+    # '.review/Findings.jsonl' beside the real output is a different file the reviewer planted, and it passed as the
+    # reviewer's own output. On a case-insensitive volume that spelling is the output file itself and stays accepted.
+    It 'FAILS when the reviewer plants a case twin of its output (.review/Findings.jsonl) on a case-sensitive volume (review round 7 sweep, C5)' -Skip:$IsWindows {
+        $repo = script:New-TempGitRepo; $rd = script:New-RunDir
+        try {
+            script:StubHost
+            Mock -CommandName Invoke-ContinuousCoReviewWorktreeReviewer -MockWith {
+                Set-Content -LiteralPath (Join-Path $WorktreePath '.review/Findings.jsonl') -Value '{"finding_id":"planted"}' -NoNewline
+                script:ReviewerResult 'ri-twin'
+            }
+            $st = Invoke-ContinuousCoReviewWorktreeReviewRun -RepoRoot $repo -RunDir $rd -RunId 'ri-twin' -TimeoutSeconds 60
+            [string]$st.status | Should -Be 'failed' -Because 'on a case-sensitive volume .review/Findings.jsonl is not the reviewer''s output file'
+            [string]$st.failure_reason | Should -Be 'reviewer-tampered-tree'
+            [string]$st.message | Should -MatchExactly 'Findings\.jsonl'
+        }
+        finally { Remove-Item -LiteralPath $repo, $rd -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'still ALLOWS the output written as .review/Findings.jsonl on a case-insensitive volume, where it is the output file (C5 control)' -Skip:(-not $IsWindows) {
+        $repo = script:New-TempGitRepo; $rd = script:New-RunDir
+        try {
+            script:StubHost
+            Mock -CommandName Invoke-ContinuousCoReviewWorktreeReviewer -MockWith {
+                Set-Content -LiteralPath (Join-Path $WorktreePath '.review/Findings.jsonl') -Value '{"finding_id":"f1"}' -NoNewline
+                script:ReviewerResult 'ri-twin-ci'
+            }
+            $st = Invoke-ContinuousCoReviewWorktreeReviewRun -RepoRoot $repo -RunDir $rd -RunId 'ri-twin-ci' -TimeoutSeconds 60
+            [string]$st.status | Should -Be 'done' -Because 'on a case-insensitive volume .review/Findings.jsonl names the reviewer''s own output file'
+        }
+        finally { Remove-Item -LiteralPath $repo, $rd -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     It 'does NOT false-flag a NEW file under a volatile reviewer-HOST runtime dir (.codex, ...)' {
         $repo = script:New-TempGitRepo; $rd = script:New-RunDir
         try {

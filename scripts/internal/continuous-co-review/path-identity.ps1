@@ -191,6 +191,15 @@ function Get-ContinuousCoReviewPathComparer {
 function ConvertTo-ContinuousCoReviewLiteralPathspec {
     # A literal repository identity must never reach Git as a glob: a legal directory name holding
     # pathspec metacharacters would otherwise select unrelated source.
-    param([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
+    #
+    # -FromGit: the path is one git gave (ls-files, diff, ls-tree), which always separates with '/', so a backslash in
+    # it is part of a file's name (legal off Windows) and is passed as it is. Without it, the path is read as a Windows
+    # file-system path and each backslash becomes '/'. Rewriting a path git gave named a different file: `a\b.md` at the
+    # root became `a/b.md` (feature 207 round 5 sweep, the backslash group).
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Path,
+        [switch]$FromGit
+    )
+    if ($FromGit) { return ':(literal)' + [string]$Path }
     return ':(literal)' + (([string]$Path) -replace '\\', '/')
 }

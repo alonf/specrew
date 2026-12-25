@@ -36,6 +36,8 @@ $featureRef = '001-link-checker'
 $nativePrompt = @{ claude = 'UserPromptSubmit'; codex = 'UserPromptSubmit'; copilot = 'userPromptSubmitted' }
 $typedFixture = @{ claude = 'tui-userpromptsubmit-typed'; codex = 'tui-userpromptsubmit-typed'; copilot = 'tui-userpromptsubmitted-typed' }
 
+. (Join-Path $repoRoot 'tests/support/workshop-shown-question.ps1')
+
 function Write-Utf8 { param([string]$Path, [string]$Text) [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false)) }
 
 function New-WorkshopHostProject {
@@ -84,13 +86,16 @@ function Send-TypedReply {
     # One keystroke-to-hook delivery: the host's recorded typed-prompt payload with only the prompt replaced, sent as
     # UTF-8 bytes to the deployed command, spawned with a hidden console the way hosts spawn hooks.
     # With -RecordedFixture the named fixture's bytes are sent unchanged (a host-injected prompt, as recorded).
-    param($Fixture, [string]$Reply, [string]$RecordedFixture)
+    # -CopilotHome is the Copilot folder the hook sees (COPILOT_HOME), for a case that names one.
+    param($Fixture, [string]$Reply, [string]$RecordedFixture, [string]$CopilotHome)
     if ($RecordedFixture) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $fixtureRoot ("{0}\{1}.json" -f $Fixture.HostKind, $RecordedFixture)))
     }
     else {
         $payload = [IO.File]::ReadAllText((Join-Path $fixtureRoot ("{0}\{1}.json" -f $Fixture.HostKind, $typedFixture[$Fixture.HostKind])), [Text.Encoding]::UTF8) | ConvertFrom-Json
         $payload.prompt = $Reply
+        # Claude and Codex name the transcript on every prompt; the open question is in it. Copilot names none.
+        if ($payload.PSObject.Properties['transcript_path']) { $payload.transcript_path = Add-SpecrewTestShownQuestion -ProjectRoot $Fixture.Project -TranscriptPath (Join-Path $Fixture.Base 'transcript.jsonl') -HostKind $Fixture.HostKind }
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($payload | ConvertTo-Json -Compress))
     }
     $argv = Split-CommandLine -CommandLine (Get-DeployedHookCommand -Fixture $Fixture -NativeEvent $nativePrompt[$Fixture.HostKind])
@@ -105,6 +110,9 @@ function Send-TypedReply {
     $psi.Environment['SPECREW_MODULE_PATH'] = $repoRoot
     $psi.Environment.Remove('SPECREW_REFOCUS_DISABLE') | Out-Null
     $psi.Environment.Remove('SPECREW_DISABLE_EVENTS') | Out-Null
+    # E149: the hook sees this fixture's own Copilot folder, never the one the suite inherited (the machine's ~/.copilot, or
+    # whatever COPILOT_HOME names), so a session folder that happens to carry a recorded payload's id cannot answer for it.
+    $psi.Environment['COPILOT_HOME'] = if ($PSBoundParameters.ContainsKey('CopilotHome')) { $CopilotHome } else { Join-Path $Fixture.Home '.copilot' }
     $proc = [System.Diagnostics.Process]::Start($psi)
     $outTask = $proc.StandardOutput.ReadToEndAsync(); $errTask = $proc.StandardError.ReadToEndAsync()
     $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
@@ -181,6 +189,23 @@ $visibleSkipped = [ordered]@{ 'ui-ux' = 'a command-line tool has no visual surfa
 $agendaBinding = ConvertTo-SpecrewWorkshopAgendaBinding -Agenda $visibleAgenda -Skipped $visibleSkipped
 
 $projects = @{}
+# Feature 207 E149: on the maintainer's machine the review preflight ran this suite with the real home, and the recorded
+# Copilot payloads name a session (8bccf0e2-...) whose folder really exists there: ~/.copilot/session-state/<id>. Since E84b
+# the store looks a Copilot prompt's session up in COPILOT_HOME, else ~/.copilot, found that old conversation, did not find
+# the open question in it, and refused every Copilot reply. This stand-in gives every machine that state: a Copilot folder,
+# inherited by every process this suite starts, holding a session with the payloads' id and a message that is not the
+# question.
+$copilotPayloadSession = [string]([IO.File]::ReadAllText((Join-Path $fixtureRoot "copilot\$($typedFixture['copilot']).json"), [Text.Encoding]::UTF8) | ConvertFrom-Json).sessionId
+$machineCopilot = Join-Path ([IO.Path]::GetTempPath()) ('chw-machine-copilot-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$machineSession = Join-Path $machineCopilot "session-state\$copilotPayloadSession"
+New-Item -ItemType Directory -Force -Path $machineSession | Out-Null
+$machineEvents = @(
+    ([ordered]@{ type = 'session.start'; data = [ordered]@{ sessionId = $copilotPayloadSession } } | ConvertTo-Json -Compress -Depth 4)
+    ([ordered]@{ type = 'assistant.message'; id = [guid]::NewGuid().ToString(); data = [ordered]@{ messageId = [guid]::NewGuid().ToString(); content = 'An earlier conversation on this machine, not the open question.' } } | ConvertTo-Json -Compress -Depth 4)
+)
+Write-Utf8 (Join-Path $machineSession 'events.jsonl') (($machineEvents -join "`n") + "`n")
+$savedCopilotHome = $env:COPILOT_HOME
+$env:COPILOT_HOME = $machineCopilot
 try {
     foreach ($h in 'claude', 'codex', 'copilot') {
         $fx = New-WorkshopHostProject -HostKind $h
@@ -222,6 +247,18 @@ try {
             }
         }
 
+        # E149 guard: the Copilot session lookup is live in this walk, not bypassed. Shown that machine's Copilot folder on
+        # purpose, the hook finds the payload's session there, the open question is not in it, and the reply is refused.
+        if ($h -eq 'copilot') {
+            Set-OpenQuestion -Fixture $fx -Phase 'lens' -Lens 'architecture-core' -AgendaStatus 'confirmed' -QuestionHash 'q-architecture-4'
+            $outcomesBefore = @(Get-Outcomes $fx | ForEach-Object { [string]$_.recorded_at })
+            $r = Send-TypedReply -Fixture $fx -Reply 'Keep the pipeline; one retry per site.' -CopilotHome $machineCopilot
+            Assert-True ($r.ExitCode -eq 0) "[$h] a session found in COPILOT_HOME without the question - the deployed hook exits 0"
+            Assert-Equal @(Get-Receipts $fx).Count 3 "[$h] a session found in COPILOT_HOME without the question - produces no receipt"
+            $outcomes = @(Get-Outcomes $fx | Where-Object { $outcomesBefore -notcontains [string]$_.recorded_at })
+            Assert-True ($outcomes.Count -eq 1 -and [string]$outcomes[0].reason -eq 'question-not-on-screen') ("[$h] a session found in COPILOT_HOME without the question - refused as not shown (reasons: {0})" -f ((@($outcomes | ForEach-Object { [string]$_.reason })) -join ','))
+        }
+
         # FR-003 through the deployed hook (co-review round 2): a malformed line in the hook-output journal is skipped by
         # the dispatcher's origin check exactly as by the store's reader. Before, the dispatcher read it as an unreadable
         # store, gave every later typed prompt origin 'unknown', and the receipt writer refused them all.
@@ -237,6 +274,8 @@ try {
 }
 finally {
     foreach ($p in $projects.Values) { if ($p -and (Test-Path -LiteralPath $p.Base)) { Remove-Item -LiteralPath $p.Base -Recurse -Force -ErrorAction SilentlyContinue } }
+    $env:COPILOT_HOME = $savedCopilotHome
+    if (Test-Path -LiteralPath $machineCopilot) { Remove-Item -LiteralPath $machineCopilot -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 if ($script:failCount -gt 0) { Write-Host "cross-host-workshop: $($script:failCount) failure(s)" -ForegroundColor Red; exit 1 }

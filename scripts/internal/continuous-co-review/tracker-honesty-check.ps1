@@ -14,6 +14,15 @@ Set-StrictMode -Version Latest
 
 $script:TrackerPathPattern = '^specs/[^/]+/iterations/[^/]+/(state\.md|tasks-progress\.yml)$'
 
+# The shared git reader (Invoke-SpecrewGitNulRecords): loaded when present, from the source tree's extension scripts or
+# a deployed project's .specify copy, as checkpoint-diff-provider.ps1 loads it. Never required at load; the delta read
+# below fails closed without it (feature 207 round 5 sweep, group #15).
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
+}
+
 function Get-ContinuousCoReviewTrackerOnlyDelta {
     # The name-only delta between two REVIEWED trees (git tree objects persist, so both sides
     # are always materializable). TrackerOnly is true only when every changed path is a
@@ -25,17 +34,24 @@ function Get-ContinuousCoReviewTrackerOnlyDelta {
         [Parameter(Mandatory)][string]$ToTreeId
     )
 
-    $result = Invoke-ContinuousCoReviewGit -RepoRoot $RepoRoot -Arguments @('diff', '--name-only', $FromTreeId, $ToTreeId)
-    if ($result.ExitCode -ne 0) {
+    # NUL-separated through the shared reader (feature 207 round 5 sweep, group #15): read as lines, a tracker under a
+    # feature folder git quotes failed the tracker pattern, and a tracker-only delta staled the review.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        return [pscustomobject]@{ Ok = $false; TrackerOnly = $false; Paths = @(); Reason = 'git-reader-unavailable' }
+    }
+    $result = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('diff', '--name-only', '-z', $FromTreeId, $ToTreeId)
+    if (-not $result.Ok) {
         return [pscustomobject]@{ Ok = $false; TrackerOnly = $false; Paths = @(); Reason = 'delta-unresolvable' }
     }
-    $paths = @($result.Output | Where-Object { $_ -and ($_ -notmatch '^(fatal|error):') })
+    $paths = @($result.Records)
     if ($paths.Count -eq 0) {
         return [pscustomobject]@{ Ok = $true; TrackerOnly = $false; Paths = @(); Reason = 'empty-delta' }
     }
     $trackerOnly = $true
+    # Each path is git's, matched as it is: a backslash in it is part of a name, and rewritten, a root file named like a
+    # tracker passed as one (feature 207 round 5 sweep).
     foreach ($p in $paths) {
-        if (($p -replace '\\', '/') -notmatch $script:TrackerPathPattern) { $trackerOnly = $false; break }
+        if ([string]$p -notmatch $script:TrackerPathPattern) { $trackerOnly = $false; break }
     }
     [pscustomobject]@{ Ok = $true; TrackerOnly = $trackerOnly; Paths = $paths; Reason = $(if ($trackerOnly) { 'tracker-only' } else { 'non-tracker-paths' }) }
 }
@@ -46,7 +62,7 @@ function Get-ContinuousCoReviewTreeFileContent {
         [Parameter(Mandatory)][string]$TreeId,
         [Parameter(Mandatory)][string]$Path
     )
-    $result = Invoke-ContinuousCoReviewGit -RepoRoot $RepoRoot -Arguments @('show', ("{0}:{1}" -f $TreeId, (($Path) -replace '\\', '/')))
+    $result = Invoke-ContinuousCoReviewGit -RepoRoot $RepoRoot -Arguments @('show', ("{0}:{1}" -f $TreeId, [string]$Path))
     if ($result.ExitCode -ne 0) { return $null }
     return ($result.Output -join "`n")
 }
@@ -100,7 +116,7 @@ function Get-ContinuousCoReviewAcceptedReviewRecord {
         [Parameter(Mandatory)][string]$TreeId,
         [Parameter(Mandatory)][string]$IterationDirRelative
     )
-    $reviewPath = ("{0}/review.md" -f ($IterationDirRelative -replace '\\', '/')).TrimStart('/')
+    $reviewPath = ("{0}/review.md" -f [string]$IterationDirRelative).TrimStart('/')
     $content = Get-ContinuousCoReviewTreeFileContent -RepoRoot $RepoRoot -TreeId $TreeId -Path $reviewPath
     if ([string]::IsNullOrWhiteSpace($content)) { return $null }
     $overall = if ($content -match '(?m)^\*\*Overall Verdict\*\*:\s*(?<v>[a-z-]+)\s*$') { $Matches['v'] } else { $null }
@@ -125,7 +141,8 @@ function Test-ContinuousCoReviewTrackerReconcileHonest {
     )
 
     foreach ($path in $TrackerPaths) {
-        $normalized = $path -replace '\\', '/'
+        # git's path as it is (feature 207 round 5 sweep): a root file named like a tracker is a non-tracker path.
+        $normalized = [string]$path
         if ($normalized -notmatch $script:TrackerPathPattern) {
             return [pscustomobject]@{ Honest = $false; Reason = ("non-tracker path '{0}' in a tracker-only check" -f $normalized) }
         }

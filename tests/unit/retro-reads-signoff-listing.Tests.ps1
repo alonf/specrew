@@ -74,3 +74,49 @@ Describe 'the retro reads the sign-off listing stored at the review-signoff cros
         $run.output | Should -Match '(?i)could not read'
     }
 }
+
+# Feature 207 E197 (a downstream project): governance accepts a Task Verdicts row marked 'deferred' when it names the
+# decision that deferred the task, the decision is in .squad/decisions.md, and tasks-progress.yml or plan.md marks the task
+# deferred (206 T033, E172). The retro gate must accept the same row by the same rule, or an iteration with an approved
+# deferral can never reach its retrospective.
+Describe 'the retro gate reads a deferred task verdict by the rule governance applies (E197)' {
+    BeforeAll {
+        function script:New-DeferredIteration([string]$Name, [string]$Row, [string]$LedgerStatus = 'deferred', [switch]$NoDecisionEntry) {
+            $dir = script:New-RetroIteration -Name $Name -ListingJson $null
+            [IO.File]::WriteAllText((Join-Path $dir 'review.md'), "# Review`n`n**Overall Verdict**: accepted`n`n## Task Verdicts`n`n| Task | Verdict | Notes |`n| ---- | ------- | ----- |`n$Row`n", $script:Utf8)
+            [IO.File]::WriteAllText((Join-Path $dir 'tasks-progress.yml'), "tasks:`n  T001:`n    status: $LedgerStatus`n", $script:Utf8)
+            $squad = Join-Path $TestDrive "$Name/.squad"
+            New-Item -ItemType Directory -Path $squad -Force | Out-Null
+            $entry = if ($NoDecisionEntry) { '' } else { "### Defer T001`n`n- **Decision ID**: D-007-defer-t001`n- **Status**: approved`n" }
+            [IO.File]::WriteAllText((Join-Path $squad 'decisions.md'), "# Decisions`n`n$entry", $script:Utf8)
+            return $dir
+        }
+    }
+
+    It 'scaffolds the retro for a deferred row that names its decision, with the task deferred in tasks-progress.yml' {
+        $dir = script:New-DeferredIteration -Name 'deferred-ok' -Row '| T001 | deferred | Field evidence needs the device; deferred by decision D-007-defer-t001 |'
+        $run = script:Invoke-RetroScaffold -Directory $dir
+        $run.retro | Should -Not -BeNullOrEmpty -Because $run.output
+    }
+
+    It 'refuses a deferred row that <Case>' -TestCases @(
+        @{ Case = 'names no decision'; Row = '| T001 | deferred | Field evidence needs the device. |'; Status = 'deferred'; NoEntry = $false; Says = 'names\s+no\s+decision' }
+        @{ Case = 'names a decision the ledger does not hold'; Row = '| T001 | deferred | Deferred by decision D-007-defer-t001 |'; Status = 'deferred'; NoEntry = $true; Says = 'does\s+not\s+hold' }
+        @{ Case = 'is not deferred in tasks-progress.yml or plan.md'; Row = '| T001 | deferred | Deferred by decision D-007-defer-t001 |'; Status = 'in-progress'; NoEntry = $false; Says = 'tasks-progress\.yml\s+records\s+its\s+status' }
+    ) {
+        param($Case, $Row, $Status, $NoEntry, $Says)
+        # The refusal is printed as an error record, which the console wraps at its width behind a '|' gutter: the gutter
+        # is taken out and the spacing made single before the sentence is matched.
+        $dir = script:New-DeferredIteration -Name ('deferred-' + ($Case -replace '\W', '-')) -Row $Row -LedgerStatus $Status -NoDecisionEntry:$NoEntry
+        $run = script:Invoke-RetroScaffold -Directory $dir
+        $run.retro | Should -BeNullOrEmpty
+        (($run.output -replace '(?m)^\s*\|\s?', '') -replace '\s+', ' ') | Should -Match $Says
+    }
+
+    It 'still refuses a task marked needs-work' {
+        $dir = script:New-DeferredIteration -Name 'needs-work' -Row '| T001 | needs-work | The parser drops the last line. |'
+        $run = script:Invoke-RetroScaffold -Directory $dir
+        $run.retro | Should -BeNullOrEmpty
+        $run.output | Should -Match "still marked 'needs-work'"
+    }
+}

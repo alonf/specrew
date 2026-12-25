@@ -834,6 +834,13 @@ if (-not (Test-Path -LiteralPath $resolvedProjectPath -PathType Container)) {
 }
 $installedReviewEngineRoot = Join-Path $PSScriptRoot 'internal/continuous-co-review'
 $reviewEngineRoot = $installedReviewEngineRoot
+# Feature 207 E86: name the human authority store before any engine code reads it. A project running the deployed engine
+# has no store beside that engine, and anything there is the project tree's. The store comes from this command's own
+# module (or a pin's, which is this command when pinned), else the installed module - each candidate only when its final
+# path lies outside the project. With none, no root is set, and an engine inside the project refuses as
+# authority-store-unavailable.
+. (Join-Path $installedReviewEngineRoot 'human-authority-store-root.ps1')
+Set-ContinuousCoReviewHumanAuthorityStoreRoot -BootstrapDirectory ([string](Select-ContinuousCoReviewHumanAuthorityStoreRoot -ProjectRoot $resolvedProjectPath -Candidates (@((Join-Path $PSScriptRoot 'internal/bootstrap')) + @(Get-ContinuousCoReviewInstalledStoreRootCandidates))))
 $crewStopKinds = @(@(
         $(if ($null -ne $parsedArgs.DisputeFinding) { 'dispute' })
         $(if ($null -ne $parsedArgs.ProposeDeferFinding) { 'propose-defer' })
@@ -889,8 +896,12 @@ if (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.ReconcileRunId)) {
             -TargetLineage $identity.target_lineage -TargetPort $target -RuntimePort $runtime -ClockPort (New-ReviewSystemClockPort)
         if ($Json) { $reconciled | ConvertTo-Json -Depth 30 }
         else {
-            Write-Host ("review-reconciliation campaign={0} run_id={1} status={2} reason={3}" -f $identity.campaign_id, $identity.run_id, $reconciled.status, $reconciled.reason)
-            if ($null -ne $reconciled.result) { Write-Host ("verdict={0} completion={1} runtime_outcome={2}" -f $reconciled.result.verdict, $reconciled.result.completion, $reconciled.result.runtime_outcome) }
+            # A pinned engine from before E116 has no line builder; the status line is then the whole answer, as it was.
+            $lines = if (Get-Command -Name 'Get-ReviewReconciliationLines' -CommandType Function -ErrorAction SilentlyContinue) {
+                Get-ReviewReconciliationLines -Reconciled $reconciled -CampaignId ([string]$identity.campaign_id) -RunId ([string]$identity.run_id)
+            }
+            else { 'review-reconciliation campaign={0} run_id={1} status={2} reason={3}' -f $identity.campaign_id, $identity.run_id, $reconciled.status, $reconciled.reason }
+            foreach ($line in @($lines)) { Write-Host $line }
         }
         if ([string]$reconciled.status -notin @('complete', 'terminal')) { exit 1 }
         exit 0
@@ -1016,7 +1027,8 @@ if (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.Remediate)) {
                         $landedReset = $null
                         try {
                             $landedReset = Get-SpecrewLandedResetForAllowanceCapture -ProjectRoot $resolvedProjectPath `
-                                -CampaignId ([string]$guardIdentity.campaign_id) -CaptureObservedAt $capturedAllowanceReset.observed_at
+                                -CampaignId ([string]$guardIdentity.campaign_id) -CaptureObservedAt $capturedAllowanceReset.observed_at `
+                                -TurnIdentity $(if ($capturedAllowanceReset.PSObject.Properties['turn_identity']) { [string]$capturedAllowanceReset.turn_identity } else { '' })
                         }
                         catch { $landedReset = $null }
                         if ($null -ne $landedReset) {
@@ -1288,6 +1300,18 @@ if ($Live) {
                     }
                     Assert-SpecrewAuthorityMachineryReady -Action 'record that decision' `
                         -RequiredFunctions @('Get-SpecrewPauseDecisionAuthorization', 'Complete-SpecrewPauseDecisionAuthorization', 'Test-SpecrewInsideAgentSession')
+                    # Feature 207 round 15 (finding-bb754a0a24901bce): the waiting stop may be a halt the human typed between stops,
+                    # stopped before its decision was written. It is finished here from that same line, with the store this path
+                    # just loaded and checked, and they are not asked for it again.
+                    if ([string](Get-ReviewAuthorityProperty -Object $outstanding -Name 'stop_reason') -ceq 'human-halt') {
+                        $finishedHalt = $null
+                        try { $finishedHalt = Invoke-ReviewCampaignHaltLanding -ProjectRoot $resolvedProjectPath -StoreRoot $campaignStoreRoot -CampaignId $answerIdentity.campaign_id -FinishOnly }
+                        catch { $finishedHalt = $null }
+                        if ($null -ne $finishedHalt) {
+                            Write-Host 'The line they already typed to stop the review here is now recorded, and the review is stopped here. Nothing more is needed from them.' -ForegroundColor Green
+                            exit 0
+                        }
+                    }
                 }
                 if ($choice -ceq 'stop-here' -and
                     (Get-Command -Name 'Test-SpecrewInsideAgentSession' -ErrorAction SilentlyContinue) -and
@@ -1297,6 +1321,13 @@ if ($Live) {
                     # SPECREW-AUTHORITY-CONSUMER: pause-decision
                     try { $pauseDecisionAuthorization = Get-SpecrewPauseDecisionAuthorization -ProjectRoot $resolvedProjectPath -Choice $choice -RunId $answeredRunId }
                     catch { $pauseDecisionAuthorization = $null }
+                    # Feature 207 round 14: a typed line that already stopped a round is stamped, and is no decision for this one.
+                    if ($null -ne $pauseDecisionAuthorization -and
+                        (Test-ReviewCampaignStopHereTurnUsed -StoreRoot $campaignStoreRoot -Capture $pauseDecisionAuthorization -CampaignId ([string]$answerIdentity.campaign_id) -RunId $answeredRunId)) {
+                        $null = Complete-SpecrewPauseDecisionAuthorization -ProjectRoot $resolvedProjectPath -Choice $choice -AuthorizationRef 'already-applied'
+                        $pauseDecisionAuthorization = $null
+                        Write-Host 'The line they typed was already applied to an earlier review stop, so it does not answer this one.' -ForegroundColor Yellow
+                    }
                     # Feature 203 T008 step (iii) (FR-025; maintainer ruling 2026-11-09): --pause-choice stop-here only relays the
                     # human's captured, unspent typed line - in a session or at their own terminal alike.
                     if ($null -eq $pauseDecisionAuthorization) {
@@ -1388,6 +1419,11 @@ if ($Live) {
                     if (-not $Json -and -not $Quiet) { Write-Host ("Your answer to the review stop was recorded: {0}" -f [string]$landedAnswer.verdict_text) -ForegroundColor Cyan }
                 }
                 foreach ($skippedAnswer in @($stopLanding.skipped)) {
+                    # Feature 207 round 14: an applied line that was only stamped is no failure to land.
+                    if ([string]$skippedAnswer.reason -ceq 'already-applied') {
+                        if (-not $Json -and -not $Quiet) { Write-Host ("Your answer was already applied: {0}" -f [string]$skippedAnswer.answer.verdict_text) -ForegroundColor Cyan }
+                        continue
+                    }
                     [Console]::Error.WriteLine(("[specrew-review] WARN STOP_ANSWER_NOT_LANDED {0}: {1}" -f [string]$skippedAnswer.reason, [string]$skippedAnswer.answer.verdict_text))
                 }
             }
@@ -1457,6 +1493,10 @@ if ($Live) {
                         $restoredNote = [string](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'slot_restored_note')
                         if (-not [string]::IsNullOrWhiteSpace($restoredNote)) { Write-Host $restoredNote -ForegroundColor Cyan }
                     }
+                    # Feature 207 E215: a run closed because it outlived its duration bound (the machine slept) says so in plain
+                    # words, and that the next round can launch - not only the machine reason above.
+                    $durationBoundNote = [string](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'duration_bound_note')
+                    if (-not [string]::IsNullOrWhiteSpace($durationBoundNote)) { Write-Host $durationBoundNote -ForegroundColor Cyan }
                     if ([string]$campaignRun.result.runtime_outcome -ceq 'timed-out') {
                         $windowText = if ($campaignRun.PSObject.Properties['resolved_timeout_seconds']) { [string]$campaignRun.resolved_timeout_seconds } else { [string]$tos }
                         Write-Host ("The review ran out of time after {0} seconds, so it produced no usable result. Reviews of this size often need a longer window: raise co_review_timeout_seconds in .specrew/config.yml, or pass --timeout-seconds on the next run, then run the review again." -f $windowText) -ForegroundColor Yellow

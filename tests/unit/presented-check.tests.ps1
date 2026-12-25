@@ -452,7 +452,7 @@ try {
     $d16e2 = $json16e2 | ConvertFrom-Json
     Assert-True ([string]$d16e2.draft_source -eq 'none') ("stdin is not read (draft_source '{0}')" -f [string]$d16e2.draft_source)
     $lines16e = @(([string]$d16e2.text) -split '\r?\n')
-    Assert-True (($lines16e -join '|') -ceq (@('approved for before-implement', 'approved for before-implement - <your instructions, on this same line>', 'changes needed: <what to change>', 'discuss prompt 1', '<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement -->') -join '|')) ("a boundary declaration returns the four response lines and the marker from the record ({0})" -f ($lines16e -join ' | '))
+    Assert-True (($lines16e -join '|') -ceq (@('approved for before-implement', 'approved for before-implement - <your instructions, on this same line>', 'changes needed: <what to change>', 'discuss prompt 1', 'Boundary: tasks -> before-implement', '<!-- SPECREW-VERDICT-BOUNDARY: tasks -> before-implement -->') -join '|')) ("a boundary declaration returns the four response lines, the boundary in plain words and the marker from the record ({0})" -f ($lines16e -join ' | '))
 }
 finally {
     foreach ($px in $projects) { try { Remove-Item -LiteralPath $px.Root -Recurse -Force -ErrorAction SilentlyContinue } catch { $null = $_ } }

@@ -10,7 +10,15 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowedReviewTaskVerdicts = @('pass', 'needs-work', 'blocked')
+# Feature 207 E197: a task deferred by a recorded decision may close the review, by the rule governance applies
+# (Get-SpecrewDeferredReviewRowProblems in shared-governance.ps1). This script's own helpers below are defined after the
+# shared ones, and are the ones it uses.
+$sharedGovernancePath = Join-Path $PSScriptRoot 'shared-governance.ps1'
+if (-not (Test-Path -LiteralPath $sharedGovernancePath -PathType Leaf)) {
+    throw "Missing shared governance helper '$sharedGovernancePath'."
+}
+. $sharedGovernancePath
+$allowedReviewTaskVerdicts = @('pass', 'needs-work', 'blocked', 'deferred')
 
 function Add-ScaffoldAction {
     param(
@@ -305,7 +313,12 @@ function Assert-ReviewArtifactReadyForRetro {
     param(
         [Parameter(Mandatory = $true)]
         [AllowEmptyString()]
-        [string[]]$ReviewLines
+        [string[]]$ReviewLines,
+
+        # E197: what a deferred row is checked against, as governance checks it.
+        [AllowEmptyCollection()][object[]]$PlanTasks = @(),
+        [hashtable]$LedgerStatuses = @{},
+        [AllowNull()][string]$ProjectRoot
     )
 
     $overallVerdict = Get-ReviewOverallVerdict -ReviewLines $ReviewLines
@@ -339,7 +352,13 @@ function Assert-ReviewArtifactReadyForRetro {
             throw "review.md contains invalid verdict '$($row.Verdict)' for task '$taskId'."
         }
 
-        if ($verdict -ne 'pass') {
+        if ($verdict -eq 'deferred') {
+            $problems = @(Get-SpecrewDeferredReviewRowProblems -Row $row -TaskId $taskId -PlanTasks $PlanTasks -LedgerStatuses $LedgerStatuses -ProjectRoot $ProjectRoot)
+            if ($problems.Count -gt 0) {
+                throw ("The retrospective was not scaffolded: {0}." -f ($problems -join '; '))
+            }
+        }
+        elseif ($verdict -ne 'pass') {
             throw "review.md task '$taskId' is still marked '$verdict'; resolve review findings before retrospective scaffolding."
         }
 
@@ -457,7 +476,10 @@ if ($phaseRows.Count -eq 0) {
 }
 
 $iterationLabel = Get-IterationLabel -PlanLines $planLines -Fallback (Split-Path -Leaf $resolvedIterationDirectory)
-$reviewOverallVerdict = Assert-ReviewArtifactReadyForRetro -ReviewLines $reviewLines
+# E197: the project root is four folders above specs/<feature>/iterations/<NNN>.
+$retroProjectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $resolvedIterationDirectory)))
+$reviewOverallVerdict = Assert-ReviewArtifactReadyForRetro -ReviewLines $reviewLines -PlanTasks $tasks `
+    -LedgerStatuses (Get-SpecrewLedgerTaskStatuses -IterationDirectory $resolvedIterationDirectory) -ProjectRoot $retroProjectRoot
 $driftSummary = Get-DriftSummary -DriftLines $driftLines
 $signoffListingLines = @(Get-SignoffListingLines -IterationDirectory $resolvedIterationDirectory)
 

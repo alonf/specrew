@@ -120,6 +120,7 @@
         'extensions/specrew-speckit/scripts/deploy-squad-runtime.ps1',
         'extensions/specrew-speckit/scripts/design-decision-store.ps1',
         'extensions/specrew-speckit/scripts/drift-diff.ps1',
+        'extensions/specrew-speckit/scripts/git-status-entries.ps1',
         'extensions/specrew-speckit/scripts/initialize-workshop-controller-state.ps1',
         'extensions/specrew-speckit/scripts/intake/helpers/Detect-RepoStack.ps1',
         'extensions/specrew-speckit/scripts/intake/helpers/Load-CategoryCatalog.ps1',
@@ -133,6 +134,7 @@
         'extensions/specrew-speckit/scripts/live-engine-resolution.ps1',
         'extensions/specrew-speckit/scripts/manage-escalation-state.ps1',
         'extensions/specrew-speckit/scripts/manage-reviewer-regression.ps1',
+        'extensions/specrew-speckit/scripts/managed-file-hash.ps1',
         'extensions/specrew-speckit/scripts/provider-adapter.ps1',
         'extensions/specrew-speckit/scripts/provider-generic.ps1',
         'extensions/specrew-speckit/scripts/provider-github.ps1',
@@ -285,6 +287,7 @@
         'scripts/internal/continuous-co-review/hook-health-receipt.ps1',
         'scripts/internal/continuous-co-review/host-support-doctor.ps1',
         'scripts/internal/continuous-co-review/host-support-tier.ps1',
+        'scripts/internal/continuous-co-review/human-authority-store-root.ps1',
         'scripts/internal/continuous-co-review/inline-review-gate-evaluator.ps1',
         'scripts/internal/continuous-co-review/path-identity.ps1',
         'scripts/internal/continuous-co-review/reparse-tag-policy.ps1',
@@ -422,15 +425,8 @@
         'templates/specify/templates/plan-template.md',
         'templates/specify/templates/spec-template.md',
         'templates/specify/templates/tasks-template.md',
-        'templates/squad/agents/data/charter.md',
-        'templates/squad/agents/data/history.md',
         'templates/squad/agents/implementer/charter.md',
         'templates/squad/agents/implementer/history.md',
-        'templates/squad/agents/laforge/charter.md',
-        'templates/squad/agents/laforge/history.md',
-        'templates/squad/agents/picard/alignment-review-validator-fix.md',
-        'templates/squad/agents/picard/charter.md',
-        'templates/squad/agents/picard/history.md',
         'templates/squad/agents/planner/charter.md',
         'templates/squad/agents/planner/history.md',
         'templates/squad/agents/ralph/charter.md',
@@ -443,10 +439,6 @@
         'templates/squad/agents/scribe/history.md',
         'templates/squad/agents/spec-steward/charter.md',
         'templates/squad/agents/spec-steward/history.md',
-        'templates/squad/agents/troi/charter.md',
-        'templates/squad/agents/troi/history.md',
-        'templates/squad/agents/worf/charter.md',
-        'templates/squad/agents/worf/history.md',
         'templates/squad/identity/now.md',
         'templates/squad/identity/wisdom.md',
         'templates/work-kind/release-validation-record.md',
@@ -456,22 +448,22 @@
     )
     PrivateData = @{
         PSData = @{
-            # Source prerelease state for the 0.40.0 Beta4.1 candidate, published as 'beta41' because a label may
-            # not contain a dot (ruled 2026-10-25). The tag stamps the staged manifest; this line is the dev loop's
+            # Source prerelease state for the 0.40.0 beta44 candidate (feature 207 iteration 1 after beta43, with the first downstream
+            # beta43 fixes; the reviewer session's ruling of 2026-12-21: the release changes land before round 9). Labels stay dotless: a label may not contain a dot (ruled 2026-10-25). The tag stamps the staged manifest; this line is the dev loop's
             # word (ruled 2026-09-11, when a branch-built module oriented as the previous beta). Prerelease is empty
             # for stable; publish-stable stamps it clear from a stable v0.40.0 tag only after a separate promotion gate.
             # The publish-module.yml workflow stamps the actual published version from the git tag at release
             # time. The NEXT feature bumps ModuleVersion + sets a new prerelease label here.
             # NOTE: PowerShell/PSGallery prerelease labels may NOT contain a dot — only [a-zA-Z0-9] and a
             # leading hyphen. Use dotless forms (beta1, rc1); a dotted 'beta.1' normalizes to 'beta1'.
-            Prerelease = 'beta41'
+            Prerelease = 'beta44'
             Tags = @('specrew', 'specification', 'squad', 'ai-workflow', 'governance')
             ProjectUri = 'https://github.com/alonf/specrew'
             LicenseUri = 'https://github.com/alonf/specrew/blob/main/LICENSE'
             # Kept in step with Prerelease above. These notes are what a consumer reads on the gallery
             # page before installing, so a stale label here points them at the wrong release's known
             # limitations - which is the one thing they are reading it for.
-            ReleaseNotes = 'Specrew 0.40.0-beta41 is Beta4.1, the UX stabilization of Beta4: it changes what you see and how often you are stopped, not what governance requires. Your approval is recorded once, keyed by the host''s own message ID; Copilot no longer records everything twice by also running Claude Code''s hooks; a sub-agent''s task text is never taken as your approval. Codex workshop answers are recorded, and a lasting failure is reported in the same turn. The packet is shown once per session, the Stop hook no longer blocks a turn over wording, and the orientation comes before the first question. Status, orientation, resume and specrew start name the same feature; refusals name the step that fixes them; specrew init no longer writes into an enclosing repository. Validated on Claude Code, Codex and Copilot CLI; Cursor and Antigravity are experimental. Seven known limitations (a rare typed approval that records nothing without saying so; three on Copilot: two on its question box and one on packet rendering; a workshop turn that can end without saying what to type; stale guidance after specrew init; a review-coverage block in retro and closeout) are documented at https://github.com/alonf/specrew/releases/tag/v0.40.0-beta41 and the full changelog at https://github.com/alonf/specrew/blob/main/CHANGELOG.md'
+            ReleaseNotes = 'Specrew 0.40.0-beta44: install the module, then commit or stash and run specrew update in each project; a project that skips the update has its next review refused until it does. The update also rewrites the project''s copies of Specrew''s review and agent-task scripts, the crew charters and Specrew''s block in .github/agents/squad.agent.md; commit them with it, and a finished review stays current. A boundary sync no longer stops on an unfixable Markdown finding in Specrew''s block of the Squad coordinator file. Deferring a minor finding now says it is a follow-up that never holds the review open, and an unknown finding id is told so with the id''s shape. The governance check no longer warns handoff-block-missing at every boundary. An approval is no longer checked against an older question when the newer one was stored with escaped characters or in another letter case, and the approval-order check is fast on long conversations. Known issues (approvals on record are checked for the words you typed, not yet for the question they answered; Grok Build, formerly Cursor, runs Specrew''s Claude Code hooks and is recorded as Claude Code; notes written into plan.md after the last review round still count against the review, by design; templates not delivered between builds of one version; ignore rules not refreshed by update) are documented at https://github.com/alonf/specrew/releases/tag/v0.40.0-beta44 and the full changelog at https://github.com/alonf/specrew/blob/main/CHANGELOG.md'
         }
     }
 }

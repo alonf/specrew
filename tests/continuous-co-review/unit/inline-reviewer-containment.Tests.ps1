@@ -12,14 +12,12 @@ BeforeAll {
     $script:RepoRoot = (Resolve-Path "$PSScriptRoot/../../..").Path
     . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1')
     . (Join-Path $script:RepoRoot 'scripts/internal/agent-tasks/isolated-task-launcher.ps1')
-
-    function script:Test-ProcAlive {
-        param([Parameter(Mandatory)][int]$ProcId)
-        try { $null = Get-Process -Id $ProcId -ErrorAction Stop; return $true } catch { return $false }
-    }
+    . (Join-Path $script:RepoRoot 'tests/support/owned-process.ps1')
 }
 
 Describe 'T091 inline reviewer spawn - OS-native containment (one process manager)' {
+
+    AfterEach { Assert-OwnedProcessesEnded }
 
     It 'kills the reviewer GRANDCHILD on timeout (no orphan) and instruments the containment' {
         $wt = Join-Path ([System.IO.Path]::GetTempPath()) ("ccr-t091c-" + [guid]::NewGuid().ToString('N'))
@@ -28,13 +26,14 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
         try {
             # The fake reviewer spawns a long-sleeping GRANDCHILD (hidden on Windows), records its pid,
             # then sleeps past the timeout - the exact shape of the claude/codex grandchild escape.
-            $fakeScript = "`$sp = @{ FilePath='pwsh'; ArgumentList=@('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru=`$true }; if (`$IsWindows) { `$sp.WindowStyle='Hidden' }; `$gc = Start-Process @sp; Set-Content -LiteralPath '$($gcPidFile -replace "'","''")' -Value `$gc.Id; Start-Sleep -Seconds 300"
+            $fakeScript = "`$sp = @{ FilePath='pwsh'; ArgumentList=@('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru=`$true }; if (`$IsWindows) { `$sp.WindowStyle='Hidden' }; `$gc = Start-Process @sp; $(Get-OwnedProcessRecorder -Path $gcPidFile -Variable gc); Start-Sleep -Seconds 300"
             $pwshPath = (Get-Process -Id $PID).Path
             Mock -CommandName Get-ContinuousCoReviewAgentCommand -MockWith {
                 [pscustomobject]@{ file = $pwshPath; pre_args = @('-NoProfile', '-NonInteractive', '-Command', $fakeScript); prompt_via_stdin = $true }
             }
 
-            $r = Invoke-ContinuousCoReviewAgentInWorktree -WorktreePath $wt -Prompt 'review this' -HostName 'claude' -TimeoutSeconds 4
+            # Long enough for two cold PowerShell starts on a loaded machine: the grandchild must exist before the timeout.
+            $r = Invoke-ContinuousCoReviewAgentInWorktree -WorktreePath $wt -Prompt 'review this' -HostName 'claude' -TimeoutSeconds 10
 
             $r.stderr | Should -Be 'timeout'
             # N1 instrumentation: the telemetry names the containment that held the reviewer.
@@ -46,16 +45,11 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
             $r.telemetry.timed_out | Should -BeTrue
 
             Test-Path -LiteralPath $gcPidFile | Should -BeTrue -Because 'the fake reviewer must have recorded the grandchild before the timeout'
-            $gcPid = [int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())
             # Allow the graceful->hard kill to settle, then the grandchild must be GONE.
-            $deadline = (Get-Date).AddSeconds(5)
-            while ((script:Test-ProcAlive -ProcId $gcPid) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 200 }
-            script:Test-ProcAlive -ProcId $gcPid | Should -BeFalse -Because 'the OS-native kill must take the grandchild with the tree (the live-escape class)'
+            Wait-OwnedProcessEnd -Owned @(Read-OwnedProcess -Path $gcPidFile) -Seconds 5 | Should -BeTrue -Because 'the OS-native kill must take the grandchild with the tree (the live-escape class)'
         }
         finally {
-            if (Test-Path -LiteralPath $gcPidFile) {
-                try { Stop-Process -Id ([int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())) -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
-            }
+            Stop-OwnedProcess -RecordPath $gcPidFile
             Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
@@ -84,6 +78,40 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
         }
     }
 
+    It 'says so when it could not look for processes the reviewer left behind (E116)' -Skip:$IsWindows {
+        # The reviewer ends and leaves a child in its group, and the process list cannot be read at that moment. Nothing
+        # may be signalled without a look, so the child stays; the person must hear about it.
+        $wt = Join-Path ([System.IO.Path]::GetTempPath()) ("ccr-e116-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $wt 'bin') -Force | Out-Null
+        $childFile = Join-Path $wt 'child.txt'
+        $savedPath = $env:PATH; $savedError = [Console]::Error; $heard = [IO.StringWriter]::new()
+        try {
+            $realPs = (Get-Command ps -CommandType Application | Select-Object -First 1).Source
+            $fakePs = Join-Path $wt 'bin/ps'
+            [IO.File]::WriteAllText($fakePs, "#!/bin/sh`ncase `"`$*`" in *axo*) exit 1;; esac`nexec $realPs `"`$@`"`n")
+            & chmod +x $fakePs
+            $fakeScript = "`$c = Start-Process -FilePath sleep -ArgumentList 120 -PassThru -RedirectStandardOutput '$wt/o.txt' -RedirectStandardError '$wt/e.txt'; $(Get-OwnedProcessRecorder -Path $childFile -Variable c); [Console]::Out.Write('CLEAN-DONE')"
+            $pwshPath = (Get-Process -Id $PID).Path
+            Mock -CommandName Get-ContinuousCoReviewAgentCommand -MockWith {
+                [pscustomobject]@{ file = $pwshPath; pre_args = @('-NoProfile', '-NonInteractive', '-Command', $fakeScript); prompt_via_stdin = $true }
+            }
+            $env:PATH = (Join-Path $wt 'bin') + ':' + $env:PATH
+            [Console]::SetError($heard)
+
+            $r = Invoke-ContinuousCoReviewAgentInWorktree -WorktreePath $wt -Prompt 'review this' -HostName 'claude' -TimeoutSeconds 60
+
+            $r.exit_code | Should -Be 0
+            $r.telemetry.containment | Should -Be 'pgid'
+            $heard.ToString() | Should -Match ('could not read the process list.*group ' + [int]$r.telemetry.child_pgid)
+            Test-OwnedProcessAlive -Owned (Read-OwnedProcess -Path $childFile) | Should -BeTrue -Because 'nothing is signalled without a look'
+        }
+        finally {
+            [Console]::SetError($savedError); $env:PATH = $savedPath
+            Stop-OwnedProcess -RecordPath $childFile
+            Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     It 'the divergent inline $proc.Kill fallback is DELETED (one kill mechanism)' {
         # N1 acceptance is a DELETION - assert it stays deleted. The only sanctioned kill surfaces in
         # the reviewer-spawn function are the shared containment helpers (process-tree.ps1). Other functions
@@ -107,24 +135,27 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
         $runDir = Join-Path ([System.IO.Path]::GetTempPath()) ('t091-reap-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $runDir -Force | Out-Null
         $gcPidFile = Join-Path $runDir 'gcpid.txt'
-        $childPid = $null
-        $gcPid = $null
+        $child = $null
         try {
             # A live "reviewer": pwsh that spawns its own sleeper child (the tree the reap must take).
-            $reviewerScript = "`$sp = @{ FilePath='pwsh'; ArgumentList=@('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru=`$true }; if (`$IsWindows) { `$sp.WindowStyle='Hidden' }; `$gc = Start-Process @sp; Set-Content -LiteralPath '$($gcPidFile -replace "'","''")' -Value `$gc.Id; Start-Sleep -Seconds 300"
+            $reviewerScript = "`$sp = @{ FilePath='pwsh'; ArgumentList=@('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru=`$true }; if (`$IsWindows) { `$sp.WindowStyle='Hidden' }; `$gc = Start-Process @sp; $(Get-OwnedProcessRecorder -Path $gcPidFile -Variable gc); Start-Sleep -Seconds 300"
             $spawnArgs = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile', '-NonInteractive', '-Command', $reviewerScript); PassThru = $true }
             if ($IsWindows) { $spawnArgs.WindowStyle = 'Hidden' }
             $reviewer = Start-Process @spawnArgs
             $childPid = [int]$reviewer.Id
+            $child = ConvertTo-OwnedProcess -Process $reviewer
 
             $deadline = (Get-Date).AddSeconds(15)
             while (-not (Test-Path -LiteralPath $gcPidFile) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 150 }
             Test-Path -LiteralPath $gcPidFile | Should -BeTrue
-            $gcPid = [int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())
+            $grandchild = Read-OwnedProcess -Path $gcPidFile
 
             # status.json as the heartbeat would leave it (child_pgid null here: the fake reviewer was
             # not setsid-spawned; the tree-kill path must still take the whole tree via the walk).
-            ([pscustomobject]@{ status = 'running'; reviewer_telemetry = [pscustomobject]@{ child_pid = $childPid; child_pgid = $null; containment = 'tree-kill' } } |
+            # E114: the telemetry carries the reviewer's start time beside its PID, as the product writes it; the reaper
+            # kills only a process whose start matches.
+            $childStartedAt = $reviewer.StartTime.ToUniversalTime().ToString('o')
+            ([pscustomobject]@{ status = 'running'; reviewer_telemetry = [pscustomobject]@{ child_pid = $childPid; child_pgid = $null; child_started_at = $childStartedAt; containment = 'tree-kill' } } |
                 ConvertTo-Json -Depth 6) | Set-Content -LiteralPath (Join-Path $runDir 'status.json') -Encoding UTF8
 
             # The registry of a DEAD entry: supervisor_pid points at a process that no longer exists.
@@ -138,21 +169,16 @@ Describe 'T091 inline reviewer spawn - OS-native containment (one process manage
 
             $null = Stop-SpecrewIsolatedTask -RegistryPath $regPath -Reason 'crashed'
 
-            $deadline = (Get-Date).AddSeconds(10)
-            while (((script:Test-ProcAlive -ProcId $childPid) -or (script:Test-ProcAlive -ProcId $gcPid)) -and ((Get-Date) -lt $deadline)) {
-                Start-Sleep -Milliseconds 200
-            }
-            script:Test-ProcAlive -ProcId $childPid | Should -BeFalse -Because 'the reaper must kill the reviewer via the telemetry child_pid'
-            script:Test-ProcAlive -ProcId $gcPid | Should -BeFalse -Because 'the tree walk must take the grandchild too'
+            $null = Wait-OwnedProcessEnd -Owned @($child, $grandchild) -Seconds 10
+            Test-OwnedProcessAlive -Owned $child | Should -BeFalse -Because 'the reaper must kill the reviewer via the telemetry child_pid'
+            Test-OwnedProcessAlive -Owned $grandchild | Should -BeFalse -Because 'the tree walk must take the grandchild too'
 
             $regEnd = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
             $regEnd.status | Should -Be 'crashed'
             $regEnd.terminal_reason | Should -Be 'crashed'
         }
         finally {
-            foreach ($p in @($childPid, $gcPid)) {
-                if ($p) { try { Stop-Process -Id ([int]$p) -Force -ErrorAction SilentlyContinue } catch { $null = $_ } }
-            }
+            Stop-OwnedProcess -Owned $child -RecordPath $gcPidFile
             Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }

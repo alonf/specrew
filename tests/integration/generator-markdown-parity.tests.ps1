@@ -133,6 +133,36 @@ No drift recorded.
     else {
         Write-Pass 'the reviewer-artifact generator emits markdown that passes the repository''s own required lint'
     }
+
+    # Feature 207 E182 (the reviewer session's ruling, 20 Dec): THE COORDINATOR FRAGMENT, AS COMPOSED. The update writes
+    # squad-templates/coordinator/specrew-governance.md into the project's Squad coordinator file as a managed block. That
+    # file uses fenced code blocks, so an indented block in the fragment (rules "14A." and "14B." were not list items, and
+    # their nested lines read as indented code) fails MD046 in the composed file, which `--fix` cannot repair, and a
+    # downstream boundary sync that lints it stops. Linted alone, the fragment's own blocks are consistently indented and
+    # pass. Composed here as the update composes it: the block markers, after a fenced block.
+    $fragment = Join-Path $repoRoot 'extensions/specrew-speckit/squad-templates/coordinator/specrew-governance.md'
+    $composedDir = Join-Path $scratch 'composed'
+    New-Item -ItemType Directory -Path $composedDir -Force | Out-Null
+    $fence = '```'
+    $composed = "# Squad coordinator`n`nA coordinator file with its own fenced example:`n`n${fence}text`nexample`n${fence}`n`n" +
+        "<!-- >>> specrew-managed specrew-governance >>> -->`n" + ([IO.File]::ReadAllText($fragment).TrimEnd() -replace "`r`n", "`n") +
+        "`n<!-- <<< specrew-managed specrew-governance <<< -->`n"
+    [IO.File]::WriteAllText((Join-Path $composedDir 'squad.agent.md'), $composed, [Text.UTF8Encoding]::new($false))
+    Push-Location -LiteralPath $composedDir
+    try { $composedRaw = & markdownlint -c $mdConfig 'squad.agent.md' 2>&1; $composedExit = $LASTEXITCODE }
+    finally { Pop-Location }
+    $composedRules = @(@($composedRaw | ForEach-Object { [string]$_ }) | ForEach-Object { if ($_ -match '(MD\d{3})') { $Matches[1] } } | Sort-Object -Unique)
+    Write-Measured ("composed coordinator block: markdownlint exit={0}; rules={1}" -f $composedExit, ($composedRules -join ', '))
+    if ($composedExit -ne 0 -and $composedRules.Count -eq 0) {
+        Write-Inconclusive ("markdownlint exited {0} on the composed coordinator block but named no MD rule. Raw: {1}" -f $composedExit, (@($composedRaw) -join ' | '))
+    }
+    elseif ($composedExit -ne 0) {
+        foreach ($v in (@($composedRaw | ForEach-Object { [string]$_ } | Where-Object { $_ -match 'MD\d{3}' }) | Select-Object -First 6)) { Write-Host ("       {0}" -f $v.Trim()) -ForegroundColor DarkYellow }
+        Write-Red ("the coordinator governance fragment, composed into a coordinator file that uses fenced blocks, fails the repository's own lint ({0})" -f ($composedRules -join ', '))
+    }
+    else {
+        Write-Pass 'the coordinator governance fragment, composed into a coordinator file that uses fenced blocks, passes the repository''s own lint'
+    }
 }
 finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue

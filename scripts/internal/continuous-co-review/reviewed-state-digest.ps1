@@ -6,6 +6,17 @@ Set-StrictMode -Version Latest
 if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathCaseSensitive' -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot 'path-identity.ps1')
 }
+# The shared git readers (feature 207 round 5 sweep, groups #13 and #14). Every git read whose output is used as paths goes
+# through the NUL reader, which runs git in its own process decoded as UTF-8: PowerShell's native pipe decodes by the
+# console's code page, so on a console that is not UTF-8 a -z read still garbled a non-ASCII name. Loaded WHEN PRESENT,
+# from the extension's scripts folder only - the source tree's, or a deployed project's .specify copy - the same as
+# worktree-navigator.ps1; the digest and its key fail closed at call time without it. Never required at load: a hard
+# dependency made the whole deployed runtime fail to load (Specrew CI red on 7974d1f2d, co-review-deploy-completeness).
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
+}
 
 # T065 / FR-025 / SEC-002: content-addressed reviewed-state identity.
 #
@@ -93,10 +104,15 @@ function Test-ContinuousCoReviewDigestPathDenied {
         # Root whose VOLUME decides case semantics. Case sensitivity is a volume property, not an
         # OS-family one; undetermined resolves to 'distinct' so this predicate strips LESS and can
         # never remove a case-distinct reviewable path from the identity.
-        [string] $CaseRoot = '.'
+        [string] $CaseRoot = '.',
+
+        # The path is one git gave, which always separates with '/': a backslash in it is part of a file's name (legal
+        # off Windows) and is kept. Rewritten, the root file `.specrew\notes.md` read as machinery under `.specrew/`
+        # (feature 207 round 5 sweep, the backslash group). Without it the path is read as a Windows file-system path.
+        [switch] $FromGit
     )
 
-    $normalized = ($Path -replace '\\', '/').TrimEnd('/')
+    $normalized = if ($FromGit) { ([string]$Path).TrimEnd('/') } else { ($Path -replace '\\', '/').TrimEnd('/') }
     if ([string]::IsNullOrWhiteSpace($normalized)) {
         return $true
     }
@@ -219,7 +235,9 @@ function Invoke-ContinuousCoReviewGitPathBatch {
     # Called directly: the file-scope load above guarantees the primitive. The former per-path
     # `Get-Command` guard carried a hand-copied second implementation of it, which is the
     # duplicate-rule problem the primitive exists to remove (DRIFT-198-I009-018).
-    $literalPaths = @($Paths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ })
+    # -FromGit: every caller passes paths git gave, and a backslash in one is part of its name - rewritten, the batch
+    # named a different file (feature 207 round 5 sweep, the backslash group).
+    $literalPaths = @($Paths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ -FromGit })
     for ($i = 0; $i -lt $literalPaths.Count; $i += $ChunkSize) {
         $end = [Math]::Min($i + $ChunkSize, $literalPaths.Count) - 1
         $chunk = @($literalPaths[$i..$end])
@@ -235,27 +253,61 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
     # listing or a listed file's stat, and the key with it. Returns '' when it cannot be built, and '' never
     # matches a stored key.
     param([Parameter(Mandatory)][string] $RepoRoot, [string[]] $ExcludedPathPatterns = @())
+    # Without the shared reader there is no key: '' never matches a stored key, and nothing is cached under it.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return '' }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return '' }
     try {
         Push-Location -LiteralPath $RepoRoot
         try {
             $head = ([string](& git rev-parse HEAD 2>$null)).Trim()
             if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) { return '' }
-            $rawStatus = & git status --porcelain=v1 -z --untracked-files=all 2>$null
-            if ($LASTEXITCODE -ne 0) { return '' }
+            # GIT'S PATHS ARE RELATIVE TO THE REPOSITORY'S TOP LEVEL, not to $RepoRoot, which can be a project nested
+            # inside its repository (review round 6, finding-0df8fa627c2e5d36). The top level is read once, raw, and
+            # every listed file is found from it with [IO.Path]::Combine, which keeps git's spelling: Join-Path reads a
+            # '\' in a name as a separator off Windows. Without the top level there is no key, so no cached digest is
+            # reused; falling back to $RepoRoot would stat the wrong files in a nested project.
+            $topRun = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--show-toplevel')
+            if (-not $topRun.Ok -or [string]::IsNullOrEmpty([string]$topRun.Value)) { return '' }
+            $gitTop = [string]$topRun.Value
+            # Through the shared NUL reader (UTF-8 whatever the console's code page; feature 207 round 5 sweep, #13): a
+            # garbled name failed File.Exists below, its size and mtime left the key, and a further edit reused a stale
+            # digest.
+            $statusRun = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('status', '--porcelain=v1', '-z', '--untracked-files=all')
+            if (-not $statusRun.Ok) { return '' }
+            $rawStatus = @($statusRun.Records)
             $parts = [System.Collections.Generic.List[string]]::new()
             $parts.Add('head=' + $head)
             $parts.Add('exclusions=' + (@($ExcludedPathPatterns) -join '|'))
-            $entries = @(ConvertFrom-ContinuousCoReviewNulList -Raw $rawStatus | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_.Length -ge 4 })
+            # A rename or copy is written "XY <new>\0<old>\0": its second record is the SOURCE path, consumed with its
+            # entry and kept in the entry's line, never read as another "XY path" entry - which cut three characters off
+            # it (feature 207 round 2 sweep, reader 10).
+            $records = @($rawStatus)
+            $entries = [System.Collections.Generic.List[object]]::new()
+            for ($recordIndex = 0; $recordIndex -lt $records.Count; $recordIndex++) {
+                $record = [string]$records[$recordIndex]
+                if ([string]::IsNullOrWhiteSpace($record) -or $record.Length -lt 4) { continue }
+                $source = ''
+                if ($record.Substring(0, 2) -cmatch '[RC]' -and $recordIndex + 1 -lt $records.Count) {
+                    $recordIndex++
+                    $source = [string]$records[$recordIndex]
+                }
+                $entries.Add([pscustomobject]@{ Status = $record.Substring(0, 2); Path = $record.Substring(3); Source = $source })
+            }
             # THE INDEX MODE IS PART OF THE KEY (R1, the independent review of ebb7597f). `git update-index
             # --chmod=+x` on a staged file under core.filemode=false changes the tree identity and nothing this key
             # used to read: not the porcelain letters, not the bytes, not the size, not the mtime. One `ls-files
-            # -s` over the listed paths carries the mode the tree will carry.
-            $indexModes = @{}
-            $listedPaths = @($entries | ForEach-Object { $_.Substring(3) } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            # -s` over the listed paths carries the mode the tree will carry. Keyed ORDINALLY (review round 7,
+            # finding-cfee449e4a05f2cf): a PowerShell hashtable compares keys without case, so on a case-sensitive
+            # checkout 'src/foo.sh' overwrote the mode of 'src/Foo.sh' and a chmod of the first left the key unchanged.
+            $indexModes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+            $listedPaths = @($entries | ForEach-Object { [string]$_.Path } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             if ($listedPaths.Count -gt 0) {
-                $rawStage = & git ls-files -s -z -- @listedPaths 2>$null
-                if ($LASTEXITCODE -eq 0) {
-                    foreach ($stageEntry in (ConvertFrom-ContinuousCoReviewNulList -Raw $rawStage)) {
+                # git's own names, passed back as literal pathspecs through the one primitive: a name holding '*', '?' or
+                # '[' is that file. Run from the top level, where a pathspec and the names ls-files prints are relative
+                # to the same folder as the porcelain paths, so the modes are keyed by the listed path (round 6).
+                $stageRun = Invoke-SpecrewGitNulRecords -ProjectRoot $gitTop -Arguments (@('ls-files', '-s', '-z', '--') + @($listedPaths | ForEach-Object { ConvertTo-ContinuousCoReviewLiteralPathspec -Path $_ -FromGit }))
+                if ($stageRun.Ok) {
+                    foreach ($stageEntry in @($stageRun.Records)) {
                         # "<mode> <sha> <stage>\t<path>"
                         $tab = $stageEntry.IndexOf([char]9)
                         if ($tab -lt 0) { continue }
@@ -265,10 +317,11 @@ function Get-ContinuousCoReviewDigestWorktreeKey {
                 }
             }
             foreach ($entry in $entries) {
-                $status = $entry.Substring(0, 2)
-                $relative = $entry.Substring(3)
+                # the source path joins the status letters, so a rename from a different source keys differently
+                $status = if ([string]::IsNullOrEmpty([string]$entry.Source)) { [string]$entry.Status } else { '{0}<{1}' -f $entry.Status, $entry.Source }
+                $relative = [string]$entry.Path
                 $stat = ''
-                $full = Join-Path $RepoRoot $relative
+                $full = [IO.Path]::Combine($gitTop, $relative)
                 if ([IO.File]::Exists($full)) {
                     $info = [IO.FileInfo]::new($full)
                     $stat = '{0}:{1}' -f $info.Length, $info.LastWriteTimeUtc.Ticks
@@ -295,8 +348,13 @@ function Get-ContinuousCoReviewDigestCachePath {
     try {
         Push-Location -LiteralPath $RepoRoot
         try {
-            $gitPath = ([string](& git rev-parse --git-path 'specrew-reviewed-state-digest-cache.json' 2>$null)).Trim()
-            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($gitPath)) { return '' }
+            # Feature 207 round 5 sweep (D): through the shared single-value reader (its own process, UTF-8, only the
+            # final newline removed). In a linked worktree git answers with an absolute path under the main repository's
+            # git dir, which the native pipe decoded by the console's code page. Without the reader, no cache path.
+            if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) { return '' }
+            $gitPathRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--git-path', 'specrew-reviewed-state-digest-cache.json')
+            $gitPath = if ($gitPathRead.Ok) { [string]$gitPathRead.Value } else { '' }
+            if ([string]::IsNullOrEmpty($gitPath)) { return '' }
             if (-not [IO.Path]::IsPathRooted($gitPath)) { $gitPath = [IO.Path]::GetFullPath((Join-Path $RepoRoot $gitPath)) }
             return $gitPath
         }
@@ -326,6 +384,12 @@ function Get-ContinuousCoReviewReviewedStateDigest {
     )
 
     $resolvedRepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+
+    # Fail closed without the shared git reader: the digest reads its index listings through it, never through the
+    # console's code page (feature 207 round 5 sweep).
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        return New-ContinuousCoReviewDigestResult -Ok $false -FailureReason "git-reader-unavailable: Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts; run 'specrew update' to restore it" -ExcludedPathPatterns $ExcludedPathPatterns
+    }
 
     # THE DIGEST IS CACHED BY WORKTREE STATE (PRED-BETA4-018). Measured on the self-host repo: 18-37 s per
     # computation, inside a Stop hook whose whole budget is 20 s shared by three providers - the conformance
@@ -426,9 +490,11 @@ function Get-ContinuousCoReviewReviewedStateDigest {
         $execBitPaths = @()
         $coreFilemode = ([string](& git config --get core.filemode 2>$null)).Trim()
         if ($coreFilemode -ieq 'false') {
-            $rawIndexEntries = & git ls-files -z -s 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                foreach ($indexEntry in (ConvertFrom-ContinuousCoReviewNulList -Raw $rawIndexEntries)) {
+            # Through the shared NUL reader (feature 207 round 5 sweep, #14): decoded by a console that is not UTF-8, a
+            # non-ASCII 100755 path failed Test-Path below and lost its exec bit in the digest tree.
+            $indexRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedRepoRoot -Arguments @('ls-files', '-z', '-s')
+            if ($indexRun.Ok) {
+                foreach ($indexEntry in @($indexRun.Records)) {
                     if ($indexEntry -match '^100755 [0-9a-f]{40,64} \d\t(.+)$') { $execBitPaths += $Matches[1] }
                 }
             }
@@ -439,11 +505,15 @@ function Get-ContinuousCoReviewReviewedStateDigest {
         # and executable modes without mutating the caller's index. `git add -A` then overlays
         # the current working tree and adds only untracked NON-IGNORED files. Starting from an
         # empty temporary index would incorrectly drop tracked-but-ignored paths.
-        $realIndexOutput = & git rev-parse --git-path index 2>$null
-        if ($LASTEXITCODE -ne 0) {
+        # Feature 207 round 5 sweep (D): the real index's path through the shared single-value reader (its own process,
+        # UTF-8, only the final newline removed). In a linked worktree git answers with an absolute path under the main
+        # repository's git dir; decoded by the console's code page it named no file, the seed below was skipped, and
+        # tracked-but-ignored files silently left the reviewed identity.
+        $realIndexRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedRepoRoot -Arguments @('rev-parse', '--git-path', 'index')
+        if (-not $realIndexRead.Ok -or [string]::IsNullOrEmpty([string]$realIndexRead.Value)) {
             return New-ContinuousCoReviewDigestResult -Ok $false -FailureReason 'git-index-path-unavailable' -ExcludedPathPatterns $canonicalExclusions
         }
-        $realIndexPath = ([string](@($realIndexOutput) | Select-Object -First 1)).Trim()
+        $realIndexPath = [string]$realIndexRead.Value
         if (-not [IO.Path]::IsPathRooted($realIndexPath)) {
             $realIndexPath = [IO.Path]::GetFullPath((Join-Path $resolvedRepoRoot $realIndexPath))
         }
@@ -460,7 +530,8 @@ function Get-ContinuousCoReviewReviewedStateDigest {
             # Only restore paths still present in the working tree: update-index aborts a whole
             # chunk on the first missing path (deleted-in-worktree file), and the batch helper
             # swallows that failure — which would leave later paths in the chunk unrestored.
-            $execBitPaths = @($execBitPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+            # Path.Combine, not a PowerShell path cmdlet: off Windows those turn a backslash in a name git gave into '/'.
+            $execBitPaths = @($execBitPaths | Where-Object { [IO.File]::Exists([IO.Path]::Combine($resolvedRepoRoot, [string]$_)) })
             Invoke-ContinuousCoReviewGitPathBatch -GitArgs @('update-index', '--chmod=+x') -Paths $execBitPaths
         }
 
@@ -474,8 +545,12 @@ function Get-ContinuousCoReviewReviewedStateDigest {
         # This uses the MINIMAL strip list, NOT the broad denylist, so tracked SOURCE - even a
         # file named `keymap.key` or a script in `bin/` - stays in the tree-id and its drift is
         # detected (the 145 correctness false-allow fix).
-        $rawStaged = & git ls-files -z 2>$null
-        if ($LASTEXITCODE -eq 0) {
+        # Through the shared NUL reader (feature 207 round 5 sweep, #14), which inherits GIT_INDEX_FILE and so lists the
+        # temporary index: decoded by a console that is not UTF-8, a non-ASCII machinery path was garbled, its batched
+        # `git rm --cached` matched nothing and failed, and that path - with every path in its batch - stayed in the tree.
+        $stagedRun = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedRepoRoot -Arguments @('ls-files', '-z')
+        $rawStaged = @($stagedRun.Records)
+        if ($stagedRun.Ok) {
             # Collect the genuinely-non-source staged paths, then drop them from the index in BATCHED
             # git calls (NOT one `git rm --cached` per path - the ~24s O(files) fan-out on .specify).
             #
@@ -507,14 +582,22 @@ function Get-ContinuousCoReviewReviewedStateDigest {
                 else { $everyPathNeedsThePredicate = $true; break }
             }
             $toStrip = @()
-            foreach ($staged in (ConvertFrom-ContinuousCoReviewNulList -Raw $rawStaged)) {
+            foreach ($staged in $rawStaged) {
                 if (-not $everyPathNeedsThePredicate -and -not [string]::IsNullOrWhiteSpace($staged)) {
-                    $firstSegment = (($staged -replace '\\', '/').TrimStart('/')).Split('/')[0]
+                    # git's path as it is: a backslash in it is part of a name, never a separator.
+                    $firstSegment = (([string]$staged).TrimStart('/')).Split('/')[0]
                     if (-not $deniableFirstSegments.Contains($firstSegment)) { continue }
                 }
-                if (Test-ContinuousCoReviewDigestPathDenied -Path $staged -Denylist $stripList -LiteralPath $machineryPaths -CaseRoot $resolvedRepoRoot) {
+                if (Test-ContinuousCoReviewDigestPathDenied -Path $staged -Denylist $stripList -LiteralPath $machineryPaths -CaseRoot $resolvedRepoRoot -FromGit) {
                     $toStrip += $staged
                 }
+            }
+            # Feature 207 E211 (reopened by round 11): off Windows Specrew's own lock files stay on disk after release, untracked
+            # in a project whose .gitignore predates the ignore lines; one appearing after a review would make the reviewed
+            # state look changed. Matched by exact name, one regex a path, not through the strip globs above: a glob that is
+            # not a '/**' subtree sends every path through the predicate (PRED-BETA4-018).
+            if (Get-Command -Name 'Test-SpecrewLockFilePath' -ErrorAction SilentlyContinue) {
+                $toStrip += @($rawStaged | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) -and (Test-SpecrewLockFilePath -Path ([string]$_)) -and $toStrip -cnotcontains [string]$_ })
             }
             Invoke-ContinuousCoReviewGitPathBatch -GitArgs @('rm', '--cached', '--quiet') -Paths $toStrip
         }

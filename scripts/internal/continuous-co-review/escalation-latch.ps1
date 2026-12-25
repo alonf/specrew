@@ -101,11 +101,16 @@ function Get-ContinuousCoReviewTranscriptTurns {
     # ConversationCaptureAccessor helpers (schema variance across claude/codex/cursor/copilot), lazy-loading them
     # if the navigator's context did not. Fail-open to @() -> the latch then default-denies (keeps blocking), so a
     # transcript-format surprise can only ever leave the block intact, never silence one.
-    param([string]$TranscriptPath, [int]$MaxLines = 400)
+    # Feature 207 E86: the accessor comes from the store root the entry point set (or beside this engine only when the
+    # engine lies outside -ProjectRoot), never from the project tree; one that cannot be resolved reads no turns.
+    param([string]$TranscriptPath, [int]$MaxLines = 400, [AllowNull()][AllowEmptyString()][string]$ProjectRoot)
     if ([string]::IsNullOrWhiteSpace($TranscriptPath)) { return @() }
     if (-not (Get-Command -Name 'Get-SpecrewTranscriptTailLines' -ErrorAction SilentlyContinue)) {
         try {
-            $acc = Join-Path (Split-Path $PSScriptRoot -Parent) (Join-Path 'bootstrap' 'ConversationCaptureAccessor.ps1')
+            if (-not (Get-Command -Name 'Resolve-ContinuousCoReviewHumanAuthorityStoreDirectory' -ErrorAction SilentlyContinue)) {
+                . (Join-Path $PSScriptRoot 'human-authority-store-root.ps1')
+            }
+            $acc = Join-Path (Resolve-ContinuousCoReviewHumanAuthorityStoreDirectory -ProjectRoot $ProjectRoot) 'ConversationCaptureAccessor.ps1'
             if (Test-Path -LiteralPath $acc -PathType Leaf) { . $acc }
         }
         catch { $null = $_ }

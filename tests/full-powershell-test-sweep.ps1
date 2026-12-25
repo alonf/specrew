@@ -91,6 +91,16 @@ $fileTimeoutOverrides = @{
     # 202's message-identity suite measured 196 seconds alone and crossed the 420-second bound in the
     # four-way census on 56c8829f
     'tests\unit\message-identity.tests.ps1' = 600
+    # 207 (E101): the beta42 census on 49f6425cb timed these two and validator-hardening-iteration2 (below) out at 420
+    # seconds under the four-way overlap. deployed-engine-launch measured 469.6 seconds alone; E101 splits the slow suites.
+    'tests\integration\validation-contract-lane.ps1' = 600
+    'tests\unit\deployed-engine-launch.tests.ps1' = 900
+    # 207 (E101, E107): the second beta42 census (dry run 49267989980) timed these out at 600 and 420 seconds. Alone
+    # on a machine about half the runner's speed: 1,453.6 and 380.3 seconds. Both run validate-governance over a fixture
+    # the same size as at beta41, so the validator itself is several times slower (E107). The maintainer's words of
+    # 14:52 on 14 Dec 2026: "Yes, 1,800 s and 900 s (Recommended)".
+    'tests\integration\validator-hardening-iteration2.ps1' = 1800
+    'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 900
 }
 
 # These suites launch enough nested repositories/processes that overlapping them with three other
@@ -106,7 +116,10 @@ foreach ($relativePath in @(
         'tests\continuous-co-review\unit\isolated-task-launcher.Tests.ps1',
         'tests\bootstrap\HookRenderDedupe.Tests.ps1',
         'tests\integration\code-rules-skill-multihost.tests.ps1',
-        'tests\integration\product-domain-multihost.tests.ps1')) {
+        'tests\integration\product-domain-multihost.tests.ps1',
+        # 207 (E106): a wall-clock budget measures the machine when three other files share it - 838 ms alone,
+        # 2,357 ms in the beta42 census on the same code; the fastest of five runs still fails under sustained load.
+        'tests\integration\feature-018-render-budget.ps1')) {
     [void]$serialRelativePaths.Add($relativePath)
 }
 

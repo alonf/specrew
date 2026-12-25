@@ -11,6 +11,14 @@ if (-not (Get-Command -Name 'Resolve-ContinuousCoReviewDesignContextSelection' -
 # HARD dependency (DRIFT-198-I009-018): absent, the machinery dedup silently compared with a
 # DIFFERENT case rule instead of the worktree's own.
 if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathCaseSensitive' -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'path-identity.ps1') }
+# The shared git reader (Invoke-SpecrewGitNulRecords): loaded when present, from the source tree's extension scripts or
+# a deployed project's .specify copy, as checkpoint-diff-provider.ps1 loads it. Never required at load; each reader
+# below fails closed without it (feature 207 round 5 sweep, groups #16 and #17).
+if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+    $specrewGitReaders = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not [string]::IsNullOrWhiteSpace([string]$specrewGitReaders)) { try { . $specrewGitReaders } catch { $null = $_ } }
+}
 
 function Invoke-WorktreeReviewerGitCapture {
     param(
@@ -106,20 +114,24 @@ function Get-ContinuousCoReviewMachineryPaths {
         # Linux/macOS worktree, let an ignored directory drop a DISTINCT non-ignored directory whose
         # path differs only by case - under-stripping real deployed machinery into the candidate.
         $ignored = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        # Read NUL-separated through the shared reader, and no path trimmed (feature 207 round 5 sweep, group #16): read
+        # as lines, an ignored folder whose name git quotes, or whose leading space the trim lost, never matched its own
+        # input and stayed on the machinery list. Without the reader nothing is dropped - the list strips more, never
+        # less.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return @($candidates) }
         try {
-            # Pass paths as ARGUMENTS in chunks; never pipe them to git's stdin. Writing hundreds of
-            # paths in while git writes matches back deadlocks the moment its stdout buffer fills -
-            # the same pipe-deadlock class as DRIFT-198-I009-001.
+            # The paths go in on git's stdin (`check-ignore` gives NUL-separated output only with --stdin), through the
+            # shared reader, which drains git's stdout and stderr while it writes - writing paths in while git writes
+            # matches back otherwise deadlocks the moment a pipe fills, the DRIFT-198-I009-001 class that made this
+            # site pass paths as arguments before. Kept in chunks of 100.
             for ($offset = 0; $offset -lt $candidates.Count; $offset += 100) {
                 $end = [Math]::Min($offset + 100, $candidates.Count) - 1
                 $chunk = @($candidates[$offset..$end])
-                $output = & git -C $RepoRoot check-ignore -- @chunk 2>$null
+                $run = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('check-ignore', '--stdin', '-z') -InputRecords $chunk
                 # exit 0 = some ignored, 1 = none ignored; anything else is a real failure.
-                if ($LASTEXITCODE -gt 1) { return @($candidates) }
-                foreach ($line in @($output)) {
-                    $trimmed = ([string]$line).Trim().Replace('\', '/')
-                    if (-not [string]::IsNullOrWhiteSpace($trimmed)) { $null = $ignored.Add($trimmed) }
-                }
+                if ($run.ExitCode -eq 1) { continue }
+                if (-not $run.Ok) { return @($candidates) }
+                foreach ($record in @($run.Records)) { $null = $ignored.Add(([string]$record).Replace('\', '/')) }
             }
         }
         catch { return @($candidates) }
@@ -255,8 +267,18 @@ function Write-ContinuousCoReviewProcessContext {
     New-Item -ItemType Directory -Path $procDir -Force | Out-Null
     # FR-009 origin-path hygiene: the origin roots whose absolute form must never appear in the
     # reviewer's context - the governance RepoRoot AND the git top-level (nested-project safe).
+    # Feature 207 round 5 sweep (D): the top level through the shared single-value reader (its own process, UTF-8, only
+    # the final newline removed), untrimmed. Through the native pipe a console whose code page is not UTF-8 decoded a
+    # repository folder named 'café' wrongly, and its absolute path was never scrubbed from the reviewer's copies.
     $originRoots = @($RepoRoot)
-    try { $gitTop = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null); if (-not [string]::IsNullOrWhiteSpace($gitTop)) { $originRoots += $gitTop.Trim() } } catch { $null = $_ }
+    if (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue) {
+        $gitTopRead = Invoke-SpecrewGitValue -ProjectRoot $RepoRoot -Arguments @('rev-parse', '--show-toplevel')
+        if ($gitTopRead.Ok -and -not [string]::IsNullOrEmpty([string]$gitTopRead.Value)) { $originRoots += [string]$gitTopRead.Value }
+    }
+    else {
+        # Without the reader the native read stays, as before, so the scrub never loses the top level.
+        try { $gitTop = (& git -C $RepoRoot rev-parse --show-toplevel 2>$null); if (-not [string]::IsNullOrWhiteSpace($gitTop)) { $originRoots += $gitTop.Trim() } } catch { $null = $_ }
+    }
 
     $featureDir = $null; $phase = $null
     $fj = Join-Path $RepoRoot '.specify/feature.json'
@@ -626,9 +648,23 @@ function New-ContinuousCoReviewStrippedWorktree {
         [string]$EphemeralRoot,
         [AllowEmptyString()][string]$SourceTreeId
     )
+    # The changed paths below are read through the shared git reader; without it nothing is materialized (feature 207
+    # round 5 sweep, group #17).
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue) -or -not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        throw "review-changed-paths-unavailable: Specrew's shared git reader (git-status-entries.ps1) is missing from the extension scripts; run 'specrew update' to restore it."
+    }
     $resolved = (Resolve-Path -LiteralPath $RepoRoot).Path
-    $gitRoot = (& git -C $resolved rev-parse --show-toplevel 2>$null).Trim()
-    $prefix = (& git -C $resolved rev-parse --show-prefix 2>$null).Trim().TrimEnd('/')   # '' when project == git root
+    # The top level, the prefix and the subtree's tree id through the shared single-value reader (its own process, UTF-8,
+    # only the final newline removed; feature 207 round 5 sweep, D), the prefix untrimmed but for git's one trailing '/'
+    # ('' when project == git root). Through the native pipe and trimmed, a project in ' lead café' resolved no tree.
+    $gitRootRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--show-toplevel')
+    $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $resolved -Arguments @('rev-parse', '--show-prefix')
+    if (-not $gitRootRead.Ok -or -not $prefixRead.Ok -or [string]::IsNullOrEmpty([string]$gitRootRead.Value)) {
+        throw "[co-review] could not read where '$resolved' sits in its git repository; the reviewer's worktree was not materialized."
+    }
+    $gitRoot = [string]$gitRootRead.Value
+    $prefix = [string]$prefixRead.Value
+    if ($prefix.EndsWith('/')) { $prefix = $prefix.Substring(0, $prefix.Length - 1) }
     # IDENTITY UNIFICATION (escalation 20260708T211331029, FR-025 class): when the orchestrator passes the
     # reviewed-state digest tree (-SourceTreeId), materialize FROM THAT TREE - the reviewed content and the
     # gate-certified content are then the SAME git object by construction, so uncommitted working-tree changes
@@ -636,12 +672,12 @@ function New-ContinuousCoReviewStrippedWorktree {
     # the orchestrator's reviewed_digest_error then says why the identities may differ.
     $reviewSource = if (-not [string]::IsNullOrWhiteSpace($SourceTreeId)) { $SourceTreeId } else { 'HEAD' }
     # Resolve the reviewed subtree's TREE id (<src>:path is already a tree; a commit-ish needs ^{tree} to peel).
-    $treeId = if ([string]::IsNullOrWhiteSpace($prefix)) {
-        (& git -C $gitRoot rev-parse "$reviewSource^{tree}" 2>$null).Trim()
+    $treeArgument = if ([string]::IsNullOrEmpty($prefix)) { "$reviewSource^{tree}" } else { "${reviewSource}:$prefix" }
+    $treeRead = Invoke-SpecrewGitValue -ProjectRoot $gitRoot -Arguments @('rev-parse', '--verify', '--quiet', $treeArgument)
+    if (-not $treeRead.Ok -or [string]::IsNullOrEmpty([string]$treeRead.Value)) {
+        throw "[co-review] the reviewed subtree '$treeArgument' could not be resolved; the reviewer's worktree was not materialized."
     }
-    else {
-        (& git -C $gitRoot rev-parse "${reviewSource}:$prefix" 2>$null).Trim()
-    }
+    $treeId = [string]$treeRead.Value
 
     if ([string]::IsNullOrWhiteSpace($EphemeralRoot)) { $EphemeralRoot = [System.IO.Path]::GetTempPath() }
     # FR-008 (203 W1) / SC-002 containment: the reviewer worktree MUST materialize OUTSIDE the origin so
@@ -710,7 +746,7 @@ function New-ContinuousCoReviewStrippedWorktree {
     # Change-set diff = the subtree, MINUS the machinery churn (the SAME single-source set as the worktree
     # strip — a known list, NOT a heuristic). So the reviewer's entry point is the user's changes, consistent
     # with the stripped worktree. Paths made subtree-relative so they match the worktree root.
-    $scope = if ([string]::IsNullOrWhiteSpace($prefix)) { @() } else { @("$prefix/") }
+    $scope = if ([string]::IsNullOrEmpty($prefix)) { @() } else { @("$prefix/") }
     # Collapse same-parent `specrew-*` mirror dirs into ONE glob exclude per parent: the marker
     # scan yields hundreds of sibling dirs (398 in the self-host repo) and the literal exclude
     # list crossed the Windows 32K command-line limit mid-F-198 ("The filename or extension is
@@ -730,11 +766,11 @@ function New-ContinuousCoReviewStrippedWorktree {
     }
     $machineryExcludes = @(
         foreach ($m in $literalMachinery) {
-            $mp = if ([string]::IsNullOrWhiteSpace($prefix)) { $m } else { "$prefix/$m" }
+            $mp = if ([string]::IsNullOrEmpty($prefix)) { $m } else { "$prefix/$m" }
             ":(exclude)$mp"
         }
         foreach ($p in $globParents) {
-            $pp = if ([string]::IsNullOrWhiteSpace($prefix)) { $p } else { "$prefix/$p" }
+            $pp = if ([string]::IsNullOrEmpty($prefix)) { $p } else { "$prefix/$p" }
             ":(exclude)$pp/specrew-*"
         }
     )
@@ -747,7 +783,7 @@ function New-ContinuousCoReviewStrippedWorktree {
     # no --pathspec-from-file, so the command line is the only channel).
     $diffArgs = @('diff', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', $BaselineRef, $reviewSource, '--') + @($diffPathspec)
     $diff = Invoke-WorktreeReviewerGitCapture -RepoRoot $gitRoot -Arguments $diffArgs
-    if (-not [string]::IsNullOrWhiteSpace($prefix)) { $diff = $diff -replace ([regex]::Escape("$prefix/")), '' }
+    if (-not [string]::IsNullOrEmpty($prefix)) { $diff = $diff -replace ([regex]::Escape("$prefix/")), '' }
     # FR-009 / SC-002 (finding 9e3a44f1): the change-set diff CONTENT can carry ORIGIN-ABSOLUTE paths - a
     # committed doc that references file:///<origin>, or committed review-evidence echoing an earlier run -
     # and that is a real leak in the reviewer bundle (and hands the reviewer a route toward the origin).
@@ -757,9 +793,10 @@ function New-ContinuousCoReviewStrippedWorktree {
     $diffOriginRoots = @($resolved); if (-not [string]::IsNullOrWhiteSpace($gitRoot)) { $diffOriginRoots += $gitRoot }
     $diff = ConvertTo-ContinuousCoReviewOriginRelativized -Content $diff -OriginRoots $diffOriginRoots
     [System.IO.File]::WriteAllText((Join-Path $reviewDir 'changes.diff'), $diff)
-    $namesArgs = @('diff', '--name-only', $BaselineRef, $reviewSource, '--') + @($diffPathspec)
-    $namesRaw = Invoke-WorktreeReviewerGitCapture -RepoRoot $gitRoot -Arguments $namesArgs
-    $changed = @((($namesRaw -replace "`r`n", "`n") -split "`n") | Where-Object { $_ })
+    # The changed paths are read NUL-separated through the shared reader (feature 207 round 5 sweep, group #17): read as
+    # lines, a changed file whose name git quotes was listed by its quoted spelling.
+    $namesRun =Invoke-SpecrewGitNulRecords -ProjectRoot $gitRoot -Arguments (@('diff', '--name-only', '-z', $BaselineRef, $reviewSource, '--') + @($diffPathspec))
+    $changed = @($namesRun.Records)
     $designOriginRoots = @($resolved); if (-not [string]::IsNullOrWhiteSpace($gitRoot)) { $designOriginRoots += $gitRoot }
     foreach ($d in @($DesignContextFiles)) {
         $full = if ([System.IO.Path]::IsPathRooted($d)) { $d } else { Join-Path $resolved $d }
@@ -1483,6 +1520,8 @@ function New-ContinuousCoReviewReviewerInvocationTelemetry {
         containment                 = if ($null -ne $Containment) { [string]$Containment.mode } else { $null }
         child_pid                   = if ($null -ne $Containment) { $Containment.child_pid } else { $null }
         child_pgid                  = if ($null -ne $Containment) { $Containment.child_pgid } else { $null }
+        # E114: the child's start time, so the reaper can prove a recorded child_pid is still the reviewer's.
+        child_started_at            = if ($null -ne $Containment -and $Containment.PSObject.Properties['child_started_at'] -and $null -ne $Containment.child_started_at) { ([datetime]$Containment.child_started_at).ToUniversalTime().ToString('o') } else { $null }
         containment_degraded_reason = if ($null -ne $Containment) { $Containment.degraded_reason } else { $null }
     }
 }
@@ -1602,7 +1641,9 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
         if (-not $exited) {
             # THE one kill (T091/N1): graceful TERM (flush window for the in-flight finding, R1) ->
             # atomic OS kill (job / group) -> snapshot-walk sweep, all inside the shared helper.
-            Stop-SpecrewProcessContainment -Containment $containment -GraceSeconds 5
+            # E114: every kill and every process spared is journaled and returned with the result (process_kills).
+            $killLog = [System.Collections.Generic.List[object]]::new()
+            Stop-SpecrewProcessContainment -StartedByThisRun -Containment $containment -GraceSeconds 5 -Journal $killLog -Reason 'reviewer: timeout'
             $sw.Stop()
             # BLOCKING co-review finding (T090/R1): the reviewer's stdout captured BEFORE the kill (including anything
             # flushed during the graceful window) lives in $outTask. Return it as the partial result so prose-salvage
@@ -1615,6 +1656,7 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
                 exit_code        = $null
                 stdout           = $partialOut
                 stderr           = 'timeout'
+                process_kills    = $killLog.ToArray()
                 telemetry        = (New-ContinuousCoReviewReviewerInvocationTelemetry -HostName $HostName -Command $cmd -StartedAt $startedAt -Stopwatch $sw -TimeoutSeconds $TimeoutSeconds -TimedOut $true -Containment $containment)
             }
         }
@@ -1639,7 +1681,12 @@ function Invoke-ContinuousCoReviewAgentInWorktree {
     finally {
         # Straggler reap + handle release, same semantics as the supervisor's finally: a background
         # process the reviewer left behind must not outlive the run, even on a clean exit.
-        try { Close-SpecrewProcessContainment -Containment $containment } catch { $null = $_ }
+        $closeLog = [System.Collections.Generic.List[object]]::new()
+        try { Close-SpecrewProcessContainment -StartedByThisRun -Containment $containment -Journal $closeLog } catch { $null = $_ }
+        # E116: the result is already on its way, so the one thing a person must hear goes to the error stream.
+        foreach ($record in @($closeLog | Where-Object { $_.reason -eq 'list-unreadable' })) {
+            [Console]::Error.WriteLine(('[co-review] WARN: Specrew could not read the process list, so it did not check whether the reviewer left processes running (process group {0}).' -f $record.pid))
+        }
     }
 }
 

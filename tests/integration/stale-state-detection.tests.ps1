@@ -80,96 +80,107 @@ function Sync-PlanBoundary {
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $startScript = Join-Path $repoRoot 'scripts\specrew-start.ps1'
 $syncScript = Join-Path $repoRoot '.specify\extensions\specrew-speckit\scripts\sync-boundary-state.ps1'
-$scratchRoot = Join-Path $repoRoot '.scratch\stale-state-detection'
-if (Test-Path -LiteralPath $scratchRoot) {
-    Remove-Item -LiteralPath $scratchRoot -Recurse -Force
-}
-$null = New-Item -ItemType Directory -Path $scratchRoot -Force
+$scratchRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('stale-state-detection-' + [guid]::NewGuid().ToString('N'))
+try {
+    $null = New-Item -ItemType Directory -Path $scratchRoot -Force
 
-# Scenario 1: all checks pass
-$goodProject = Join-Path $scratchRoot 'good'
-New-TestProject -ProjectRoot $goodProject | Out-Null
-Sync-PlanBoundary -ProjectRoot $goodProject -SyncScript $syncScript
-$goodResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $goodProject, '-NoLaunch')
-if ($goodResult.ExitCode -ne 0) {
-    Write-Fail ("Good-state start unexpectedly failed:`n{0}" -f ($goodResult.Output -join [Environment]::NewLine))
-    exit 1
-}
-Write-Pass 'Good-state session resumes without false positives'
+    # Scenario 1: all checks pass
+    $goodProject = Join-Path $scratchRoot 'good'
+    New-TestProject -ProjectRoot $goodProject | Out-Null
+    Sync-PlanBoundary -ProjectRoot $goodProject -SyncScript $syncScript
+    $goodResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $goodProject, '-NoLaunch')
+    if ($goodResult.ExitCode -ne 0) {
+        Write-Fail ("Good-state start unexpectedly failed:`n{0}" -f ($goodResult.Output -join [Environment]::NewLine))
+        exit 1
+    }
+    Write-Pass 'Good-state session resumes without false positives'
 
-# Scenario 2: branch missing
-$missingBranchProject = Join-Path $scratchRoot 'missing-branch'
-New-TestProject -ProjectRoot $missingBranchProject | Out-Null
-Sync-PlanBoundary -ProjectRoot $missingBranchProject -SyncScript $syncScript
-$null = & git -C $missingBranchProject checkout -b scratch 2>&1
-$null = & git -C $missingBranchProject branch -D 020-session-state-durability 2>&1
-$missingBranchResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $missingBranchProject, '-NoLaunch', '-RecoveryChoice', 'C')
-if ($missingBranchResult.ExitCode -ne 0 -or (($missingBranchResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($missingBranchResult.Output -join [Environment]::NewLine) -notmatch 'Feature branch is missing')) {
-    Write-Fail 'Missing-branch scenario did not surface the expected stale-state recovery guidance.'
-    exit 1
-}
-Write-Pass 'Missing branch is reported through stale-state recovery guidance'
+    # Scenario 2: branch missing
+    $missingBranchProject = Join-Path $scratchRoot 'missing-branch'
+    New-TestProject -ProjectRoot $missingBranchProject | Out-Null
+    Sync-PlanBoundary -ProjectRoot $missingBranchProject -SyncScript $syncScript
+    $null = & git -C $missingBranchProject checkout -b scratch 2>&1
+    $null = & git -C $missingBranchProject branch -D 020-session-state-durability 2>&1
+    $missingBranchResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $missingBranchProject, '-NoLaunch', '-RecoveryChoice', 'C')
+    if ($missingBranchResult.ExitCode -ne 0 -or (($missingBranchResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($missingBranchResult.Output -join [Environment]::NewLine) -notmatch 'Feature branch is missing')) {
+        Write-Fail 'Missing-branch scenario did not surface the expected stale-state recovery guidance.'
+        exit 1
+    }
+    Write-Pass 'Missing branch is reported through stale-state recovery guidance'
 
-# Scenario 3: authorization record missing
-$missingAuthProject = Join-Path $scratchRoot 'missing-auth'
-New-TestProject -ProjectRoot $missingAuthProject | Out-Null
-Sync-PlanBoundary -ProjectRoot $missingAuthProject -SyncScript $syncScript
-[System.IO.File]::WriteAllText((Join-Path $missingAuthProject '.squad\decisions.md'), "# Decisions`n", [System.Text.UTF8Encoding]::new($false))
-$missingAuthResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $missingAuthProject, '-NoLaunch', '-RecoveryChoice', 'C')
-if ($missingAuthResult.ExitCode -ne 0 -or (($missingAuthResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($missingAuthResult.Output -join [Environment]::NewLine) -notmatch 'Authorization record missing')) {
-    Write-Fail 'Missing-authorization scenario did not surface the expected stale-state recovery guidance.'
-    exit 1
-}
-Write-Pass 'Missing authorization record is reported through stale-state recovery guidance'
+    # Scenario 3: authorization record missing
+    $missingAuthProject = Join-Path $scratchRoot 'missing-auth'
+    New-TestProject -ProjectRoot $missingAuthProject | Out-Null
+    Sync-PlanBoundary -ProjectRoot $missingAuthProject -SyncScript $syncScript
+    [System.IO.File]::WriteAllText((Join-Path $missingAuthProject '.squad\decisions.md'), "# Decisions`n", [System.Text.UTF8Encoding]::new($false))
+    $missingAuthResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $missingAuthProject, '-NoLaunch', '-RecoveryChoice', 'C')
+    if ($missingAuthResult.ExitCode -ne 0 -or (($missingAuthResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($missingAuthResult.Output -join [Environment]::NewLine) -notmatch 'Authorization record missing')) {
+        Write-Fail 'Missing-authorization scenario did not surface the expected stale-state recovery guidance.'
+        exit 1
+    }
+    Write-Pass 'Missing authorization record is reported through stale-state recovery guidance'
 
-# Scenario 4: cross-file mismatch
-$mismatchProject = Join-Path $scratchRoot 'mismatch'
-New-TestProject -ProjectRoot $mismatchProject | Out-Null
-Sync-PlanBoundary -ProjectRoot $mismatchProject -SyncScript $syncScript
-$identityPath = Join-Path $mismatchProject '.squad\identity\now.md'
-$identityContent = (Get-Content -LiteralPath $identityPath -Raw -Encoding UTF8) -replace 'session_state_boundary:\s*plan', 'session_state_boundary: clarify'
-[System.IO.File]::WriteAllText($identityPath, $identityContent, [System.Text.UTF8Encoding]::new($false))
-$mismatchResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $mismatchProject, '-NoLaunch', '-RecoveryChoice', 'C')
-if ($mismatchResult.ExitCode -ne 0 -or (($mismatchResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($mismatchResult.Output -join [Environment]::NewLine) -notmatch 'boundary mismatch')) {
-    Write-Fail 'Cross-file mismatch scenario did not surface the expected stale-state recovery guidance.'
-    exit 1
-}
-Write-Pass 'Cross-file mismatch is reported through stale-state recovery guidance'
+    # Scenario 4: cross-file mismatch
+    $mismatchProject = Join-Path $scratchRoot 'mismatch'
+    New-TestProject -ProjectRoot $mismatchProject | Out-Null
+    Sync-PlanBoundary -ProjectRoot $mismatchProject -SyncScript $syncScript
+    $identityPath = Join-Path $mismatchProject '.squad\identity\now.md'
+    $identityContent = (Get-Content -LiteralPath $identityPath -Raw -Encoding UTF8) -replace 'session_state_boundary:\s*plan', 'session_state_boundary: clarify'
+    [System.IO.File]::WriteAllText($identityPath, $identityContent, [System.Text.UTF8Encoding]::new($false))
+    $mismatchResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $mismatchProject, '-NoLaunch', '-RecoveryChoice', 'C')
+    if ($mismatchResult.ExitCode -ne 0 -or (($mismatchResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($mismatchResult.Output -join [Environment]::NewLine) -notmatch 'boundary mismatch')) {
+        Write-Fail 'Cross-file mismatch scenario did not surface the expected stale-state recovery guidance.'
+        exit 1
+    }
+    Write-Pass 'Cross-file mismatch is reported through stale-state recovery guidance'
 
-# Scenario 5: merged feature detected on main
-$mergedProject = Join-Path $scratchRoot 'merged'
-New-TestProject -ProjectRoot $mergedProject | Out-Null
-Sync-PlanBoundary -ProjectRoot $mergedProject -SyncScript $syncScript
-$null = & git -C $mergedProject add -A 2>&1
-$null = & git -C $mergedProject commit -m 'Record plan boundary state' --quiet 2>&1
-$null = & git -C $mergedProject checkout main 2>&1
-$null = & git -C $mergedProject merge --no-ff 020-session-state-durability -m 'Merge pull request #999 from alonf/020-session-state-durability' 2>&1
-$mergedResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $mergedProject, '-NoLaunch', '-RecoveryChoice', 'C')
-if ($mergedResult.ExitCode -ne 0 -or (($mergedResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($mergedResult.Output -join [Environment]::NewLine) -notmatch 'merge history on main')) {
-    Write-Fail 'Merged-feature scenario did not surface the expected stale-state recovery guidance.'
-    exit 1
-}
-Write-Pass 'Merged feature is reported through stale-state recovery guidance'
+    # Scenario 5: merged feature detected on main
+    $mergedProject = Join-Path $scratchRoot 'merged'
+    New-TestProject -ProjectRoot $mergedProject | Out-Null
+    Sync-PlanBoundary -ProjectRoot $mergedProject -SyncScript $syncScript
+    $null = & git -C $mergedProject add -A 2>&1
+    $null = & git -C $mergedProject commit -m 'Record plan boundary state' --quiet 2>&1
+    $null = & git -C $mergedProject checkout main 2>&1
+    $null = & git -C $mergedProject merge --no-ff 020-session-state-durability -m 'Merge pull request #999 from alonf/020-session-state-durability' 2>&1
+    $mergedResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $mergedProject, '-NoLaunch', '-RecoveryChoice', 'C')
+    if ($mergedResult.ExitCode -ne 0 -or (($mergedResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($mergedResult.Output -join [Environment]::NewLine) -notmatch 'merge history on main')) {
+        Write-Fail 'Merged-feature scenario did not surface the expected stale-state recovery guidance.'
+        exit 1
+    }
+    Write-Pass 'Merged feature is reported through stale-state recovery guidance'
 
-# Scenario 6: state.md missing while review evidence exists
-$missingStateProject = Join-Path $scratchRoot 'missing-state'
-New-TestProject -ProjectRoot $missingStateProject | Out-Null
-Sync-PlanBoundary -ProjectRoot $missingStateProject -SyncScript $syncScript
-$missingStateIteration = Join-Path $missingStateProject 'specs\020-session-state-durability\iterations\001'
-[System.IO.File]::WriteAllText((Join-Path $missingStateIteration 'review.md'), @'
+    # Scenario 6: state.md missing while review evidence exists
+    $missingStateProject = Join-Path $scratchRoot 'missing-state'
+    New-TestProject -ProjectRoot $missingStateProject | Out-Null
+    Sync-PlanBoundary -ProjectRoot $missingStateProject -SyncScript $syncScript
+    $missingStateIteration = Join-Path $missingStateProject 'specs\020-session-state-durability\iterations\001'
+    [System.IO.File]::WriteAllText((Join-Path $missingStateIteration 'review.md'), @'
 # Review
 
 **Reviewed**: 2026-06-08
 **Overall Verdict**: accepted
 '@, [System.Text.UTF8Encoding]::new($false))
-if (Test-Path -LiteralPath (Join-Path $missingStateIteration 'state.md') -PathType Leaf) {
-    Remove-Item -LiteralPath (Join-Path $missingStateIteration 'state.md') -Force
-}
-$missingStateResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $missingStateProject, '-NoLaunch', '-RecoveryChoice', 'C')
-if ($missingStateResult.ExitCode -ne 0 -or (($missingStateResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($missingStateResult.Output -join [Environment]::NewLine) -notmatch 'state\.md.*is missing while implementation/review evidence exists')) {
-    Write-Fail 'Missing-state scenario did not surface the expected stale-state recovery guidance.'
-    exit 1
-}
-Write-Pass 'Missing state.md with review evidence is reported through stale-state recovery guidance'
+    if (Test-Path -LiteralPath (Join-Path $missingStateIteration 'state.md') -PathType Leaf) {
+        Remove-Item -LiteralPath (Join-Path $missingStateIteration 'state.md') -Force
+    }
+    $missingStateResult = Invoke-TestScript -ScriptPath $startScript -ArgumentList @('-ProjectPath', $missingStateProject, '-NoLaunch', '-RecoveryChoice', 'C')
+    if ($missingStateResult.ExitCode -ne 0 -or (($missingStateResult.Output -join [Environment]::NewLine) -notmatch 'Stale state detected' -or ($missingStateResult.Output -join [Environment]::NewLine) -notmatch 'state\.md.*is missing while implementation/review evidence exists')) {
+        Write-Fail 'Missing-state scenario did not surface the expected stale-state recovery guidance.'
+        exit 1
+    }
+    Write-Pass 'Missing state.md with review evidence is reported through stale-state recovery guidance'
 
-exit 0
+    exit 0
+}
+finally {
+    # The root is removed only when it is this run's own temp folder: non-empty, under the temp folder (the platform's
+    # comparison, undetermined read as distinct), and named <name>-<32 hex>. Anything else is left in place, with a warning.
+    if (-not (Get-Command -Name 'Get-ContinuousCoReviewPathComparison' -ErrorAction SilentlyContinue)) { . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/path-identity.ps1') }
+    $scratchTempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
+    $scratchRootFull = if ([string]::IsNullOrEmpty([string]$scratchRoot)) { '' } else { [System.IO.Path]::GetFullPath([string]$scratchRoot) }
+    $scratchTempComparison = Get-ContinuousCoReviewPathComparison -Path $scratchTempRoot -WhenUndetermined 'distinct'
+    if (-not [string]::IsNullOrEmpty($scratchRootFull) -and $scratchRootFull.StartsWith($scratchTempRoot, $scratchTempComparison) -and [System.IO.Path]::GetFileName($scratchRootFull) -cmatch '^stale-state-detection-[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $scratchRootFull -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    else { Write-Warning ("the scratch root '{0}' is not this run's own temp folder; it was not removed" -f [string]$scratchRoot) }
+}

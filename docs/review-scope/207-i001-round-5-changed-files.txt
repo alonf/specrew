@@ -1,0 +1,9 @@
+# Feature 207 iteration 001, round 5 (the verification round): files changed since round 4's head 5cc9f446f, to 175750b3b
+# git diff --numstat 5cc9f446f..175750b3b (added, deleted, path)
+1 1 .specify/extensions/specrew-speckit/.specrew-extension-runtime.json
+43 33 .specify/extensions/specrew-speckit/scripts/shared-governance.ps1
+43 33 extensions/specrew-speckit/scripts/shared-governance.ps1
+66 38 scripts/internal/sync-boundary-state.ps1
+68 6 specs/207-show-stopper-fixes/iterations/001/drift-log.md
+35 0 specs/207-show-stopper-fixes/iterations/001/review.md
+90 0 tests/unit/lint-gate-batching.tests.ps1

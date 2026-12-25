@@ -46,6 +46,30 @@ if (-not (Test-Path -LiteralPath $coReviewGateWiringPath -PathType Leaf)) {
     throw "Missing continuous-co-review signoff-gate wiring helper '$coReviewGateWiringPath'."
 }
 . $coReviewGateWiringPath
+. (Join-Path $PSScriptRoot 'continuous-co-review\human-authority-store-root.ps1')
+
+function Set-SpecrewBoundaryHumanAuthorityStoreRoot {
+    # Feature 207 E86: the sign-off gate reads the human authority store; name it before the gate runs, unless the entry
+    # point that loaded this file (the review command) already did. A configured live-engine pin is the only source, as for
+    # the authorization sender check; with none, this module's own store, else the installed module's. Each candidate is
+    # taken only when its final path lies outside the project; with none, no root is set and an engine inside the project
+    # refuses as authority-store-unavailable.
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    if (-not [string]::IsNullOrWhiteSpace((Get-ContinuousCoReviewHumanAuthorityStoreRoot))) { return }
+    $candidates = @()
+    $pin = $null
+    $pinReader = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'extensions/specrew-speckit/scripts/live-engine-resolution.ps1'
+    if (Test-Path -LiteralPath (Join-Path $ProjectRoot '.specrew/runtime/live-engine.json') -PathType Leaf) {
+        if (Test-Path -LiteralPath $pinReader -PathType Leaf) {
+            try { . $pinReader; $pin = Get-SpecrewLiveEnginePin -ProjectRoot $ProjectRoot } catch { $pin = $null }
+        }
+        if ($null -ne $pin -and [bool]$pin.Valid) { $candidates = @((Join-Path ([string]$pin.Root) 'scripts/internal/bootstrap')) }
+    }
+    else {
+        $candidates = @((Join-Path $PSScriptRoot 'bootstrap')) + @(Get-ContinuousCoReviewInstalledStoreRootCandidates)
+    }
+    Set-ContinuousCoReviewHumanAuthorityStoreRoot -BootstrapDirectory ([string](Select-ContinuousCoReviewHumanAuthorityStoreRoot -ProjectRoot $ProjectRoot -Candidates $candidates))
+}
 
 $scriptRoot = Split-Path -Parent $PSScriptRoot
 foreach ($helperName in @('decisions-split.ps1', 'append-only-logs.ps1', 'psd1-sort.ps1', 'auto-detection.ps1')) {
@@ -950,7 +974,9 @@ function Get-SpecrewIterationStateTruthIssues {
     $hasInProgress = $null -ne $inProgress
     $summarySaysNotStarted = ($stateContent -match '(?im)^\s*-\s*Execution has not started yet\.?\s*$')
     $hasEvidence = ($evidenceFiles.Count -gt 0)
-    $phaseImpliesProgress = (-not [string]::IsNullOrWhiteSpace($currentPhase) -and $currentPhase -notin @('tasks', 'before-implement', 'planning', 'not-started'))
+    # Feature 207 T005 (E13, FR-015): 'plan' is the phase a plan sync writes (its crossing mirror), into a state.md
+    # that is still scaffolded; it implies no progress. Without it here the sync's own check refused its own write.
+    $phaseImpliesProgress = (-not [string]::IsNullOrWhiteSpace($currentPhase) -and $currentPhase -notin @('plan', 'tasks', 'before-implement', 'planning', 'not-started'))
     $statusImpliesProgress = (-not [string]::IsNullOrWhiteSpace($iterationStatus) -and $iterationStatus -notin @('planning', 'planned', 'not-started', 'scaffolded'))
     $taskFieldsImplyProgress = ($hasLastCompletedTask -and -not (Test-SpecrewNullishMarkdownValue -Value $lastCompletedTask)) -or
         ($hasInProgress -and -not (Test-SpecrewNullishMarkdownValue -Value $inProgress))
@@ -959,9 +985,16 @@ function Get-SpecrewIterationStateTruthIssues {
         (Test-SpecrewNullishMarkdownValue -Value $inProgress) -and
         (Test-SpecrewNullishMarkdownValue -Value $tasksRemaining)
 
+    # Feature 207 T005 (E13, FR-015): these file names are reserved for implementation and review evidence; a file
+    # under one of them counts as evidence whatever it holds. When nothing but such a file says work has started, the
+    # refusal says so - the name alone is the cause - instead of only "evidence artifacts exist".
+    $reservedNote = if ($hasEvidence) {
+        (" These names are reserved for implementation and review evidence ({0}); a file under one of them counts as evidence whatever it holds. If {1} is a planning note, its name alone is the cause: rename it, or move it out of the iteration folder." -f ($evidenceRelativePaths -join ', '), ($evidenceFiles -join ', '))
+    }
+    else { '' }
     if ($summarySaysNotStarted -and ($hasEvidence -or $phaseImpliesProgress -or $statusImpliesProgress -or $taskFieldsImplyProgress)) {
         $reason = if ($hasEvidence) {
-            "evidence artifacts exist: $($evidenceFiles -join ', ')"
+            "evidence artifacts exist: $($evidenceFiles -join ', ').$reservedNote The rest of this message applies when it is real evidence"
         }
         else {
             "metadata says Current Phase='$currentPhase', Iteration Status='$iterationStatus', Last Completed Task='$lastCompletedTask', In Progress='$inProgress'"
@@ -970,7 +1003,7 @@ function Get-SpecrewIterationStateTruthIssues {
     }
 
     if ($hasEvidence -and $scaffoldTaskFields) {
-        $issues.Add(("Iteration state truth mismatch: '$statePath' still has scaffold task fields while implementation/review evidence exists: {0}. State updates must happen during task execution/review, not only at closeout." -f ($evidenceFiles -join ', '))) | Out-Null
+        $issues.Add(("Iteration state truth mismatch: '$statePath' still has scaffold task fields while implementation/review evidence exists: {0}. State updates must happen during task execution/review, not only at closeout.{1}" -f ($evidenceFiles -join ', '), $reservedNote)) | Out-Null
     }
 
     return $issues.ToArray()
@@ -1242,7 +1275,7 @@ function Add-SpecrewBoundarySyncWarningLedgerEntry {
         ('- **Boundary Type**: {0}' -f $BoundaryType)
         ('- **Latest Recorded Boundary**: {0}' -f $(if ($null -ne $LatestBoundary -and $LatestBoundary.boundary_type) { $LatestBoundary.boundary_type } else { '(none)' }))
         ('- **Recorded At**: {0}' -f ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')))
-        ('- **Warning**: {0}' -f $Message)
+        ('- **Warning**: {0}' -f (Get-DecisionLedgerSingleLine -Value $Message))
     )
 
     Add-DecisionsLedgerEntry -ProjectRoot $ProjectRoot -Title ('Boundary sync warning: {0}' -f $BoundaryType) -Lines $lines | Out-Null
@@ -1378,8 +1411,8 @@ function Publish-SpecrewConstraintChangeRecords {
                 ('- **Change Key**: {0}' -f $change.ChangeKey)
                 ('- **Boundary Attempt**: {0}' -f $BoundaryType)
                 ('- **Artifact**: {0}' -f $change.ArtifactPath)
-                ('- **Previous Value**: {0}' -f $change.PreviousValue)
-                ('- **Current Value**: {0}' -f $change.CurrentValue)
+                ('- **Previous Value**: {0}' -f (Get-DecisionLedgerSingleLine -Value ([string]$change.PreviousValue)))
+                ('- **Current Value**: {0}' -f (Get-DecisionLedgerSingleLine -Value ([string]$change.CurrentValue)))
                 ('- **Previous Auth Commit**: {0}' -f $change.PreviousCommitHash)
                 ('- **Current Auth Commit**: {0}' -f $change.CurrentCommitHash)
                 '- **Authority**: This record makes the edit visible; it does not authorize the change.'
@@ -1494,6 +1527,15 @@ function Get-LatestSpecrewBoundarySyncState {
     }
 }
 
+function Get-SpecrewLintUncheckedText {
+    # The text for check launches that ran and exited nonzero naming no file and line (feature 207 round 3,
+    # finding-f2ddb1d3c354dc5f): how many files went unchecked, the exit code, the tool's own last lines, and one step.
+    param([Parameter(Mandatory = $true)][object[]]$Batches)
+    $fileCount = (@($Batches | ForEach-Object { [int]$_.FileCount }) | Measure-Object -Sum).Sum
+    $details = (@($Batches) | ForEach-Object { "  - {0} file(s), exit {1}: {2}" -f $_.FileCount, $_.ExitCode, $_.Tail }) -join "`n"
+    return ("markdownlint exited with an error without naming a file and line, so {0} file(s) were not checked. The tool's last lines:`n{1}`nTo see the tool's full output, run it on those files: npx --yes markdownlint-cli -- <file>" -f $fileCount, $details)
+}
+
 function Invoke-PreBoundaryMarkdownLintGate {
     # Proposal 088: runs `markdownlint-cli --fix` on changed .md files BEFORE
     # boundary-sync writes any state. If unfixable violations remain, throws with
@@ -1506,49 +1548,166 @@ function Invoke-PreBoundaryMarkdownLintGate {
     # specify preflight over MD022/MD032 blank lines in three agent-written lens records. The files are
     # already repaired on disk when the gate runs; the boundary commit that follows the sync carries them.
     # The gate now says what it fixed and proceeds.
+    #
+    # Feature 207 T011 (E20, FR-009): the gate RETURNS the files it repaired that were clean before it ran
+    # (RepairedCleanPaths, relative to the project root, '/'-separated). The sync hands them to the working-tree checks
+    # that follow in the same sync - the gate preflight's and, at feature-closeout, the closeout gate - which used to
+    # refuse on the lint step's own repairs. A file already uncommitted before the gate is the crew's work and is never
+    # in the list; when the tree's state before the run cannot be read, the list is empty (nothing is exempted).
+    #
+    # Feature 207 T012 (E44, FR-050): -ReportOnly is the preflight-only sync's mode. The step launches the check pass
+    # only, writes no file, names every finding as a warning and refuses on none of them (the full sync repairs what it
+    # can and refuses on the rest), and returns no repaired files.
     param(
         [Parameter(Mandatory = $true)]
-        [string]$ProjectPath
+        [string]$ProjectPath,
+
+        [switch]$ReportOnly
     )
 
+    $gateResult = [pscustomobject]@{ RepairedCleanPaths = @() }
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectPath
 
     # Step 1: identify changed .md files via Proposal 083's base-ref helper
     $changedFiles = @(Get-ChangedMarkdownFiles -ProjectRoot $resolvedProjectRoot)
     if ($changedFiles.Count -eq 0) {
         # No .md files in diff — gate is a no-op
-        return
+        return $gateResult
     }
+
+    if ($ReportOnly.IsPresent) {
+        # Each thing the check established is said on its own: a launch that could not start, or the tool becoming
+        # unavailable, after earlier batches reported does not hide what they reported (feature 207 round 4,
+        # finding-47ea153bdf4733aa).
+        $report = Invoke-MarkdownLintAutoFix -MarkdownFiles $changedFiles -ProjectRoot $resolvedProjectRoot -CheckOnly
+        $reportViolations = @($report.UnfixableViolations)
+        $reportUnchecked = @(if ($report.PSObject.Properties['UncheckedBatches']) { @($report.UncheckedBatches) })
+        $reportLaunchFailure = if ($report.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$report.LaunchFailure)) { ([string]$report.LaunchFailure).Trim().TrimEnd('.') } else { $null }
+        $reportEstablished = ($reportViolations.Count -gt 0 -or $reportUnchecked.Count -gt 0)
+        if ($reportViolations.Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: markdownlint reports {0} location(s); nothing was repaired. The boundary sync repairs what it can and stops on the rest:`n{1}" -f $reportViolations.Count, (($reportViolations | ForEach-Object { "  - $_" }) -join "`n"))
+        }
+        if ($reportUnchecked.Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: {0}" -f (Get-SpecrewLintUncheckedText -Batches $reportUnchecked))
+        }
+        if ($null -ne $reportLaunchFailure) {
+            Write-Warning ("[markdownlint-gate] preflight only: the lint step could not start: {0}. {1}Nothing was repaired. To check that it starts, run: npx --yes markdownlint-cli --version" -f $reportLaunchFailure, $(if ($reportEstablished) { 'The files after that launch were not checked. ' } else { '' }))
+        }
+        if ($report.MarkdownLintUnavailable) {
+            if ($reportEstablished) { Write-Warning '[markdownlint-gate] preflight only: markdownlint-cli became unavailable at a later launch; the files after it were not checked and nothing was repaired' }
+            else { Write-Warning '[markdownlint-gate] preflight only: markdownlint-cli unavailable; nothing was checked and nothing was repaired' }
+        }
+        if (-not $reportEstablished -and $null -eq $reportLaunchFailure -and -not $report.MarkdownLintUnavailable) {
+            Write-Warning '[markdownlint-gate] preflight only: markdownlint reports nothing; nothing was repaired'
+        }
+        if (@($report.OversizedPaths).Count -gt 0) {
+            Write-Warning ("[markdownlint-gate] preflight only: {0} file path(s) are too long to pass to the lint step and were not checked" -f @($report.OversizedPaths).Count)
+        }
+        return $gateResult
+    }
+
+    # The tree's uncommitted paths BEFORE the lint step, through the shared NUL-separated reader: no path is quoted, and a
+    # rename's source is its own path - the earlier inline read cut its first three characters as if it were an entry
+    # (feature 207 round 2, with finding-711a4cc7460f83fa).
+    $dirtyBefore = $null
+    try {
+        # -ProjectRelative: compared with the repaired files' paths relative to the project root, which can be nested
+        # inside the repository (review round 6 sweep, string-only sites).
+        $statusBefore = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot -ProjectRelative
+        if ($statusBefore.Ok) {
+            $dirtyBefore = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($entry in @($statusBefore.Entries)) {
+                $null = $dirtyBefore.Add([string]$entry.Path)
+                if ($null -ne $entry.SourcePath) { $null = $dirtyBefore.Add([string]$entry.SourcePath) }
+            }
+        }
+    }
+    catch { $dirtyBefore = $null }
 
     # Step 2: invoke markdownlint --fix on the scoped files
     $result = Invoke-MarkdownLintAutoFix -MarkdownFiles $changedFiles -ProjectRoot $resolvedProjectRoot
 
-    # Step 3: handle each outcome
-    if ($result.MarkdownLintUnavailable) {
-        Write-Warning '[markdownlint-gate] markdownlint-cli unavailable; skipping gate'
-        return
+    # Step 3: handle each outcome. The repaired list is derived, and the repairs said, FIRST: a launch that fails or
+    # reports the tool unavailable after earlier batches repaired files leaves those repairs on disk, and the sync's
+    # working-tree checks must still know them (feature 207 round 2, finding-a7f9180d3f20d020).
+    if ($null -ne $dirtyBefore) {
+        $gateResult.RepairedCleanPaths = @(foreach ($fixedFile in @($result.AutoFixedFiles)) {
+                # Only the platform's separator becomes '/', so the path is compared with git's status paths as git gives
+                # them: off Windows a backslash is part of a name (feature 207 round 5 sweep).
+                $relativeFixed = [IO.Path]::GetRelativePath($resolvedProjectRoot, [IO.Path]::GetFullPath([string]$fixedFile)).Replace([IO.Path]::DirectorySeparatorChar, '/')
+                if ($relativeFixed.StartsWith('../') -or [IO.Path]::IsPathRooted($relativeFixed)) { continue }
+                if (-not $dirtyBefore.Contains($relativeFixed)) { $relativeFixed }
+            })
     }
 
     # Auto-fixed files: said, on stderr (where the sync's other gate notices go), and the sync proceeds; the
     # boundary commit that follows carries the repaired files (B4F-083).
-    if ($result.AutoFixedFiles.Count -gt 0) {
-        $fixedList = ($result.AutoFixedFiles | ForEach-Object { "  - $_" }) -join "`n"
-        [Console]::Error.WriteLine(("[markdownlint-gate] auto-fixed markdownlint violations in {0} file(s); the boundary commit carries the repaired files:`n{1}" -f $result.AutoFixedFiles.Count, $fixedList))
+    if (@($result.AutoFixedFiles).Count -gt 0) {
+        $fixedList = (@($result.AutoFixedFiles) | ForEach-Object { "  - $_" }) -join "`n"
+        [Console]::Error.WriteLine(("[markdownlint-gate] auto-fixed markdownlint violations in {0} file(s); the boundary commit carries the repaired files:`n{1}" -f @($result.AutoFixedFiles).Count, $fixedList))
     }
 
-    # Unfixable violations are semantic and still halt: the human, or the agent, edits the named lines.
-    if ($result.UnfixableViolations.Count -gt 0) {
+    # A path that alone makes a launch longer than the limit is not launched; it is named so it can be linted by hand.
+    if ($result.PSObject.Properties['OversizedPaths'] -and @($result.OversizedPaths).Count -gt 0) {
+        $oversizedList = (@($result.OversizedPaths) | ForEach-Object { "  - {0}..." -f ([string]$_).Substring(0, [Math]::Min(120, ([string]$_).Length)) }) -join "`n"
+        Write-Warning ("[markdownlint-gate] {0} file path(s) are too long to pass to the lint step and were not linted; lint them by hand:`n{1}" -f @($result.OversizedPaths).Count, $oversizedList)
+    }
+
+    # Failures the lint step already established refuse FIRST, before any warning-only path (feature 207 round 4,
+    # finding-47ea153bdf4733aa): a later launch that could not start, or the tool becoming unavailable, used to return
+    # with a warning before the gate looked at the violations or the unchecked batches earlier launches had found, and
+    # the sync went on past a known violation. The message names everything established, and why the rest went
+    # unchecked.
+    $violationsFound = @($result.UnfixableViolations)
+    # A check that ran and exited nonzero naming no file and line left its files unchecked; the sync does not read that
+    # as clean (feature 207 round 3, finding-f2ddb1d3c354dc5f). This is not the tool being unavailable.
+    $uncheckedBatches = @(if ($result.PSObject.Properties['UncheckedBatches']) { @($result.UncheckedBatches) })
+    $launchFailure = if ($result.PSObject.Properties['LaunchFailure'] -and -not [string]::IsNullOrWhiteSpace([string]$result.LaunchFailure)) { ([string]$result.LaunchFailure).Trim().TrimEnd('.') } else { $null }
+    if ($violationsFound.Count -gt 0 -or $uncheckedBatches.Count -gt 0) {
         $messageLines = New-Object System.Collections.Generic.List[string]
-        $violationList = ($result.UnfixableViolations | ForEach-Object { "  - $_" }) -join "`n"
-        $null = $messageLines.Add(("[markdownlint-gate] Unfixable markdownlint violations remain in {0} location(s):" -f $result.UnfixableViolations.Count))
-        $null = $messageLines.Add($violationList)
-        $null = $messageLines.Add('')
-        $null = $messageLines.Add('These violations are semantic (e.g., MD013 line-length, MD024 duplicate-heading)')
-        $null = $messageLines.Add('and require manual editing. Edit those file:line locations, then re-run boundary-sync.')
-        $null = $messageLines.Add('')
-        $null = $messageLines.Add('Boundary-sync HALTED until the unfixable lint findings are resolved.')
+        $halts = New-Object System.Collections.Generic.List[string]
+        if ($violationsFound.Count -gt 0) {
+            # Unfixable violations are semantic and halt: the human, or the agent, edits the named lines.
+            $null = $messageLines.Add(("[markdownlint-gate] Unfixable markdownlint violations remain in {0} location(s):" -f $violationsFound.Count))
+            $null = $messageLines.Add((($violationsFound | ForEach-Object { "  - $_" }) -join "`n"))
+            $null = $messageLines.Add('')
+            $null = $messageLines.Add('These violations are semantic (e.g., MD013 line-length, MD024 duplicate-heading)')
+            $null = $messageLines.Add('and require manual editing. Edit those file:line locations, then re-run boundary-sync.')
+            $null = $messageLines.Add('')
+            $null = $halts.Add('the unfixable lint findings are resolved')
+        }
+        if ($uncheckedBatches.Count -gt 0) {
+            $null = $messageLines.Add(("[markdownlint-gate] {0}" -f (Get-SpecrewLintUncheckedText -Batches $uncheckedBatches)))
+            $null = $messageLines.Add('')
+        }
+        if ($null -ne $launchFailure) {
+            $null = $messageLines.Add(("[markdownlint-gate] A later lint launch could not start: {0}. The files after it were not checked. To check that it starts, run: npx --yes markdownlint-cli --version" -f $launchFailure))
+            $null = $messageLines.Add('')
+        }
+        elseif ($result.MarkdownLintUnavailable) {
+            $null = $messageLines.Add('[markdownlint-gate] markdownlint-cli became unavailable at a later launch, so the files after it were not checked.')
+            $null = $messageLines.Add('')
+        }
+        if ($uncheckedBatches.Count -gt 0 -or $null -ne $launchFailure -or $result.MarkdownLintUnavailable) {
+            $null = $halts.Add('the lint step checks the files it could not check')
+        }
+        $null = $messageLines.Add(('Boundary-sync HALTED until {0}.' -f ($halts -join ' and ')))
         throw ($messageLines -join "`n")
     }
+
+    if ($result.MarkdownLintUnavailable) {
+        Write-Warning '[markdownlint-gate] markdownlint-cli unavailable; skipping gate'
+        return $gateResult
+    }
+
+    # Feature 207 T010 (E05, FR-007): a launch that cannot start is named with its reason and one step, as the
+    # unavailable case is, instead of escaping as a raw error. CI's own markdownlint still checks the files.
+    if ($null -ne $launchFailure) {
+        Write-Warning ("[markdownlint-gate] the lint step could not start: {0}. The sync goes on without it. To check that it starts, run: npx --yes markdownlint-cli --version" -f $launchFailure)
+        return $gateResult
+    }
+
+    return $gateResult
 }
 
 function Invoke-PreFeatureCloseoutWorkingTreeGate {
@@ -1563,37 +1722,45 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
     # Triggered only at feature-closeout boundary (not earlier boundaries — those
     # are governed by Rule 14B at every-boundary cadence; feature-closeout is
     # the last enforcement point before the audit trail goes immutable).
+    #
+    # Feature 207 T011 (E20, FR-009): -LintRepairedPaths are the files this sync's lint gate repaired that were clean
+    # before it (relative, '/'-separated). They are the boundary's own repair, not uncommitted implementation work: they
+    # are not counted, and they are named. A file uncommitted before the lint gate is never in the list.
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectPath,
 
         [Parameter(Mandatory = $true)]
-        [string]$BoundaryType
+        [string]$BoundaryType,
+
+        [AllowEmptyCollection()]
+        [string[]]$LintRepairedPaths = @()
     )
 
     if ($BoundaryType -ne 'feature-closeout') { return }
 
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectPath
 
-    Push-Location -LiteralPath $resolvedProjectRoot
+    # Feature 207 round 2 (finding-711a4cc7460f83fa): the shared NUL-separated reader. Plain porcelain quoted a path
+    # with a space or a non-ASCII character, so the lint step's literal repaired paths never matched it. git's warnings
+    # on stderr ("could not open directory ...") are not entries: the reader keeps them out, as the ErrorRecord skip did.
     try {
-        $statusOutput = @(& git status --porcelain 2>&1)
-        $statusExitCode = $LASTEXITCODE
+        # -ProjectRelative: the patterns below and the lint step's repaired paths are relative to the project root, which
+        # can be nested inside the repository (review round 6 sweep, string-only sites).
+        $status = Get-SpecrewGitStatusEntries -ProjectRoot $resolvedProjectRoot -ProjectRelative
     }
     catch {
         Write-Warning ("[feature-closeout-working-tree-gate] git status raised: {0}; skipping gate." -f $_.Exception.Message)
         return
     }
-    finally {
-        Pop-Location -ErrorAction SilentlyContinue
-    }
 
-    if ($statusExitCode -ne 0) {
-        Write-Warning ("[feature-closeout-working-tree-gate] git status non-zero exit ({0}); skipping gate." -f $statusExitCode)
+    if (-not $status.Ok) {
+        Write-Warning ("[feature-closeout-working-tree-gate] git status non-zero exit ({0}); skipping gate." -f $status.ExitCode)
         return
     }
 
-    if ($null -eq $statusOutput -or $statusOutput.Count -eq 0) { return }
+    $statusEntries = @($status.Entries)
+    if ($statusEntries.Count -eq 0) { return }
 
     # Session-state paths that legitimately churn during boundary work.
     # These are written by canonical sync helpers and expected to be
@@ -1638,26 +1805,22 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
     )
 
     $relevantUncommitted = New-Object System.Collections.Generic.List[string]
-    foreach ($rawLine in $statusOutput) {
-        # `2>&1` puts git's STDERR into this array as ErrorRecords - "warning: could not open directory ...",
-        # "warning: in the working copy of ... LF will be replaced by CRLF". Under StrictMode `.Length` on
-        # one of those threw and the feature-closeout sync died (found running the nine-boundary harness
-        # against a package from a deep path). A warning is not a status line: skipped, never parsed.
-        if ($rawLine -is [System.Management.Automation.ErrorRecord]) { continue }
-        $line = [string]$rawLine
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        # Status line format: 'XY path' where XY is the 2-char status code.
-        # Strip the leading 3 chars (status + space) to get the path.
-        $path = if ($line.Length -gt 3) { $line.Substring(3) } else { '' }
-        if ([string]::IsNullOrWhiteSpace($path)) { continue }
-        # Normalize path separators for pattern matching
-        $normalizedPath = $path -replace '\\', '/'
+    $lintRepairedExempt = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in $statusEntries) {
+        # git's warnings on stderr never reach here: under the old `2>&1` read they arrived as ErrorRecords, and
+        # `.Length` on one of them under StrictMode killed the feature-closeout sync (found running the nine-boundary
+        # harness against a package from a deep path). A rename is one entry under its new path; its refusal line
+        # keeps git's "old -> new" form.
+        $normalizedPath = [string]$entry.Path
+        if ([string]::IsNullOrWhiteSpace($normalizedPath)) { continue }
+        $line = if ($null -ne $entry.SourcePath) { '{0} {1} -> {2}' -f $entry.Status, $entry.SourcePath, $normalizedPath } else { '{0} {1}' -f $entry.Status, $normalizedPath }
 
         $isExcluded = $false
         foreach ($p in $excludePathPatterns) {
             if ($normalizedPath -match $p) { $isExcluded = $true; break }
         }
         if ($isExcluded) { continue }
+        if (@($LintRepairedPaths) -ccontains $normalizedPath) { $null = $lintRepairedExempt.Add($normalizedPath); continue }
 
         $isRelevant = $false
         foreach ($p in $featureRelevantPathPatterns) {
@@ -1666,6 +1829,10 @@ function Invoke-PreFeatureCloseoutWorkingTreeGate {
         if ($isRelevant) {
             $null = $relevantUncommitted.Add($line.Trim())
         }
+    }
+
+    if ($lintRepairedExempt.Count -gt 0) {
+        Write-Warning ("[feature-closeout-working-tree-gate] {0} file(s) the lint step repaired in this sync, clean before it, are not counted; the boundary commit carries them:`n{1}" -f $lintRepairedExempt.Count, (($lintRepairedExempt | ForEach-Object { "  - $_" }) -join "`n"))
     }
 
     if ($relevantUncommitted.Count -eq 0) { return }
@@ -1892,8 +2059,12 @@ function Invoke-SpecrewBoundaryStateSync {
     # boundary-time so they never reach PR-CI Lint and cause the catch-fix-retry
     # cycle. Runs BEFORE any state-file writes; if violations are found, throws
     # with a clear directive instead of half-syncing.
-    Invoke-PreBoundaryMarkdownLintGate -ProjectPath $ProjectPath
-    Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $ProjectPath -BoundaryType $BoundaryType
+    # Feature 207 T011 (E20, FR-009): the files the lint gate repaired, clean before it, go to both working-tree checks
+    # of this sync, which neither count them nor stay silent about them.
+    # Feature 207 T012 (E44, FR-050): a preflight-only sync changes no file, so its lint step reports and repairs nothing.
+    $lintGateResult = Invoke-PreBoundaryMarkdownLintGate -ProjectPath $ProjectPath -ReportOnly:$PreflightOnly
+    $lintRepairedPaths = [string[]]@(if ($null -ne $lintGateResult -and $lintGateResult.PSObject.Properties['RepairedCleanPaths']) { @($lintGateResult.RepairedCleanPaths) })
+    Invoke-PreFeatureCloseoutWorkingTreeGate -ProjectPath $ProjectPath -BoundaryType $BoundaryType -LintRepairedPaths $lintRepairedPaths
 
     $effectiveFeatureRef = $FeatureRef
     if ([string]::IsNullOrWhiteSpace($effectiveFeatureRef) -and (Test-Path -LiteralPath $paths.FeatureJsonPath -PathType Leaf)) {
@@ -1942,6 +2113,7 @@ function Invoke-SpecrewBoundaryStateSync {
             -BoundaryType $BoundaryType `
             -FeatureRef $effectiveFeatureRef `
             -IterationNumber $effectiveIterationNumber `
+            -LintRepairedPaths $lintRepairedPaths `
             -FailOnError | Out-Null
     }
 
@@ -1967,6 +2139,22 @@ function Invoke-SpecrewBoundaryStateSync {
     Invoke-SpecrewBoundaryRatchetGate `
         -ProjectRoot $paths.ProjectRoot `
         -RequestedBoundary $BoundaryType | Out-Null
+
+    # Feature 207 E201: a crossing record left at a step the human approved and a later iteration cycle has moved past
+    # (the ratchet read it as clean above) names the closed iteration in the session too. Unless an iteration was given,
+    # this sync works in the active iteration - the newest folder, as the review campaign resolves it - so the copies
+    # it checks and the session it writes are the ones the work is in. The crossing itself is re-recorded below at
+    # this sync's commit, and the repair is journaled once.
+    $staleWorking = $null
+    try { $staleWorking = (Get-SpecrewWorkingBoundaryReading -ProjectRoot $paths.ProjectRoot).Stale } catch { $staleWorking = $null }
+    if ($null -ne $staleWorking -and [string]::IsNullOrWhiteSpace($effectiveIterationNumber) -and -not [string]::IsNullOrWhiteSpace($effectiveFeatureRef)) {
+        try {
+            $staleFeaturePath = Resolve-SpecrewFeatureDirectory -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
+            $activeIterationDir = Resolve-SpecrewIterationStateTruthDirectory -FeaturePath $staleFeaturePath -IterationNumber $null
+            if ($null -ne $activeIterationDir) { $effectiveIterationNumber = Normalize-SpecrewIterationNumber -IterationNumber $activeIterationDir.Name }
+        }
+        catch { $null = $_ }
+    }
 
     Invoke-SpecrewIterationStateTruthGate `
         -ProjectRoot $paths.ProjectRoot `
@@ -2002,6 +2190,7 @@ function Invoke-SpecrewBoundaryStateSync {
     # enabled; when ON it refuses signoff (throws) on un-reviewed/stale/uncovered state. $BoundaryType
     # is canonical here (implement/review both alias to review-signoff). Out-Null guards the
     # boundary-sync result pipeline against the gate's allow-path return value.
+    Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
     Invoke-ContinuousCoReviewSignoffGateIfEnabled `
         -ProjectRoot $paths.ProjectRoot `
         -BoundaryType $BoundaryType | Out-Null
@@ -2113,7 +2302,30 @@ function Invoke-SpecrewBoundaryStateSync {
             -WorkingBoundary $BoundaryType `
             -BoundaryCommitHash $effectiveAuthCommitHash `
             -RecordedAt $sessionState.recorded_at `
-            -OpenNextCrossingWhenBoundaryAuthorized | Out-Null
+            -OpenNextCrossingWhenBoundaryAuthorized `
+            -AnnounceMintRefusal | Out-Null
+        if ($null -ne $staleWorking) {
+            $repairedScope = $null
+            try {
+                $repairedState = Get-SpecrewBoundaryEnforcementState -ProjectRoot $paths.ProjectRoot
+                if ($repairedState.State.Contains('pending_crossing')) { $repairedScope = ConvertTo-SpecrewBoundaryMap -Value $repairedState.State['pending_crossing'] }
+            }
+            catch { $repairedScope = $null }
+            $oldScope = $staleWorking.Scope
+            $oldRepairCommit = if ($null -ne $oldScope -and $oldScope.Contains('boundary_commit_hash')) { [string]$oldScope['boundary_commit_hash'] } else { $null }
+            $newRepairWorking = if ($null -ne $repairedScope) { [string]$repairedScope['working_boundary'] } else { [string]$BoundaryType }
+            $newRepairCommit = if ($null -ne $repairedScope) { [string]$repairedScope['boundary_commit_hash'] } else { [string]$effectiveAuthCommitHash }
+            $null = Write-SpecrewStaleCrossingRepair -ProjectRoot $paths.ProjectRoot `
+                -OldWorkingBoundary ([string]$staleWorking.WorkingBoundary) `
+                -OldBoundaryCommitHash $oldRepairCommit `
+                -NewWorkingBoundary $newRepairWorking `
+                -NewBoundaryCommitHash $newRepairCommit `
+                -Iteration ([string]$sessionState.iteration_number) -NowUtc $sessionState.recorded_at
+            # The same repair in plain words on the sync's normal output, so the human reading it learns what changed.
+            $shortCommit = { param([string]$c) if ([string]::IsNullOrWhiteSpace($c)) { 'no commit' } else { 'commit ' + $c.Trim().Substring(0, [Math]::Min(9, $c.Trim().Length)) } }
+            Write-Host ("Specrew repaired an out-of-date step record. It still pointed at '{0}' ({1}), which was approved and which a later iteration has moved past. It now points at '{2}' in iteration {3} ({4}). No approval was added or removed." -f `
+                    [string]$staleWorking.WorkingBoundary, (& $shortCommit $oldRepairCommit), $newRepairWorking, [string]$sessionState.iteration_number, (& $shortCommit $newRepairCommit))
+        }
         $pendingVerdictStop = Sync-SpecrewPendingVerdictStopArtifact -ProjectRoot $paths.ProjectRoot -SessionState $sessionState
     }
     catch {

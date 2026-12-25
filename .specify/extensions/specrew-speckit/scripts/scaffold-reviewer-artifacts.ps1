@@ -428,11 +428,12 @@ function Get-RoutingFallbackCount {
     return @(
         $entries |
             Where-Object {
-                $_.Type -eq 'routing-evidence' -and
+                # Feature 207 E210 (reopened after round 12): ledger values compare ordinally.
+                (Test-SpecrewLedgerValueEquals -Value $_.Type -Expected 'routing-evidence') -and
                 $_.RoutingStatus -eq 'fell-back' -and
                 (
                     [string]::IsNullOrWhiteSpace($IterationRelativePath) -or
-                    [string]$_.AffectedIteration -eq $IterationRelativePath
+                    (Test-SpecrewLedgerValueEquals -Value ([string]$_.AffectedIteration) -Expected $IterationRelativePath)
                 )
             }
     ).Count
@@ -1088,7 +1089,24 @@ function Get-ReviewerConfig {
 function Test-IsManifestPath {
     param([string]$Path)
 
-    return $Path -match '(?:^|\\)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
+    # A manifest's name at the root or after either separator: git gives every path with '/', so a nested manifest
+    # matched only after a backslash was never one (feature 207 round 5 sweep, E2).
+    return $Path -match '(?:^|[\\/])(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
+}
+
+function Get-ManifestEcosystem {
+    param([string]$Path)
+
+    # The ecosystem each manifest Test-IsManifestPath knows belongs to, so a report can name the ecosystems it did not
+    # read or scan instead of counting them as zero (feature 207 E199).
+    $leaf = ([string]$Path -split '[\\/]')[-1]
+    if ($leaf -match '^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$') { return 'npm' }
+    if ($leaf -match '^(requirements(?:-dev)?\.txt|pyproject\.toml)$') { return 'pypi' }
+    if ($leaf -match '^(Cargo\.toml|Cargo\.lock)$') { return 'cargo' }
+    if ($leaf -match '^(go\.mod|go\.sum)$') { return 'go' }
+    if ($leaf -match '^pom\.xml$') { return 'maven' }
+    if ($leaf -match '^(packages\.lock\.json|global\.json|.*\.csproj)$') { return 'nuget' }
+    return 'unknown'
 }
 
 function Test-IsTestPath {
@@ -1137,13 +1155,16 @@ function Get-ChangedCodeFiles {
 function Get-ModuleIdFromPath {
     param([string]$Path)
 
-    $normalized = ($Path -replace '/', '\').Trim()
+    # The path as it is - a path git gave, or an import target already '/'-separated - with only its extension removed:
+    # rewritten '/' -> '\' and back, 'src/a\b.ps1' merged into 'src/a/b', and a trim cut an edge space (feature 207
+    # round 5 sweep).
+    $normalized = [string]$Path
     $withoutExtension = [System.IO.Path]::ChangeExtension($normalized, $null)
     if ([string]::IsNullOrWhiteSpace($withoutExtension)) {
-        return $normalized.Replace('\', '/')
+        return $normalized
     }
 
-    return $withoutExtension.TrimEnd('.').Replace('\', '/')
+    return $withoutExtension.TrimEnd('.')
 }
 
 function Get-ModuleLabel {
@@ -1193,6 +1214,38 @@ function Resolve-ModuleReference {
     return $null
 }
 
+function Get-ScaffoldGitTopLevel {
+    # git's diff paths are relative to the repository's TOP LEVEL, which a project nested inside its repository is not
+    # (review round 6 sweep). Read once, raw, through the shared single-value reader; $null when it cannot be read, and
+    # then no changed file's text is read - never a guess from the project root.
+    param([string]$ProjectRoot)
+
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitValue' -ErrorAction SilentlyContinue)) {
+        return $null
+    }
+    $topRun = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('rev-parse', '--show-toplevel')
+    if (-not $topRun.Ok -or [string]::IsNullOrEmpty([string]$topRun.Value)) {
+        return $null
+    }
+    return [string]$topRun.Value
+}
+
+function Read-ScaffoldChangedFileText {
+    # The text of a file git listed, found from the top level with Path.Combine and read through [IO.File]: off Windows,
+    # Join-Path and the path cmdlets read a '\' in git's name as a separator, even with -LiteralPath (review round 6
+    # sweep). $null when the top level is unknown or the file is not on disk.
+    param([AllowNull()][string]$GitTopLevel, [string]$Path)
+
+    if ([string]::IsNullOrEmpty($GitTopLevel) -or [string]::IsNullOrEmpty($Path)) {
+        return $null
+    }
+    $fullPath = [System.IO.Path]::Combine($GitTopLevel, $Path)
+    if (-not [System.IO.File]::Exists($fullPath)) {
+        return $null
+    }
+    return [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
+}
+
 function Get-ModuleGraphEvidence {
     param(
         [string]$ProjectRoot,
@@ -1218,6 +1271,7 @@ function Get-ModuleGraphEvidence {
     $edges = New-Object System.Collections.Generic.List[object]
     $edgeKeys = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
     $entrypoints = New-Object System.Collections.Generic.List[object]
+    $gitTopLevel = if ($modules.Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
 
     foreach ($module in $modules) {
         $leafName = [System.IO.Path]::GetFileNameWithoutExtension($module.Path)
@@ -1225,12 +1279,11 @@ function Get-ModuleGraphEvidence {
             $null = $entrypoints.Add($module)
         }
 
-        $absolutePath = Join-Path $ProjectRoot $module.Path
-        if (-not (Test-Path -LiteralPath $absolutePath -PathType Leaf)) {
+        $text = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$module.Path)
+        if ($null -eq $text) {
             continue
         }
 
-        $text = Get-Content -LiteralPath $absolutePath -Raw -Encoding UTF8
         foreach ($pattern in @(
                 '(?im)^\s*import\s+.+?\s+from\s+["''](?<target>\.[^"'']+)["'']'
                 '(?im)require\(\s*["''](?<target>\.[^"'']+)["'']\s*\)'
@@ -1329,6 +1382,7 @@ function Get-SensitiveTouchpoints {
     )
 
     $touchpoints = New-Object System.Collections.Generic.List[string]
+    $gitTopLevel = if (@($ChangedFiles).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
     foreach ($file in $ChangedFiles) {
         if ($file.IsManifest) {
             continue
@@ -1341,16 +1395,11 @@ function Get-SensitiveTouchpoints {
         # never saw it, which is why it survived reading, -WhatIf, -DryRun and three fixtures.
         $matchedPatterns = New-Object System.Collections.Generic.List[string]
         $pathText = ([string]$file.Path).ToLowerInvariant()
-        $contentText = ''
-        $absolutePath = Join-Path $ProjectRoot $file.Path
-        if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
-            # `Get-Content -Raw` returns $null for an EMPTY file, and a `.gitkeep` in the changed set is an
-            # ordinary shape - the router-skill consumer had three. The method call on that null took the whole
-            # scaffold down on every invocation form, -DryRun included (PRED-BETA4-017). An empty file has no
-            # content to match; it contributes nothing and is not an error.
-            $rawContent = Get-Content -LiteralPath $absolutePath -Raw -Encoding UTF8
-            $contentText = if ($null -eq $rawContent) { '' } else { ([string]$rawContent).ToLowerInvariant() }
-        }
+        # An EMPTY file, such as a `.gitkeep` in the changed set, contributes no content and is not an error: a null
+        # here once took the whole scaffold down (PRED-BETA4-017). The file is found from git's top level and read
+        # through [IO.File] (review round 6 sweep).
+        $rawContent = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$file.Path)
+        $contentText = if ($null -eq $rawContent) { '' } else { ([string]$rawContent).ToLowerInvariant() }
 
         foreach ($pattern in $Patterns) {
             $regex = Convert-WildcardToRegex -Pattern $pattern.ToLowerInvariant()
@@ -1502,26 +1551,46 @@ function Get-DiffArtifacts {
         $BaselineRef
     }
 
-    $numstatLines = @(& git -C $ProjectRoot diff --numstat $diffTarget -- 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # Both reads are NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group
+    # #2 with E1): read as lines, a changed file whose name git quotes was listed by its quoted spelling, so the
+    # sensitive-touchpoint scan and the public-API delta skipped it; and a rename came as "src/{old => new}" in --numstat
+    # and "R100<TAB>old<TAB>new" in --name-status, which the status pattern never matched, so it was listed under git's
+    # notation with status M. With -z a rename or copy is its own records: --name-status writes "R100", the source, the
+    # new path; --numstat writes "<added><TAB><removed><TAB>" with an empty path, then the source, then the new path. A
+    # rename is listed by its new path, status R (C for a copy).
+    $numstatRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--numstat', '-z', $diffTarget, '--')
+    if (-not $numstatRun.Ok) {
         return [pscustomobject]$result
     }
 
-    $nameStatusLookup = @{}
-    foreach ($line in @(& git -C $ProjectRoot diff --name-status $diffTarget -- 2>$null)) {
-        $match = [regex]::Match([string]$line, '^(?<status>[A-Z][0-9]?)\s+(?<path>.+)$')
-        if ($match.Success) {
-            $nameStatusLookup[$match.Groups['path'].Value.Trim()] = $match.Groups['status'].Value.Trim()
+    $nameStatusLookup = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    $statusRecords = @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-status', '-z', $diffTarget, '--')).Records)
+    for ($index = 0; $index -lt $statusRecords.Count; $index++) {
+        $statusLetter = ([string]$statusRecords[$index]).Substring(0, 1)
+        if ($statusLetter -cmatch '^[RC]$') {
+            if ($index + 2 -lt $statusRecords.Count) { $nameStatusLookup[[string]$statusRecords[$index + 2]] = $statusLetter }
+            $index += 2
+        }
+        else {
+            if ($index + 1 -lt $statusRecords.Count) { $nameStatusLookup[[string]$statusRecords[$index + 1]] = $statusLetter }
+            $index += 1
         }
     }
 
-    foreach ($line in $numstatLines) {
-        $match = [regex]::Match([string]$line, '^(?<added>\d+|-)\s+(?<removed>\d+|-)\s+(?<path>.+)$')
+    $numstatRecords = @($numstatRun.Records)
+    for ($index = 0; $index -lt $numstatRecords.Count; $index++) {
+        $match = [regex]::Match([string]$numstatRecords[$index], '^(?<added>\d+|-)\t(?<removed>\d+|-)\t(?<path>.*)$', [System.Text.RegularExpressions.RegexOptions]::Singleline)
         if (-not $match.Success) {
             continue
         }
 
-        $path = $match.Groups['path'].Value.Trim()
+        $path = $match.Groups['path'].Value
+        if ($path.Length -eq 0) {
+            # a rename or copy: the source record, then the new path
+            if ($index + 2 -ge $numstatRecords.Count) { break }
+            $path = [string]$numstatRecords[$index + 2]
+            $index += 2
+        }
         $result.Files += [pscustomobject]@{
             Path      = $path
             Added     = $match.Groups['added'].Value
@@ -1559,7 +1628,10 @@ function Get-DiffPatchLines {
         $BaselineRef
     }
 
-    return @(& git -C $ProjectRoot diff --unified=0 $diffTarget -- $Path 2>$null)
+    # $Path is git's, relative to the repository's top level: the pathspec says so (top) and matches that one name
+    # (literal), never a glob - a plain pathspec is taken relative to the project root, which can be nested inside the
+    # repository, and 'src/[ab].ps1' also matched src/a.ps1 (review round 6 sweep, git-object pair).
+    return @(& git -C $ProjectRoot diff --unified=0 $diffTarget -- (':(top,literal)' + $Path) 2>$null)
 }
 
 function Get-FileTextAtBaseline {
@@ -1573,13 +1645,15 @@ function Get-FileTextAtBaseline {
         return $null
     }
 
-    $showRef = '{0}:{1}' -f $BaselineRef, ($Path -replace '\\','/')
-    $showOutput = @(& git -C $ProjectRoot show $showRef 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # The path git gave, as it is (a backslash in it is part of a name), read through the shared single-value reader, so
+    # the text is git's bytes decoded as UTF-8 whatever the console (feature 207 round 5 sweep): rewritten, 'src/a\b.ps1'
+    # was read as 'src/a/b.ps1', a different file.
+    $show = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('show', ('{0}:{1}' -f $BaselineRef, $Path))
+    if (-not $show.Ok) {
         return $null
     }
 
-    return ($showOutput -join [Environment]::NewLine)
+    return [string]$show.Value
 }
 
 function Get-PublicApiSymbolsFromText {
@@ -1626,14 +1700,22 @@ function Get-PublicApiDelta {
 
     $added = New-Object System.Collections.Generic.List[string]
     $removed = New-Object System.Collections.Generic.List[string]
+    # git's path is relative to the repository's top level, as the baseline read (`git show <ref>:<path>`) takes it; in a
+    # project nested inside its repository the current text was looked for under the project root, not found, and every
+    # symbol read as removed (review round 6 sweep, G2). Without the top level no delta is claimed.
+    $gitTopLevel = if (@($Files).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
 
     foreach ($file in $Files) {
         if (Test-IsManifestPath -Path ([string]$file.Path)) {
             continue
         }
+        if ([string]::IsNullOrEmpty($gitTopLevel)) {
+            continue
+        }
 
-        $currentPath = Join-Path $ProjectRoot $file.Path
-        $currentText = if (Test-Path -LiteralPath $currentPath -PathType Leaf) { Get-Content -LiteralPath $currentPath -Raw -Encoding UTF8 } else { $null }
+        # Path.Combine and [IO.File], not Join-Path / Test-Path: off Windows those turn a backslash in a name git gave into
+        # '/' and read a different file (feature 207 round 5 sweep).
+        $currentText = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$file.Path)
         $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$file.Path)
         $currentSymbols = @(Get-PublicApiSymbolsFromText -Text $currentText -Path ([string]$file.Path))
         $previousSymbols = @(Get-PublicApiSymbolsFromText -Text $previousText -Path ([string]$file.Path))
@@ -1700,21 +1782,21 @@ function Get-ManifestDiffRows {
     $newToProject = New-Object System.Collections.Generic.List[string]
     $unknownLicenses = New-Object System.Collections.Generic.List[string]
 
+    # The manifest's path is git's, relative to the repository's top level (review round 6 sweep, G2), as at the baseline.
+    $gitTopLevel = if (@($ManifestFiles).Count -gt 0) { Get-ScaffoldGitTopLevel -ProjectRoot $ProjectRoot } else { $null }
+
     foreach ($manifestFile in $ManifestFiles) {
         if ($manifestFile.Path -notmatch '(?:^|[\\/])package\.json$') {
             continue
         }
-
-        $currentPath = Join-Path $ProjectRoot $manifestFile.Path
-        $currentText = if (Test-Path -LiteralPath $currentPath -PathType Leaf) { Get-Content -LiteralPath $currentPath -Raw -Encoding UTF8 } else { $null }
-        $previousText = $null
-        if (-not [string]::IsNullOrWhiteSpace($BaselineRef)) {
-            $showRef = '{0}:{1}' -f $BaselineRef, ($manifestFile.Path -replace '\\','/')
-            $showOutput = @(& git -C $ProjectRoot show $showRef 2>$null)
-            if ($LASTEXITCODE -eq 0) {
-                $previousText = $showOutput -join [Environment]::NewLine
-            }
+        if ([string]::IsNullOrEmpty($gitTopLevel)) {
+            continue
         }
+
+        # The manifest's path is git's: read now through Path.Combine and [IO.File], and at the baseline through the same
+        # reader as Get-FileTextAtBaseline, never rewritten (feature 207 round 5 sweep).
+        $currentText = Read-ScaffoldChangedFileText -GitTopLevel $gitTopLevel -Path ([string]$manifestFile.Path)
+        $previousText = Get-FileTextAtBaseline -ProjectRoot $ProjectRoot -BaselineRef $BaselineRef -Path ([string]$manifestFile.Path)
 
         $currentDependencies = Get-PackageJsonDependencies -JsonText $currentText
         $previousDependencies = Get-PackageJsonDependencies -JsonText $previousText
@@ -1764,10 +1846,104 @@ function Get-ManifestDiffRows {
         }
     }
 
+    # The delta reads package.json only. Every other changed ecosystem is named as not scanned, with its manifests, and
+    # never counted as zero changes (feature 207 E199: a .NET project's NuGet packages read as changed=0).
+    $readEcosystems = @('npm')
+    $changedEcosystems = New-Object System.Collections.Generic.List[string]
+    $notScanned = New-Object System.Collections.Generic.List[object]
+    foreach ($manifestFile in $ManifestFiles) {
+        $ecosystem = Get-ManifestEcosystem -Path ([string]$manifestFile.Path)
+        if (-not $changedEcosystems.Contains($ecosystem)) {
+            $null = $changedEcosystems.Add($ecosystem)
+        }
+        if ($readEcosystems -contains $ecosystem) {
+            continue
+        }
+        $entry = @($notScanned | Where-Object { $_.Ecosystem -eq $ecosystem } | Select-Object -First 1)
+        if ($entry.Count -eq 0) {
+            $entry = @([pscustomobject]@{ Ecosystem = $ecosystem; Paths = (New-Object System.Collections.Generic.List[string]) })
+            $null = $notScanned.Add($entry[0])
+        }
+        $null = $entry[0].Paths.Add(([string]$manifestFile.Path -replace '\\', '/'))
+    }
+
     return [pscustomobject]@{
-        Rows            = $rows.ToArray()
-        NewToProject    = $newToProject.ToArray()
-        UnknownLicenses = $unknownLicenses.ToArray()
+        Rows              = $rows.ToArray()
+        NewToProject      = $newToProject.ToArray()
+        UnknownLicenses   = $unknownLicenses.ToArray()
+        ChangedEcosystems = $changedEcosystems.ToArray()
+        ReadEcosystems    = @($changedEcosystems | Where-Object { $readEcosystems -contains $_ })
+        NotScanned        = $notScanned.ToArray()
+    }
+}
+
+function Resolve-VulnerabilityScanOutcome {
+    param(
+        [string]$Tool,
+        [string]$Version,
+        [string]$ExitCode,
+        [object[]]$Output,
+        [string[]]$ChangedEcosystems
+    )
+
+    # How one scanner run is read (feature 207 E199). A run that failed - nonzero exit, an error in its output, and no
+    # HIGH/CRITICAL line - scanned nothing, so it is "unscanned" with the tool's own error, never "scanned, 0" (npm audit's
+    # ENOLOCK on a project without a lockfile read as zero findings). A changed ecosystem the tool does not cover makes
+    # the count "partial", with that ecosystem named. A configured command whose tool is not listed here is taken to
+    # cover what changed: nothing says otherwise. Self-contained: the reviewer-artifacts suite loads it alone.
+    $toolEcosystems = @{
+        'npm'         = @('npm')
+        'dotnet'      = @('nuget')
+        'pip-audit'   = @('pypi')
+        'cargo'       = @('cargo')
+        'govulncheck' = @('go')
+    }
+    $lines = @($Output | ForEach-Object { [string]$_ })
+    $highCriticalCount = @($lines | Where-Object { $_ -match '\b(HIGH|CRITICAL)\b' }).Count
+    $errorPattern = '(?i)"error"\s*:|npm (ERR!|error)|\bENO[A-Z]+\b|^\s*error\b'
+    $failed = ([string]$ExitCode -ne '0') -and $highCriticalCount -eq 0 -and @($lines | Where-Object { $_ -match $errorPattern }).Count -gt 0
+
+    $notScanned = @()
+    if ($toolEcosystems.ContainsKey($Tool)) {
+        $covered = $toolEcosystems[$Tool]
+        $notScanned = @($ChangedEcosystems | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $covered -notcontains $_ })
+    }
+
+    if ($failed) {
+        $code = ''
+        $detail = ''
+        foreach ($line in $lines) {
+            if ([string]::IsNullOrEmpty($code) -and $line -match '"code"\s*:\s*"([^"]+)"') { $code = $Matches[1] }
+            elseif ([string]::IsNullOrEmpty($code) -and $line -match '\b(ENO[A-Z]+)\b') { $code = $Matches[1] }
+            if ([string]::IsNullOrEmpty($detail) -and $line -match '"(summary|message|detail)"\s*:\s*"([^"]+)"') { $detail = $Matches[2] }
+        }
+        if ([string]::IsNullOrEmpty($code) -and [string]::IsNullOrEmpty($detail)) {
+            $detail = (@($lines | Where-Object { $_ -match $errorPattern } | Select-Object -First 1)[0]).Trim()
+        }
+        $what = (@($code, $detail) | Where-Object { -not [string]::IsNullOrEmpty($_) }) -join ' - '
+        return [pscustomobject]@{
+            Status     = 'unscanned'
+            Count      = 'unscanned'
+            RawCount   = ''
+            Reason     = ('{0} failed (exit {1}): {2}' -f $Tool, $ExitCode, $what)
+            Tool       = $Tool
+            Version    = $Version
+            ExitCode   = [string]$ExitCode
+            Output     = $lines
+            NotScanned = @($ChangedEcosystems | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        }
+    }
+
+    return [pscustomobject]@{
+        Status     = 'scanned'
+        Count      = if ($notScanned.Count -gt 0) { 'partial' } else { [string]$highCriticalCount }
+        RawCount   = [string]$highCriticalCount
+        Reason     = ''
+        Tool       = $Tool
+        Version    = $Version
+        ExitCode   = [string]$ExitCode
+        Output     = $lines
+        NotScanned = $notScanned
     }
 }
 
@@ -1775,18 +1951,22 @@ function Get-VulnerabilityScanResult {
     param(
         [string]$ProjectRoot,
         [object]$ReviewerConfig,
-        [bool]$ManifestChanged
+        [bool]$ManifestChanged,
+        [string[]]$ChangedEcosystems = @()
     )
 
+    $changed = @($ChangedEcosystems | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if (-not $ManifestChanged) {
         return [pscustomobject]@{
             Status     = 'unscanned'
             Count      = 'unscanned'
+            RawCount   = ''
             Reason     = 'No manifest files changed in this iteration.'
             Tool       = ''
             Version    = ''
             ExitCode   = ''
             Output     = @()
+            NotScanned = @()
         }
     }
 
@@ -1794,11 +1974,13 @@ function Get-VulnerabilityScanResult {
         return [pscustomobject]@{
             Status     = 'unscanned'
             Count      = 'unscanned'
+            RawCount   = ''
             Reason     = 'Auto-detected vulnerability scanning is disabled and no explicit scanner command is configured.'
             Tool       = ''
             Version    = ''
             ExitCode   = ''
             Output     = @()
+            NotScanned = $changed
         }
     }
 
@@ -1832,33 +2014,19 @@ function Get-VulnerabilityScanResult {
             Pop-Location
         }
 
-        $highCriticalCount = 0
-        foreach ($line in $scanOutput) {
-            $lineText = [string]$line
-            if ($lineText -match '\b(HIGH|CRITICAL)\b') {
-                $highCriticalCount++
-            }
-        }
-
-        return [pscustomobject]@{
-            Status   = 'scanned'
-            Count    = [string]$highCriticalCount
-            Reason   = ''
-            Tool     = $baseCommand
-            Version  = if ($versionText.Count -gt 0) { [string]$versionText[0] } else { 'unknown' }
-            ExitCode = [string]$exitCode
-            Output   = @($scanOutput | ForEach-Object { [string]$_ })
-        }
+        return Resolve-VulnerabilityScanOutcome -Tool $baseCommand -Version $(if ($versionText.Count -gt 0) { [string]$versionText[0] } else { 'unknown' }) -ExitCode ([string]$exitCode) -Output @($scanOutput | ForEach-Object { [string]$_ }) -ChangedEcosystems $changed
     }
 
     return [pscustomobject]@{
         Status     = 'unscanned'
         Count      = 'unscanned'
+        RawCount   = ''
         Reason     = 'No recognized vulnerability scanner command was available on PATH.'
         Tool       = ''
         Version    = ''
         ExitCode   = ''
         Output     = @()
+        NotScanned = $changed
     }
 }
 
@@ -1995,8 +2163,8 @@ function Get-TestExecutionRows {
             $rows.Add([pscustomobject]@{
                     Command   = $command
                     Result    = 'not_executed'
-                    PassCount = '0'
-                    FailCount = '0'
+                    PassCount = 'n/a'
+                    FailCount = 'n/a'
                     Duration  = 'n/a'
                     ExitCode  = 'n/a'
                     Notes     = 'reviewer.skip_test_execution_at_close is enabled.'
@@ -2010,8 +2178,8 @@ function Get-TestExecutionRows {
         $rows.Add([pscustomobject]@{
                 Command   = '(none configured)'
                 Result    = 'not_executed'
-                PassCount = '0'
-                FailCount = '0'
+                PassCount = 'n/a'
+                FailCount = 'n/a'
                 Duration  = 'n/a'
                 ExitCode  = 'n/a'
                 Notes     = 'No reviewer.test_commands were configured in iteration-config.yml.'
@@ -2098,8 +2266,12 @@ function Get-ReviewerGapHints {
     if ($VulnerabilityScan.Status -eq 'unscanned') {
         $null = $hints.Add("Vulnerability scan: unscanned ($($VulnerabilityScan.Reason))")
     }
+    elseif ([string]$VulnerabilityScan.Count -eq 'partial') {
+        $null = $hints.Add("Vulnerability scan: partial (not scanned: $(@($VulnerabilityScan.NotScanned) -join ', '))")
+    }
     if ($CoverageSignal -eq 'not_executed') {
-        $null = $hints.Add('Coverage execution: not_executed')
+        # not_executed is the scaffold's own run, not the project's: it says nothing of a test gate or CI (feature 207 E199).
+        $null = $hints.Add('Coverage execution: not_executed (the review scaffold did not run the tests itself; this does not say whether the project''s own test gate or CI ran)')
     }
     if ($Escalations -gt 0) {
         $null = $hints.Add("Escalations recorded: $Escalations")
@@ -2342,7 +2514,19 @@ $manifestFiles = @($changedFiles | Where-Object { $_.IsManifest })
 $changedCodeFiles = @(Get-ChangedCodeFiles -ChangedFiles $changedFiles -TestPathGlobs $reviewerConfig.test_path_globs)
 $publicApiDelta = Get-PublicApiDelta -ProjectRoot $projectRoot -BaselineRef $baselineRef -Files $changedFiles
 $dependencyAnalysis = Get-ManifestDiffRows -ProjectRoot $projectRoot -BaselineRef $baselineRef -ManifestFiles $manifestFiles -PlanTasks $planTasks
-$vulnerabilityScan = Get-VulnerabilityScanResult -ProjectRoot $projectRoot -ReviewerConfig $reviewerConfig -ManifestChanged:($manifestFiles.Count -gt 0)
+$vulnerabilityScan = Get-VulnerabilityScanResult -ProjectRoot $projectRoot -ReviewerConfig $reviewerConfig -ManifestChanged:($manifestFiles.Count -gt 0) -ChangedEcosystems @($dependencyAnalysis.ChangedEcosystems)
+# An ecosystem the delta did not read is named, never counted as zero changes (feature 207 E199).
+$notScannedEcosystems = @(@($dependencyAnalysis.NotScanned) | ForEach-Object { $_.Ecosystem })
+$dependencyChangesSignal = if ($notScannedEcosystems.Count -eq 0) {
+    [string]$dependencyAnalysis.Rows.Count
+}
+elseif (@($dependencyAnalysis.ReadEcosystems).Count -gt 0) {
+    '{0} ({1}); not scanned: {2}' -f $dependencyAnalysis.Rows.Count, (@($dependencyAnalysis.ReadEcosystems) -join ', '), ($notScannedEcosystems -join ', ')
+}
+else {
+    'not scanned: {0}' -f ($notScannedEcosystems -join ', ')
+}
+$newDependenciesSignal = if ($notScannedEcosystems.Count -gt 0) { 'partial' } else { [string]$dependencyAnalysis.NewToProject.Count }
 $testExecutionRows = @(Get-TestExecutionRows -ProjectRoot $projectRoot -ReviewerConfig $reviewerConfig)
 $coverageRows = @(Get-RequirementCoverageRows -RequirementRefs $requirementRefs.ToArray() -ChangedFiles $changedFiles -TestPathGlobs $reviewerConfig.test_path_globs -TestExecutionRows $testExecutionRows)
 $escalationCount = Get-EscalationCount -StateLines $stateLines
@@ -2417,9 +2601,13 @@ $dependencyRows = @(
     '| Ecosystem | Package | Prior Version | New Version | Change Type | License | Owning Task |'
     '| --------- | ------- | ------------- | ----------- | ----------- | ------- | ----------- |'
 )
-if ($dependencyAnalysis.Rows.Count -gt 0) {
+if ($dependencyAnalysis.Rows.Count -gt 0 -or @($dependencyAnalysis.NotScanned).Count -gt 0) {
     foreach ($row in $dependencyAnalysis.Rows) {
         $dependencyRows += ('| {0} | {1} | {2} | {3} | {4} | {5} | {6} |' -f $row.Ecosystem, $row.Package, $row.From, $row.To, $row.ChangeType, $row.License, $row.OwningTask)
+    }
+    # An ecosystem the delta does not read is a row of its own, never folded into '(none)' (feature 207 E199).
+    foreach ($entry in @($dependencyAnalysis.NotScanned)) {
+        $dependencyRows += ('| {0} | (not scanned) | - | - | not scanned | unknown | (none) |' -f $entry.Ecosystem)
     }
 }
 else {
@@ -2459,6 +2647,11 @@ $coverageEstimateSection = @(
     ('- Label: {0}' -f $coverageSignal)
     ('- Tool: {0}' -f $(if ([string]::IsNullOrWhiteSpace($reviewerConfig.coverage.tool)) { 'unknown' } else { $reviewerConfig.coverage.tool }))
 )
+if ($coverageSignal -eq 'not_executed') {
+    # not_executed is the scaffold's own run: say so, so it never reads as 'no tests ran' (feature 207 E199).
+    $notExecutedReason = [string](@($testExecutionRows | Where-Object { ([string]$_.Result) -eq 'not_executed' } | Select-Object -First 1)[0].Notes)
+    $coverageEstimateSection += ('- Meaning: the review scaffold did not run the tests itself ({0}); this does not say whether the project''s own test gate or CI ran.' -f $notExecutedReason.TrimEnd('.'))
+}
 
 $codeMapContent = @"
 # Code Map: Iteration $iterationLabel
@@ -2488,7 +2681,7 @@ $dependencyReportContent = @"
 $(if ($gapWarningText) { $gapWarningText } else { '' })
 ## Dependency Delta
 
-$($dependencyRows -join [Environment]::NewLine)
+$($dependencyRows -join [Environment]::NewLine)$(if (@($dependencyAnalysis.NotScanned).Count -gt 0) { [Environment]::NewLine + [Environment]::NewLine + ((@($dependencyAnalysis.NotScanned) | ForEach-Object { 'Not scanned: {0} ({1}) - this report reads package.json only, so these changes are not counted above.' -f $_.Ecosystem, (@($_.Paths) -join ', ') }) -join [Environment]::NewLine) })
 
 ## New-to-Project
 
@@ -2503,7 +2696,10 @@ $(
         $null = $vulnerabilitySection.Add(('- tool: {0}' -f $vulnerabilityScan.Tool))
         $null = $vulnerabilitySection.Add(('- version: {0}' -f $vulnerabilityScan.Version))
         $null = $vulnerabilitySection.Add(('- exit_code: {0}' -f $vulnerabilityScan.ExitCode))
-        $null = $vulnerabilitySection.Add(('- high_critical_findings: {0}' -f $vulnerabilityScan.Count))
+        $null = $vulnerabilitySection.Add(('- high_critical_findings: {0}' -f $(if ([string]::IsNullOrEmpty([string]$vulnerabilityScan.RawCount)) { $vulnerabilityScan.Count } else { $vulnerabilityScan.RawCount })))
+        if (@($vulnerabilityScan.NotScanned).Count -gt 0) {
+            $null = $vulnerabilitySection.Add(('- not_scanned: {0} (the findings count covers {1} only)' -f (@($vulnerabilityScan.NotScanned) -join ', '), $vulnerabilityScan.Tool))
+        }
         if ($vulnerabilityScan.Output.Count -gt 0) {
             $null = $vulnerabilitySection.Add('')
             $null = $vulnerabilitySection.Add('```text')
@@ -2516,6 +2712,9 @@ $(
     else {
         $null = $vulnerabilitySection.Add('- status: unscanned')
         $null = $vulnerabilitySection.Add(('- reason: {0}' -f $vulnerabilityScan.Reason))
+        if (@($vulnerabilityScan.NotScanned).Count -gt 0) {
+            $null = $vulnerabilitySection.Add(('- not_scanned: {0}' -f (@($vulnerabilityScan.NotScanned) -join ', ')))
+        }
     }
     $vulnerabilitySection -join [Environment]::NewLine
 )
@@ -2668,8 +2867,8 @@ $summaryObject = [pscustomobject]@{
     FilesTouched            = $changedFiles.Count
     HotspotCount            = $hotspots.Count
     TestToCodeRatio         = $testToCodeRatio
-    DependencyChanges       = $dependencyAnalysis.Rows.Count
-    NewDependencies         = $dependencyAnalysis.NewToProject.Count
+    DependencyChanges       = $dependencyChangesSignal
+    NewDependencies         = $newDependenciesSignal
     VulnerabilitySignal     = $vulnerabilityScan.Count
     CoverageKind            = if ($coverageSignal -eq 'not_executed') { 'qualitative' } else { $reviewerConfig.coverage.kind }
     CoverageSignal          = $coverageSignal
@@ -2689,9 +2888,9 @@ $summaryObject = [pscustomobject]@{
 
 $summaryLines = Format-ReviewerSummaryLines -Summary $summaryObject
 $digestLine = if ($capState.CapActive) {
-    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} routing_fallbacks={11} cap=active cap_chain={12}/{13} drift={14}/{15} index={16}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $dependencyAnalysis.NewToProject.Count, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $routingFallbackCount, $capState.ChainLength, $capState.CapThreshold, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
+    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} routing_fallbacks={11} cap=active cap_chain={12}/{13} drift={14}/{15} index={16}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $newDependenciesSignal, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $routingFallbackCount, $capState.ChainLength, $capState.CapThreshold, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
 } else {
-    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} drift={11}/{12} index={13}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $dependencyAnalysis.NewToProject.Count, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
+    ('SPECREW_REVIEW schema=v1 iter={0} feature={1} verdict={2} tasks={3}/{4} reqs={5} files={6} new_deps={7} vuln={8} cov={9} escalations={10} drift={11}/{12} index={13}' -f $iterationLabel, $featureId, $overallVerdict, $passCount, $taskTotal, $reviewTasks.Count, $changedFiles.Count, $newDependenciesSignal, $vulnerabilityScan.Count, $coverageSignal, $escalationCount, $driftSummary.Total, $driftSummary.Resolved, $indexRelativePath)
 }
 $triageHints = Get-ReviewerGapHints -ReviewLines $reviewLines -GapConcerns $gapConcerns -Hotspots $hotspots.ToArray() -UnknownLicenses $dependencyAnalysis.UnknownLicenses -VulnerabilityScan $vulnerabilityScan -CoverageSignal $coverageSignal -Escalations $escalationCount -RoutingFallbacks $routingFallbackCount -DriftSummary $driftSummary
 $qualityEvidenceRef = Get-RepoRelativePath -ProjectRoot $projectRoot -Path $qualityEvidencePath

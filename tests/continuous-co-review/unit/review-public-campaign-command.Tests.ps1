@@ -7,6 +7,23 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/_load.ps1')
         . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1')
         . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/signoff-gate-wiring.ps1')
+        . (Join-Path $script:RepoRoot 'tests/support/reviewer-stub.ps1')
+
+        # Feature 207 E87: a launch of the public review command runs with a PATH on which only stubs can be found, proven with
+        # the runtime's resolver before it runs; a launch that starts a stub fails the case.
+        function script:Invoke-WithReviewerStubPath {
+            param([Parameter(Mandatory)][scriptblock]$Action)
+            $stubDir = Join-Path $TestDrive ('reviewer-stub-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            $marker = $stubDir + '-started.txt'
+            $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+            $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
+            $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+            Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $script:RepoRoot
+            $pathBefore = $env:PATH
+            try { $env:PATH = $safePath; & $Action }
+            finally { $env:PATH = $pathBefore }
+            if (Test-Path -LiteralPath $marker) { throw ('the launch started a reviewer stub: ' + (Get-Content -LiteralPath $marker -Raw)) }
+        }
 
         function script:New-CampaignConfig {
             param([string]$Root, [string]$Mode = 'campaign')
@@ -127,10 +144,13 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $root = New-PublicCampaignRepo -Root (Join-Path $TestDrive 'public-design-invalid-render')
         $publicScript = Join-Path $script:RepoRoot 'scripts/specrew-review.ps1'
         $pwsh = (Get-Process -Id $PID).Path
-        $output = @(& $pwsh -NoProfile -File $publicScript -ProjectPath $root -FeatureId '001-demo' -IterationNumber '007' `
-            -Live -ReviewerHost claude -RunId 'run-public-design-invalid' `
-            -DesignContextRef 'specs/001-demo/missing.md' -TimeoutSeconds 30 2>&1)
-        $exitCode = $LASTEXITCODE
+        $output = @(script:Invoke-WithReviewerStubPath {
+                & $pwsh -NoProfile -File $publicScript -ProjectPath $root -FeatureId '001-demo' -IterationNumber '007' `
+                    -Live -ReviewerHost claude -RunId 'run-public-design-invalid' `
+                    -DesignContextRef 'specs/001-demo/missing.md' -TimeoutSeconds 30 2>&1
+                $script:PublicExitCode = $LASTEXITCODE
+            })
+        $exitCode = $script:PublicExitCode
         $text = ($output | Out-String)
 
         $exitCode | Should -Be 1
@@ -174,9 +194,12 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
 
         $publicScript = Join-Path $script:RepoRoot 'scripts/specrew-review.ps1'
         $pwsh = (Get-Process -Id $PID).Path
-        $output = @(& $pwsh -NoProfile -File $publicScript -ProjectPath $root -FeatureId '001-demo' -IterationNumber '007' `
-            -Live -RunId 'run-public-recorded-authorization' -ReviewerConfigPath $reviewerConfig -TimeoutSeconds 30 -Json 2>&1)
-        $exitCode = $LASTEXITCODE
+        $output = @(script:Invoke-WithReviewerStubPath {
+                & $pwsh -NoProfile -File $publicScript -ProjectPath $root -FeatureId '001-demo' -IterationNumber '007' `
+                    -Live -RunId 'run-public-recorded-authorization' -ReviewerConfigPath $reviewerConfig -TimeoutSeconds 30 -Json 2>&1
+                $script:PublicExitCode = $LASTEXITCODE
+            })
+        $exitCode = $script:PublicExitCode
         $text = ($output | Out-String)
 
         $exitCode | Should -Be 1
@@ -752,6 +775,19 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $gate.route | Should -Be 'boundary-finalized'
         $gate.reviewed_commit | Should -Be $reviewed.commit
         $gate.finalization_commit | Should -Be $finalizationCommit
+    }
+
+    It 'reads an unpadded --iteration as the iteration folder it names (E202)' {
+        # Feature 207 E202: `specrew review --iteration 5` handed "5" straight to the identity resolver, which accepts
+        # only three or more digits and threw review-campaign-active-iteration-unresolved on a project whose folder is
+        # 005. The session's iteration was already padded; the one given on the command line now is too.
+        $root = New-PublicCampaignRepo -Root (Join-Path $TestDrive 'unpadded-iteration') -IterationNumber '005'
+        $identity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $root -FeatureId '001-demo' -IterationNumber '5' -RunId 'run-unpadded'
+        $identity.iteration_number | Should -Be '005'
+        $padded = Resolve-ReviewCampaignPublicIdentity -RepoRoot $root -FeatureId '001-demo' -IterationNumber '005' -RunId 'run-unpadded'
+        $identity.campaign_id | Should -Be $padded.campaign_id
+        { Resolve-ReviewCampaignPublicIdentity -RepoRoot $root -FeatureId '001-demo' -IterationNumber '5a' -RunId 'run-unpadded' } |
+            Should -Throw -ExpectedMessage '*review-campaign-active-iteration-unresolved*'
     }
 
     It 'reports missing explicit-call scope before finalization validation or publication' {

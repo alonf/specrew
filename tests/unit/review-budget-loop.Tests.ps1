@@ -11,6 +11,7 @@ BeforeAll {
     # Round A finding 1: a grant is spent only when its cited verdict was typed; the fixture records that verdict.
     foreach ($dependency in @('ConversationCaptureAccessor', 'HumanAuthorityStore')) { . (Join-Path $script:RepoRoot ('scripts/internal/bootstrap/' + $dependency + '.ps1')) }
     . (Join-Path $script:RepoRoot 'tests/support/cited-typed-turn.ps1')
+    . (Join-Path $script:RepoRoot 'tests/support/reviewer-stub.ps1')
     $script:CampaignId = Get-ReviewCampaignIdForIteration -FeatureId '001-demo' -IterationNumber '007'
     $script:Utf8 = [Text.UTF8Encoding]::new($false)
 
@@ -112,8 +113,21 @@ BeforeAll {
         $out = Join-Path $TestDrive ('cli-' + [guid]::NewGuid().ToString('N'))
         [IO.File]::WriteAllText("$out.in", '')
         $argumentList = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $script:RepoRoot 'scripts/specrew-review.ps1'), '-ProjectPath', $Repo.root) + $Arguments
-        $process = Start-Process -FilePath 'pwsh' -ArgumentList $argumentList -RedirectStandardInput "$out.in" `
-            -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err" -NoNewWindow -PassThru -Wait
+        # Feature 207 E87: the child can find only stubs, proven with the runtime's resolver before it runs.
+        $stubDir = "$out-stub"
+        $marker = "$out-reviewer-started.txt"
+        $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+        $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
+        $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+        Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $script:RepoRoot
+        $pathBefore = $env:PATH
+        try {
+            $env:PATH = $safePath
+            $process = Start-Process -FilePath 'pwsh' -ArgumentList $argumentList -RedirectStandardInput "$out.in" `
+                -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err" -NoNewWindow -PassThru -Wait
+        }
+        finally { $env:PATH = $pathBefore }
+        if (Test-Path -LiteralPath $marker) { throw ('the launch started a reviewer stub: ' + (Get-Content -LiteralPath $marker -Raw)) }
         $text = (Get-Content -LiteralPath "$out.out" -Raw -ErrorAction SilentlyContinue) + (Get-Content -LiteralPath "$out.err" -Raw -ErrorAction SilentlyContinue)
         $text = (($text -replace "`e\[[0-9;]*m", '') -replace '\s*\|\s+', ' ') -replace '\s+', ' '
         return [pscustomobject]@{ ExitCode = $process.ExitCode; Text = $text }

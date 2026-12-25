@@ -68,6 +68,7 @@ Usage:
 
 Commands:
   init     Initialize Specrew (Spec Kit + Squad + governance)
+           (-Force overwrites your edits to the bundled templates and keeps no copy: commit first)
   start    Start or resume feature delivery through Squad + Spec Kit
   review   Run live reviewer evidence or show reviewer summary for a completed iteration
   where    Show the velocity dashboard

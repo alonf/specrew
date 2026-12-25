@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "feature": "207-show-stopper-fixes",
+  "iteration": "001",
+  "sealed_at": "2026-12-25T16:46:19.0400406+00:00",
+  "sealed_files": [
+    {
+      "path": "dashboard.md",
+      "sha256": "0b5e5902ea981d37f372bb84eeaa845da0db75728f97839df7e0f6a95e036dad"
+    },
+    {
+      "path": "design-analysis.md",
+      "sha256": "909c40c8db79d02d80e119af9ce3026bd18521a22ec973f3841047621365d56f"
+    },
+    {
+      "path": "drift-log.md",
+      "sha256": "e6d49e554551a7e2a694a0013bc07070b7c25be63c5a0d6368a060f1151326e7"
+    },
+    {
+      "path": "lens-applicability.json",
+      "sha256": "6349972dd1fb0c6698002abecfd23b5612b65406d5cb3323fc5c541c1429eac0"
+    },
+    {
+      "path": "plan.md",
+      "sha256": "9f9da1757974f149d72c61c4637467adb79bc484d23ab4948b476b111d59daa7"
+    },
+    {
+      "path": "quality/hardening-gate.md",
+      "sha256": "486f6fe367430b008f39e02067bad53aae2a7c4b18d1aa1b0a8d5fe8b8f7035d"
+    },
+    {
+      "path": "quality/mechanical-findings.json",
+      "sha256": "0181a57c9436b223f830ccf23e678f02405bcd30c5ffdf62f40217804241ce8a"
+    },
+    {
+      "path": "quality/quality-evidence.md",
+      "sha256": "bf648256185167f20a84eddeb01f1c7aae24da98c05c9e854d23615f893eeaff"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "dacf85bbe5fd581e92913743af635e0b2a6f2542c9da8e83bf9214603990f4b5"
+    },
+    {
+      "path": "review-signoff-listing.json",
+      "sha256": "60f4d1671b40ef898c0823ab384247d8d9807852ef727aed731de5bdad4a557a"
+    },
+    {
+      "path": "review.md",
+      "sha256": "bd5cc85c6159678b6f819a0d9f2e2d9cad6a7eca84c9437ae098006ca3e0a030"
+    },
+    {
+      "path": "state.md",
+      "sha256": "9f15f648b63058f88c04c25d9be449e5831588c82dc9ad1e7797edd1d01787e2"
+    },
+    {
+      "path": "tasks-progress.yml",
+      "sha256": "b02d5a5fd8d91094a061090b7f5b2647f3f3451c1d552231f0d9d2bcb9d3037b"
+    }
+  ],
+  "source": "iteration-closeout-authorization"
+}

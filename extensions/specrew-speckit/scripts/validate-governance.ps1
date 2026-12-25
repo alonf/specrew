@@ -48,7 +48,8 @@ function Add-ValidatorFindingRecord {
     )
     $iteration = '(repository)'
     if (-not [string]::IsNullOrWhiteSpace($TargetPath)) {
-        $normalizedTarget = ([string]$TargetPath) -replace '\\', '/'
+        # A target is a file-system path: only the platform's separator becomes '/' (feature 207 round 5 sweep).
+        $normalizedTarget = ([string]$TargetPath).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
         if ($normalizedTarget -match 'specs/([^/]+)/iterations/([^/]+?)/?$') {
             $iteration = '{0}/{1}' -f $Matches[1], (Normalize-SpecrewIterationNumber -IterationNumber $Matches[2])
         }
@@ -321,7 +322,6 @@ $terminalTaskStatuses = @('done', 'needs-rework', 'deferred', 'blocked')
 # Feature 206 T033 (FR-015, design D1-a): `deferred` is a task deferred by a recorded decision; its row names that
 # decision (`decision <id>`, an entry in .squad/decisions.md), and it does not count as non-passing.
 $allowedReviewTaskVerdicts = @('pass', 'needs-work', 'blocked', 'deferred')
-$script:ReviewLedgerDecisionIds = $null
 $allowedQualityGateStatuses = @('planned', 'passed', 'failed', 'excepted', 'not-applicable')
 $allowedProposalStatuses = @('candidate', 'draft', 'active', 'promoted', 'shipped', 'partially-shipped', 'superseded', 'withdrawn')
 $postShipProposalStatuses = @('shipped', 'partially-shipped', 'superseded')
@@ -399,14 +399,24 @@ function Test-DriftLogClassClosure {
         return
     }
 
+    # E117: only what an event says itself counts. The scaffold's template comment names the Class closure line, and it
+    # follows the newest event, so that event used to pass without one. Closed comments that start a line are blanked
+    # (the line count stays), and an event ends at the next heading of its level or above, outside a code block.
+    $lines = @([regex]::Replace(($lines -join "`n"), '(?ms)^[ \t]*<!--.*?-->', { param($comment) $comment.Value -replace '[^\n]', '' }) -split "`n")
+
     $eventStarts = New-Object System.Collections.Generic.List[int]
+    $headings = New-Object System.Collections.Generic.List[int]
+    $inCodeBlock = $false
     for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ([string]$lines[$index] -match '^\s*(```|~~~)') { $inCodeBlock = -not $inCodeBlock }
         if ([string]$lines[$index] -match '^###[ \t]+DRIFT-') { $eventStarts.Add($index) | Out-Null }
+        if (-not $inCodeBlock -and [string]$lines[$index] -match '^#{1,3}[ \t]') { $headings.Add($index) | Out-Null }
     }
 
     for ($eventIndex = 0; $eventIndex -lt $eventStarts.Count; $eventIndex++) {
         $start = $eventStarts[$eventIndex]
         $end = if (($eventIndex + 1) -lt $eventStarts.Count) { $eventStarts[$eventIndex + 1] - 1 } else { $lines.Count - 1 }
+        foreach ($heading in $headings) { if ($heading -gt $start) { $end = [Math]::Min($end, $heading - 1); break } }
         $eventId = ([string]$lines[$start]).TrimStart('#', ' ').Trim()
         $closure = $null
         for ($lineIndex = $start + 1; $lineIndex -le $end; $lineIndex++) {
@@ -903,13 +913,13 @@ function Test-PostShipProposalAmendmentGovernance {
         return
     }
 
-    $diffArgs = @('diff', '--name-only', '--diff-filter=ACMRTD', "$baseRef...HEAD", '--', 'proposals/*.md')
-    $changedProposalFiles = @(
-        & git -C $ProjectRoot @diffArgs 2>$null |
-            ForEach-Object { ([string]$_).Trim() } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne 'proposals/INDEX.md' }
-    )
-    if ($LASTEXITCODE -ne 0 -or $changedProposalFiles.Count -eq 0) {
+    # NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group #7): read as
+    # lines, a shipped proposal whose name git quotes looked deleted, its baseline could not be read, and a body edit to it
+    # escaped this check without a word.
+    $diffArgs = @('diff', '--name-only', '-z', '--diff-filter=ACMRTD', "$baseRef...HEAD", '--', 'proposals/*.md')
+    $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments $diffArgs
+    $changedProposalFiles = @($diffRun.Records | Where-Object { $_ -ne 'proposals/INDEX.md' })
+    if (-not $diffRun.Ok -or $changedProposalFiles.Count -eq 0) {
         return
     }
 
@@ -924,7 +934,10 @@ function Test-PostShipProposalAmendmentGovernance {
     $proposalOrder.Sort([StringComparer]::Ordinal)
 
     foreach ($relativePath in $proposalOrder) {
-        $proposalPath = Join-Path -Path $ProjectRoot -ChildPath $relativePath
+        # git's name, found with Path.Combine and read through [IO.File]: off Windows, Join-Path and the path cmdlets read
+        # a '\' in it as a separator, even with -LiteralPath, so an edited 'proposals/9xx-a\b.md' was reported as deleted
+        # (review round 6 sweep, G1). The base matches: Get-SpecrewLocalScopeBaseRef scopes only a project at the top level.
+        $proposalPath = [System.IO.Path]::Combine($ProjectRoot, $relativePath)
 
         # Baseline (pre-change) status from the base ref. A shipped/superseded baseline keeps the
         # proposal post-ship-governed even if this change downgraded its status to a mutable one,
@@ -936,14 +949,14 @@ function Test-PostShipProposalAmendmentGovernance {
 
         # Deletion bypass: removing a shipped/superseded proposal entirely. Supersede via a new
         # proposal, do not delete.
-        if (-not (Test-Path -LiteralPath $proposalPath -PathType Leaf)) {
+        if (-not [System.IO.File]::Exists($proposalPath)) {
             if ($baselineIsPostShip) {
                 Write-PostShipProposalWarning -Category 'normative-body-edit' -Detail ("{0} ({1} proposal) was deleted; shipped/superseded proposals must be superseded via a new/superseding proposal, not removed." -f $relativePath, $normalizedBaselineStatus)
             }
             continue
         }
 
-        $currentLines = Get-MarkdownContent -Path $proposalPath
+        $currentLines = @([System.IO.File]::ReadAllLines($proposalPath, [System.Text.Encoding]::UTF8))
         $status = Get-ProposalFrontMatterValue -Lines $currentLines -Name 'status'
         $normalizedStatus = if ([string]::IsNullOrWhiteSpace($status)) { '' } else { $status.Trim().ToLowerInvariant() }
         if ($normalizedStatus -notin $allowedProposalStatuses) {
@@ -1059,7 +1072,7 @@ function Test-ReviewDerivedIndependenceBlock {
         }
         $derivedForAbsent = Get-SpecrewDerivedIndependenceBlock -ProjectRoot $ProjectRoot
         if ($observedAuthorship -cne 'unattributed') {
-            $Errors.Add(("review.md carries no derived independent-review block, and this record was written after the block existed (its authorship was observed: {0}). The block states the machine-checkable part of the independence claim and is recomputed at validation, so it belongs beside whatever the record asserts. Add it:{1}{2}" -f $observedAuthorship, [Environment]::NewLine, $derivedForAbsent))
+            $Errors.Add(("review.md carries no derived independent-review block, and this record was written after the block existed (its authorship was observed: {0}). The block states the machine-checkable part of the independence claim and is recomputed at validation, so it belongs beside whatever the record asserts. Paste the block below into review.md exactly as printed - pasting it unchanged is the intended remedy, and an edited copy is refused again:{1}{2}" -f $observedAuthorship, [Environment]::NewLine, $derivedForAbsent))
         }
         else {
             Write-TrustHardeningWarning -Category 'review-independence-block-absent' -Detail (
@@ -1069,7 +1082,7 @@ function Test-ReviewDerivedIndependenceBlock {
     }
     $derived = Get-SpecrewDerivedIndependenceBlock -ProjectRoot $ProjectRoot
     if ([string]$embedded -cne [string]$derived) {
-        $Errors.Add(("review.md carries a derived independent-review block that does not match what this project's review store derives. The block states the machine-checkable part of the independence claim and is recomputed at validation, so it cannot be authored or edited by hand. Replace it with the derived block, or remove it and state plainly what the record's independence rests on. Derived:{0}{1}" -f [Environment]::NewLine, $derived))
+        $Errors.Add(("review.md carries a derived independent-review block that does not match what this project's review store derives. The block states the machine-checkable part of the independence claim and is recomputed at validation, so a copy that differs from the derived one is refused. To replace it, paste the derived block below exactly as printed - pasting it unchanged is the intended remedy - or remove it and state plainly what the record's independence rests on. Derived:{0}{1}" -f [Environment]::NewLine, $derived))
     }
 }
 
@@ -1406,7 +1419,15 @@ function Test-ReviewCitedRunEvidence {
                 $movedSource = @($drift.source)
                 $shown = @($movedSource | Select-Object -First 3) -join ', '
                 if (@($movedSource).Count -gt 3) { $shown = "$shown (+$(@($movedSource).Count - 3) more)" }
-                $weak.Add(("it reviewed tree {0} and {1} source file(s) have changed since: {2}" -f $citedShort, @($movedSource).Count, $shown)) | Out-Null
+                # Feature 207 E157: a plan written after the round still counts here; it is named as a reviewed file (both
+                # kinds named when code moved too), with the advice on where such notes go.
+                $movedWording = $null
+                if (Get-Command -Name 'Get-SpecrewReviewDriftWording' -ErrorAction SilentlyContinue) {
+                    try { $movedWording = Get-SpecrewReviewDriftWording -Paths $movedSource -FeatureId (Resolve-SpecrewActiveFeatureRef -ProjectRoot $ProjectRoot) } catch { $movedWording = $null }
+                }
+                $movedCounted = if ($null -ne $movedWording) { [string]$movedWording.counted } else { '{0} source file(s)' -f @($movedSource).Count }
+                $movedAdvice = if ($null -ne $movedWording -and -not [string]::IsNullOrWhiteSpace([string]$movedWording.advice)) { ' - ' + [string]$movedWording.advice } else { '' }
+                $weak.Add(("it reviewed tree {0} and {1} have changed since: {2}{3}" -f $citedShort, $movedCounted, $shown, $movedAdvice)) | Out-Null
             }
         }
         if ([string]$result.validation -ne 'valid') { $weak.Add("validation '$([string]$result.validation)'") | Out-Null }
@@ -1477,11 +1498,16 @@ function Test-NoGapClosurePolicy {
 
     $relativeIteration = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)) -replace '/', '\'
     $reviewText = $ReviewLines -join "`n"
+    # SPECREW-AUTHORITY-CONSUMER: defer-entry
+    # SPECREW-AUTHORITY-CONSUMER: item-deferral
+    # Feature 207 E187a: the canonical defer entry is the one Write-SpecrewDeferDecisionEntry writes from the human's typed
+    # deferral (the human authority store); this rule is what it is for.
     $deferEntries = @(
         Get-DecisionsLedgerEntries -ProjectRoot $ProjectRoot |
             Where-Object {
-                $_.Type -eq 'defer' -and
-                $_.AffectedIteration -eq $relativeIteration -and
+                # Feature 207 E210 (reopened after round 12): ordinal, so de<soft hyphen>fer is not a defer entry.
+                (Test-SpecrewLedgerValueEquals -Value $_.Type -Expected 'defer') -and
+                (Test-SpecrewLedgerValueEquals -Value $_.AffectedIteration -Expected $relativeIteration) -and
                 -not (Test-IsNullish $_.ApprovingHuman)
             }
     )
@@ -1491,8 +1517,27 @@ function Test-NoGapClosurePolicy {
         $isDeferred = $normalizedGap -match '\bdefer(?:red)?\b'
         $isFixedNow = $normalizedGap -match '\b(?:fixed[- ]now|resolved[- ]now|repaired[- ]now|fixed this iteration|resolved this iteration)\b'
 
+        # Feature 207 E187b (the reviewer session's ruling, 23:08 local, 22 Dec): A MINOR OR NOTE FINDING IS A FOLLOW-UP. Only
+        # blocking and major findings gate a review, so a minor one is never open and cannot be deferred at a stop (the review
+        # command refuses it as already a follow-up, E184). Its line `- <id> (minor|note): follow-up to <destination>` needs
+        # no approval. A blocking or major finding, or a line naming no severity, is not a follow-up: it is fixed now, or the
+        # human defers it with their typed line at the review stop.
+        if (-not $isDeferred -and -not $isFixedNow -and $normalizedGap -match '\bfollow[- ]up\b') {
+            $severityMatch = [regex]::Match($normalizedGap, '\((?<severity>blocking|major|minor|note)\)')
+            $severity = if ($severityMatch.Success) { $severityMatch.Groups['severity'].Value } else { '' }
+            if ($severity -notin @('minor', 'note')) {
+                $rated = if ([string]::IsNullOrEmpty($severity)) { 'a finding with no severity' } else { "a $severity finding" }
+                $Errors.Add("review.md Gap Ledger lists $rated as a follow-up, but only a minor or note finding can be a follow-up. A blocking or major finding is fixed now, or deferred by the human's typed line at the review stop (defer finding <id> to <destination>): $gapLine")
+                continue
+            }
+            if ($normalizedGap -notmatch '\bfollow[- ]up\s+to\s+\S') {
+                $Errors.Add("review.md Gap Ledger follow-up must name where it goes (follow-up to <destination>): $gapLine")
+            }
+            continue
+        }
+
         if (-not $isDeferred -and -not $isFixedNow) {
-            $Errors.Add("review.md Gap Ledger entry must classify the concern as fixed-now or deferred before closure: $gapLine")
+            $Errors.Add("review.md Gap Ledger entry must classify the concern as fixed-now or deferred before closure (a minor or note finding may instead be a follow-up to <destination>): $gapLine")
             continue
         }
 
@@ -1505,15 +1550,31 @@ function Test-NoGapClosurePolicy {
         }
 
         if ($deferEntries.Count -eq 0) {
-            $Errors.Add("Deferred gap entries require a canonical defer entry with approving human in .squad\\decisions.md for $relativeIteration")
+            $Errors.Add("Deferred gap entries require a canonical defer entry with approving human in .squad\decisions.md for $relativeIteration")
             continue
         }
 
+        # Feature 207 E187c (the reviewer session's refinement 4): an entry that names the item it defers is used for that item
+        # only; an entry from before entries named their item keeps passing.
         $requirementMatch = [regex]::Match($gapLine, '(FR-\d+)')
+        $findingMatch = [regex]::Match($gapLine, '(?<![A-Za-z0-9-])(finding-[0-9a-f]{6,})(?![A-Za-z0-9])')
         if ($requirementMatch.Success) {
-            $matchingRequirement = @($deferEntries | Where-Object { [string]$_.AffectedRequirement -eq $requirementMatch.Groups[1].Value })
+            $requirement = $requirementMatch.Groups[1].Value
+            $matchingRequirement = @($deferEntries | Where-Object {
+                    (Test-SpecrewLedgerValueEquals -Value ([string]$_.AffectedRequirement) -Expected $requirement) -and
+                    ([string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "requirement $requirement"))
+                })
             if ($matchingRequirement.Count -eq 0) {
-                $Errors.Add("Deferred gap for $($requirementMatch.Groups[1].Value) is missing a matching defer entry in .squad\\decisions.md")
+                $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>)")
+            }
+        }
+        elseif ($findingMatch.Success) {
+            $finding = $findingMatch.Groups[1].Value
+            $matchingFinding = @($deferEntries | Where-Object {
+                    [string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "finding $finding")
+                })
+            if ($matchingFinding.Count -eq 0) {
+                $Errors.Add("Deferred gap for $finding is missing a matching defer entry in .squad\decisions.md (the human types, at the review stop: defer finding <id> to <destination>)")
             }
         }
     }
@@ -1948,6 +2009,12 @@ function Test-HandoffEvidenceGovernance {
         $commitMessage = Get-ObjectPropertyString -InputObject $event -Names @('commit_message', 'CommitMessage')
         $responseText = Get-ObjectPropertyString -InputObject $event -Names @('response_text', 'ResponseText', 'handoff_text', 'HandoffText', 'text', 'Text')
         $hasHandoffBlock = Test-SpecrewHandoffBlockPresent -CommitMessage $commitMessage -SessionMetadata $event
+        if (-not $hasHandoffBlock -and -not [string]::IsNullOrWhiteSpace($responseText)) {
+            # Feature 207 E181: the events are hashtables (ConvertFrom-Json -AsHashtable above), and the helper reads its
+            # SessionMetadata through PSObject.Properties, where a hashtable's keys are not properties, so the stored packet
+            # was never seen and every event warned handoff-block-missing. The stored text, read from the hashtable, is tested.
+            $hasHandoffBlock = Test-SpecrewHandoffBlockPresent -CommitMessage $responseText
+        }
         $packetValidationBoundary = if ([string]::IsNullOrWhiteSpace($boundary)) { '__unknown_boundary__' } else { $boundary }
         $isLatestPacketEvidenceForBoundary = $latestPacketEvidenceByBoundary.ContainsKey($packetValidationBoundary) -and $latestPacketEvidenceByBoundary[$packetValidationBoundary] -eq $eventIndex
 
@@ -3199,7 +3266,12 @@ function Test-Phase2HardeningGate {
         )
 
         if ($closureBlockingConcernIds.Count -gt 0) {
-            $Errors.Add(("hardening-gate.md still requires runtime evidence or explicit closure follow-through for concern(s): {0}" -f ($closureBlockingConcernIds -join ', ')))
+            $message = "hardening-gate.md still requires runtime evidence or explicit closure follow-through for concern(s): {0}" -f ($closureBlockingConcernIds -join ', ')
+            $sealedRemedy = Get-SealedHardeningGapRemedy -IterationDirectory $IterationDirectory
+            if (-not [string]::IsNullOrEmpty($sealedRemedy)) {
+                $message = '{0}. {1}' -f $message, $sealedRemedy
+            }
+            $Errors.Add($message)
         }
     }
 }
@@ -3396,7 +3468,9 @@ function Test-Phase1QualityEvidence {
 function Test-IsManifestPath {
     param([string]$Path)
 
-    return $Path -match '(?:^|\\)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
+    # A manifest's name at the root or after either separator: git gives every path with '/', so a nested manifest
+    # matched only after a backslash was never one (feature 207 round 5 sweep, E2).
+    return $Path -match '(?:^|[\\/])(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-dev)?\.txt|pyproject\.toml|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|pom\.xml|packages\.lock\.json|global\.json|.*\.csproj)$'
 }
 
 function Test-IsReviewerSourcePath {
@@ -3863,7 +3937,9 @@ function Test-ReviewArtifact {
         [string]$IterationStatus,
         [object[]]$PlanTasks,
         [System.Collections.Generic.List[string]]$Errors,
-        [switch]$RequireAcceptedVerdict
+        [switch]$RequireAcceptedVerdict,
+        # Feature 207 E172: each task's status as tasks-progress.yml records it (the caller's $ledgerStatuses).
+        [hashtable]$LedgerStatuses = @{}
     )
 
     if (-not (Test-Path -Path $ReviewPath -PathType Leaf)) {
@@ -3938,51 +4014,9 @@ function Test-ReviewArtifact {
             $Errors.Add("review.md contains invalid verdict '$($row.Verdict)' for task '$taskId' (expected pass | needs-work | blocked | deferred)")
         }
         elseif ($normalizedVerdict -eq 'deferred') {
-            # Feature 206 T033 (FR-015): the row names the decision that deferred the task, and the ledger holds it.
-            $rowText = (@($row.PSObject.Properties | Where-Object { $_.Name -ne 'Task' -and $_.Name -ne 'Verdict' } | ForEach-Object { [string]$_.Value }) -join ' ')
-            $decisionMatch = [regex]::Match($rowText, '(?i)\bdecision(?:\s+id)?\s*:?\s*`?(?<id>[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9])`?')
-            # Iteration 002 review round 2, finding 6: the plan must record the task as deferred too, and a decision the row
-            # denies or makes conditional ("not covered by", "without", "if ... is approved", "once ... is recorded") is
-            # not the decision that deferred it.
-            # Iteration 002 review round 3, finding-f194651984ecf15e: the lookup compares as the verdict-row check does
-            # (case-insensitively, like $reviewedTaskIds), and a deferred row that matches no plan task fails.
-            $planTask = @($PlanTasks | Where-Object { [string]$_.Task -eq [string]$taskId } | Select-Object -First 1)
-            $planStatus = if ($planTask.Count -gt 0) { (Normalize-MarkdownCell ([string]$planTask[0].Status)).ToLowerInvariant() } else { '' }
-            if ($planTask.Count -eq 0) {
-                $Errors.Add("review.md task '$taskId' is deferred, but plan.md has no task '$taskId'; a deferral is recorded in both")
-            }
-            elseif ($planStatus -notin @('deferred', 'deferred-with-approval')) {
-                $Errors.Add("review.md task '$taskId' is deferred, but plan.md records its status as '$planStatus'; a deferral is recorded in both")
-            }
-            # Read in the clause before the decision the row names, so a word inside the id itself is never read.
-            $beforeDecision = if ($decisionMatch.Success) { $rowText.Substring(0, $decisionMatch.Index) } else { '' }
-            $deniedDecision = [regex]::Match($beforeDecision, '(?i)\b(?:not|no|never|without|if|once|unless|until|pending|awaiting|proposed|subject\s+to)\b[^.;:]*$')
-            if (-not $decisionMatch.Success) {
-                $Errors.Add("review.md task '$taskId' is deferred but names no decision (expected 'decision <id>' on the row, naming an entry in .squad/decisions.md)")
-            }
-            elseif ($deniedDecision.Success) {
-                $Errors.Add("review.md task '$taskId' is deferred, but the row denies or conditions the decision it names ('$($deniedDecision.Value)'); name the decision that deferred it")
-            }
-            else {
-                $deferringDecision = $decisionMatch.Groups['id'].Value
-                if ($null -eq $script:ReviewLedgerDecisionIds) {
-                    $script:ReviewLedgerDecisionIds = @{}
-                    $ledgerPath = if (-not (Test-IsNullish $ProjectRoot)) { Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot } else { $null }
-                    if ($ledgerPath -and (Test-Path -LiteralPath $ledgerPath -PathType Leaf)) {
-                        # Iteration 002 review round 2, finding 6: an id inside an HTML comment or a code fence is not an entry.
-                        # Iteration 002 review round 3, finding-877eda7300798107: line endings are made LF first, so the
-                        # fence pattern's '$' matches a closing fence line in a CRLF file too.
-                        $ledgerText = (Get-Content -LiteralPath $ledgerPath -Raw -Encoding UTF8) -replace "`r`n?", "`n"
-                        $ledgerText = [regex]::Replace($ledgerText, '(?s)<!--.*?-->', '')
-                        $ledgerText = [regex]::Replace($ledgerText, '(?ms)^[ ]{0,3}(```+|~~~+).*?^[ ]{0,3}\1[ \t]*$', '')
-                        foreach ($idMatch in [regex]::Matches($ledgerText, '(?m)^\s*-\s+\*\*Decision ID\*\*:\s*`?(?<id>[^`\r\n]+?)`?\s*$')) {
-                            $script:ReviewLedgerDecisionIds[$idMatch.Groups['id'].Value.Trim()] = $true
-                        }
-                    }
-                }
-                if (-not $script:ReviewLedgerDecisionIds.ContainsKey($deferringDecision)) {
-                    $Errors.Add("review.md task '$taskId' is deferred by decision '$deferringDecision', which .squad/decisions.md does not hold")
-                }
+            # Feature 206 T033, E172; Feature 207 E197: one rule, shared with the retro scaffold's gate (shared-governance.ps1).
+            foreach ($problem in @(Get-SpecrewDeferredReviewRowProblems -Row $row -TaskId ([string]$taskId) -PlanTasks $PlanTasks -LedgerStatuses $LedgerStatuses -ProjectRoot $ProjectRoot)) {
+                $Errors.Add($problem)
             }
         }
         elseif ($normalizedVerdict -ne 'pass') {
@@ -4050,7 +4084,9 @@ function Get-IterationCanonicalArtifactRelativePaths {
         [string]$ProjectRoot
     )
 
-    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)) -replace '\\', '/'
+    # Only the platform's separator becomes '/': off Windows a backslash is part of a folder's name (feature 207 round
+    # 5 sweep).
+    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
     return @(
         "$iterationRelativePath/plan.md",
         "$iterationRelativePath/state.md",
@@ -4078,41 +4114,58 @@ function Get-IterationDirtyCanonicalArtifacts {
         return @()
     }
 
-    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)) -replace '\\', '/'
-    $canonicalPaths = @(
-        Get-IterationCanonicalArtifactRelativePaths -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot |
-            ForEach-Object { $_.ToLowerInvariant() }
-    )
+    # Only the platform's separator becomes '/', so the pathspec names the iteration's own folder (feature 207 round 5
+    # sweep): off Windows a feature folder 'f\g' became 'specs/f/g' and its dirty records went unseen.
+    $iterationRelativePath = ([System.IO.Path]::GetRelativePath($ProjectRoot, $IterationDirectory)).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
+    # Compared by the checkout's own case rule (review round 7 sweep, C3). Lowercasing both sides read an edited
+    # 'State.md' beside a clean 'state.md' as the state record on a case-sensitive checkout. Where git says
+    # core.ignorecase=true (git sets it at init or clone on a case-insensitive volume), the index can hold a record under
+    # another spelling, and on that volume 'State.md' is the state record, so case is still ignored there.
+    $ignoreCaseRead = Invoke-SpecrewGitValue -ProjectRoot $ProjectRoot -Arguments @('config', '--bool', '--get', 'core.ignorecase')
+    $canonicalComparer = if ($ignoreCaseRead.Ok -and [string]$ignoreCaseRead.Value -ceq 'true') { [System.StringComparer]::OrdinalIgnoreCase } else { [System.StringComparer]::Ordinal }
+    $canonicalPaths = [System.Collections.Generic.HashSet[string]]::new(
+        [string[]]@(Get-IterationCanonicalArtifactRelativePaths -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot),
+        $canonicalComparer)
 
-    $statusOutput = @(& git -C $ProjectRoot status --porcelain --untracked-files=all -- $iterationRelativePath 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # Feature 207 round 2 sweep (reader 5): the shared NUL-separated reader. Plain porcelain quoted a path with a space
+    # or a non-ASCII character, so a record under such a feature folder matched no canonical path and went unseen.
+    # -ProjectRelative: the canonical paths are relative to the project root, which can be nested inside the repository
+    # (review round 6 sweep, string-only sites).
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $ProjectRoot -Pathspec @($iterationRelativePath) -ProjectRelative
+    if (-not $status.Ok) {
         throw 'Unable to inspect git working tree state for the iteration directory.'
     }
 
     $dirtyArtifacts = New-Object System.Collections.Generic.List[object]
-    foreach ($statusLine in $statusOutput) {
-        if ([string]::IsNullOrWhiteSpace($statusLine) -or $statusLine.Length -lt 4) {
-            continue
-        }
-
-        $normalizedPath = $statusLine.Substring(3).Trim()
-        if ($normalizedPath -match '->\s*(.+)$') {
-            $normalizedPath = $Matches[1].Trim()
-        }
-
-        # git reports forward slashes on every platform, and the canonical list uses them too: keep one separator.
-        $normalizedPath = $normalizedPath -replace '\\', '/'
-        if ($normalizedPath.ToLowerInvariant() -notin $canonicalPaths) {
+    foreach ($entry in @($status.Entries)) {
+        # git reports forward slashes on every platform, and the canonical list uses them too: the path is taken as git
+        # gave it, since a backslash in it is part of a name (feature 207 round 5 sweep).
+        $normalizedPath = [string]$entry.Path
+        if (-not $canonicalPaths.Contains($normalizedPath)) {
             continue
         }
 
         $dirtyArtifacts.Add([pscustomobject]@{
-                Status = $statusLine.Substring(0, 2).Trim()
+                Status = ([string]$entry.Status).Trim()
                 Path   = $normalizedPath
             }) | Out-Null
     }
 
     return $dirtyArtifacts.ToArray()
+}
+
+function Get-SealedHardeningGapRemedy {
+    param([string]$IterationDirectory)
+
+    # Feature 207 E191 (a): an iteration closed before the closeout crossing refused an open hardening concern can carry
+    # that concern under its seal. A plain edit to the sealed gate is refused as seal drift, so a concern refusal on a
+    # sealed iteration names the governed way out. An unsealed iteration is never told to re-seal.
+    if ([string]::IsNullOrWhiteSpace($IterationDirectory)) { return '' }
+    $directory = $IterationDirectory.TrimEnd('\', '/')
+    if (-not (Test-SpecrewIterationSealed -IterationDirectory $directory)) { return '' }
+    $iteration = Split-Path -Leaf $directory
+    $feature = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $directory))
+    return ("This iteration is sealed: record what is true in quality/hardening-gate.md (runtime-evidence with recorded; or planning-time-analysis with not-needed, or not-applicable), then run 'specrew reseal --feature {0} --iteration {1}', and note the reason in the drift log." -f $feature, $iteration)
 }
 
 function Test-IterationCloseoutEvidence {
@@ -4170,9 +4223,14 @@ function Test-IterationCloseoutEvidence {
         }
 
         $gateState = Get-HardeningGateState -Path $gatePath -ProjectRoot $ProjectRoot
+        $concernHint = 'Promote the concern to runtime evidence or mark it not-applicable before claiming the iteration is closed.'
+        $sealedRemedy = Get-SealedHardeningGapRemedy -IterationDirectory $IterationDirectory
+        if (-not [string]::IsNullOrEmpty($sealedRemedy)) {
+            $concernHint = '{0} {1}' -f $concernHint, $sealedRemedy
+        }
         foreach ($concern in @($gateState.ConcernRows | Where-Object { Test-HardeningConcernBlocksClosure -Concern $_ -ProjectRoot $ProjectRoot })) {
             $concernLineNumber = Find-LineNumberByPattern -Lines $gateLines -Pattern ('\|\s*`?' + [regex]::Escape([string]$concern.Concern) + '`?\s*\|')
-            Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $gatePath -LineNumber $concernLineNumber -Category 'over-claim' -Message ("Iteration Status claims closure but hardening-gate concern '{0}' still lacks recorded post-implementation evidence." -f $concern.Concern) -RemediationHint 'Promote the concern to runtime evidence or mark it not-applicable before claiming the iteration is closed.'
+            Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $gatePath -LineNumber $concernLineNumber -Category 'over-claim' -Message ("Iteration Status claims closure but hardening-gate concern '{0}' still lacks recorded post-implementation evidence." -f $concern.Concern) -RemediationHint $concernHint
         }
     }
 
@@ -4220,16 +4278,19 @@ function Get-ReviewerCloseoutDiffArtifacts {
         return [pscustomobject]$result
     }
 
+    # Every read is NUL-separated, through the shared reader, and no path is trimmed (feature 207 round 5 sweep, group
+    # #8): read as lines, a source file whose name git quotes had the extension `.ps1"`, so it was not source, and an
+    # iteration whose only code change it was did not owe the reviewer closeout artifacts; a root file's leading space was
+    # trimmed away.
     $pathsCollected = New-Object System.Collections.Generic.HashSet[string]
     $addPath = {
         param([string]$rawPath)
-        $trimmed = ([string]$rawPath).Trim()
-        if ([string]::IsNullOrWhiteSpace($trimmed)) { return }
-        if (-not $pathsCollected.Add($trimmed)) { return }
+        if ([string]::IsNullOrEmpty($rawPath)) { return }
+        if (-not $pathsCollected.Add($rawPath)) { return }
         $result.Files += [pscustomobject]@{
-            Path       = $trimmed
-            IsManifest = Test-IsManifestPath -Path $trimmed
-            IsSource   = Test-IsReviewerSourcePath -Path $trimmed
+            Path       = $rawPath
+            IsManifest = Test-IsManifestPath -Path $rawPath
+            IsSource   = Test-IsReviewerSourcePath -Path $rawPath
         }
     }
 
@@ -4240,26 +4301,23 @@ function Get-ReviewerCloseoutDiffArtifacts {
         $global:LASTEXITCODE = 0
         if ($baselineExit -eq 0) {
             $result.BaselineResolved = $true
-            $diffLines = @(& git -C $ProjectRoot diff --name-only $BaselineRef -- 2>$null)
-            $global:LASTEXITCODE = 0
-            foreach ($line in $diffLines) {
-                & $addPath $line
+            foreach ($path in @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('diff', '--name-only', '-z', $BaselineRef, '--')).Records)) {
+                & $addPath $path
             }
         }
     }
 
     # Path 2: working-tree state — modified tracked files + untracked-not-ignored.
     # Always runs so brownfield WIP edits + greenfield first-commit-pending state both surface.
-    $modifiedLines = @(& git -C $ProjectRoot ls-files -m 2>$null)
-    $global:LASTEXITCODE = 0
-    foreach ($line in $modifiedLines) {
-        & $addPath $line
+    foreach ($path in @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-files', '-z', '-m')).Records)) {
+        & $addPath $path
     }
 
-    $untrackedLines = @(& git -C $ProjectRoot ls-files --others --exclude-standard 2>$null)
-    $global:LASTEXITCODE = 0
-    foreach ($line in $untrackedLines) {
-        & $addPath $line
+    foreach ($path in @((Invoke-SpecrewGitNulRecords -ProjectRoot $ProjectRoot -Arguments @('ls-files', '-z', '--others', '--exclude-standard')).Records)) {
+        # Feature 207 E211 (reopened by round 11): Specrew's own lock files, kept on disk off Windows, are not files this
+        # iteration touched.
+        if ((Get-Command -Name 'Test-SpecrewLockFilePath' -ErrorAction SilentlyContinue) -and (Test-SpecrewLockFilePath -Path ([string]$path))) { continue }
+        & $addPath $path
     }
 
     # Treat fallback-only success as "baseline resolved enough to proceed". The caller's error
@@ -4975,12 +5033,12 @@ function Test-ReviewerRegressionDecisionsEntries {
 
     foreach ($entry in $reviewerRegressionEntries) {
         $validTypes = @('reviewer-regression-escalation', 'reviewer-regression-withdrawal', 'lockout-cap')
-        if ($entry.Type -notin $validTypes) {
+        if (-not (Test-SpecrewLedgerValueIn -Value $entry.Type -Set $validTypes)) {
             $issues.Add("Decision entry '$($entry.DecisionId)' has unknown reviewer-regression Type '$($entry.Type)'. Expected: $($validTypes -join ', ')") | Out-Null
         }
 
         # FR-011: Lockout-cap decisions must be visible
-        if ($entry.Type -eq 'lockout-cap' -and [string]::IsNullOrWhiteSpace($entry.DecisionId)) {
+        if ((Test-SpecrewLedgerValueEquals -Value $entry.Type -Expected 'lockout-cap') -and [string]::IsNullOrWhiteSpace($entry.DecisionId)) {
             $issues.Add("Lockout-cap decision entry must have a Decision ID") | Out-Null
         }
     }
@@ -5339,7 +5397,15 @@ function Test-IterationGovernance {
     Test-PlanEffortModel -PlanLines $planLines -Capacity $capacity -IterationConfig $iterationConfig -Errors $errors -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot
     Test-PlanningCapacity -IterationDirectory $IterationDirectory -Status $status -Capacity $capacity -Tasks $tasks -IterationConfig $iterationConfig -Errors $errors
 
-    $taskStatuses = $tasks | ForEach-Object { $_.Status.Trim().ToLowerInvariant() }
+    # Feature 207 E147: a task's status comes from tasks-progress.yml, the ledger every task writer keeps, when the ledger
+    # has the task; the plan's cell decides only for a task the ledger does not have (or when there is no ledger). The
+    # plan's table is written at planning and kept by no writer afterwards, and a hand edit of it after the last round
+    # voids the review.
+    $ledgerStatuses = if (Get-Command -Name 'Get-SpecrewLedgerTaskStatuses' -ErrorAction SilentlyContinue) { Get-SpecrewLedgerTaskStatuses -IterationDirectory $IterationDirectory } else { @{} }
+    $taskStatuses = $tasks | ForEach-Object {
+        $taskId = ([string]$_.Task).Trim()
+        if ($ledgerStatuses.ContainsKey($taskId)) { [string]$ledgerStatuses[$taskId] } else { $_.Status.Trim().ToLowerInvariant() }
+    }
     $hasNonTerminalTasks = [bool]($taskStatuses | Where-Object { $_ -notin $terminalTaskStatuses } | Select-Object -First 1)
 
     $driftPath = Join-Path -Path $IterationDirectory -ChildPath 'drift-log.md'
@@ -5446,7 +5512,7 @@ function Test-IterationGovernance {
                 }
             }
             
-            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors
+            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -LedgerStatuses $ledgerStatuses
         }
         'retro' {
             Test-StateArtifact -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -Errors $errors
@@ -5456,7 +5522,7 @@ function Test-IterationGovernance {
             if ($hasNonTerminalTasks) {
                 $errors.Add('Retro iterations require all tasks to be in terminal states')
             }
-            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -RequireAcceptedVerdict:(-not $abandonedByRuling)
+            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -LedgerStatuses $ledgerStatuses -RequireAcceptedVerdict:(-not $abandonedByRuling)
             Test-ReviewerCloseoutArtifacts -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines $stateLines -EnforceReviewerCloseout $EnforceReviewerCloseout -Errors $errors
         }
         'complete' {
@@ -5467,7 +5533,7 @@ function Test-IterationGovernance {
             if ($hasNonTerminalTasks) {
                 $errors.Add('Complete iterations require all tasks to be in terminal states')
             }
-            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -RequireAcceptedVerdict:(-not $abandonedByRuling)
+            Test-ReviewArtifact -ReviewPath $reviewPath -ProjectRoot $ProjectRoot -IterationDirectory $IterationDirectory -IterationStatus $status -PlanTasks $tasks -Errors $errors -LedgerStatuses $ledgerStatuses -RequireAcceptedVerdict:(-not $abandonedByRuling)
             Test-RetroArtifact -RetroPath $retroPath -Errors $errors
             Test-ReviewerCloseoutArtifacts -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines $stateLines -EnforceReviewerCloseout $EnforceReviewerCloseout -Errors $errors
         }
@@ -5722,7 +5788,7 @@ function Add-InteractionModelValidationErrors {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' is missing required field(s): {1}" -f $entry.Title, ($missingFields -join ', ')) -RemediationHint 'Record Decision ID, Type, Boundary, Approving Human, Recorded At, Commit Reference, and Authorization Text on every authorization entry.'
             }
 
-            if ($entry.Type -notin @('authorization', 'sign-off')) {
+            if (-not (Test-SpecrewLedgerValueIn -Value $entry.Type -Set @('authorization', 'sign-off'))) {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' uses invalid Type '{1}'" -f $entry.Title, $entry.Type) -RemediationHint 'Use Type authorization or sign-off for Feature 016 boundary approvals.'
             }
 
@@ -5731,10 +5797,10 @@ function Add-InteractionModelValidationErrors {
             }
 
             $normalizedBoundary = Normalize-InteractionModelBoundaryName -Boundary $entry.Boundary
-            if ([string]$entry.Boundary -match '[,;/]' -or ([string]$entry.Boundary -match '\band\b' -and $normalizedBoundary -ne 'hardening-gate-and-implementation-auth')) {
+            if ([string]$entry.Boundary -match '[,;/]' -or ([string]$entry.Boundary -match '\band\b' -and -not (Test-SpecrewLedgerValueEquals -Value $normalizedBoundary -Expected 'hardening-gate-and-implementation-auth'))) {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' records multiple boundaries in one entry: '{1}'" -f $entry.Title, $entry.Boundary) -RemediationHint 'Record one boundary per authorization entry and split paired hardening-gate + implementation authorization into two entries.'
             }
-            elseif ($normalizedBoundary -notin @('planning', 'hardening-gate-and-implementation-auth', 'hardening-gate-signoff', 'implementation', 'review-boundary', 'review-verdict-signoff', 'retro-boundary', 'iteration-closeout', 'feature-closeout')) {
+            elseif (-not (Test-SpecrewLedgerValueIn -Value $normalizedBoundary -Set @('planning', 'hardening-gate-and-implementation-auth', 'hardening-gate-signoff', 'implementation', 'review-boundary', 'review-verdict-signoff', 'retro-boundary', 'iteration-closeout', 'feature-closeout'))) {
                 Add-RepoStructuredValidationFailure -Errors $errors -ProjectRoot $ProjectRoot -TargetPath (Get-DecisionsLedgerPath -ProjectRoot $ProjectRoot) -LineNumber $null -Category 'authorization-record-shape' -Message ("Authorization entry '{0}' uses unknown Boundary '{1}'" -f $entry.Title, $entry.Boundary) -RemediationHint 'Use the canonical boundary names from Feature 016.'
             }
         }
@@ -5805,7 +5871,7 @@ function Add-InteractionModelValidationErrors {
             
             # The 'hardening-gate-and-implementation-auth' boundary is a bookkeeping commit that RECORDS authorizations
             # rather than a boundary that requires its own authorization. Skip it.
-            if ($normalizedBoundary -eq 'hardening-gate-and-implementation-auth') {
+            if (Test-SpecrewLedgerValueEquals -Value $normalizedBoundary -Expected 'hardening-gate-and-implementation-auth') {
                 Write-Verbose "[DEBUG] Skipping hardening-gate-and-implementation-auth boundary commit (bookkeeping boundary)"
                 continue
             }
@@ -5815,17 +5881,18 @@ function Add-InteractionModelValidationErrors {
                 $authorizationEntries |
                     Where-Object {
                         $entryCommitRef = [string]$_.CommitReference
-                        if ([string]::IsNullOrWhiteSpace($entryCommitRef) -or $entryCommitRef.Trim().ToLowerInvariant() -eq 'pending') {
+                        # Feature 207 E210 (reopened after round 12): the commit reference and the boundary compare ordinally.
+                        if ([string]::IsNullOrWhiteSpace($entryCommitRef) -or (Test-SpecrewLedgerValueEquals -Value $entryCommitRef.Trim() -Expected 'pending')) {
                             return $false
                         }
 
                         $entryNormalizedBoundary = Normalize-InteractionModelBoundaryName -Boundary $_.Boundary
                         $trimmedEntryRef = $entryCommitRef.Trim()
-                        $fullHashMatch = $trimmedEntryRef -eq $boundaryCommit.CommitHash
+                        $fullHashMatch = Test-SpecrewLedgerValueEquals -Value $trimmedEntryRef -Expected ([string]$boundaryCommit.CommitHash)
                         $shortHashMatch = $boundaryCommit.CommitHash.StartsWith($trimmedEntryRef, [System.StringComparison]::OrdinalIgnoreCase)
                         
                         $hashMatch = $fullHashMatch -or $shortHashMatch
-                        $boundaryMatch = $entryNormalizedBoundary -eq $normalizedBoundary
+                        $boundaryMatch = Test-SpecrewLedgerValueEquals -Value $entryNormalizedBoundary -Expected $normalizedBoundary
                         $humanNonNull = -not (Test-IsNullish ([string]$_.ApprovingHuman))
                         
                         if ($hashMatch -and $boundaryMatch -and $humanNonNull) {
@@ -6104,7 +6171,7 @@ try {
             $frozenSkippedCount = 0
             $unfrozen = New-Object System.Collections.Generic.List[string]
             foreach ($tp in $targets) {
-                $normalized = ([string]$tp) -replace '\\', '/'
+                $normalized = ([string]$tp).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
                 if ($normalized -match 'specs/([^/]+)/iterations/([^/]+?)/?$') {
                     $frozenKey = '{0}/{1}' -f $Matches[1], (Normalize-SpecrewIterationNumber -IterationNumber $Matches[2])
                     if ($frozenTargetKeys -contains $frozenKey) {
@@ -6139,7 +6206,8 @@ try {
         $frozenKeys = @(Get-SpecrewLegacyFrozenIterationKeys -ProjectRoot $resolvedProjectPath)
         $filtered = New-Object System.Collections.Generic.List[string]
         foreach ($tp in $targets) {
-            $normalized = $tp -replace '\\', '/'
+            # A target is a file-system path: only the platform's separator becomes '/' (feature 207 round 5 sweep).
+            $normalized = ([string]$tp).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
             if ($normalized -match 'specs/([^/]+)/iterations/([^/]+)$') {
                 if (Test-SpecrewIterationClosed -ProjectRoot $resolvedProjectPath -Feature $Matches[1] -Iteration $Matches[2] -ClosedIndex $closedIndex -FrozenKeys $frozenKeys) {
                     $closedSkippedCount++

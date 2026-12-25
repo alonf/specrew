@@ -19,6 +19,7 @@ Describe 'B5F-042: the review preflight runs suites in a temporary home and chec
         $script:RepoRoot = (Resolve-Path "$PSScriptRoot/../../..").Path
         . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/_load.ps1')
         . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/worktree-reviewer.ps1')
+        . (Join-Path $script:RepoRoot 'tests/support/owned-process.ps1')
         $script:SavedHome = $env:SPECREW_USER_HOME_OVERRIDE
         $script:EnvRefs = @('PATH', 'PATHEXT', 'SYSTEMROOT', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMFILES', 'PROGRAMDATA', 'PSModulePath')
 
@@ -165,11 +166,13 @@ Describe 'B5F-042: the review preflight runs suites in a temporary home and chec
         Test-Path -LiteralPath $tempHome | Should -BeFalse -Because 'a failing preflight removes it as well'
     }
 
+    AfterEach { Assert-OwnedProcessesEnded }
+
     It 'removes the temporary home when the preflight is cancelled' {
         $root = Join-Path $TestDrive 'cancel'; $repo = New-PhRepo -Path (Join-Path $root 'origin')
         $realHome = New-PhRealHome -Path (Join-Path $root 'real-home')
         $seen = Join-Path $root 'seen-home.txt'; $pidFile = Join-Path $root 'suite-pid.txt'
-        Set-PhPlan -Repo $repo -TimeoutSeconds 120 -Script ('[IO.File]::WriteAllText({0}, [string]$PID); [IO.File]::WriteAllText({1}, [string]$env:SPECREW_USER_HOME_OVERRIDE); Start-Sleep -Seconds 90; exit 0' -f (ConvertTo-PsLiteral $pidFile), (ConvertTo-PsLiteral $seen))
+        Set-PhPlan -Repo $repo -TimeoutSeconds 120 -Script ('{0}; [IO.File]::WriteAllText({1}, [string]$env:SPECREW_USER_HOME_OVERRIDE); Start-Sleep -Seconds 90; exit 0' -f (Get-OwnedProcessRecorder -Path $pidFile), (ConvertTo-PsLiteral $seen))
         $context = New-PhContext -Root (Join-Path $root 'controller')
         $runner = @'
 param($RepoRoot, $Repo, $Store, $Staging, $Targets, $Prompt, $Config, $RealHome)
@@ -197,7 +200,7 @@ Invoke-ReviewCampaignRun -StoreRoot $Store -StagingRoot $Staging -CampaignId cmp
         }
         finally {
             $ps.Dispose()
-            if (Test-Path -LiteralPath $pidFile) { Stop-Process -Id ([int][IO.File]::ReadAllText($pidFile)) -Force -ErrorAction SilentlyContinue }
+            Stop-OwnedProcess -RecordPath $pidFile
         }
     }
 

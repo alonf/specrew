@@ -2215,10 +2215,19 @@ function Test-SessionLoadedFilesChanged {
         $sessionLoadedGlobs = Get-SessionLoadedPaths
         $changedFiles = @()
 
+        # Read NUL-separated through the shared reader (loaded with shared-governance.ps1), stdout only (feature 207 round
+        # 5 sweep, group #20 with E3): read as lines with 2>&1, a session-loaded file under a folder git quotes was listed
+        # by its quoted spelling, and each line of a warning git printed on stderr was listed as a changed file.
+        if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+            return @()
+        }
         foreach ($glob in $sessionLoadedGlobs) {
-            $diffOutput = @(& git -C $ResolvedProjectPath diff --name-only $baseline HEAD -- $glob 2>&1)
-            if ($LASTEXITCODE -eq 0) {
-                $changedFiles += $diffOutput | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+            # --relative: each name relative to the project root, as start's written-files record and the shared
+            # instructions file are named - from the top level, a project nested inside its repository had every one
+            # read as the user's change (review round 6 sweep, string-only sites).
+            $diffRun = Invoke-SpecrewGitNulRecords -ProjectRoot $ResolvedProjectPath -Arguments @('diff', '--name-only', '--relative', '-z', $baseline, 'HEAD', '--', $glob)
+            if ($diffRun.Ok) {
+                $changedFiles += @($diffRun.Records)
             }
         }
 
@@ -2243,13 +2252,15 @@ function Get-RestartTriggerFiles {
             continue
         }
 
-        $normalizedChangedFile = ([string]$changedFile).Trim() -replace '/', '\'
+        # The Windows-form copy is for the list shown to the user only; every lookup and comparison below uses git's path
+        # as it is, never trimmed or rewritten (feature 207 round 5 sweep): off Windows a backslash is part of a name.
+        $normalizedChangedFile = ([string]$changedFile) -replace '/', '\'
         # F-206 T020 (FR-003, D5-a): a whole file start created or repaired itself is bookkeeping while its committed
         # content still matches the hash start recorded when it wrote it; any edit changes the hash, so it is the
         # user's. A file with no record entry is the user's.
         # Round 1, F1: a file Specrew and the user share (copilot-instructions.md) is never consulted in the record,
         # even if an older record holds it; T003's block-aware classifier below decides it.
-        $recordKey = ([string]$changedFile).Trim() -replace '\\', '/'
+        $recordKey = [string]$changedFile
         if (-not (Get-Command -Name 'Get-SpecrewCommittedContentHash' -ErrorAction SilentlyContinue)) {
             . (Join-Path $PSScriptRoot 'internal\instruction-file-merge.ps1')
         }
@@ -2259,7 +2270,7 @@ function Get-RestartTriggerFiles {
                 continue
             }
         }
-        if ($normalizedChangedFile -ieq '.github\copilot-instructions.md') {
+        if ([string]$changedFile -ieq '.github/copilot-instructions.md') {
             # F-206 T003 (FR-003): start heals Specrew's coordinator block into this file before it classifies,
             # so compare with Specrew's matched specrew-managed blocks stripped from both sides; an unbalanced
             # marker on either side compares the whole files.
@@ -2270,7 +2281,9 @@ function Get-RestartTriggerFiles {
             $afterContent = if (Test-Path -LiteralPath $instructionsPath -PathType Leaf) { Get-Content -LiteralPath $instructionsPath -Raw -Encoding UTF8 } else { '' }
             $beforeContent = $afterContent
             if (-not [string]::IsNullOrWhiteSpace($BaselineCommitHash)) {
-                $beforeOutput = @(& git -C $ResolvedProjectPath show ("{0}:.github/copilot-instructions.md" -f $BaselineCommitHash) 2>$null)
+                # './': the project's own file, read from the folder git runs in, which can be nested inside the
+                # repository (review round 6 sweep, string-only sites).
+                $beforeOutput = @(& git -C $ResolvedProjectPath show ("{0}:./.github/copilot-instructions.md" -f $BaselineCommitHash) 2>$null)
                 $beforeContent = if ($LASTEXITCODE -eq 0) { $beforeOutput -join [Environment]::NewLine } else { '' }
             }
             # A side may be empty: the file added or deleted since the baseline (compared as empty, as before
@@ -2302,7 +2315,7 @@ function Get-DelegatedRoutingSummaryLines {
     foreach ($roleEntry in $RoutingPlan.roles.GetEnumerator()) {
         $modelId = if ($SquadModelOverrides.Contains($roleEntry.Key)) { [string]$SquadModelOverrides[$roleEntry.Key] } else { '(platform default)' }
         $status = if ([string]::IsNullOrWhiteSpace($roleEntry.Value.fallback_reason)) { 'honored' } else { 'fell-back' }
-        $fallbackReason = if ([string]::IsNullOrWhiteSpace($roleEntry.Value.fallback_reason)) { '(none)' } else { $roleEntry.Value.fallback_reason }
+        $fallbackReason = if ([string]::IsNullOrWhiteSpace($roleEntry.Value.fallback_reason)) { '(none)' } else { Get-DecisionLedgerSingleLine -Value ([string]$roleEntry.Value.fallback_reason) }
         $lines.Add(("  - {0} | requested={1} | actual={2} | model={3} | status={4} | fallback={5}" -f $roleEntry.Value.role, $roleEntry.Value.requested_agent, $roleEntry.Value.effective_agent, $modelId, $status, $fallbackReason)) | Out-Null
     }
 
@@ -2343,7 +2356,7 @@ function Write-DelegatedRoutingLedgerEntries {
 
         $modelId = if ($SquadModelOverrides.Contains($roleEntry.Key)) { [string]$SquadModelOverrides[$roleEntry.Key] } else { '(platform default)' }
         $status = if ([string]::IsNullOrWhiteSpace($roleEntry.Value.fallback_reason)) { 'honored' } else { 'fell-back' }
-        $fallbackReason = if ([string]::IsNullOrWhiteSpace($roleEntry.Value.fallback_reason)) { '(none)' } else { $roleEntry.Value.fallback_reason }
+        $fallbackReason = if ([string]::IsNullOrWhiteSpace($roleEntry.Value.fallback_reason)) { '(none)' } else { Get-DecisionLedgerSingleLine -Value ([string]$roleEntry.Value.fallback_reason) }
 
         Add-StructuredDecisionsLedgerEntry -ProjectRoot $ResolvedProjectPath -Title ("Routing evidence: {0}" -f $roleEntry.Value.role) -Type 'routing-evidence' -AffectedRequirement 'delegated-lifecycle routing policy' -NextAction 'none' -Rationale ("Delegated lifecycle routing was applied for role '{0}'." -f $roleEntry.Value.role) -DetailLines @(
             ('- **Routing Evidence**: {0} | requested={1} | actual={2} | model={3} | status={4} | fallback={5}' -f $roleEntry.Value.role, $roleEntry.Value.requested_agent, $roleEntry.Value.effective_agent, $modelId, $status, $fallbackReason)

@@ -525,8 +525,32 @@ function Get-SpecrewTaskListProgress {
     # Co-review round 4 (202, FR-019): the root task list is ITERATION 1's (task-progress.ps1 says the same, and that
     # later iterations must not derive status from it - it is often left unchecked). For iteration 2 or later the
     # progress comes from that iteration's own ledger, or is left out.
+    #
+    # Feature 207 T004 rework (round 1 finding-b94d248194b78dff): when the task-progress helpers are loaded - they are
+    # in both callers of Get-SpecrewResumeFromDisk, the resume block (coordinator-resume.ps1) and the session-start hook
+    # (specrew-bootstrap-provider.ps1), which load coordinator-resume.ps1 - the progress comes from the SAME in-memory
+    # derivation as the resume's task summary (Get-TaskProgressResumeView), for every iteration. Since the summary stopped
+    # writing the ledger (T004), reading the file here named a task the plan had dropped ("Starting now: T001") while the
+    # summary named the right one. Nothing is loaded for it here; without the helpers, or with no iteration plan, the
+    # reading below stands.
     param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][string]$FeatureRef, [AllowNull()][string]$IterationNumber)
     if ([string]::IsNullOrWhiteSpace($FeatureRef)) { return $null }
+    if (-not [string]::IsNullOrWhiteSpace($IterationNumber) -and (Get-Command -Name 'Get-TaskProgressResumeView' -ErrorAction SilentlyContinue)) {
+        $view = $null
+        try { $view = Get-TaskProgressResumeView -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber.Trim() } catch { $view = $null }
+        if ($null -ne $view) {
+            if ($null -ne $view.next) {
+                $title = ([string]$view.next.title).Trim().TrimEnd('.')
+                if ($title.Length -gt 70) { $title = $title.Substring(0, 70).TrimEnd() + '...' }
+                $view = [pscustomobject]@{ done = $view.done; total = $view.total; next = [pscustomobject]@{ id = [string]$view.next.id; title = $title } }
+            }
+            return $view
+        }
+    }
+    # The fallback reading. No caller of Get-SpecrewResumeFromDisk lacks task-progress.ps1 today: both load it through
+    # coordinator-resume.ps1 (task-progress-read-only case 11 runs the session-start provider, both copies, and proves
+    # the derivation is reached). It is reached when the iteration has no plan.md (the view is $null: iteration 001
+    # before its plan exists, where tasks.md is the list), or when this file is loaded on its own without the helpers.
     $iteration = 0
     if (-not [string]::IsNullOrWhiteSpace($IterationNumber) -and [int]::TryParse($IterationNumber.Trim(), [ref]$iteration) -and $iteration -ge 2) {
         return (Get-SpecrewIterationLedgerProgress -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -Iteration $iteration)
@@ -865,6 +889,12 @@ function Get-SpecrewVerdictCaptureDisclosure {
     # pending: the verdict matched its crossing and was refused for the budget alone.
     if ([string]$CaptureReason -ceq 'review-budget-refused' -and -not [string]::IsNullOrWhiteSpace($CaptureDetail)) {
         Write-SpecrewVerdictDisclosureJournal -ProjectRoot $ProjectRoot -Action 'review-budget-refused' -From ([string]$pending.LastAuthorizedBoundary) -To 'before-implement' -LeadingText '' -NowUtc $NowUtc -Source $Source
+        return [string]$CaptureDetail
+    }
+    # Feature 207 E84a P1: an order refusal is complete as written (what was not recorded, why, the way on). E103: so is the
+    # refusal of an approval given to a message that named one boundary and was prepared for another.
+    if ([string]$CaptureReason -cin @('verdict-typed-before-crossing', 'verdict-crossing-time-unknown', 'boundary-line-contradicts-marker') -and -not [string]::IsNullOrWhiteSpace($CaptureDetail)) {
+        Write-SpecrewVerdictDisclosureJournal -ProjectRoot $ProjectRoot -Action ([string]$CaptureReason) -From ([string]$pending.PendingFromMarkerBoundary) -To ([string]$pending.PendingToMarkerBoundary) -LeadingText '' -NowUtc $NowUtc -Source $Source
         return [string]$CaptureDetail
     }
     # Feature 203 T006 (DRIFT-039 item a): A BOUNDARY ALREADY APPROVED IS SAID TO BE APPROVED. `approved for tasks` typed after
@@ -1256,7 +1286,12 @@ function Invoke-SpecrewBoundaryVerdictCapture {
             $TurnOrigin -ceq 'typed-user' -and -not [string]::IsNullOrWhiteSpace($LastUserMessage)) {
             $captured = Get-SpecrewOutOfTailPromptVerdict -ProjectRoot $ProjectRoot -LastUserMessage $LastUserMessage -HostKind $HostKind -SessionId $SessionId
         }
-        if (-not $captured.Found) { $result.reason = $captured.Reason; return $result }
+        if (-not $captured.Found) {
+            $result.reason = $captured.Reason
+            # Feature 207 E103: a refusal that is complete as written travels with its text.
+            if ($captured.PSObject.Properties['Detail'] -and -not [string]::IsNullOrWhiteSpace([string]$captured.Detail)) { $result | Add-Member -NotePropertyName 'reason_detail' -NotePropertyValue ([string]$captured.Detail) -Force }
+            return $result
+        }
 
         $result.captured = $true
         $bOrder = @(Get-SpecrewBoundaryOrder)
@@ -1458,6 +1493,23 @@ function Invoke-SpecrewBoundaryVerdictCapture {
             $result | Add-Member -NotePropertyName 'reason_detail' -NotePropertyValue ([string]$failure.Message) -Force
             return $result
         }
+        # Feature 207 E84a P1: a verdict typed before its crossing was waiting, or one whose order cannot be told, is not
+        # recorded, and the human is told so in one plain sentence with the way on.
+        if (Get-Command ConvertTo-SpecrewVerdictOrderCaptureRefusal -ErrorAction SilentlyContinue) {
+            $orderTo = ''
+            try {
+                $orderPending = Get-Variable -Name pendingCrossing -Scope Local -ValueOnly -ErrorAction SilentlyContinue
+                if ($null -ne $orderPending -and $orderPending.PSObject.Properties['PendingToMarkerBoundary']) { $orderTo = [string]$orderPending.PendingToMarkerBoundary }
+            }
+            catch { $orderTo = '' }
+            $orderRefusal = ConvertTo-SpecrewVerdictOrderCaptureRefusal -Exception $_.Exception -ToBoundary $orderTo
+            if ($null -ne $orderRefusal) {
+                [Console]::Error.WriteLine("[specrew-handover] WARN VERDICT_NOT_RECORDED_ORDER $($orderRefusal.Reason)")
+                $result.reason = [string]$orderRefusal.Reason
+                $result | Add-Member -NotePropertyName 'reason_detail' -NotePropertyValue ([string]$orderRefusal.Detail) -Force
+                return $result
+            }
+        }
         [Console]::Error.WriteLine("[specrew-handover] WARN VERDICT_CAPTURE_FAILED $($_.Exception.Message)")
         $result.reason = 'capture-failed'
         return $result
@@ -1653,6 +1705,10 @@ function Invoke-SpecrewTypedAuthorityCapture {
                 elseif ((Get-Command Get-SpecrewStopAnswerShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewStopAnswerShape -Text $Response)) {
                     $expectedWriter = 'Write-SpecrewStopAnswerAuthorization'
                 }
+                # Feature 207 E187c: a typed item deferral is recorded by its own writer.
+                elseif ((Get-Command Get-SpecrewItemDeferralShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewItemDeferralShape -Text $Response)) {
+                    $expectedWriter = 'Write-SpecrewItemDeferralAuthorization'
+                }
             }
             $legacy = [bool](Test-SpecrewLegacyTurnRecorded -ProjectRoot $ProjectRoot -LegacyTurnId $legacyTurnId `
                     -ContentHash $contentHash -HostKind $HostKind -SinceUtc $TurnArrival -ExpectedWriter $expectedWriter)
@@ -1723,7 +1779,8 @@ function Invoke-SpecrewTypedAuthorityCapture {
         # text is keyed by its own prompt event).
         if ($identityKind -ceq 'typed-act' -and -not [string]::IsNullOrWhiteSpace($turnId)) { $turnRecord | Add-Member -NotePropertyName act_identity -NotePropertyValue $turnId }
         try {
-            $act = Resolve-SpecrewTypedAct -Turn $turnRecord -Pending (Get-SpecrewTypedActPendingState -ProjectRoot $ProjectRoot) -RecordedIdentities (Get-SpecrewTypedActRecordedIdentities -ProjectRoot $ProjectRoot)
+            $typedPending = Get-SpecrewTypedActPendingState -ProjectRoot $ProjectRoot
+            $act = Resolve-SpecrewTypedAct -Turn $turnRecord -Pending $typedPending -RecordedIdentities (Get-SpecrewTypedActRecordedIdentities -ProjectRoot $ProjectRoot)
             if ([string]$act.Kind -cnotin @('none', 'boundary-verdict', 'workshop-reply')) {
                 $writerName = Get-SpecrewTypedActWriterName -Act $act
                 $written = Invoke-SpecrewTypedActSink -ProjectRoot $ProjectRoot -Act $act -Text $Response -HostKind $HostKind -SourceEvent $SourceEvent -NowUtc $NowUtc
@@ -1753,7 +1810,11 @@ function Invoke-SpecrewTypedAuthorityCapture {
                 [string]$act.Reason -cnotin @('not-standalone', 'already-recorded', 'origin-unconfirmed')) {
                 $nrReason = [string]$act.Reason
                 $nrShape = if ($null -ne $rawShape) { $rawShape } else { [pscustomobject]@{ Kind = $(if ([string]::IsNullOrWhiteSpace([string]$act.Shape)) { 'stop-answer' } else { [string]$act.Shape }); Retype = $typedLine } }
-                if ($nrReason -ceq 'missing-destination') { $nrShape = [pscustomobject]@{ Kind = 'stop-answer'; Retype = ('{0} to <destination>' -f $typedLine.TrimEnd('.').Trim()) } }
+                if ($nrReason -ceq 'missing-destination') {
+                    # Feature 207 E187c: an item deferral's line keeps its own kind, so it is said as deferring an item.
+                    $nrKind = if ([string]$act.Shape -ceq 'item-deferral') { 'item-deferral' } else { 'stop-answer' }
+                    $nrShape = [pscustomobject]@{ Kind = $nrKind; Retype = ('{0} to <destination>' -f (($typedLine.TrimEnd('.').Trim()) -replace '(?i)\s+to$', '')) }
+                }
             }
             elseif ($null -ne $act -and [string]$act.Kind -cnotin @('none', 'boundary-verdict', 'workshop-reply') -and [string]$act.Answer -cne 'judgment' -and
                 [string]::IsNullOrWhiteSpace((Get-SpecrewTypedActWriterName -Act $act))) {
@@ -1763,11 +1824,19 @@ function Invoke-SpecrewTypedAuthorityCapture {
             elseif ($null -ne $act -and [string]$act.Kind -ceq 'stop-answer' -and [string]$act.Answer -cne 'judgment') {
                 # Feature 203 T008 step (iii): routed to a stop, its writer exists, and it bound nothing (the stop closed or
                 # could not be read when the line arrived). Received is not recorded, and the human is told so.
-                $nrReason = 'no-pending-crossing'; $nrShape = [pscustomobject]@{ Kind = 'stop-answer'; Retype = $typedLine }
+                # Feature 207 E100: said as no review stop waiting, in the stop line's own words.
+                $nrReason = 'no-stop-waiting'; $nrShape = [pscustomobject]@{ Kind = 'stop-answer'; Retype = $typedLine }
             }
             if (-not [string]::IsNullOrWhiteSpace($nrReason)) {
+                # Feature 207 E100: a stop line with no stop waiting names what does wait - the boundary crossing - so the human
+                # knows where an answer is wanted. Read from the same pending state the classifier was given; nothing is bound.
+                $waitingNow = ''
+                if ($nrReason -ceq 'no-stop-waiting' -and (Get-Variable -Name typedPending -Scope Local -ErrorAction SilentlyContinue) -and $null -ne $typedPending -and
+                    $typedPending.PSObject.Properties['Crossing'] -and $null -ne $typedPending.Crossing -and -not [string]::IsNullOrWhiteSpace([string]$typedPending.Crossing.To)) {
+                    $waitingNow = ('the boundary crossing for {0} -> {1}' -f [string]$typedPending.Crossing.From, [string]$typedPending.Crossing.To)
+                }
                 $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $ProjectRoot -Shape $nrShape -EntryKey $turnId -HostKind $HostKind -SessionId $SessionId `
-                    -Reason $nrReason -Typed $(if ($nrReason -ceq 'missing-destination') { $typedLine } else { '' }) -NowUtc $NowUtc
+                    -Reason $nrReason -Typed $(if ($nrReason -ceq 'missing-destination') { $typedLine } else { '' }) -Waiting $waitingNow -NowUtc $NowUtc
             }
         }
         catch { $null = $_ }
@@ -1982,6 +2051,11 @@ function Update-SpecrewRollingHandover {
             -HostKind $fromHost -SourceEvent $Source -NowUtc $NowUtc `
             -TurnPosition 'prompt-entry' -TurnArrival $NowUtc -MessageId $MessageId -SessionId $SessionId -TurnOrigin $TurnOrigin -MessageIdentity $MessageIdentity -PromptEvent $PromptEvent -TranscriptPath $TranscriptPath
         $promptActKey = [string]$script:SpecrewTypedAuthorityLastKey
+        # Feature 207 E187c: a typed item deferral captured earlier is written to the ledger once its message can be checked (the
+        # prompt hook runs before the host records the message, so the turn end and the next message both run this).
+        if (Get-Command Invoke-SpecrewItemDeferralLanding -ErrorAction SilentlyContinue) {
+            try { $null = Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc } catch { $null = $_ }
+        }
         # T017 (DA-2 condition 2): an approval an earlier turn end found not recorded on this host is said here,
         # once, in the turn the human reads.
         $notRecordedDisclosure = $null
@@ -2009,11 +2083,24 @@ function Update-SpecrewRollingHandover {
             if ((Get-Command Write-SpecrewWorkshopAuthorityReceipt).Parameters.ContainsKey('MessageId')) { $receiptArgs['MessageId'] = $MessageId }
             # Feature 203 T013 (B5F-066): the receipt carries the typed turn the router reserved, for the sender check when used.
             if ((Get-Command Write-SpecrewWorkshopAuthorityReceipt).Parameters.ContainsKey('TurnIdentity') -and -not [string]::IsNullOrWhiteSpace($promptActKey)) { $receiptArgs['TurnIdentity'] = $promptActKey }
+            # Feature 207 E84b: the host's transcript, so the reply is used only for the question that was on screen. Always
+            # passed, empty too: empty is "the host named none", which the store answers for each host.
+            if ((Get-Command Write-SpecrewWorkshopAuthorityReceipt).Parameters.ContainsKey('TranscriptPath')) { $receiptArgs['TranscriptPath'] = [string]$TranscriptPath }
             $receipt = Write-SpecrewWorkshopAuthorityReceipt @receiptArgs
             # T020 (FR-031, DA-4): a delegation says what it covered - every remaining lens, or only this one while others
             # are still open, with the phrase that covers them.
             if ($null -ne $receipt -and (Get-Command Get-SpecrewWorkshopDelegationLine -ErrorAction SilentlyContinue)) {
                 try { $workshopDisclosure = Get-SpecrewWorkshopDelegationLine } catch { $workshopDisclosure = $null }
+            }
+            # Feature 207 E84b: a recorded answer says which question it was recorded for, so a wrong one is seen at once. A
+            # delegation line already names its lenses; the line is added to it only when the question could not be checked.
+            if ($null -ne $receipt -and (Get-Command Get-SpecrewWorkshopRecordedLine -ErrorAction SilentlyContinue)) {
+                try {
+                    $recordedLine = [string](Get-SpecrewWorkshopRecordedLine)
+                    if ([string]::IsNullOrWhiteSpace([string]$workshopDisclosure)) { $workshopDisclosure = $recordedLine }
+                    elseif ($recordedLine.Contains('could not check')) { $workshopDisclosure = ([string]$workshopDisclosure + "`n" + $recordedLine) }
+                }
+                catch { $null = $_ }
             }
             # PRED-BETA4-053: a confirmation the receipt could not bind is said here, in the turn, with the
             # remedy - not discovered later when the persist throws.
@@ -2138,11 +2225,12 @@ function Update-SpecrewRollingHandover {
         # is any entry outside the project's .specrew, which is what the exclude pathspec below asks git for.
         $changeSnapshot = if (Get-Command -Name 'Get-SpecrewHookGitSnapshot' -ErrorAction SilentlyContinue) { Get-SpecrewHookGitSnapshot -ProjectRoot $ProjectRoot } else { $null }
         if ($null -ne $changeSnapshot -and [bool]$changeSnapshot.status_ok) {
-            $changePrefix = ([string]$changeSnapshot.prefix).Trim() -replace '\\', '/'
-            $hasChange = @($changeSnapshot.status_lines | ForEach-Object { [string]$_ } | Where-Object { $_.Length -ge 4 } | Where-Object {
-                    $entryPath = $_.Substring(3).Trim()
-                    if ($entryPath -match ' -> ') { $entryPath = ($entryPath -split ' -> ')[-1] }
-                    $entryPath = $entryPath.Trim('"') -replace '\\', '/'
+            # Feature 207 round 2 sweep: schema 2 carries the shared reader's entries; each path is git's own, never re-parsed.
+            # The prefix as git gave it, never trimmed or rewritten (feature 207 round 5 sweep, D): trimmed, a project under
+            # ' lead café' matched no path and its own .specrew writes counted as the user's change.
+            $changePrefix = [string]$changeSnapshot.prefix
+            $hasChange = @(@($changeSnapshot.status_entries) | Where-Object {
+                    $entryPath = [string]$_.path
                     if ($changePrefix -and $entryPath.StartsWith($changePrefix, [System.StringComparison]::Ordinal)) { $entryPath = $entryPath.Substring($changePrefix.Length) }
                     -not ($entryPath -ceq '.specrew' -or $entryPath.StartsWith('.specrew/', [System.StringComparison]::Ordinal))
                 }).Count -gt 0
@@ -2222,7 +2310,9 @@ function Update-SpecrewRollingHandover {
     }
     elseif ($delta.has_uncommitted) { (" No user files changed; {0} Specrew-managed scaffolding file(s) uncommitted." -f $delta.managed_file_count) }
     else { '' }
-    $context = ("branch {0}, HEAD {1} ({2}). Active feature {3}, boundary {4}.{5}" -f $delta.branch, $delta.head_short, $delta.head_subject, $featureLabel, $boundaryLabel, $uncommittedNote)
+    # Feature 207 round 2 sweep: when the uncommitted files could not be listed, orientation says so, once.
+    $statusNote = if ($delta.PSObject.Properties['status_warning'] -and -not [string]::IsNullOrWhiteSpace([string]$delta.status_warning)) { ' ' + [string]$delta.status_warning } else { '' }
+    $context = ("branch {0}, HEAD {1} ({2}). Active feature {3}, boundary {4}.{5}{6}" -f $delta.branch, $delta.head_short, $delta.head_subject, $featureLabel, $boundaryLabel, $uncommittedNote, $statusNote)
 
     # F-174 iter-10 (T002, FR-022): the best-effort conversation tail. Fail-open + additive - only when the
     # capture component is loaded (the handover provider co-loads it; the workshop-skill/test paths may not)
@@ -2439,6 +2529,11 @@ function Update-SpecrewRollingHandover {
                 }
             }
             catch { $null = $_ }
+        }
+        # Feature 207 E187c: a typed item deferral captured earlier is written to the ledger once its message can be checked (the
+        # prompt hook runs before the host records the message, so the turn end and the next message both run this).
+        if (Get-Command Invoke-SpecrewItemDeferralLanding -ErrorAction SilentlyContinue) {
+            try { $null = Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc } catch { $null = $_ }
         }
     }
 

@@ -1446,7 +1446,7 @@ These rules override generic Squad coordination whenever the repository is boots
 
 18. **Enforce the no-gap policy**
    - Do not close a lifecycle-governed run as complete when review, governance, or validation still reveals a known gap across spec, implementation, tests, docs, or observability.
-   - Fix the gap in the current iteration, or obtain explicit human approval to defer it and record that defer in the governing artifacts so it does not roll forward invisibly.
+   - Fix the gap in the current iteration, or the human defers it by typing its line (`defer task <id> to <destination>`, `defer requirement <id> to <destination>`, `defer hardening <concern> to <destination>`, or at a review stop `defer finding <id> to <destination>`); Specrew records the decision. Agents never write that entry.
    - A known gap is not merely review commentary; it becomes tracked work or an approved defer before closure.
 
 19. **Run critical evidence-driven review**

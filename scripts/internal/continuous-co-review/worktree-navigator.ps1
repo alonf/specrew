@@ -258,21 +258,28 @@ function Test-ReviewCampaignCoverageDeltaHasImplementation {
     try { $anchor = Get-ContinuousCoReviewMergeBaseAnchor -RepoRoot $RepoRoot -TrunkName '' } catch { $anchor = $null }
     if ([string]::IsNullOrWhiteSpace($anchor)) { return & $mk $true 'coverage-anchor-unresolved' }
 
-    $changed = New-Object System.Collections.Generic.List[string]
-    $committed = @(& git -C $RepoRoot diff --name-only ($anchor + '..HEAD') 2>$null)
-    if ($LASTEXITCODE -ne 0) { return & $mk $true 'coverage-delta-unreadable' }
-    foreach ($path in $committed) { if (-not [string]::IsNullOrWhiteSpace($path)) { $changed.Add([string]$path) } }
+    # Feature 207 round 2 sweep (reader 6): both reads go through the ONE git status reader, NUL-separated and UTF-8
+    # decoded. Plain output octal-escaped a non-ASCII path and collapsed an untracked folder to its name, so the path named
+    # as implementation was not the file's. The reader sits in the extension's scripts folder: the source tree's, or a
+    # deployed project's .specify copy. Absent, the surface stays LIVE (fail closed), as for every other unreadable input.
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        $statusReader = @((Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/git-status-entries.ps1'), (Join-Path $PSScriptRoot '../../../.specify/extensions/specrew-speckit/scripts/git-status-entries.ps1')) |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (-not [string]::IsNullOrWhiteSpace([string]$statusReader)) { try { . $statusReader } catch { $null = $_ } }
+    }
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) { return & $mk $true 'status-reader-unavailable' }
 
-    # The working tree counts too: uncommitted implementation must keep the surface live.
-    $porcelain = @(& git -C $RepoRoot status --porcelain 2>$null)
-    if ($LASTEXITCODE -ne 0) { return & $mk $true 'working-tree-unreadable' }
-    foreach ($entry in $porcelain) {
-        if ([string]::IsNullOrWhiteSpace($entry) -or $entry.Length -le 3) { continue }
-        $path = $entry.Substring(3).Trim().Trim('"')
-        # Rename entries read `old -> new`; the destination is the reviewable path.
-        $arrow = $path.IndexOf(' -> ', [StringComparison]::Ordinal)
-        if ($arrow -ge 0) { $path = $path.Substring($arrow + 4).Trim().Trim('"') }
-        if (-not [string]::IsNullOrWhiteSpace($path)) { $changed.Add($path) }
+    $changed = New-Object System.Collections.Generic.List[string]
+    $committed = Invoke-SpecrewGitNulRecords -ProjectRoot $RepoRoot -Arguments @('diff', '--name-only', '-z', ($anchor + '..HEAD'))
+    if (-not $committed.Ok) { return & $mk $true 'coverage-delta-unreadable' }
+    foreach ($path in @($committed.Records)) { if (-not [string]::IsNullOrEmpty($path)) { $changed.Add([string]$path) } }
+
+    # The working tree counts too: uncommitted implementation must keep the surface live. A rename is its new path.
+    $status = Get-SpecrewGitStatusEntries -ProjectRoot $RepoRoot
+    if (-not $status.Ok) { return & $mk $true 'working-tree-unreadable' }
+    foreach ($entry in @($status.Entries)) {
+        $path = [string]$entry.Path
+        if (-not [string]::IsNullOrEmpty($path)) { $changed.Add($path) }
     }
 
     $machinery = @()
@@ -297,9 +304,11 @@ function Test-ReviewCampaignCoverageDeltaHasImplementation {
     # surface stays LIVE rather than going quiet on an assumption.
     $pathComparison = Get-ContinuousCoReviewPathComparison -Path $RepoRoot -WhenUndetermined 'distinct'
 
+    # Each path is git's, taken as it is - never rewritten or trimmed of spaces, and only an empty one skipped (feature
+    # 207 round 5 sweep): trimmed, a change under a top-level folder ' specs' read as records and the surface went quiet.
     foreach ($raw in $changed) {
-        $path = ([string]$raw -replace '\\', '/').Trim().Trim('/')
-        if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        $path = ([string]$raw).Trim('/')
+        if ([string]::IsNullOrEmpty($path)) { continue }
         $isRecords = $false
         foreach ($root in $recordsRoots) {
             if ([string]::IsNullOrWhiteSpace($root)) { continue }
@@ -389,12 +398,15 @@ function Invoke-ContinuousCoReviewWorktreeNavigator {
         # rather than silence (maintainer classification 2026-11-09: it must never go silent).
         $scopeUnresolved = ([string]$scope.reason -cin @('active-feature-state-invalid', 'active-session-state-invalid', 'active-feature-unresolved', 'active-iteration-unresolved'))
         if ($stage -ne 'implement' -and -not $scopeUnresolved) { $decision.reason = 'not-implement-stage'; return $decision }
-        $openStop = $null; $openFindings = @()
+        $openStop = $null; $openFindings = @(); $otherFindings = @()
         try {
             $navIdentity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $resolved -RunId 'run-navigator-probe'
             $navStore = Join-Path $resolved '.specrew/review/authority'
             $openStop = Get-ReviewCampaignOpenStop -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id)
-            if ($null -ne $openStop) { $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id)) }
+            if ($null -ne $openStop) {
+                $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id))
+                $otherFindings = @(Get-ReviewCampaignStopOtherFindings -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id))
+            }
         }
         catch {
             $storeError = $_.Exception.Message
@@ -424,7 +436,7 @@ function Invoke-ContinuousCoReviewWorktreeNavigator {
         $storedLines = @()
         try { $storedLines = @(Get-ReviewCampaignStopStoredAnswerLines -ProjectRoot $resolved -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id) -Stop $openStop -OpenFindings $openFindings) }
         catch { $storedLines = @('Specrew could not check whether you already typed a line for this stop; a line you typed may be waiting.') }
-        $decision.stop_block = (@(Format-ReviewCampaignStopSurface -Stop $openStop -OpenFindings $openFindings -PendingCrossing $pendingCrossing -StoredAnswerLines $storedLines) -join [Environment]::NewLine)
+        $decision.stop_block = (@(Format-ReviewCampaignStopSurface -Stop $openStop -OpenFindings $openFindings -OtherFindings $otherFindings -PendingCrossing $pendingCrossing -StoredAnswerLines $storedLines) -join [Environment]::NewLine)
         $decision | Add-Member -NotePropertyName agent_directives -NotePropertyValue (Build-ReviewCampaignStopAgentDirective -PendingCrossing $pendingCrossing) -Force
         return $decision
     }

@@ -121,6 +121,10 @@ try {
     $validWorkshop = '{"schema":"v2","workshop_intake":true,"confirmation_required":true,"agenda_status":"confirmed","selected":["architecture-core"],"workshop":{"architecture-core":{"agenda":["pipeline"],"decision":"layered pipeline","depth":"light","moved_on":true,"confirmation":"human-confirmed","confirmation_scope":"lens-question","bindings":{"pipeline-style":"layered"}}}}'
     $workshopPath = Join-Path $featureDir 'lens-applicability.json'
     [IO.File]::WriteAllText($workshopPath, $validWorkshop, [Text.UTF8Encoding]::new($false))
+    # Feature 207 E127: a valid workshop has the human's typed answers.
+    . (Join-Path $repoRoot 'tests/support/typed-workshop.ps1')
+    Add-SpecrewTestTypedAnswers -ProjectRoot $preflightRoot -FeatureRef '001-preflight'
+    $validWorkshop = [IO.File]::ReadAllText($workshopPath)
     $contextPath = Join-Path $preflightRoot '.specrew/start-context.json'
     $contextBytes = [Text.UTF8Encoding]::new($false).GetBytes('{"sentinel":"must-not-change"}')
     [IO.File]::WriteAllBytes($contextPath, $contextBytes)

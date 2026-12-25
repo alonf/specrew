@@ -23,7 +23,7 @@
       "review_class_rank": 85,
       "model_source": "human-entered",
       "cost_class": "non-default",
-      "authorization_ref": "9cf4941286e3612614fee43468e0ec6d4f5c551ca184e07ee52b4bab3b7c16e8",
+      "authorization_ref": "99e17c9e6f3ca3ca7fe2ee61db3187181cf4af135283a4f239ce218a6bce7d5a",
       "fallback_allowed": false,
       "timeout_seconds": 0
     },

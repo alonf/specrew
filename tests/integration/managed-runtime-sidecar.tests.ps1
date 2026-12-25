@@ -152,3 +152,4 @@ if ($script:Failures.Count -gt 0) {
     exit 1
 }
 Write-Host "`nmanaged-runtime-sidecar: all assertions pass" -ForegroundColor Green
+exit 0

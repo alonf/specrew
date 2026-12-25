@@ -118,22 +118,38 @@ function Get-WorktreeRecords {
     param([Parameter(Mandatory = $true)][string]$ProjectRoot)
 
     $resolvedProjectRoot = Resolve-ProjectPath -Path $ProjectRoot
-    $output = @(& git -C $resolvedProjectRoot worktree list --porcelain 2>&1)
-    if ($LASTEXITCODE -ne 0) {
-        throw ("Failed to enumerate git worktrees: {0}" -f (($output -join [Environment]::NewLine).Trim()))
+    # Read NUL-separated through the shared reader (loaded with shared-governance.ps1), and each path taken exactly as
+    # git gives it (feature 207 round 5 sweep, group #19): through the native pipe, a non-ASCII worktree path came back
+    # misspelled on a console whose code page is not UTF-8, and a trim lost a folder name's trailing space - either way
+    # the worktree read as "(path not found; run git worktree prune)".
+    if (-not (Get-Command -Name 'Invoke-SpecrewGitNulRecords' -ErrorAction SilentlyContinue)) {
+        throw "Failed to enumerate git worktrees: Specrew's shared git reader (git-status-entries.ps1) is missing from its extension scripts. Running 'specrew update' restores it."
+    }
+    $listed = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('worktree', 'list', '--porcelain', '-z')
+    $lines = @($listed.Records)
+    if (-not $listed.Ok -and $listed.ExitCode -eq 129) {
+        # `worktree list --porcelain -z` needs git 2.36; Specrew supports git 2.30. An older git refuses -z as an unknown
+        # option (its usage error, exit 129), so the list is read again without -z - still through the shared reader's
+        # UTF-8 decoding, split on LF only, nothing trimmed. The one limit of that form: git C-quotes a worktree path
+        # there only when the path holds a newline, and such a path is not found.
+        $listed = Invoke-SpecrewGitNulRecords -ProjectRoot $resolvedProjectRoot -Arguments @('worktree', 'list', '--porcelain')
+        $lines = @(@($listed.Records) | ForEach-Object { ([string]$_).Split("`n") } | Where-Object { $_.Length -gt 0 })
+    }
+    if (-not $listed.Ok) {
+        throw ("Failed to enumerate git worktrees: git worktree list --porcelain exited with code {0}." -f $listed.ExitCode)
     }
 
     $records = New-Object System.Collections.Generic.List[object]
     $current = $null
-    foreach ($line in $output) {
-        $text = [string]$line
-        if ($text -match '^worktree\s+(.+)$') {
+    foreach ($record in $lines) {
+        $text = [string]$record
+        if ($text.StartsWith('worktree ', [StringComparison]::Ordinal)) {
             if ($null -ne $current) {
                 $records.Add([pscustomobject]$current) | Out-Null
             }
 
             $current = [ordered]@{
-                path     = $Matches[1].Trim()
+                path     = $text.Substring('worktree '.Length)
                 branch   = $null
                 head     = $null
                 prunable = $false
@@ -141,17 +157,17 @@ function Get-WorktreeRecords {
             continue
         }
 
-        if ($null -eq $current -or [string]::IsNullOrWhiteSpace($text)) {
+        if ($null -eq $current) {
             continue
         }
 
-        if ($text -match '^branch\s+(.+)$') {
-            $current.branch = $Matches[1].Trim()
+        if ($text.StartsWith('branch ', [StringComparison]::Ordinal)) {
+            $current.branch = $text.Substring('branch '.Length)
         }
-        elseif ($text -match '^HEAD\s+(.+)$') {
-            $current.head = $Matches[1].Trim()
+        elseif ($text.StartsWith('HEAD ', [StringComparison]::Ordinal)) {
+            $current.head = $text.Substring('HEAD '.Length)
         }
-        elseif ($text -match '^prunable') {
+        elseif ($text -ceq 'prunable' -or $text.StartsWith('prunable ', [StringComparison]::Ordinal)) {
             $current.prunable = $true
         }
     }
@@ -170,16 +186,30 @@ function Get-WorktreeState {
     $records = @(Get-WorktreeRecords -ProjectRoot $resolvedProjectRoot)
     $states = New-Object System.Collections.Generic.List[object]
 
+    # `git worktree list` gives each worktree's TOP LEVEL. A project nested inside its repository sits at the same
+    # prefix in every worktree, so its .specify and .specrew are found there, and the current worktree is the one whose
+    # top level is this project's (review round 6 sweep, G4). Both read raw through the shared single-value reader,
+    # which Get-WorktreeRecords has already required.
+    $prefixRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedProjectRoot -Arguments @('rev-parse', '--show-prefix')
+    $topRead = Invoke-SpecrewGitValue -ProjectRoot $resolvedProjectRoot -Arguments @('rev-parse', '--show-toplevel')
+    if (-not $prefixRead.Ok -or -not $topRead.Ok -or [string]::IsNullOrEmpty([string]$topRead.Value)) {
+        throw ("Failed to locate this project inside its git worktree: git rev-parse exited with code {0}." -f $(if (-not $prefixRead.Ok) { $prefixRead.ExitCode } else { $topRead.ExitCode }))
+    }
+    $projectPrefix = [string]$prefixRead.Value
+    if ($projectPrefix.EndsWith('/')) { $projectPrefix = $projectPrefix.Substring(0, $projectPrefix.Length - 1) }
+    $projectTopLevel = [System.IO.Path]::GetFullPath([string]$topRead.Value)
+
     foreach ($record in $records) {
         $worktreePath = [System.IO.Path]::GetFullPath([string]$record.path)
         $exists = Test-Path -LiteralPath $worktreePath -PathType Container
-        $featureRef = if ($exists) { Get-WorktreeFeatureRef -WorktreePath $worktreePath } else { $null }
-        $boundary = if ($exists) { Get-WorktreeBoundarySummary -WorktreePath $worktreePath } else { $null }
+        $projectInWorktree = if ([string]::IsNullOrEmpty($projectPrefix)) { $worktreePath } else { [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($worktreePath, $projectPrefix)) }
+        $featureRef = if ($exists) { Get-WorktreeFeatureRef -WorktreePath $projectInWorktree } else { $null }
+        $boundary = if ($exists) { Get-WorktreeBoundarySummary -WorktreePath $projectInWorktree } else { $null }
         $lastActivity = if ($null -ne $boundary -and -not [string]::IsNullOrWhiteSpace([string]$boundary.recorded_at) -and [string]$boundary.recorded_at -ne '(none)') {
             [string]$boundary.recorded_at
         }
         elseif ($exists) {
-            $promptPath = Join-Path $worktreePath '.specrew\last-start-prompt.md'
+            $promptPath = Join-Path $projectInWorktree '.specrew\last-start-prompt.md'
             if (Test-Path -LiteralPath $promptPath -PathType Leaf) {
                 (Get-Item -LiteralPath $promptPath).LastWriteTimeUtc.ToString('o')
             }
@@ -193,7 +223,7 @@ function Get-WorktreeState {
 
         $states.Add([pscustomobject]@{
                 path           = $worktreePath
-                is_current     = ($worktreePath -eq $resolvedProjectRoot)
+                is_current     = ($worktreePath -eq $projectTopLevel)
                 exists         = $exists
                 feature_ref    = $featureRef
                 feature_number = Get-WorktreeFeatureNumber -FeatureRef $featureRef

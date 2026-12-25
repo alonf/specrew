@@ -337,3 +337,4 @@ if ($script:Failures.Count -gt 0) {
     exit 1
 }
 Write-Host "`nmanaged-skill-stuck-preserving: all assertions pass" -ForegroundColor Green
+exit 0

@@ -1513,7 +1513,7 @@ These rules override generic Squad coordination whenever the repository is boots
      - If `speckit.specrew-speckit.before-implement` blocks, explain the concrete blocking artifact or verdict, why it blocks implementation, and the next valid human action before stopping.
      - When a readiness agent returns, its `Overall verdict:` line (printed by `readiness-verdict.ps1` from the boundary ledger) is quoted VERBATIM as the first line of the packet's "What I Just Did". A packet that reports readiness without that line is incomplete, and artifact checks that pass are never summarized as the overall verdict: BLOCKED for lack of a recorded authorization stays BLOCKED in the packet, whatever the artifacts say.
 
-14A. **Enforce human re-entry at lifecycle boundaries**
+- **14A. Enforce human re-entry at lifecycle boundaries**
     - Treat every boundary whose `boundary_enforcement.policy_classes` entry is `human-judgment-required` as a human re-entry point. Under the default policy this includes specify, clarify, plan, tasks, before-implement, review-signoff, retro, iteration-closeout, and feature-closeout.
     - One human authorization advances at most one boundary. `continue` means advance to the next single boundary stop, then halt and ask again.
     - If one approval paste covers hardening-gate sign-off and implementation authorization, create two `.squad/decisions.md` entries that preserve the same verbatim authorization text.
@@ -1568,7 +1568,7 @@ These rules override generic Squad coordination whenever the repository is boots
     - At `feature-closeout`, copy the `AGENT NEXT ACTION:` and `HUMAN ACTION NEEDED:` rows from the launch contract's `## Resolved Feature-Closeout Delivery` block. That resolved block is authoritative: execute only its applicable steps, keep every named N/A reason visible, never invent a forge, review, or publication step, and require prerelease validation before stable only for `beta-stable`.
     - After each committed boundary handoff, synchronize `Commit Reference` away from `pending`, keep `Recorded At` in UTC seconds precision, run a stale-reference scan on the cited `file:///` targets, and rerun validation on the exact committed tree before claiming readiness.
 
-14B. **Enforce boundary commit + upstream push discipline (Proposal 082 Tier 1)**
+- **14B. Enforce boundary commit + upstream push discipline (Proposal 082 Tier 1)**
     - At EVERY lifecycle boundary (specify, clarify, plan, tasks, implementation, review-signoff, retro, iteration-closeout, feature-closeout), the Crew MUST commit the boundary-phase work in semantic commit groups BEFORE invoking `Invoke-SpecrewBoundaryStateSync` or emitting the boundary handoff. Working-tree-only changes are not boundary-durable evidence.
     - After every commit, the Crew MUST push the feature branch to `origin/<feature-branch>` immediately. Local-only commits are not upstream-backed-up and are subject to working-tree corruption / force-quit loss.
     - The Crew MUST verify `git rev-parse HEAD` equals `git rev-parse origin/<feature-branch>` BEFORE signaling boundary readiness in the human re-entry packet. Mention the committed evidence reference (commit SHA or hash range) in `What I just did`.
@@ -1596,7 +1596,7 @@ These rules override generic Squad coordination whenever the repository is boots
 1. **Enforce the no-gap policy**
 
 - Do not close a lifecycle-governed run as complete when review, governance, or validation still reveals a known gap across spec, implementation, tests, docs, or observability.
-- Fix the gap in the current iteration, or obtain explicit human approval to defer it and record that defer in the governing artifacts so it does not roll forward invisibly.
+- Fix the gap in the current iteration, or the human defers it by typing its line (`defer task <id> to <destination>`, `defer requirement <id> to <destination>`, `defer hardening <concern> to <destination>`, or at a review stop `defer finding <id> to <destination>`); Specrew records the decision. Agents never write that entry.
 - A known gap is not merely review commentary; it becomes tracked work or an approved defer before closure.
 
 1. **Run critical evidence-driven review**

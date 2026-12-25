@@ -15,7 +15,7 @@ Describe 'T100 isolated-task OS-native containment' {
     BeforeAll {
         $script:RepoRoot = (Resolve-Path "$PSScriptRoot/../../..").Path
         . (Join-Path $script:RepoRoot 'scripts/internal/agent-tasks/isolated-task-launcher.ps1')
-        . (Join-Path $script:RepoRoot 'scripts/internal/agent-tasks/process-tree.ps1')
+        . (Join-Path $script:RepoRoot 'tests/support/owned-process.ps1')
 
         function script:New-TempTreeIdRepo {
             param([Parameter(Mandatory)][string]$MarkerContent)
@@ -72,11 +72,18 @@ Describe 'T100 isolated-task OS-native containment' {
             return $null
         }
 
-        function script:Test-ProcAlive {
-            param([Parameter(Mandatory)][int]$ProcId)
-            try { $null = Get-Process -Id $ProcId -ErrorAction Stop; return $true } catch { return $false }
+        # Ends the supervisor as a crash would: by the identity the launcher recorded, never by the bare number.
+        function script:Stop-RunSupervisor {
+            param([Parameter(Mandatory)][psobject]$Run)
+            $reg = Get-Content -LiteralPath $Run.registry_path -Raw | ConvertFrom-Json
+            $supervisor = ConvertTo-OwnedProcess -Id ([int]$reg.supervisor_pid) -StartedAt $reg.supervisor_started_at
+            Test-OwnedProcessAlive -Owned $supervisor | Should -BeTrue -Because 'the supervisor must be running, under the start time the registry holds'
+            Stop-OwnedProcess -Owned $supervisor
+            Test-OwnedProcessAlive -Owned $supervisor | Should -BeFalse -Because 'the rest of the case needs a dead supervisor'
         }
     }
+
+    AfterEach { Assert-OwnedProcessesEnded }
 
     It 'records OS-native containment + terminal_reason=completed on a clean run' {
         $src = script:New-TempTreeIdRepo -MarkerContent 'containment-clean'
@@ -121,7 +128,7 @@ Describe 'T100 isolated-task OS-native containment' {
 `$sp = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru = `$true }
 if (`$IsWindows) { `$sp.WindowStyle = 'Hidden' }   # no visible console on Windows; param unsupported on Unix
 `$gc = Start-Process @sp
-Set-Content -LiteralPath '$($gcPidFile -replace "'","''")' -Value `$gc.Id
+$(Get-OwnedProcessRecorder -Path $gcPidFile -Variable gc)
 Start-Sleep -Seconds 300
 "@
         $run = Start-SpecrewIsolatedTask -RepoRoot $src.Repo -TreeId $src.TreeId `
@@ -133,8 +140,7 @@ Start-Sleep -Seconds 300
         $regEnd.terminal_reason | Should -Be 'hard-timeout'
 
         Test-Path -LiteralPath $gcPidFile | Should -BeTrue -Because 'the harness must have recorded the grandchild before the timeout'
-        $gcPid = [int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())
-        script:Test-ProcAlive -ProcId $gcPid | Should -BeFalse -Because 'the OS-native kill must take the grandchild with the tree (no orphan)'
+        Test-OwnedProcessAlive -Owned (Read-OwnedProcess -Path $gcPidFile) | Should -BeFalse -Because 'the OS-native kill must take the grandchild with the tree (no orphan)'
 
         Remove-Item -LiteralPath $src.Repo -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -150,7 +156,7 @@ Start-Sleep -Seconds 300
 `$sp = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru = `$true }
 if (`$IsWindows) { `$sp.WindowStyle = 'Hidden' }   # no visible console on Windows; param unsupported on Unix
 `$gc = Start-Process @sp
-Set-Content -LiteralPath '$($gcPidFile -replace "'","''")' -Value `$gc.Id
+$(Get-OwnedProcessRecorder -Path $gcPidFile -Variable gc)
 Start-Sleep -Seconds 300
 "@
         $run = Start-SpecrewIsolatedTask -RepoRoot $src.Repo -TreeId $src.TreeId `
@@ -167,16 +173,14 @@ Start-Sleep -Seconds 300
             $deadline = (Get-Date).AddSeconds(15)
             while (-not (Test-Path -LiteralPath $gcPidFile) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 150 }
             Test-Path -LiteralPath $gcPidFile | Should -BeTrue
-            $gcPid = [int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())
+            $grandchild = Read-OwnedProcess -Path $gcPidFile
+            $child = ConvertTo-OwnedProcess -Id $childPid -StartedAt $reg.child_started_at
 
-            Stop-Process -Id ([int]$run.supervisor_pid) -Force
+            script:Stop-RunSupervisor -Run $run
 
-            $deadline = (Get-Date).AddSeconds(10)
-            while (((script:Test-ProcAlive -ProcId $childPid) -or (script:Test-ProcAlive -ProcId $gcPid)) -and ((Get-Date) -lt $deadline)) {
-                Start-Sleep -Milliseconds 200
-            }
-            script:Test-ProcAlive -ProcId $childPid | Should -BeFalse -Because 'KILL_ON_JOB_CLOSE must kill the child when the supervisor dies'
-            script:Test-ProcAlive -ProcId $gcPid | Should -BeFalse -Because 'KILL_ON_JOB_CLOSE must kill the grandchild too (atomic containment)'
+            $null = Wait-OwnedProcessEnd -Owned @($child, $grandchild) -Seconds 10
+            Test-OwnedProcessAlive -Owned $child | Should -BeFalse -Because 'KILL_ON_JOB_CLOSE must kill the child when the supervisor dies'
+            Test-OwnedProcessAlive -Owned $grandchild | Should -BeFalse -Because 'KILL_ON_JOB_CLOSE must kill the grandchild too (atomic containment)'
         }
         finally {
             # The supervisor died before its finally: clean the leftovers via the reaper helper.
@@ -229,7 +233,7 @@ Start-Sleep -Seconds 300
 `$sp = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300'); PassThru = `$true }
 if (`$IsWindows) { `$sp.WindowStyle = 'Hidden' }   # no visible console on Windows; param unsupported on Unix
 `$gc = Start-Process @sp
-Set-Content -LiteralPath '$($gcPidFile -replace "'","''")' -Value `$gc.Id
+$(Get-OwnedProcessRecorder -Path $gcPidFile -Variable gc)
 Start-Sleep -Seconds 300
 "@
         $run = Start-SpecrewIsolatedTask -RepoRoot $src.Repo -TreeId $src.TreeId `
@@ -245,23 +249,21 @@ Start-Sleep -Seconds 300
             $deadline = (Get-Date).AddSeconds(15)
             while (-not (Test-Path -LiteralPath $gcPidFile) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 150 }
             Test-Path -LiteralPath $gcPidFile | Should -BeTrue
-            $gcPid = [int]((Get-Content -LiteralPath $gcPidFile -Raw).Trim())
+            $grandchild = Read-OwnedProcess -Path $gcPidFile
+            $child = ConvertTo-OwnedProcess -Id $childPid -StartedAt $reg.child_started_at
 
             # Murder the supervisor: on Unix NOTHING watches the group now - the honest orphan gap
             # the session-scoped registry exists for.
-            Stop-Process -Id ([int]$run.supervisor_pid) -Force
+            script:Stop-RunSupervisor -Run $run
             Start-Sleep -Milliseconds 500
-            script:Test-ProcAlive -ProcId $childPid | Should -BeTrue -Because 'without the reaper the orphan survives (that is the gap being covered)'
+            Test-OwnedProcessAlive -Owned $child | Should -BeTrue -Because 'without the reaper the orphan survives (that is the gap being covered)'
 
             # The reaper (SessionStart sweep path) kills the whole group via the recorded pgid.
             $null = Stop-SpecrewIsolatedTask -RegistryPath $run.registry_path -Reason 'crashed'
 
-            $deadline = (Get-Date).AddSeconds(10)
-            while (((script:Test-ProcAlive -ProcId $childPid) -or (script:Test-ProcAlive -ProcId $gcPid)) -and ((Get-Date) -lt $deadline)) {
-                Start-Sleep -Milliseconds 200
-            }
-            script:Test-ProcAlive -ProcId $childPid | Should -BeFalse -Because 'the reaper must kill the orphaned child via the recorded pgid'
-            script:Test-ProcAlive -ProcId $gcPid | Should -BeFalse -Because 'the group signal must take the grandchild too'
+            $null = Wait-OwnedProcessEnd -Owned @($child, $grandchild) -Seconds 10
+            Test-OwnedProcessAlive -Owned $child | Should -BeFalse -Because 'the reaper must kill the orphaned child via the recorded pgid'
+            Test-OwnedProcessAlive -Owned $grandchild | Should -BeFalse -Because 'the group signal must take the grandchild too'
 
             $regEnd = Get-Content -LiteralPath $run.registry_path -Raw | ConvertFrom-Json
             $regEnd.status | Should -Be 'crashed'
