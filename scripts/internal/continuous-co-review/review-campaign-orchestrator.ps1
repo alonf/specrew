@@ -1668,7 +1668,7 @@ function Get-ReviewCampaignFindingDispositions {
     if (-not [IO.Directory]::Exists($directory)) { return $latest }
     $facts = foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) {
         # Feature 207 round 14: the fact a replaced line leaves (its reference says which line replaced it) records that its turn
-        # was used. It is no decision about the finding, whatever its time, which is derived from the newer line's landing.
+        # was used. It is no decision about the finding, whatever its time.
         $read = Read-ReviewAuthorityFactFile -Path $file -ContractName FindingDispositionFact -ExpectedCampaignId $CampaignId
         if (-not ([string](Get-ReviewAuthorityProperty -Object $read -Name 'authorization_ref')).StartsWith('superseded-by:', [StringComparison]::Ordinal)) { $read }
     }
@@ -2063,6 +2063,7 @@ function Get-ReviewCampaignTurnLandings {
                 $found.Add([pscustomobject]@{
                         fact_type = [string](Get-ReviewAuthorityProperty -Object $fact -Name 'fact_type')
                         campaign_id = [string](Get-ReviewAuthorityProperty -Object $fact -Name 'campaign_id'); run_id = [string](Get-ReviewAuthorityProperty -Object $fact -Name 'run_id')
+                        replaced = ([string](Get-ReviewAuthorityProperty -Object $fact -Name 'authorization_ref')).StartsWith('superseded-by:', [StringComparison]::Ordinal)
                         observed_at = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $fact -Name 'observed_at') -FieldName 'landed-turn.observed_at'
                     }) | Out-Null
             }
@@ -2097,6 +2098,7 @@ function Invoke-ReviewCampaignStopAnswerLanding {
     }
     if ($null -eq $CompleteAnswer) { $CompleteAnswer = { param($answer, $ref) Complete-SpecrewStopAnswerAuthorization -Path ([string]$answer.path) -AuthorizationRef $ref } }
     $landed = [Collections.Generic.List[object]]::new(); $skipped = [Collections.Generic.List[object]]::new()
+    $replacedAt = [DateTimeOffset]::MinValue
     $stop = Get-ReviewCampaignOpenStop -StoreRoot $StoreRoot -CampaignId $CampaignId
     if ($null -eq $stop) {
         # Maintainer ruling 2026-11-09: with no stop open, the human's typed `stop the review here` (captured unbound) halts
@@ -2124,7 +2126,7 @@ function Invoke-ReviewCampaignStopAnswerLanding {
             if ($turnLandings.Count -eq 0) { $answer; continue }
             if ($stopKind -ceq 'b-dispute-or-defer') {
                 $openedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $stop -Name 'observed_at') -FieldName 'pending-pause.observed_at'
-                $here = @($turnLandings | Where-Object { $_.fact_type -ceq 'finding-disposition' -and $_.campaign_id -ceq $CampaignId -and $_.observed_at -ge $openedAt })
+                $here = @($turnLandings | Where-Object { $_.fact_type -ceq 'finding-disposition' -and -not $_.replaced -and $_.campaign_id -ceq $CampaignId -and $_.observed_at -ge $openedAt })
                 if ($here.Count -gt 0 -and @($turnLandings | Where-Object { $_.fact_type -ceq 'pause-decision' }).Count -eq 0) {
                     $null = Write-ReviewCampaignPauseDecisionFact -StoreRoot $StoreRoot -Fact (New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $stopRunId -Choice answered `
                             -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity ([string]$answer.turn_identity))
@@ -2140,6 +2142,17 @@ function Invoke-ReviewCampaignStopAnswerLanding {
         $answer = $step.answer
         if ([string]$step.action -ceq 'skip') { $skipped.Add([pscustomobject]@{ answer = $answer; reason = [string]$step.reason }) | Out-Null; continue }
         if ([string]$step.action -ceq 'superseded') {
+            # Feature 207 rounds 14 and 15: a line a newer one replaced leaves its own fact, marked, so its turn is known to be used.
+            # It is written before its stamp and before the newer line lands (the plan is oldest first), so a launch that stops
+            # anywhere between them leaves no replaced line that could still land. The mark keeps it from deciding anything. A
+            # deferral with no destination has no fact to leave, and can never land.
+            $replacedTurn = [string](Get-ReviewAuthorityProperty -Object $answer -Name 'turn_identity')
+            if (-not [string]::IsNullOrWhiteSpace($replacedTurn) -and -not ([string]$answer.answer -ceq 'defer' -and [string]::IsNullOrWhiteSpace([string]$answer.argument))) {
+                # A fact is filed by its finding, answer and time: two replaced lines that say the same never share a time.
+                $replacedAt = if ([DateTimeOffset]::UtcNow -gt $replacedAt) { [DateTimeOffset]::UtcNow } else { $replacedAt.AddTicks(1) }
+                $null = Add-ReviewCampaignFindingDisposition -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingKey ([string]$step.finding_key) -Answer ([string]$answer.answer) `
+                    -Argument ([string]$answer.argument) -AuthorizationRef ('superseded-by:' + (& $answerRef $step.superseded_by)) -ObservedAt ($replacedAt.ToString('o')) -TurnIdentity $replacedTurn
+            }
             $null = & $CompleteAnswer $answer ('superseded-by:' + (& $answerRef $step.superseded_by))
             $skipped.Add([pscustomobject]@{ answer = $answer; reason = 'superseded-by-newer-answer' }) | Out-Null
             continue
@@ -2177,15 +2190,6 @@ function Invoke-ReviewCampaignStopAnswerLanding {
                 }
                 $null = Add-ReviewCampaignFindingDisposition -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingKey ([string]$target.finding_key) `
                     -Answer $kind -Argument ([string]$answer.argument) -AuthorizationRef $ref -ObservedAt $at -TurnIdentity $answerTurn
-                # Feature 207 round 14: a line this one replaced leaves its own fact, dated before this one, so this one stands
-                # and the replaced turn is known to be used. Without it only the capture's stamp said so. A deferral with no
-                # destination has no fact to leave, and can never land.
-                foreach ($replaced in @($plan | Where-Object { [string]$_.action -ceq 'superseded' -and [object]::ReferenceEquals($_.superseded_by, $answer) } | ForEach-Object { $_.answer })) {
-                    $replacedTurn = [string](Get-ReviewAuthorityProperty -Object $replaced -Name 'turn_identity')
-                    if ([string]::IsNullOrWhiteSpace($replacedTurn) -or ([string]$replaced.answer -ceq 'defer' -and [string]::IsNullOrWhiteSpace([string]$replaced.argument))) { continue }
-                    $null = Add-ReviewCampaignFindingDisposition -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingKey ([string]$target.finding_key) -Answer ([string]$replaced.answer) `
-                        -Argument ([string]$replaced.argument) -AuthorizationRef ('superseded-by:' + $ref) -ObservedAt ([DateTimeOffset]::Parse($at, [Globalization.CultureInfo]::InvariantCulture).AddTicks(-1).ToString('o')) -TurnIdentity $replacedTurn
-                }
             }
             'judgment' {
                 $decisionFact = New-ReviewCampaignPauseDecisionFact -CampaignId $CampaignId -RunId $stopRunId -Choice answered -ObservedAt $at -TurnIdentity $answerTurn
@@ -2215,7 +2219,7 @@ function Resolve-ReviewCampaignStopAnswerPlan {
     )
     $stopKind = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'stop_kind')
     $plan = [Collections.Generic.List[object]]::new()
-    $step = { param($a, [string]$Action, [string]$Reason, $By) [pscustomobject]@{ answer = $a; action = $Action; reason = $Reason; superseded_by = $By } }
+    $step = { param($a, [string]$Action, [string]$Reason, $By) [pscustomobject]@{ answer = $a; action = $Action; reason = $Reason; superseded_by = $By; finding_key = '' } }
     # Iteration review round B finding 4 (FR-006, FR-011): A LINE ANSWERS THE STOP IT WAS TYPED FOR. Captures are filed by run
     # ID, and two campaigns can each hold an open stop on the same explicit run ID; a line bound to another campaign's stop,
     # or to another kind of stop, is not this stop's answer. It is left unspent, for the stop it was typed for.
@@ -2243,7 +2247,12 @@ function Resolve-ReviewCampaignStopAnswerPlan {
     foreach ($answer in $answers) {
         $kind = [string]$answer.answer
         $targetKey = & $targetKeyOf $answer
-        if ($targetKey -and -not [object]::ReferenceEquals($newestFor[$targetKey], $answer)) { $plan.Add((& $step $answer 'superseded' 'superseded-by-newer-answer' $newestFor[$targetKey])) | Out-Null; continue }
+        if ($targetKey -and -not [object]::ReferenceEquals($newestFor[$targetKey], $answer)) {
+            $replaced = & $step $answer 'superseded' 'superseded-by-newer-answer' $newestFor[$targetKey]
+            $replaced.finding_key = $targetKey
+            $plan.Add($replaced) | Out-Null
+            continue
+        }
         $outcome = switch ($kind) {
             'allow-reviewer' { 'land' }
             { $_ -cin @('defer', 'drop', 'fix') } { if ($targetKey) { 'land' } else { 'finding-not-open' } }
