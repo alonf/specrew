@@ -738,6 +738,30 @@ function Get-SpecrewAuthorityMultiLineRefusal {
             HostKind  = [string]$HostKind
         }
     }
+    # Feature 207 round 16 (the reviewer session's ruling, 07:2x local, 25 Dec): A LINE COUNTS ONLY ALONE IN ITS OWN MESSAGE, AND
+    # A REFUSAL IS ALWAYS SAID. The review-stop lines and the item deferral had the one-line rule and no voice: a reply that
+    # went on past such a line recorded nothing at a budget, dispute or host stop and nobody was told, and at a judgment stop
+    # it was taken for the stop's answer. They join this sweep, so the classifier refuses the reply at every stop
+    # (not-standalone, reported) and the turn says so. One recognizer: the first line of the human's own text is asked of
+    # the two shape functions, and the line breaks are the ones they refuse.
+    $ownLines = @([regex]::Split($Text.Trim(), '\r\n|[\r\n\v\f\u0085\u2028\u2029]'))
+    if ($ownLines.Count -gt 1 -and -not [string]::IsNullOrWhiteSpace((@($ownLines | Select-Object -Skip 1) -join ''))) {
+        $ownFirst = (([string]$ownLines[0]) -replace '\s+', ' ').Trim()
+        $ownKind = ''
+        if ((Get-Command Get-SpecrewStopAnswerShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewStopAnswerShape -Text $ownFirst)) { $ownKind = 'stop-answer' }
+        elseif ((Get-Command Get-SpecrewItemDeferralShape -ErrorAction SilentlyContinue) -and $null -ne (Get-SpecrewItemDeferralShape -Text $ownFirst)) { $ownKind = 'item-deferral' }
+        if ($ownKind -cne '') {
+            return [pscustomobject]@{
+                Kind      = $ownKind
+                FirstLine = $ownFirst
+                LineCount = 1 + @($ownLines | Select-Object -Skip 1 | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+                Retype    = $ownFirst
+                Reason    = 'multi-line'
+                Options   = @()
+                HostKind  = [string]$HostKind
+            }
+        }
+    }
     # T018 (FR-029): on a host that marks no pastes the phrase must stand alone, wherever it sits in the message. A phrase
     # on a later line - typed below a paste the host cannot mark, as in B4F-125 - is refused with that reason, not
     # passed over in silence because the first line was something else. Co-review round 6: the same on a host that marks
@@ -773,6 +797,13 @@ function Get-SpecrewAuthorityMultiLineDisclosure {
     }
     $shown = [string]$Refusal.FirstLine
     if ($shown.Length -gt 80) { $shown = $shown.Substring(0, 77) + '...' }
+    # Feature 207 round 16: a line that answers a review stop, and an item deferral, in the human's words (the wording is the
+    # reviewer session's, 07:2x local, 25 Dec). No same-line instruction form exists for these, so none is offered.
+    if ([string]$Refusal.Kind -cin @('stop-answer', 'item-deferral')) {
+        $reads = if ([string]$Refusal.Kind -ceq 'item-deferral') { 'a deferral of a task, requirement or hardening concern' } else { 'an answer to the review stop' }
+        $nothing = if ([string]$Refusal.Kind -ceq 'item-deferral') { 'deferred' } else { 'deferred, dropped, fixed or allowed' }
+        return ("Specrew: your reply was received but NOT recorded. Its first line reads as {0} ('{1}'), but the message has {2} more line(s), and such a line counts only when it is alone in its own message. Nothing was {3}, and nothing else changed. To use the line, send it alone. To answer in your own words, send your answer without that line at the top." -f $reads, $shown, ([int]$Refusal.LineCount - 1), $nothing)
+    }
     $refusalHost = if ($Refusal.PSObject.Properties['HostKind']) { [string]$Refusal.HostKind } else { '' }
     if (-not [string]::IsNullOrWhiteSpace($refusalHost) -and -not (Test-SpecrewHostMarksPastes -HostKind $refusalHost)) {
         return ("Specrew: your reply was received but NOT recorded as a {0}. Its first line is '{1}', but the message continues for {2} more line(s), and on this host Specrew cannot tell a paste from typing, so a verdict is ONE line - the phrase alone, or the phrase with a same-line instruction after a dash. Nothing you wrote is lost and no authority was changed. To record it, send a message that is exactly one line: '{3}' or '{3} - <your instructions>'." -f $Refusal.Kind, $shown, ([int]$Refusal.LineCount - 1), $Refusal.Retype)
@@ -809,7 +840,8 @@ function Write-SpecrewAuthorityMultiLineDrop {
                 first_line = $shown; line_count = [int]$Refusal.LineCount
                 host_kind = [string]$HostKind; source_event = [string]$SourceEvent; recorded_at = $NowUtc
                 turn_identity = [string]$TurnIdentity; turn_identity_source = $(if ([string]::IsNullOrWhiteSpace($TurnIdentity)) { '' } else { 'refused-message' })
-                fix = ("send exactly one line: '{0}' or '{0} - <your instructions>'" -f [string]$Refusal.Retype)
+                fix = $(if ([string]$Refusal.Kind -cin @('stop-answer', 'item-deferral')) { "send the line alone in its own message: '{0}'" -f [string]$Refusal.Retype }
+                    else { "send exactly one line: '{0}' or '{0} - <your instructions>'" -f [string]$Refusal.Retype })
             }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $dropJournal -Encoding UTF8
         [Console]::Error.WriteLine(("[specrew-authority] YOUR {0} WAS NOT RECORDED. {1}" -f ([string]$Refusal.Kind).ToUpperInvariant().Replace('-', ' '), $message))
     }
