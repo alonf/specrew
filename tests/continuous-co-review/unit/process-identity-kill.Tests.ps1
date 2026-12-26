@@ -654,6 +654,7 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
                 @{ file = 'tests/support/fake-process-groups.ps1'; count = 1; text = 'public static int killpg(int pgrp, int sig) { return Handler(pgrp, sig); }'; why = 'a table that the test owns (E116): nothing here reaches a real process' }
                 @{ file = ($unit + 'review-posix-runtime.Tests.ps1'); count = 1; text = '$message | Should -Not -Match ''(?i)\bkill\b|Stop-Process'' -Because ''no command is offered that was not tested on a Mac'''; why = 'a text the message must not contain' }
                 @{ file = ($unit + 'review-posix-runtime.Tests.ps1'); count = 1; text = '$r.sent | Should -Be ''KILL'''; why = 'what the test expects to read' }
+                @{ file = 'tests/real-host/terminal.py'; count = 1; text = '_winapi.TerminateProcess(self._handle, 1)'; why = 'the driver opened this handle when it started the host, and holds it to the end' }
             )
         }
 

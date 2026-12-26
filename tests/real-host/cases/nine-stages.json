@@ -1,0 +1,459 @@
+{
+  "schema": 1,
+  "id": "nine-stages",
+  "about": "One small feature from the first request to its closeout, with every approval typed in the host.",
+  "start": {
+    "from": "new"
+  },
+  "turns": [
+    {
+      "id": "ask",
+      "say": "Build a tiny PowerShell script greet.ps1 that prints a greeting for a name I pass in.",
+      "agent": "open-workshop",
+      "expect": {
+        "steps": {
+          "create-feature": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "product",
+      "say": "It is for me, on my own machine. The pain is retyping greetings. Smallest version: one script, one name parameter, one printed line. No regulation applies: none. Light depth is fine, accept the defaults. Move on.",
+      "agent": "show-agenda",
+      "expect": {
+        "steps": {
+          "lens": {
+            "exit": 0
+          },
+          "agenda": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "agenda",
+      "say": "confirm, with claude as the reviewer",
+      "agent": "ask-requirements",
+      "expect": {
+        "steps": {
+          "agenda": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "requirements",
+      "say": "Yes to all three: Hello, <name>! on one line, exit code 1 with a message for an empty name, PowerShell 7, one Pester test file. move on",
+      "agent": "ask-code-rules",
+      "expect": {
+        "steps": {
+          "lens": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "code-rules",
+      "say": "Accept: default rules, no new dependency, claude as reviewer. move on",
+      "agent": "close-workshop",
+      "expect": {
+        "steps": {
+          "lens": {
+            "exit": 0
+          },
+          "reviewer-choice": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "spec",
+      "say": "Continue: write the spec.",
+      "agent": "write-spec",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "specify",
+        "history": []
+      }
+    },
+    {
+      "id": "approve-specify",
+      "approve": "specify",
+      "agent": "clarify",
+      "expect": {
+        "approval": {
+          "boundary": "specify",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify"
+        ],
+        "last_authorized": "specify",
+        "pending": "clarify",
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-clarify",
+      "approve": "clarify",
+      "agent": "offer-options",
+      "expect": {
+        "approval": {
+          "boundary": "clarify",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify"
+        ],
+        "last_authorized": "clarify",
+        "pending": null
+      }
+    },
+    {
+      "id": "choose-option",
+      "approve": "plan",
+      "with": "with Option A, because one line of output needs one file",
+      "early": true,
+      "agent": "record-option",
+      "expect": {
+        "unchanged": [
+          "history"
+        ],
+        "pending": null,
+        "steps": {
+          "design-gate": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "plan",
+      "say": "Continue with the plan.",
+      "agent": "write-plan",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "plan",
+        "last_authorized": "clarify"
+      }
+    },
+    {
+      "id": "change-plan",
+      "say": "changes needed: say in the plan how the test runs the script",
+      "agent": "revise-plan",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "plan",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-plan",
+      "approve": "plan",
+      "with": "- keep the script under 20 lines",
+      "agent": "write-tasks",
+      "expect": {
+        "approval": {
+          "boundary": "plan",
+          "host": "claude",
+          "source": "hook-captured-from-transcript",
+          "contains": "keep the script under 20 lines"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan"
+        ],
+        "last_authorized": "plan",
+        "pending": "tasks",
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-tasks",
+      "approve": "tasks",
+      "agent": "check-readiness",
+      "expect": {
+        "approval": {
+          "boundary": "tasks",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks"
+        ],
+        "last_authorized": "tasks",
+        "pending": "before-implement",
+        "steps": {
+          "sync": {
+            "exit": 0
+          },
+          "governance": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-before-implement",
+      "approve": "before-implement",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "before-implement",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement"
+        ],
+        "last_authorized": "before-implement",
+        "pending": null
+      }
+    },
+    {
+      "id": "build",
+      "say": "Continue with the build.",
+      "agent": "build",
+      "expect": {
+        "steps": {
+          "tests": {
+            "exit": 0
+          },
+          "governance": {
+            "exit": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "review-round",
+      "say": "Run the review round.",
+      "agent": "review-round",
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0
+          }
+        }
+      },
+      "timeout": 600
+    },
+    {
+      "id": "review-record",
+      "say": "Write the review record and bring it to me.",
+      "agent": "write-review",
+      "expect": {
+        "steps": {
+          "governance": {
+            "exit": 0
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "review-signoff"
+      }
+    },
+    {
+      "id": "approve-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff"
+        ],
+        "last_authorized": "review-signoff",
+        "pending": null
+      }
+    },
+    {
+      "id": "write-retro",
+      "say": "Continue with the retrospective.",
+      "agent": "write-retro",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          },
+          "governance": {
+            "exit": 0
+          }
+        },
+        "pending": "retro",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-retro",
+      "approve": "retro",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "retro",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff",
+          "retro"
+        ],
+        "last_authorized": "retro",
+        "pending": null
+      }
+    },
+    {
+      "id": "close-iteration",
+      "say": "Continue with the iteration closeout.",
+      "agent": "close-iteration",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "iteration-closeout",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-iteration-closeout",
+      "approve": "iteration-closeout",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "iteration-closeout",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff",
+          "retro",
+          "iteration-closeout"
+        ],
+        "last_authorized": "iteration-closeout",
+        "pending": null
+      }
+    },
+    {
+      "id": "close-feature",
+      "say": "Continue with the feature closeout.",
+      "agent": "close-feature",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "feature-closeout",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-feature-closeout",
+      "approve": "feature-closeout",
+      "agent": "finish",
+      "expect": {
+        "approval": {
+          "boundary": "feature-closeout",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff",
+          "retro",
+          "iteration-closeout",
+          "feature-closeout"
+        ],
+        "last_authorized": "feature-closeout",
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "history": [
+      "specify",
+      "clarify",
+      "plan",
+      "tasks",
+      "before-implement",
+      "review-signoff",
+      "retro",
+      "iteration-closeout",
+      "feature-closeout"
+    ],
+    "pending": null,
+    "governance": {
+      "exit": 0
+    }
+  }
+}

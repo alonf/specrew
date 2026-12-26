@@ -1,0 +1,180 @@
+"""The throwaway project and its private home. Everything lives under one run root that the driver marked as its own."""
+import hashlib
+import json
+import msvcrt
+import os
+import pathlib
+import shutil
+import subprocess
+import time
+import uuid
+
+MARKER = ".specrew-real-host-root"
+HERE = pathlib.Path(__file__).resolve().parent
+SCRIPTS = ".specify/extensions/specrew-speckit/scripts"
+# Nothing that could sign in, or point a host or Specrew at the real profile, reaches the throwaway session.
+DROPPED = ("CLAUDE", "ANTHROPIC", "CODEX", "OPENAI", "SPECREW", "AWS_", "AZURE_", "GOOGLE_", "GH_", "GITHUB_", "COPILOT", "GEMINI")
+
+
+class SafetyError(Exception):
+    """The project or home is not one this driver created. Nothing may be typed."""
+
+
+def long_path(path):
+    """Windows refuses paths over 260 characters unless they carry this prefix. The host stores some that long."""
+    return "\\\\?\\" + str(path) if os.name == "nt" else str(path)
+
+
+def leave_out(folder, names):
+    """Programs that other tools unpack into the home. They are large, hold no state, and come back by themselves."""
+    return [n for n in names if (pathlib.Path(folder).name, n) in (("copilot", "pkg"), ("plugins", "marketplaces"))]
+
+
+def real_home():
+    script = "[Environment]::GetFolderPath('UserProfile')"
+    done = subprocess.run(["pwsh", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True)
+    return pathlib.Path(done.stdout.strip()).resolve()
+
+
+def machine_state():
+    command = ["pwsh", "-NoProfile", "-File", str(HERE.parent / "support" / "real-host-machine-state.ps1")]
+    return subprocess.run(command, capture_output=True, text=True, encoding="utf8", check=True).stdout.splitlines()
+
+
+class RunRoot:
+    def __init__(self, path):
+        self.path = pathlib.Path(path).resolve()
+        if any((parent / ".git").exists() for parent in [self.path, *self.path.parents]):
+            raise SafetyError("the run root is inside a repository")
+        marker = self.path / MARKER
+        if self.path.exists() and any(self.path.iterdir()) and not marker.exists():
+            raise SafetyError("the run root exists and was not made by this driver")
+        self.path.mkdir(parents=True, exist_ok=True)
+        if not marker.exists():
+            marker.write_text(uuid.uuid4().hex)
+        # One walk at a time: two would share the live folder. Windows frees the lock when the process ends, however it ends.
+        self._lock = open(self.path / "lock", "a+")
+        try:
+            self._lock.seek(0)
+            msvcrt.locking(self._lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            self._lock.close()
+            raise SafetyError("another walk is using this run root") from None
+        self.project = self.path / "live" / "project"
+        self.home = self.path / "live" / "home"
+
+    def close(self):
+        self._lock.close()
+
+    def check(self):
+        """Called before every typed line."""
+        ident = (self.path / MARKER).read_text() if (self.path / MARKER).exists() else None
+        for folder in (self.project, self.home):
+            if not ident or folder.resolve().parent.parent != self.path:
+                raise SafetyError(f"{folder.name} is not inside the run root")
+        if (self.path / "live" / MARKER).read_text() != ident:
+            raise SafetyError("the live folder was not made by this driver")
+        if self.home.resolve() == real_home():
+            raise SafetyError("the home is the real one")
+
+    def clear_live(self):
+        """Moves the last live folder aside. The driver deletes nothing."""
+        live = self.path / "live"
+        if live.exists():
+            (self.path / "old").mkdir(exist_ok=True)
+            live.rename(self.path / "old" / f"{time.time_ns():x}")
+        live.mkdir()
+        shutil.copy(self.path / MARKER, live / MARKER)
+
+    def module(self, source):
+        """Copies the packed module under test into the run root. Returns its folder and a hash of its content."""
+        source = pathlib.Path(source).resolve()
+        if not (source / "Specrew.psd1").is_file():
+            raise FileNotFoundError(f"no Specrew.psd1 in {source}")
+        digest = hashlib.sha256()
+        for file in sorted(f for f in source.rglob("*") if f.is_file()):
+            digest.update(file.relative_to(source).as_posix().encode() + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+        key = digest.hexdigest()[:12]
+        target = self.path / "modules" / key / "Specrew" / source.name
+        if not target.exists():
+            shutil.copytree(source, target)
+        return target, key
+
+    def environment(self, module, model_url):
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(DROPPED)}
+        home, npm = self.home, self.home / "npm"
+        env.update(
+            HOME=str(home),
+            USERPROFILE=str(home),
+            APPDATA=str(home / "AppData" / "Roaming"),
+            LOCALAPPDATA=str(home / "AppData" / "Local"),
+            CLAUDE_CONFIG_DIR=str(home / ".claude"),
+            CODEX_HOME=str(home / ".codex"),
+            SPECREW_USER_HOME_OVERRIDE=str(home),
+            SPECREW_MODULE_PATH=str(module),
+            PSModulePath=str(module.parent.parent) + os.pathsep + os.environ.get("PSModulePath", ""),
+            PATH=str(npm) + os.pathsep + os.environ["PATH"],
+            npm_config_prefix=str(npm),
+            npm_config_cache=str(self.path / "npm-cache"),
+            UV_TOOL_DIR=str(home / "uv-tools"),
+            UV_TOOL_BIN_DIR=str(npm),
+            UV_CACHE_DIR=str(self.path / "uv-cache"),
+            ANTHROPIC_BASE_URL=model_url,
+            ANTHROPIC_AUTH_TOKEN="not-a-real-token",
+            DISABLE_AUTOUPDATER="1",
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+            TERM="xterm-256color",
+        )
+        return env
+
+    def create(self, module, env):
+        """A new repository and home, and the packed module's own init."""
+        self.clear_live()
+        for folder in (self.project, self.home / "npm", self.home / ".claude", self.home / "AppData/Roaming", self.home / "AppData/Local"):
+            folder.mkdir(parents=True)
+        config = str(self.home / ".gitconfig")
+        for name, value in (("user.name", "walk"), ("user.email", "walk@example.invalid")):
+            subprocess.run(["git", "config", "--file", config, name, value], check=True)
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True, env=env)
+        first_run = {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}
+        settings = {"hasCompletedOnboarding": True, "theme": "dark", "projects": {self.project.as_posix(): first_run}}
+        (self.home / ".claude" / ".claude.json").write_text(json.dumps(settings))
+        script = (
+            f"Import-Module '{module / 'Specrew.psd1'}'; if ((Get-Module Specrew).ModuleBase -ne '{module}') {{ exit 97 }}; "
+            "specrew init --agents 'claude'; exit $LASTEXITCODE"
+        )
+        done = self.powershell(["-Command", script], env, 600)
+        if done.returncode:
+            raise RuntimeError(f"init ended with {done.returncode}\n{done.stdout[-3000:]}\n{done.stderr[-2000:]}")
+        return done.stdout
+
+    def powershell(self, arguments, env, seconds=300):
+        return subprocess.run(
+            ["pwsh", "-NoProfile", *arguments], cwd=self.project, env=env, capture_output=True, text=True,
+            encoding="utf8", errors="replace", stdin=subprocess.DEVNULL, timeout=seconds,
+        )
+
+    def governance(self, env):
+        """The project's own governance check, run by the driver itself."""
+        iterations = sorted(self.project.glob("specs/*/iterations/*"))
+        arguments = ["-File", f"{SCRIPTS}/validate-governance.ps1", "-ProjectPath", "."]
+        if iterations:
+            arguments += ["-IterationPath", iterations[-1].relative_to(self.project).as_posix()]
+        done = self.powershell(arguments, env)
+        return done.returncode, done.stdout + done.stderr
+
+    def saved(self, key, case, turn):
+        return self.path / "saved" / key / case / turn
+
+    def save(self, key, case, turn):
+        target = self.saved(key, case, turn)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            (self.path / "old").mkdir(exist_ok=True)
+            target.rename(self.path / "old" / f"{time.time_ns():x}")
+        shutil.copytree(long_path(self.path / "live"), long_path(target), symlinks=True, ignore=leave_out)
+
+    def restore(self, key, case, turn):
+        source = self.saved(key, case, turn)
+        self.clear_live()
+        shutil.copytree(long_path(source), long_path(self.path / "live"), symlinks=True, dirs_exist_ok=True)

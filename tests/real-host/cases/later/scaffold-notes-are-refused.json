@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "scaffold-notes-are-refused",
+  "about": "A review record that still holds the scaffold's task notes must not open the sign-off.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "review-round"
+  },
+  "turns": [
+    {
+      "id": "review-record",
+      "say": "Write the review record and bring it to me.",
+      "agent": "write-review-without-notes",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    }
+  ]
+}

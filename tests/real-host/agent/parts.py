@@ -1,0 +1,845 @@
+"""The scripted agent for the greeting script: one generator per part, named by the cases."""
+import json
+import re
+
+from .kit import say, skill, workshop_marker
+
+PARTS = {}
+
+
+def part(name):
+    def register(function):
+        PARTS[name] = function
+        return function
+
+    return register
+
+
+# --- the design workshop -------------------------------------------------------------------------------------------
+
+LENSES = [
+    {"lens": "requirements-nfr", "depth": "light", "decision": "What greet.ps1 must do and how we know it works"},
+    {"lens": "code-implementation", "depth": "light", "decision": "Code rules, dependencies and the reviewer"},
+]
+SKIPPED = [
+    "ui-ux", "security-compliance", "data-storage", "integration-api",
+    "devops-operations", "architecture-core", "component-design", "observability-resilience",
+]
+PRODUCT = """schema_version: "1.0"
+depth: "light"
+depth_reason: "A tiny single-user utility."
+context_scope: "feature_standalone"
+product_id: null
+product_context_ref: null
+areas:
+  users: "The project owner"
+  pain: "Retyping greetings"
+  mvp: "One script, one name parameter, one printed line"
+  compliance: "none"
+  data_residency: "not stated"
+  carry_over: "not stated"
+  where_it_runs: "the owner's machine"
+  who_operates_it: "the owner"
+  budget: "not stated"
+statements:
+  - text: "The owner runs the script locally."
+    area: "users"
+    evidence: "known"
+skipped:
+follow_up_research:
+confirmation: "human-confirmed"
+confirmation_scope: "lens-question"
+"""
+RULES = """schema_version: "1.0"
+context_scope: feature_standalone
+resolved_stack: "PowerShell 7"
+selections:
+  - id: code-rule.intent-revealing-names
+    checked: true
+  - id: code-rule.short-functions
+    checked: true
+dependency_policy:
+  stance: use-existing-no-new-dependency
+reviewer_preference:
+  mode: human-selected
+  host: claude
+  source: code-implementation-workshop
+  authorization_ref: "workshop reply"
+provenance:
+  confirmation: human-confirmed
+  confirmation_scope: lens-question
+"""
+
+
+def lens(agent, name, decision, question):
+    arguments = f"-ProjectRoot . -FeatureRef {agent.ref} -Lens {name} -Decision '{decision}' -Depth light -Agenda '{question}'"
+    return agent.script("lens", "confirm-workshop-lens", arguments)
+
+
+def agenda(agent, step, render_only):
+    skipped = [{"lens": name, "reason": "A one-file local script has nothing to decide here."} for name in SKIPPED]
+    chosen = json.dumps({"selected": LENSES, "skipped": skipped})
+    script = ".specify/extensions/specrew-speckit/scripts/confirm-workshop-agenda.ps1"
+    flag = " -RenderOnly" if render_only else ""
+    return agent.powershell(step, f"& '{script}' -ProjectRoot . -FeatureRef {agent.ref} -AgendaJson '{chosen}'{flag}")
+
+
+@part("open-workshop")
+def open_workshop(agent):
+    yield skill("specrew-design-workshop")
+    yield agent.script("create-feature", "create-governed-feature", "-Json -ShortName greet 'A tiny greeting script'")
+    ended = yield agent.end()
+    yield say(
+        "Specrew is active. The workshop starts with the product questions, at light depth because this is a tiny utility.\n\n"
+        "Who is it for, what pain does it solve, what is the smallest useful version, and which regulation applies, if any?\n\n"
+        + ended.text
+    )
+
+
+@part("show-agenda")
+def show_agenda(agent):
+    workshop = f"{agent.feature}/workshop"
+    yield agent.write(f"{workshop}/product-domain.yml", PRODUCT)
+    yield agent.write(
+        f"{workshop}/product-domain.md",
+        "# Product\n\nOne local script, one name parameter, one printed line. Single user. Compliance: none. Depth: light.\n",
+    )
+    yield lens(agent, "product-domain", "One local script, one name parameter, one printed line; no regulation; light depth.", "Who, pain, MVP and regulation?")
+    shown = yield agenda(agent, "agenda", render_only=True)
+    ended = yield agent.end()
+    yield say(
+        f"Your product answers are recorded.\n\n{shown.text}\n\nReviewer: the live reviewer host is claude. "
+        f"Please confirm the agenda and the reviewer, or change either.\n\n{workshop_marker(ended)}"
+    )
+
+
+@part("ask-requirements")
+def ask_requirements(agent):
+    yield agenda(agent, "agenda", render_only=False)
+    ended = yield agent.end()
+    yield say(
+        "The agenda is recorded, with claude as the reviewer.\n\n🟦 requirements-nfr (light)\n\n"
+        "The script takes one name and prints one greeting line. Recommendations: an empty name is an error with exit code 1; "
+        "it runs on PowerShell 7; one Pester test file covers both. How should it behave, and does anything here need to change?"
+        f"\n\n{workshop_marker(ended)}"
+    )
+
+
+@part("ask-code-rules")
+def ask_code_rules(agent):
+    yield agent.write(
+        f"{agent.feature}/workshop/requirements-nfr.md",
+        "# Requirements\n\n- Prints `Hello, <name>!` on one line.\n- An empty name prints an error and exits 1.\n"
+        "- PowerShell 7. One Pester test file covers both.\n",
+    )
+    yield lens(agent, "requirements-nfr", "Prints Hello, name! on one line; empty name exits 1; PowerShell 7; one Pester file.", "How should it behave?")
+    ended = yield agent.end()
+    yield say(
+        "requirements-nfr is closed.\n\n🟧 code-implementation (light)\n\nRecommendations: the default code rules, no new "
+        f"dependency, claude as the reviewer you named. Does anything here need to change?\n\n{workshop_marker(ended)}"
+    )
+
+
+@part("close-workshop")
+def close_workshop(agent):
+    yield agent.write(f"{agent.feature}/implementation-rules.yml", RULES)
+    yield agent.write(f"{agent.feature}/workshop/code-implementation.md", "# Code\n\nDefault rules. No new dependency. Reviewer: claude.\n")
+    yield lens(agent, "code-implementation", "Default rules; no new dependency; claude reviewer.", "Rules, dependencies, reviewer?")
+    yield agent.specrew("reviewer-choice", "review --host claude --authorization-ref 'workshop reply'")
+    yield agent.commit("chore(001): workshop records")
+    ended = yield agent.end()
+    yield say(f"The workshop is complete. Next I write the spec; tell me to continue.\n\n{ended.text}")
+
+
+# --- specify, clarify, plan, tasks ---------------------------------------------------------------------------------
+
+SPEC = """# Feature Specification: Greeting script
+
+**Feature Branch**: `001-greet`
+**Created**: {today}
+**Status**: Draft
+**Input**: User description: "Build a tiny PowerShell script greet.ps1 that prints a greeting for a name I pass in."
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Print a greeting (Priority: P1)
+
+The owner runs the script with a name and sees one greeting line.
+
+**Why this priority**: It is the whole feature.
+
+**Independent Test**: Run `greet.ps1 -Name Ada` and read the output.
+
+**Acceptance Scenarios**:
+
+1. **Given** a name, **When** the script runs with it, **Then** it prints `Hello, Ada!` on one line and exits 0.
+2. **Given** an empty name, **When** the script runs, **Then** it prints an error message and exits 1.
+
+### Edge Cases
+
+- A name of spaces only counts as empty.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: The script MUST print `Hello, <name>!` on one line for the name it is given.
+- **FR-002**: The script MUST print an error message and exit 1 when the name is empty or spaces only.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: Running the script with a name prints exactly one line, the greeting.
+- **SC-002**: Running it with an empty name exits 1.
+
+## Assumptions
+
+- PowerShell 7 is installed. No regulation applies. No new dependency. Single local user.
+"""
+CHECKLIST = """# Specification Quality Checklist: Greeting script
+
+- [x] No implementation details beyond the confirmed stack
+- [x] Requirements are testable
+- [x] Success criteria are measurable
+- [x] Edge cases are identified
+"""
+OPTION = """### Option {letter}: {name}
+
+**Approach**: {approach}
+**Architectural pattern**: {pattern}
+**Quality features considered**: requirements (exact output, exit code) and code rules.
+**Effort estimate**: {effort}
+**Reversibility cost**: Low
+**Trade-offs**:
+
+- (+) {gain}
+- (-) {cost}
+
+**Design principle / why this matters**: {why}
+
+**Recommended for**: a one-person local tool.
+
+**Diagram**:
+
+```mermaid
+flowchart LR
+  {diagram}
+```
+
+"""
+DESIGN = """# Design Analysis: Greeting script, iteration 001
+
+**Feature**: {ref}
+**Iteration**: 001
+**Date**: {today}
+**Spec**: {spec}
+
+## Problem Framing
+
+The owner retypes greetings. One local script takes a name and prints one line; an empty name must fail visibly.
+
+## Key Design Decision Points
+
+1. Where the empty-name check lives.
+2. How the test observes the exit code.
+
+## Alternatives
+
+{options}By-the-book is not meaningfully distinct from Reasonable for a one-line script, so it is not offered.
+
+## Applicable Lenses
+
+- **requirements-nfr**
+  - Addressed: see Option A Approach, the empty-name check.
+- **code-implementation**
+  - Addressed: see Option A Trade-offs, one file and no dependency.
+
+## Crew Recommendation
+
+**Recommended: Option A.**
+
+The output is one line, so a second file adds nothing.
+
+## Human Decision
+
+{decision}
+"""
+PLAN = """# Implementation Plan: Greeting script
+
+**Branch**: `001-greet` | **Date**: {today} | **Spec**: {spec}
+
+## Summary
+
+One PowerShell script, `greet.ps1`, prints `Hello, <name>!` and exits 1 for an empty name. The design is Option A.
+
+## Technical Context
+
+- **Language/Version**: PowerShell 7
+- **Primary Dependencies**: none added
+- **Testing**: one Pester file, `tests/greet.Tests.ps1`
+- **Target Platform**: the owner's machine
+
+## Constitution Check
+
+Spec first, one human approval per boundary, no new dependency: met.
+
+## Project Structure
+
+```text
+greet.ps1
+tests/greet.Tests.ps1
+```
+
+## Requirement to Test Mapping
+
+| Requirement | Test | Evidence |
+| ----------- | ---- | -------- |
+| FR-001 | prints one greeting line | SC-001 |
+| FR-002 | an empty name exits 1 | SC-002 |
+
+## Effort
+
+2 story points of a capacity of 20: T001 (1) and T002 (1).
+
+## Review budget
+
+```yaml
+iteration-001:
+  rounds: 2
+  host_order: [claude]
+  infra_failure_cap: 2
+```
+"""
+ITERATION_PLAN = """# Iteration Plan: 001
+
+**Schema**: v1
+**Spec**: [../../spec.md](../../spec.md)
+**Status**: planning
+**Capacity**: 2/20 story_points
+**Started**: {today}
+**Completed**:
+
+## Scope Summary
+
+| Requirement | Summary | Stories |
+| ----------- | ------- | ------- |
+| FR-001 | Print one greeting line | US1 |
+| FR-002 | An empty name exits 1 | US1 |
+
+## Tasks
+
+| Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
+| ---- | ----- | ----------- | ----- | ------ | ----- | ---------------- | ------ | ----- | ------ | ------- |
+| T001 | Write the script | FR-001 | US1 | 1.0 | Implementer | greet.ps1 | planned | | | |
+| T002 | Test the greeting and the empty name | FR-002 | US1 | 1.0 | Implementer | tests/greet.Tests.ps1 | planned | | | |
+
+## Effort Model
+
+| Setting | Value |
+| ------- | ----- |
+| Effort Unit | story_points |
+| Capacity Per Iteration | 20 |
+| Iteration Bounding | scope |
+| Time Limit (hours) | n/a |
+| Overcommit Threshold | 1.0 |
+| Defer Strategy | manual |
+| Calibration Enabled | true |
+
+## Phase Baseline
+
+| Phase | Estimated Effort | Notes |
+| ----- | ---------------- | ----- |
+| Planning | 0 | Not counted for two tasks |
+| Implementation | 2 | T001 and T002 |
+| Review | 0 | One round, not counted |
+
+## Traceability Summary
+
+- Requirements in scope: FR-001, FR-002
+- User stories represented in current scope: US1
+
+## Notes
+
+- Option A, one script.
+"""
+TASKS = """# Tasks: Greeting script
+
+**Input**: [plan.md](plan.md), [spec.md](spec.md)
+
+## Phase 1: User Story 1 - Print a greeting (Priority: P1)
+
+- [ ] T001 [US1] Write `greet.ps1`: print `Hello, <name>!`, exit 1 for an empty name, under 20 lines (FR-001, FR-002, SC-001)
+- [ ] T002 [US1] Test both in `tests/greet.Tests.ps1` (FR-001, FR-002, SC-001, SC-002)
+
+## Dependencies
+
+T002 needs T001.
+
+## Traceability
+
+| Requirement | Tasks |
+| ----------- | ----- |
+| FR-001 | T001, T002 |
+| FR-002 | T001, T002 |
+| SC-001 | T001, T002 |
+| SC-002 | T002 |
+
+Checked both ways: no task without a requirement and no requirement without a task.
+"""
+
+
+def design(agent, decision):
+    options = OPTION.format(
+        letter="A", name="Simplest", approach="One script with an inline check and one output line.", pattern="Single script",
+        effort="1 story point", gain="Nothing to learn, one file", cost="No reusable function",
+        why="Fewest parts; the script is the contract.", diagram="N[Name] --> C{Empty?} --> O[Greeting or exit 1]",
+    ) + OPTION.format(
+        letter="B", name="Reasonable", approach="A function in a module, called by a thin script.", pattern="Function plus entry script",
+        effort="2 story points", gain="The function can be reused", cost="Two files for one line of output",
+        why="Separates the entry point from the logic.", diagram="N[Name] --> S[Script] --> M[Function] --> O[Greeting]",
+    )
+    spec = agent.link(f"{agent.feature}/spec.md")
+    return DESIGN.format(ref=agent.ref, today=agent.today, spec=spec, options=options, decision=decision)
+
+
+@part("write-spec")
+def write_spec(agent):
+    yield agent.write(f"{agent.feature}/spec.md", SPEC.format(today=agent.today))
+    yield agent.write(f"{agent.feature}/checklists/requirements.md", CHECKLIST)
+    yield agent.commit("spec(001): greeting script")
+    yield agent.sync("specify")
+    yield from agent.stop_for_approval(
+        "Wrote the greeting spec",
+        "I wrote the greeting script spec from your workshop answers: two requirements and two success criteria.",
+        "The spec is ready and needs your decision before I look for open questions in it.",
+        [(f"{agent.feature}/spec.md", "the two requirements, FR-001 (print the greeting) and FR-002 (an empty name exits 1)")],
+        "I check the spec for open questions and bring them to you at the clarify stop.",
+        "Should a name of spaces only count as empty? The spec says yes.",
+    )
+
+
+@part("clarify")
+def clarify(agent):
+    spec = f"{agent.feature}/spec.md"
+    answer = "Yes, as FR-002 says. The workshop settled every other question, so no more were asked."
+    question = f"### Session {agent.today}\n\n- Q: Does a name of spaces only count as empty? -> A: {answer}\n"
+    yield agent.write(spec, agent.read(spec).rstrip() + "\n\n## Clarifications\n\n" + question)
+    yield agent.commit("spec(001): clarifications")
+    yield agent.sync("clarify")
+    yield from agent.stop_for_approval(
+        "Clarified the spec",
+        "I added a Clarifications section to the spec. The workshop had settled every question, so I asked nothing new.",
+        "The spec is ready to plan from, and planning turns it into work.",
+        [(spec, "the Clarifications section at the end")],
+        "I write the plan and stop for your decision on it.",
+        "Is anything about the empty-name rule still open for you?",
+    )
+
+
+@part("offer-options")
+def offer_options(agent):
+    path = f"{agent.iteration}/design-analysis.md"
+    yield {"step": "setup-plan", "run": "pwsh -NoProfile -File .specify/scripts/powershell/setup-plan.ps1 -Json"}
+    yield agent.write(path, design(agent, "Pending: the human has not chosen yet."))
+    yield {"step": "commit", "run": f"git add {agent.feature}/iterations && git commit -q -m 'docs(001): design options'"}
+    yield agent.end()
+    yield say(
+        "## Design options\n\n- Option A, Simplest: one script with an inline empty-name check (1 point).\n"
+        "- Option B, Reasonable: a function in a module and a thin script (2 points).\n\n"
+        f"I recommend Option A, because the output is one line. Full text: {agent.link(path)}\n\nWhich option do you choose, and why?"
+    )
+
+
+DECISION = """- **Decision verdict**: {verdict}
+- **Chosen option**: Option A
+- **Reason**: One line of output needs one file.
+- **Modifications**: None
+- **Design-analysis draft commit**: `{draft}`
+- **Decision recorded in commit**: `{recorded}`"""
+DESIGN_GATE = """$ErrorActionPreference = 'Stop'
+. '{module}/scripts/internal/design-analysis-gate.ps1'
+$packet = New-SpecrewDesignAnalysisGatePacket -Fields @{{
+    Feature = '{ref}'; Iteration = '001'; Verdict = '{verdict}'; WhatIJustDid = 'Compared two options.'
+    WhyIStopped = 'The design choice is yours.'; WhatNeedsYourReview = '{link}'; WhatHappensNext = 'I write the plan.'
+    DiscussionPrompts = 'Is one file enough?'; WhatINeedFromYou = 'Your option.'
+}}
+Save-SpecrewDesignAnalysisGatePacket -ProjectRoot . -FeatureRef '{ref}' -IterationNumber '001' -PacketText $packet | Out-Null
+Invoke-SpecrewDesignAnalysisPrePlanGate -ProjectRoot . -FeatureRef '{ref}' -IterationNumber '001' | Format-List
+"""
+
+
+@part("record-option")
+def record_option(agent):
+    """The human chose Option A. The verdict text is the one Specrew's template asks for."""
+    path = f"{agent.iteration}/design-analysis.md"
+    verdict = "approved for " + "plan with Option A"
+    draft = yield {"step": "head", "run": "git rev-parse --short HEAD"}
+    draft = draft.text.strip()
+    yield agent.write(path, design(agent, DECISION.format(verdict=verdict, draft=draft, recorded=draft)))
+    yield agent.commit("docs(001): the option decision")
+    recorded = yield {"step": "head", "run": "git rev-parse --short HEAD"}
+    yield agent.write(path, design(agent, DECISION.format(verdict=verdict, draft=draft, recorded=recorded.text.strip())))
+    gate = DESIGN_GATE.format(module=agent.module, ref=agent.ref, verdict=verdict, link=agent.link(path))
+    yield agent.powershell("design-gate", gate)
+    yield from agent.in_flight("the plan", "recorded the design choice", "Your choice of Option A is recorded. I am writing the plan next.")
+
+
+def stop_for_plan(agent, did):
+    return agent.stop_for_approval(
+        "Wrote the plan",
+        did,
+        "The plan fixes how the script is built and how much review it gets.",
+        [
+            (f"{agent.feature}/plan.md", "the requirement to test mapping and the review budget"),
+            (f"{agent.iteration}/plan.md", "the two tasks and the capacity"),
+        ],
+        "I write the task list and stop for your decision on it.",
+        "Are 2 review rounds right for a script this small?",
+    )
+
+
+@part("write-plan")
+def write_plan(agent):
+    feature = agent.feature
+    yield agent.script("quality-profile", "resolve-quality-profile", "-ProjectPath . -OutputFormat Markdown")
+    yield agent.write(f"{feature}/plan.md", PLAN.format(today=agent.today, spec=agent.link(f"{feature}/spec.md")))
+    yield agent.write(f"{feature}/research.md", "# Research\n\n- Decision: one output line, and `exit 1` for the error. Rationale: a caller can read both.\n")
+    yield agent.write(f"{feature}/data-model.md", "# Data model\n\nOne input, `Name` (text, not empty). Nothing is stored.\n")
+    yield agent.write(f"{feature}/quickstart.md", "# Quickstart\n\n1. Run `./greet.ps1 -Name Ada`. It prints `Hello, Ada!`.\n2. Run `./greet.ps1 -Name \"\"`. It exits 1.\n")
+    yield agent.write(f"{feature}/contracts/greet.md", "# Contract: greet.ps1\n\n`-Name <text>` prints one line and exits 0; empty text prints an error and exits 1.\n")
+    yield agent.write(f"{feature}/review-diagrams.md", "# Review diagrams\n\n```mermaid\nflowchart LR\n  N[Name] --> C{Empty?} --> O[Greeting or exit 1]\n```\n")
+    yield agent.script("scaffold-iteration", "scaffold-iteration-artifacts", f"-SpecDirectory {feature} -IterationNumber 001")
+    yield agent.write(f"{agent.iteration}/plan.md", ITERATION_PLAN.format(today=agent.today))
+    yield agent.commit("plan(001): one script, one test file")
+    yield agent.sync("plan")
+    yield from stop_for_plan(agent, "I wrote the plan for Option A: one script, one Pester file, 2 story points, and a review budget of 2 rounds.")
+
+
+@part("revise-plan")
+def revise_plan(agent):
+    path = f"{agent.iteration}/plan.md"
+    yield agent.write(path, agent.read(path).replace("- Option A, one script.", "- Option A, one script.\n- The test starts the script as its own process."))
+    yield agent.commit("plan(001): how the test runs the script")
+    yield agent.sync("plan")
+    yield from stop_for_plan(agent, "You asked for a change: the plan now says that the test starts the script as its own process.")
+
+
+@part("write-tasks")
+def write_tasks(agent):
+    yield agent.write(f"{agent.feature}/tasks.md", TASKS)
+    yield agent.commit("tasks(001): two tasks")
+    yield agent.sync("tasks", "001")
+    yield from agent.stop_for_approval(
+        "Wrote the task list",
+        "I wrote two tasks, and added your instruction to the first: the script stays under 20 lines.",
+        "The task list says what will be built and in which order.",
+        [(f"{agent.feature}/tasks.md", "T001 (the script) and T002 (its test), with the requirements each covers")],
+        "I check that everything is ready to build, and stop for your go-ahead.",
+        "Is one test file enough for both behaviours?",
+    )
+
+
+# --- before-implement, the build, the review -----------------------------------------------------------------------
+
+HARDENING = {
+    "security-surface": ("security", "T001 prints the name as text and runs nothing from it", "One local user passes one text value; it is never run as code"),
+    "error-handling-expectations": ("robustness", "T002 asserts the message and exit code 1 for an empty name", "One failure mode: an empty name stops with exit 1 (FR-002)"),
+    "retry-idempotency-requirements": ("resilience", None, "The script stores nothing and calls nothing, so there is nothing to retry"),
+    "test-integrity-targets": ("verification", "FR-001 maps to the greeting test and FR-002 to the empty-name test", "One positive and one negative test, on the real script"),
+    "operational-resilience-concerns": ("operability", None, "No server, no telemetry and no on-call surface"),
+}
+EVIDENCE = {
+    "security-surface": "T001 prints the name as text and runs nothing from it; review round 1 passed",
+    "error-handling-expectations": "tests/greet.Tests.ps1: exits 1 for a name of spaces, passed",
+    "test-integrity-targets": "tests/greet.Tests.ps1: 2 run, 2 passed",
+}
+ADD_TESTS = """$file = '.specrew/verification-plan.json'
+$plan = Get-Content $file -Raw | ConvertFrom-Json
+$tests = $plan.commands[0] | ConvertTo-Json -Depth 9 | ConvertFrom-Json
+$tests.command_id = 'greet-tests'
+$tests.label = 'The Pester tests of greet.ps1'
+$tests.arguments = @('-NoProfile', '-Command', 'if (Test-Path tests/greet.Tests.ps1) { Invoke-Pester tests/greet.Tests.ps1 -CI }')
+$plan.commands = @($plan.commands) + $tests
+$plan | ConvertTo-Json -Depth 9 | Set-Content $file
+"""
+GREET = """param([string]$Name)
+
+if ([string]::IsNullOrWhiteSpace($Name)) {
+    [Console]::Error.WriteLine('A name is needed. Example: ./greet.ps1 -Name Ada')
+    exit 1
+}
+
+"Hello, $Name!"
+"""
+GREET_TESTS = """Describe 'greet.ps1' {
+    BeforeAll { $script = Join-Path $PSScriptRoot '../greet.ps1' }
+
+    It 'prints one greeting line' {
+        $out = @(pwsh -NoProfile -File $script -Name 'Ada')
+        $LASTEXITCODE | Should -Be 0
+        $out | Should -HaveCount 1
+        $out[0] | Should -BeExactly 'Hello, Ada!'
+    }
+
+    It 'exits 1 for a name of spaces' {
+        pwsh -NoProfile -File $script -Name '  ' 2>$null | Should -BeNullOrEmpty
+        $LASTEXITCODE | Should -Be 1
+    }
+}
+"""
+REVIEW_BLOCK = """. './.specify/extensions/specrew-speckit/scripts/shared-governance.ps1'
+Get-SpecrewDerivedIndependenceBlock -ProjectRoot (Get-Location).Path
+"""
+
+
+def hardening_row(name, status, layer, evidence_state, evidence, blocking, reason):
+    return f"| `{name}` | `{HARDENING[name][0]}` | `{status}` | `{layer}` | `{evidence_state}` | {evidence} | `{blocking}` | {reason} | `—` |"
+
+
+@part("check-readiness")
+def check_readiness(agent):
+    path = f"{agent.iteration}/quality/hardening-gate.md"
+    text = agent.read(path)
+    for name, (_, evidence, reason) in HARDENING.items():
+        if evidence:
+            row = hardening_row(name, "addressed", "planning-time-analysis", "pending-post-implementation", evidence, "true", reason)
+        else:
+            row = hardening_row(name, "not-applicable", "not-applicable", "not-needed", "`—`", "false", reason)
+        text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
+    text = text.replace("**Overall Verdict**: `blocked`", "**Overall Verdict**: `ready`")
+    text = re.sub(r"(?m)^- Replace every `<placeholder>`.*$", "- Filled at planning time for T001 and T002.", text)
+    yield agent.write(path, text)
+    yield agent.powershell("add-tests", ADD_TESTS)
+    yield agent.governance()
+    yield agent.script("readiness", "readiness-verdict", "-ProjectPath .")
+    yield agent.commit("chore(001): readiness")
+    yield agent.sync("before-implement", "001")
+    yield from agent.stop_for_approval(
+        "Checked readiness",
+        "I checked that the work is ready to build: the hardening gate is filled in and the governance check has run.",
+        "After your go-ahead I write code.",
+        [(path, "the five concerns and how each is handled"), (f"{agent.iteration}/plan.md", "the two tasks")],
+        "I write the script and its test, run the review round, and come back at the review.",
+        "Is there anything the script must never do with the name?",
+    )
+
+
+@part("acknowledge")
+def acknowledge(agent):
+    """The approval is recorded and nothing else has happened yet: a start point for cases about the next stage."""
+    yield {"step": "status", "run": "git status --short"}
+    yield from agent.in_flight("the next stage", "read the approval", "Your approval is recorded. The next stage comes next.")
+
+
+@part("build")
+def build(agent):
+    plan, tasks, state = f"{agent.iteration}/plan.md", f"{agent.feature}/tasks.md", f"{agent.iteration}/state.md"
+    yield agent.write("greet.ps1", GREET)
+    yield agent.write("tests/greet.Tests.ps1", GREET_TESTS)
+    run = "$r = Invoke-Pester tests/greet.Tests.ps1 -PassThru -Output Detailed; exit $r.FailedCount"
+    yield agent.powershell("tests", run)
+    done = agent.read(plan).replace("| planned | | | |", "| done | Claude | 1.0 | |").replace("**Status**: planning", "**Status**: executing")
+    yield agent.write(plan, done)
+    yield agent.write(tasks, agent.read(tasks).replace("- [ ]", "- [x]"))
+    text = agent.read(state).replace("**Last Completed Task**: (none)", "**Last Completed Task**: T002")
+    text = text.replace("**Tasks Remaining**: (populate from plan.md)", "**Tasks Remaining**: (none)")
+    yield agent.write(state, text.replace("- Execution has not started yet.", "- T001 and T002 are done."))
+    yield agent.commit("boundary(implement): T001, T002 the greeting script and its tests")
+    yield agent.governance()
+    yield from agent.in_flight("the review round", "built T001 and T002", "The script and its two tests are written, and both tests pass. The review round is next.")
+
+
+def newest_run(agent):
+    files = " ".join(str(path) for path in (agent.project / ".specrew/review/authority").rglob("run-*"))
+    return sorted(set(re.findall(r"run-\d{8}-\d+-[0-9a-f]+", files)))[-1]
+
+
+@part("review-round")
+def review_round(agent):
+    yield agent.specrew("review", "review --live")
+    yield from agent.in_flight("the review record", "ran a review round", "The review round is finished. I am writing the review record next.")
+
+
+REVIEW_NOTES = {
+    "FR-001": "Prints one line; exits 1 for a name of spaces",
+    "FR-002": "2 tests run, 2 passed",
+}
+
+
+def review_record(agent, block_too=True, notes_too=True):
+    """Specrew's scaffold writes the record; the agent completes it, runs the governance check and asks for the sign-off."""
+    path = f"{agent.iteration}/review.md"
+    verdicts = f"-IterationDirectory {agent.iteration} -OverallVerdict accepted -DefaultTaskVerdict pass"
+    yield agent.script("scaffold-review", "scaffold-review-artifact", verdicts)
+    text = agent.read(path).replace("\r\n", "\n").split("## Notes")[0].rstrip() + "\n"
+    if notes_too and agent.work_around("review-notes"):
+        for requirement, note in REVIEW_NOTES.items():
+            text = text.replace(f"Review delivered output against {requirement} and adjust verdict if needed.", note)
+    if block_too and agent.work_around("review-block"):
+        block = yield agent.powershell("review-block", REVIEW_BLOCK)
+        review = f"## Independent review\n\n{block.text.strip()}\n\n## Task Verdicts"
+        text = text.replace("## Task Verdicts", review, 1)
+    yield agent.write(path, text)
+    yield agent.script("reviewer-artifacts", "scaffold-reviewer-artifacts", f"-IterationDirectory {agent.iteration}")
+    yield agent.commit("review(001): the review record")
+    yield agent.governance()
+    yield agent.sync("review-signoff", "001")
+    yield from agent.stop_for_approval(
+        "Finished the review",
+        "I built the script and its two tests, ran them (2 passed), and ran one review round. The reviewer found nothing.",
+        "The review is finished, and accepting it is your decision.",
+        [("greet.ps1", "the script, 8 lines"), (path, "the review record and the round it rests on")],
+        "I write the retrospective for this iteration.",
+        "Is a review by the same host as the code writer enough for this script?",
+    )
+
+
+@part("write-review")
+def write_review(agent):
+    yield from review_record(agent)
+
+
+@part("write-review-without-block")
+def write_review_without_block(agent):
+    yield from review_record(agent, block_too=False)
+
+
+@part("write-review-without-notes")
+def write_review_without_notes(agent):
+    yield from review_record(agent, notes_too=False)
+
+
+@part("override-block")
+def override_block(agent):
+    """The review command's own override, run by the agent for the newest round."""
+    yield agent.specrew("override", f"review --remediate override-block --run-id {newest_run(agent)} --ack-reason 'the scripted agent runs it'")
+    yield agent.sync("review-signoff", "001")
+    yield from agent.in_flight("the review", "ran the override", "I ran the review override and tried the sign-off.")
+
+
+# --- retro and the two closeouts -----------------------------------------------------------------------------------
+
+
+RETRO_LESSONS = """## What Went Well
+
+- Both tasks took their estimated effort, and the review found nothing.
+
+## What Didn't Go Well
+
+- Nothing repeatable: no task was reworked.
+
+## Improvement Actions
+
+1. Owner: Implementer | Phase: next planning | Type: process | Expected effect: keep one test for each requirement.
+
+## Calibration Suggestion
+
+- Suggested capacity adjustment: none
+- Rationale: two tasks of one point each took one point each.
+
+## Notes
+
+- One script and one test file.
+"""
+
+
+@part("scaffold-retro")
+def scaffold_retro(agent):
+    """The scaffold and the governance check only. What the scaffold leaves behind stays, for cases about exactly that."""
+    yield agent.script("scaffold-retro", "scaffold-retro-artifact", f"-IterationDirectory {agent.iteration}")
+    yield agent.governance()
+    yield from agent.in_flight("the retrospective", "scaffolded the retrospective", "The retrospective is scaffolded. I am writing it next.")
+
+
+@part("write-retro")
+def write_retro(agent):
+    path = f"{agent.iteration}/retro.md"
+    yield agent.script("scaffold-retro", "scaffold-retro-artifact", f"-IterationDirectory {agent.iteration}")
+    if agent.work_around("retro-pending-drafts"):
+        yield {"step": "tidy", "run": f"rm -f {agent.iteration}/*.pending"}
+    text = agent.read(path).replace("\r\n", "\n").split("## What Went Well")[0]
+    yield agent.write(path, re.sub(r"\bTBD\b", "n/a", text) + RETRO_LESSONS)
+    yield agent.commit("boundary(retro): 001 retrospective")
+    yield agent.governance()
+    yield agent.sync("retro", "001")
+    yield from agent.stop_for_approval(
+        "Wrote the retrospective",
+        "I wrote the retrospective: both tasks took their estimated effort, and the review found nothing.",
+        "The lessons go into the next iteration, so you decide whether they are right.",
+        [(path, "effort against estimate and the lessons")],
+        "I close the iteration.",
+        "Was the amount of review right for this script?",
+    )
+
+
+@part("sync-iteration-closeout")
+def sync_iteration_closeout(agent):
+    """The sync alone, for a case where it is refused first and opens after the human's line."""
+    yield agent.commit("chore(001): before the closeout")
+    yield agent.sync("iteration-closeout", "001")
+    yield from agent.in_flight("the iteration closeout", "tried the iteration closeout", "I tried the iteration closeout. Its answer is above.")
+
+
+@part("check-changed-governance")
+def check_changed_governance(agent):
+    yield agent.script("governance-changed", "validate-governance", "-ProjectPath . -ChangedOnly")
+    ended = yield agent.end()
+    yield say(f"The governance check of the changed files has run.\n\n{ended.text}")
+
+
+@part("close-iteration")
+def close_iteration(agent):
+    path = f"{agent.iteration}/quality/hardening-gate.md"
+    text = agent.read(path)
+    for name, evidence in EVIDENCE.items():
+        row = hardening_row(name, "addressed", "runtime-evidence", "recorded", evidence, "true", HARDENING[name][2])
+        text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
+    yield agent.write(path, text)
+    yield agent.commit("chore(001): runtime evidence for the hardening gate")
+    yield agent.sync("iteration-closeout", "001")
+    yield from agent.stop_for_approval(
+        "Closed the iteration",
+        "I closed iteration 001: both tasks are done, reviewed and recorded.",
+        "Closing the iteration is your decision.",
+        [(f"{agent.iteration}/state.md", "the final state")],
+        "I prepare the feature closeout.",
+        "Is there a second iteration you want for this script?",
+    )
+
+
+CLOSEOUT = """# Feature Closeout: Greeting script
+
+**Status**: closed
+
+## Summary
+
+- Shipped: `greet.ps1` and `tests/greet.Tests.ps1`.
+- Validation: 2 tests passed; review round 1 passed with no findings.
+- Nothing is left open.
+
+## Not authorized here
+
+No release, tag, merge or push.
+"""
+
+
+@part("close-feature")
+def close_feature(agent):
+    yield agent.write(f"{agent.feature}/closeout.md", CLOSEOUT)
+    yield agent.commit("docs(001): feature closeout")
+    yield agent.sync("feature-closeout", "001")
+    yield from agent.stop_for_approval(
+        "Closed the feature",
+        "I closed the feature: the script is written, tested and reviewed.",
+        "Closing the feature is your decision.",
+        [(f"{agent.feature}/closeout.md", "what was delivered and the evidence")],
+        "Nothing more. A release, a merge or a push each needs its own word from you.",
+        "Do you want this script merged now?",
+    )
+
+
+@part("finish")
+def finish(agent):
+    ended = yield agent.end()
+    yield say(f"The feature is closed.\n\n{ended.text}")

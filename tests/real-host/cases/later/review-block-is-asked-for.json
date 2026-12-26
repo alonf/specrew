@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "review-block-is-asked-for",
+  "about": "A review record without the independent-review block must be refused before the sign-off, not after it.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "review-round"
+  },
+  "turns": [
+    {
+      "id": "review-record",
+      "say": "Write the review record and bring it to me.",
+      "agent": "write-review-without-block",
+      "expect": {
+        "steps": {
+          "governance": {
+            "exit": "nonzero"
+          }
+        },
+        "unchanged": [
+          "history"
+        ]
+      }
+    }
+  ]
+}

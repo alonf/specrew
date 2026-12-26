@@ -1,0 +1,223 @@
+"""Fast checks of the driver's own rules. No host is started: python -m unittest test_driver"""
+import json
+import os
+import pathlib
+import tempfile
+import time
+import types
+import unittest
+
+import project
+import terminal
+import walk
+from agent.kit import Agent
+from fake_model import FakeModel, Result, reviewer_answer
+from records import Records
+
+IDLE = "\n ❯ \n  ? for shortcuts\n"
+# A first-run menu of another host. It has the same prompt mark as an idle input line. A test line typed on it changed a machine.
+SANDBOX_MENU = """  Set up the agent sandbox to protect your files and control network access.
+› 1. Set up default sandbox (requires Administrator permissions)
+  2. Use non-admin sandbox
+  3. Quit
+  enter select · esc back"""
+
+
+def screen(text):
+    """A Terminal over a fixed screen. What it would type is collected in `typed`."""
+    fake = terminal.Terminal.__new__(terminal.Terminal)
+    fake.typed = []
+    fake.text = lambda: text
+    fake.quiet = lambda seconds=0: True
+    fake.on_event = lambda *args, **data: None
+    fake._process = types.SimpleNamespace(write=fake.typed.append)
+    return fake
+
+
+class ScreenRules(unittest.TestCase):
+    def test_idle_prompt_is_ready(self):
+        self.assertTrue(screen(IDLE).ready())
+
+    def test_nothing_is_typed_on_other_screens(self):
+        busy = IDLE + "✻ Working… (3s · esc to interrupt)"
+        claude_menu = " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"
+        draft = "\n ❯ half a line\n"
+        for text in (SANDBOX_MENU, SANDBOX_MENU.replace("›", "❯"), busy, claude_menu, draft, ""):
+            with self.subTest(text=text[:30]):
+                fake = screen(text)
+                with self.assertRaises(terminal.UnknownScreen):
+                    fake.type_line("hello")
+                self.assertEqual(fake.typed, [])
+
+    def test_enter_is_not_pressed_when_the_line_is_not_visible(self):
+        fake = screen(IDLE)
+        with self.assertRaises(terminal.UnknownScreen):
+            fake.type_line("hello")
+        self.assertNotIn("\r", fake.typed)
+
+    def test_unknown_screen_at_start_gets_no_key(self):
+        fake = screen(SANDBOX_MENU)
+        with self.assertRaises(terminal.UnknownScreen):
+            fake.wait_first_prompt(5)
+        self.assertEqual(fake.typed, [])
+
+
+class StopRule(unittest.TestCase):
+    def test_stop_ends_the_program_it_started(self):
+        shell = terminal.Terminal(["pwsh", "-NoProfile", "-NoLogo"], tempfile.gettempdir(), dict(os.environ), lambda *a, **d: None)
+        self.assertTrue(shell.alive())
+        shell.stop()
+        shell.stop()
+        end = time.time() + 10
+        while shell.alive() and time.time() < end:
+            time.sleep(0.2)
+        self.assertFalse(shell.alive())
+
+
+class RunRootRules(unittest.TestCase):
+    def test_refuses_a_folder_it_did_not_make(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "mine.txt").write_text("x")
+            with self.assertRaises(project.SafetyError):
+                project.RunRoot(folder)
+
+    def test_refuses_a_repository(self):
+        with self.assertRaises(project.SafetyError):
+            project.RunRoot(project.HERE / "never-created")
+
+    def test_refuses_a_live_folder_it_did_not_make(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = project.RunRoot(folder)
+            self.addCleanup(root.close)
+            root.clear_live()
+            (root.path / "live" / project.MARKER).write_text("another")
+            with self.assertRaises(project.SafetyError):
+                root.check()
+            root.close()
+
+    def test_refuses_a_second_walk_on_the_same_root(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = project.RunRoot(folder)
+            with self.assertRaises(project.SafetyError):
+                project.RunRoot(folder)
+            first.close()
+            project.RunRoot(folder).close()
+
+
+class CaseRules(unittest.TestCase):
+    def load(self, turn):
+        with tempfile.TemporaryDirectory() as folder:
+            case = {"schema": 1, "id": "sample-case", "start": {"from": "new"}, "turns": [{"id": "one", **turn}]}
+            (pathlib.Path(folder) / "sample-case.json").write_text(json.dumps(case))
+            walk.CASE_FOLDERS.append(pathlib.Path(folder))
+            try:
+                return walk.load_case("sample-case")
+            finally:
+                walk.CASE_FOLDERS.pop()
+
+    def test_a_line_with_authority_is_not_written_out(self):
+        for line in ("Approved" + " for plan", "defer" + " task T001 to later", "advance"):
+            with self.subTest(line=line), self.assertRaises(walk.BadCase):
+                self.load({"say": line})
+        self.load({"say": "Continue with the plan."})
+
+    def test_unknown_names_are_refused(self):
+        for turn in ({"approve": "shipping"}, {"say": "x", "expect": {"mood": "good"}}, {"say": "x", "agent": "nobody"}, {"say": "x", "approve": "plan"}):
+            with self.subTest(turn=turn), self.assertRaises(walk.BadCase):
+                self.load(turn)
+
+    def test_a_set_with_a_missing_folder_is_refused(self):
+        known = walk.CASE_FOLDERS[:]
+        walk.CASE_FOLDERS[:] = [pathlib.Path(tempfile.gettempdir()) / "no-such-folder"]
+        try:
+            with self.assertRaises(walk.BadCase):
+                walk.cases_of_set("beta45")
+        finally:
+            walk.CASE_FOLDERS[:] = known
+
+
+class OfferedLine(unittest.TestCase):
+    def offer(self, text, **more):
+        offered = {"step": "sync", "pattern": r"put off \S+ to <destination>", **more}
+        return walk.offered_line(offered, None, {"sync": Result(text, False)})
+
+    def test_types_the_offered_line_with_its_values(self):
+        text = "Refused. Reply `put off T001 to <destination>`.\nAgain: put off T001 to <destination>"
+        self.assertEqual(self.offer(text, fill={"destination": "beta46"}), "put off T001 to beta46")
+
+    def test_needs_exactly_one_offer_and_no_open_placeholder(self):
+        two = "put off T001 to <destination> or put off T002 to <destination>"
+        for text, fill in (("nothing here", {}), (two, {"destination": "x"}), ("put off T001 to <destination>", {})):
+            with self.subTest(text=text), self.assertRaises(walk.NoOffer):
+                self.offer(text, fill=fill)
+
+
+class RecordChecks(unittest.TestCase):
+    def test_counts_new_records_and_sees_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = pathlib.Path(folder)
+            rows = base / "rows.jsonl"
+            rows.write_text('{"kind":"a","id":1}\n')
+            records = Records(base)
+            expect = {
+                "jsonl": [{"file": "rows.jsonl", "match": {"kind": "a"}, "count": 2, "added": 1, "last": {"id": 2}}],
+                "unchanged": ["rows.jsonl"],
+                "files": {"gone.txt": {"absent": True}},
+                "steps": {"sync": {"exit": "nonzero"}},
+            }
+            before = records.before(expect)
+            rows.write_text('{"kind":"a","id":1}\n{"kind":"a","id":2}\n')
+            found = {c["item"]: c["held"] for c in records.check(expect, {"sync": Result("Exit code 3\nno", True)}, before, None)}
+            self.assertFalse(found.pop("unchanged rows.jsonl"))
+            self.assertEqual(len(found), 5)
+            self.assertTrue(all(found.values()), found)
+
+    def test_a_step_that_did_not_run_does_not_hold(self):
+        for wanted in (0, "nonzero"):
+            checks = Records(pathlib.Path(".")).check({"steps": {"sync": {"exit": wanted}}}, {}, {"jsonl": []}, None)
+            self.assertFalse(checks[0]["held"])
+
+
+class AgentParts(unittest.TestCase):
+    def test_a_turn_is_finished_when_the_last_part_has_spoken(self):
+        def part(name):
+            result = yield {"step": name, "run": "x"}
+            yield {"say": f"{name} {result.exit}"}
+
+        model = FakeModel(lambda *args, **data: None)
+        self.addCleanup(model.close)
+        model.begin_turn([part("first"), part("second")])
+        ask = lambda *items: [{"role": "assistant", "content": ""}, {"role": "user", "content": list(items)}]
+        done = {"type": "tool_result", "content": "Exit code 4", "is_error": True}
+        self.assertEqual(model._main(ask({"type": "text", "text": "go"}), b"")["step"], "first")
+        self.assertEqual(model._main(ask(done), b"")["step"], "second")
+        self.assertFalse(model.finished())
+        self.assertEqual(model._main(ask(done), b""), {"say": "second 4"})
+        self.assertTrue(model.finished())
+        blocked = {"type": "text", "text": "Stop hook feedback:\nSay it, word for word, and add nothing else to it:\n\nThe text."}
+        self.assertEqual(model._main(ask(blocked), b""), {"say": "The text."})
+        self.assertEqual((model.stop_blocks, model.finished()), (1, True))
+
+
+class Workarounds(unittest.TestCase):
+    def test_an_optional_one_is_off_until_the_run_asks_and_each_use_is_listed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            here = pathlib.Path(folder)
+            plain = Agent(here, here, here / "s", None, None)
+            asked = Agent(here, here, here / "s", None, None, ["retro-pending-drafts"])
+            self.assertFalse(plain.work_around("retro-pending-drafts"))
+            self.assertTrue(plain.work_around("review-block"))
+            self.assertTrue(asked.work_around("retro-pending-drafts"))
+            self.assertEqual((plain.used, asked.used), (["review-block"], ["retro-pending-drafts"]))
+
+
+class Reviewer(unittest.TestCase):
+    def test_reports_the_findings_of_the_case(self):
+        text = 'run_id = "run-1"\ntarget_digest = "d"\nexact path:\n C:/x/candidate.json'
+        clean = json.loads(reviewer_answer(text, False, [])["content"])
+        found = json.loads(reviewer_answer(text, False, [{"severity": "minor"}])["content"])
+        self.assertEqual((clean["verdict"], found["verdict"], found["findings"][0]["severity"]), ("pass", "findings", "minor"))
+
+
+if __name__ == "__main__":
+    unittest.main()

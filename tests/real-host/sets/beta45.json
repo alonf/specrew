@@ -1,0 +1,5 @@
+{
+  "about": "The release test for 0.40.0-beta45. Every case must hold before the tag.",
+  "cases": ["nine-stages"],
+  "folders": ["207"]
+}

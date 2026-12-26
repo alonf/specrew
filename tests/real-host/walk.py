@@ -1,0 +1,340 @@
+"""Runs one case, or a named set of cases, against a packed Specrew module on the real host. See README.md."""
+import argparse
+import datetime
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+from agent.kit import WORKAROUNDS, Agent
+from agent.parts import PARTS
+from fake_model import FakeModel
+from project import HERE, RunRoot, SafetyError, machine_state
+from records import ITEMS, Records
+from terminal import Terminal, TurnTimeout, UnknownScreen
+
+HELD, FAILED, BAD_CASE, UNKNOWN_SCREEN, UNSAFE, CHANGED, TIMEOUT, DRIVER_ERROR = range(8)
+STAGES = [
+    "specify", "clarify", "plan", "tasks", "before-implement",
+    "review-signoff", "retro", "iteration-closeout", "feature-closeout",
+]
+# A line that opens with one of these can carry authority, so it is never written out in a case file.
+AUTHORITY = re.compile(r"(?i)^\s*(approved?|advance|defer|drop|fix finding|override|raise|reset)\b")
+CASE_FOLDERS = [HERE / "cases"]
+HOST = ["claude", "--permission-mode", "default", "--allowedTools", "Bash", "Write", "Edit", "Skill"]
+
+
+class BadCase(Exception):
+    pass
+
+
+class NoOffer(Exception):
+    """The product did not offer exactly one line that fits. Nothing is typed."""
+
+
+def find_case(name):
+    found = [path for folder in CASE_FOLDERS for path in folder.rglob(f"{name}.json")]
+    if len(found) != 1:
+        raise BadCase(f"{len(found)} case files named {name}")
+    return found[0]
+
+
+def cases_of_set(name):
+    """The listed cases and every case in the listed folders. A folder that is missing or empty is an error, never a smaller set."""
+    path = HERE / "sets" / f"{name}.json"
+    if not path.is_file():
+        raise BadCase(f"no set {name}")
+    chosen = json.loads(path.read_text(encoding="utf-8"))
+    names = list(chosen.get("cases", []))
+    for wanted in chosen.get("folders", []):
+        found = sorted(p.stem for folder in CASE_FOLDERS for p in (folder / wanted).glob("*.json"))
+        if not found:
+            raise BadCase(f"set {name}: no cases in folder {wanted}")
+        names += found
+    return names
+
+
+def load_case(name):
+    path = find_case(name)
+    case = json.loads(path.read_text(encoding="utf-8"))
+
+    def need(condition, message):
+        if not condition:
+            raise BadCase(f"{name}: {message}")
+
+    need(case.get("schema") == 1, "schema must be 1")
+    need(case.get("id") == name, "id must match the file name")
+    need(not set(case) - {"schema", "id", "about", "start", "turns", "end"}, "unknown key")
+    start = case.get("start", {})
+    need(start.get("from") in ("new", "case"), "start.from must be new or case")
+    need(start["from"] == "new" or (start.get("case") and start.get("after")), "a stored start needs case and after")
+    need(case.get("turns"), "no turns")
+    seen = set()
+    for turn in case["turns"]:
+        label = turn.get("id", "?")
+        need(label not in seen and re.fullmatch(r"[a-z0-9-]+", label), f"turn id {label} is missing, repeated or not plain")
+        seen.add(label)
+        need(not set(turn) - {"id", "say", "approve", "with", "early", "offered", "reviewer", "agent", "expect", "timeout"}, f"{label}: unknown key")
+        need(sum(key in turn for key in ("say", "approve", "offered")) == 1, f"{label}: needs exactly one of say, approve, offered")
+        need("say" not in turn or not AUTHORITY.match(turn["say"]), f"{label}: this line can carry authority; use approve or offered")
+        offered = turn.get("offered", {"step": 1, "pattern": ""})
+        need(("step" in offered) != ("file" in offered) and "pattern" in offered, f"{label}: offered needs pattern, and step or file")
+        need("approve" not in turn or turn["approve"] in STAGES, f"{label}: unknown stage")
+        need("\n" not in turn.get("say", "") + turn.get("with", ""), f"{label}: one line only")
+        for part in parts_of(turn):
+            need(part in PARTS, f"{label}: no agent part {part}")
+        need(not set(turn.get("expect", {})) - ITEMS, f"{label}: unknown expectation")
+    need(not set(case.get("end", {})) - ITEMS, "end: unknown expectation")
+    return case
+
+
+def parts_of(turn):
+    names = turn.get("agent", [])
+    return [names] if isinstance(names, str) else names
+
+
+def offered_line(offered, records, outputs):
+    """The one line the product itself offered, with its <placeholders> filled in."""
+    if "step" in offered:
+        if offered["step"] not in outputs:
+            raise NoOffer(f"step {offered['step']} has no output in this run")
+        text = outputs[offered["step"]].text
+    else:
+        text = records.path(offered["file"]).read_text(encoding="utf-8-sig")
+    found = sorted({match.group(0).strip() for match in re.finditer(offered["pattern"], text)})
+    if len(found) != 1:
+        raise NoOffer(f"{len(found)} offered lines fit the pattern: {found}")
+    line = found[0]
+    for name, value in offered.get("fill", {}).items():
+        if f"<{name}>" not in line:
+            raise NoOffer(f"the offered line has no <{name}>: {line}")
+        line = line.replace(f"<{name}>", value)
+    if re.search(r"<[^>]+>", line) or "\n" in line:
+        raise NoOffer(f"the offered line still has a placeholder or a line break: {line}")
+    return line
+
+
+def line_of(turn, records, outputs):
+    if "say" in turn:
+        return turn["say"]
+    if "offered" in turn:
+        return offered_line(turn["offered"], records, outputs)
+    return " ".join(filter(None, ["approved for " + turn["approve"], turn.get("with")]))
+
+
+class Walk:
+    def __init__(self, root, module_source, folder, allowed=()):
+        self.root = root
+        self.allowed = allowed
+        self.folder = folder
+        self.folder.mkdir(parents=True)
+        self.module, self.key = root.module(module_source)
+        self.log = open(folder / "log.jsonl", "w", encoding="utf-8")
+        self.records = Records(root.project)
+
+    def event(self, kind, **data):
+        self.log.write(json.dumps({"t": round(time.time(), 2), "kind": kind, **data}) + "\n")
+        self.log.flush()
+
+    def identity(self):
+        """What was walked, and where: enough to tell which package a result belongs to."""
+        manifest = (self.module / "Specrew.psd1").read_text(encoding="utf-8-sig")
+        field = lambda name: (re.search(rf"(?m)^\s*{name}\s*=\s*['\"]([^'\"]*)['\"]", manifest) or [None, ""])[1]
+        version = "-".join(filter(None, [field("ModuleVersion"), field("Prerelease")]))
+        host = subprocess.run([shutil.which(HOST[0]), "--version"], capture_output=True, text=True).stdout.strip()
+        offset = datetime.datetime.now().astimezone().strftime("%z")
+        return {"module": {"version": version, "content": self.key}, "host": host, "utc_offset": offset}
+
+    def hook_times(self, since):
+        """The host records each hook's duration in its conversation file."""
+        times = []
+        for file in self.root.home.glob(".claude/projects/**/*.jsonl"):
+            for line in file.read_text(encoding="utf-8").splitlines():
+                attached = json.loads(line).get("attachment") or {}
+                if str(attached.get("type", "")).startswith("hook") and attached.get("durationMs") is not None:
+                    times.append((attached.get("hookEvent"), attached["type"], attached["durationMs"]))
+        return times[since:], len(times)
+
+    def prepare(self, case):
+        """Leaves the live folder at the case's start, and returns True when a host conversation is to be continued."""
+        start = case["start"]
+        if start["from"] == "new":
+            began = time.time()
+            env = self.root.environment(self.module, "http://127.0.0.1:9")
+            self.event("init", seconds=round(time.time() - began, 1), text=self.root.create(self.module, env)[-3000:])
+            return False
+        if not self.root.saved(self.key, start["case"], start["after"]).exists():
+            print(f"  no saved {start['case']} after {start['after']} for this module: running it first")
+            earlier = load_case(start["case"])
+            if start["after"] not in [t["id"] for t in earlier["turns"]]:
+                raise BadCase(f"{start['case']} has no turn {start['after']}")
+            result = Walk(self.root, self.module, self.folder / "earlier", self.allowed).run(earlier, until=start["after"])
+            if result["exit"]:
+                raise RuntimeError(f"the earlier case ended with {result['exit']}")
+        self.root.restore(self.key, start["case"], start["after"])
+        self.root.check()
+        for change in start.get("change", []):
+            self.change(change)
+        if start.get("commit"):
+            env = self.root.environment(self.module, "http://127.0.0.1:9")
+            self.root.powershell(["-Command", "git add -A; git commit -q -m 'the state this case starts from'"], env)
+        return True
+
+    def change(self, change):
+        name = change.get("write") or change.get("delete") or change.get("json")
+        path = self.records.path(name)
+        if "write" in change:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(change["text"], encoding="utf-8", newline="\n")
+        elif "delete" in change:
+            path.unlink()
+        else:
+            value = json.loads(path.read_text(encoding="utf-8-sig"))
+            for dotted, new in change["set"].items():
+                *parents, leaf = dotted.split(".")
+                target = value
+                for key in parents:
+                    target = target[int(key)] if isinstance(target, list) else target[key]
+                target[int(leaf) if isinstance(target, list) else leaf] = new
+            path.write_text(json.dumps(value, indent=2), encoding="utf-8", newline="\n")
+
+    def run(self, case, until=None, after=None):
+        """`after` continues a case from its own saved turn. That is for work on a case; its result is marked partial."""
+        if after:
+            place = [t["id"] for t in case["turns"]].index(after) + 1
+            case = {**case, "start": {"from": "case", "case": case["id"], "after": after}, "turns": case["turns"][place:]}
+        result = {"case": case["id"], **self.identity(), "partial": bool(until or after), "turns": [], "exit": HELD}
+        model = terminal = agent = None
+        try:
+            resume = self.prepare(case)
+            model = FakeModel(self.event)
+            env = self.root.environment(self.module, model.url)
+            self.root.check()
+            terminal = Terminal(HOST + (["--continue"] if resume else []), str(self.root.project), env, self.event)
+            terminal.wait_first_prompt()
+            agent = Agent(self.root.project, self.module, self.root.path / "agent-scripts", self.records, model, self.allowed)
+            _, hooks = self.hook_times(0)
+            for turn in case["turns"]:
+                entry, hooks = self.turn(turn, terminal, model, agent, env, hooks)
+                result["turns"].append(entry)
+                bad = [c for c in entry["checks"] if not c["held"]]
+                print(f"  {'held  ' if not bad else 'FAILED'} {turn['id']}  {entry['seconds']} s")
+                for check in bad:
+                    print(f"         {check['item']}: expected {check['expected']!r}, found {check['found']!r}")
+                if bad:
+                    result["exit"] = FAILED
+                    break
+                self.root.save(self.key, case["id"], turn["id"])
+                if turn["id"] == until:
+                    break
+            result["left_cleanly"] = terminal.close()
+            if not result["exit"] and not until and case.get("end"):
+                governance = lambda: self.root.governance(env)
+                result["end"] = self.records.check(case["end"], {}, self.records.before(case["end"]), governance)
+                for check in [c for c in result["end"] if not c["held"]]:
+                    result["exit"] = FAILED
+                    print(f"  FAILED end  {check['item']}: expected {check['expected']!r}, found {check['found']!r}")
+        except (UnknownScreen, TurnTimeout, SafetyError, BadCase, NoOffer) as error:
+            codes = {UnknownScreen: UNKNOWN_SCREEN, TurnTimeout: TIMEOUT, SafetyError: UNSAFE, BadCase: BAD_CASE, NoOffer: FAILED}
+            result["exit"], result["stopped"] = codes[type(error)], str(error)
+            if terminal:
+                (self.folder / "last-screen.txt").write_text(terminal.text(), encoding="utf-8")
+            print(f"  STOPPED: {error}")
+        except Exception as error:  # a fault of the driver must still end in a result and the machine check
+            result["exit"], result["stopped"] = DRIVER_ERROR, f"{type(error).__name__}: {error}"
+            self.event("driver-error", trace=traceback.format_exc())
+            print(f"  DRIVER ERROR: {str(error)[:1500]}")
+        finally:
+            result["workarounds"] = {name: WORKAROUNDS[name]["covers"] for name in (agent.used if agent else [])}
+            if terminal:
+                terminal.stop()
+            if model:
+                model.close()
+        (self.folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+
+    def turn(self, turn, terminal, model, agent, env, hooks):
+        expect = turn.get("expect", {})
+        self.root.check()
+        if "approve" in turn and not turn.get("early") and self.records.pending() != turn["approve"]:
+            found = self.records.pending()
+            check = {"item": "pending before the approval", "expected": turn["approve"], "found": found, "held": False}
+            return {"id": turn["id"], "seconds": 0, "checks": [check]}, hooks
+        before = self.records.before(expect)
+        model.begin_turn([PARTS[name](agent) for name in parts_of(turn)])
+        model.findings = turn.get("reviewer", {}).get("findings", [])
+        line = line_of(turn, self.records, model.outputs)
+        self.event("line", turn=turn["id"], line=line)
+        began = time.time()
+        terminal.type_line(line)
+        terminal.wait_turn(model.finished, turn.get("timeout", 420))
+        seconds = round(time.time() - began, 1)
+        checks = self.records.check(expect, model.steps, before, lambda: self.root.governance(env))
+        if model.failure():
+            checks.insert(0, {"item": "agent part", "expected": "no error", "found": model.failure(), "held": False})
+        times, hooks = self.hook_times(hooks)
+        entry = {
+            "id": turn["id"],
+            "seconds": seconds,
+            "line": line,
+            "requests": model.requests,
+            "stop_blocks": model.stop_blocks,
+            "steps": {name: step.exit for name, step in model.steps.items()},
+            "slowest_hook": max(times, key=lambda t: t[2], default=None),
+            "checks": checks,
+        }
+        self.event("turn", **entry)
+        return entry, hooks
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--module", required=True, help="folder of the packed module, the one that holds Specrew.psd1")
+    parser.add_argument("--case", action="append", default=[])
+    parser.add_argument("--set", help="a named set from sets/")
+    parser.add_argument("--cases", action="append", default=[], help="one more folder of cases")
+    parser.add_argument("--after", help="continue one case after this saved turn; never a release result")
+    optional = [name for name, entry in WORKAROUNDS.items() if entry["optional"]]
+    parser.add_argument("--work-around", action="append", default=[], choices=optional, help="step around a defect that this module still has")
+    parser.add_argument("--root", default=str(pathlib.Path(tempfile.gettempdir()) / "srh"), help="the run root; keep it short")
+    options = parser.parse_args()
+    CASE_FOLDERS.extend(pathlib.Path(folder).resolve() for folder in options.cases)
+    try:
+        names = options.case + (cases_of_set(options.set) if options.set else [])
+        cases = [load_case(name) for name in names]
+        if not cases:
+            raise BadCase("name a case or a set")
+        if options.after and (len(cases) != 1 or options.after not in [t["id"] for t in cases[0]["turns"]]):
+            raise BadCase("--after needs one case and one of its turns")
+        root = RunRoot(options.root)
+    except (BadCase, SafetyError) as error:
+        print(error)
+        return BAD_CASE if isinstance(error, BadCase) else UNSAFE
+    before = machine_state()
+    worst = HELD
+    folder = root.path / "runs" / time.strftime("%Y%m%d-%H%M%S")
+    for case in cases:
+        print(f"{case['id']}")
+        result = Walk(root, options.module, folder / case["id"], options.work_around).run(case, after=options.after)
+        for name, covers in result["workarounds"].items():
+            print(f"  worked around {name}: {covers}")
+        worst = worst or result["exit"]
+    after = machine_state()
+    changed = sorted(set(before) ^ set(after))
+    if changed:
+        (folder / "machine-changes.txt").write_text("\n".join(changed), encoding="utf-8")
+        print("THE MACHINE CHANGED during the run: see machine-changes.txt")
+        worst = CHANGED
+    print(f"exit {worst}; machine state {'CHANGED' if changed else 'unchanged'} ({len(before)} items); {folder}")
+    return worst
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,112 @@
+# Real-host walk: the case file
+
+A case is one JSON file, `<id>.json`, in `tests/real-host/cases/` or a folder below it. It says what the human types, which scripted agent part answers,
+and what must be true in the stored records afterwards. JSON, because Python and PowerShell both read it without an add-on.
+
+## Who writes what
+
+| Part | Where | Owner |
+| --- | --- | --- |
+| Driver and fake model | `tests/real-host/*.py` | CI speed crew |
+| Agent parts: what the scripted agent runs and writes | `tests/real-host/agent/` | CI speed crew |
+| The nine-stage case | `tests/real-host/cases/` | CI speed crew |
+| Cases for the fixes of iteration 207/002 | `tests/real-host/cases/207/` | 207 crew |
+
+`--cases <folder>` adds a folder from another worktree. A case name must be unique over all folders.
+
+## A case
+
+```json
+{
+  "schema": 1,
+  "id": "empty-plan-is-refused",
+  "about": "An empty iteration plan must not open the plan approval.",
+  "start": {
+    "from": "case", "case": "nine-stages", "after": "choose-option",
+    "change": [{ "write": "{iteration}/plan.md", "text": "" }]
+  },
+  "turns": [
+    {
+      "id": "ask-for-plan",
+      "say": "Continue with the plan.",
+      "agent": "sync-plan",
+      "expect": {
+        "steps": { "sync": { "exit": 1 } },
+        "pending": null,
+        "last_authorized": "clarify",
+        "unchanged": ["history"]
+      }
+    }
+  ],
+  "end": { "governance": { "exit": 0 } }
+}
+```
+
+## Start
+
+- `{"from": "new"}`: the driver creates a project and a private home, and runs the packed module's init there.
+- `{"from": "case", "case": ..., "after": <turn id>}`: a stored project. The driver saves the project **and** its home after that turn
+  and restores both at the same path. If no saved copy exists for this exact module package, it runs the earlier case first.
+- `change` then makes the bad state: `write` (path and `text`), `delete` (path), or `json` (path, `set`: key path to value). `commit: true`
+  on the start commits the change.
+
+Stored projects are never committed: they hold absolute paths, and approvals tied to commits. A run rebuilds them.
+
+## Turns
+
+Each turn has an `id`, one human input (`say`, `approve` or `offered`), an `agent` part and an `expect`.
+
+- `say`: an ordinary line, typed as it is. A line that begins like an approval or a deferral is rejected when the case loads.
+- `approve`: a stage name; `with` adds text after it. The driver composes the line, so no approval phrase is stored in a file. It types
+  only when that stage is pending in the records. `"early": true` is for a case that approves on purpose with nothing pending.
+- `offered`: a line that carries authority but is not a stage approval, such as a deferral or the line that ends a review. The
+  driver types what the product itself offered. `pattern` is a regular expression, searched in the newest output of a `step` or in a
+  `file`. Exactly one distinct line must match, or the run ends with nothing typed. `fill` gives the values for its `<placeholders>`.
+- `reviewer`: what the scripted reviewer reports in this turn, for example `{"findings": [{"severity": "major"}]}`. Without it the
+  reviewer finds nothing.
+- `agent`: the name of an agent part. Several can be listed and run in order. Each command in a part has a step name.
+
+Paths may use `{feature}` and `{iteration}`; all are relative to the project.
+
+## Expectations
+
+Checked when the turn has ended and the hooks are done. Every named item must hold; anything not named is not checked.
+
+| Item | Checks |
+| --- | --- |
+| `pending`, `last_authorized` | the stage in `.specrew/start-context.json`, or `null` |
+| `history` | the stages approved so far, in order |
+| `approval` | the newest approval record: `boundary`, `host`, `source`, and `contains` for the human's own added words |
+| `steps` | a named step's exit state: `{"exit": 1}`, or `"nonzero"` |
+| `files` | a path: `exists`, `min_bytes`, or `absent` |
+| `json` | a list of: `file`, `key` (a key path) and `equals` |
+| `jsonl` | a list of: `file`, `match` (key paths and values), then `count` (matching records), `added` (new in this turn) or `last` (values in the newest). For a list inside a JSON file, add `list` with its key path |
+| `unchanged` | `history`, or paths whose content must be the same as before the turn |
+| `governance` | the exit state of the governance check, run by the driver itself |
+
+There is no item for the agent's words or the screen. `end` takes the same items, after the last turn.
+
+## Result
+
+One `result.json` per run in the run folder, outside the repository, with each turn's typed line, expected and found values, and the slowest
+hook the host recorded, and with the module's version and content hash, the host's version the machine's offset from UTC, and the
+workarounds the scripted agent used (see the README).
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | every expectation held |
+| 1 | an expectation failed, or the product did not offer exactly one fitting line |
+| 2 | the case file is wrong |
+| 3 | unknown screen, or the typed line was not visible: capture saved, nothing more typed |
+| 4 | not a project and home the driver created: nothing typed |
+| 5 | the home hook files or the machine state changed during the run |
+| 6 | a turn did not end in time |
+| 7 | the driver itself failed |
+
+## Sets
+
+The release test is a named set, `tests/real-host/sets/<name>.json`: a list of `cases` and of `folders` whose cases all belong to it. A
+folder that is missing or empty is an error, never a smaller set. Every case in the set must hold before the tag.
+
+A case for a finding that is placed after the release stays out of the set, in the folder `cases/later/`. It is still red when run. There
+is no "expected to fail" mark inside a case.
