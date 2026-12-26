@@ -4781,7 +4781,10 @@ function Invoke-SpecrewItemDeferralLanding {
             $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $root -TurnIdentity (& $field 'turn_identity') -Purpose 'item deferral' -HostKind (& $field 'host_kind') -NoRecord
             if (-not [bool]$sender.accepted -and [string]$sender.reason -ceq 'turn-not-found') {
                 $observed = $null
-                try { $observed = [DateTimeOffset]::Parse((& $field 'observed_at'), [Globalization.CultureInfo]::InvariantCulture) } catch { $observed = $null }
+                # Feature 207 E221: the capture's time is read as an instant. ConvertFrom-Json hands a "Z" time back as a date
+                # object; cast to text it has no zone, and parsed again it was read as local time, so east of UTC a capture
+                # written this second looked hours old and was refused instead of waiting for the host's record.
+                try { $observed = if ($null -ne $fact -and $fact.PSObject.Properties['observed_at']) { ConvertTo-SpecrewAuthorityInstant -Value $fact.observed_at } else { $null } } catch { $observed = $null }
                 if ($null -ne $observed -and ($now - $observed).TotalMinutes -lt 30) { $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the message is not recorded yet' }) | Out-Null; continue }
             }
             $outcome = 'landed'; $why = ''; $result = $null
