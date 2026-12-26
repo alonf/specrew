@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: planning
-**Capacity**: 20.5/21 story_points
+**Capacity**: 20.75/21 story_points
 **Started**: 2026-12-26
 **Completed**:
 
@@ -34,7 +34,8 @@ The entries are recorded in `drift-log.md` (DRIFT-001) and, for E216 and E217, i
 | FR-022 | The iteration seal is an execution record, not changed source | US3 |
 | FR-069 | The review command's override-block choice no longer records the human's acceptance of a campaign review's findings; a removal | US5 |
 | FR-070 | Every time Specrew stores, reads back, parses or compares is UTC; in this iteration the authority and hook path, and the proof by tests east and west of UTC | US5 |
-| FR-048 | Acceptance by an automated walk in two layers, on Claude Code and Codex, with a stored older-beta project, on the release candidate as packed | US3 |
+| FR-048 | Acceptance by an automated walk in two layers, with a stored older-beta project, on the release candidate as packed; in beta45 the real-host layer is Claude Code on Windows with a scripted model, on the CI speed crew's driver | US3 |
+| FR-071 | The closeout guidance does not tell the agent to write a state the closeout gate refuses | US3 |
 
 ## Tasks
 
@@ -51,14 +52,16 @@ The entries are recorded in `drift-log.md` (DRIFT-001) and, for E216 and E217, i
 | T011 | The campaign branch of the review command's override-block choice no longer records a human disposition; the degraded-run branch is unchanged; the menu entry and the three guides say what the choice now does (E218) | FR-069 | US5 | 1.0 | Implementer | scripts/specrew-review.ps1, scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1, docs/user-guide.md, docs/api-reference.md, docs/troubleshooting.md, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
 | T012 | Walk, layer 1: a test driver that runs the product's hook program in each host's real order with records in that host's shape, in CI on every push, with one variant in a zone east of UTC; named in a lane | FR-048 | US3 | 2.0 | Implementer | tests/support/**, tests/integration/**, .specrew/verification-plan*.json | planned | Claude | | |
 | T013 | Walk, layer 1 cases: for each refusal fixed by T001 to T011, start from the refused state, do what the message says, and reach the next step | FR-048 | US3 | 1.5 | Implementer | tests/integration/** | planned | Claude | | |
-| T014 | Walk, layer 2: a real Claude Code session and a real Codex session driven through a small project on the release candidate as packed, from the workshop to the next iteration's review, asserting on stored records and exit states | FR-048 | US3 | 2.0 | Implementer | tools/**, tests/walk/** | planned | CI speed crew (driver), Claude | | |
-| T015 | Walk, older-beta variant: a stored snapshot of a project in an older beta's state (the stale step record, closed iterations on an unmerged branch) walked by layer 1, and by layer 2 once it exists | FR-048 | US3 | 1.5 | Implementer | tests/fixtures/**, tests/integration/** | planned | Claude | | |
+| T014 | Walk, layer 2, this crew's part: the human's lines and the expectations for this iteration's fixes, written as case files in the format the CI speed crew defines for its real-host driver; and the run on the release candidate as packed, before the tag, with its transcript and timings kept. Claude Code on Windows with a scripted model. Expectations read stored records and exit states only | FR-048 | US3 | 2.0 | Implementer | tests/real-host/** | planned | Claude | | |
+| T015 | Walk, older-beta variant: a stored snapshot of a project in an older beta's state (the stale step record, closed iterations on an unmerged branch, an installed module older than the project, an old open iteration with a changed project-wide file) walked by layer 1 | FR-048 | US3 | 1.5 | Implementer | tests/fixtures/**, tests/integration/** | planned | Claude | | |
 | T016 | Release text: what beta45 fixes for a user stopped on beta44, the known issues it closes and the ones that stay open | FR-048 | US3 | 0.5 | Implementer | CHANGELOG.md, docs/release-notes-*.md | planned | Claude | | |
 | T017 | The UTC rule on the authority and hook path: every place there that parses or compares a stored time is read, reproduced where its behaviour changes, and fixed through that load domain's existing time reader; the places and their classes are listed in the drift log | FR-070 | US5 | 1.5 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, scripts/internal/bootstrap/HandoverStore.ps1, scripts/internal/specrew-hook-dispatcher.ps1, extensions/specrew-speckit/scripts/workshop-authority-store.ps1, extensions/specrew-speckit/scripts/turn-end-store.ps1, extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1, extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
 | T019 | The proof of the UTC rule: the time-handling tests and layer 1 of the walk run east and west of UTC on Windows and Linux; a test in the repository's own suite fails on a new zone-less parse outside the readers, with a short list of the reviewed safe places | FR-070 | US5 | 1.0 | Implementer | tests/**, .specrew/verification-plan*.json, .github/workflows/** (only on the maintainer's word, Notes) | planned | Claude | | |
+| T020 | The closeout guidance no longer tells the agent to set the state file to complete before the closeout sync, which the closeout gate refuses; a text change only, found first and reproduced in the task's first commit (the scratch walk's finding 4) | FR-071 | US3 | 0.25 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
 
-**Totals.** The fixes T001 to T006, T008, T010 and T011: 10.5. The walk and the release text T012 to T016: 7.5. The
-UTC rule T017 and T019: 2.5. Together 20.5 of 21. The numbers T007, T009 and T018 are not in this iteration (below).
+**Totals.** The fixes T001 to T006, T008, T010, T011 and T020: 10.75. The walk and the release text T012 to T016:
+7.5. The UTC rule T017 and T019: 2.5. Together 20.75 of 21. The numbers T007, T009 and T018 are not in this
+iteration (below).
 
 **The size of this iteration is the maintainer's decision.** The reviewer session asked in its question dialog and
 read the answer at 14:20 local on 2026-12-26 (relayed with the words; a downstream project's name is left out in
@@ -87,6 +90,24 @@ today, none of them a hard stop, and the second part of the UTC sweep come after
 
 The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
 
+**Two changes of the evening of 2026-12-26, shown with this plan for the maintainer's verdict.**
+
+- **Who builds the real-host driver.** The CI speed crew sized the driver it had tried in a spike at about 9 points
+  for its smallest slice that is still a release test, against the 2.0 this plan gave T014. The reviewer session
+  put it to the maintainer, who typed in the reviewer session's window at 21:45 local: "yes, CI speed crew builds
+  the driver" (relayed with the words). As relayed, it settles:
+  - The driver is the CI speed crew's own work item in its own worktree, outside this branch and outside this
+    iteration's capacity. Its first slice is Claude Code on Windows with a scripted model in place of the real one.
+  - Not in beta45: Codex, Linux, a CI job for the real-host layer, and a real model.
+  - T014 is this crew's part only (the task table). T015 keeps the stored snapshot walked by layer 1; a real-host
+    run of that snapshot is the driver's next slice, not this iteration's.
+  - The two crews agree the case-file format directly; everything else between them goes through the reviewer
+    session.
+- **One stop of the scratch walk joins, at 0.25.** The CI speed crew's scripted walk of beta44 on Claude Code met
+  nine things (drift log, DRIFT-008). Three were stops with a way through. The reviewer session ruled that one
+  joins, T020, a text change, and that the plan shows it here for the maintainer to approve or strike with the plan
+  verdict. The other two go to the release after, beside T009.
+
 **Order and dependencies.**
 
 - T001 first: one changed product line and one new test file, with no dependency on any other task. It is not
@@ -95,8 +116,8 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
 - T003 after T001 (its test uses the same landing path). T017 after T001 and T012 (the same store, and its
   reproductions use the layer 1 driver). T006 and T011 after T005 (the typed stop line must work before the sign-off
   reads deferrals and before the command's write is removed). T008 and T010 after T004 (the same file).
-- T019 after T012 and T017. T014 depends on the CI speed crew's driver. T015's layer 2 part depends on T014. T016
-  last.
+- T019 after T012 and T017. T014's cases are written beside the fixes; its run on the release candidate needs the
+  CI speed crew's driver to exist (Notes, with the fallback). T020 and T016 last.
 
 ## Effort Model
 
@@ -106,18 +127,18 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
 | Capacity per Iteration | 21 | The cap in .specrew/iteration-config.yml, raised from 20 for this iteration (Notes). |
 | Iteration Bounding | scope | Scope fixed by the plan verdict. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | 20.5 planned against this iteration's 21 (Notes). |
+| Overcommit Threshold | 1.0 | 20.75 planned against this iteration's 21 (Notes). |
 | Defer Strategy | manual | Any deferral is the maintainer's decision. |
 | Calibration Enabled | true | Iteration 001: 19 planned, 21.0 actual on tasks, and 17 review rounds against 3 planned. |
 
 ## Concurrency Rationale
 
-- **Roster:** Spec Steward, Planner, Implementer, Reviewer (codex, then copilot), Retro Facilitator; the CI speed
-  crew for the layer 2 driver.
+- **Roster:** Spec Steward, Planner, Implementer, Reviewer (codex, then copilot), Retro Facilitator. The CI speed
+  crew builds the real-host driver as its own work item, outside this plan.
 - **Conflict risk:** medium. T004, T008 and T010 change the validator; T002 and T006 change the boundary sync; T005,
   T006 and T011 change how a review ends; T001, T003 and T017 change the authority stores.
-- **Recommendation:** serial, in the order above: T001; T012; T017; T002 to T011 with T013's case beside each; T019;
-  T015; T014 when the driver lands; T016.
+- **Recommendation:** serial, in the order above: T001; T012; T017; T002 to T011 with T013's and T014's cases beside
+  each; T019; T015; T020; T014's run when the driver and the candidate exist; T016.
 
 ## Phase Baseline
 
@@ -125,23 +146,24 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
 | ----- | ---------------- | ----- |
 | Planning | done | Amendment 3 to the spec; no workshop lens is reopened and no design analysis is written (Notes) |
 | Discovery/Spikes | outside this plan | The walk spike is the CI speed crew's, done on 2026-12-26 |
-| Implementation | 20.5 | T001 to T006, T008, T010 to T017, T019 |
+| Implementation | 20.75 | T001 to T006, T008, T010 to T017, T019, T020 |
 | Review | budget | 4 rounds, codex then copilot (feature plan, Review budget) |
 | Rework | outside the cap | About 2 points per round, as feature 203's retro measured |
 
 ## Traceability Summary
 
-- **Requirement scope:** FR-059 to FR-064, FR-066, FR-068 to FR-070 (Amendment 3; FR-070 for the authority and hook
-  path and its proof), FR-022, FR-048 (reworded).
+- **Requirement scope:** FR-059 to FR-064, FR-066, FR-068 to FR-071 (Amendment 3; FR-070 for the authority and hook
+  path and its proof; FR-071 joined on the evening of 2026-12-26), FR-022, FR-048 (reworded).
 - **User stories represented:** US3, US5.
 - **Retired by Amendment 3:** FR-031.
 - **In only if the walk meets them, each by the maintainer's decision at that time:** FR-016, FR-019, FR-020,
   FR-054, FR-055, FR-056, and entry E134 (the reviewer cannot start Codex from the command file npm wrote).
 - **Moved after this iteration, confirmed by the maintainer's answer read at 14:20 local on 2026-12-26:** FR-065,
   FR-067, FR-018, FR-021, FR-032, and FR-070 outside the authority and hook path.
-- **After this iteration:** every other requirement of the earlier iterations 2 to 5; the two major findings of
-  round 17 (DRIFT-002); E136, E132, E137 and E135 (DRIFT-003); D-3, D-7 and D-9 (D-9 moves in if the walk's project
-  lints its own Markdown, by the same rule).
+- **After this iteration:** every other requirement of the earlier iterations 2 to 5, entry E109 (a warning at
+  every boundary) among them; the two major findings of round 17 (DRIFT-002); E136, E132, E137 and E135
+  (DRIFT-003); D-3, D-7, D-9 and D-11 (D-9 moves in if the walk's project lints its own Markdown, by the same
+  rule); and the scratch walk's findings other than its fourth (DRIFT-008), two of them beside T009.
 - Every task traces to a requirement and a story; every requirement in scope has at least one task.
 
 ## Notes
@@ -149,7 +171,7 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
 - **The condition that goes with the review budget**: after the plan verdict nothing joins this iteration except a
   stop the walk itself meets, each by the maintainer's decision. Iteration 001's 17 rounds mostly followed entries
   taken in while it ran.
-- **Capacity**: 21 for this iteration, by the maintainer's answer above; 20.5 planned. The project default in
+- **Capacity**: 21 for this iteration, by the maintainer's answer above; 20.75 planned. The project default in
   `.specrew/iteration-config.yml` is set to 21 with a dated override note that names this decision and the
   obligation to restore 20 when this iteration closes. The validator refuses 20.5 planned under a default of 20
   ("plan.md is over capacity") and refuses a plan capacity that differs from the configured value ("does not match
@@ -179,20 +201,36 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
   whose zone is not changed.
 - **T011 takes a route away**: a human in a plain terminal can today record the acceptance of a campaign review's
   findings with the command; after T011 only their typed stop line does. The maintainer chose this knowing it.
-- **T014** assumes the CI speed crew's driver can type into a host session through a pseudo-terminal, as its spike
-  measured on both hosts. If it cannot, T014 is redrawn. The spike's own open points (a sign-in and a spending cap
-  for a real-model walk, a stored secret in CI, typing approval lines into a throwaway project) are the
-  maintainer's and are not decided here.
+- **What beta45's release test proves, and what it does not** (T014). It proves that on Claude Code on Windows,
+  with the release candidate as packed, a human's typed lines are recorded and the lifecycle advances through its
+  stages and through this iteration's fixed refusals, read from stored records and exit states. The agent's steps
+  are scripted, so it does not prove that a real model finds its way; and it does not cover Codex, Linux or a CI
+  run of the real-host layer. Layer 1 (T012, T013) covers both hosts' record shapes in CI on every push.
+- **T014's size** stays 2.0: about 1.0 for the case files and 1.0 for the run on the candidate and the reading of
+  what it shows. The crew does not own the format or the scripted agent's steps. A case that needs an agent step
+  the driver does not have stays a layer 1 case only, and is named in the task's record.
+- **T014 depends on the CI speed crew's driver.** If the driver is late, the fallback for beta45 is layer 1 plus
+  that crew's scratch walk repeated on the candidate, and the maintainer decides at that point whether that is
+  enough to tag.
+- **The walk's scripted agent does what the guidance says** at review sign-off (it pastes the independent-review
+  block and classifies each Gap Ledger entry), so that the walk's last expectation, the project passing its own
+  governance check after closeout, can hold. Whether sign-off should refuse without them is not decided here.
+- **Two expectations written into T012 at no cost**, from the scratch walk: a preflight-only success is never read
+  as proof that the sync will pass; and whether an approval was opened is read from the pending-verdict artifact,
+  not from the sync's "success" field.
+- **E134** (the reviewer cannot start Codex from the command file npm wrote) was to come in only if the walk's Codex
+  reviewer on Windows met it. Beta45's walk has no Codex reviewer, so the walk cannot meet it; it stays after this
+  iteration unless a user reports it.
 - **A rule for every driven host run** (the reviewer session, 2026-12-26, after a driven Codex test answered a
   first-run screen that changed the machine): the driver types only on a screen it recognises; an unknown screen
   ends the run with no keystroke. A host's first-run screen that acts on the machine outside the private home
-  (Codex's sandbox setup on Windows is one) is answered with the choice that changes nothing on the machine. Whether
-  the Codex walk on Windows runs on a developer's machine at all, or only on a CI runner or a throwaway virtual
-  machine, is decided from the CI speed crew's design note, with the maintainer's word.
+  (Codex's sandbox setup on Windows is one) is answered with the choice that changes nothing on the machine. A
+  Codex walk is not in beta45; where one may run at all is decided later, with the maintainer's word.
 - **Three findings of the spike, recorded in DRIFT-001 and not planned as fixes**: a project's hook can load its
   core code from an older installed module of the same version number (a case in T015; a fix only if the walk
   meets it); a program can mark its own message as the human's on Claude Code (a hole, for the release after); a
-  line typed while the crew is busy reaches the prompt hook with the previous turn's id (a walk step in T014).
+  line typed while the crew is busy reaches the prompt hook with the previous turn's id (a case in T014 if the
+  driver can type while the agent works; otherwise for its next slice).
 - **Live hooks**: this worktree's hooks run the pinned engine. T001's fix reaches them only when the maintainer
   advances the pin after a full sweep. Until then this machine, east of UTC, may refuse its own item deferrals; the
   pinned copy was not checked for the line.

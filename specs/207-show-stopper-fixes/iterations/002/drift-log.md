@@ -22,12 +22,12 @@
 
 ## Summary
 
-**Total drift events**: 7
-**Resolution rate**: 86% (6/7 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 8
+**Resolution rate**: 88% (7/8 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
-evidence, which the maintainer can overrule; DRIFT-002 open until the two findings' recorded destination agrees
-with the maintainer's decision)
+evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
+driver; DRIFT-002 open until the two findings' recorded destination agrees with the maintainer's decision)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -356,6 +356,50 @@ with the maintainer's decision)
 - **Class closure**: NONE — D-11 is placed after this iteration; the walk's older-beta variant (T015) carries the
   case, and this ruling covers only the crew's own pushes.
 - **Effort**: records; none.
+
+### DRIFT-008 — The real-host driver goes to the CI speed crew by the maintainer's words, T014 and T015 are redrawn, and the scratch walk's nine findings are placed (records, iteration 2)
+
+- **The scratch walk**: on 2026-12-26, 14:00 to 14:49 local, the CI speed crew walked the packed 0.40.0-beta44
+  through all nine approvals on Claude Code 2.1.358 on Windows, in a throwaway project with a private home and a
+  scripted model on the local machine. Every approval was typed in the terminal and recorded from the typed line. A
+  live review round with a scripted reviewer ran inside it. Measured by that crew; nothing run by this crew.
+- **The mismatch**: this plan gave the real-host layer (T014) 2.0 points for a real Claude Code session and a real
+  Codex session. The CI speed crew sizes the driver at about 20 points in all and about 9 for the smallest slice
+  that is still a release test. And after a driven Codex test changed that machine on 2026-12-26, a Codex walk
+  cannot run on a developer's Windows machine.
+- **The maintainer's words**, typed in the reviewer session's window at 21:45 local on 2026-12-26 and relayed: "yes,
+  CI speed crew builds the driver". What it settles, as relayed, is in plan.md under the two changes of that
+  evening.
+- **The redraw**: T014 is this crew's part only, at 2.0 (case files in the CI speed crew's format, and the run on
+  the release candidate). T015 keeps the stored snapshot walked by layer 1, at 1.5, with two cases added (an
+  installed module older than the project; D-11). FR-048's second layer is reworded for beta45 in the
+  specification.
+- **The nine findings of the scratch walk**, judged by the crew against this feature's list and ruled by the
+  reviewer session on 2026-12-26 (sent before 21:45 local):
+  1. A closed iteration can fail the governance check afterwards (an unclassified Gap Ledger entry "None."; the
+     independent-review block missing), though sign-off and both closeouts accepted it. A hole; which side is
+     right is not settled. After this iteration. For beta45 the walk's scripted agent does what the guidance says.
+  2. An empty iteration plan opened the plan approval, and a retro still holding template text opened the retro
+     approval. A hole. Its fix adds a check, so it waits under the freeze.
+  3. The design template records a phrase for the human that Specrew answers with "nothing was recorded". Ease of
+     use; the choice is not lost. After this iteration.
+  4. The closeout guidance says to set the state file to complete, and the closeout gate refuses on that. A stop
+     with a way through, as that crew reports it; not read or run by this crew. **Joins as T020 at 0.25
+     (FR-071)**, a text change, shown in the plan for the maintainer to approve or strike.
+  5. The preflight-only run said success where the real sync refused, twice at iteration closeout. Known as a
+     class (iteration 001 DRIFT-095; T006 covers the sign-off gate only). After this iteration, beside T009.
+  6. The sync reports success when it did not open the approval; only a warning says so. It is the result
+     contract as ruled in iteration 001. After this iteration.
+  7. A "handoff-block-missing" warning at every stage: entry E109 of iteration 001, whose accepted fix was placed
+     in the earlier iteration 2. Noise. After this iteration.
+  8. Sign-off accepts a review record the retro scaffold cannot read (no Task Verdicts table). D-4's family. After
+     this iteration, beside T009.
+  9. One slow spell (a hook at 57 s, the Stop hook cancelled at 97 s), handled well by the product and not
+     repeated. Noise for now; T012 records hook times.
+- **Two expectations for T012 at no cost**, from findings 5 and 6: a preflight-only success is never read as proof,
+  and whether an approval was opened is read from the pending-verdict artifact.
+- **Class closure**: NONE — a planning record. T014's case files and T015's snapshot are the mechanisms, when built.
+- **Effort**: records; none. The plan goes from 20.5 to 20.75 of 21.
 
 <!--
   Every new ### DRIFT-... event includes:

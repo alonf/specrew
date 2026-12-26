@@ -66,8 +66,8 @@ by its title and the text shown with it:
 4. On how to start: "Open the plan, as drafted (Recommended)" - "The crew commits the plan and shows you the plan
    packet in the 207 window; plan, tasks and before-implement approvals are yours to type. One release, with the
    walk." (A last sentence about one downstream project is left out here.) The question quoted 18.5 points, the
-   figure before the first answer planned E218's fix; with it the iteration was 19.5, and it is 20.5 of 21 after
-   the rule and the fifth decision below.
+   figure before the first answer planned E218's fix; with it the iteration was 19.5, it is 20.5 of 21 after the
+   rule and the fifth decision below, and 20.75 with the item shown after the sixth.
 
 **A design rule for the iteration.** The maintainer's words, typed in the reviewer session at 13:57 local on
 2026-12-26 and relayed: "All the Specrew script must use UTC as its time and only when sending messages to the user
@@ -87,21 +87,39 @@ marked in brackets):
   the multi-requirement deferral fix that hit [a downstream project] stays in. 20.5 of 21. Four small items with
   easy workarounds wait for the release after."
 
+**The sixth decision, on who builds the real-host driver.** On the evening of 2026-12-26 the CI speed crew, which
+had walked beta44 through all nine approvals on Claude Code with a scripted model, sized the driver at about 9
+points for the smallest slice that is still a release test; iteration 002's plan had given the whole real-host
+layer 2.0. The reviewer session proposed that the CI speed crew build the driver as its own work item. The
+maintainer's words, typed in the reviewer session's window at 21:45 local and relayed: "yes, CI speed crew builds
+the driver". As relayed, the driver is outside this feature's branch and this iteration's capacity; its first slice
+is Claude Code on Windows with a scripted model; Codex, Linux, a CI job for the real-host layer and a real model are
+not in beta45; this feature's crew writes the human's lines and the expectations for its fixes and runs them on the
+release candidate before the tag.
+
+**One item joins from that walk, for the maintainer's verdict with the plan.** The scratch walk met a stop at the
+iteration closeout: the closeout guidance tells the agent to write a state the closeout gate refuses. The reviewer
+session ruled that its fix, a text change of 0.25, is shown in iteration 002's plan for the maintainer to approve
+or strike there. It is FR-071.
+
 **What changes in this specification.**
 
-- **New**: FR-059 to FR-070, under "Amendment 3" in the requirements below.
-- **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, on Claude Code and Codex,
-  with a stored project in an older beta's state, on the release candidate as packed.
+- **New**: FR-059 to FR-071, under "Amendment 3" in the requirements below.
+- **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, with a stored project in an
+  older beta's state, on the release candidate as packed. In beta45 its real-host layer is Claude Code on Windows
+  with a scripted model (the sixth decision).
 - **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
   line; with FR-064 it no longer does.
 - **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
-  human's line counts, with its proof; and from the earlier split FR-022 and FR-048. 20.5 points of this
+  human's line counts, with its proof; FR-071; and from the earlier split FR-022 and FR-048. 20.75 points of this
   iteration's 21 (iteration 002's plan).
 - **Moved after iteration 2 to make room for FR-070, confirmed by the fifth decision**: FR-065, FR-067, FR-018,
   FR-021, FR-032, and FR-070 for the rest of the code (iteration 002 DRIFT-005).
 - **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
   FR-020, FR-054, FR-055, FR-056, and entry E134.
-- **After iteration 2**: every other requirement the earlier split placed in iterations 2 to 5. They belong to the
+- **After iteration 2**: every other requirement the earlier split placed in iterations 2 to 5, and the entries
+  accepted for the earlier iteration 2 that this amendment does not name (E109, a warning at every boundary, is
+  one). They belong to the
   release after beta45, with the ease-of-use work, where the walk measures them. Whether that work is a later
   iteration of this feature or another feature is not decided. The iteration column of the traceability table and
   the capacity text below are replaced by this amendment for iterations 2 to 5.
@@ -589,8 +607,10 @@ skill literally.
   - Layer 1 drives the product's own hook program in each host's real order, with records in that host's shape. It
     runs in CI on every push, with one variant in a time zone east of UTC. For every refusal iteration 2 fixes, it
     starts from the refused state, does what the refusal says, and MUST reach the next step.
-  - Layer 2 drives a real Claude Code session and a real Codex session from the workshop to the next iteration's
-    review. It asserts on stored records and exit states, never on the agent's wording.
+  - Layer 2 drives a real host session from the workshop to the next iteration's review. It asserts on stored
+    records and exit states, never on the agent's wording. In beta45 it is Claude Code on Windows with a scripted
+    model in place of the real one, on a driver built outside this feature (Amendment 3, the sixth decision);
+    Codex, Linux, a CI run of this layer and a real model come after beta45.
   - One variant walks a stored project in an older beta's state.
 
   The wording approved at clarify (a replay on Windows with Claude Code and the deterministic fake reviewer) is
@@ -659,6 +679,9 @@ skill literally.
   read through the existing time readers, never through a rendered string and never by assuming the machine's zone.
   The proof is tests, not a gate: the time-handling tests and layer 1 of the walk MUST run with the zone east and
   west of UTC, on Windows and on Linux. No refusal, form or typed line comes from this requirement.
+- **FR-071** (the scratch walk's fourth finding, 2026-12-26): The guidance Specrew gives an agent for the iteration
+  closeout MUST NOT tell it to write a state that the closeout gate then refuses. The fix is a change of text; no
+  check is added.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -690,7 +713,7 @@ skill literally.
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
 | US5 (Amendment 3) | E221, D-8, D-10, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
-| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6 | FR-060, FR-062, FR-065 to FR-068 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
+| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding | FR-060, FR-062, FR-065 to FR-068, FR-071 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
 
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
 two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2

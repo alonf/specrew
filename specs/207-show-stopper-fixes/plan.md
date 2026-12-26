@@ -122,10 +122,15 @@ verdict on this plan.
 Iteration 1 closed on 2026-12-25 at 21.0 actual task points. By the maintainer's decisions of 2026-12-26 (spec.md,
 Amendment 3), beta45 is a short release and iteration 2 is no longer the list above. It is:
 
-- **Iteration 2, 20.5 of 21 — the blockers beta44 met on real projects, the walk, and the UTC rule on the authority
+- **Iteration 2, 20.75 of 21 — the blockers beta44 met on real projects, the walk, and the UTC rule on the authority
   path.** E221 0.5, E220 2, D-8 with D-10 1.5, D-5 1.5, E219 1, E216 1.5, D-1 0.5, D-6 with E16 1, E218 1 (nine fix
-  tasks, 10.5); the walk in two layers with its older-beta variant 7.0; the release text 0.5; the maintainer's UTC rule
-  (FR-070) on the authority and hook path 1.5 and its proof 1.0. The tasks are in `iterations/002/plan.md`.
+  tasks, 10.5), and the closeout guidance text 0.25 (FR-071, shown for the maintainer's verdict with the plan); the
+  walk in two layers with its older-beta variant 7.0; the release text 0.5; the maintainer's UTC rule (FR-070) on
+  the authority and hook path 1.5 and its proof 1.0. The tasks are in `iterations/002/plan.md`.
+- **The real-host driver is not this feature's**: by the maintainer's words of 21:45 local on 2026-12-26 ("yes, CI
+  speed crew builds the driver", relayed), the CI speed crew builds it as its own work item. This feature writes
+  the human's lines and the expectations for its fixes and runs them on the release candidate. In beta45 the
+  real-host layer is Claude Code on Windows with a scripted model.
 - **Moved after iteration 2 to make room for the UTC rule**: E217 0.5, D-4 with E09 0.5, D-2 with E11 0.5, E33 0.5,
   and the UTC rule for the rest of the code 1.0.
 - **The size is the maintainer's decision**: asked how large iteration 2 may be, they chose "21 points
