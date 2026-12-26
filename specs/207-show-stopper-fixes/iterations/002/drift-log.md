@@ -23,10 +23,10 @@
 ## Summary
 
 **Total drift events**: 6
-**Resolution rate**: 67% (4/6 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
-iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-002
-open until the two findings' recorded destination agrees with the maintainer's decision; DRIFT-006 open until the
-maintainer says how the red run is handled)
+**Resolution rate**: 83% (5/6 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
+the failed job rerun on the maintainer's decision and green; DRIFT-002 open until the two findings' recorded
+destination agrees with the maintainer's decision)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -286,6 +286,24 @@ maintainer says how the red run is handled)
 - **What the crew did**: stopped. The push word's first condition is that the previous push is green, so nothing more
   is pushed, the plan sync is not run and no plan packet is shown. No rerun: a rerun of a red run needs the
   maintainer's word. Reported to the reviewer session with this output.
+- **The maintainer's decision**, given in the reviewer session's question dialog (asked 14:30 local, read 21:31 local
+  on 2026-12-26) and relayed to the crew with the words.
+  - The question: "CI on the 207 plan push is red in 1 job of 8: the known flaky journal concurrency test on Linux
+    (one writer waited 0.14 s too long, then recovered; all 4,000 records were written). The push changed only spec
+    and plan files. Your push word requires the previous push to be green, so the crew is stopped before the plan
+    packet. How should it continue?"
+  - The chosen option: "Rerun, and allow it for this test (Recommended)", shown with: "The crew reruns the failed job
+    now. From now on, when only this known journal concurrency test fails, the crew may rerun that job once by itself
+    and reports it; a second red comes to you. The flake itself gets a finding for the release after."
+- **The rerun**: the failed job only, attempt 2 of run 51946404024, started 21:31 local and green at 21:37 local
+  (job 160769806418). With it all three runs on `468abe9d0` are green, and the push word's first condition holds
+  for the next push.
+- **The standing allowance from that answer**: when a run is red in the journal fault-injection concurrency test
+  alone (`tests/unit/journal-fault-injection.tests.ps1`, case (e)) and nothing else, the crew may rerun that job once
+  by itself and reports it afterwards to the reviewer session with the run id and the assertion. A second red of the
+  same run, or any other failing test in it, stops the crew and goes to the maintainer as before. It covers no other
+  test. The crew reads it as covering this branch during iteration 002.
+- **For the release after beta45**: a finding for the flake itself. This was its fourth sighting.
 - **Seen in the same output, for T017**: the recovered health records carry `first_seen` as "12/26/2026 12:17:06", a
   time with no zone, where the degraded record carries it with its offset. It is a stored time that went through a
   rendered string, in the hook dispatcher's journal health record: one more place for the UTC sweep's list.
