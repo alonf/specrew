@@ -22,13 +22,14 @@
 
 ## Summary
 
-**Total drift events**: 9
-**Resolution rate**: 89% (8/9 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 11
+**Resolution rate**: 82% (9/11 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
-driver; DRIFT-009, the task ids kept and the task list written so that they cannot be misread; DRIFT-002 open
-until the two findings' recorded destination agrees with the maintainer's decision)
+driver; DRIFT-009, the task ids kept and the task list written so that they cannot be misread; DRIFT-010, the
+lint scope before a push; DRIFT-002 open until the two findings' recorded destination agrees with the maintainer's
+decision; DRIFT-011 open until T003's and T005's reproductions)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -421,8 +422,47 @@ until the two findings' recorded destination agrees with the maintainer's decisi
 - **The other way**, if the maintainer prefers it: renumber iteration 002's tasks to T013 to T029 in the plan, the
   task list, the specification's and the drift log's mentions, and tell the CI speed crew. It changes labels only,
   in an approved plan, so it is theirs to ask for.
+- **The reviewer session's ruling** (2026-12-26, after the push of the task list): keep the approved ids and the
+  "002 T001" form; renumbering changes labels in an approved plan and in the case folder agreed with the CI speed
+  crew, for no gain to a user. The tasks packet showed both ways; the maintainer approved the task list at 23:26
+  local with no instruction, so the ids stay.
+- **Checked by run** in the real checkout on `1d8380a4a` (both are reads; the working tree was the same before and
+  after): the progress reader gives iteration 002 no ledger yet, 0 complete and 17 pending (T001 to T006, T008,
+  T010 to T017, T019, T020), and iteration 001 12 complete and 0 pending. The dashboard names iteration 002 as the
+  active one with the tasks verdict waiting, 39.8 points planned in the feature and 19 delivered.
 - **Class closure**: NONE — a planning error of the crew. Nothing in the product checks that a later iteration's
   ids continue; whether it should is not proposed here (it would be a new rule).
+- **Effort**: records; none.
+
+### DRIFT-010 — Three old lint errors in the decisions ledger stopped the crew's own check before a push; the lint scope is CI's (records, iteration 2)
+
+- **What happened**: the crew's gate before the push of `1d8380a4a` linted every changed Markdown file and stopped
+  on `.squad/decisions.md`: three errors at lines 30209, 30541 and 30558, in entries of 2026-11-10 (a heading with
+  no blank line above it; two lists with no blank line around them). None is in the 28 lines the plan sync added.
+- **CI's own lint step** ignores that folder and the deployed extension folder (`specrew-ci.yml`, the lint step).
+- **The reviewer session's ruling** (2026-12-26): the maintainer's condition "markdownlint passes first" means the
+  lint CI enforces, on the files CI lints. The crew's gate now lints the same files. The three old lines do not hold
+  a push and old ledger entries are not edited.
+- **Class closure**: NONE — the ledger is written by the product; whether its writer should produce lint-clean
+  entries is not in this iteration.
+- **Effort**: records; none.
+
+### DRIFT-011 — Two facts measured on beta44 by the CI speed crew that touch T003 and T005 (records, iteration 2)
+
+- **Where they come from**: the CI speed crew ran the crew's first real-host case on the packed 0.40.0-beta44 on
+  2026-12-26 (Claude Code on Windows, scripted model). Measured by that crew; not read or run here.
+- **A refused iteration-closeout sync exits 0.** With open hardening items it opens no approval and changes no
+  history. The walk's cases therefore expect no pending approval and unchanged history, never an exit state. It
+  agrees with the scratch walk's sixth finding (DRIFT-008).
+- **That refusal offers no deferral line.** Its text names only the two ways to edit the gate file. T003 is worded
+  "the line the closeout refusal offers works", from D-8 as relayed and read. T003's first commit, its
+  reproduction, will show where a human gets the deferral line today. If the refusal offers none, that is reported
+  before any fix; adding the line to the refusal's text is new text in a message, and under the freeze it is the
+  reviewer session's and the maintainer's to rule.
+- **A review round with one major finding, with budget left, printed no line to type in the review's output.** The
+  line that ends a review (E219, T005) is offered at the stop, not in that output; T005's case takes it from where
+  the stop writes it.
+- **Class closure**: NONE — planning facts; the reproductions of T003 and T005 settle them.
 - **Effort**: records; none.
 
 <!--
