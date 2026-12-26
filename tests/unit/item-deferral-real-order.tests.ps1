@@ -190,10 +190,10 @@ try {
     }
 }
 finally {
+    Exit-SpecrewPrivateTestHome $privateHome
     foreach ($name in $savedEnvironment.Keys) {
         if ($null -eq $savedEnvironment[$name]) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue } else { [Environment]::SetEnvironmentVariable($name, [string]$savedEnvironment[$name]) }
     }
-    Exit-SpecrewPrivateTestHome $privateHome
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
