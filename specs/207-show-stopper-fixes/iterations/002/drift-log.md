@@ -22,12 +22,13 @@
 
 ## Summary
 
-**Total drift events**: 8
-**Resolution rate**: 88% (7/8 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 9
+**Resolution rate**: 89% (8/9 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
-driver; DRIFT-002 open until the two findings' recorded destination agrees with the maintainer's decision)
+driver; DRIFT-009, the task ids kept and the task list written so that they cannot be misread; DRIFT-002 open
+until the two findings' recorded destination agrees with the maintainer's decision)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -400,6 +401,29 @@ driver; DRIFT-002 open until the two findings' recorded destination agrees with 
   and whether an approval was opened is read from the pending-verdict artifact.
 - **Class closure**: NONE — a planning record. T014's case files and T015's snapshot are the mechanisms, when built.
 - **Effort**: records; none. The plan goes from 20.5 to 20.75 of 21.
+
+### DRIFT-009 — Iteration 002's task ids start again at T001, against what the task list said (the crew's error at plan drafting; records, iteration 2)
+
+- **What the task list said**: the head of `tasks.md`, written at iteration 001's tasks stage, says later iterations
+  get their tasks "continuing the numbering". Iteration 001 used T001 to T012.
+- **What the crew did**: drafted iteration 002's plan with ids from T001 again. The plan was shown and approved with
+  them on 2026-12-26. The crew saw the mismatch at the tasks stage, after the verdict. Earlier features of this
+  repository continued their numbering across iterations.
+- **What the product does with it** (READ, `scripts/internal/task-progress.ps1`): the feature's `tasks.md` is read
+  as iteration 001's task list; its checkbox lines give status hints for the first iteration only, and a later
+  iteration's state comes from its own plan and ledger. The reader takes the last checkbox line for an id, so a
+  second, unchecked T001 in that file would read as iteration 001's T001. A closed iteration's state file is not
+  rewritten from it (iteration 001's T005).
+- **What was done**: the ids are kept, because the approved plan is the authority for them and the ledger is one
+  file for each iteration. Iteration 002's entries in `tasks.md` are written without checkbox lines; their state
+  is in the plan's task table and the ledger. In commits and records a task of this iteration is written with its
+  iteration ("002 T001"). The sentence at the head of `tasks.md` now says what happened.
+- **The other way**, if the maintainer prefers it: renumber iteration 002's tasks to T013 to T029 in the plan, the
+  task list, the specification's and the drift log's mentions, and tell the CI speed crew. It changes labels only,
+  in an approved plan, so it is theirs to ask for.
+- **Class closure**: NONE — a planning error of the crew. Nothing in the product checks that a later iteration's
+  ids continue; whether it should is not proposed here (it would be a new rule).
+- **Effort**: records; none.
 
 <!--
   Every new ### DRIFT-... event includes:
