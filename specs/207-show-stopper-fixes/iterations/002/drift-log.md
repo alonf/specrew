@@ -22,14 +22,15 @@
 
 ## Summary
 
-**Total drift events**: 11
-**Resolution rate**: 82% (9/11 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 13
+**Resolution rate**: 77% (10/13 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
 driver; DRIFT-009, the task ids kept and the task list written so that they cannot be misread; DRIFT-010, the
-lint scope before a push; DRIFT-002 open until the two findings' recorded destination agrees with the maintainer's
-decision; DRIFT-011 open until T003's and T005's reproductions)
+lint scope before a push; DRIFT-012, T001 done; DRIFT-002 open until the two findings' recorded destination agrees
+with the maintainer's decision; DRIFT-011 open until T003's and T005's reproductions; DRIFT-013 open, the
+maintainer's to decide)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -463,6 +464,75 @@ decision; DRIFT-011 open until T003's and T005's reproductions)
   line that ends a review (E219, T005) is offered at the stop, not in that output; T005's case takes it from where
   the stop writes it.
 - **Class closure**: NONE — planning facts; the reproductions of T003 and T005 settle them.
+- **Effort**: records; none.
+
+### DRIFT-012 — T001 done: a typed item deferral is recorded east of UTC (implementation record)
+
+- **The maintainer's instruction** (typed in the crew's window after the before-implement verdict of 00:08:54 local
+  on 2026-12-27): "No push, stop after T001". Every commit of this task is local; the branch on the remote is at
+  `66fd2ac70`. The crew stops after this record and goes on at the maintainer's word.
+- **Red**: `c0ad25ae5`, 30 of 30 on Windows at UTC+2. The new suite, `tests/unit/item-deferral-real-order.tests.ps1`,
+  runs the product's hook program as the hosts run it: the prompt hook before the host writes the message, then the
+  host's record, then the turn end. It does so with Claude Code and Codex record shapes, for the hardening, the task
+  and the requirement line. Each line was refused at the prompt hook with "the human did not type this line", the
+  capture was renamed `.refused`, and the turn end landed nothing. That is E221 as the downstream project met it.
+- **Fix**: `eebc63752`, 30 of 30. One line in `Invoke-SpecrewItemDeferralLanding`
+  (`scripts/internal/bootstrap/HumanAuthorityStore.ps1`): the capture's time is read through the store's own reader,
+  `ConvertTo-SpecrewAuthorityInstant`, as an instant. Before, a time ending in "Z" came back from the JSON reader as
+  a date object, was cast to text with no zone and parsed as local time, so east of UTC a capture written this second
+  looked hours old and the 30-minute wait for the host's record was skipped. No rule is added or removed.
+- **The lane**: `7c6b28937`. The lane-coverage guard requires every suite to be named by a lane, so the verification
+  plan gains `f207-i002-suites` (limit 240 s; the suite took 47 to 50 s outside the review layout). The plan file is
+  outside T001's file globs in the iteration plan; it is named here so that the difference is on record.
+- **A test-only follow-up**: `c0f8699f5`. `tests/unit/test-home-isolation.Tests.ps1` failed 1 of 5: it reads a suite's
+  text for the private-home exit directly inside the finally block, and the new suite restored its environment
+  variables first. The exit now comes first. After: 5 of 5.
+- **Runs**, all exit 0 unless said (governance on the iteration's folder is red for a cause outside this task,
+  DRIFT-013):
+  - On Windows at UTC+2, on `c0f8699f5`: item-deferral-real-order 30 of 30; test-home-isolation 5 of 5;
+    every-suite-is-named-by-a-lane 96 of 96; no-automatic-variable-collisions 4 of 4.
+  - On Windows at UTC+2, on `7c6b28937`: verification-plan-failure-text 133 of 133;
+    verification-plan-active-iteration 26 of 26; path-identity 17 passed and 1 skipped; twin-copy-parity;
+    ProviderMirrorParity; deployed-extension-integrity 7 of 7; deferred-task-verdict 14 of 14; review-stop-answers,
+    the existing item-deferral suite, 119 of 119.
+  - On Linux (WSL), started with the zone at UTC as CI runs: the suite ran itself in a child process with
+    `TZ=Etc/GMT-2` and reported "+02:00 from UTC". On `c0ad25ae5`: exit 1, 30 fail and 1 passes (the forced zone took
+    effect). On `7c6b28937`: 31 of 31.
+  - Not run: macOS, and the suite inside the review layout.
+- **The home hook files**: unchanged, 19 files, before the red run, after it, after the neighbours and at the end.
+- **The ledger**: T001 was marked in progress and done through the task writer after the work, one after the other,
+  so its started and completed times are the same second (00:28:43 local on 2026-12-27) and are not the task's
+  duration. The writer created `tasks-progress.yml` with the plan's seventeen tasks and rewrote `state.md`.
+- **Not reached by this fix yet**: this worktree's own hooks run the pinned engine. A typed item deferral in this
+  project is still refused east of UTC until the maintainer advances the pin after a full sweep.
+- **Class closure**: the new suite, named in a lane, runs the real order with the zone forced east on Linux and
+  macOS. A guard against every zone-less parse of a stored time is T019's (FR-070), not this task's.
+- **Effort**: 0.5 points, as planned.
+
+### DRIFT-013 — Governance on the iteration fails from the before-implement verdict on: state.md has no phase line (found at T001's record; open)
+
+- **What was seen**: after T001's record, governance on this iteration's folder failed with "state.md is missing
+  canonical field 'Current Phase'". T001 did not cause it.
+- **Where it starts** (run in the crew's scratch clone, each commit checked out clean): on `66fd2ac70` the
+  iteration's folder passes. On `3f5d39af4`, the before-implement boundary commit, it fails with two messages:
+  missing 'Current Phase' and missing 'Iteration Status'. The only change to the iteration in that commit is
+  `plan.md`'s Status line, planning to executing, written when the verdict was captured. On `c0f8699f5` the same
+  two. In the real checkout, after the task writer wrote 'Iteration Status', one message is left: 'Current Phase'.
+- **Why the lines are absent** (read in the source, not run): the iteration scaffold writes `state.md` with six
+  fields and neither of these two. The boundary step leaves a `state.md` without a phase line as it is ("not
+  invented"). The task writer writes 'Iteration Status'; since iteration 001's T005 (FR-014) it no longer writes a
+  phase. Iteration 001 got its phase line from the old writer (iteration 001's DRIFT-003).
+- **Not known**: whether a user's project meets this. It was not reproduced on a scratch project; how a first
+  iteration of a new project gets the two lines was not examined. If it does reproduce, beta44 fails governance on
+  an iteration as soon as its implementation is approved.
+- **Effect here**: the local head cannot pass the governance checks before a push. Nothing is pushed (the
+  maintainer's instruction, DRIFT-012); the remote is at `66fd2ac70`, where the iteration passes.
+- **Not done**: no line was added to `state.md` by hand and nothing in the product was changed. Nothing joins this
+  iteration without the maintainer's decision. The validator's own hint is to add the line; a fix in the product
+  would be the scaffold writing both lines, or the validator not requiring a line that nothing writes.
+- **The crew's part**: the readiness check before the verdict ran governance while the plan still said planning.
+  The crew did not run it again on the boundary commit, so the failure was first seen one task later.
+- **Class closure**: NONE yet — open, for the maintainer.
 - **Effort**: records; none.
 
 <!--
