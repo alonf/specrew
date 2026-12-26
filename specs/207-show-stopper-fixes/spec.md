@@ -36,6 +36,72 @@ user's project. FR-058; iteration 2 grows from 18.5 to 19.5 points, still under 
 feature is 82 points. Approved with the tasks of iteration 1 at the next boundary, since no crossing of its own
 exists for it (entry E40).
 
+## Amendment 3 — 2026-12-26: Beta45 Is a Short Release, and Iteration 2 Is Re-Sorted
+
+Iteration 1 closed on 2026-12-25 and 0.40.0-beta44 was published. On its first night on real projects it stopped
+users in ways the iteration plan had not listed (entries E216 to E221 and D-1 to D-9; iteration 001 DRIFT-095 and
+iteration 002 DRIFT-001).
+
+**The direction.** The maintainer's words, typed in the reviewer session at about 03:28 local on 2026-12-26 and
+relayed: "I think that we must automate the walk, we can use the harness SDK if needed. We should also relax some
+rules - we thought that having strict rules will make a better result - but we have found that we spend most of our
+effort fighting these rules." Their answers in the reviewer session's question dialog before 03:35 local, as that
+session summarised them: preparation starts now; beta45 contains the blockers and the walk first; it lives in this
+feature as the next iteration. From this the reviewer session relayed a freeze for the iteration: no new gate, form
+or typed line until the walk is green, and where a defect has two fixes, the one that removes or loosens a rule.
+
+**The four decisions.** The reviewer session asked four questions in its dialog at about 03:50 local and read the
+answers at 13:47 local on 2026-12-26; the dialog gives no time for each answer. Each option the maintainer chose,
+by its title and the text shown with it:
+
+1. On the review command's override-block choice (E218): "Remove that route (Recommended)" - "The command no longer
+   writes the acceptance for campaign reviews. Your typed stop line (fixed in the same release) becomes the only
+   way. Adds no rule; a human in a plain terminal loses this command path."
+2. On the two major findings of review round 17, deferred to beta45 by typed lines on 2026-12-25: "The release
+   after (Recommended)" - "They move with the ease-of-use work, where typed lines are redesigned anyway. The crew
+   records your decision in the drift log; beta45 stays short." (Iteration 002 DRIFT-002.)
+3. On the five fixes placed first in the next iteration on 2026-12-17 (E136, E134, E132, E137, E135): "Crew's
+   suggestion (Recommended)" - "E134 comes into beta45 only if the walk's Codex reviewer on Windows hits it. The
+   other four move to the release after, still before 0.40.0 stable." (Iteration 002 DRIFT-003.)
+4. On how to start: "Open the plan, as drafted (Recommended)" - "The crew commits the plan and shows you the plan
+   packet in the 207 window; plan, tasks and before-implement approvals are yours to type. One release, with the
+   walk." (A last sentence about one downstream project is left out here.) The question quoted 18.5 points, the
+   figure before the first answer planned E218's fix; with it the iteration was 19.5, and it is 20.0 after the
+   rule below.
+
+**A design rule for the iteration.** The maintainer's words, typed in the reviewer session at 13:57 local on
+2026-12-26 and relayed: "All the Specrew script must use UTC as its time and only when sending messages to the user
+or accepting time from the user, they need to convert." It is FR-070. E221 is the fifth defect of this class on
+record: three are named in the header of `extensions/specrew-speckit/scripts/timestamp-read.ps1` and a fourth in
+the comment of the authority store's own time reader.
+
+**What changes in this specification.**
+
+- **New**: FR-059 to FR-070, under "Amendment 3" in the requirements below.
+- **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, on Claude Code and Codex,
+  with a stored project in an older beta's state, on the release candidate as packed.
+- **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
+  line; with FR-064 it no longer does.
+- **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
+  human's line counts, with its proof; and from the earlier split FR-022 and FR-048. 20.0 points of 20 (iteration
+  002's plan).
+- **Moved after iteration 2 to make room for FR-070, by the reviewer session's ruling of 2026-12-26, the
+  maintainer's to confirm at the plan approval**: FR-065, FR-067, FR-018, FR-021, FR-032, and FR-070 for the rest of
+  the code (iteration 002 DRIFT-005). The alternative put to the maintainer is all of it in iteration 2 with the
+  cap raised to 23.
+- **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
+  FR-020, FR-054, FR-055, FR-056, and entry E134.
+- **After iteration 2**: every other requirement the earlier split placed in iterations 2 to 5. They belong to the
+  release after beta45, with the ease-of-use work, where the walk measures them. Whether that work is a later
+  iteration of this feature or another feature is not decided. The iteration column of the traceability table and
+  the capacity text below are replaced by this amendment for iterations 2 to 5.
+- **A condition on the iteration**: after the plan verdict nothing joins iteration 2 except a stop the walk itself
+  meets, each by the maintainer's decision.
+
+This amendment changes the approved specification after its specify and clarify verdicts. As for Amendments 1 and
+2, a later iteration has no specify or clarify crossing of its own (entry E40); the amendment is shown to the
+maintainer at the plan boundary of iteration 2 and approved with that plan.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -468,9 +534,9 @@ skill literally.
 - **FR-029** (E15): A sign-off request MUST be removed when its sign-off uses it.
 - **FR-030** (E17): The turn that captures a reset line MUST say what is still owed; a reason typed after the phrase
   on the same line MUST be used as the reason; the menu MUST offer the line with its reason.
-- **FR-031** (E18): The defer line, the stop text and the sign-off refusal MUST say that a deferred gating finding
-  leaves the sign-off needing the partial sign-off line; "run a fresh review" MUST be shown only when a round can be
-  reached.
+- **FR-031** (E18): **Retired by Amendment 3** (FR-064 removes the need it described). As approved it read: the
+  defer line, the stop text and the sign-off refusal say that a deferred gating finding leaves the sign-off needing
+  the partial sign-off line; "run a fresh review" is shown only when a round can be reached.
 - **FR-032** (E33): The sign-off listing MUST name every deferred and dropped finding with its destination, and the
   retro MUST read them.
 - **FR-033** (E19): A typed stop answer that cannot be stored MUST be reported to the human in that turn on every
@@ -507,11 +573,18 @@ skill literally.
 - **FR-047** (E38): The workshop skill's steps after the last lens MUST be in an order the specify gate allows.
 - **FR-049** (E39, optional): The sign-off gate's comment that names lenses MUST follow the catalog's order, and its
   temporary exemption MUST be removed from the lens-order test.
-- **FR-048** (E34): The feature MUST be accepted by a replay of a sign-off, a retro and a closeout on a project built
-  from this feature's build, with a rework after the review record, a carried task and a deferred finding, using no
-  hand edit of a governed record, no internal script run by hand, and no refusal cleared by reading engine source.
-  The replay runs on Windows with Claude Code and uses the deterministic fake reviewer for its review round; the
-  reviewer fixture produces one finding, which is then deferred. The three-platform CI runs complete the proof.
+- **FR-048** (E34; reworded by Amendment 3): The release MUST be accepted by an automated walk of the lifecycle on a
+  project built from the release candidate as packed, using no hand edit of a governed record, no internal script
+  run by hand, and no refusal cleared by reading engine source. The walk has two layers.
+  - Layer 1 drives the product's own hook program in each host's real order, with records in that host's shape. It
+    runs in CI on every push, with one variant in a time zone east of UTC. For every refusal iteration 2 fixes, it
+    starts from the refused state, does what the refusal says, and MUST reach the next step.
+  - Layer 2 drives a real Claude Code session and a real Codex session from the workshop to the next iteration's
+    review. It asserts on stored records and exit states, never on the agent's wording.
+  - One variant walks a stored project in an older beta's state.
+
+  The wording approved at clarify (a replay on Windows with Claude Code and the deterministic fake reviewer) is
+  replaced by this one.
 
 **Amendment 1 (2026-12-05)**
 
@@ -538,6 +611,42 @@ skill literally.
 - **FR-058** (E47): No template, scaffold or deployed agent file MUST write a person's name into a user's project; the
   iteration scaffold's escalation line and the deployed charters name the maintainer's role; a test MUST check a fresh
   scaffold and the deployed charters against the self-leak deny list.
+
+**Amendment 3 (2026-12-26)**
+
+- **FR-059** (E221): A typed deferral of a task, a requirement or a hardening concern MUST be recorded by the end of
+  the turn in which it was typed, on Claude Code and on Codex, in every time zone. Times read from stored records
+  MUST be compared as instants. A test MUST drive the capture and the landing in the hosts' real order (the prompt
+  hook, then the host's record of the message, then the turn end) with the zone forced east of UTC.
+- **FR-060** (E220): When an iteration's before-implement approval is on record and the step record names another
+  iteration, a review of that iteration MUST start, or its refusal MUST name that cause and one step that makes it
+  start. The review budget MUST be recorded on the approved iteration's campaign, never on a closed iteration's. A
+  refused boundary sync MUST change no file.
+- **FR-061** (D-8): The typed hardening deferral and the iteration closeout MUST use one definition of an open
+  hardening concern, so that the line the closeout's refusal offers is accepted.
+- **FR-062** (D-5): A governance check MUST NOT fail on the records of a closed iteration, whatever the scope of the
+  run (a full run, a named target or a branch range). A closed iteration named explicitly is reported as history.
+- **FR-063** (E219): The line a review stop offers for ending the review MUST be accepted when the round found a
+  major finding.
+- **FR-064** (E216): When every open finding of the last round is deferred by the human's typed lines, the review
+  sign-off MUST be offered with no further typed line. The preflight-only run of the sign-off sync MUST reach the
+  sign-off gate, so that it reports what the real run will.
+- **FR-065** (E217): A Gap Ledger entry that wraps over several lines MUST be read as one entry at every phase.
+- **FR-066** (D-1): A deferral decision that names several requirements MUST satisfy the Gap Ledger line of each of
+  them.
+- **FR-067** (D-4): The retro scaffold MUST NOT fail when the plan's Phase Baseline table names its effort column
+  differently; it MUST warn and continue, as it does for a missing table.
+- **FR-068** (D-6): The retro scaffold MUST write no draft beside an accepted reviewer artifact, and a pending draft
+  MUST NOT be counted as changed source.
+- **FR-069** (E218): The review command's override-block choice MUST NOT record the human's acceptance of a campaign
+  review's findings; the human's typed stop line is the only way to that record. This is a removal: it adds no
+  refusal, form or typed line. The choice's branch for a degraded run stays as it is. The menu entry and the three
+  guides that describe the choice MUST say what it now does.
+- **FR-070** (the maintainer's rule of 2026-12-26): Every time Specrew stores, reads back, parses or compares MUST
+  be UTC. Local time appears only in text shown to the human and in a time the human types. A stored time MUST be
+  read through the existing time readers, never through a rendered string and never by assuming the machine's zone.
+  The proof is tests, not a gate: the time-handling tests and layer 1 of the walk MUST run with the zone east and
+  west of UTC, on Windows and on Linux. No refusal, form or typed line comes from this requirement.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -568,6 +677,12 @@ skill literally.
 | US7 (Amendment 1) | E40, E41, E43 | FR-053, FR-054, FR-057 | Implementer; Reviewer | 4 |
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
+| US5 (Amendment 3) | E221, D-8, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
+| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6 | FR-060, FR-062, FR-065 to FR-068 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
+
+Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
+two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2
+(FR-016, FR-019, FR-020 and FR-054 to FR-056 earlier, if the walk meets them).
 
 ### Key Entities
 
