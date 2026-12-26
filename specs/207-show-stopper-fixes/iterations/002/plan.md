@@ -154,6 +154,12 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
   obligation to restore 20 when this iteration closes. The validator refuses 20.5 planned under a default of 20
   ("plan.md is over capacity") and refuses a plan capacity that differs from the configured value ("does not match
   iteration-config"), so the decision could not be recorded in the plan alone, as iteration 001's raise was.
+- **A side effect of the cap change** (drift log, D-11 in DRIFT-001 and DRIFT-007): while the configured capacity
+  differs from main's, every changed-only validator run on this branch covers the whole repository, and in a
+  checkout that has run a review it fails twelve old iterations that are neither closed nor frozen. The committed
+  tree passes in a clean clone. Pushes of this iteration go by the reviewer session's ruling of 2026-12-26 (a
+  whole-repository pass in a clean clone of the commit, and a pass on this iteration's folder), which the maintainer
+  can overrule. The defect is placed after this iteration; T015's snapshot carries the case.
 - **Not reproduced yet**: D-1, D-5, D-6, D-8 and D-10 are read in the code or relayed from a downstream project.
   A task whose defect does not reproduce is reported and dropped, not fixed blind. E219 was entered at the landing,
   not through a typed line and the hook; E221 was run through the product's hook program with host-shaped records,

@@ -22,16 +22,17 @@
 
 ## Summary
 
-**Total drift events**: 6
-**Resolution rate**: 83% (5/6 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 7
+**Resolution rate**: 86% (6/7 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
-the failed job rerun on the maintainer's decision and green; DRIFT-002 open until the two findings' recorded
-destination agrees with the maintainer's decision)
+the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
+evidence, which the maintainer can overrule; DRIFT-002 open until the two findings' recorded destination agrees
+with the maintainer's decision)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
 
-### DRIFT-001 — What 0.40.0-beta44 met on its first night on real projects (E218 to E221, D-1 to D-10), and three findings of the walk spike (records, iteration 2)
+### DRIFT-001 — What 0.40.0-beta44 met on its first night on real projects (E218 to E221, D-1 to D-10), the crew's own D-11, and three findings of the walk spike (records, iteration 2)
 
 - **Where these come from**: 0.40.0-beta44 was published on 2026-12-25. That night and the next morning the reviewer
   session relayed stops from downstream projects running it, and asked the crew for scratch probes. E216 and E217 are
@@ -144,6 +145,25 @@ destination agrees with the maintainer's decision)
 - **D-9, the scaffolded Markdown lint configuration fails 35 managed files** (RELAYED). A project that lints every
   Markdown file finds problems in files Specrew manages; reformatting them risks the next update treating them as
   the user's. Placed after this iteration; it moves in if the walk's project lints its own Markdown.
+- **D-11, a change to a project-wide Specrew file makes a scoped validator run judge the whole repository, where
+  old accepted iterations fail for having no review campaign** (RUN by the crew in this repository on 2026-12-26;
+  READ at `extensions/specrew-speckit/scripts/validate-governance.ps1`, the review record's campaign check). Found
+  by the crew, not on a downstream project. D-5's family: the validator judging iterations the work is not about.
+  - What the human sees: after a change to a global-state file on a feature branch (here the capacity in
+    `.specrew/iteration-config.yml`), the changed-only run prints "full-repo (global-state-changed)" and fails every
+    older iteration whose review record says accepted and which is neither closed nor frozen: "review.md says the
+    review was accepted, but the active review campaign has no completed, valid campaign result". The iteration
+    being worked on passes.
+  - Why only in a used checkout: the check asks for a campaign result once the folder `.specrew/review/authority`
+    exists. The first review round creates it and it is not tracked. A clean checkout has none, so the same commit
+    passes there.
+  - What an agent can do: validate the iteration's own folder. Nothing makes the changed-only run pass.
+  - What still stands in the way: nothing unsafe. A check before a push, or a boundary that uses the changed-only
+    run, refuses for iterations the work is not about. Here that is twelve iterations: feature 001 iterations 002
+    and 005 to 012, feature 005 iterations 001 and 002, feature 007 iteration 002. A user project with old open
+    iterations and one review round behind it would meet the same.
+  - T004 does not reach it: T004 keeps closed iterations out of scoped runs, and these twelve are not closed and
+    the run is whole-repository. Placed after this iteration; the walk's older-beta variant (T015) carries the case.
 - **Three findings of the CI speed crew's walk spike** (measured by that crew on 2026-12-26 with Claude Code 2.1.358
   and Codex CLI 0.172.0; the first also READ here; none run by this crew). They keep the names S-1 to S-3 until an
   entry number is given.
@@ -308,6 +328,33 @@ destination agrees with the maintainer's decision)
   time with no zone, where the degraded record carries it with its offset. It is a stored time that went through a
   rendered string, in the hook dispatcher's journal health record: one more place for the UTC sweep's list.
 - **Class closure**: NONE — a sighting of a known timing-dependent test; not caused by this push.
+- **Effort**: records; none.
+
+### DRIFT-007 — The check before a push fails in the crew's checkout on twelve old iterations once the cap change is in the branch (D-11), and the reviewer session's ruling on the push evidence (records, iteration 2)
+
+- **What happened**: after the rerun was green (DRIFT-006) the crew's gate ran the changed-only validator on
+  `14b024cbe` in the real checkout and stopped before the push: exit 1, "full-repo (global-state-changed; 167
+  iterations)", twelve old iterations failing with the one campaign message, and iteration 002 of this feature
+  passing. Before the cap change (`36a13f2a0`) the same command was scoped to one iteration and passed. D-11 in
+  DRIFT-001 has the cause.
+- **What was run to tell the commits from the checkout**: a clean clone in the crew's scratch folder, whole-repository
+  run. At `a8b363c25`: 12 targets, 12 pass, exit 0. At `36a13f2a0`: 13 targets, 13 pass, exit 0. In the real
+  checkout the run on this iteration's own folder passes, exit 0. So the committed tree passes; the twelve failures
+  come from review state in the crew's checkout that is not tracked.
+- **The ruling** is the reviewer session's, given as reviewer at 21:42 local on 2026-12-26. It is not the
+  maintainer's word; the reviewer session tells the maintainer, who can overrule it, and then the crew stops pushing
+  until they say how. In the crew's words:
+  - The maintainer's condition asks that what is pushed passes governance.
+  - Before each push of this feature's iteration 002: a whole-repository pass in a clean clone of the exact commit
+    to be pushed, and a pass on this iteration's folder in the real checkout, both quoted in the push report.
+  - The changed-only run in the real checkout may fail only on those twelve iterations and only with that one
+    message. Any other failing iteration or message stops the push and goes to the reviewer session.
+  - It covers this feature's iteration 002 and ends when the cap change leaves the branch's diff from main.
+  - The two checks go into the crew's own gate script, which is not a tracked file. No tracked script changes.
+  - The plan sync is run after the push. If it refuses on those twelve iterations the crew stops and reports the
+    output, and does not work around it.
+- **Class closure**: NONE — D-11 is placed after this iteration; the walk's older-beta variant (T015) carries the
+  case, and this ruling covers only the crew's own pushes.
 - **Effort**: records; none.
 
 <!--
