@@ -22,15 +22,16 @@
 
 ## Summary
 
-**Total drift events**: 5
-**Resolution rate**: 60% (3/5 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
-iteration; DRIFT-003 and DRIFT-004, records; DRIFT-002 open until the two findings' recorded destination agrees with
-the maintainer's decision; DRIFT-005 open until the maintainer confirms what was moved)
+**Total drift events**: 6
+**Resolution rate**: 67% (4/6 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-002
+open until the two findings' recorded destination agrees with the maintainer's decision; DRIFT-006 open until the
+maintainer says how the red run is handled)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
 
-### DRIFT-001 — What 0.40.0-beta44 met on its first night on real projects (E218 to E221, D-1 to D-9), and three findings of the walk spike (records, iteration 2)
+### DRIFT-001 — What 0.40.0-beta44 met on its first night on real projects (E218 to E221, D-1 to D-10), and three findings of the walk spike (records, iteration 2)
 
 - **Where these come from**: 0.40.0-beta44 was published on 2026-12-25. That night and the next morning the reviewer
   session relayed stops from downstream projects running it, and asked the crew for scratch probes. E216 and E217 are
@@ -82,6 +83,9 @@ the maintainer's decision; DRIFT-005 open until the maintainer confirms what was
     CI runs. One changed line, run in a scratch copy: pending at the prompt, recorded at the turn end.
   - The CI speed crew's spike measured the same order on both real hosts: the human's message was never in the
     conversation file while the prompt hook ran (20 of 20) and was there when the turn-end hook started (10 of 10).
+  - The zone route on a real host, as relayed by the reviewer session on 2026-12-26: on Codex on Windows with the
+    machine's zone set to UTC, a typed hardening deferral was captured at the prompt and recorded at the turn end
+    (the decision written at 2026-12-26T11:58:36Z). Not seen by this crew.
   - Planned: T001.
 - **D-1, a deferral decision that lists several requirements is not found** (READ; RELAYED).
   - What the human sees: the validator says a deferred gap has no matching decision and asks for one new typed
@@ -124,6 +128,19 @@ the maintainer's decision; DRIFT-005 open until the maintainer confirms what was
   - What an agent can do: set the row's Status to deferred-with-approval first; the human then types the line again.
   - What still stands in the way: two rules read "open" differently for the same row.
   - Planned: T003.
+- **D-10, after a recorded hardening deferral the validator refuses the gate file twice more** (READ at
+  `extensions/specrew-speckit/scripts/validate-governance.ps1`, the gate's header checks; RELAYED from a downstream
+  project on 2026-12-26; not run). The same family as D-8.
+  - What the human sees: their typed deferral is recorded and the row reads deferred-with-approval. The validator
+    then says the gate's overall verdict must read deferred-with-approval, not ready, and that a gate-level
+    approval reference must be recorded. Neither the deferral's confirmation nor the closeout's refusal names the
+    two header fields, and the gate template's own comment says the verdict is computed. The agent stops and asks.
+  - What an agent can do: edit the two header fields by hand.
+  - What still stands in the way: a second copy of an approval the row already carries. There is one gate-level
+    reference, so two rows deferred by two decisions cannot both be named by it.
+  - Planned: inside T003, whose walk case would stop there. The gate-level reference is not asked for when every
+    deferred row names a decision with the human's approval, and the header verdict is accepted as computed or as
+    the stale `ready`. Nothing new writes into a governed file.
 - **D-9, the scaffolded Markdown lint configuration fails 35 managed files** (RELAYED). A project that lints every
   Markdown file finds problems in files Specrew manages; reformatting them risks the next update treating them as
   the user's. Placed after this iteration; it moves in if the walk's project lints its own Markdown.
@@ -230,12 +247,49 @@ the maintainer's decision; DRIFT-005 open until the maintainer confirms what was
 - **The reviewer session's ruling** (2026-12-26, after the crew's sizing and three options): T017 and T019 in this
   iteration, T018 after it; T007, T009, the backslash-link half of T008 and the sign-off listing half of T006 moved
   to the release after; 20.0 of 20. The three readers stay three. The alternative, all of it with the cap at 23,
-  is put to the maintainer by the reviewer session. The plan marks the moved items as the maintainer's to confirm
-  at the plan approval; this ruling is not their decision.
+  was put to the maintainer by the reviewer session.
+- **The maintainer's answer** (the reviewer session's question dialog, answer read at 14:20 local on 2026-12-26,
+  relayed with the words; a downstream project's name is left out, marked in brackets):
+  - The question: "The 207 plan for beta45 is pushed (CI running) at 20 of 20 points. Two things want room: your UTC rule (I
+    split it: the 20 time-reads that decide whether your typed line counts now, the other 75 later) and the
+    gate-header stop you just hit in [a downstream project] (0.5 point, it belongs with the hardening-deferral fix).
+    How large may iteration 002 be?"
+  - The option chosen: "21 points (Recommended)" - "The UTC split as I ruled it, plus the gate-header fix. Nothing more moves out;
+    the multi-requirement deferral fix that hit [a downstream project] stays in. 20.5 of 21. Four small items with
+    easy workarounds wait for the release after."
+  - The options not chosen: "Stay at 20" and "24 points, everything".
+- **So**: this iteration's capacity is 21 and its plan is 20.5. The split of the UTC rule and the four moved items
+  are confirmed. D-10 (DRIFT-001) is in T003 at 1.5. T008 stays in at 0.5 for D-1.
 - **Needs the maintainer's word**: a CI job step that sets the Windows runner's zone, since .NET on Windows takes no
   zone from the environment. It is a workflow change and is not written before that word.
 - **Class closure**: with T019. A test in the repository's own suite fails on a new zone-less parse outside the
   readers, and the time-handling tests run in both directions from UTC, so the sixth instance is loud.
+- **Effort**: records; none.
+
+### DRIFT-006 — CI red on the first push of iteration 002, a records-only push: the journal concurrency test on Linux, HO-206-10's fourth sighting (records, iteration 2)
+
+- **The push**: `a8b363c25..468abe9d0` at 14:16 local on 2026-12-26, on the maintainer's push word for iteration 002
+  typed in the crew's window shortly before. Three commits, eight files, all under `specs/`: Markdown and one JSON
+  record. No script, test or workflow changed. The previous push (`a8b363c25`) was green on all three workflows.
+- **The runs on `468abe9d0`**: Specrew CI 51946404043 success; Test 51946404115 success; Cross-Platform Validation
+  51946404024 failure.
+- **The failure**: one job of eight, "Deterministic fake-provider review runtime (ubuntu-latest)", step "Hook-output
+  journal concurrent append (case e) and outage buffer" (`tests/unit/journal-fault-injection.tests.ps1`), one failed
+  assertion: "[linux] (e) no degraded health transition". The macOS and Windows jobs of the same matrix passed.
+  - Case (e)'s four writers recorded every append (4,000 of 4,000, none torn or missing, nothing went to the outage
+    buffer, no unhealthy marker), and all ten concurrent dispatchers exited 0 and journaled their stop reason.
+  - The health record shows one writer degraded once at 12:17:06.56 UTC, "the journal lock stayed held past this hook
+    fire's 1000 ms wait budget", and recovered 0.14 s later. The test allows no degraded transition at all.
+- **Earlier sightings of this test**: iteration 001 DRIFT-086 (macOS, on `0f4884725` of 2026-12-24, HO-206-10's third sighting, with
+  the two before it). The specification lists the journal fault-injection concurrency sighting as out of scope, in
+  the maintainer's words of 2026-12-02: "we can leave with it".
+- **What the crew did**: stopped. The push word's first condition is that the previous push is green, so nothing more
+  is pushed, the plan sync is not run and no plan packet is shown. No rerun: a rerun of a red run needs the
+  maintainer's word. Reported to the reviewer session with this output.
+- **Seen in the same output, for T017**: the recovered health records carry `first_seen` as "12/26/2026 12:17:06", a
+  time with no zone, where the degraded record carries it with its offset. It is a stored time that went through a
+  rendered string, in the hook dispatcher's journal health record: one more place for the UTC sweep's list.
+- **Class closure**: NONE — a sighting of a known timing-dependent test; not caused by this push.
 - **Effort**: records; none.
 
 <!--

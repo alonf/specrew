@@ -39,7 +39,7 @@ exists for it (entry E40).
 ## Amendment 3 — 2026-12-26: Beta45 Is a Short Release, and Iteration 2 Is Re-Sorted
 
 Iteration 1 closed on 2026-12-25 and 0.40.0-beta44 was published. On its first night on real projects it stopped
-users in ways the iteration plan had not listed (entries E216 to E221 and D-1 to D-9; iteration 001 DRIFT-095 and
+users in ways the iteration plan had not listed (entries E216 to E221 and D-1 to D-10; iteration 001 DRIFT-095 and
 iteration 002 DRIFT-001).
 
 **The direction.** The maintainer's words, typed in the reviewer session at about 03:28 local on 2026-12-26 and
@@ -66,14 +66,26 @@ by its title and the text shown with it:
 4. On how to start: "Open the plan, as drafted (Recommended)" - "The crew commits the plan and shows you the plan
    packet in the 207 window; plan, tasks and before-implement approvals are yours to type. One release, with the
    walk." (A last sentence about one downstream project is left out here.) The question quoted 18.5 points, the
-   figure before the first answer planned E218's fix; with it the iteration was 19.5, and it is 20.0 after the
-   rule below.
+   figure before the first answer planned E218's fix; with it the iteration was 19.5, and it is 20.5 of 21 after
+   the rule and the fifth decision below.
 
 **A design rule for the iteration.** The maintainer's words, typed in the reviewer session at 13:57 local on
 2026-12-26 and relayed: "All the Specrew script must use UTC as its time and only when sending messages to the user
 or accepting time from the user, they need to convert." It is FR-070. E221 is the fifth defect of this class on
 record: three are named in the header of `extensions/specrew-speckit/scripts/timestamp-read.ps1` and a fourth in
 the comment of the authority store's own time reader.
+
+**The fifth decision, on the iteration's size.** The reviewer session asked in its question dialog and read the
+answer at 14:20 local on 2026-12-26 (relayed with the words; a downstream project's name is left out in both,
+marked in brackets):
+
+- The question: "The 207 plan for beta45 is pushed (CI running) at 20 of 20 points. Two things want room: your UTC rule (I
+  split it: the 20 time-reads that decide whether your typed line counts now, the other 75 later) and the
+  gate-header stop you just hit in [a downstream project] (0.5 point, it belongs with the hardening-deferral fix).
+  How large may iteration 002 be?"
+- The option chosen: "21 points (Recommended)" - "The UTC split as I ruled it, plus the gate-header fix. Nothing more moves out;
+  the multi-requirement deferral fix that hit [a downstream project] stays in. 20.5 of 21. Four small items with
+  easy workarounds wait for the release after."
 
 **What changes in this specification.**
 
@@ -83,12 +95,10 @@ the comment of the authority store's own time reader.
 - **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
   line; with FR-064 it no longer does.
 - **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
-  human's line counts, with its proof; and from the earlier split FR-022 and FR-048. 20.0 points of 20 (iteration
-  002's plan).
-- **Moved after iteration 2 to make room for FR-070, by the reviewer session's ruling of 2026-12-26, the
-  maintainer's to confirm at the plan approval**: FR-065, FR-067, FR-018, FR-021, FR-032, and FR-070 for the rest of
-  the code (iteration 002 DRIFT-005). The alternative put to the maintainer is all of it in iteration 2 with the
-  cap raised to 23.
+  human's line counts, with its proof; and from the earlier split FR-022 and FR-048. 20.5 points of this
+  iteration's 21 (iteration 002's plan).
+- **Moved after iteration 2 to make room for FR-070, confirmed by the fifth decision**: FR-065, FR-067, FR-018,
+  FR-021, FR-032, and FR-070 for the rest of the code (iteration 002 DRIFT-005).
 - **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
   FR-020, FR-054, FR-055, FR-056, and entry E134.
 - **After iteration 2**: every other requirement the earlier split placed in iterations 2 to 5. They belong to the
@@ -622,8 +632,10 @@ skill literally.
   iteration, a review of that iteration MUST start, or its refusal MUST name that cause and one step that makes it
   start. The review budget MUST be recorded on the approved iteration's campaign, never on a closed iteration's. A
   refused boundary sync MUST change no file.
-- **FR-061** (D-8): The typed hardening deferral and the iteration closeout MUST use one definition of an open
-  hardening concern, so that the line the closeout's refusal offers is accepted.
+- **FR-061** (D-8, D-10): The typed hardening deferral and the iteration closeout MUST use one definition of an open
+  hardening concern, so that the line the closeout's refusal offers is accepted. After the deferral is recorded,
+  the governance check MUST NOT ask for a gate-level approval reference when every deferred row names a decision
+  with the human's approval, and MUST accept the gate's header verdict when it is the computed value or `ready`.
 - **FR-062** (D-5): A governance check MUST NOT fail on the records of a closed iteration, whatever the scope of the
   run (a full run, a named target or a branch range). A closed iteration named explicitly is reported as history.
 - **FR-063** (E219): The line a review stop offers for ending the review MUST be accepted when the round found a
@@ -677,7 +689,7 @@ skill literally.
 | US7 (Amendment 1) | E40, E41, E43 | FR-053, FR-054, FR-057 | Implementer; Reviewer | 4 |
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
-| US5 (Amendment 3) | E221, D-8, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
+| US5 (Amendment 3) | E221, D-8, D-10, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
 | US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6 | FR-060, FR-062, FR-065 to FR-068 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
 
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
