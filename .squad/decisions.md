@@ -30584,3 +30584,30 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: 64bf10bd621e877625a30044b22b70c10f95d48e
 - **Recorded At**: 2026-12-25T16:34:34Z
+
+## 2026-12-26T20:08:24Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-a35a609b847c23765b0e
+- **Boundary Attempt**: plan
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 20
+- **Current Value**: 21
+- **Previous Auth Commit**: 64bf10bd621e877625a30044b22b70c10f95d48e
+- **Current Auth Commit**: 50a76a9927e3ceb49ab68dcd3c73f65659b6e21d
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-26T20:08:25Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-26T20:08:25Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-12-26T20:08:32Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 50a76a9927e3ceb49ab68dcd3c73f65659b6e21d
+- **Recorded At**: 2026-12-26T20:08:25Z
