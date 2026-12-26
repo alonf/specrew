@@ -3820,6 +3820,15 @@ function Test-StateArtifact {
                 continue
             }
 
+            # Feature 207 DRIFT-013 (FR-072): a line no Specrew writer writes is not demanded. The iteration scaffold
+            # writes state.md without these two; the boundary step leaves an absent phase line alone; the task writer
+            # writes Iteration Status at the first task mark and no phase. Demanding them failed every executing
+            # iteration of a feature numbered 13 or higher from its before-implement approval on. Present under a
+            # wrong label, each is still reported by the two checks above.
+            if ($label -in @('Current Phase', 'Iteration Status')) {
+                continue
+            }
+
             Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $statePath -LineNumber $null -Category 'canonical-schema' -Message ("state.md is missing canonical field '{0}'" -f $label) -RemediationHint ("Add the canonical metadata line '**{0}**:' to state.md." -f $label)
         }
 

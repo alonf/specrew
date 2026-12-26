@@ -249,12 +249,15 @@ $scenarios = @(
     @{
         Name              = 'state-missing-field'
         FeatureId         = '013-validator-hardening'
-        StateFixturePath  = (Join-Path $fixtureRoot 'state-noncanonical\missing-current-phase.md')
+        # Feature 207 DRIFT-013 (FR-072): this case used a state.md with no Current Phase line. No Specrew writer writes
+        # that line, so the validator no longer demands it (tests/unit/state-lines-nothing-writes.tests.ps1). The case
+        # keeps its meaning with a field the iteration scaffold does write.
+        StateFixturePath  = (Join-Path $fixtureRoot 'state-noncanonical\missing-baseline-ref.md')
         GateFixturePath   = $gateReadyFixture
         ExpectPass        = $false
-        RequiredPatterns  = @('category=canonical-schema', 'missing canonical field ''Current Phase''', 'file_path=specs/013-validator-hardening/iterations/001/state.md')
+        RequiredPatterns  = @('category=canonical-schema', 'missing canonical field ''Baseline Ref''', 'file_path=specs/013-validator-hardening/iterations/001/state.md')
         RelativeArtifact  = 'specs/013-validator-hardening/iterations/001/state.md'
-        SuccessMessage    = 'Missing Current Phase fails with a structured canonical-schema issue.'
+        SuccessMessage    = 'A missing Baseline Ref fails with a structured canonical-schema issue.'
     },
     @{
         Name              = 'grandfathered-legacy-pass'
