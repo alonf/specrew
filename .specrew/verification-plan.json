@@ -568,7 +568,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$fail = 0; foreach ($s in @('tests/unit/item-deferral-real-order.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+        "$fail = 0; foreach ($s in @('tests/unit/item-deferral-real-order.tests.ps1','tests/unit/state-lines-nothing-writes.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
       "timeout_seconds": 240,
       "env_refs": [
@@ -592,7 +592,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 207 iteration 002, the suites of the beta45 blockers. A lane of its own from the first task on, so that iteration 001's sealed lanes keep describing iteration 001. Measured on 2026-12-27 outside the review layout, on Windows at UTC+2: item-deferral-real-order 47 s, 20% of the 240 s limit before the layout's own overhead. item-deferral-real-order (002 T001, E221, FR-059): a typed deferral of a hardening concern, a task or a requirement, with Claude Code and Codex record shapes, in the hosts' real order (the prompt hook, then the host's record of the message, then the turn end), waits for the host's record and is recorded at the turn end; on Linux and macOS the suite runs itself in a child process with the zone forced to UTC+2, on Windows it prints the machine's offset."
+      "label": "Feature 207 iteration 002, the suites of the beta45 blockers. A lane of its own from the first task on, so that iteration 001's sealed lanes keep describing iteration 001. Measured on 2026-12-27 outside the review layout, on Windows at UTC+2: item-deferral-real-order 47 to 50 s and state-lines-nothing-writes 10 s, 60 s together, 25% of the 240 s limit before the layout's own overhead. item-deferral-real-order (002 T001, E221, FR-059): a typed deferral of a hardening concern, a task or a requirement, with Claude Code and Codex record shapes, in the hosts' real order (the prompt hook, then the host's record of the message, then the turn end), waits for the host's record and is recorded at the turn end; on Linux and macOS the suite runs itself in a child process with the zone forced to UTC+2, on Windows it prints the machine's offset. state-lines-nothing-writes (002 T021, DRIFT-013, FR-072): in an executing iteration of a feature numbered 13, a state.md as the product's own scaffold writes it, and as the task writer leaves it, has no canonical-schema issue: the validator does not demand a phase line or an iteration status line that no writer writes; a line under a wrong label and a missing scaffold field still fail."
     }
   ]
 }
