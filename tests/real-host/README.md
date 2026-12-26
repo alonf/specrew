@@ -6,19 +6,63 @@ a scripted fake on localhost, so a walk needs no sign-in and costs nothing.
 It proves that the packed module installs, that its hooks fire in the real host, and that typed approvals are recorded. It does not
 prove that a real model finds its way: the agent's steps are scripted.
 
-## Run
+## The release test
+
+One command, run by a person on Windows before the tag, against the packed release candidate:
+
+```powershell
+python tests/real-host/walk.py --module <folder with Specrew.psd1> --set beta45
+```
+
+Use no `--work-around` switch: the candidate must pass without one. The folder is the unpacked package, not a repository checkout. For
+a published version, `Save-PSResource Specrew -Version <version> -Prerelease -Path <empty folder>` makes one.
+
+The set holds the nine-stage case and every case in `cases/207/`. While that folder is missing or empty, the command stops with exit 2
+and walks nothing. If the folder is in another worktree, add `--cases <its cases folder>`. The nine-stage case alone took 20 to 26
+minutes. Do not type in or close anything the walk opens; other work on the machine can go on, but slows it.
+
+**Green** means every line says `held`, and the last line starts with `exit 0`:
+
+```text
+nine-stages
+  held   ask  68.8 s
+  ...
+  held   approve-feature-closeout  24.2 s
+  worked around review-block: nothing before the sign-off shows the agent the independent-review block
+exit 0; machine state unchanged (31 items); <run folder>
+```
+
+**Red** means the last line starts with any other number. The case stops at the first line that says `FAILED`:
+
+```text
+  FAILED write-retro  73.0 s
+         step governance: expected 0, found 1
+exit 1; machine state unchanged (31 items); <run folder>
+```
+
+Do not tag on red. Exit 1 is a product failure or a wrong expectation. Exits 2, 3, 4, 6 and 7 mean that the walk could not finish, which
+is not a pass either. On exit 5, stop: something outside the throwaway folder changed; `machine-changes.txt` in the run folder lists it.
+
+To check the walk itself on 0.40.0-beta44, run only the nine-stage case and step around the one defect that beta45 fixes:
+
+```powershell
+python tests/real-host/walk.py --module <folder of beta44> --case nine-stages --work-around retro-pending-drafts
+```
+
+Green there, and red at `write-retro` without the switch, is the expected result.
+
+## Setup and options
 
 On Windows, with PowerShell 7, Python 3, Git, Node and Claude Code installed:
 
 ```powershell
 python -m pip install -r tests/real-host/requirements.txt
-python tests/real-host/walk.py --module <folder with Specrew.psd1> --case nine-stages
-python tests/real-host/walk.py --module <folder with Specrew.psd1> --set beta45
 ```
 
+- `--case <name>` walks one case; repeat it for more.
 - `--cases <folder>` adds a folder of cases from another worktree.
 - `--after <turn>` continues one case from its own saved turn. Use it while you write a case. Its result is marked partial.
-- `--work-around retro-pending-drafts` steps around a defect that the walked module still has. See below. 0.40.0-beta44 needs it.
+- `--work-around retro-pending-drafts` steps around a defect that the walked module still has. Never on a release candidate.
 - `--root <folder>` moves the run root. The default is `srh` in the temporary folder. Keep the path short.
 
 The exit codes, `result.json` and the case format are in [CASE-FORMAT.md](CASE-FORMAT.md). On a stop, read `last-screen.txt` and
