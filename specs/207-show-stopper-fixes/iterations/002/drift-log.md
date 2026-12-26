@@ -22,15 +22,15 @@
 
 ## Summary
 
-**Total drift events**: 13
-**Resolution rate**: 77% (10/13 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 15
+**Resolution rate**: 80% (12/15 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
 driver; DRIFT-009, the task ids kept and the task list written so that they cannot be misread; DRIFT-010, the
 lint scope before a push; DRIFT-012, T001 done; DRIFT-002 open until the two findings' recorded destination agrees
-with the maintainer's decision; DRIFT-011 open until T003's and T005's reproductions; DRIFT-013 open, the
-maintainer's to decide)
+with the maintainer's decision; DRIFT-011 open until T003's and T005's reproductions; DRIFT-013, fixed by T021
+on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015 open until the cap returns to 20)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -509,7 +509,7 @@ maintainer's to decide)
   macOS. A guard against every zone-less parse of a stored time is T019's (FR-070), not this task's.
 - **Effort**: 0.5 points, as planned.
 
-### DRIFT-013 — Governance on the iteration fails from the before-implement verdict on: state.md has no phase line (found at T001's record; open)
+### DRIFT-013 — Governance on the iteration failed from the before-implement verdict on: state.md has no phase line (found at T001's record; fixed by T021)
 
 - **What was seen**: after T001's record, governance on this iteration's folder failed with "state.md is missing
   canonical field 'Current Phase'". T001 did not cause it.
@@ -541,7 +541,67 @@ maintainer's to decide)
   this repository now and a user's project at its thirteenth feature. The crew sized the loosening fix at 0.5.
 - **What follows**: T021 (FR-072) in the plan and the task list, the cap at 21.25 in the plan and in
   `.specrew/iteration-config.yml` (its sixth override note), the seventh decision in spec.md.
-- **Class closure**: NONE — open until T021's fix; its suite is the closure.
+- **Class closure**: `tests/unit/state-lines-nothing-writes.tests.ps1`, named in the lane `f207-i002-suites`: the
+  product's own scaffold and task writer write `state.md` under a feature numbered 13, and the validator must
+  have no canonical-schema issue with it (DRIFT-014).
+- **Effort**: records; none.
+
+### DRIFT-014 — T021 done: the validator does not demand a state.md line that no writer writes (implementation record)
+
+- **By the maintainer's decision** of 2026-12-27 (DRIFT-013; spec.md, the seventh decision), recorded in `5b6dfcac7`
+  before the test: T021, FR-072, 0.5 points, the cap at 21.25.
+- **Red**: `c45a152ba`, 4 of 8. The new suite builds an executing iteration of a feature numbered 13 in a temp
+  repository, lets the product's own iteration scaffold write `state.md` and the product's own task writer mark a
+  task, and reads the validator's canonical-schema lines about `state.md`. The scaffold's file was failed for a
+  missing 'Current Phase' and a missing 'Iteration Status'; the task writer's for a missing 'Current Phase'. Two
+  controls passed: a phase line under a wrong label is reported, and a missing 'Baseline Ref' is a failure. The
+  suite is named in the lane in the same commit.
+- **Fix**: `2129b447d`, 8 of 8. In the validator's state check a missing 'Current Phase' or 'Iteration Status' line
+  is not a failure; both other checks of the label stay, and the six fields the scaffold writes stay required. Both
+  copies of the validator and the mirror's hash record change in the commit. The number test (a feature numbered 13
+  or higher) is left as it is: with the two lines no longer demanded, the fields that remain are all written by the
+  scaffold.
+- **One older case changed**: 'state-missing-field' in `tests/integration/validator-hardening-iteration1.ps1`
+  asserted the removed rule. It now uses a `state.md` with no 'Baseline Ref' line (the fixture is renamed
+  `missing-baseline-ref.md`) and expects that failure.
+- **Runs**, all exit 0:
+  - Governance on this iteration's folder in the real checkout: PASS.
+  - On Windows on `2129b447d`, forty suites, each in its own process: the new suite 8 of 8; item-deferral-real-order
+    30 of 30; the mirror and structural set (specify-mirror-record 6 of 6, deployed-extension-integrity 7 of 7,
+    twin-copy-parity, ProviderMirrorParity, path-identity 17 passed and 1 skipped, no-automatic-variable-collisions
+    4 of 4, test-home-isolation 5 of 5); the plan and lane suites (every-suite-is-named-by-a-lane 96 of 96,
+    verification-plan-failure-text 133 of 133, verification-plan-active-iteration 26 of 26); and twenty-eight suites
+    that run the validator or read the phase and status lines, among them session-state-boundary-canonical,
+    record-phase-line-sync-and-check, validate-governance-changed-only, task-progress-tracking,
+    iteration-state-truth, closed-check-since-and-ruling 54 of 54, plan-lifecycle-write-keeps-review,
+    review-stop-answers 119 of 119 and self-repo-review-integrity.
+  - On Linux (WSL), started with the zone at UTC: on `c45a152ba` the new suite fails 4 of 8; on `2129b447d` it
+    passes 8 of 8, item-deferral-real-order 31 of 31 and every-suite-is-named-by-a-lane 96 of 96.
+  - Not run: macOS, and the suites inside the review layout.
+- **The home hook files**: unchanged, 19 files, before and after the forty suites.
+- **The ledger**: T021 was marked in progress and done through the task writer after the work, so its two times are
+  the same second (01:16:13 local on 2026-12-27). The writer added T021 to the ledger from the plan.
+- **A rule of the task list missed once**: "every new test file is named in a lane in the commit that creates it".
+  T001's suite was named one commit after its test (`7c6b28937` after `c0ad25ae5`); T021's is named in its test
+  commit.
+- **Class closure**: the new suite, as in DRIFT-013.
+- **Effort**: 0.5 points, as sized.
+
+### DRIFT-015 — A release-gate suite fails on this branch while the cap is not 20 (found at T021; open)
+
+- **What was seen**: `tests/integration/validator-hardening-iteration1.ps1` fails one case,
+  'grandfathered-legacy-pass', before and after T021: 8 pass and 1 fails in the real checkout on `6c16c2c95` and on
+  `2129b447d`, and in a clean clone on `2129b447d`.
+- **Cause** (run in the clean clone, the validator on the case's own workspace): "plan.md Effort Model 'Capacity per
+  Iteration' value '20' does not match iteration-config '21.25'". The suite copies this repository's `.specrew`
+  folder into its workspace, and its fixture plan says 20. By this cause it fails since the cap first changed on
+  this branch (DRIFT-005); earlier commits were not run. It is not T021's.
+- **Who runs it**: the release gate's list only (`.specrew/release-gate-suites.txt`); no CI step and no review lane.
+- **Expected to clear** when the cap is restored to 20 at this iteration's close, which is already an obligation
+  (`f207-i002-cap-revert-obligation`). Not verified. Other suites of the release list may read the cap the same
+  way; they were not run.
+- **Class closure**: NONE — a side effect of this iteration's cap; a suite that copies the live project
+  configuration into its fixture is a finding for the release after.
 - **Effort**: records; none.
 
 <!--

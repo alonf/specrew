@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-26T22:28:44.0697816Z"
+updated_at: "2026-12-26T23:16:13.6210130Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -104,4 +104,10 @@ tasks:
     status: "pending"
     started_at: ""
     completed_at: ""
+    blocked_reason: ""
+  T021:
+    title: "The validator no longer fails an executing iteration for a missing phase line or iteration status line in state.md, which no writer writes; a mislabelled line and a missing scaffold field still fail; the one older case that asserts the removed rule is changed (iteration 002's DRIFT-013; joined on 2026-12-27 by the maintainer's decision)"
+    status: "done"
+    started_at: "2026-12-26T23:16:13.5272526Z"
+    completed_at: "2026-12-26T23:16:13.6050247Z"
     blocked_reason: ""
