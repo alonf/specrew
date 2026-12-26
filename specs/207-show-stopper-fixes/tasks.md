@@ -161,8 +161,9 @@ pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-gover
 ## Iteration 002: the beta45 blockers, the walk and the UTC rule (plan verdict, 2026-12-26)
 
 **Iteration plan**: [iterations/002/plan.md](iterations/002/plan.md), approved on 2026-12-26 at 22:16 local.
-**Effort**: 17 tasks, 20.75 story points against this iteration's 21. Review is governed by the review budget (four
-rounds), not by points.
+**Effort**: 18 tasks, 21.25 story points against this iteration's 21.25. Review is governed by the review budget
+(four rounds), not by points. T021 joined on 2026-12-27 by the maintainer's decision (spec.md, the seventh
+decision); the plan verdict covered the other seventeen.
 
 **The task ids start again at T001.** The iteration plan was drafted and approved with the ids T001 to T006, T008,
 T010 to T017, T019 and T020, not with ids that continue iteration 001's T001 to T012 as the head of this file said
@@ -186,7 +187,8 @@ form or a typed line.
 
 002 T001; T012; T017; then T002, T003, T004, T005, T006, T008, T010 and T011, each with its T013 case in the same
 pair of commits and its T014 case where the real-host driver has the agent part; T019; T015; T020; T014's run on the
-release candidate when the driver and the candidate exist; T016 last.
+release candidate when the driver and the candidate exist; T016 last. T021 was done directly after T001, by the
+maintainer's decision of 2026-12-27.
 
 - T003 after T001 (the same landing path). T017 after T001 and T012 (the same store; its reproductions use the layer
   1 driver). T006 and T011 after T005. T008 and T010 after T004 (the same file).
@@ -259,6 +261,14 @@ release candidate when the driver and the candidate exist; T016 last.
   the refusal in a fixture (follow the guidance, run the closeout sync, see it refuse). If it does not reproduce, the
   task is reported and dropped. Fix: a change of text only, with the mirror; no check is added. Verify: the
   reproduction passes; the text-parity suites. (Trace: FR-071)
+- **002 T021** [US3] [Owner: Implementer] [Capacity: 0.5] **The validator does not demand a state line that no
+  writer writes (iteration 002's DRIFT-013).** Failing test first: a new suite under `tests/unit/` builds an
+  executing iteration of a feature numbered 13, lets the product's own scaffold write `state.md` and the product's
+  own task writer mark a task, and shows the validator failing on the missing phase line and iteration status
+  line. Fix: in the validator's state check a missing phase line or iteration status line is not a failure; a
+  line under a wrong label still fails and the six fields the scaffold writes stay required; with the mirror and
+  its hash record. The one older case that asserts the removed rule is changed. Verify: the new suite,
+  governance on iteration 002's own folder, the validator's neighbours, the structural set. (Trace: FR-072)
 
 ### The UTC rule
 
@@ -325,6 +335,7 @@ release candidate when the driver and the candidate exist; T016 last.
 | FR-070 | T017, T019 |
 | FR-048 | T012, T013, T014, T015, T016 |
 | FR-071 | T020 |
+| FR-072 | T021 |
 
 | Success criterion | Tasks (iteration 002) |
 | --- | --- |

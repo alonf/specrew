@@ -122,9 +122,11 @@ verdict on this plan.
 Iteration 1 closed on 2026-12-25 at 21.0 actual task points. By the maintainer's decisions of 2026-12-26 (spec.md,
 Amendment 3), beta45 is a short release and iteration 2 is no longer the list above. It is:
 
-- **Iteration 2, 20.75 of 21 — the blockers beta44 met on real projects, the walk, and the UTC rule on the authority
+- **Iteration 2, 21.25 of 21.25 — the blockers beta44 met on real projects, the walk, and the UTC rule on the authority
   path.** E221 0.5, E220 2, D-8 with D-10 1.5, D-5 1.5, E219 1, E216 1.5, D-1 0.5, D-6 with E16 1, E218 1 (nine fix
-  tasks, 10.5), and the closeout guidance text 0.25 (FR-071, shown for the maintainer's verdict with the plan); the
+  tasks, 10.5), the closeout guidance text 0.25 (FR-071, shown for the maintainer's verdict with the plan), and
+  the state-line fix 0.5 (FR-072, a stop the iteration's own work met, by the maintainer's decision of
+  2026-12-27); the
   walk in two layers with its older-beta variant 7.0; the release text 0.5; the maintainer's UTC rule (FR-070) on
   the authority and hook path 1.5 and its proof 1.0. The tasks are in `iterations/002/plan.md`.
 - **The real-host driver is not this feature's**: by the maintainer's words of 21:45 local on 2026-12-26 ("yes, CI
@@ -136,6 +138,7 @@ Amendment 3), beta45 is a short release and iteration 2 is no longer the list ab
 - **The size is the maintainer's decision**: asked how large iteration 2 may be, they chose "21 points
   (Recommended)" over "Stay at 20" and "24 points, everything" (the reviewer session's question dialog, answer
   read at 14:20 local on 2026-12-26, relayed; the words are in spec.md, Amendment 3). It covers iteration 2 only.
+  On 2026-12-27 they raised it to 21.25 for the state-line fix (spec.md, the seventh decision).
 - **Only if the walk meets them, each by the maintainer's decision at that time**: E08, E10, E41, E42 and E134.
 - **After iteration 2**: every other entry of the earlier iterations 2 to 5, the two major findings of round 17, and
   E136, E132, E137 and E135 (still before 0.40.0 stable). They belong to the release after beta45. Whether that is a

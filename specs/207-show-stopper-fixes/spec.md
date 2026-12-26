@@ -67,7 +67,8 @@ by its title and the text shown with it:
    packet in the 207 window; plan, tasks and before-implement approvals are yours to type. One release, with the
    walk." (A last sentence about one downstream project is left out here.) The question quoted 18.5 points, the
    figure before the first answer planned E218's fix; with it the iteration was 19.5, it is 20.5 of 21 after the
-   rule and the fifth decision below, and 20.75 with the item shown after the sixth.
+   rule and the fifth decision below, 20.75 with the item shown after the sixth, and 21.25 of 21.25 after the
+   seventh.
 
 **A design rule for the iteration.** The maintainer's words, typed in the reviewer session at 13:57 local on
 2026-12-26 and relayed: "All the Specrew script must use UTC as its time and only when sending messages to the user
@@ -102,17 +103,29 @@ iteration closeout: the closeout guidance tells the agent to write a state the c
 session ruled that its fix, a text change of 0.25, is shown in iteration 002's plan for the maintainer to approve
 or strike there. It is FR-071.
 
+**The seventh decision, on a stop the iteration's own work met.** After the first task, governance on iteration
+002's own folder failed: the validator demanded two lines in `state.md` that none of Specrew's writers writes
+(iteration 002's drift log, DRIFT-013). It stops this repository now and a user's project at its thirteenth
+feature. The crew sized the fix that loosens the rule at 0.5 points, against 0.25 free. The maintainer's words,
+typed in the crew's window at about 00:40 local on 2026-12-27:
+
+"The owner approves fixing DRIFT-013 now as recommended by the red review session, at 0.5 points, raising the
+iteration cap to 21.25. Verify the product fix, then push the approved 207 work to its intended branch. Stop
+afterward; no later tasks, merge, release, or deployment."
+
+It is FR-072, at 0.5, and the iteration's cap is 21.25.
+
 **What changes in this specification.**
 
-- **New**: FR-059 to FR-071, under "Amendment 3" in the requirements below.
+- **New**: FR-059 to FR-072, under "Amendment 3" in the requirements below.
 - **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, with a stored project in an
   older beta's state, on the release candidate as packed. In beta45 its real-host layer is Claude Code on Windows
   with a scripted model (the sixth decision).
 - **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
   line; with FR-064 it no longer does.
 - **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
-  human's line counts, with its proof; FR-071; and from the earlier split FR-022 and FR-048. 20.75 points of this
-  iteration's 21 (iteration 002's plan).
+  human's line counts, with its proof; FR-071; FR-072; and from the earlier split FR-022 and FR-048. 21.25 points
+  of this iteration's 21.25 (iteration 002's plan; the seventh decision).
 - **Moved after iteration 2 to make room for FR-070, confirmed by the fifth decision**: FR-065, FR-067, FR-018,
   FR-021, FR-032, and FR-070 for the rest of the code (iteration 002 DRIFT-005).
 - **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
@@ -682,6 +695,10 @@ skill literally.
 - **FR-071** (the scratch walk's fourth finding, 2026-12-26): The guidance Specrew gives an agent for the iteration
   closeout MUST NOT tell it to write a state that the closeout gate then refuses. The fix is a change of text; no
   check is added.
+- **FR-072** (iteration 002's DRIFT-013, 2026-12-27): The governance check MUST NOT fail an iteration for a line
+  absent from its `state.md` that none of Specrew's writers writes: the phase line and the iteration status line.
+  A line that is present under a wrong label MUST still fail, and the fields the iteration scaffold writes stay
+  required. The fix loosens a rule; no check is added.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -713,7 +730,7 @@ skill literally.
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
 | US5 (Amendment 3) | E221, D-8, D-10, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
-| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding | FR-060, FR-062, FR-065 to FR-068, FR-071 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
+| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013 | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
 
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
 two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2

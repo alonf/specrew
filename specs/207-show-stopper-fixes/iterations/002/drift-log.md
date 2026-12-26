@@ -532,7 +532,16 @@ maintainer's to decide)
   would be the scaffold writing both lines, or the validator not requiring a line that nothing writes.
 - **The crew's part**: the readiness check before the verdict ran governance while the plan still said planning.
   The crew did not run it again on the boundary commit, so the failure was first seen one task later.
-- **Class closure**: NONE yet — open, for the maintainer.
+- **The maintainer's decision** (typed in the crew's window at about 00:40 local on 2026-12-27): "The owner approves
+  fixing DRIFT-013 now as recommended by the red review session, at 0.5 points, raising the iteration cap to 21.25.
+  Verify the product fix, then push the approved 207 work to its intended branch. Stop afterward; no later tasks,
+  merge, release, or deployment." Before it, the reviewer session had answered the open question by read: the
+  validator demands the full list only for a feature numbered 13 or higher, and two downstream projects on beta44
+  have executing iterations with neither line and are not judged, their features being numbered 001. So it stops
+  this repository now and a user's project at its thirteenth feature. The crew sized the loosening fix at 0.5.
+- **What follows**: T021 (FR-072) in the plan and the task list, the cap at 21.25 in the plan and in
+  `.specrew/iteration-config.yml` (its sixth override note), the seventh decision in spec.md.
+- **Class closure**: NONE — open until T021's fix; its suite is the closure.
 - **Effort**: records; none.
 
 <!--
