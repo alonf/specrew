@@ -161,6 +161,12 @@ iteration. If they choose it, this plan is redrawn before its approval.
   measured on both hosts. If it cannot, T014 is redrawn. The spike's own open points (a sign-in and a spending cap
   for a real-model walk, a stored secret in CI, typing approval lines into a throwaway project) are the
   maintainer's and are not decided here.
+- **A rule for every driven host run** (the reviewer session, 2026-12-26, after a driven Codex test answered a
+  first-run screen that changed the machine): the driver types only on a screen it recognises; an unknown screen
+  ends the run with no keystroke. A host's first-run screen that acts on the machine outside the private home
+  (Codex's sandbox setup on Windows is one) is answered with the choice that changes nothing on the machine. Whether
+  the Codex walk on Windows runs on a developer's machine at all, or only on a CI runner or a throwaway virtual
+  machine, is decided from the CI speed crew's design note, with the maintainer's word.
 - **Three findings of the spike, recorded in DRIFT-001 and not planned as fixes**: a project's hook can load its
   core code from an older installed module of the same version number (a case in T015; a fix only if the walk
   meets it); a program can mark its own message as the human's on Claude Code (a hole, for the release after); a
