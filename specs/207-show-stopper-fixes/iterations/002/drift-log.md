@@ -1,0 +1,261 @@
+# Drift Log: Iteration 002
+
+**Schema**: v2
+
+<!--
+  Markdown authoring note (Specrew lifecycle convention):
+
+  When you add new drift events to this file, watch for MD032 (blanks-around-lists).
+  A sentence ending with a colon, immediately followed by a bullet list, is the most
+  common violation. Always put a BLANK LINE between the colon line and the list:
+
+      BAD:                              GOOD:
+      Resolution steps:                 Resolution steps:
+      - Step one                        <— blank line here
+      - Step two                        - Step one
+                                        - Step two
+
+  The F-033 pre-boundary markdownlint gate runs markdownlint-cli --fix on .md
+  changes before every boundary-sync write, so most violations auto-fix — but the
+  blank line you write in the first place avoids the cleanup churn.
+-->
+
+## Summary
+
+**Total drift events**: 5
+**Resolution rate**: 60% (3/5 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+iteration; DRIFT-003 and DRIFT-004, records; DRIFT-002 open until the two findings' recorded destination agrees with
+the maintainer's decision; DRIFT-005 open until the maintainer confirms what was moved)
+**Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
+
+## Events
+
+### DRIFT-001 — What 0.40.0-beta44 met on its first night on real projects (E218 to E221, D-1 to D-9), and three findings of the walk spike (records, iteration 2)
+
+- **Where these come from**: 0.40.0-beta44 was published on 2026-12-25. That night and the next morning the reviewer
+  session relayed stops from downstream projects running it, and asked the crew for scratch probes. E216 and E217 are
+  in iteration 001's DRIFT-095. The D items have no entry number; they keep these names until one is given.
+- **The words**: RUN, reproduced by the crew on the published tag (`a13df67ab`) in a temporary project with a private
+  home. READ, the code that does it was read and nothing was run. RELAYED, reported by the reviewer session from a
+  downstream project, not read or run here. Home hook files: MATCH (19 files) before and after every run.
+- **E218, an agent can record the human's acceptance of review findings** (RUN; present since beta2).
+  - What the human sees: nothing. No stop, no question, no line to type. Later the sign-off packet is offered and the
+    gate's text says the open finding was accepted at their stop.
+  - What an agent can do: run the review command's override-block choice with a run id and a reason. For a campaign
+    review it records, as a human act signed with the git user name, that the human accepted every finding of that
+    round, a major included. The sign-off gate then allows.
+  - What still stands in the way: the typed review sign-off verdict, which the agent cannot type. The human gives it on
+    a packet that misstates what they decided.
+  - Callers (READ): nothing in the product runs the choice. It is reached from the public command line, offered in one
+    menu for degraded runs, and described in three guides. The write is the campaign branch of
+    `scripts/specrew-review.ps1`; the stop-here landing records the same disposition from the human's typed line.
+  - Planned: T011, a removal, by the maintainer's first decision of 2026-12-26.
+- **E219, the line a review stop offers for ending the review is refused when the round found a major** (RUN at the
+  landing, not through a typed line and the hook).
+  - What the human sees: they type the offered line and are told the summary they were shown does not match what the
+    round found, and to run a fresh review. A fresh review costs a round and ends the same way.
+  - What an agent can do: nothing useful. The human's routes are one typed deferral for each finding and then the
+    partial sign-off line.
+  - What still stands in the way: nothing unsafe; the line cannot work for a round with a major, because the stop
+    record has carried no count since beta42.
+  - Planned: T005.
+- **E220, a project carried over from beta43 cannot start its review** (RUN; the route worked on a downstream project,
+  RELAYED).
+  - What the human sees: the review refuses, saying no before-implement approval is recorded, and tells them to type
+    one. The approval exists; typing it again records nothing. The sign-off sync asks for a review and the review asks
+    for a sync.
+  - What an agent can do: run the before-implement sync again at the current commit. The stale step record is repaired
+    once; no approval is added or removed; the review then starts on the floor budget of two rounds.
+  - What still stands in the way, beside the wrong message: the budget grant is written on the closed iteration's
+    campaign; a review started without naming the iteration goes at the closed one; a refused sync leaves the
+    iteration plan's Status line changed; and the earlier approval's conversation file must still be on the machine.
+  - Planned: T002.
+- **E221, a typed item deferral is refused at once on a machine east of UTC** (RUN through the product's hook program
+  with Claude Code and Codex record shapes, in three zones; the real hosts were not driven).
+  - What the human sees: for a deferral of a task, a requirement or a hardening concern that they typed, "the human
+    did not type this line", at once. On the Codex shape a second typing gets the same answer every time.
+  - What an agent can do: nothing that records the deferral. It can address the item instead, or tell the human the
+    two routes that edit nothing by hand: a second typing on Claude Code, or the zone set to UTC for that one message.
+  - What still stands in the way: the landing reads the capture's time as a local time, so at UTC+2 the capture looks
+    120 minutes old and the 30-minute wait for the host's record is skipped
+    (`scripts/internal/bootstrap/HumanAuthorityStore.ps1`, the landing). It works at UTC and west of it, which is where
+    CI runs. One changed line, run in a scratch copy: pending at the prompt, recorded at the turn end.
+  - The CI speed crew's spike measured the same order on both real hosts: the human's message was never in the
+    conversation file while the prompt hook ran (20 of 20) and was there when the turn-end hook started (10 of 10).
+  - Planned: T001.
+- **D-1, a deferral decision that lists several requirements is not found** (READ; RELAYED).
+  - What the human sees: the validator says a deferred gap has no matching decision and asks for one new typed
+    deferral for each requirement, although their decision exists.
+  - What an agent can do: nothing but ask for those lines.
+  - What still stands in the way: the match wants the decision's requirement field to equal one id.
+  - Planned: T008.
+- **D-2, the decisions link must be spelled with a backslash** (READ; RELAYED).
+  - What the human sees: a refusal that review.md does not link the decisions ledger, with a working link in the file.
+  - What an agent can do: rewrite the link with a backslash.
+  - What still stands in the way: the check matches one spelling. This is the earlier FR-021.
+  - Moved after this iteration (DRIFT-005).
+- **D-3, the update leaves ignored files tracked** (RELAYED).
+  - What the human sees: an agent that stages by folder gets git's ignored-path warning and stops.
+  - What an agent can do: stage by file. Nothing blocks.
+  - Placed after this iteration.
+- **D-4, the retro scaffold ends with a raw PowerShell error** (READ; RELAYED).
+  - What the human sees: the retro gate ends with "The property 'Estimated Effort' cannot be found on this object" on
+    a plan whose Phase Baseline table names the column differently.
+  - What an agent can do: rename the column in the working copy for the scaffold run and restore it before the commit;
+    renaming it in the committed plan trips the review-evidence rule.
+  - Moved after this iteration (DRIFT-005).
+- **D-5, a scoped validator run judges closed iterations** (READ; three instances RELAYED).
+  - What the human sees: a retro wording rule on a sealed iteration, a review launch refused on a closed iteration's
+    hardening rows, and a closed iteration's review evidence reading stale once the next iteration is implemented.
+  - What an agent can do: for the hardening rows, the sealed-record remedy with a reseal and a drift entry. For the
+    retro wording, nothing: the seal refuses the edit that would satisfy the rule.
+  - What still stands in the way: only full runs filter closed iterations out.
+  - Planned: T004.
+- **D-6, the retro scaffold's drafts make the validator fail** (RELAYED; READ for location only).
+  - What the human sees: after the product's own retro scaffold, the validator says six source files changed since
+    the review.
+  - What an agent can do: delete the six pending drafts by hand.
+  - Planned: T010, with the earlier FR-022.
+- **D-7, the dependency-report draft's count disagrees with its own audit data** (RELAYED; partly READ). Not traced
+  far enough to name a fix. Placed after this iteration.
+- **D-8, a hardening row is open for the closeout and closed for the deferral** (READ; RELAYED).
+  - What the human sees: the closeout refuses and names a hardening concern as open. They type the deferral for it
+    and are told there is nothing to defer. One typed line spent for nothing.
+  - What an agent can do: set the row's Status to deferred-with-approval first; the human then types the line again.
+  - What still stands in the way: two rules read "open" differently for the same row.
+  - Planned: T003.
+- **D-9, the scaffolded Markdown lint configuration fails 35 managed files** (RELAYED). A project that lints every
+  Markdown file finds problems in files Specrew manages; reformatting them risks the next update treating them as
+  the user's. Placed after this iteration; it moves in if the walk's project lints its own Markdown.
+- **Three findings of the CI speed crew's walk spike** (measured by that crew on 2026-12-26 with Claude Code 2.1.358
+  and Codex CLI 0.172.0; the first also READ here; none run by this crew). They keep the names S-1 to S-3 until an
+  entry number is given.
+  - **S-1, a project's hook can load its core code from another beta.** A project deployed by beta44 loaded its core
+    from an installed beta41, and the turn was not recorded. The only sign was a provider warning about an unknown
+    parameter, with exit code 0. READ: when the deployed hook has no engine beside it, it takes the installed module
+    with the highest version number that carries the engine (`scripts/internal/specrew-handover-provider.ps1`), and
+    every 0.40.0 beta has the same version number. It needs two copies of that version on one machine, or a project
+    updated on one machine and opened on another whose installed module is older. In the spike it came from the
+    spike's own setup; no downstream project has reported it. What the human sees: nothing, and what they typed is
+    not recorded. What an agent can do: nothing it would know to do. The crew's judgement: not on the blocker list,
+    because no user has met it and the update command is the way out; but it is silent, so the older-beta variant of
+    the walk (T015) carries the case, and a fix comes in only if the walk meets it. The smallest fix is a message in
+    the human's turn that names the two builds and the update command; it adds no rule.
+  - **S-2, a program can mark its own message as the human's on Claude Code.** A message sent through the host's
+    stream interface with an origin of human passes the sender check; the record's entry-point field tells it apart.
+    A hole beside E218, not a stop. The smallest fix reads that one field more in the existing check: it tightens a
+    rule and adds no gate, form or typed line for the human. It first needs the field's values measured on the
+    desktop app and the editor extension, which record the same shape, so that a real human is not refused. Placed
+    after this iteration; the walk must not use that route.
+  - **S-3, a line typed while the crew is busy.** On Claude Code the prompt hook received the previous turn's id
+    while the record carried its own (one case). On Codex the message shares the running turn's id. Not judged a
+    stop; an approval or a deferral typed at that moment is a step of the layer 2 walk (T014).
+  - Also measured there: a line typed through a pseudo-terminal is recorded as the human's on Claude Code; headless
+    input is refused, correctly; Codex records no sender on any route.
+- **Class closure**: NONE — records; the closure comes with each fix, and with the walk (T012 to T015), which starts
+  from each refused state and does what the refusal says.
+- **Effort**: records; none.
+
+### DRIFT-002 — The two major findings of round 17 go to the release after beta45, not to beta45 (the maintainer's decision, iteration 2)
+
+- **What was recorded before**: on 2026-12-25 the maintainer deferred both findings by typed lines with the
+  destination beta45 (iteration 001 DRIFT-093 and DRIFT-094): `finding-9b4c3d28f313a987`, a finding id that holds a
+  character which displays as nothing, and `finding-09a99961e075ea9e`, a review-stop line dropped without notice when
+  it is sent in one message with an approval line. The decisions ledger holds one defer entry for each, with that
+  destination, and the release notes of beta44 list both as known issues.
+- **The decision**: the reviewer session asked in its question dialog (asked about 03:50 local, answers read 13:47
+  local on 2026-12-26, relayed with the words): where the two go, since the short beta45 does not include them. The
+  maintainer chose "The release after (Recommended)", whose text read: "They move with the ease-of-use work, where
+  typed lines are redesigned anyway. The crew records your decision in the drift log; beta45 stays short."
+- **What the crew did**: this entry. It wrote no new entry in the decisions ledger and changed neither of the two
+  existing ones; those are the engine's record of the maintainer's typed lines.
+- **What still disagrees**: the two ledger entries and iteration 001's records say beta45. Until the work after this
+  iteration is planned, this entry is the record of where they go. Beta45's release text (T016) lists both as still
+  open.
+- **Class closure**: NONE — a scope decision; the findings' own closure comes with their fixes.
+- **Effort**: records; none.
+
+### DRIFT-003 — The maintainer's change to their decision of 17 Dec: of the five fixes placed first in the next iteration, only E134 may come in, and only if the walk meets it (iteration 2)
+
+- **The decision of 2026-12-17** (iteration 001 DRIFT-062): E136, E134, E132, E137 and E135, together 5.0 points,
+  are the first work of the next iteration, all before 0.40.0 stable.
+- **Why it could not hold**: this iteration is 19.5 of 20 with the blockers and the walk.
+- **The decision of 2026-12-26**: the reviewer session's question dialog (asked about 03:50 local, answers read 13:47
+  local, relayed with the words) named the five and what each is. The maintainer chose "Crew's suggestion
+  (Recommended)", whose text read: "E134 comes into beta45 only if the walk's Codex reviewer on Windows hits it. The
+  other four move to the release after, still before 0.40.0 stable."
+- **So**: E134 (the reviewer cannot start Codex when the only command is the file npm wrote, 0.5) is in this
+  iteration only if the layer 2 walk meets it, by the maintainer's decision at that time. E136 (the rules are not
+  loaded again after a session's third compaction), E132 (an update between two builds with the same version number),
+  E137 (the mechanical checks report nothing found where nothing was read) and E135 (a turn that asks for a decision
+  can end with no packet) move to the release after beta45 and stay before 0.40.0 stable.
+- **Class closure**: NONE — a scope decision.
+- **Effort**: records; none.
+
+### DRIFT-004 — The plan stage of a later iteration: the scaffold's quality folder filled now, and one line of the scaffold changed (records, iteration 2)
+
+- **The scaffold**: the iteration scaffold wrote `state.md`, `drift-log.md` and the `quality` folder for iteration
+  002 (about 13:50 local, 2026-12-26). As in iteration 001 (its DRIFT-001), the scaffolded hardening gate carries the
+  verdict `blocked` and placeholder text that fails the project's Markdown lint (E46), and the drift log's escalation
+  line names the repository owner by first name (E47). Both entries are after this iteration.
+- **What was done instead of holding the folder outside the repository**: the hardening gate was filled at plan time
+  with this iteration's five concerns and their controls, and the verdict set to `ready`; the quality evidence names
+  the profile iteration 001 used. The escalation line now says "the maintainer". Nothing is held outside the
+  repository, so there is no restore obligation this time.
+- **To check again at before-implement**: the gate's rows against the tasks as approved.
+- **No design analysis**: none is written for this iteration (the iteration plan's Notes say why).
+- **Class closure**: NONE — a workaround of E46 and E47, which are placed after this iteration.
+- **Effort**: records; none.
+
+### DRIFT-005 — The maintainer's UTC rule arrives while the plan is drafted: what it holds, what it costs, and what was moved to fit it (iteration 2)
+
+- **The rule**: the maintainer's words, typed in the reviewer session at 13:57 local on 2026-12-26 and relayed: "All
+  the Specrew script must use UTC as its time and only when sending messages to the user or accepting time from the
+  user, they need to convert." It is FR-070 in Amendment 3.
+- **The count** (a search over `scripts/`, `extensions/specrew-speckit/` and the module file at `a8b363c25`; each
+  line still to be read, nothing run):
+  - 94 lines in 34 files parse or cast a time with no explicit zone on the line; 8 more already carry one. Many of
+    the 94 are safe as written.
+  - About 20 of them are on the path that decides whether a human's line counts or what a hook does: the authority
+    store, the handover store, the workshop authority store, the turn-end store, the conformance provider and the
+    hook dispatcher.
+  - About 20 lines produce local time: date stamps the scaffolds write into records, two that show a time to the
+    human (right by the rule), and elapsed-time arithmetic (harmless).
+  - Three time readers exist, one for each load domain: the project's deployed scripts, the module's stores and the
+    review engine. The first one's header names three earlier defects of this class and the second one's comment a
+    fourth; E221 is the fifth.
+- **The sizes** (estimates): the authority and hook path 1.5 (T017); everything else 1.0 (T018); the proof by tests
+  east and west of UTC on Windows and Linux, with a test that fails on a new zone-less parse, 1.0 (T019). Together
+  3.5, which made the plan 23.0 of 20.
+- **The reviewer session's ruling** (2026-12-26, after the crew's sizing and three options): T017 and T019 in this
+  iteration, T018 after it; T007, T009, the backslash-link half of T008 and the sign-off listing half of T006 moved
+  to the release after; 20.0 of 20. The three readers stay three. The alternative, all of it with the cap at 23,
+  is put to the maintainer by the reviewer session. The plan marks the moved items as the maintainer's to confirm
+  at the plan approval; this ruling is not their decision.
+- **Needs the maintainer's word**: a CI job step that sets the Windows runner's zone, since .NET on Windows takes no
+  zone from the environment. It is a workflow change and is not written before that word.
+- **Class closure**: with T019. A test in the repository's own suite fails on a new zone-less parse outside the
+  readers, and the time-handling tests run in both directions from UTC, so the sixth instance is loud.
+- **Effort**: records; none.
+
+<!--
+  Every new ### DRIFT-... event includes:
+
+  - **Class closure**: the executable mechanism that makes the next instance impossible or loud
+
+  If the change fixes only this instance, write NONE — <why class closure is not in scope>.
+  A bare Resolution: FIXED is not class closure.
+-->
+
+### Resolution Strategies (Unused)
+
+The following resolution strategies remain available if drift is detected later in execution:
+
+- **spec-updated**: Update the spec to reflect implementation choice
+- **implementation-reverted**: Revert implementation to match spec
+- **deferred**: Mark drift as deferred to next iteration
+- **human-decision**: Escalate to the maintainer for resolution
+
+### Notes
+
+- This artifact was scaffolded before review starts so drift can be logged immediately when detected.

@@ -1,0 +1,170 @@
+# Iteration Plan: 002
+
+**Schema**: v1
+**Spec**: [../../spec.md](../../spec.md)
+**Status**: planning
+**Capacity**: 20/20 story_points
+**Started**: 2026-12-26
+**Completed**:
+
+## Scope Summary
+
+Beta45 as a short release: the blockers 0.40.0-beta44 met on its first night on real projects, and an automated
+end-to-end walk as the release test (spec.md, Amendment 3, with the maintainer's words and the four decisions of
+2026-12-26), and the maintainer's UTC rule of the same day on the path that decides whether a human's line counts.
+No new gate, form or typed line is added in this iteration. Where a defect has two fixes, the one that removes or
+loosens a rule is taken.
+
+Every fix task follows the two-commit rule: a commit with the failing test and its red count, then the fix. Every
+fix's test starts from the refused state, does what the refusal says, and must then pass. Four of the defects are
+read or relayed and not yet reproduced (Notes); each task's first commit is its reproduction.
+
+The entries are recorded in `drift-log.md` (DRIFT-001) and, for E216 and E217, in iteration 001's DRIFT-095.
+
+| Requirement | Summary | Stories |
+| ----------- | ------- | ------- |
+| FR-059 | A typed deferral of a task, requirement or hardening concern is recorded by the end of its turn in every time zone; stored times are compared as instants | US5 |
+| FR-060 | A review of an iteration whose before-implement approval is on record starts when the step record names another iteration, or its refusal names the cause and one step that works; the budget lands on that iteration's campaign; a refused sync changes no file | US3 |
+| FR-061 | The typed hardening deferral and the iteration closeout use one definition of an open hardening concern | US5 |
+| FR-062 | A governance check does not fail on a closed iteration's records, whatever its scope | US3 |
+| FR-063 | The line a review stop offers for ending the review works when the round found a major finding | US5 |
+| FR-064 | When every open finding of the last round is deferred by typed lines, the sign-off is offered with no further line; the preflight-only run reaches the sign-off gate | US5 |
+| FR-066 | A deferral decision that names several requirements satisfies each of them | US3 |
+| FR-068 | The retro scaffold writes no draft beside an accepted artifact; a pending draft is not counted as changed source | US3 |
+| FR-022 | The iteration seal is an execution record, not changed source | US3 |
+| FR-069 | The review command's override-block choice no longer records the human's acceptance of a campaign review's findings; a removal | US5 |
+| FR-070 | Every time Specrew stores, reads back, parses or compares is UTC; in this iteration the authority and hook path, and the proof by tests east and west of UTC | US5 |
+| FR-048 | Acceptance by an automated walk in two layers, on Claude Code and Codex, with a stored older-beta project, on the release candidate as packed | US3 |
+
+## Tasks
+
+| Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
+| ---- | ----- | ----------- | ----- | ------ | ----- | ---------------- | ------ | ----- | ------ | ------- |
+| T001 | The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221) | FR-059 | US5 | 0.5 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, tests/unit/**, tests/support/** | planned | Claude | | |
+| T002 | The review launch's no-approval refusal names the real cause when the step record names another iteration, and the review command runs the stale-record repair itself before its budget check; the budget snapshot records the grant on the approved iteration's campaign; a refused sync leaves plan.md unchanged (E220) | FR-060 | US3 | 2.0 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/sync-boundary-state.ps1, scripts/specrew-review.ps1, extensions/specrew-speckit/scripts/shared-governance.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T003 | The hardening deferral decides "open" from the closeout's own evaluation; the line the closeout refusal offers then works (D-8) | FR-061 | US5 | 1.0 | Implementer | extensions/specrew-speckit/scripts/shared-governance.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T004 | Closed iterations are filtered from scoped validator runs as they are from full runs; one named explicitly is reported as history (D-5, three instances) | FR-062 | US3 | 1.5 | Implementer | extensions/specrew-speckit/scripts/validate-governance.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T005 | The stop-here landing no longer compares against a count the stop record does not carry; a round with one major ends on the offered line (E219) | FR-063 | US5 | 1.0 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/review-authority-core.ps1, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T006 | The sign-off gate's records-only rule reads the typed deferrals in the campaign's finding ledger; the preflight-only sync reaches that gate (E216) | FR-064 | US5 | 1.5 | Implementer | scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1, scripts/internal/sync-boundary-state.ps1, tests/** | planned | Claude | | |
+| T008 | A decision naming several requirements satisfies the Gap Ledger line of each (D-1) | FR-066 | US3 | 0.5 | Implementer | extensions/specrew-speckit/scripts/validate-governance.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T010 | The retro scaffold writes no draft where the accepted artifact exists; pending drafts and the iteration seal are not counted as changed source (D-6, E16) | FR-068, FR-022 | US3 | 1.0 | Implementer | extensions/specrew-speckit/scripts/scaffold-retro-artifact.ps1, extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1, extensions/specrew-speckit/scripts/validate-governance.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T011 | The campaign branch of the review command's override-block choice no longer records a human disposition; the degraded-run branch is unchanged; the menu entry and the three guides say what the choice now does (E218) | FR-069 | US5 | 1.0 | Implementer | scripts/specrew-review.ps1, scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1, docs/user-guide.md, docs/api-reference.md, docs/troubleshooting.md, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T012 | Walk, layer 1: a test driver that runs the product's hook program in each host's real order with records in that host's shape, in CI on every push, with one variant in a zone east of UTC; named in a lane | FR-048 | US3 | 2.0 | Implementer | tests/support/**, tests/integration/**, .specrew/verification-plan*.json | planned | Claude | | |
+| T013 | Walk, layer 1 cases: for each refusal fixed by T001 to T011, start from the refused state, do what the message says, and reach the next step | FR-048 | US3 | 1.5 | Implementer | tests/integration/** | planned | Claude | | |
+| T014 | Walk, layer 2: a real Claude Code session and a real Codex session driven through a small project on the release candidate as packed, from the workshop to the next iteration's review, asserting on stored records and exit states | FR-048 | US3 | 2.0 | Implementer | tools/**, tests/walk/** | planned | CI speed crew (driver), Claude | | |
+| T015 | Walk, older-beta variant: a stored snapshot of a project in an older beta's state (the stale step record, closed iterations on an unmerged branch) walked by layer 1, and by layer 2 once it exists | FR-048 | US3 | 1.5 | Implementer | tests/fixtures/**, tests/integration/** | planned | Claude | | |
+| T016 | Release text: what beta45 fixes for a user stopped on beta44, the known issues it closes and the ones that stay open | FR-048 | US3 | 0.5 | Implementer | CHANGELOG.md, docs/release-notes-*.md | planned | Claude | | |
+| T017 | The UTC rule on the authority and hook path: every place there that parses or compares a stored time is read, reproduced where its behaviour changes, and fixed through that load domain's existing time reader; the places and their classes are listed in the drift log | FR-070 | US5 | 1.5 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, scripts/internal/bootstrap/HandoverStore.ps1, scripts/internal/specrew-hook-dispatcher.ps1, extensions/specrew-speckit/scripts/workshop-authority-store.ps1, extensions/specrew-speckit/scripts/turn-end-store.ps1, extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1, extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T019 | The proof of the UTC rule: the time-handling tests and layer 1 of the walk run east and west of UTC on Windows and Linux; a test in the repository's own suite fails on a new zone-less parse outside the readers, with a short list of the reviewed safe places | FR-070 | US5 | 1.0 | Implementer | tests/**, .specrew/verification-plan*.json, .github/workflows/** (only on the maintainer's word, Notes) | planned | Claude | | |
+
+**Totals.** The fixes T001 to T006, T008, T010 and T011: 10.0. The walk and the release text T012 to T016: 7.5. The
+UTC rule T017 and T019: 2.5. Together 20.0 of 20. The numbers T007, T009 and T018 are not in this iteration (below).
+
+**Moved to the release after beta45 by the reviewer session's ruling of 2026-12-26, the maintainer's to confirm at
+the plan approval.** The UTC rule arrived after the plan was drafted at 19.5 and adds 3.5 in full. To keep the cap
+at 20, four small items with an easy way through today, none of them a hard stop, and the second part of the UTC
+sweep come after this iteration:
+
+- T007 (E217, FR-065, 0.5): a wrapped Gap Ledger entry read as several. The way through: write the entry on one line.
+- T009 (D-4 with E09, FR-067 and FR-018, 0.5): the retro scaffold's error on a Phase Baseline table with another
+  column name. It is met only on a plan whose column was renamed.
+- The backslash-link half of T008 (D-2 with E11, FR-021, 0.5). The way through: spell the link with a backslash.
+- The sign-off listing half of T006 (E33, FR-032, 0.5): a display item.
+- T018 (FR-070, second part, 1.0): the same sweep outside the authority and hook path, about 75 places in the
+  review engine, the task launcher, the dashboard and the doctor, and the date stamps the scaffolds write.
+
+The alternative put to the maintainer: all of it in this iteration, 23.0, with the cap raised to 23 for this
+iteration. If they choose it, this plan is redrawn before its approval.
+
+**Order and dependencies.**
+
+- T001 first: one changed product line and one new test file, with no dependency on any other task. It is not
+  released on its own (the maintainer's fourth decision of 2026-12-26: one release, with the walk).
+- T012 second, so that every later fix has its walk case; T013's case is written beside each fix.
+- T003 after T001 (its test uses the same landing path). T017 after T001 and T012 (the same store, and its
+  reproductions use the layer 1 driver). T006 and T011 after T005 (the typed stop line must work before the sign-off
+  reads deferrals and before the command's write is removed). T008 and T010 after T004 (the same file).
+- T019 after T012 and T017. T014 depends on the CI speed crew's driver. T015's layer 2 part depends on T014. T016
+  last.
+
+## Effort Model
+
+| Setting | Value | Notes |
+| ------- | ----- | ----- |
+| Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
+| Capacity per Iteration | 20 | The cap in .specrew/iteration-config.yml. |
+| Iteration Bounding | scope | Scope fixed by the plan verdict. |
+| Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
+| Overcommit Threshold | 1.0 | 20.0 planned against the cap of 20. |
+| Defer Strategy | manual | Any deferral is the maintainer's decision. |
+| Calibration Enabled | true | Iteration 001: 19 planned, 21.0 actual on tasks, and 17 review rounds against 3 planned. |
+
+## Concurrency Rationale
+
+- **Roster:** Spec Steward, Planner, Implementer, Reviewer (codex, then copilot), Retro Facilitator; the CI speed
+  crew for the layer 2 driver.
+- **Conflict risk:** medium. T004, T008 and T010 change the validator; T002 and T006 change the boundary sync; T005,
+  T006 and T011 change how a review ends; T001, T003 and T017 change the authority stores.
+- **Recommendation:** serial, in the order above: T001; T012; T017; T002 to T011 with T013's case beside each; T019;
+  T015; T014 when the driver lands; T016.
+
+## Phase Baseline
+
+| Phase | Estimated Effort | Notes |
+| ----- | ---------------- | ----- |
+| Planning | done | Amendment 3 to the spec; no workshop lens is reopened and no design analysis is written (Notes) |
+| Discovery/Spikes | outside this plan | The walk spike is the CI speed crew's, done on 2026-12-26 |
+| Implementation | 20.0 | T001 to T006, T008, T010 to T017, T019 |
+| Review | budget | 4 rounds, codex then copilot (feature plan, Review budget) |
+| Rework | outside the cap | About 2 points per round, as feature 203's retro measured |
+
+## Traceability Summary
+
+- **Requirement scope:** FR-059 to FR-064, FR-066, FR-068 to FR-070 (Amendment 3; FR-070 for the authority and hook
+  path and its proof), FR-022, FR-048 (reworded).
+- **User stories represented:** US3, US5.
+- **Retired by Amendment 3:** FR-031.
+- **In only if the walk meets them, each by the maintainer's decision at that time:** FR-016, FR-019, FR-020,
+  FR-054, FR-055, FR-056, and entry E134 (the reviewer cannot start Codex from the command file npm wrote).
+- **Moved after this iteration by the reviewer session's ruling, the maintainer's to confirm:** FR-065, FR-067,
+  FR-018, FR-021, FR-032, and FR-070 outside the authority and hook path.
+- **After this iteration:** every other requirement of the earlier iterations 2 to 5; the two major findings of
+  round 17 (DRIFT-002); E136, E132, E137 and E135 (DRIFT-003); D-3, D-7 and D-9 (D-9 moves in if the walk's project
+  lints its own Markdown, by the same rule).
+- Every task traces to a requirement and a story; every requirement in scope has at least one task.
+
+## Notes
+
+- **The condition that goes with the review budget**: after the plan verdict nothing joins this iteration except a
+  stop the walk itself meets, each by the maintainer's decision. Iteration 001's 17 rounds mostly followed entries
+  taken in while it ran.
+- **Not reproduced yet**: D-1, D-5, D-6 and D-8 are read in the code or relayed from a downstream project.
+  A task whose defect does not reproduce is reported and dropped, not fixed blind. E219 was entered at the landing,
+  not through a typed line and the hook; E221 was run through the product's hook program with host-shaped records,
+  not on the real hosts.
+- **The sizes** are estimates made without a design analysis.
+- **Design**: no design analysis is written for this iteration. Every fix follows iteration 001's design (Option B)
+  and none adds a gate, a form or a typed line; the one choice with alternatives, E218, was put to the maintainer
+  and decided (a removal). If the plan boundary asks for a design analysis, that is reported, not worked around.
+- **The UTC rule (FR-070)**: about 94 places in 34 files parse or cast a time with no explicit zone, about 20 of
+  them on the authority and hook path (T017); counted by a search, each still to be read, none reproduced. Three
+  time readers exist, one for each load domain (the project's deployed scripts, the module's stores, the review
+  engine); they stay three and none is added. T019's list of reviewed safe places stays short; if it would pass
+  about twenty entries, that is reported before it is written.
+- **Needs the maintainer's word, not given by this plan's approval**: .NET on Windows does not take a zone from the
+  environment, so proving east and west of UTC on Windows needs a CI job step that sets the runner's zone. That is
+  a workflow change. Until the word, T019 proves both directions on Linux and east only on this Windows machine,
+  whose zone is not changed.
+- **T011 takes a route away**: a human in a plain terminal can today record the acceptance of a campaign review's
+  findings with the command; after T011 only their typed stop line does. The maintainer chose this knowing it.
+- **T014** assumes the CI speed crew's driver can type into a host session through a pseudo-terminal, as its spike
+  measured on both hosts. If it cannot, T014 is redrawn. The spike's own open points (a sign-in and a spending cap
+  for a real-model walk, a stored secret in CI, typing approval lines into a throwaway project) are the
+  maintainer's and are not decided here.
+- **Three findings of the spike, recorded in DRIFT-001 and not planned as fixes**: a project's hook can load its
+  core code from an older installed module of the same version number (a case in T015; a fix only if the walk
+  meets it); a program can mark its own message as the human's on Claude Code (a hole, for the release after); a
+  line typed while the crew is busy reaches the prompt hook with the previous turn's id (a walk step in T014).
+- **Live hooks**: this worktree's hooks run the pinned engine. T001's fix reaches them only when the maintainer
+  advances the pin after a full sweep. Until then this machine, east of UTC, may refuse its own item deferrals; the
+  pinned copy was not checked for the line.
