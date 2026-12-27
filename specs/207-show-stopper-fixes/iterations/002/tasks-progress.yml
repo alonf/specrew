@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T19:33:42.7431495Z"
+updated_at: "2026-12-27T19:40:05.3264486Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -77,8 +77,8 @@ tasks:
     blocked_reason: ""
   T015:
     title: "Walk, older-beta variant: a stored snapshot of a project in an older beta's state (the stale step record, closed iterations on an unmerged branch, an installed module older than the project, an old open iteration with a changed project-wide file) walked by layer 1"
-    status: "pending"
-    started_at: ""
+    status: "in-progress"
+    started_at: "2026-12-27T19:40:05.3180777Z"
     completed_at: ""
     blocked_reason: ""
   T016:
