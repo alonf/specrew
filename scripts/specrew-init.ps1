@@ -391,46 +391,10 @@ if ($Help) {
 # Pre-flight dependency check
 Write-Step 'Checking required dependencies'
 $preFlightCheck = Test-PreFlightDependencies -IncludeOptional
-
-if (-not $preFlightCheck.AllOk) {
-    $hasErrors = $preFlightCheck.MissingDeps.Count -gt 0 -or ($preFlightCheck.OutdatedDeps | Where-Object { $_.Tool -ne 'gh' }).Count -gt 0
-    
-    if ($preFlightCheck.MissingDeps.Count -gt 0) {
-        Write-Host ''
-        Write-Host 'Missing required dependencies:' -ForegroundColor Red
-        Write-Host ''
-        foreach ($dep in $preFlightCheck.MissingDeps) {
-            if ($dep.Tool -eq 'gh') {
-                Write-Host ("  [{0}] {1} (optional but recommended)" -f $dep.Platform, $dep.Tool) -ForegroundColor Yellow
-                Write-Host ("      {0}" -f $dep.InstallHint) -ForegroundColor DarkGray
-            } else {
-                Write-Host ("  [{0}] {1} {2} (required: {3})" -f $dep.Platform, $dep.Tool, $dep.Current, $dep.Required) -ForegroundColor Red
-                Write-Host ("      {0}" -f $dep.InstallHint) -ForegroundColor DarkGray
-            }
-            Write-Host ''
-        }
-    }
-    
-    if ($preFlightCheck.OutdatedDeps.Count -gt 0) {
-        Write-Host ''
-        Write-Host 'Outdated dependencies:' -ForegroundColor Yellow
-        Write-Host ''
-        foreach ($dep in $preFlightCheck.OutdatedDeps) {
-            Write-Host ("  [{0}] {1} {2} (required: {3})" -f $dep.Platform, $dep.Tool, $dep.Current, $dep.Required) -ForegroundColor Yellow
-            Write-Host ("      {0}" -f $dep.InstallHint) -ForegroundColor DarkGray
-            Write-Host ''
-        }
-    }
-    
-    if ($hasErrors) {
-        Write-Host 'Install all required dependencies before running specrew init.' -ForegroundColor Red
-        exit 4
-    } else {
-        Write-Host 'All required dependencies are installed.' -ForegroundColor Green
-    }
-} else {
-    Write-Host 'All required dependencies are installed.' -ForegroundColor Green
-}
+# Which results stop init is decided in scripts/init/preflight.ps1 (Feature 207 FR-073): a missing GitHub
+# command-line tool is reported as optional and does not stop init.
+$preFlightVerdict = Write-PreFlightDependencyReport -PreFlightCheck $preFlightCheck
+if ($preFlightVerdict.Stops) { exit 4 }
 Write-Host ''
 
 $resolvedProjectPath = Resolve-ProjectPath -Path $ProjectPath

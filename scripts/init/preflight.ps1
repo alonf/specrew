@@ -4,6 +4,8 @@
 #
 # Functions:
 #   - Test-PreFlightDependencies   probe pwsh7/uv/node/npm/git/gh + collect outdated/missing
+#   - Get-PreFlightDependencyVerdict   which of those results stop init, and which are only reported
+#   - Write-PreFlightDependencyReport  print the report and return that verdict
 #   - Show-Usage                   print specrew init usage text
 
 Set-StrictMode -Version Latest
@@ -181,6 +183,85 @@ function Test-PreFlightDependencies {
         OutdatedDeps = @($outdatedDeps)
         AllOk = ($missingDeps.Count -eq 0 -and $outdatedDeps.Count -eq 0)
     }
+}
+
+function Get-PreFlightDependencyVerdict {
+    # Which results of Test-PreFlightDependencies stop init, and which are only reported (Feature 207 FR-073).
+    # The GitHub command-line tool is optional: missing or outdated, it is reported and init goes on. Every other
+    # tool the check names is required. Each list is wrapped as an array, so a count is read safely under strict
+    # mode when the list is empty.
+    param(
+        [Parameter(Mandatory = $true)]
+        $PreFlightCheck
+    )
+
+    $optionalTools = @('gh')
+    $missing = @($PreFlightCheck.MissingDeps | Where-Object { $null -ne $_ })
+    $outdated = @($PreFlightCheck.OutdatedDeps | Where-Object { $null -ne $_ })
+    $requiredMissing = @($missing | Where-Object { $optionalTools -notcontains [string]$_.Tool })
+    $optionalMissing = @($missing | Where-Object { $optionalTools -contains [string]$_.Tool })
+    $requiredOutdated = @($outdated | Where-Object { $optionalTools -notcontains [string]$_.Tool })
+
+    return [pscustomobject]@{
+        RequiredMissing = $requiredMissing
+        OptionalMissing = $optionalMissing
+        Outdated        = $outdated
+        Stops           = ($requiredMissing.Count -gt 0 -or $requiredOutdated.Count -gt 0)
+    }
+}
+
+function Write-PreFlightDependencyReport {
+    # Prints what the dependency check found and returns the verdict of Get-PreFlightDependencyVerdict; the caller
+    # leaves init when the verdict says stop. A missing optional tool has a heading of its own: it is never listed
+    # under the required dependencies (Feature 207 FR-073).
+    param(
+        [Parameter(Mandatory = $true)]
+        $PreFlightCheck
+    )
+
+    $verdict = Get-PreFlightDependencyVerdict -PreFlightCheck $PreFlightCheck
+
+    if ($verdict.RequiredMissing.Count -gt 0) {
+        Write-Host ''
+        Write-Host 'Missing required dependencies:' -ForegroundColor Red
+        Write-Host ''
+        foreach ($dep in $verdict.RequiredMissing) {
+            Write-Host ("  [{0}] {1} {2} (required: {3})" -f $dep.Platform, $dep.Tool, $dep.Current, $dep.Required) -ForegroundColor Red
+            Write-Host ("      {0}" -f $dep.InstallHint) -ForegroundColor DarkGray
+            Write-Host ''
+        }
+    }
+
+    if ($verdict.OptionalMissing.Count -gt 0) {
+        Write-Host ''
+        Write-Host 'Optional tools not found (specrew init goes on without them):' -ForegroundColor Yellow
+        Write-Host ''
+        foreach ($dep in $verdict.OptionalMissing) {
+            Write-Host ("  [{0}] {1} (optional but recommended)" -f $dep.Platform, $dep.Tool) -ForegroundColor Yellow
+            Write-Host ("      {0}" -f $dep.InstallHint) -ForegroundColor DarkGray
+            Write-Host ''
+        }
+    }
+
+    if ($verdict.Outdated.Count -gt 0) {
+        Write-Host ''
+        Write-Host 'Outdated dependencies:' -ForegroundColor Yellow
+        Write-Host ''
+        foreach ($dep in $verdict.Outdated) {
+            Write-Host ("  [{0}] {1} {2} (required: {3})" -f $dep.Platform, $dep.Tool, $dep.Current, $dep.Required) -ForegroundColor Yellow
+            Write-Host ("      {0}" -f $dep.InstallHint) -ForegroundColor DarkGray
+            Write-Host ''
+        }
+    }
+
+    if ($verdict.Stops) {
+        Write-Host 'Install all required dependencies before running specrew init.' -ForegroundColor Red
+    }
+    else {
+        Write-Host 'All required dependencies are installed.' -ForegroundColor Green
+    }
+
+    return $verdict
 }
 
 function Show-Usage {
