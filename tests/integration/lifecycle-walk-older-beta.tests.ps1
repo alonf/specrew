@@ -71,6 +71,21 @@ $files = @(Get-ChildItem -LiteralPath $stored -Recurse -File -Force)
 $bytes = [long](($files | Measure-Object -Property Length -Sum).Sum)
 $parts = foreach ($part in 'main', 'head', 'worktree') { '{0} {1}' -f $part, @(Get-ChildItem -LiteralPath (Join-Path $stored $part) -Recurse -File -Force).Count }
 Write-Host ("the stored project: {0} files, {1:N0} KB ({2})" -f $files.Count, ($bytes / 1KB), ($parts -join ', '))
+# The length of a stored path. This repository's tracked paths may be at most 161 characters: the review round copies
+# the tracked files under a folder of the user's profile, and tests/continuous-co-review/unit/
+# review-public-campaign-command.Tests.ps1 adds the longest tracked path to a budget of 98 and needs the sum under 260.
+# That case runs on Windows only; this one runs wherever this suite does. One folder of the project, a session's
+# folder with a 64-character name, is stored under a shorter name and laid down under its own (origin.json).
+$pathLimit = 161
+$storedPaths = @($files | ForEach-Object { 'tests/fixtures/' + (Split-Path -Leaf $stored) + '/' + [IO.Path]::GetRelativePath($stored, $_.FullName).Replace([string][char]92, '/') })
+$longest = $storedPaths | Sort-Object Length -Descending | Select-Object -First 1
+Assert-True ($longest.Length -le $pathLimit) "no stored file's path in this repository is longer than $pathLimit characters (the longest: $($longest.Length), $longest)"
+$sessionFolder = if ($origin.PSObject.Properties['session_folder']) { [string]$origin.session_folder } else { '' }
+$sessionStoredAs = if ($origin.PSObject.Properties['session_folder_stored_as']) { [string]$origin.session_folder_stored_as } else { '' }
+$underShortName = @($storedPaths | Where-Object { @($_ -split '/') -ccontains $sessionStoredAs }).Count
+$underLongName = @($storedPaths | Where-Object { @($_ -split '/') -ccontains $sessionFolder }).Count
+Assert-True ($sessionFolder -match '^[0-9a-f]{64}$' -and $sessionStoredAs -and $underShortName -gt 0 -and $underLongName -eq 0) (
+    "the session folder is stored under a shorter name and origin.json names both ($underShortName files under '$sessionStoredAs', $underLongName under the 64-character name)")
 $repositories = @(Get-ChildItem -LiteralPath $stored -Recurse -Force | Where-Object { $_.Name -eq '.git' })
 Assert-True ($repositories.Count -eq 0) "the stored files hold no repository: the git state is made when the project is laid down ($($repositories.Count) found)"
 
