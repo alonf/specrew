@@ -16,8 +16,10 @@
 #   - a rebuilt history of two commits (the first commit on main, the last on the feature's branch), so a record that
 #     names a commit of the original history names one the laid-down repository does not hold.
 #
-# The second feature's workshop is settled at intake: the human's skip line is typed while the feature's spec is still
-# the scaffold, and the line is the one the project's deployed workshop skill names. The spec is written after it.
+# The second feature is walked in the same order as a new project's first: its spec is written, the specify sync is
+# refused because no design workshop is recorded, and the human types the one line the refusal offers. On a second
+# feature that line did nothing before 002 T023 (FR-074): the start context still named the closed feature, and a
+# feature whose spec was written was not offered as the owner of the open question.
 #
 # The four states of an upgraded project, and where each comes from:
 #   1. a step record left at the older feature's last approval        - as the release wrote it;

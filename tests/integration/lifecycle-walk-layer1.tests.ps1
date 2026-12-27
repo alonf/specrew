@@ -36,9 +36,10 @@ param(
     # Set by the suite on the processes it starts: run the walk of the one host named, in this process.
     [switch]$InProcess,
     # 002 T015: walk a stored project of an older release (tests/support/lifecycle-walk.ps1, Copy-SpecrewWalkStoredProject)
-    # in place of a new one. The walked feature is then the project's second, its approvals follow the older feature's in
-    # the step record, and the workshop is settled at intake, before the spec is written. Used by
-    # tests/integration/lifecycle-walk-older-beta.tests.ps1.
+    # in place of a new one. The walked feature is then the project's second, and its approvals follow the older
+    # feature's in the step record. The stages are the same, in the same order: the spec is written, the sync is
+    # refused for the workshop, and the line the refusal offers is typed (002 T023, FR-074: that line must work on a
+    # second feature too). Used by tests/integration/lifecycle-walk-older-beta.tests.ps1.
     [string]$StoredProject = '',
     [switch]$ExpectEastOfUtc,
     [switch]$ExpectWestOfUtc
@@ -179,21 +180,16 @@ foreach ($kind in $HostKind) {
         $fromPattern = if ($StoredProject) { '\S+' } else { 'intake' }
         Assert-True (@($walk.HookTimes | Where-Object { $_.Event -eq 'SessionStart' -and $_.ExitCode -eq 0 }).Count -eq 1) "$label the deployed session-start hook ran and exited 0"
 
-        Write-Host "--- $label specify: the request, the product answers, $(if ($StoredProject) { 'the workshop settled before the spec is written' } else { 'the refused sync, the offered line' }), the approval"
-        $specify = Invoke-SpecrewWalkSpecifyStage -Walk $walk -WorkshopAtIntake:([bool]$StoredProject)
+        Write-Host "--- $label specify: the request, the product answers, the refused sync, the offered line, the approval"
+        $specify = Invoke-SpecrewWalkSpecifyStage -Walk $walk
         Assert-True ($specify.FirstPromptExit -eq 0 -and $specify.FirstToken) "$label the prompt hook hands the agent a turn token (exit $($specify.FirstPromptExit))"
         Assert-True ($specify.CreateExit -eq 0 -and $walk.FeatureRef) "$label the governed feature is created by the project's own script ($($walk.FeatureRef))"
         Assert-True ($specify.QuestionMarkerShown) "$label the turn-end script gives the agent the open workshop question's marker for its reply"
         Assert-True ($specify.AnswerReceipts -ge 1) "$label the human's typed answer to the product questions leaves a receipt (found $($specify.AnswerReceipts))"
         Assert-True ($specify.LensExit -eq 0) "$label the product answers are recorded through the lens script ($(Get-Shortened $specify.LensText 200))"
-        if ($StoredProject) {
-            Assert-True ([bool]$specify.OfferedSkipLine) "$label the project's deployed workshop skill names exactly one line for a human who does not want the workshop ('$($specify.OfferedSkipLine)')"
-        }
-        else {
-            Assert-True ($specify.RefusedSyncExit -ne 0 -and $specify.RefusedSyncText -match 'Nothing written is lost') "$label with no workshop recorded the specify sync refuses and says nothing is lost"
-            Assert-True (-not $specify.RecordsAfterRefusal.StopArtifact -and -not $specify.RecordsAfterRefusal.PendingTo) "$label the refused sync opens no approval: no pending-verdict artifact and no waiting crossing"
-            Assert-True ([bool]$specify.OfferedSkipLine) "$label the refusal offers exactly one line to type ($(Get-Shortened $specify.RefusedSyncText 300))"
-        }
+        Assert-True ($specify.RefusedSyncExit -ne 0 -and $specify.RefusedSyncText -match 'Nothing written is lost') "$label with no workshop recorded the specify sync refuses and says nothing is lost"
+        Assert-True (-not $specify.RecordsAfterRefusal.StopArtifact -and -not $specify.RecordsAfterRefusal.PendingTo) "$label the refused sync opens no approval: no pending-verdict artifact and no waiting crossing"
+        Assert-True ([bool]$specify.OfferedSkipLine) "$label the refusal offers exactly one line to type ($(Get-Shortened $specify.RefusedSyncText 300))"
         if ($specify.OfferedSkipLine) {
             $open = $specify.RecordsAfterOpen
             Assert-True ($specify.OpenSyncExit -eq 0) "$label after the human typed the offered line the specify sync exits 0 ($(Get-Shortened $specify.OpenSyncText 300))"

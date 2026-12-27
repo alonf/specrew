@@ -121,10 +121,7 @@ function Invoke-SpecrewWalkSpecifyStage {
     #      because no design workshop is recorded, and offers one line;
     #   3. the human types the offered line: the sync opens the approval, and the agent stops with the packet;
     #   4. the human types the approval the product offered.
-    # -WorkshopAtIntake (002 T015): the workshop is settled before the spec is written, the order the design workshop
-    # skill gives. No sync is run first: the agent asks whether to hold the workshop, the human types the line the
-    # project's deployed skill names for a human who does not want one, and the agent writes the spec after that.
-    param($Walk, [switch]$WorkshopAtIntake)
+    param($Walk)
     $seen = [ordered]@{}
 
     $turn = Start-SpecrewWalkTurn -Walk $Walk -Line 'Build a tiny PowerShell script greet.ps1 that prints a greeting for a name I pass in.'
@@ -153,30 +150,18 @@ function Invoke-SpecrewWalkSpecifyStage {
         '-Decision', 'One local script, one name parameter, one printed line; no regulation; light depth.', '-Depth', 'light', '-Agenda', 'Who, pain, MVP and regulation?')
     $seen.LensExit = $lens.ExitCode
     $seen.LensText = $lens.Text
-    $writeSpec = {
-        Write-SpecrewWalkFile -Walk $Walk -Path "$feature/spec.md" -Text ((Get-SpecrewWalkGreetingSpec -FeatureRef $Walk.FeatureRef) + "`n")
-        $null = Invoke-SpecrewWalkCommit -Walk $Walk -Message 'spec(001): greeting script'
-    }
-    if ($WorkshopAtIntake) {
-        $skill = @('.claude/skills', '.agents/skills', '.github/skills' | ForEach-Object { Join-Path $Walk.Root "$_/specrew-design-workshop/SKILL.md" } |
-                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1)
-        $seen.SkillPath = if ($skill.Count -eq 1) { $skill[0] } else { '' }
-        $seen.OfferedSkipLine = if ($seen.SkillPath) { Get-SpecrewWalkOfferedLine -Text ([IO.File]::ReadAllText($seen.SkillPath)) -Pattern 'can type only this as the message:\s*`([a-z][a-z ]+)`' } else { '' }
-    }
-    else {
-        & $writeSpec
-        $refused = Invoke-SpecrewWalkSync -Walk $Walk -Boundary specify
-        $seen.RefusedSyncExit = $refused.ExitCode
-        $seen.RefusedSyncText = $refused.Text
-        $seen.RecordsAfterRefusal = Get-SpecrewWalkRecords -Walk $Walk
-        $seen.OfferedSkipLine = Get-SpecrewWalkOfferedLine -Text $refused.Text -Pattern 'they type only this as their message:\s*([a-z][a-z ]+?)(?=\s+-\s|\s*$)'
-    }
+    Write-SpecrewWalkFile -Walk $Walk -Path "$feature/spec.md" -Text ((Get-SpecrewWalkGreetingSpec -FeatureRef $Walk.FeatureRef) + "`n")
+    $null = Invoke-SpecrewWalkCommit -Walk $Walk -Message 'spec(001): greeting script'
+    $refused = Invoke-SpecrewWalkSync -Walk $Walk -Boundary specify
+    $seen.RefusedSyncExit = $refused.ExitCode
+    $seen.RefusedSyncText = $refused.Text
+    $seen.RecordsAfterRefusal = Get-SpecrewWalkRecords -Walk $Walk
+    $seen.OfferedSkipLine = Get-SpecrewWalkOfferedLine -Text $refused.Text -Pattern 'they type only this as their message:\s*([a-z][a-z ]+?)(?=\s+-\s|\s*$)'
     $null = Complete-SpecrewWalkTurn -Walk $Walk -Kind conversational -Summary 'asked about the workshop' -Reply (
         "Your product answers are recorded and the spec is written. Do you want to hold the design workshop for this feature?`n`n{declared}")
     if (-not $seen.OfferedSkipLine) { return [pscustomobject]$seen }
 
     $turn = Start-SpecrewWalkTurn -Walk $Walk -Line $seen.OfferedSkipLine
-    if ($WorkshopAtIntake) { & $writeSpec }
     $opened = Invoke-SpecrewWalkSync -Walk $Walk -Boundary specify
     $seen.OpenSyncExit = $opened.ExitCode
     $seen.OpenSyncText = $opened.Text
