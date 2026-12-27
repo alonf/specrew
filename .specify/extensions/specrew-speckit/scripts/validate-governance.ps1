@@ -4202,7 +4202,12 @@ function Test-IterationCloseoutEvidence {
         [string]$IterationDirectory,
         [string]$ProjectRoot,
         [string[]]$StateLines,
-        [System.Collections.Generic.List[string]]$Errors
+        [System.Collections.Generic.List[string]]$Errors,
+        # Feature 207 iteration 002 T004: the history report of a closed iteration reads the records a closure claim
+        # rests on (review, retro, the gate file and its two header lines) and stops there. It leaves out the two parts
+        # that are evaluations, not records: the gate's concern rows, which cost seconds per row, and the working tree.
+        # The rule itself never passes this switch.
+        [switch]$RecordsOnly
     )
 
     if (-not (Test-IterationRequiresCanonicalStateSchema -IterationDirectory $IterationDirectory)) {
@@ -4251,6 +4256,8 @@ function Test-IterationCloseoutEvidence {
             Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $gatePath -LineNumber (Find-LineNumberByPattern -Lines $gateLines -Pattern '^\*\*Verified At\*\*:') -Category 'over-claim' -Message 'Iteration Status claims closure but quality/hardening-gate.md does not record Verified At.' -RemediationHint 'Record Verified At in quality/hardening-gate.md before claiming the iteration is closed.'
         }
 
+        if ($RecordsOnly) { return }
+
         $gateState = Get-HardeningGateState -Path $gatePath -ProjectRoot $ProjectRoot
         $concernHint = 'Promote the concern to runtime evidence or mark it not-applicable before claiming the iteration is closed.'
         $sealedRemedy = Get-SealedHardeningGapRemedy -IterationDirectory $IterationDirectory
@@ -4263,6 +4270,8 @@ function Test-IterationCloseoutEvidence {
         }
     }
 
+    if ($RecordsOnly) { return }
+
     $dirtyArtifacts = @(Get-IterationDirtyCanonicalArtifacts -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot)
     if ($dirtyArtifacts.Count -gt 0) {
         $dirtyList = ($dirtyArtifacts | ForEach-Object { $_.Path }) -join ', '
@@ -4273,7 +4282,9 @@ function Test-IterationCloseoutEvidence {
 function Get-ClosedIterationUnbackedClaimFacts {
     # Feature 207 iteration 002 T004 (FR-062; the reviewer session's ruling of 2026-12-27): a closed iteration is
     # reported as history in every scope and judged in none. Its closure claim is still READ: the closure-evidence
-    # rule above runs into a list of its own and what it finds comes back as short facts ("review.md is missing").
+    # rule above runs into a list of its own, for the records only (review, retro, the gate file and its header; no
+    # evaluation of concern rows or of the working tree), and what it finds comes back as short facts ("review.md is
+    # missing").
     # The caller shows them in one line and nothing here reaches the run's errors or its exit code; -IncludeClosed
     # is what makes the same facts errors again. A read that fails is itself a fact, never an exception.
     param(
@@ -4286,7 +4297,7 @@ function Get-ClosedIterationUnbackedClaimFacts {
         $statePath = Join-Path $IterationDirectory 'state.md'
         if (Test-Path -LiteralPath $statePath -PathType Leaf) {
             $found = New-Object System.Collections.Generic.List[string]
-            Test-IterationCloseoutEvidence -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines @(Get-MarkdownContent -Path $statePath) -Errors $found
+            Test-IterationCloseoutEvidence -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines @(Get-MarkdownContent -Path $statePath) -Errors $found -RecordsOnly
             foreach ($failure in $found) {
                 $factMatch = [regex]::Match([string]$failure, '\| message=Iteration Status claims closure (?:but|while) (?<fact>.+?) \| remediation_hint=')
                 $fact = if ($factMatch.Success) { $factMatch.Groups['fact'].Value.Trim().TrimEnd('.') } else { ([string]$failure).Trim() }
