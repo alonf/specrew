@@ -829,6 +829,11 @@ function Test-ReviewCampaignPathIsFeatureProcessRecord {
     if ($iteration.Success) { $relative = [string]$iteration.Groups['rest'].Value }
     if ([string]::IsNullOrWhiteSpace($relative)) { return $false }
 
+    # Feature 207 iteration 002 T010 (FR-068): a scaffold that finds an accepted record writes its own version beside it as
+    # <name>.pending. A draft is read as the file it stands beside: the draft of a record is a record, and the draft of
+    # anything else is what that file is. The shared function does the same.
+    if ($relative.Length -gt 8 -and $relative.EndsWith('.pending', $Comparison)) { $relative = $relative.Substring(0, $relative.Length - 8) }
+
     # Process records and review OUTPUT. The six review-evidence names are the SAME set this file already
     # allowlists for a finalization envelope, so the two cannot disagree about what counts as review evidence.
     $recordFiles = @(

@@ -10281,6 +10281,11 @@ function Test-SpecrewLifecycleExecutionRecordPath {
     if ($iteration.Success) { $relative = [string]$iteration.Groups['rest'].Value }
     if ([string]::IsNullOrWhiteSpace($relative)) { return $false }
 
+    # Feature 207 iteration 002 T010 (FR-068): a scaffold that finds an accepted record writes its own version beside it as
+    # <name>.pending. A draft is read as the file it stands beside: the draft of a record is a record, and the draft of
+    # anything else is what that file is. The gate's fallback copy of this function does the same.
+    if ($relative.Length -gt 8 -and $relative.EndsWith('.pending', [System.StringComparison]::OrdinalIgnoreCase)) { $relative = $relative.Substring(0, $relative.Length - 8) }
+
     # Process records and review OUTPUT. The review-evidence names are the same set the finalization
     # envelope allowlists, so the two cannot disagree about what counts as review evidence.
     # PRED-BETA4-048 (B4F-056, located): `dashboard.md` and `security-surface.md` are the reviewer scaffold's
