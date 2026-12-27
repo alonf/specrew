@@ -272,6 +272,17 @@ Describe 'Feature 207 iteration 002 T006: the human''s typed deferral of every o
         [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'block'
     }
 
+    It 'the sign-off stop''s sentence counts what the human deferred or dropped, and how many of them were blocking' {
+        $project = script:New-EndProject -Name 'closure-line'
+        Get-ReviewCampaignTypedClosureLine -StoreRoot $project.store -CampaignId $script:Campaign | Should -BeExactly '' -Because 'nothing was deferred or dropped'
+        script:Add-EndFindingAnswer -Project $project -Answer 'fix'
+        Get-ReviewCampaignTypedClosureLine -StoreRoot $project.store -CampaignId $script:Campaign | Should -BeExactly '' -Because 'a finding answered with fix stays open'
+        script:Add-EndFindingAnswer -Project $project
+        Get-ReviewCampaignTypedClosureLine -StoreRoot $project.store -CampaignId $script:Campaign |
+            Should -BeExactly 'Findings of this review deferred or dropped by your typed lines: 1, of them blocking: 0.'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign -ClosedByTypedLine).Count | Should -Be 1
+    }
+
     It 'when the ledger was not read, the result''s own list decides, as before (fail closed)' {
         $result = [pscustomobject]@{ findings = @((script:New-EndFinding -Id 'finding-00000000000000a1' -Severity 'major' -Title 'Retry never backs off' -Location 'src/poll.ps1:41')) }
         Test-ReviewCampaignResultHasGatingFindingOpen -Result $result -LedgerOpenFindingKeys $null | Should -BeTrue

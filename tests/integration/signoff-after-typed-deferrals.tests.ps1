@@ -203,6 +203,10 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     function Get-FixtureTreeState($Project) { (@(& git -C $Project.root status --porcelain 2>&1) -join '|') + '#' + (@(Get-ChildItem -LiteralPath (Join-Path $Project.root '.specrew') -Recurse -File -Force | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($Project.root.Length) + ':' + $_.Length + ':' + $_.LastWriteTimeUtc.Ticks }) -join '|') }
 
     function Get-FixtureOpenCount($Project) { @(Get-ReviewCampaignOpenFindings -StoreRoot $Project.store -CampaignId $campaign).Count }
+    function Get-FixturePacketFile($Project) {
+        $file = Join-Path $Project.root '.specrew/runtime/pending-verdict-stop.md'
+        if (Test-Path -LiteralPath $file -PathType Leaf) { Get-Content -LiteralPath $file -Raw } else { '' }
+    }
     function Get-FixtureGateRecord($Project) {
         $file = Join-Path $Project.root '.specrew/review/signoff-gate/latest.json'
         if (Test-Path -LiteralPath $file -PathType Leaf) { (Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -Depth 100).decision } else { $null }
@@ -235,6 +239,7 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $gateDecision = if ($null -ne $gateRecord) { [string]$gateRecord.decision } else { '(no record)' }
     $gateReason = if ($null -ne $gateRecord) { [string]$gateRecord.reason } else { '' }
     Assert-True ($gateDecision -ceq 'allow' -and $gateReason -cne 'human-authorized-partial-override') ("the sign-off gate's record reads allow, and not by a partial sign-off (decision '{0}', reason '{1}')" -f $gateDecision, $gateReason)
+    Assert-True ((Get-FixturePacketFile $deferred) -match 'Deferred findings line \(include it verbatim in the packet''s What Needs Your Review\): Findings of this review deferred or dropped by your typed lines: 1, of them blocking: 0\.') 'the file the sign-off stop''s packet is written from counts what the human deferred: 1, of them blocking: 0'
     Assert-True ((Get-FixtureOpenCount $deferred) -eq 0 -and @(Get-ReviewCampaignHumanDispositionFacts -StoreRoot $deferred.store -CampaignId $campaign -RunId $stopRun).Count -eq 0) 'nothing was accepted or reopened on the way: the deferral is the only answer on record'
 
     Write-Host ''
@@ -280,6 +285,13 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     Add-FixtureRecordsCommit $blocking
     $blockingSync = Invoke-FixtureSignoffSync $blocking 'deferred-blocking-sync'
     Assert-True ((Get-FixtureOpenCount $blocking) -eq 0 -and $blockingSync.ExitCode -eq 0) ("a blocking finding deferred by its own typed line is closed, as the stop says, and the sign-off is offered (exit {0}, reason '{1}')" -f $blockingSync.ExitCode, (Get-FixtureGateReason $blockingSync.Text))
+    Assert-True ((Get-FixturePacketFile $blocking) -match 'deferred or dropped by your typed lines: 1, of them blocking: 1\.') 'and the sign-off stop counts it as blocking: 1, of them blocking: 1'
+
+    $minorOnly = New-FixtureProject 'nothing-deferred' -Severities @('minor')
+    Add-FixtureRecordsCommit $minorOnly
+    $minorSync = Invoke-FixtureSignoffSync $minorOnly 'nothing-deferred-sync'
+    $minorPacket = Get-FixturePacketFile $minorOnly
+    Assert-True ($minorSync.ExitCode -eq 0 -and $minorPacket -match 'approved for review-signoff' -and $minorPacket -notmatch 'deferred or dropped') ("a review that left nothing deferred or dropped gets no such line (exit {0})" -f $minorSync.ExitCode)
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState

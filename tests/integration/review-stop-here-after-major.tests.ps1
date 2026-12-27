@@ -209,6 +209,17 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $again = Invoke-FixtureReviewCli $typed $relay 'typed-major-again'
     Assert-True ($again.Text -notmatch 'does not match what this round found' -and @(Get-FixtureAcceptances $typed).Count -eq 1) 'relayed a second time, nothing more is accepted and the old refusal does not come back'
 
+
+    # Feature 207 iteration 002 T006 follow-up: the same line after the human first deferred the finding by its own typed
+    # line. The stop is still the round's, the ledger holds nothing open, and the line the stop offers still ends the review.
+    $deferredFirst = New-FixtureProject 'deferred-then-stop'
+    Send-FixtureTypedLine $deferredFirst ("defer finding $findingId to the next release")
+    $deferralLanding = Invoke-FixtureReviewCli $deferredFirst @('--live', '--feature', $feature, '--iteration', $iteration) 'deferred-then-stop-deferral'
+    Assert-True ($deferralLanding.Text -match 'Your answer to the review stop was recorded: defer finding' -and @(Get-ReviewCampaignOpenFindings -StoreRoot $deferredFirst.store -CampaignId $campaign).Count -eq 0) 'a major finding deferred first by its own typed line is closed in the ledger'
+    Send-FixtureTypedLine $deferredFirst 'stop the review here'
+    $afterDeferral = Invoke-FixtureReviewCli $deferredFirst $relay 'deferred-then-stop'
+    Assert-True ($afterDeferral.ExitCode -eq 0 -and $afterDeferral.Text -match 'review sign-off is complete' -and -not $afterDeferral.ReviewerStarted) ("and the offered line, typed after it, still ends the review: exit {0} ({1})" -f $afterDeferral.ExitCode, (Get-FixtureShort $afterDeferral.Text))
+
     Write-Host ''
     Write-Host '  --- 3. the consent step of the landing, as the review command reports it in JSON ---'
     $jsonProject = New-FixtureProject 'typed-major-json'
