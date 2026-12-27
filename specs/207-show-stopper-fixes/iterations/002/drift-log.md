@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 21
-**Resolution rate**: 86% (18/21 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 22
+**Resolution rate**: 86% (19/22 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -35,7 +35,8 @@ and at 20; DRIFT-016, the maintainer's word to continue, with a note owed by the
 layer, T012 done; DRIFT-018 open, six findings of the walk waiting for placing
 or for the maintainer's answer; DRIFT-019, T017 done, one stored time fixed and the others listed by class;
 DRIFT-020, seven relayed findings placed for the release after, and proposal 223; DRIFT-021, one rerun under the
-journal allowance, green)
+journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux test failure found for the bug
+list)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -912,10 +913,95 @@ journal allowance, green)
 - **By the maintainer's allowance of 2026-12-26** (DRIFT-006): the failed job was rerun once by itself,
   `gh run rerun 52048426888 --failed`. Attempt 2: success. Reported to the reviewer session after.
 - **The fifth sighting** of this flake; the finding for the release after stands (DRIFT-006).
+- **Where the fix of the test is placed today**: in no plan and no task. It is recorded twice: as item 27
+  (HO-206-10) of `specs/203-beta5-stabilization/handback-to-next-bug-bash.md`, and as a finding for the release
+  after beta45 by the maintainer's words of 2026-12-26 (DRIFT-006). No iteration holds it.
 - **Seen in the failed log**: the recovered health lines of that run carry `first_seen` as "12/27/2026 03:..", the
   stored value T017 fixes (DRIFT-019). The push under test did not yet hold the fix.
 - **Class closure**: NONE — the flake's own finding is placed after beta45 (DRIFT-006).
 - **Effort**: records; none.
+
+### DRIFT-022 — T002: a review of an approved iteration starts when the step record names another iteration (implementation record)
+
+- **The state** (E220): the step record still names a closed iteration at its closeout, the next iteration's typed
+  approvals are on record through before-implement, no sync of the next iteration was recorded, and the next
+  iteration is implemented and committed with no review.
+- **Reproduced first**, on `959553977`, with the probe of 2026-12-26 in a scratch folder with a private home. All
+  four defects were present: the review refused for a missing approval; with no iteration named it went at the
+  closed iteration's campaign; the budget grant was on the closed iteration's campaign; two refused syncs left the
+  next iteration's plan.md changed.
+- **Red**: `91dc678b7`, `tests/integration/review-launch-stale-step-record.tests.ps1`, 14 of 27 on Windows. The suite
+  builds the state in a temporary folder and runs the review command in its own process with reviewer stand-ins.
+- **Four fixes, one defect each**, with the suite's count after each:
+  - `a46f801dd`, 12 of 27 red. The before-implement approval's budget grant goes on the campaign of the iteration
+    the work is in. When the step record reads as out of date, that is the feature's newest iteration folder, as
+    the sync's repair resolves it. Otherwise the session's iteration, as before.
+  - `1db7c60a8`, 7 of 27 red. The launch check's refusal has its own reason for this state. It names both
+    iterations, says the approval stands and that nothing was launched, recorded or spent, and names one step:
+    the before-implement sync for that iteration. It no longer tells the human to type an approval. Every other
+    no-approval case keeps its reason and text.
+  - `0d37caf10`, 3 of 27 red. The review command runs that sync by itself before its budget check, once, and only
+    when the record reads as out of date and the newest approval is before-implement. It prints the sync's own
+    line about the repair and one more line: the sync's record lines are uncommitted and belong with the review
+    record. With no iteration named the review then goes at the iteration the work is in.
+  - `e4eb72583`, 27 of 27 green. A refused sync puts the iteration's plan.md and state.md back, byte for byte.
+    Three refusals follow the write of those copies: the truth gate's own, a boundary commit that is not the
+    current one, and the review sign-off gate.
+- **The walk case of T013 for this refusal** is the suite's first group: from the refused state, the step the
+  message names is run and the launch check then passes, with no approval added or removed.
+- **Choices made inside the task** (the crew's):
+  - The repair is the existing before-implement sync, called by the review command. No second writer of the step
+    record was added.
+  - A sync refused during the repair changes nothing; its reason is shown, and the launch check then names the
+    cause and the step.
+  - The copies are restored from bytes read before the gate, so line endings and encoding come back exactly. The
+    handover journal gets one line beside the line that recorded the write.
+- **Seen and not changed**:
+  - A project that carried the grant on the closed iteration's campaign reviews on the floor of two rounds after
+    the repair. The floor's reason text says the approval was given before budgets were recorded, which is not
+    this project's case. The misplaced grant is not moved.
+  - When the record is out of date and the newest approval is plan or tasks, a review with no iteration named
+    still goes at the closed iteration. Not met by anyone; a review at that point has nothing to review.
+  - The review command's error output carries two governance lines from the sync it ran: review.md is owed, so
+    the next step was not opened; and the repair note. Both are true.
+  - The markdownlint repair a sync makes before its gates stays in the working tree when the sync is then
+    refused. It is a repair of the human's file, not a state write.
+  - The sender check still needs the earlier approval's conversation file on the machine.
+- **A finding for the bug list, not from this task**: `tests/integration/plan-sync-target-iteration.tests.ps1`
+  fails on Linux in WSL, 2 assertions of its case (d) (the refusal text of a retro sync and of an
+  iteration-closeout sync), on `959553977` before these fixes and on `e4eb72583` after them. It is in a lane and
+  not in the CI registry, so CI does not run it on Linux. It passes on Windows.
+- **Runs** on `e4eb72583`:
+  - On Windows at UTC+2, in a clean clone of the commit, fifty-one suites, each in its own process, all exit 0:
+    the new suite, 27 of 27 in 60 s; the budget snapshot and the approval writer (review-budget-snapshot 17 of
+    17, plan-sync-target-iteration, crossing-mint-gate, verdict-capture-blocks, no-code-without-approval 12 of
+    12); the launch check (review-budget-loop 24 of 24, review-launch-legacy-grant,
+    review-launch-legacy-verdict, review-launch-verdict-sender 9 of 9); the review command (review-command,
+    review-stop-answers-launcher 9 of 9, review-stop-here 15 of 15, review-host-resolution,
+    review-flag-whitelist-parity, typed-authority-capture 88 of 88, approval-form 55 of 55, capture-disclosure,
+    authorization-ref-not-the-advice, review-window-codex-default 8 of 8, deployed-engine-launch 13 passed and
+    1 skipped); the sync's truth gate and copy writer (crossing-mirrors, cycle-reset-mirror,
+    iteration-state-truth, record-phase-line-sync-and-check 8 of 8, sealed-iteration-writers,
+    closeout-completed-and-open-rows 14 of 14, delivery-durability-seal, plan-lifecycle-write-keeps-review,
+    signoff-gate-wiring 22 of 22); the walk's first layer, 442 s, nine boundaries on both hosts; the
+    stored-times suite; item-deferral-real-order 30 of 30; state-lines-nothing-writes 8 of 8; the lane,
+    registry and test-code guards (every-suite-is-named-by-a-lane 96 of 96, verification-plan-failure-text 136
+    of 136, verification-plan-active-iteration 26 of 26, f198-registry-shards, reviewer-launch-stub-guard 17 of
+    17, test-home-isolation 5 of 5, no-automatic-variable-collisions 4 of 4, self-leak-lint); the structural
+    set (specify-mirror-record 6 of 6, deployed-extension-integrity 7 of 7, twin-copy-parity,
+    ProviderMirrorParity, path-identity 17 passed and 1 skipped), self-repo-review-integrity,
+    protected-surface-guard, authority-control-consumer-guard 7 of 7 and boundary-reader-conformance 20 of 20.
+  - On Linux in WSL on the same commit: the new suite 27 of 27 in 22 s; crossing-mirrors 20 of 20;
+    every-suite-is-named-by-a-lane 96 of 96; plan-sync-target-iteration fails 2 assertions there, before and
+    after these fixes (the finding above).
+  - The probe of 2026-12-26 run again on the four fixes: the review command prints the repair line and the
+    line about the uncommitted record lines, then goes on to the review at the iteration the work is in.
+  - The home hook files: unchanged, 19 files, after the runs. No temporary folder of these runs left.
+  - Not run: macOS; the suites inside the review layout.
+- **The ledger**: T002 was marked in progress through the task writer before the work (05:40 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the suite, in lane `f207-i002-suites` and in the CI registry.
+- **Effort**: 2.0 points as sized.
 
 <!--
   Every new ### DRIFT-... event includes:
