@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import subprocess
 import tempfile
 import time
 import types
@@ -72,6 +73,34 @@ class StopRule(unittest.TestCase):
         while shell.alive() and time.time() < end:
             time.sleep(0.2)
         self.assertFalse(shell.alive())
+
+
+class DriverIdentity(unittest.TestCase):
+    def test_names_the_commit_and_sees_every_edit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            here = pathlib.Path(folder).resolve() / "driver"
+            here.mkdir()
+            beside = here.parent / "state.ps1"
+            (here / "a.py").write_bytes(b"one\n")
+            beside.write_bytes(b"two\n")
+            git = lambda *words: subprocess.run(["git", "-C", folder, *words], capture_output=True, text=True, check=True).stdout.strip()
+            identity = lambda: project.driver_identity(here, (beside,))
+            git("init")
+            self.assertEqual((identity()["commit"], identity()["committed"]), (None, False))
+            git("add", ".")
+            git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-m", "x")
+            first = identity()
+            self.assertEqual((first["commit"], first["committed"]), (git("rev-parse", "HEAD"), True))
+            (here / "a.py").write_bytes(b"one\r\n")
+            self.assertEqual(identity()["content"], first["content"])
+            (here / "a.py").write_bytes(b"one\n")
+            for file in (here / "a.py", beside, here / "new.py"):
+                old = file.read_bytes() if file.exists() else None
+                file.write_bytes(b"other\n")
+                self.assertFalse(identity()["committed"])
+                self.assertNotEqual(identity()["content"], first["content"])
+                file.unlink() if old is None else file.write_bytes(old)
+            self.assertEqual(identity(), first)
 
 
 class RunRootRules(unittest.TestCase):

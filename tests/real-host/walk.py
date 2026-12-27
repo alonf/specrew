@@ -14,7 +14,7 @@ import traceback
 from agent.kit import WORKAROUNDS, Agent
 from agent.parts import PARTS
 from fake_model import FakeModel
-from project import HERE, RunRoot, SafetyError, machine_state
+from project import HERE, RunRoot, SafetyError, driver_identity, machine_state
 from records import ITEMS, Records
 from terminal import Terminal, TurnTimeout, UnknownScreen
 
@@ -26,6 +26,7 @@ STAGES = [
 # A line that opens with one of these can carry authority, so it is never written out in a case file.
 AUTHORITY = re.compile(r"(?i)^\s*(approved?|advance|defer|drop|fix finding|override|raise|reset)\b")
 CASE_FOLDERS = [HERE / "cases"]
+DRIVER = driver_identity()  # read once, as the code is loaded: a later edit must not change what a result claims
 HOST = ["claude", "--permission-mode", "default", "--allowedTools", "Bash", "Write", "Edit", "Skill"]
 
 
@@ -142,13 +143,13 @@ class Walk:
         self.log.flush()
 
     def identity(self):
-        """What was walked, and where: enough to tell which package a result belongs to."""
+        """What was walked, and where: enough to tell which driver and package a result belongs to."""
         manifest = (self.module / "Specrew.psd1").read_text(encoding="utf-8-sig")
         field = lambda name: (re.search(rf"(?m)^\s*{name}\s*=\s*['\"]([^'\"]*)['\"]", manifest) or [None, ""])[1]
         version = "-".join(filter(None, [field("ModuleVersion"), field("Prerelease")]))
         host = subprocess.run([shutil.which(HOST[0]), "--version"], capture_output=True, text=True).stdout.strip()
         offset = datetime.datetime.now().astimezone().strftime("%z")
-        return {"module": {"version": version, "content": self.key}, "host": host, "utc_offset": offset}
+        return {"driver": DRIVER, "module": {"version": version, "content": self.key}, "host": host, "utc_offset": offset}
 
     def hook_times(self, since):
         """The host records each hook's duration in its conversation file."""
@@ -318,6 +319,7 @@ def main():
         print(error)
         return BAD_CASE if isinstance(error, BadCase) else UNSAFE
     before = machine_state()
+    print(f"driver {(DRIVER['commit'] or 'without a commit')[:9]}{'' if DRIVER['committed'] else ', NOT AS COMMITTED'}; content {DRIVER['content']}")
     worst = HELD
     folder = root.path / "runs" / time.strftime("%Y%m%d-%H%M%S")
     for case in cases:

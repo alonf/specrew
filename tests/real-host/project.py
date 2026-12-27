@@ -9,6 +9,7 @@ import subprocess
 import time
 import uuid
 
+MACHINE_STATE = pathlib.Path(__file__).resolve().parent.parent / "support" / "real-host-machine-state.ps1"
 MARKER = ".specrew-real-host-root"
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPTS = ".specify/extensions/specrew-speckit/scripts"
@@ -37,8 +38,24 @@ def real_home():
 
 
 def machine_state():
-    command = ["pwsh", "-NoProfile", "-File", str(HERE.parent / "support" / "real-host-machine-state.ps1")]
+    command = ["pwsh", "-NoProfile", "-File", str(MACHINE_STATE)]
     return subprocess.run(command, capture_output=True, text=True, encoding="utf8", check=True).stdout.splitlines()
+
+
+def driver_identity(folder=HERE, beside=(MACHINE_STATE,)):
+    """Which driver ran: the commit, whether its files equal that commit, and a hash of the files that holds without git."""
+    def git(*arguments):
+        done = subprocess.run(["git", "-C", str(folder), "--no-optional-locks", *arguments], capture_output=True, text=True, encoding="utf8")
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    files = [f for f in folder.rglob("*") if f.is_file() and "__pycache__" not in f.parts]
+    named = sorted([(f.relative_to(folder).as_posix(), f) for f in files] + [(f"beside/{f.name}", f) for f in beside])
+    digest = hashlib.sha256()
+    for name, file in named:
+        text = file.read_bytes().replace(b"\r\n", b"\n")  # a checkout may change line endings
+        digest.update(name.encode() + b"\0" + hashlib.sha256(text).digest())
+    changes = git("status", "--porcelain", "--untracked-files=all", "--", str(folder), *map(str, beside))
+    return {"commit": git("rev-parse", "HEAD"), "committed": changes == "", "content": digest.hexdigest()[:12]}
 
 
 class RunRoot:

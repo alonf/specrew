@@ -24,6 +24,7 @@ minutes. Do not type in or close anything the walk opens; other work on the mach
 **Green** means every line says `held`, and the last line starts with `exit 0`:
 
 ```text
+driver 4f0f5b7f1; content 0123456789ab
 nine-stages
   held   ask  68.8 s
   ...
@@ -31,6 +32,8 @@ nine-stages
   worked around review-block: nothing before the sign-off shows the agent the independent-review block
 exit 0; machine state unchanged (31 items); <run folder>
 ```
+
+The first line names the driver. If it says `NOT AS COMMITTED`, files of the driver were changed: the result is not a release test.
 
 **Red** means the last line starts with any other number. The case stops at the first line that says `FAILED`:
 
