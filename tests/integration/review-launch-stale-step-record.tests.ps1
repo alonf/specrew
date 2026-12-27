@@ -303,10 +303,20 @@ try {
     finally { $env:PATH = $pathBeforeCheck }
     Assert-True ($lintToolSeen -ceq 'hidden') "the fixture: a process started with the reduced PATH cannot find the lint tool (it reads: $lintToolSeen)"
     $warned = Copy-FixtureProject $carried 'cli-warned'
+    # The sync lints the Markdown files that changed. An uncommitted record of the iteration gives it one to lint, and
+    # is a file the sync's working-tree check lets through.
+    [IO.File]::WriteAllText((Join-Path $warned.root "specs/$feature/iterations/$next/drift-log.md"), "# Drift Log`n`nA record the crew has not committed yet.`n", $utf8)
     $warnedRun = Invoke-FixtureReviewCli $warned.root @('--live', '--feature', $feature, '--iteration', $next) 'warned' $pathWithoutLint
     Assert-True ($warnedRun.Text -match 'Specrew repaired an out-of-date step record' -and $warnedRun.Text -match [regex]::Escape("Campaign: $nextCampaign")) 'with no lint tool to find, the command still brings the step record up to date and goes on to the review'
     Assert-True ($warnedRun.Text -match 'markdownlint-cli unavailable') 'a warning of the sync the command ran is shown to the human (here: the lint step was not found and the sync went on without it)'
     Assert-True (-not $warnedRun.ReviewerStarted) 'no reviewer was started by that command'
+    # The same when that sync is then refused: here an uncommitted change to a product file stops it after its lint step
+    # has warned. The refusal's reason and the warning are both shown, and the launch check names the step.
+    $warnedRefused = Copy-FixtureProject $carried 'cli-warned-refused'
+    [IO.File]::AppendAllText((Join-Path $warnedRefused.root 'README.md'), "`nA line the crew has not committed yet.`n", $utf8)
+    $warnedRefusedRun = Invoke-FixtureReviewCli $warnedRefused.root @('--live', '--feature', $feature, '--iteration', $next) 'warned-refused' $pathWithoutLint
+    Assert-True ($warnedRefusedRun.Text -match 'did not go through' -and $warnedRefusedRun.Text -match 'review-budget-step-record-names-another-iteration') 'the fixture: with an uncommitted product file that sync is refused, its reason is shown and the launch check names the step'
+    Assert-True ($warnedRefusedRun.Text -match 'markdownlint-cli unavailable') 'the warning that sync raised before it was refused is shown to the human as well'
 
     Write-Host ''
     Write-Host '  group 4: a refused sync changes no file'
