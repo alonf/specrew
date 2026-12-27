@@ -1,0 +1,307 @@
+# Feature 207 iteration 002 T002 (FR-060, E220): A REVIEW OF AN APPROVED ITERATION STARTS WHEN THE STEP RECORD NAMES
+# ANOTHER ITERATION, AND A REFUSED SYNC CHANGES NO FILE.
+#
+# The state, as two downstream projects carried it over from beta43: the step record (the session and the crossing in
+# .specrew/start-context.json) still names the closed iteration at its closeout, the human's typed approvals for the next
+# iteration are on record through before-implement, no sync of the next iteration was ever recorded, and the next
+# iteration is implemented and committed with no review.
+#
+# What the human met on beta44, each one a group here:
+#   1. the review refused, saying no before-implement approval is recorded, and told them to type one. The approval
+#      exists and typing it again records nothing. The message must name the cause (the step record names another
+#      iteration) and the one step that makes the review start, and that step must work (the walk case of 002 T013 for
+#      this refusal: start from the refused state, do what the message says, reach the next step);
+#   2. the review command must bring the step record up to date by itself before its budget check, so the human meets
+#      no refusal at all, and a review started without naming the iteration must go at the iteration the work is in;
+#   3. the before-implement approval's review budget was written on the closed iteration's campaign;
+#   4. a refused sync left the next iteration's plan.md changed.
+#
+# Everything runs in a temporary folder of its own with a private home and a private temp; the review command runs in
+# its own process and can find only reviewer stubs (tests/support/reviewer-stub.ps1). Fixture shape from
+# tests/integration/plan-sync-target-iteration.tests.ps1 (c) and (d), with the (c) sync left out.
+
+$ErrorActionPreference = 'Stop'
+$script:Failures = 0
+$script:Checks = 0
+function Assert-True {
+    param([bool]$Condition, [string]$Message)
+    $script:Checks++
+    if ($Condition) { Write-Host ('  PASS: ' + $Message) } else { Write-Host ('  FAIL: ' + $Message); $script:Failures++ }
+}
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$utf8 = [Text.UTF8Encoding]::new($false)
+$feature = '001-fixture'; $closed = '004'; $next = '005'
+$closedCampaign = "cmp-$feature-i$closed"; $nextCampaign = "cmp-$feature-i$next"
+
+. (Join-Path $repoRoot 'tests/support/private-test-home.ps1')
+$homeState = Enter-SpecrewPrivateTestHome -Label 'stale-step-record'
+$Work = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ('specrew-stale-step-' + [guid]::NewGuid().ToString('N').Substring(0, 10))))
+$envBefore = @{}
+foreach ($name in @('USERPROFILE', 'HOME', 'TEMP', 'TMP', 'TMPDIR', 'SPECREW_MODULE_PATH', 'PATH')) { $envBefore[$name] = [Environment]::GetEnvironmentVariable($name) }
+
+Write-Host 'review-launch-stale-step-record'
+try {
+    $privateHome = Join-Path $Work 'home'; $privateTemp = Join-Path $Work 'tmp'
+    New-Item -ItemType Directory -Path $privateHome, $privateTemp -Force | Out-Null
+    $env:USERPROFILE = $privateHome; $env:HOME = $privateHome; $env:TEMP = $privateTemp; $env:TMP = $privateTemp; $env:TMPDIR = $privateTemp
+    $env:SPECREW_MODULE_PATH = $repoRoot
+
+    $governance = Join-Path $repoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1'
+    $scaffolder = Join-Path $repoRoot 'extensions/specrew-speckit/scripts/scaffold-iteration-plan.ps1'
+    $syncWrapper = Join-Path $repoRoot '.specify/extensions/specrew-speckit/scripts/sync-boundary-state.ps1'
+    $reviewCli = Join-Path $repoRoot 'scripts/specrew-review.ps1'
+    . $governance
+    . (Join-Path $repoRoot 'tests/support/cited-typed-turn.ps1')
+    . (Join-Path $repoRoot 'tests/support/reviewer-stub.ps1')
+    . (Join-Path $repoRoot 'scripts/internal/continuous-co-review/_load.ps1')
+    foreach ($dependency in @('ConversationCaptureAccessor', 'HumanAuthorityStore')) { . (Join-Path $repoRoot ('scripts/internal/bootstrap/' + $dependency + '.ps1')) }
+    $ErrorActionPreference = 'Stop'
+
+    function Invoke-FixtureGit([string]$Root, [string[]]$A) { $o = & git -C $Root @A 2>&1; if ($LASTEXITCODE -ne 0) { throw ('git failed: ' + ($A -join ' ') + ' :: ' + ($o -join ' ')) } }
+    function Get-FixtureHead([string]$Root) { (@(& git -C $Root rev-parse HEAD 2>&1))[0].ToString().Trim() }
+    function Save-FixtureCommit([string]$Root, [string]$Message) { Invoke-FixtureGit $Root @('add', '-A'); $null = & git -C $Root commit -q -m $Message 2>&1; Get-FixtureHead $Root }
+    function Read-FixtureContext([string]$Root) { Get-Content -LiteralPath (Join-Path $Root '.specrew/start-context.json') -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -Depth 32 }
+
+    function New-FixtureDownstreamShape([string]$Name) {
+        $root = Join-Path $Work $Name
+        foreach ($d in @('.specrew/runtime', '.specify', '.squad', '.github/agents', "specs/$feature/iterations/$closed/quality", 'src')) { New-Item -ItemType Directory -Path (Join-Path $root $d) -Force | Out-Null }
+        [IO.File]::WriteAllText((Join-Path $root 'README.md'), "# Fixture`n", $utf8)
+        Invoke-FixtureGit $root @('init', '-q', '-b', 'main'); Invoke-FixtureGit $root @('config', 'user.email', 'fixture@specrew.local'); Invoke-FixtureGit $root @('config', 'user.name', 'Fixture'); Invoke-FixtureGit $root @('config', 'core.autocrlf', 'false')
+        $null = Save-FixtureCommit $root 'trunk'
+        Invoke-FixtureGit $root @('checkout', '-q', '-b', $feature)
+        [IO.File]::WriteAllText((Join-Path $root '.specrew/config.yml'), "project_name: fixture`nspecrew_version: `"0.40.0`"`nbootstrap_date: `"2026-09-01`"`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.specrew/repository-governance.yml'), "release_model: local-only`nrelease_model_provenance: recorded`npublish_target: null`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.specify/feature.json'), "{`n  `"feature_directory`": `"specs/$feature`"`n}`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.squad/team.md'), "# Team`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.squad/config.json'), "{}`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.squad/decisions.md'), "# Decisions`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.github/agents/squad.agent.md'), "# Squad Agent`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root '.gitignore'), ".specrew/runtime/`n.specrew/review/`n.specrew/authority/`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root "specs/$feature/spec.md"), "# Feature Specification: Fixture`n`n## Requirements`n`n- **FR-001**: Do the thing.`n- **FR-002**: Do the next thing.`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root 'src/app.ps1'), "function Get-Answer { 42 }`n", $utf8)
+        $iter = Join-Path $root "specs/$feature/iterations/$closed"
+        [IO.File]::WriteAllText((Join-Path $iter 'plan.md'), "# Iteration Plan: $closed`n`n**Status**: retro`n`n## Tasks`n`n| Task | Requirement | Title | Story | Effort |`n| ---- | ----------- | ----- | ----- | ------ |`n| T-001 | FR-001 | Do the thing | S-1 | 2 |`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'tasks.md'), "# Tasks`n`n- [x] T-001 Do the thing`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'tasks-progress.yml'), "feature: $feature`niteration: `"$closed`"`ntasks:`n  T-001:`n    title: Do the thing`n    status: done`n    started_at: `"2026-09-10T10:00:00Z`"`n    completed_at: `"2026-09-10T11:00:00Z`"`n    blocked_reason: `"`"`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'state.md'), "# Iteration State: $closed`n`n**Schema**: v2`n**Current Phase**: retro`n**Iteration Status**: retro`n**Last Completed Task**: T-001`n**Tasks Remaining**: 0`n**In Progress**: none`n**Baseline Ref**: abc1234`n**Updated**: 2026-09-10T12:00:00Z`n`n## Execution Summary`n`nDone.`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'review.md'), "# Review: Iteration $closed`n`n**Overall Verdict**: accepted`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'retro.md'), "# Retro: Iteration $closed`n`nWhat went well.`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'dashboard.md'), "# Dashboard`n`nCaptured At: arrival`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $iter 'quality/hardening-gate.md'), "# Hardening Gate: $closed`n", $utf8)
+        $head = Save-FixtureCommit $root "closed iteration $closed"
+        $ctx = [ordered]@{
+            schema = 'v2'; feature_path = (Join-Path $root "specs/$feature")
+            session_state = [ordered]@{ active = $true; boundary_type = 'iteration-closeout'; feature_ref = $feature; iteration_number = $closed; auth_commit_hash = $head; recorded_at = '2026-12-22T08:00:00Z' }
+            boundary_enforcement = [ordered]@{ enabled = $true; last_authorized_boundary = 'retro'; pending_next_boundary = 'iteration-closeout'; verdict_history = @(); bypass_history = @() }
+        }
+        [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ($ctx | ConvertTo-Json -Depth 8), $utf8)
+        [IO.File]::AppendAllText((Join-Path $root '.squad/decisions.md'), "`n## 2026-12-22T08:00:00Z - Boundary sync: iteration-closeout`n`n- **Boundary Type**: iteration-closeout`n- **Feature Ref**: $feature`n- **Iteration Number**: $closed`n- **Task ID**: (none)`n- **Auth Commit Hash**: $head`n- **Recorded At**: 2026-12-22T08:00:00Z`n", $utf8)
+        $plan = [pscustomobject][ordered]@{ schema_version = '1.0'; plan_id = 'verification.probe.fixture.v1'; commands = @([pscustomobject][ordered]@{
+                    command_id = 'probe-noop'; executable = 'pwsh'; arguments = @('-NoProfile', '-Command', 'exit 0'); timeout_seconds = 60
+                    env_refs = @('PATH', 'PATHEXT', 'SYSTEMROOT', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMDATA')
+                    provenance = [pscustomobject][ordered]@{ kind = 'project-config'; source = '.specrew/verification-plan.json' }; label = 'Fixture fixture check.' }) }
+        [IO.File]::WriteAllText((Join-Path $root '.specrew/verification-plan.json'), ($plan | ConvertTo-Json -Depth 8), $utf8)
+        $null = Save-FixtureCommit $root 'cursor at iteration-closeout'
+        # The next iteration's plan, through the scaffolder.
+        $so = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $scaffolder -SpecPath (Join-Path $root "specs/$feature/spec.md") -IterationNumber $next 2>&1 | ForEach-Object { [string]$_ }) -join ' '
+        if ($LASTEXITCODE -ne 0) { throw "scaffold failed: $so" }
+        $oldHead = Save-FixtureCommit $root "scaffold $next"
+        $ctxPath = Join-Path $root '.specrew/start-context.json'
+        # closeout approval, then beta43's shape: the crossing kept at working boundary iteration-closeout, at the closed commit.
+        $cite = New-SpecrewCitedVerdictTurn -Text 'approved for iteration-closeout' -ProjectRoot $root
+        $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $root -CurrentBoundary 'retro' -AuthorizedBoundary 'iteration-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for iteration-closeout' -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null
+        $c = Read-FixtureContext $root; $pc = $c['boundary_enforcement']['pending_crossing']
+        if ($null -eq $pc) { throw 'the closeout verdict opened no crossing' }
+        $staleArgs = @{ FromBoundary = [string]$pc['from_boundary']; ToBoundary = [string]$pc['to_boundary']; WorkingBoundary = 'iteration-closeout'; BoundaryCommitHash = $oldHead; ArtifactStateId = (Get-SpecrewGitArtifactStateId -ProjectRoot $root -BoundaryCommitHash $oldHead); RecordedAt = [string]$pc['recorded_at']; Owner = [string]$pc['owner'] }
+        $staleArgs += Get-SpecrewCrossingIdentityFeatureArgs -Map $pc
+        $c['boundary_enforcement']['pending_crossing'] = New-SpecrewBoundaryCrossingIdentity @staleArgs
+        [IO.File]::WriteAllText($ctxPath, ($c | ConvertTo-Json -Depth 32), $utf8)
+        $null = Save-FixtureCommit $root 'closeout authorized (stale crossing, as beta43 left it)'
+        foreach ($step in @(@('iteration-closeout', 'plan'), @('plan', 'tasks'))) {
+            $cite = New-SpecrewCitedVerdictTurn -Text ('approved for ' + $step[1]) -ProjectRoot $root
+            $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $root -CurrentBoundary $step[0] -AuthorizedBoundary $step[1] -AuthorizingHuman 'Fixture Human' -VerdictText ('approved for ' + $step[1]) -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null
+            $null = Save-FixtureCommit $root ($step[1] + ' authorized')
+        }
+        New-Item -ItemType Directory -Force -Path (Join-Path $root "specs/$feature/iterations/$next/quality") | Out-Null
+        [IO.File]::WriteAllText((Join-Path $root "specs/$feature/iterations/$next/quality/hardening-gate.md"), "# Hardening Gate: $next`n", $utf8)
+        $null = Save-FixtureCommit $root "hardening gate $next"
+        $cite = New-SpecrewCitedVerdictTurn -Text 'approved for before-implement' -ProjectRoot $root
+        $bi = $null; $biError = ''
+        try { $bi = Add-SpecrewBoundaryAuthorization -ProjectRoot $root -CurrentBoundary 'tasks' -AuthorizedBoundary 'before-implement' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for before-implement' -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null } catch { $biError = $_.Exception.Message }
+        $c = Read-FixtureContext $root
+        $recorded = ([string]$c['boundary_enforcement']['last_authorized_boundary'] -eq 'before-implement')
+        if (-not [string]::IsNullOrWhiteSpace($biError)) { Write-Host "  fixture: the before-implement approval writer said: $biError" }
+        if (-not $recorded) { throw 'fixture: before-implement approval not recorded' }
+        # The downstream shape (the same forcing as the product's own test (d)): the crossing before-implement -> review-signoff
+        # still at working boundary iteration-closeout and the closed commit; the session untouched since the closeout.
+        $basis = if ($null -ne $c['boundary_enforcement']['pending_crossing']) { $c['boundary_enforcement']['pending_crossing'] } else { $pc }
+        $sd = @{ FromBoundary = 'before-implement'; ToBoundary = 'review-signoff'; WorkingBoundary = 'iteration-closeout'; BoundaryCommitHash = $oldHead; ArtifactStateId = (Get-SpecrewGitArtifactStateId -ProjectRoot $root -BoundaryCommitHash $oldHead); RecordedAt = [string]$basis['recorded_at']; Owner = [string]$basis['owner'] }
+        $sd += Get-SpecrewCrossingIdentityFeatureArgs -Map $basis
+        $c['boundary_enforcement']['pending_crossing'] = New-SpecrewBoundaryCrossingIdentity @sd
+        $c['session_state']['boundary_type'] = 'iteration-closeout'; $c['session_state']['iteration_number'] = $closed; $c['session_state']['auth_commit_hash'] = $oldHead
+        [IO.File]::WriteAllText($ctxPath, ($c | ConvertTo-Json -Depth 32), $utf8)
+        $preImpl = Save-FixtureCommit $root 'before-implement authorized (the downstream stale shape)'
+        # Iteration 005 implemented and committed, with no review.md.
+        [IO.File]::WriteAllText((Join-Path $root 'src/feature.ps1'), "function Get-Next { 1 }`n", $utf8)
+        $null = Save-FixtureCommit $root "implement $next, part 1"
+        [IO.File]::WriteAllText((Join-Path $root 'src/feature.ps1'), "function Get-Next { 2 }`nfunction Get-Other { 3 }`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root "specs/$feature/iterations/$next/state.md"), "# State: $next`n`n**Current Phase**: before-implement`n**Iteration Status**: in-progress`n**Last Completed Task**: T001`n**Tasks Remaining**: none`n**In Progress**: none`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root "specs/$feature/iterations/$next/tasks.md"), "# Tasks`n`n- [x] T001 Do the next thing`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $root "specs/$feature/iterations/$next/tasks-progress.yml"), "feature: $feature`niteration: `"$next`"`ntasks:`n  T001:`n    title: Do the next thing`n    status: done`n    started_at: `"2026-12-22T10:00:00Z`"`n    completed_at: `"2026-12-22T11:00:00Z`"`n    blocked_reason: `"`"`n", $utf8)
+        $implHead = Save-FixtureCommit $root "implement $next, part 2"
+        [pscustomobject]@{ root = $root; oldHead = $oldHead; preImpl = $preImpl; implHead = $implHead; trunk = (@(& git -C $root rev-parse main))[0] }
+    }
+    function Copy-FixtureProject($P, [string]$Name) {
+        $dest = Join-Path $Work $Name
+        Copy-Item -LiteralPath $P.root -Destination $dest -Recurse -Force
+        # The verdict turns' ledger rows live under the project; the transcripts they point at are under the private temp.
+        [pscustomobject]@{ root = $dest; oldHead = $P.oldHead; preImpl = $P.preImpl; implHead = $P.implHead; trunk = $P.trunk }
+    }
+
+    function Get-FixtureFileHash([string]$Path) { if (Test-Path -LiteralPath $Path -PathType Leaf) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash } else { '(absent)' } }
+    function Get-FixtureStatus([string]$Root) { (@(& git -C $Root status --short 2>&1) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) -join ' ; ' }
+    function Get-FixtureGrants([string]$Root) {
+        # campaign id -> the approvals its budget grants cite
+        $found = @{}
+        $base = Join-Path $Root '.specrew/review/authority/campaigns'
+        if (-not (Test-Path -LiteralPath $base -PathType Container)) { return $found }
+        foreach ($file in @(Get-ChildItem -LiteralPath $base -Recurse -File -Filter '*.json' | Where-Object { $_.FullName -match 'budget-grants' })) {
+            $grant = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -DateKind String
+            $id = [string]$grant.campaign_id
+            if (-not $found.ContainsKey($id)) { $found[$id] = @() }
+            $found[$id] = @($found[$id]) + [string]$grant.verdict_entry
+        }
+        return $found
+    }
+    function Invoke-FixtureSync([string]$Root, [string]$Boundary, [string[]]$Extra = @()) {
+        $full = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $syncWrapper, '-ProjectPath', $Root, '-BoundaryType', $Boundary, '-FeatureRef', $feature) + $Extra
+        $out = (& pwsh @full 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = ($out -replace '\x1b\[[0-9;]*m', '') }
+    }
+    function Invoke-FixtureReviewCli([string]$Root, [string[]]$CliArgs, [string]$Tag) {
+        # The review command, in its own process, able to find only reviewer stubs.
+        $out = Join-Path $Work ('cli-' + $Tag)
+        [IO.File]::WriteAllText("$out.in", '')
+        $stubDir = "$out-stub"; $marker = "$out-reviewer-started.txt"
+        $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
+        $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
+        $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+        Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $repoRoot
+        $argumentList = @('-NoProfile', '-NonInteractive', '-File', $reviewCli, '-ProjectPath', $Root) + $CliArgs
+        $pathBefore = $env:PATH
+        try { $env:PATH = $safePath; $process = Start-Process -FilePath 'pwsh' -ArgumentList $argumentList -RedirectStandardInput "$out.in" -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err" -NoNewWindow -PassThru -Wait }
+        finally { $env:PATH = $pathBefore }
+        $text = (@("$out.out", "$out.err") | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Content -LiteralPath $_ -Raw }) -join "`n"
+        [pscustomobject]@{ ExitCode = $process.ExitCode; Text = (([string]$text) -replace '\x1b\[[0-9;]*m', ''); ReviewerStarted = (Test-Path -LiteralPath $marker) }
+    }
+    function Get-FixtureLaunchAuthority([string]$Root, [string]$Iteration) {
+        $store = Join-Path $Root '.specrew/review/authority'
+        $campaign = Get-ReviewCampaignIdForIteration -FeatureId $feature -IterationNumber $Iteration
+        $all = Resolve-ReviewCampaignLaunchAuthority -RepoRoot $Root -StoreRoot $store -CampaignId $campaign -FeatureId $feature -IterationNumber $Iteration 2>&1
+        @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) | Select-Object -Last 1
+    }
+    function Get-FixtureStepRecord([string]$Root) {
+        $context = Read-FixtureContext $Root
+        [pscustomobject]@{
+            Boundary  = [string]$context['session_state']['boundary_type']
+            Iteration = [string]$context['session_state']['iteration_number']
+            Approvals = @($context['boundary_enforcement']['verdict_history']).Count
+        }
+    }
+
+    # ---- the fixture ----------------------------------------------------------------------------------------------
+    $p = New-FixtureDownstreamShape 'proj'
+    $planRelative = "specs/$feature/iterations/$next/plan.md"
+    $stateRelative = "specs/$feature/iterations/$next/state.md"
+    $start = Get-FixtureStepRecord $p.root
+    Assert-True ($start.Boundary -ceq 'iteration-closeout' -and $start.Iteration -ceq $closed -and $start.Approvals -eq 4) ("the fixture: the step record names iteration $closed at its closeout, with four typed approvals on record (found '$($start.Boundary)' / '$($start.Iteration)' / $($start.Approvals))")
+    $approvalId = [string](@((Read-FixtureContext $p.root)['boundary_enforcement']['verdict_history']) | Where-Object { [string]$_['to_boundary'] -ceq 'before-implement' } | Select-Object -Last 1)['authorization_id']
+
+    Write-Host ''
+    Write-Host "  group 3: the before-implement approval's review budget, typed while the step record names iteration $closed"
+    $grants = Get-FixtureGrants $p.root
+    Assert-True ($grants.ContainsKey($nextCampaign) -and @($grants[$nextCampaign]) -contains $approvalId) ("the budget grant citing the approval is on iteration $next's campaign ($nextCampaign); campaigns holding a grant: " + $(if ($grants.Count -eq 0) { '(none)' } else { (@($grants.Keys) | Sort-Object) -join ', ' }))
+    Assert-True (-not $grants.ContainsKey($closedCampaign)) ("no budget grant was written on the closed iteration's campaign ($closedCampaign)")
+
+    # The state a project carried over from beta44: that version wrote the grant on the closed iteration's campaign and
+    # none on the next one's. Made the same way whatever this version's writer does, so groups 1, 2 and 4 start from it.
+    $carried = Copy-FixtureProject $p 'carried'
+    $carriedStore = Join-Path $carried.root '.specrew/review/authority/campaigns'
+    $carriedNext = Join-Path $carriedStore $nextCampaign
+    if (Test-Path -LiteralPath $carriedNext -PathType Container) { [IO.Directory]::Delete($carriedNext, $true) }
+    if (-not (Test-Path -LiteralPath (Join-Path $carriedStore $closedCampaign) -PathType Container)) {
+        $approval = @((Read-FixtureContext $carried.root)['boundary_enforcement']['verdict_history']) | Where-Object { [string]$_['authorization_id'] -ceq $approvalId } | Select-Object -Last 1
+        $recordedAt = $approval['recorded_at']; if ($recordedAt -is [datetime]) { $recordedAt = ([DateTimeOffset]$recordedAt).ToUniversalTime().ToString('o') }
+        $null = Invoke-SpecrewReviewBudgetSnapshot -ProjectRoot $carried.root -FeatureRef $feature -IterationNumber $closed -VerdictEntry $approvalId -ObservedAt ([string]$recordedAt) -TurnIdentity ([string]$approval['turn_identity'])
+    }
+    $carriedGrants = Get-FixtureGrants $carried.root
+    Assert-True ($carriedGrants.ContainsKey($closedCampaign) -and -not $carriedGrants.ContainsKey($nextCampaign)) "the carried-over state: the grant is on $closedCampaign and none is on $nextCampaign"
+
+    Write-Host ''
+    Write-Host '  group 1: the refusal a caller of the launch check gets, and the step it names'
+    $refusal = Get-FixtureLaunchAuthority $carried.root $next
+    $detail = [string]$refusal.detail
+    Assert-True (-not [bool]$refusal.ok) 'the launch check refuses in the carried-over state (nothing has repaired the step record yet)'
+    Assert-True ([string]$refusal.reason -ceq 'review-budget-step-record-names-another-iteration') ("the reason names the cause (found '$([string]$refusal.reason)')")
+    Assert-True ($detail -match "iteration $closed" -and $detail -match "iteration $next") "the message names both iterations: the one the step record names ($closed) and the one asked for ($next)"
+    Assert-True ($detail -notmatch 'approved for before-implement') 'the message does not tell the human to type an approval that is already on record'
+    Assert-True ($detail -match 'Nothing was launched, recorded or spent' -and $detail -match 'approval') 'the message says the approval stands and nothing was launched, recorded or spent'
+    $namesStep = ($detail -match '-BoundaryType before-implement') -and ($detail -match [regex]::Escape("-FeatureRef $feature")) -and ($detail -match "-IterationNumber $next")
+    Assert-True $namesStep "the message names one step: the before-implement sync for $feature iteration $next"
+    # The walk case (002 T013) for this refusal: from the refused state, do what the message says, reach the next step.
+    $route = Copy-FixtureProject $carried 'route'
+    $routeSync = Invoke-FixtureSync $route.root 'before-implement' @('-IterationNumber', $next)
+    Assert-True ($routeSync.ExitCode -eq 0) ("the named step runs: the before-implement sync for iteration $next exits 0 (exit $($routeSync.ExitCode))")
+    $routeAuthority = Get-FixtureLaunchAuthority $route.root $next
+    Assert-True ([bool]$routeAuthority.ok) ("after the named step the launch check passes (reason '$([string]$routeAuthority.reason)')")
+    $routeRecord = Get-FixtureStepRecord $route.root
+    Assert-True ($routeRecord.Approvals -eq 4) "the named step added and removed no approval ($($routeRecord.Approvals) on record)"
+
+    Write-Host ''
+    Write-Host '  group 2: the review command, in the carried-over state'
+    $named = Copy-FixtureProject $carried 'cli-named'
+    $namedRun = Invoke-FixtureReviewCli $named.root @('--live', '--feature', $feature, '--iteration', $next) 'named'
+    Assert-True ($namedRun.Text -notmatch 'review-budget-no-verdict' -and $namedRun.Text -notmatch 'no before-implement approval is recorded') "the command naming iteration $next is not refused for a missing approval"
+    Assert-True ($namedRun.Text -match 'Specrew repaired an out-of-date step record') 'the command says, in one line, that it brought the step record up to date'
+    Assert-True ($namedRun.Text -match [regex]::Escape("Campaign: $nextCampaign") -and $namedRun.Text -match 'No reviewer has been chosen') "the command passes the budget check and reaches reviewer setup on iteration $next's campaign"
+    $namedRecord = Get-FixtureStepRecord $named.root
+    Assert-True ($namedRecord.Boundary -ceq 'before-implement' -and $namedRecord.Iteration -ceq $next) ("afterwards the step record names before-implement in iteration $next (found '$($namedRecord.Boundary)' / '$($namedRecord.Iteration)')")
+    Assert-True ($namedRecord.Approvals -eq 4) "the command added and removed no approval ($($namedRecord.Approvals) on record)"
+    $unnamed = Copy-FixtureProject $carried 'cli-unnamed'
+    $unnamedRun = Invoke-FixtureReviewCli $unnamed.root @('--live', '--feature', $feature) 'unnamed'
+    Assert-True ($unnamedRun.Text -match [regex]::Escape("Campaign: $nextCampaign") -and $unnamedRun.Text -notmatch [regex]::Escape($closedCampaign) -and $unnamedRun.Text -match 'No reviewer has been chosen') "the command with no iteration named goes at iteration $next, never at the closed iteration $closed, and reaches reviewer setup"
+    Assert-True (-not $namedRun.ReviewerStarted -and -not $unnamedRun.ReviewerStarted) 'no reviewer was started by either command (none is set up in the fixture)'
+
+    Write-Host ''
+    Write-Host '  group 4: a refused sync changes no file'
+    $refused = Copy-FixtureProject $carried 'refused'
+    $planPath = Join-Path $refused.root $planRelative; $statePath = Join-Path $refused.root $stateRelative
+    $planBefore = Get-FixtureFileHash $planPath; $stateBefore = Get-FixtureFileHash $statePath
+    $owed = Invoke-FixtureSync $refused.root 'review-signoff' @('-IterationNumber', $next)
+    Assert-True ($owed.ExitCode -ne 0) "the review-signoff sync naming iteration $next is refused (review.md is owed; exit $($owed.ExitCode))"
+    $noResult = Invoke-FixtureSync $refused.root 'review-signoff'
+    Assert-True ($noResult.ExitCode -ne 0) "the review-signoff sync with no iteration named is refused (no review covers the files; exit $($noResult.ExitCode))"
+    Assert-True ((Get-FixtureFileHash $planPath) -ceq $planBefore) "after the two refused syncs iteration $next's plan.md is unchanged"
+    Assert-True ((Get-FixtureFileHash $statePath) -ceq $stateBefore) "after the two refused syncs iteration $next's state.md is unchanged"
+    $statusAfter = Get-FixtureStatus $refused.root
+    Assert-True ([string]::IsNullOrWhiteSpace($statusAfter)) ("after the two refused syncs git reports no changed file (found: '$statusAfter')")
+    $staleCommit = Copy-FixtureProject $carried 'refused-commit'
+    $planPath2 = Join-Path $staleCommit.root $planRelative
+    $planBefore2 = Get-FixtureFileHash $planPath2
+    $old = Invoke-FixtureSync $staleCommit.root 'before-implement' @('-IterationNumber', $next, '-AuthCommitHash', $staleCommit.preImpl)
+    Assert-True ($old.ExitCode -ne 0 -and $old.Text -match 'is stale') "the before-implement sync naming an earlier commit is refused (exit $($old.ExitCode))"
+    $statusAfter2 = Get-FixtureStatus $staleCommit.root
+    Assert-True ((Get-FixtureFileHash $planPath2) -ceq $planBefore2 -and [string]::IsNullOrWhiteSpace($statusAfter2)) ("after that refused sync plan.md is unchanged and git reports no changed file (found: '$statusAfter2')")
+}
+finally {
+    Exit-SpecrewPrivateTestHome -State $homeState
+    foreach ($name in $envBefore.Keys) { [Environment]::SetEnvironmentVariable($name, $envBefore[$name]) }
+    try { if ([IO.Directory]::Exists($Work)) { Get-ChildItem -LiteralPath $Work -Recurse -Force -File | ForEach-Object { $_.Attributes = 'Normal' }; [IO.Directory]::Delete($Work, $true) } }
+    catch { Write-Warning ("temporary folder not removed: {0}: {1}" -f $Work, $_.Exception.Message) }
+}
+
+Write-Host ''
+if ($script:Failures -gt 0) { Write-Host ("review-launch-stale-step-record: {0} of {1} assertions FAILED" -f $script:Failures, $script:Checks); exit 1 }
+Write-Host ("review-launch-stale-step-record: all {0} assertions pass" -f $script:Checks)
+exit 0
