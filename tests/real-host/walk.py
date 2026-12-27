@@ -147,7 +147,8 @@ class Walk:
         manifest = (self.module / "Specrew.psd1").read_text(encoding="utf-8-sig")
         field = lambda name: (re.search(rf"(?m)^\s*{name}\s*=\s*['\"]([^'\"]*)['\"]", manifest) or [None, ""])[1]
         version = "-".join(filter(None, [field("ModuleVersion"), field("Prerelease")]))
-        host = subprocess.run([shutil.which(HOST[0]), "--version"], capture_output=True, text=True).stdout.strip()
+        env = self.root.environment(self.module, "http://127.0.0.1:9")
+        host = subprocess.run([shutil.which(HOST[0]), "--version"], cwd=self.root.path, env=env, capture_output=True, text=True).stdout.strip()
         offset = datetime.datetime.now().astimezone().strftime("%z")
         return {"driver": DRIVER, "module": {"version": version, "content": self.key}, "host": host, "utc_offset": offset}
 

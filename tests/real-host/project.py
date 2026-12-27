@@ -13,8 +13,22 @@ MACHINE_STATE = pathlib.Path(__file__).resolve().parent.parent / "support" / "re
 MARKER = ".specrew-real-host-root"
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPTS = ".specify/extensions/specrew-speckit/scripts"
-# Nothing that could sign in, or point a host or Specrew at the real profile, reaches the throwaway session.
-DROPPED = ("CLAUDE", "ANTHROPIC", "CODEX", "OPENAI", "SPECREW", "AWS_", "AZURE_", "GOOGLE_", "GH_", "GITHUB_", "COPILOT", "GEMINI")
+# The throwaway session, its hooks and the scripted commands get these variables and no others. README.md lists them for review.
+# PASSED keep the value of the shell that starts the walk: what Windows and its programs need, and nothing personal or secret.
+PASSED = (
+    "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "OS", "TEMP", "TMP",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION",
+    "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+    "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
+    "USERNAME", "USERDOMAIN", "COMPUTERNAME",
+)
+# SET get a value from the driver. PATH and PSModulePath are the shell's own, with the walk's folders in front.
+SET = (
+    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+    "SPECREW_USER_HOME_OVERRIDE", "SPECREW_MODULE_PATH", "PSModulePath", "PATH", "npm_config_prefix", "npm_config_cache",
+    "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_CACHE_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "DISABLE_AUTOUPDATER",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "TERM",
+)
 
 
 class SafetyError(Exception):
@@ -118,11 +132,13 @@ class RunRoot:
         return target, key
 
     def environment(self, module, model_url):
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(DROPPED)}
+        env = {name: os.environ[name] for name in PASSED if name in os.environ}
         home, npm = self.home, self.home / "npm"
         env.update(
             HOME=str(home),
             USERPROFILE=str(home),
+            HOMEDRIVE=home.drive,
+            HOMEPATH=str(home)[len(home.drive):],
             APPDATA=str(home / "AppData" / "Roaming"),
             LOCALAPPDATA=str(home / "AppData" / "Local"),
             CLAUDE_CONFIG_DIR=str(home / ".claude"),

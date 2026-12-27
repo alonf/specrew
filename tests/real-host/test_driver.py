@@ -14,6 +14,7 @@ import walk
 from agent.kit import Agent
 from fake_model import FakeModel, Result, reviewer_answer
 from records import Records
+from unittest import mock
 
 IDLE = "\n ❯ \n  ? for shortcuts\n"
 # A first-run menu of another host. It has the same prompt mark as an idle input line. A test line typed on it changed a machine.
@@ -73,6 +74,52 @@ class StopRule(unittest.TestCase):
         while shell.alive() and time.time() < end:
             time.sleep(0.2)
         self.assertFalse(shell.alive())
+
+
+class SessionEnvironment(unittest.TestCase):
+    """What the throwaway session gets from the shell that starts the walk."""
+
+    PLANTED = {"SOME_REGISTRY_API_KEY": "made-up-1", "VendorService__Token": "made-up-2", "NODE_OPTIONS": "made-up-3"}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = project.RunRoot(pathlib.Path(folder.name) / "root")
+        self.addCleanup(self.root.close)
+        self.module = pathlib.Path(folder.name) / "Specrew" / "0"
+
+    def environment(self, **planted):
+        with mock.patch.dict(os.environ, {**self.PLANTED, **planted}):
+            return self.root.environment(self.module, "http://127.0.0.1:9")
+
+    def test_only_named_variables_arrive(self):
+        env = self.environment()
+        self.assertEqual(set(self.PLANTED) & set(env), set())
+        self.assertFalse([name for name, value in env.items() if "made-up" in value])
+        self.assertEqual({name.upper() for name in env} - {name.upper() for name in project.PASSED + project.SET}, set())
+
+    def test_a_program_in_the_session_does_not_see_the_others(self):
+        out = self.root.path / "seen.txt"
+        with mock.patch.dict(os.environ, self.PLANTED):
+            env = self.root.environment(self.module, "http://127.0.0.1:9")
+            plain = subprocess.run(["cmd", "/c", "set"], env=env, capture_output=True, text=True).stdout
+            shell = terminal.Terminal(["cmd", "/c", f"set > {out}"], str(self.root.path), env, lambda *a, **d: None)
+            self.addCleanup(shell.stop)
+            end = time.time() + 15
+            while shell.alive() and time.time() < end:
+                time.sleep(0.1)
+        for seen in (plain, out.read_text(errors="replace")):
+            self.assertIn("not-a-real-token", seen)
+            self.assertNotIn("made-up", seen)
+
+    def test_the_home_is_the_private_one_under_every_name(self):
+        env = self.environment()
+        for value in (env["HOME"], env["USERPROFILE"], env["HOMEDRIVE"] + env["HOMEPATH"]):
+            self.assertEqual(pathlib.Path(value), self.root.home)
+
+    def test_the_readme_lists_every_name(self):
+        words = set((project.HERE / "README.md").read_text(encoding="utf-8").replace("`", " ").replace(",", " ").split())
+        self.assertEqual(set(project.PASSED + project.SET) - words, set())
 
 
 class DriverIdentity(unittest.TestCase):

@@ -92,6 +92,31 @@ It deletes nothing. Old projects stay under `old` in the run root; delete the ru
 To teach it a new dialog, read the dialog first, find out what each answer does, and add it to `CLAUDE_DIALOGS` in `terminal.py`. Never
 add an answer that changes the machine.
 
+## What the session can see
+
+The throwaway session, its hooks and the scripted commands get the variables below and no others from the shell that starts the walk. The
+list is an allow-list in `project.py`, and a test compares it with this page. To add a name there, say why in the commit.
+
+Passed with the shell's value:
+
+- Windows: `SYSTEMROOT`, `WINDIR`, `SYSTEMDRIVE`, `COMSPEC`, `PATHEXT`, `OS`, `TEMP`, `TMP`, `NUMBER_OF_PROCESSORS`,
+  `PROCESSOR_ARCHITECTURE`, `PROCESSOR_IDENTIFIER`, `PROCESSOR_LEVEL`, `PROCESSOR_REVISION`
+- Shared folders: `PROGRAMDATA`, `ALLUSERSPROFILE`, `PUBLIC`, `PROGRAMFILES`, `PROGRAMFILES(X86)`, `PROGRAMW6432`, `COMMONPROGRAMFILES`,
+  `COMMONPROGRAMFILES(X86)`, `COMMONPROGRAMW6432`
+- Names: `USERNAME`, `USERDOMAIN`, `COMPUTERNAME`
+
+Set by the driver:
+
+- The private home: `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+  `SPECREW_USER_HOME_OVERRIDE`
+- The package under test: `SPECREW_MODULE_PATH`
+- Search paths, the shell's own with the walk's folders in front: `PATH`, `PSModulePath`
+- Tools: `npm_config_prefix`, `npm_config_cache`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `UV_CACHE_DIR`, `TERM`
+- The fake model: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` (a placeholder), `DISABLE_AUTOUPDATER`,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`
+
+This limits variables, not files. The session runs as the same Windows user and could still read a file by its full path.
+
 ## Workarounds
 
 The scripted agent steps around three known defects, so that the walk can reach the end. `result.json` and the last lines of the output
