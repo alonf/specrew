@@ -16,19 +16,26 @@
 # the hosts run it, in the real order, with each host's record shape, in a zone east of UTC.
 #
 # The zone: where the platform takes it from the environment (Linux, macOS) the suite runs itself again in a child process
-# with TZ=Etc/GMT-2 (UTC+2, no daylight saving) and fails when the child did not take it. On Windows the zone is the
-# machine's; the suite prints the machine's offset, and when the machine is not 30 minutes or more east of UTC it says that
-# this run does not show the east-of-UTC behaviour. The assertions are the same in every zone.
+# with TZ=Etc/GMT-2 (UTC+2, no daylight saving) and then in one with TZ=Etc/GMT+5 (UTC-5; 002 T019, FR-070), and fails when
+# a child did not take its zone. On Windows the zone is the machine's; the suite prints the machine's offset, and when the
+# machine is not 30 minutes or more east of UTC it says that this run does not show the east-of-UTC behaviour. The
+# assertions are the same in every zone.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if (-not $IsWindows -and [string]::IsNullOrEmpty($env:SPECREW_E221_ZONE_PASS)) {
-    Write-Host 'item deferral in real order: running in a child process with TZ=Etc/GMT-2'
     $previousTz = $env:TZ
-    $env:SPECREW_E221_ZONE_PASS = '1'; $env:TZ = 'Etc/GMT-2'
-    try { & pwsh -NoProfile -NonInteractive -File $PSCommandPath; $childExit = $LASTEXITCODE }
+    $childExit = 0
+    try {
+        foreach ($zonePass in @(@{ Tz = 'Etc/GMT-2'; Pass = 'east' }, @{ Tz = 'Etc/GMT+5'; Pass = 'west' })) {
+            Write-Host ("item deferral in real order: running in a child process with TZ={0}" -f $zonePass.Tz)
+            $env:SPECREW_E221_ZONE_PASS = $zonePass.Pass; $env:TZ = $zonePass.Tz
+            & pwsh -NoProfile -NonInteractive -File $PSCommandPath
+            if ($LASTEXITCODE -ne 0) { $childExit = $LASTEXITCODE }
+        }
+    }
     finally { $env:TZ = $previousTz; Remove-Item Env:SPECREW_E221_ZONE_PASS -ErrorAction SilentlyContinue }
     exit $childExit
 }
@@ -150,6 +157,7 @@ try {
     if ($IsWindows) {
         if (-not $east) { Write-Host 'NOTE: this machine is not 30 minutes or more east of UTC, so this run does not show the east-of-UTC behaviour. The runs on Linux and macOS force the zone.' -ForegroundColor Yellow }
     }
+    elseif ($env:SPECREW_E221_ZONE_PASS -eq 'west') { Assert-True ($offset.TotalMinutes -le -30) ("the child process took the forced zone west of UTC (offset {0})" -f $offset) }
     else { Assert-True $east ("the child process took the forced zone east of UTC (offset {0})" -f $offset) }
 
     $lines = [ordered]@{

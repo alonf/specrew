@@ -26,15 +26,17 @@
 # One process per host. The suite starts a child process for each host and the two walks run at the same time; each
 # child builds its own project and its own private home, and changes only its own environment.
 #
-# The zone. On Linux and macOS the Codex walk's process is started with TZ=Etc/GMT-2 (UTC+2, no daylight saving) and
-# fails when it did not take the zone; the Claude Code walk runs in the zone the suite was started in. On Windows the
-# zone is the machine's; each walk prints its offset.
+# The zone (002 T019, FR-070). On Linux and macOS the Codex walk's process is started with TZ=Etc/GMT-2 (UTC+2, no
+# daylight saving) and the Claude Code walk's with TZ=Etc/GMT+5 (UTC-5), so the lifecycle is walked east and west of
+# UTC on every push; each fails when it did not take the zone. On Windows the zone is the machine's (.NET on Windows
+# takes none from the environment); each walk prints its offset.
 [CmdletBinding()]
 param(
     [ValidateSet('claude', 'codex')][string[]]$HostKind = @('claude', 'codex'),
     # Set by the suite on the processes it starts: run the walk of the one host named, in this process.
     [switch]$InProcess,
-    [switch]$ExpectEastOfUtc
+    [switch]$ExpectEastOfUtc,
+    [switch]$ExpectWestOfUtc
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -99,17 +101,17 @@ if (-not $InProcess) {
             $info = [Diagnostics.ProcessStartInfo]::new()
             $info.FileName = 'pwsh'
             foreach ($argument in @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-HostKind', $kind, '-InProcess')) { $info.ArgumentList.Add($argument) }
-            $east = ($kind -eq 'codex' -and -not $IsWindows)
-            if ($east) { $info.ArgumentList.Add('-ExpectEastOfUtc'); $info.Environment['TZ'] = 'Etc/GMT-2' }
+            $zone = if ($IsWindows) { '' } elseif ($kind -eq 'codex') { 'Etc/GMT-2' } else { 'Etc/GMT+5' }
+            if ($zone) { $info.ArgumentList.Add($(if ($kind -eq 'codex') { '-ExpectEastOfUtc' } else { '-ExpectWestOfUtc' })); $info.Environment['TZ'] = $zone }
             $info.WorkingDirectory = $repoRoot
             $info.UseShellExecute = $false; $info.CreateNoWindow = $true
             $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
             $process = [Diagnostics.Process]::Start($info)
-            [pscustomobject]@{ Kind = $kind; East = $east; Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
+            [pscustomobject]@{ Kind = $kind; Zone = $zone; Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
         })
     foreach ($child in $children) {
         $child.Process.WaitForExit()
-        $name = if ($child.East) { "[$($child.Kind), started with TZ=Etc/GMT-2]" } else { "[$($child.Kind)]" }
+        $name = if ($child.Zone) { "[$($child.Kind), started with TZ=$($child.Zone)]" } else { "[$($child.Kind)]" }
         Write-Host "===== $name"
         foreach ($line in @(($child.Out.Result + "`n" + $child.Err.Result) -split "`r?`n" | Where-Object { $_.Trim() })) { Write-Host ($line -replace '\x1b\[[0-9;]*m', '') }
         $summary = [regex]::Match($child.Out.Result, 'lifecycle walk, layer 1 \S+ all (\d+) assertions pass; reached: (?<reach>[^\r\n]+)')
@@ -130,6 +132,7 @@ if (-not $InProcess) {
 $offset = [TimeZoneInfo]::Local.GetUtcOffset([DateTime]::UtcNow)
 Write-Host ("zone of this walk: {0}, {1:+00;-00}:{2:00} from UTC" -f [TimeZoneInfo]::Local.Id, [int][Math]::Truncate($offset.TotalHours), [Math]::Abs($offset.Minutes))
 if ($ExpectEastOfUtc) { Assert-True ($offset.TotalMinutes -ge 30) ("this process took the zone it was started with, east of UTC (offset {0})" -f $offset) }
+if ($ExpectWestOfUtc) { Assert-True ($offset.TotalMinutes -le -30) ("this process took the zone it was started with, west of UTC (offset {0})" -f $offset) }
 
 foreach ($kind in $HostKind) {
     $label = "[$kind]"
