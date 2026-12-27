@@ -260,6 +260,24 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
         -AcceptPort { param($ctx) $reachedTrue.Add('accept') | Out-Null; [pscustomobject]@{ ok = $true; reason = 'residuals-accepted' } }.GetNewClosure() `
         -GateSyncPort { param($ctx) $reachedTrue.Add('gate') | Out-Null; [pscustomobject]@{ ok = $true; reason = 'signoff-gate-allow' } }.GetNewClosure()
     Assert-True ([bool]$trueLanding.landed -and ($reachedTrue -join ',') -ceq 'verify,accept,gate') ("a stop record of the old shape whose count is the round's lands as before ({0})" -f [string]$trueLanding.reason)
+
+    Write-Host ''
+    Write-Host '  --- 5. the review command''s override-block choice on a campaign review (002 T011, FR-069, E218) ---'
+    # An agent can run this from a tool call. For a campaign review it recorded, as a human act, that the human accepted
+    # every finding of the round, a major one included, and the sign-off gate then allowed. The human saw nothing.
+    $override = New-FixtureProject 'override-block'
+    $overrideArgs = @('--remediate', 'override-block', '--run-id', $stopRun, '--ack-reason', 'fixture', '--feature', $feature, '--iteration', $iteration)
+    $overridden = Invoke-FixtureReviewCli $override $overrideArgs 'override-block'
+    $overrideRecords = @(Get-FixtureAcceptances $override).Count
+    Assert-True ($overrideRecords -eq 0) ("the command records no acceptance in the human's name ({0} acceptance record(s); {1})" -f $overrideRecords, (Get-FixtureShort $overridden.Text))
+    Assert-True ($overridden.Text -notmatch 'disposition recorded') 'and does not say that it recorded one'
+    Assert-True ($overridden.ExitCode -ne 0 -and $overridden.Text -match 'records nothing' -and $overridden.Text -match 'review stop') ("it says in plain words that the choice records nothing for a campaign review and that the lines typed at the review stop are the way (exit {0}; {1})" -f $overridden.ExitCode, (Get-FixtureShort $overridden.Text 420))
+    Assert-True ($null -ne (Get-ReviewCampaignOpenStop -StoreRoot $override.store -CampaignId $campaign) -and -not $overridden.ReviewerStarted) 'the round''s stop stays open and no reviewer was started'
+    # Pinned: the line the human types at that stop is the way, and it still works after the command was tried.
+    Send-FixtureTypedLine $override 'stop the review here'
+    $afterOverride = Invoke-FixtureReviewCli $override $relay 'override-then-typed'
+    $afterRecords = @(Get-FixtureAcceptances $override)
+    Assert-True ($afterOverride.ExitCode -eq 0 -and $afterRecords.Count -eq 1 -and [string]$afterRecords[0].authorization_ref -notmatch 'override-block') ("the line the human types at the stop records the acceptance, once, and it is the only record (exit {0}; {1} record(s))" -f $afterOverride.ExitCode, $afterRecords.Count)
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState
