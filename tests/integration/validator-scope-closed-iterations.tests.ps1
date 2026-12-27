@@ -369,6 +369,10 @@ try {
         Assert-True ($scoped.Text -match '(?m)^\[validator-scope\] (changed-only|auto-scoped) to origin/main\.\.\.HEAD \(1 iterations, ') ("the fixture: the run is scoped to the branch's changes, which hold the closed iteration ({0})" -f (Get-FailureSummary $scoped))
         Assert-True ($scoped.ExitCode -eq 0 -and -not $scoped.JudgedClosed) ("{0}: the scoped run passes and names no failure for the closed iteration ({1})" -f $instance.Name, (Get-FailureSummary $scoped))
         Assert-True ($scoped.Text -match '(?m)^\[validator-scope\] closed-iteration filter: 1 closed iterations skipped \(use -IncludeClosed to validate them\)') ("{0}: the scoped run says it left one closed iteration out, and how to validate it" -f $instance.Name)
+        # The history report reads the records a closure claim rests on (review, retro, gate). It does not evaluate the
+        # closed iteration's hardening rows or its working tree: on a repository with many closed iterations that
+        # evaluation took minutes, and a row's evidence is one of the three instances this suite exists for.
+        Assert-True ($scoped.Text -notmatch '(?m)^\[validator-scope\] closed-iteration history: .*(hardening-gate concern|uncommitted changes)') ("{0}: the history report does not evaluate the closed iteration's hardening rows or its working tree ({1})" -f $instance.Name, (Get-FailureSummary $scoped))
 
         $judged = if ($instance.ChangedOnly) { Invoke-Validator -ProjectPath $w -ChangedOnly -IncludeClosed -BaseBranch 'main' } else { Invoke-Validator -ProjectPath $w -IncludeClosed }
         Assert-True ($judged.ExitCode -ne 0 -and $judged.JudgedClosed -and $judged.Text -match $instance.Words) ("control, {0}: the same run with -IncludeClosed judges the iteration and fails with the rule's words ({1})" -f $instance.Name, (Get-FailureSummary $judged))
