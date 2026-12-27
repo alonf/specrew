@@ -44,8 +44,9 @@ The first line names the driver. If it says `NOT AS COMMITTED`, files of the dri
 exit 1; 0 programs left running; machine state unchanged (31 items); <run folder>
 ```
 
-Do not tag on red. Exit 1 is a product failure or a wrong expectation. Exits 2, 3, 4, 6 and 7 mean that the walk could not finish, which
-is not a pass either. On exit 5, stop: something outside the throwaway folder changed; `machine-changes.txt` in the run folder lists it.
+Do not tag on red. Exit 1 is a product failure or a wrong expectation. Exits 2, 3, 4, 6, 7 and 8 mean that the walk could not finish, which
+is not a pass either. On exit 5, stop: something outside the throwaway folder changed, and
+`machine-changes.txt` in the run folder lists it; or the output says `UNSAFE`, see below.
 
 To check the walk itself on 0.40.0-beta44, run only the nine-stage case and step around the one defect that beta45 fixes:
 
@@ -116,6 +117,12 @@ writes down the attempt. The end of the output and `blocked` in `result.json` li
 - `copilot help config`
 
 Nothing asked for `codex`. A stand-in does not stop a program that is started by its full path, and other programs are not recorded.
+
+Specrew can start a review through WMI on Windows. Such a program gets neither the walk's variables nor its job: it would have the real home
+and the real `PATH`, and could start the real Codex. With campaign authority on, Specrew does not do that. The driver asks the walked
+module, and refuses with exit 8 when campaign authority is off. This is a rule of this driver, for the safety of the machine, not a rule of the
+product. After every turn the driver also looks for Specrew's record of such a review. A new one ends the walk with exit 5. The driver
+cannot end that review: look for a `pwsh` that runs `worktree-review-detached-entry.ps1`.
 
 `init` treats a refusal like a missing sign-in and goes on. `test_init.py` checks that, a machine without Codex and Copilot, and a machine
 without `gh`. The last one fails on 0.40.0-beta44, where `init` stops when `gh` is not installed. The tests take two to three minutes. Run them in `tests/real-host`, with `SPECREW_WALK_MODULE` set to the packed module's folder: `python -m unittest test_init`.

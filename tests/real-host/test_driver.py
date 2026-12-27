@@ -208,6 +208,8 @@ class WhatOutlivesTheHost(unittest.TestCase):
 class WrapUp(unittest.TestCase):
     """The end of a walk, with a harmless shell in place of the host. Its screen is unknown, so the walk stops there."""
 
+    old_record = None
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
@@ -216,15 +218,28 @@ class WrapUp(unittest.TestCase):
         self.source = pathlib.Path(folder.name) / "Specrew"
         self.source.mkdir()
         (self.source / "Specrew.psd1").write_text("@{ ModuleVersion = '0.0.1' }")
+        engine = project.HERE.parent.parent / "scripts" / "internal" / "continuous-co-review"  # the product's own rule, from this checkout
+        self.authority = self.source / project.AUTHORITY
+        self.authority.parent.mkdir(parents=True)
+        shutil.copy(engine / self.authority.name, self.authority)
+        self.mode("campaign")
+
+    def mode(self, name):
+        text = json.dumps({"schema_version": "1.0", "mode": name})
+        (self.authority.parent / "review-authority-mode.json").write_text(text)
 
     def walk(self, does=""):
-        one = walk.Walk(self.root, self.source, self.root.path / "runs" / "case")
+        one = walk.Walk(self.root, self.source, self.root.path / "runs" / f"{time.time_ns():x}")
         self.addCleanup(one.log.close)
 
         def prepare(case):
             self.root.clear_live()
             for path in (self.root.project, self.root.home):
                 path.mkdir(parents=True)
+            if self.old_record:
+                record = self.root.project / self.old_record
+                record.parent.mkdir(parents=True)
+                record.write_text("{}")
             return False
 
         host = ["pwsh", "-NoProfile", "-Command", f"{does}; 'a screen that nobody knows'; Start-Sleep 60"]
@@ -241,9 +256,28 @@ class WrapUp(unittest.TestCase):
     def test_the_record_is_empty_when_nothing_was_left(self):
         self.assertEqual(self.walk()["left_running"], [])
 
+    def test_a_module_without_campaign_authority_is_refused_before_anything_starts(self):
+        for name in ("legacy", "disabled", None):
+            with self.subTest(name):
+                self.mode(name) if name else self.authority.unlink()
+                result = self.walk()
+                self.assertEqual((result["exit"], result["left_running"]), (walk.REFUSED, []))
+                self.assertIn("could start the real Codex", result["stopped"])
+                self.assertFalse(self.root.project.exists())
+
+    def test_a_detached_review_makes_the_walk_unsafe(self):
+        """Specrew writes this record before it starts the review."""
+        pending = ".specrew/review/pending"
+        result = self.walk(f"$null = New-Item -ItemType Directory '{pending}'; Set-Content '{pending}/run-1.json' '{{}}'")
+        self.assertEqual((result["exit"], result["detached_reviews"]), (walk.CHANGED, [f"{pending}/run-1.json"]))
+
+    def test_a_record_from_before_the_walk_is_no_new_review(self):
+        self.old_record = ".specrew/review/pending/run-0.json"
+        self.assertEqual((lambda r: (r["exit"], r["detached_reviews"]))(self.walk()), (walk.UNKNOWN_SCREEN, []))
+
     def test_the_last_line_says_how_many_were_left(self):
         left = [{"program": "pwsh.exe", "started": "2026-01-01T00:00:00Z"}] * 2
-        result = {"exit": 0, "blocked": [], "workarounds": {}, "left_running": left}
+        result = {"exit": 0, "blocked": [], "workarounds": {}, "left_running": left, "detached_reviews": []}
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
         with mock.patch.multiple(walk, Walk=mock.DEFAULT, RunRoot=mock.DEFAULT, machine_state=lambda: [], load_case=lambda name: {"id": name}) as fakes:
             fakes["RunRoot"].return_value.path = self.root.path

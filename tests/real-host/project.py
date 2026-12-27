@@ -31,6 +31,9 @@ SET = (
 
 # Programs that Specrew may start and a walk must not: other hosts, and the GitHub tool, whose sign-in the private home does not replace.
 STAND_INS = ("codex", "copilot", "gh")
+# The product's own rule for who may start a review. Only "campaign" keeps every review inside the walk: see README.md.
+AUTHORITY = "scripts/internal/continuous-co-review/review-authority-cutover.ps1"
+DETACHED = (".specrew/review/pending", ".specrew/runtime/co-review-navigator-state.json")  # where Specrew records a detached review
 COMPILER = pathlib.Path(os.environ["SYSTEMROOT"]) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"  # part of Windows
 # The key of a real-model walk. It has its own name, so that the developer's daily tools do not pick it up.
 MODEL_KEY = "SPECREW_WALK_ANTHROPIC_API_KEY"
@@ -162,6 +165,20 @@ class RunRoot:
         """What the stand-ins were asked, oldest first, in every walk on this run root."""
         record = self.stand_ins() / "asked.jsonl"
         return [json.loads(line) for line in record.read_text(encoding="ascii").splitlines()] if record.exists() else []
+
+    def review_authority(self, module, env):
+        """What the module itself says: "campaign", "legacy" or "disabled". None when it does not say."""
+        if not (module / AUTHORITY).is_file():
+            return None
+        script = f". '{module / AUTHORITY}'; (Get-ContinuousCoReviewAuthorityDecision).mode"
+        done = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=self.path, env=env, capture_output=True, text=True, timeout=60)
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    def detached_reviews(self):
+        """The records of reviews that Specrew started through WMI, with a hash of each."""
+        places = [self.project / place for place in DETACHED]
+        files = [f for place in places for f in ([place] if place.is_file() else place.rglob("*")) if f.is_file()]
+        return {f.relative_to(self.project).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
 
     def environment(self, module, model_url, real_model=False):
         """What the session may see. Only a real-model run gets the key, under the name the host reads."""

@@ -19,7 +19,7 @@ from project import HERE, MODEL_KEY, RunRoot, SafetyError, driver_identity, mach
 from records import ITEMS, Records
 from terminal import Terminal, TurnTimeout, UnknownScreen
 
-HELD, FAILED, BAD_CASE, UNKNOWN_SCREEN, UNSAFE, CHANGED, TIMEOUT, DRIVER_ERROR = range(8)
+HELD, FAILED, BAD_CASE, UNKNOWN_SCREEN, UNSAFE, CHANGED, TIMEOUT, DRIVER_ERROR, REFUSED = range(9)
 STAGES = [
     "specify", "clarify", "plan", "tasks", "before-implement",
     "review-signoff", "retro", "iteration-closeout", "feature-closeout",
@@ -33,6 +33,10 @@ HOST = ["claude", "--permission-mode", "default", "--allowedTools", "Bash", "Wri
 
 class BadCase(Exception):
     pass
+
+
+class Refused(Exception):
+    """This module could start a program that the walk cannot hold. Nothing was started."""
 
 
 class NoOffer(Exception):
@@ -171,6 +175,21 @@ class Walk:
         self.logged = len(asked)
         return asked
 
+    def check_authority(self):
+        """Without campaign authority, Specrew's stop hook can start a review through WMI: outside the job, the private home and the stand-ins."""
+        mode = self.root.review_authority(self.module, self.root.environment(self.module, "http://127.0.0.1:9"))
+        if mode != "campaign":
+            raise Refused(
+                f"review authority in this module is {mode or 'not set'}, not campaign: a review could then run outside the walk, "
+                "with the real home, and could start the real Codex"
+            )
+
+    def detached(self):
+        """The records of detached reviews that are new or changed since the case began."""
+        if self.reviews_before is None:
+            return []
+        return sorted(name for name, content in self.root.detached_reviews().items() if self.reviews_before.get(name) != content)
+
     def prepare(self, case):
         """Leaves the live folder at the case's start, and returns True when a host conversation is to be continued."""
         start = case["start"]
@@ -223,9 +242,11 @@ class Walk:
             case = {**case, "start": {"from": "case", "case": case["id"], "after": after}, "turns": case["turns"][place:]}
         result = {"case": case["id"], **self.identity(), "partial": bool(until or after), "turns": [], "exit": HELD}
         self.asked_before, self.logged, left_before = len(self.root.asked()), 0, len(self.root.left)
-        model = terminal = agent = None
+        model = terminal = agent = self.reviews_before = None
         try:
+            self.check_authority()
             resume = self.prepare(case)
+            self.reviews_before = self.root.detached_reviews()
             model = FakeModel(self.event)
             env = self.root.environment(self.module, model.url)
             self.root.check()
@@ -243,19 +264,20 @@ class Walk:
                     print(f"         {check['item']}: expected {check['expected']!r}, found {check['found']!r}")
                 if bad:
                     result["exit"] = FAILED
+                if bad or self.detached():
                     break
                 self.root.save(self.key, case["id"], turn["id"])
                 if turn["id"] == until:
                     break
             result["left_cleanly"] = terminal.close()
-            if not result["exit"] and not until and case.get("end"):
+            if not result["exit"] and not self.detached() and not until and case.get("end"):
                 governance = lambda: self.root.governance(env)
                 result["end"] = self.records.check(case["end"], {}, self.records.before(case["end"]), governance)
                 for check in [c for c in result["end"] if not c["held"]]:
                     result["exit"] = FAILED
                     print(f"  FAILED end  {check['item']}: expected {check['expected']!r}, found {check['found']!r}")
-        except (UnknownScreen, TurnTimeout, SafetyError, BadCase, NoOffer) as error:
-            codes = {UnknownScreen: UNKNOWN_SCREEN, TurnTimeout: TIMEOUT, SafetyError: UNSAFE, BadCase: BAD_CASE, NoOffer: FAILED}
+        except (UnknownScreen, TurnTimeout, SafetyError, BadCase, NoOffer, Refused) as error:
+            codes = {UnknownScreen: UNKNOWN_SCREEN, TurnTimeout: TIMEOUT, SafetyError: UNSAFE, BadCase: BAD_CASE, NoOffer: FAILED, Refused: REFUSED}
             result["exit"], result["stopped"] = codes[type(error)], str(error)
             if terminal:
                 (self.folder / "last-screen.txt").write_text(terminal.text(), encoding="utf-8")
@@ -272,6 +294,10 @@ class Walk:
                 model.close()
             result["blocked"] = self.blocked()
             result["left_running"] = self.root.left[left_before:]
+            result["detached_reviews"] = self.detached()
+            if result["detached_reviews"]:
+                result["exit"] = CHANGED
+                print("  UNSAFE: Specrew started a detached review. It runs outside the walk, with the real home and the real PATH.")
         (self.folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
         return result
 
