@@ -485,8 +485,9 @@ status records a cause diagnostic (`no-output-produced` vs `finalization-or-capt
   Any commit after the reviewed run stales it — rerun `specrew review --live` so the evidence covers
   the current tree, and land any remaining edits BEFORE the rerun, not after.
 - **Blocking verdict from a full+independent run**: not overridable by design (only degraded runs
-  accept `--remediate override-block`). Fix the findings and rerun, or take the human repair path the
-  escalation names.
+  outside a campaign accept `--remediate override-block`; for a campaign review the choice records
+  nothing, and a finding is accepted, deferred or dropped by the line you type at the review stop). Fix
+  the findings and rerun, or take the human repair path the escalation names.
 
 ### A problem run parked the loop
 

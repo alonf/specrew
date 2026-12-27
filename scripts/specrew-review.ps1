@@ -1107,19 +1107,16 @@ if (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.Remediate)) {
                 Write-Host 'The reset grants one fix round and one verification round. Run the next review with:  specrew review --live' -ForegroundColor Cyan
                 exit 0
             }
-            if ([string]$parsedArgs.Remediate -cne 'override-block') { throw "Campaign remediation '$($parsedArgs.Remediate)' does not create signoff authority; use a new explicitly authorized run." }
-            if ([string]::IsNullOrWhiteSpace([string]$parsedArgs.RunId) -or [string]::IsNullOrWhiteSpace([string]$parsedArgs.AckReason)) {
-                throw 'Campaign override-block requires --run-id and --ack-reason; the disposition is never implicit.'
+            # Feature 207 iteration 002 T011 (FR-069, E218): this branch used to record, for a campaign review, that the human
+            # accepted every finding of the run. It was reached from a command an agent can run in a tool call and was signed
+            # with the git user name, so a sign-off packet could say the human had accepted a finding they never saw. It is
+            # removed: the findings of a campaign round are accepted, deferred or
+            # dropped only by the lines the human types at the review stop. The branch for a degraded run outside a campaign,
+            # below, is unchanged.
+            if ([string]$parsedArgs.Remediate -ceq 'override-block') {
+                throw 'For a campaign review the override-block choice records nothing: the findings of a round are accepted, deferred or dropped only by the lines the human types at the review stop. Nothing was written, and the review stop is as it was.'
             }
-            $identity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $resolvedProjectPath -FeatureId ([string]$FeatureId) -IterationNumber ([string]$IterationNumber) -RunId ([string]$parsedArgs.RunId)
-            $actor = (& git -C $resolvedProjectPath config user.name 2>$null)
-            if ([string]::IsNullOrWhiteSpace([string]$actor)) { $actor = [string]$env:USERNAME }
-            if ([string]::IsNullOrWhiteSpace([string]$actor)) { $actor = 'human' }
-            $store = Join-Path $resolvedProjectPath '.specrew/review/authority'
-            $disposition = Add-ReviewCampaignHumanDisposition -StoreRoot $store -CampaignId $identity.campaign_id -RunId ([string]$parsedArgs.RunId) -Decision accept-current -AuthorizedBy ([string]$actor).Trim() -AuthorizationRef ("public-cli:override-block:{0}" -f $parsedArgs.RunId) -Rationale ([string]$parsedArgs.AckReason)
-            if ($Json) { $disposition | ConvertTo-Json -Depth 10 }
-            else { Write-Host ("campaign finding disposition recorded for run {0} by {1}" -f $parsedArgs.RunId, $actor) -ForegroundColor Green }
-            exit 0
+            throw "Campaign remediation '$($parsedArgs.Remediate)' does not create signoff authority; use a new explicitly authorized run."
         }
         if (-not [bool]$remediationAuthority.legacy_promotion_enabled) { throw 'Review authority is not available for legacy remediation.' }
         . (Join-Path $reviewEngineRoot 'worktree-review-orchestrator.ps1')

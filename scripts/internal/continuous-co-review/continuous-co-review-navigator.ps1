@@ -855,7 +855,7 @@ function Invoke-ContinuousCoReviewNavigatorReap {
                     '2) different host -> `specrew review --remediate different-host --host <name>`; ' +
                     '3) narrow the scope -> `specrew review --remediate narrow-scope --scope <code|process|path:<p>|function:<name>>`; ' +
                     ('4) accept partial -> `specrew review --remediate accept-partial --run-id {0} --ack-reason "<why>"`; ' -f $runId) +
-                    ('5) override the block (degraded only) -> `specrew review --remediate override-block --run-id {0} --ack-reason "<why>"`. ' -f $runId) +
+                    ('5) override the block (a degraded run outside a campaign only; for a campaign review it records nothing, and a finding is answered by the line typed at the review stop) -> `specrew review --remediate override-block --run-id {0} --ack-reason "<why>"`. ' -f $runId) +
                     'The choice is carried in the round-state and applied to the next run.'
                     $result.inject_notes.Add($menu) | Out-Null
                 }
