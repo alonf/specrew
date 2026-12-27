@@ -2945,7 +2945,19 @@ function Invoke-ReviewCampaignStopHereLanding {
                     }
                 }
 
-                $shownMajor = [int](Get-ReviewAuthorityProperty -Object $pauseRecord.pause -Name 'major_count')
+                # Feature 207 iteration 002 T005 (FR-063; E219): compared only when the stop record carries a count.
+                #
+                # Since the numbered menu was removed (feature 203 T008 step (iii)) a stop names its open findings one by
+                # one and its record carries no count. A missing count read here as 0, so the line the stop itself offers
+                # was refused for every round with a major finding: "it reported 0 findings ... the round actually found
+                # 1". What that human was shown is the findings themselves, listed by the stop from the store, so there
+                # is no second number that could disagree with the result. A record written before, which does carry a
+                # count, is still compared: the hazard this check exists for is a stored summary that is wrong.
+                $pauseFact = $pauseRecord.pause
+                if ((Get-ReviewAuthorityPropertyNames -Object $pauseFact) -cnotcontains 'major_count') {
+                    return [pscustomobject]@{ ok = $true; reason = ('stop-lists-its-findings:major={0}' -f $major) }
+                }
+                $shownMajor = [int](Get-ReviewAuthorityProperty -Object $pauseFact -Name 'major_count')
                 if ($shownMajor -ne $major) {
                     return [pscustomobject]@{
                         ok = $false; reason = ('stop-here-refused-summary-mismatch:shown={0};actual={1}' -f $shownMajor, $major)
