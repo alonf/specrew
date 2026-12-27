@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 30
-**Resolution rate**: 90% (27/30 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 31
+**Resolution rate**: 90% (28/31 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1732,8 +1732,11 @@ with the finding about the closing step recorded for the maintainer's decision; 
     limit of that search: a suite that reaches the scaffold through a script not searched for would not show.
   - `tests/integration/bootstrap-to-iteration.ps1` sits in no lane and in no CI registry row, and is not a census
     exclusion. It runs the real init with the `specify` program (with a private home). It is an init suite, so
-    the crew does not run it, by the standing rule; nothing else runs it either.
-- **The lane and the registry**: no new test file; the three suites are already in lanes and the CI registry.
+    the crew does not run it, by the standing rule. (Corrected in DRIFT-031: two workflows run it on every
+    push, so it is not a finding; the first text said that nothing else runs it.)
+- **The lane and the registry**: no new test file. (Corrected in DRIFT-031: the walk is in the CI registry, the
+  records-only suite is run by a workflow step, and `scaffold-writes-once.tests.ps1` is in a parked lane and in
+  no job that runs on a push; the first text said all three were in lanes and the registry.)
 - **The ledger**: T010 was marked in progress through the task writer before the work (16:48 local on
   2026-12-27) and done after the runs above.
 - **Class closure**: the record reading is held equal in its two bodies by one case with one expected answer;
@@ -1798,6 +1801,65 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: one writer of a human's acceptance of a campaign finding is left, and it runs only on a
   line the human typed. The case runs the real command against the real store.
 - **Effort**: 1.0 as sized.
+
+### DRIFT-031 — T013: each refusal fixed in this iteration has its walk case, and where each one lives (implementation record)
+
+- **What the task asks** (FR-048): for each refusal fixed by T001 to T011, a case that starts from the refused
+  state, does what the message says, and reaches the next step. By the plan's order the case was written beside
+  each fix, in that fix's own commits. This record is the list, checked at `a9376dafd`. No test is added by it.
+- **The cases**, each through the product's own scripts in a temporary project:
+
+  | Task | The refused state | What the case does, and where it ends | Suite | Lane | On every push |
+  | ---- | ----------------- | ------------------------------------- | ----- | ---- | ------------- |
+  | T001 | East of UTC, a typed deferral of a hardening concern, a task or a requirement was refused as not typed by the human | Each line is typed through the hook program in the hosts' real order, on both record shapes; it is recorded at the turn end | `tests/unit/item-deferral-real-order.tests.ps1`, the whole suite | `f207-i002-suites` | no; T019 adds its row |
+  | T002 | The review launch refused for a missing approval while the step record named another iteration | The step the message names is run; the launch check then passes, with no approval added or removed | `tests/integration/review-launch-stale-step-record.tests.ps1`, group 1 | `f207-i002-suites` | yes |
+  | T003 | The closeout step refused for an open hardening concern, and the line it offered was refused as nothing to defer | The line is taken from the refusal's text and typed through the hook program; it is recorded, the row is set, and the same sync opens the step | `tests/integration/hardening-deferral-one-definition.tests.ps1` | `f207-i002-suites` | yes |
+  | T004 | A governance check from the project root failed on a closed iteration, in three ways | The check is run with no flags and passes; an open iteration in the same changes is still judged | `tests/integration/validator-scope-closed-iterations.tests.ps1`, the long-lived-branch case | `f207-i002-suites` | yes |
+  | T005 | The line a review stop offers for ending the review was refused after a round with a major finding | The line is typed at the stop and relayed by the review command; the review ends, the finding is accepted once by the human, the stop is closed | `tests/integration/review-stop-here-after-major.tests.ps1`, group 2 | `f207-i002-suites` | yes |
+  | T005, the refusal's text | The same line refused for a blocking finding; the message names two routes | The second route: the blocking finding is deferred by its own typed line, and the sign-off is offered | `tests/integration/signoff-after-typed-deferrals.tests.ps1`, group 4, the deferred blocking finding | `f207-i002-suites` | yes |
+  | T006 | The sign-off sync refused after every open finding of the last round was deferred by typed lines | The review record is committed and the sign-off sync is run; the review sign-off is offered | `tests/integration/signoff-after-typed-deferrals.tests.ps1`, group 2 | `f207-i002-suites` | yes |
+  | T008 | The governance check failed the Gap Ledger lines of requirements deferred by one decision that names several | The check is run and passes, with no new typed line | `tests/unit/review-stop-answers.Tests.ps1`, the first case of the several-requirements section | `f203-i001-t008-suites` | no |
+  | T010 | The governance check at the retro stage counted the scaffold's drafts as five changed source files | The walk's retro stage keeps whatever the scaffold leaves; nothing is left, and the walk goes on to the closeouts | `tests/integration/lifecycle-walk-layer1.tests.ps1`, the retro stage | `f207-i002-walk` | yes |
+  | T011 | A removal: the review command answers that the choice records nothing for a campaign review | The human types the line the stop offers; the review command relays it, and one acceptance is recorded | `tests/integration/review-stop-here-after-major.tests.ps1`, group 5, the last assertion | `f207-i002-suites` | yes |
+  | T021 | Outside the row's range, listed with them: the governance check failed an executing iteration for a line no writer writes | The product's scaffold and task writer write the file; the check has no such issue | `tests/unit/state-lines-nothing-writes.tests.ps1` | `f207-i002-suites` | no |
+
+- **What the list does not show**, said plainly:
+  - Each case stands in its own fixture. They are not one walk from the first refusal to the last; the one walk
+    through the whole lifecycle is the fast walk (T012), which carries T010's case and no other.
+  - The first route of the stop-here refusal's text (fix the finding and run another round) has no case that
+    starts from that refusal. A further round is walked by the fast walk's review stage from another start.
+  - T006's case proves that the sync offers the sign-off. It does not prove a human's path on a real host; that
+    is asked at T014 (DRIFT-027).
+  - On a Linux with no cgroup the review runtime may use, the fast walk ends at the sign-off's refusal, so
+    T010's case runs on Windows only. The review-engine cases (T005, T006, T011) run on Linux too.
+  - The cases that type a line take it from the refusal's own text in T003 and T005. In T001, T006 and T011 the
+    line is written in the test, as the stop or the packet shows it.
+- **The ledger**: T013 was marked in progress through the task writer at 20:46 local on 2026-12-27, after the
+  cases existed and before this check of them; done with this record.
+- **Where the cases run, found by this check**: every case is in a lane, so each runs in a review round's
+  preflight. "On every push" means a row in the CI registry (`tests/f198-regression-suite.ps1`), which runs on
+  Linux, or a step of a workflow. Three of the suites above have neither: the item deferral in real order (T001),
+  the typed-answers suite that holds T008's cases, and the state-lines suite (T021). The same holds for
+  `tests/unit/scaffold-writes-once.tests.ps1` (T010's scaffold cases; its lane is parked) and for
+  `tests/integration/timestamp-read.tests.ps1`, the time readers' own suite. Outside a review round those five
+  run only at the release gate, where the whole tree is run on a Windows runner at UTC. So the test that
+  reproduces E221 has never run in CI in a zone east of UTC; the crew ran it on Linux in WSL. The crew's records
+  of T001 and T021 name the lane and say nothing of the registry; no record claimed a row for them.
+  - T019 gives the two time suites their registry rows, because FR-070 asks for those tests on Linux with the
+    zone forced.
+  - The other three are put to the reviewer session with this record; none is added here.
+- **Two corrections to DRIFT-029**, both the crew's errors, found by the same search:
+  - It said of `tests/integration/bootstrap-to-iteration.ps1` that nothing runs it. Two workflows run it on
+    every push, each as its own step (`.github/workflows/test.yml` and `.github/workflows/specrew-ci.yml`). The
+    crew had searched the lanes, the registry and the census, and not the workflow files. What stands: no lane
+    names it. It is not a finding for the bug list.
+  - It said that T010's three suites "are already in lanes and the CI registry". The walk is in the registry;
+    `records-only-source-repo-narrowed.Tests.ps1` is run by a workflow step; `scaffold-writes-once.tests.ps1` is
+    in a parked lane and in no job that runs on a push.
+- **Class closure**: the list above with where each case runs. Before the crew writes that a suite runs or
+  does not run somewhere, it searches the two plan files, the registry, the census and the workflow files.
+- **Effort**: 0.25 for the check and this record. The cases themselves are in each fix's own figure, against
+  1.5 sized for the task.
 
 <!--
   Every new ### DRIFT-... event includes:

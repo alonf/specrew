@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T19:11:33.6034000Z"
+updated_at: "2026-12-27T19:13:09.8078204Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -65,9 +65,9 @@ tasks:
     blocked_reason: ""
   T013:
     title: "Walk, layer 1 cases: for each refusal fixed by T001 to T011, start from the refused state, do what the message says, and reach the next step"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-27T18:46:54.1392729Z"
-    completed_at: ""
+    completed_at: "2026-12-27T19:13:09.7992209Z"
     blocked_reason: ""
   T014:
     title: "Walk, layer 2, this crew's part: the human's lines and the expectations for this iteration's fixes, written as case files in the format the CI speed crew defines for its real-host driver; and the run on the release candidate as packed, before the tag, with its transcript and timings kept. Claude Code on Windows with a scripted model. Expectations read stored records and exit states only"
