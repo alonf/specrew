@@ -89,9 +89,11 @@ There is no item for the agent's words or the screen. `end` takes the same items
 ## Result
 
 One `result.json` per run in the run folder, outside the repository, with each turn's typed line, expected and found values, and the slowest
-hook the host recorded. It names the driver (its commit, whether its files equal that commit, and their content hash), the module's version
-and content hash, the host's version, the machine's offset from UTC, and the workarounds the scripted agent used (see the README). `blocked`
-lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program, arguments and time. It is empty when there was none.
+hook the host recorded. It names the driver (its commit, whether its files equal that commit, and their content hash), the module's version,
+the commit in its build stamp (`build`, null without a stamp) and its content hash, the host's version, the machine's offset from UTC, and
+the workarounds the scripted agent used (see the README).
+
+`blocked` lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program, arguments and time. It is empty when there was none.
 `left_running` lists each program that still ran after the host, `init` or the governance check had ended and that the driver then ended: program and start time.
 `detached_reviews` names each new record of a review that Specrew started outside the walk.
 

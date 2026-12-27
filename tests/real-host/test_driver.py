@@ -217,7 +217,7 @@ class WrapUp(unittest.TestCase):
         self.addCleanup(self.root.close)
         self.source = pathlib.Path(folder.name) / "Specrew"
         self.source.mkdir()
-        (self.source / "Specrew.psd1").write_text("@{ ModuleVersion = '0.0.1' }")
+        (self.source / "Specrew.psd1").write_text("@{\n    ModuleVersion = '0.0.1'\n}\n")
         engine = project.HERE.parent.parent / "scripts" / "internal" / "continuous-co-review"  # the product's own rule, from this checkout
         self.authority = self.source / project.AUTHORITY
         self.authority.parent.mkdir(parents=True)
@@ -255,6 +255,12 @@ class WrapUp(unittest.TestCase):
 
     def test_the_record_is_empty_when_nothing_was_left(self):
         self.assertEqual(self.walk()["left_running"], [])
+
+    def test_the_result_names_the_build_of_the_module(self):
+        """Two packs can carry one version: a branch keeps the version of the last release until the next one."""
+        self.assertEqual(self.walk()["module"]["build"], None)
+        (self.source / "build-stamp.json").write_text(json.dumps({"schema": "specrew-build-stamp/v1", "commit": "50d1e800"}))
+        self.assertEqual({k: v for k, v in self.walk()["module"].items() if k != "content"}, {"version": "0.0.1", "build": "50d1e800"})
 
     def test_the_drivers_own_commands_leave_nothing_running_either(self):
         """Specrew's init and the governance check run this way."""

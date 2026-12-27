@@ -41,8 +41,9 @@ Written, but not yet used in a real walk: `offered` with a line the product real
   load is likely and not proven. The fix is to wait for the event with a limit. It is a test of the product, so it was not changed here.
 - No CI lane runs the driver's own tests. `test_driver.py` runs by hand before each commit. `test_init.py` needs a packed module and runs by
   hand, so a later change can break it unseen. Run it before a release walk.
-- `result.json` names the walked module by its version and a hash of its content, not by its build stamp. A pack of the 207 branch still has
-  the version 0.40.0-beta44, so the version cannot tell the two apart. Put the `commit` of `build-stamp.json` into the result.
+- Known limits of the job that holds a walk. It can list 1024 programs; with more, the driver fails with exit 7. Exit 5 for a detached
+  review notices it and does not prevent it, and the driver looks once a turn. The driver's tests start real programs that sleep, so they take
+  25 to 75 seconds.
 
 ## What a push of this branch starts
 
