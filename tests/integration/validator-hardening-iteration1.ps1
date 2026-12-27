@@ -101,6 +101,18 @@ function Set-ContentUtf8 {
     [System.IO.File]::WriteAllText($Path, $Content, [System.Text.UTF8Encoding]::new($false))
 }
 
+function Get-ConfiguredCapacity {
+    # The capacity this repository's .specrew/iteration-config.yml holds, read as the validator reads it.
+    $configPath = Join-Path $repoRoot '.specrew\iteration-config.yml'
+    foreach ($line in @(Get-Content -LiteralPath $configPath -Encoding UTF8)) {
+        if ($line -match '^\s*capacity_per_iteration:\s*("?)([^"#]+)\1\s*$') {
+            return $Matches[2].Trim()
+        }
+    }
+
+    throw "No capacity_per_iteration line in $configPath"
+}
+
 function Get-FeaturePlanTemplate {
     param([Parameter(Mandatory = $true)][string]$FeatureId)
 
@@ -108,6 +120,20 @@ function Get-FeaturePlanTemplate {
     if ($FeatureId -ne '013-validator-hardening') {
         $planContent = $planContent -replace '013-validator-hardening', $FeatureId
     }
+
+    # Feature 207 iteration 002, DRIFT-015: the workspace copies this repository's .specrew folder, so the fixture
+    # iteration is judged against the capacity configured here, and feature 013's stored plan says the capacity of
+    # its own time. An executing iteration's plan must state the configured capacity (the validator's rule, which
+    # this harness does not switch off), so the fixture plan states the value the copied configuration holds. A
+    # template the two replacements no longer match is an error, not a silent skip.
+    $configuredCapacity = Get-ConfiguredCapacity
+    $capacityLinePattern = '(?m)^(\*\*Capacity\*\*: [0-9.]+/)[0-9.]+( story_points)'
+    $capacityRowPattern = '(?m)^(\| Capacity per Iteration \| )[0-9.]+( \|)'
+    if ($planContent -notmatch $capacityLinePattern -or $planContent -notmatch $capacityRowPattern) {
+        throw "The feature 013 plan template has no Capacity line or no 'Capacity per Iteration' row in the expected form: $feature013PlanPath"
+    }
+    $planContent = $planContent -replace $capacityLinePattern, ('${1}' + $configuredCapacity + '${2}')
+    $planContent = $planContent -replace $capacityRowPattern, ('${1}' + $configuredCapacity + '${2}')
 
     $planContent = $planContent -replace '\*\*Status\*\*: .+', '**Status**: executing'
     $planContent = $planContent -replace '\*\*Completed\*\*: .+', '**Completed**: pending'
