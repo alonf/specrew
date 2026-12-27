@@ -14,21 +14,19 @@ MARKER = ".specrew-real-host-root"
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPTS = ".specify/extensions/specrew-speckit/scripts"
 # The throwaway session, its hooks and the scripted commands get these variables and no others. README.md lists them for review.
-# PASSED keep the value of the shell that starts the walk: what Windows and its programs need. USERNAME, USERDOMAIN and COMPUTERNAME name
-# the person and the machine. With the fake model they stay on this machine.
+# PASSED keep the value of the shell that starts the walk: what Windows and its programs need, and nothing personal or secret.
 PASSED = (
     "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "OS", "TEMP", "TMP",
     "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION",
     "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
     "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
-    "USERNAME", "USERDOMAIN", "COMPUTERNAME",
 )
-# SET get a value from the driver. PATH and PSModulePath are the shell's own, with the walk's folders in front.
+# SET get a value from the driver. USERNAME, USERDOMAIN and COMPUTERNAME are made up; a program can still ask Windows for the real ones. PATH and PSModulePath are the shell's own, with the walk's folders in front.
 SET = (
     "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
     "SPECREW_USER_HOME_OVERRIDE", "SPECREW_MODULE_PATH", "PSModulePath", "PATH", "npm_config_prefix", "npm_config_cache",
     "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_CACHE_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "DISABLE_AUTOUPDATER",
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "TERM",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "TERM", "USERNAME", "USERDOMAIN", "COMPUTERNAME",
 )
 
 # Programs that Specrew may start and a walk must not: other hosts, and the GitHub tool, whose sign-in the private home does not replace.
@@ -191,6 +189,9 @@ class RunRoot:
             DISABLE_AUTOUPDATER="1",
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
             TERM="xterm-256color",
+            USERNAME="walk",
+            USERDOMAIN="WALK",
+            COMPUTERNAME="WALK",
         )
         if real_model:
             del env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_AUTH_TOKEN"]

@@ -158,6 +158,10 @@ class SessionEnvironment(unittest.TestCase):
         for value in (env["HOME"], env["USERPROFILE"], env["HOMEDRIVE"] + env["HOMEPATH"]):
             self.assertEqual(pathlib.Path(value), self.root.home)
 
+    def test_the_names_of_the_person_and_the_machine_are_made_up(self):
+        env = self.environment(USERNAME="made-up-4", USERDOMAIN="made-up-5", COMPUTERNAME="made-up-6")
+        self.assertEqual([env[name] for name in ("USERNAME", "USERDOMAIN", "COMPUTERNAME")], ["walk", "WALK", "WALK"])
+
     def test_the_readme_lists_every_name(self):
         words = set((project.HERE / "README.md").read_text(encoding="utf-8").replace("`", " ").replace(",", " ").split())
         self.assertEqual(set(project.PASSED + project.SET) - words, set())

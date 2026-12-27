@@ -104,12 +104,12 @@ Passed with the shell's value:
   `PROCESSOR_ARCHITECTURE`, `PROCESSOR_IDENTIFIER`, `PROCESSOR_LEVEL`, `PROCESSOR_REVISION`
 - Shared folders: `PROGRAMDATA`, `ALLUSERSPROFILE`, `PUBLIC`, `PROGRAMFILES`, `PROGRAMFILES(X86)`, `PROGRAMW6432`, `COMMONPROGRAMFILES`,
   `COMMONPROGRAMFILES(X86)`, `COMMONPROGRAMW6432`
-- Names: `USERNAME`, `USERDOMAIN`, `COMPUTERNAME`
 
 Set by the driver:
 
 - The private home: `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
   `SPECREW_USER_HOME_OVERRIDE`
+- Made-up names: `USERNAME`, `USERDOMAIN`, `COMPUTERNAME`. A program can still ask Windows itself for the real ones.
 - The package under test: `SPECREW_MODULE_PATH`
 - Search paths, the shell's own with the walk's folders in front: `PATH`, `PSModulePath`
 - Tools: `npm_config_prefix`, `npm_config_cache`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `UV_CACHE_DIR`, `TERM`
