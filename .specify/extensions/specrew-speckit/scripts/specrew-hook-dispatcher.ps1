@@ -467,7 +467,15 @@ function Complete-DispatcherHookOutputRecovery {
         # and these reads threw under StrictMode after every good append - a latch. Missing fields take safe defaults,
         # so the recovered line still closes the episode.
         $lastClass = if ($null -ne $last -and $null -ne $last.PSObject.Properties['class'] -and -not [string]::IsNullOrWhiteSpace([string]$last.class)) { [string]$last.class } else { 'journal-append-failed' }
-        $lastFirstSeen = if ($null -ne $last -and $null -ne $last.PSObject.Properties['first_seen'] -and -not [string]::IsNullOrWhiteSpace([string]$last.first_seen)) { [string]$last.first_seen } else { $null }
+        # Feature 207 iteration 002 T017 (FR-070): the time carried forward is the instant, written as UTC. ConvertFrom-Json
+        # hands the degraded line's time back as a date; a string cast of it printed local wall time with no zone, so the
+        # recovered line stored a different time on every machine away from UTC. A time that cannot be read is not
+        # carried; the recovered line then takes its own time, as it does when there is none.
+        $lastFirstSeen = $null
+        if ($null -ne $last -and $null -ne $last.PSObject.Properties['first_seen']) {
+            $firstSeenAt = ConvertTo-DispatcherInstant -Value $last.first_seen
+            if ($null -ne $firstSeenAt) { $lastFirstSeen = ([DateTimeOffset]$firstSeenAt).ToUniversalTime().ToString('o') }
+        }
         $class = if ($hadMarker -and ($null -eq $last -or [string]$last.state -ne 'degraded')) { 'legacy-marker' } else { $lastClass }
         $firstSeen = if ($null -ne $last -and [string]$last.state -eq 'degraded') { $lastFirstSeen } else { $null }
         Write-DispatcherHookOutputHealth -HealthPath $Paths.Health -State 'recovered' -Class $class -ErrorText $null -FirstSeen $firstSeen -Count $flushed
