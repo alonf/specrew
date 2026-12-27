@@ -39,7 +39,9 @@ function Invoke-ValidatorScript {
         )
 
         $iterationPath = Join-Path $ProjectPath 'specs\013-validator-hardening\iterations\001'
-        $output = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $ScriptPath -ProjectPath $ProjectPath -IterationPath $iterationPath 2>&1)
+        # Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed. The fixture
+        # iteration is complete, and each case asserts what judging it prints.
+        $output = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $ScriptPath -ProjectPath $ProjectPath -IterationPath $iterationPath -IncludeClosed 2>&1)
         return [pscustomobject]@{
             ExitCode = $LASTEXITCODE
             Output   = @($output)

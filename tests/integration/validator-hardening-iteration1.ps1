@@ -209,8 +209,10 @@ function Invoke-Validator {
         [Parameter(Mandatory = $true)][string]$IterationPath
     )
 
+    # Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed. Every scenario
+    # of this suite is a variant of one complete fixture iteration, and each asserts what judging it finds.
     $output = @(
-        & pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScriptPath -ProjectPath $ProjectPath -IterationPath $IterationPath 2>&1
+        & pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScriptPath -ProjectPath $ProjectPath -IterationPath $IterationPath -IncludeClosed 2>&1
     )
 
     return [pscustomobject]@{

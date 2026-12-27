@@ -50,7 +50,9 @@ BeforeAll {
     function Invoke-FixtureValidator {
         param([Parameter(Mandatory = $true)][string]$Root)
         $iteration = Join-Path $Root (Join-Path 'specs' (Join-Path '013-validator-hardening' (Join-Path 'iterations' '001')))
-        $command = "& '{0}' -ProjectPath '{1}' -IterationPath @('{2}')" -f $script:Validator.Replace("'", "''"), $Root.Replace("'", "''"), $iteration.Replace("'", "''")
+        # Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed. The three cases
+        # are about the over-claim rule on a closed iteration, so each asks for the judgement.
+        $command = "& '{0}' -ProjectPath '{1}' -IterationPath @('{2}') -IncludeClosed" -f $script:Validator.Replace("'", "''"), $Root.Replace("'", "''"), $iteration.Replace("'", "''")
         $output = @(& $script:PwshPath -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1)
         [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = ($output -join "`n") }
     }

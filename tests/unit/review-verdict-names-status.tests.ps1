@@ -38,8 +38,12 @@ BeforeAll {
     $script:CompleteDir = New-VerdictIteration -Iteration '002' -Status 'complete'
 
     function Invoke-VerdictValidator {
-        param([string]$IterationPath)
-        return (@(& pwsh -NoProfile -File $script:Validator -ProjectPath $script:Root -IterationPath $IterationPath 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
+        # Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed.
+        # Only the complete iteration's case asks for it; the retro iteration is open and judged without it.
+        param([string]$IterationPath, [switch]$IncludeClosed)
+        $validatorArguments = @('-NoProfile', '-File', $script:Validator, '-ProjectPath', $script:Root, '-IterationPath', $IterationPath)
+        if ($IncludeClosed) { $validatorArguments += '-IncludeClosed' }
+        return (@(& pwsh @validatorArguments 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
     }
 }
 
@@ -57,7 +61,7 @@ Describe 'T011: the review-verdict finding names the real status' {
     }
 
     It 'a complete iteration keeps its message' {
-        $output = Invoke-VerdictValidator -IterationPath $script:CompleteDir
+        $output = Invoke-VerdictValidator -IterationPath $script:CompleteDir -IncludeClosed
         $output | Should -Match "Complete iterations require review\.md overall verdict 'accepted' \(found 'needs-rework'\)"
     }
 }
