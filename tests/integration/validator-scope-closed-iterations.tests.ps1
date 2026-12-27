@@ -280,6 +280,17 @@ function Set-ReviewEvidenceInstance {
     Set-ContentUtf8 -Path (Join-Path $WorkspaceRoot ".specrew/review/authority/campaigns/cmp-$feature-i001/runs/$runId/result.json") -Content (($result | ConvertTo-Json) + "`n")
 }
 
+# A closure claim the records do not back: the closed iteration's review is no longer accepted and its retro is gone.
+function Set-UnbackedClaimInstance {
+    param([Parameter(Mandatory = $true)][string]$WorkspaceRoot)
+    $reviewPath = Join-Path $WorkspaceRoot "$closedIteration/review.md"
+    $text = [IO.File]::ReadAllText($reviewPath)
+    $changed = [regex]::Replace($text, '(?m)^\*\*Overall Verdict\*\*: accepted\s*$', '**Overall Verdict**: changes-requested')
+    if ($changed -ceq $text) { throw 'fixture: the review verdict line was not found' }
+    Set-ContentUtf8 -Path $reviewPath -Content $changed
+    Remove-Item -LiteralPath (Join-Path $WorkspaceRoot "$closedIteration/retro.md") -Force
+}
+
 function Invoke-Validator {
     param(
         [Parameter(Mandatory = $true)][string]$ProjectPath,
@@ -388,6 +399,39 @@ try {
     Assert-True ($longBoth.Text -match '(?m)^\[validator-scope\] auto-scoped to origin/main\.\.\.HEAD \(2 iterations, ') ("the fixture: both iterations are in the branch's changes ({0})" -f (Get-FailureSummary $longBoth))
     Assert-True ($longBoth.ExitCode -ne 0 -and $longBoth.JudgedOpen) ("control: an open iteration in the same scoped run is still judged, and the run fails on it ({0})" -f (Get-FailureSummary $longBoth))
     Assert-True (-not $longBoth.JudgedClosed) 'and that run names no failure for the closed iteration'
+
+    # The reviewer session's ruling of 2026-12-27 on what "reported as history" holds: the closure-evidence read still
+    # runs for an iteration the run leaves out, as a read. What it finds is shown in one line and changes no exit code;
+    # -IncludeClosed turns it back into the error. And a run says how many iterations it judged.
+    Write-Host '  --- a closure claim the records do not back: shown as history, never an error ---'
+    $unbacked = New-Workspace -WorkspaceName 'unbacked-claim'
+    Set-UnbackedClaimInstance -WorkspaceRoot $unbacked
+    Save-Workspace -WorkspaceRoot $unbacked -Message 'closed iteration: the review is not accepted and the retro is gone'
+    $historyLine = '(?m)^\[validator-scope\] closed-iteration history: ' + [regex]::Escape("$feature/001") + ' claims closure and its records do not back the claim: .*$'
+    $numbersLine = { param([int]$InScope, [int]$Judged, [int]$Closed, [int]$Unbacked) '(?m)^\[validator-scope\] iterations: {0} in scope, {1} judged, {2} left out as closed \({3} with a closure claim its records do not back\), 0 left out as frozen\s*$' -f $InScope, $Judged, $Closed, $Unbacked }
+    $nothingJudgedLine = '(?m)^\[validator-scope\] no iteration was judged by this run'
+
+    $unbackedScoped = Invoke-Validator -ProjectPath $unbacked -ChangedOnly -BaseBranch 'main'
+    $scopedHistory = @([regex]::Matches($unbackedScoped.Text, $historyLine) | ForEach-Object { $_.Value })
+    Assert-True ($unbackedScoped.ExitCode -eq 0 -and -not $unbackedScoped.JudgedClosed) ("a run scoped to the branch's changes passes on the closed iteration whose claim is not backed ({0})" -f (Get-FailureSummary $unbackedScoped))
+    Assert-True ($scopedHistory.Count -eq 1 -and $scopedHistory[0] -match "review\.md overall verdict is 'changes-requested' instead of accepted" -and $scopedHistory[0] -match 'retro\.md is missing') ("and says so in one line that names what is missing (lines found: {0}; {1})" -f $scopedHistory.Count, (Get-FailureSummary $unbackedScoped))
+    Assert-True ($unbackedScoped.Text -match (& $numbersLine 1 0 1 1)) ("and gives the numbers: 1 in scope, 0 judged, 1 left out as closed, 1 of them with a claim that is not backed ({0})" -f (Get-FailureSummary $unbackedScoped))
+    Assert-True ($unbackedScoped.Text -match $nothingJudgedLine) 'and, having judged no iteration, ends by saying that no iteration was judged'
+
+    $unbackedNamed = Invoke-Validator -ProjectPath $unbacked -IterationPath @($closedIteration)
+    $namedHistory = @([regex]::Matches($unbackedNamed.Text, $historyLine) | ForEach-Object { $_.Value })
+    Assert-True ($unbackedNamed.ExitCode -eq 0 -and -not $unbackedNamed.JudgedClosed -and $namedHistory.Count -eq 1) ("named explicitly, the same: the run passes and the one line is there (lines found: {0}; {1})" -f $namedHistory.Count, (Get-FailureSummary $unbackedNamed))
+    Assert-True ($unbackedNamed.Text -match (& $numbersLine 1 0 1 1) -and $unbackedNamed.Text -match $nothingJudgedLine) 'with the same numbers and the same last word'
+
+    $unbackedJudged = Invoke-Validator -ProjectPath $unbacked -IterationPath @($closedIteration) -IncludeClosed
+    Assert-True ($unbackedJudged.ExitCode -ne 0 -and $unbackedJudged.JudgedClosed -and $unbackedJudged.Text -match "Iteration Status claims closure but review\.md overall verdict is 'changes-requested' instead of accepted" -and $unbackedJudged.Text -match 'Iteration Status claims closure but retro\.md is missing') ("control: with -IncludeClosed the same facts are the rule's errors, in the rule's words ({0})" -f (Get-FailureSummary $unbackedJudged))
+    Assert-True ($unbackedJudged.Text -notmatch $historyLine -and $unbackedJudged.Text -notmatch $nothingJudgedLine) 'and that run prints neither the history line nor the last word of a run that judged nothing'
+
+    $unbackedBoth = Invoke-Validator -ProjectPath $unbacked -IterationPath @($closedIteration, $openIteration)
+    Assert-True ($unbackedBoth.Text -match (& $numbersLine 2 1 1 1) -and $unbackedBoth.Text -notmatch $nothingJudgedLine) ("named beside an open iteration: 2 in scope, 1 judged, 1 left out as closed, and no word about a run that judged nothing ({0})" -f (Get-FailureSummary $unbackedBoth))
+
+    $backedNamed = Invoke-Validator -ProjectPath $clean -IterationPath @($closedIteration)
+    Assert-True ($backedNamed.ExitCode -eq 0 -and $backedNamed.Text -notmatch $historyLine -and $backedNamed.Text -match (& $numbersLine 1 0 1 0)) ("a closed iteration whose records back its claim gets no such line, and the count of unbacked claims is 0 ({0})" -f (Get-FailureSummary $backedNamed))
 }
 finally {
     if ($script:Failures -eq 0 -and (Test-Path -LiteralPath $scratchRoot)) {
