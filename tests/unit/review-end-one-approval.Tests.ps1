@@ -204,3 +204,80 @@ Describe 'T022: the ordinary review end takes one approval (DRIFT-078, DRIFT-091
         [string]$signoff.reason | Should -BeExactly 'findings-verdict-without-findings'
     }
 }
+
+Describe 'Feature 207 iteration 002 T006: the human''s typed deferral of every open finding counts for the sign-off (E216, FR-064)' {
+    # Measured on feature 207 iteration 001 (DRIFT-095): the last round's major finding was deferred by the human's typed
+    # line, the review loop said the review had ended clean, and after the review-record commit the sign-off refused
+    # "records-only-delta-over-non-authorizing-result" and cost a partial sign-off line. Both rules that ask whether a
+    # findings result still has a blocking or major finding open read the result's own list, where a finding is open for
+    # ever; the typed deferral is in the campaign's finding ledger.
+    BeforeAll {
+        # What the landing of a typed `defer finding <id> to <destination>`, `drop finding <id>` or `fix finding <id>` records.
+        function script:Add-EndFindingAnswer([pscustomobject]$Project, [string]$FindingId = 'finding-00000000000000a1', [string]$Answer = 'defer') {
+            $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $Project.store -CampaignId $script:Campaign | Where-Object { [string]$_.finding_id -ceq $FindingId }) | Select-Object -First 1
+            if ($null -eq $open) { throw "fixture: finding $FindingId is not open" }
+            $argument = if ($Answer -ceq 'defer') { 'the next release' } else { '' }
+            $null = Add-ReviewCampaignFindingDisposition -StoreRoot $Project.store -CampaignId $script:Campaign -FindingKey ([string]$open.finding_key) `
+                -Answer $Answer -Argument $argument -AuthorizationRef 'turn-answer-1' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity 'turn-answer-1'
+        }
+    }
+
+    It 'at the reviewed digest, the typed deferral of the open major finding releases the sign-off' {
+        $project = script:New-EndProject -Name 'defer-at-digest'
+        script:Add-EndFindingAnswer -Project $project
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0 -Because 'the ledger closes a deferred finding'
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'allow' -Because 'the human answered the one finding that held the sign-off, by name'
+        [string]$signoff.reason | Should -Not -Be 'human-authorized-partial-override'
+    }
+
+    It 'after the deferral, the review-record commit does not take the sign-off away' {
+        $project = script:New-EndProject -Name 'records-after-deferral'
+        script:Add-EndFindingAnswer -Project $project
+        script:Add-RecordsCommit -Project $project
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'allow' -Because 'the record the sign-off sync demands must not cost the human a second typed line'
+        [string]$signoff.reason | Should -BeExactly 'records-only-delta-does-not-stale'
+    }
+
+    It 'a dropped finding counts the same as a deferred one' {
+        $project = script:New-EndProject -Name 'records-after-drop'
+        script:Add-EndFindingAnswer -Project $project -Answer 'drop'
+        script:Add-RecordsCommit -Project $project
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+    }
+
+    It 'a finding answered with fix stays open and holds the sign-off, at the digest and after a records commit (pinned)' {
+        $project = script:New-EndProject -Name 'fix-answer'
+        script:Add-EndFindingAnswer -Project $project -Answer 'fix'
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'block'
+        script:Add-RecordsCommit -Project $project
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'block'
+        [string]$signoff.reason | Should -BeExactly 'records-only-delta-over-non-authorizing-result'
+    }
+
+    It 'a code commit after the deferral still stales the review (pinned)' {
+        $project = script:New-EndProject -Name 'code-after-deferral'
+        script:Add-EndFindingAnswer -Project $project
+        script:Add-CodeCommit -Project $project
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'block' -Because 'the deferral answers a finding; it does not review code that moved afterwards'
+    }
+
+    It 'a require-correction on the result still blocks after the deferral (pinned)' {
+        $project = script:New-EndProject -Name 'correction-after-deferral'
+        script:Add-EndFindingAnswer -Project $project
+        script:Add-EndDisposition -Project $project -Decision 'require-correction'
+        script:Add-RecordsCommit -Project $project
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'block'
+    }
+
+    It 'when the ledger was not read, the result''s own list decides, as before (fail closed)' {
+        $result = [pscustomobject]@{ findings = @((script:New-EndFinding -Id 'finding-00000000000000a1' -Severity 'major' -Title 'Retry never backs off' -Location 'src/poll.ps1:41')) }
+        Test-ReviewCampaignResultHasGatingFindingOpen -Result $result -LedgerOpenFindingKeys $null | Should -BeTrue
+        $nothingOpen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        Test-ReviewCampaignResultHasGatingFindingOpen -Result $result -LedgerOpenFindingKeys $nothingOpen | Should -BeFalse
+        $minorOnly = [pscustomobject]@{ findings = @((script:New-EndFinding -Id 'finding-00000000000000a2' -Severity 'minor' -Title 'Typo in help text' -Location 'src/app.ps1:3')) }
+        Test-ReviewCampaignResultHasGatingFindingOpen -Result $minorOnly -LedgerOpenFindingKeys $null | Should -BeFalse
+    }
+}
