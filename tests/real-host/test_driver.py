@@ -116,6 +116,20 @@ class StopRule(unittest.TestCase):
         self.assertFalse(shell.alive())
         self.assertEqual((shell._process.fileobj.fileno(), shell._process._server.fileno()), (-1, -1))
 
+    def test_a_host_that_is_just_ending_is_not_an_error(self):
+        """Windows answers "Access is denied" for a program that is already on its way out."""
+        shell = terminal.Terminal(["pwsh", "-NoProfile", "-NoLogo"], tempfile.gettempdir(), dict(os.environ), lambda *a, **d: None)
+        end_it = terminal._winapi.TerminateProcess
+
+        def ending(*arguments):
+            end_it(*arguments)
+            raise PermissionError(5, "Access is denied")
+
+        with mock.patch.object(terminal._winapi, "TerminateProcess", ending):
+            shell.stop()
+        self.assertFalse(shell.alive())
+        self.assertEqual((shell._process.fileobj.fileno(), shell._process._server.fileno()), (-1, -1))
+
 
 class SessionEnvironment(unittest.TestCase):
     """What the throwaway session gets from the shell that starts the walk."""

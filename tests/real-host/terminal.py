@@ -8,7 +8,7 @@ import time
 import pyte
 import winpty
 
-PROCESS_TERMINATE = 0x0001
+PROCESS_TERMINATE, SYNCHRONIZE = 0x0001, 0x00100000
 QUIET = 1.5  # seconds without output before a screen counts as drawn
 LOOK_EVERY = 4  # characters typed between two looks at the screen
 STEADY = 4.0  # seconds a ready prompt must last before a turn counts as over
@@ -48,7 +48,7 @@ class Terminal:
         self._last = time.time()
         self._process = winpty.PtyProcess.spawn([program, *argv[1:]], cwd=cwd, env=env, dimensions=(60, 150))
         # A handle, not a number: Windows can give the number of an ended process to another program.
-        self._handle = _winapi.OpenProcess(PROCESS_TERMINATE, False, self._process.pid)
+        self._handle = _winapi.OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, False, self._process.pid)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -160,7 +160,12 @@ class Terminal:
         if self._handle is None:
             return
         if self.alive():
-            _winapi.TerminateProcess(self._handle, 1)
+            try:
+                _winapi.TerminateProcess(self._handle, 1)
+            except PermissionError:  # it is already ending
+                pass
+            if _winapi.WaitForSingleObject(self._handle, 10000) != _winapi.WAIT_OBJECT_0:
+                self.on_event("host-still-running")
         _winapi.CloseHandle(self._handle)
         self._handle = None
         # The library's own two sockets. Its close() is not used: it can end a process by number.
