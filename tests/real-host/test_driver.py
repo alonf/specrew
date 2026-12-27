@@ -256,6 +256,21 @@ class WrapUp(unittest.TestCase):
     def test_the_record_is_empty_when_nothing_was_left(self):
         self.assertEqual(self.walk()["left_running"], [])
 
+    def test_the_drivers_own_commands_leave_nothing_running_either(self):
+        """Specrew's init and the governance check run this way."""
+        self.root.project.mkdir(parents=True)
+        start = "Start-Process pwsh -ArgumentList '-NoProfile -Command Start-Sleep 20' -WindowStyle Hidden; 'said'; exit 3"
+        done = self.root.powershell(["-Command", start], dict(os.environ))
+        self.assertEqual((done.returncode, done.stdout.strip()), (3, "said"))
+        self.assertIn("pwsh.exe", [entry["program"] for entry in self.root.left])
+
+    def test_a_command_that_takes_too_long_is_ended_with_all_it_started(self):
+        self.root.project.mkdir(parents=True)
+        began = time.time()
+        with self.assertRaises(subprocess.TimeoutExpired):  # the inner shell holds the output open, so its end shows here
+            self.root.powershell(["-Command", "pwsh -NoProfile -Command Start-Sleep 40"], dict(os.environ), seconds=3)
+        self.assertLess(time.time() - began, 25)
+
     def test_a_module_without_campaign_authority_is_refused_before_anything_starts(self):
         for name in ("legacy", "disabled", None):
             with self.subTest(name):

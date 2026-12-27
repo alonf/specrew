@@ -9,6 +9,8 @@ import subprocess
 import time
 import uuid
 
+from job import Job
+
 MACHINE_STATE = pathlib.Path(__file__).resolve().parent.parent / "support" / "real-host-machine-state.ps1"
 MARKER = ".specrew-real-host-root"
 HERE = pathlib.Path(__file__).resolve().parent
@@ -239,10 +241,20 @@ class RunRoot:
         return done.stdout
 
     def powershell(self, arguments, env, seconds=300):
-        return subprocess.run(
-            ["pwsh", "-NoProfile", *arguments], cwd=self.project, env=env, capture_output=True, text=True,
-            encoding="utf8", errors="replace", stdin=subprocess.DEVNULL, timeout=seconds,
-        )
+        """One command in the project, in a job of its own: what it leaves running is ended and joins the record."""
+        job = Job()
+        with subprocess.Popen(
+            ["pwsh", "-NoProfile", *arguments], cwd=self.project, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            encoding="utf8", errors="replace", stdin=subprocess.DEVNULL,
+        ) as process:
+            try:
+                outside = job.add(process._handle, process.pid)
+                if outside:
+                    raise SafetyError(f"a command had already started {', '.join(outside)}, which the driver cannot end")
+                out, errors = process.communicate(timeout=seconds)
+            finally:
+                self.left += job.close()
+        return subprocess.CompletedProcess(process.args, process.returncode, out, errors)
 
     def governance(self, env):
         """The project's own governance check, run by the driver itself."""

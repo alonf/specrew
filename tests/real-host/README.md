@@ -91,7 +91,9 @@ After a timeout or an unknown screen the driver ends the host through a handle i
 object, so every program that it started ends with it, also when the driver itself dies. If the host started a program before it was in the
 job, the walk stops with exit 4 and names the program.
 
-What still ran five seconds after the host had ended is listed in the output and as `left_running` in `result.json`, and then ended. It does
+Specrew's `init` and the governance check, which the driver runs itself, each have a job of their own.
+
+What still ran five seconds after the host, or one of these commands, had ended is listed in the output and as `left_running` in `result.json`, and then ended. It does
 not make the walk red yet: first, several walks must show what is normal.
 
 A service or a scheduled task that a walk starts is outside every job, and so is a program that is started through WMI. The driver cannot end
