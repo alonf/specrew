@@ -232,7 +232,7 @@ class WrapUp(unittest.TestCase):
         one = walk.Walk(self.root, walk.packed(self.root, self.source), self.root.path / "runs" / f"{time.time_ns():x}")
         self.addCleanup(one.log.close)
 
-        def prepare(case):
+        def prepare(case, loose=False):
             self.root.clear_live()
             for path in (self.root.project, self.root.home):
                 path.mkdir(parents=True)
@@ -675,6 +675,72 @@ class TwoModules(unittest.TestCase):
         agent = one.agent(model=None)
         self.assertFalse(agent.work_around("retro-pending-drafts"))
         self.assertEqual(agent.module, self.candidate.path.as_posix())
+
+    def saved(self, module=None, used=(), **more):
+        """A project as the first case leaves it after its first turn."""
+        first = walk.Walk(self.root, module or self.earlier, self.root.path / "runs" / f"{time.time_ns():x}", **more)
+        self.addCleanup(first.log.close)
+        self.root.clear_live()
+        self.root.project.mkdir()
+        first.keep(walk.load_case("nine-stages"), "ask", used)
+        return first
+
+    def walked_again(self, one):
+        """True when prepare walks the first case instead of restoring its project."""
+        with mock.patch.object(walk, "Walk") as again, mock.patch("builtins.print"):
+            again.return_value.run.return_value = {"exit": walk.FAILED}
+            try:
+                one.prepare(self.CASE)
+            except RuntimeError:
+                pass
+        return again.called
+
+    def test_a_saved_project_is_restored_and_the_result_says_whose_it_is(self):
+        self.saved(used=["review-block", "retro-pending-drafts"])
+        one = self.second(earlier=self.earlier)
+        self.assertFalse(self.walked_again(one))
+        found = one.earlier_project
+        self.assertEqual((found["case"], found["after"], found["walked"]), ("nine-stages", "ask", False))
+        self.assertEqual((found["driver"], found["workarounds"]), (walk.DRIVER, ["retro-pending-drafts", "review-block"]))
+
+    def test_a_saved_project_that_does_not_fit_is_refused(self):
+        note = self.root.saved(self.earlier.content, "nine-stages", "ask") / "made-by.json"
+        self.saved(used=["retro-pending-drafts"])
+        good = json.loads(note.read_text(encoding="utf-8"))
+        strict = walk.dataclasses.replace(self.earlier, allowed=())
+        for words, change, module in (
+            ("another version of the driver", {"code": "0"}, self.earlier),
+            ("another version of the case", {"case_content": "0"}, self.earlier),
+            ("another build", {"module": {**good["module"], "build": "0"}}, self.earlier),
+            ("retro-pending-drafts", {}, strict),
+        ):
+            with self.subTest(words):
+                note.write_text(json.dumps({**good, **change}), encoding="utf-8")
+                with self.assertRaisesRegex(walk.Refused, f"{words}.*--fresh"):
+                    self.second(earlier=module).prepare(self.CASE)
+        note.unlink()
+        with self.assertRaisesRegex(walk.Refused, "does not say.*--fresh"):
+            self.second(earlier=self.earlier).prepare(self.CASE)
+
+    def test_a_fresh_run_restores_only_what_it_walked_itself(self):
+        self.saved(run="yesterday")
+        self.assertTrue(self.walked_again(self.second(earlier=self.earlier, run="today", fresh=True)))
+        self.saved(run="today")
+        self.assertFalse(self.walked_again(self.second(earlier=self.earlier, run="today", fresh=True)))
+
+    def test_only_the_code_counts_as_the_driver_of_a_saved_project(self):
+        """A new case or a new sentence in the README does not change what an old project went through."""
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            (folder / "agent").mkdir()
+            for name in ("walk.py", "agent/parts.py", "stand_in.cs", "test_driver.py", "README.md"):
+                (folder / name).write_text("a")
+            first = project.driver_code(folder)
+            for name, same in (("README.md", True), ("test_driver.py", True), ("agent/parts.py", False), ("stand_in.cs", False)):
+                before = project.driver_code(folder)
+                (folder / name).write_text("b")
+                self.assertEqual(project.driver_code(folder) == before, same, name)
+            self.assertNotEqual(project.driver_code(folder), first)
 
     def test_a_case_with_an_earlier_module_needs_one(self):
         with self.assertRaisesRegex(walk.BadCase, "earlier module"):

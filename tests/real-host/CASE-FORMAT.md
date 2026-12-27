@@ -47,6 +47,8 @@ and what must be true in the stored records afterwards. JSON, because Python and
 - `{"from": "new"}`: the driver creates a project and a private home, and runs the packed module's init there.
 - `{"from": "case", "case": ..., "after": <turn id>}`: a stored project. The driver saves the project **and** its home after that turn
   and restores both at the same path. If no saved copy exists for this exact module package, it runs the earlier case first.
+  Each saved project names who made it. If the driver's code, the module's build or the earlier case has changed since, or if it used a
+  workaround that this run does not allow, the case is refused with exit 8. `--fresh` walks the earlier case again. A set always does, once.
   `"module": "earlier"` on this start means that an earlier module made the project. Each module has its own workarounds.
 - `change` then makes the bad state: `write` (path and `text`), `delete` (path), or `json` (path, `set`: key path to value). `commit: true`
   on the start commits the change.
@@ -94,6 +96,9 @@ hook the host recorded. It names the driver (its commit, whether its files equal
 the commit in its build stamp (`build`, null without a stamp) and its content hash, the host's version, the machine's offset from UTC, and
 the workarounds the scripted agent used (see the README).
 
+`earlier_project` is null for a case that starts new. Otherwise it names the saved project that the case started from: whether this run walked it,
+its driver, module and time, and the workarounds it used.
+
 `blocked` lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program, arguments and time. It is empty when there was none.
 `left_running` lists each program that still ran after the host, `init` or the governance check had ended and that the driver then ended: program and start time.
 `detached_reviews` names each new record of a review that Specrew started outside the walk.
@@ -108,7 +113,7 @@ the workarounds the scripted agent used (see the README).
 | 5 | the home hook files or the machine state changed during the run, or Specrew started a review outside the walk |
 | 6 | a turn did not end in time |
 | 7 | the driver itself failed |
-| 8 | campaign authority is off in the module: nothing was started |
+| 8 | campaign authority is off in the module, or a saved project does not fit this run: no host was started |
 
 ## Sets
 

@@ -13,6 +13,7 @@ from job import Job
 
 MACHINE_STATE = pathlib.Path(__file__).resolve().parent.parent / "support" / "real-host-machine-state.ps1"
 MARKER = ".specrew-real-host-root"
+NOTE = "made-by.json"  # beside each saved project
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPTS = ".specify/extensions/specrew-speckit/scripts"
 # The throwaway session, its hooks and the scripted commands get these variables and no others. README.md lists them for review.
@@ -80,6 +81,14 @@ def driver_identity(folder=HERE, beside=(MACHINE_STATE,)):
         digest.update(name.encode() + b"\0" + hashlib.sha256(text).digest())
     changes = git("status", "--porcelain", "--untracked-files=all", "--", str(folder), *map(str, beside))
     return {"commit": git("rev-parse", "HEAD"), "committed": changes == "", "content": digest.hexdigest()[:12]}
+
+
+def driver_code(folder=HERE):
+    """A hash of the code that a walk runs through. Tests, cases and documents do not count: they do not change what a saved project went through."""
+    digest = hashlib.sha256()
+    for file in sorted(f for f in folder.rglob("*") if f.suffix in (".py", ".cs") and "__pycache__" not in f.parts and not f.name.startswith("test_")):
+        digest.update(file.relative_to(folder).as_posix().encode() + b"\0" + hashlib.sha256(file.read_bytes().replace(b"\r\n", b"\n")).digest())
+    return digest.hexdigest()[:12]
 
 
 class RunRoot:
@@ -268,13 +277,21 @@ class RunRoot:
     def saved(self, key, case, turn):
         return self.path / "saved" / key / case / turn
 
-    def save(self, key, case, turn):
+    def save(self, key, case, turn, note):
+        """`note` says who made the project. It is written last, so a copy that was cut short has none."""
         target = self.saved(key, case, turn)
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             (self.path / "old").mkdir(exist_ok=True)
             target.rename(self.path / "old" / f"{time.time_ns():x}")
+        (self.path / "live" / NOTE).unlink(missing_ok=True)
         shutil.copytree(long_path(self.path / "live"), long_path(target), symlinks=True, ignore=leave_out)
+        (target / NOTE).write_text(json.dumps(note, indent=2), encoding="utf-8")
+
+    def note(self, key, case, turn):
+        """Who made a saved project. Empty when it does not say."""
+        file = self.saved(key, case, turn) / NOTE
+        return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
 
     def restore(self, key, case, turn):
         source = self.saved(key, case, turn)

@@ -66,7 +66,9 @@ python -m pip install -r tests/real-host/requirements.txt
 
 - `--case <name>` walks one case; repeat it for more.
 - `--cases <folder>` adds a folder of cases from another worktree.
-- `--after <turn>` continues one case from its own saved turn. Use it while you write a case. Its result is marked partial.
+- `--after <turn>` continues one case from its own saved turn. Use it while you write a case. Its result is marked partial, and
+  a saved project from an older driver is allowed here.
+- `--fresh` walks earlier cases again instead of using their saved projects. A set always does.
 - `--work-around retro-pending-drafts` steps around a defect that the walked module still has. Never on a release candidate.
 - `--root <folder>` moves the run root. The default is `srh` in the temporary folder. Keep the path short.
 
