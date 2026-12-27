@@ -326,7 +326,7 @@ One PowerShell script, `greet.ps1`, prints `Hello, <name>!` and exits 1 for an e
 
 - **Language/Version**: PowerShell 7
 - **Primary Dependencies**: none added
-- **Testing**: one Pester file, `tests/greet.Tests.ps1`
+- **Testing**: one test script, `tests/greet.tests.ps1`
 - **Target Platform**: the owner's machine
 
 ## Constitution Check
@@ -337,7 +337,7 @@ Spec first, one human approval per boundary, no new dependency: met.
 
 ```text
 greet.ps1
-tests/greet.Tests.ps1
+tests/greet.tests.ps1
 ```
 
 ## Requirement to Test Mapping
@@ -382,7 +382,7 @@ iteration-001:
 | Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
 | ---- | ----- | ----------- | ----- | ------ | ----- | ---------------- | ------ | ----- | ------ | ------- |
 | T001 | Write the script | FR-001 | US1 | 1.0 | Implementer | greet.ps1 | planned | | | |
-| T002 | Test the greeting and the empty name | FR-002 | US1 | 1.0 | Implementer | tests/greet.Tests.ps1 | planned | | | |
+| T002 | Test the greeting and the empty name | FR-002 | US1 | 1.0 | Implementer | tests/greet.tests.ps1 | planned | | | |
 
 ## Effort Model
 
@@ -421,7 +421,7 @@ iteration-001:
 ## Phase 1: User Story 1 - Print a greeting (Priority: P1)
 
 - [ ] T001 [US1] Write `greet.ps1`: print `Hello, <name>!`, exit 1 for an empty name (FR-001, FR-002, SC-001)
-- [ ] T002 [US1] Test both in `tests/greet.Tests.ps1` (FR-001, FR-002, SC-001, SC-002)
+- [ ] T002 [US1] Test both in `tests/greet.tests.ps1` (FR-001, FR-002, SC-001, SC-002)
 
 ## Dependencies
 
@@ -520,7 +520,7 @@ Invoke-SpecrewDesignAnalysisPrePlanGate -ProjectRoot . -FeatureRef '{ref}' -Iter
     Write-SpecrewWalkFile -Walk $Walk -Path "$iteration/plan.md" -Text (Get-SpecrewWalkPlanText -Walk $Walk -Kind iteration)
     $null = Invoke-SpecrewWalkCommit -Walk $Walk -Message 'plan(001): one script, one test file'
     $seen.Crossing = Invoke-SpecrewWalkBoundary -Walk $Walk -Boundary plan -Summary 'Wrote the plan' -Packet @{
-        Did = 'I wrote the plan for Option A: one script, one Pester file, 2 story points, and a review budget of 2 rounds.'
+        Did = 'I wrote the plan for Option A: one script, one test script, 2 story points, and a review budget of 2 rounds.'
         Why = 'The plan fixes how the script is built and how much review it gets.'; Path = "$feature/plan.md"; Note = 'the requirement to test mapping and the review budget'
         Next = 'I write the task list and stop for your decision on it.'; Prompt = 'Are 2 review rounds right for a script this small?'
     }
@@ -549,9 +549,9 @@ function Get-SpecrewWalkHardeningConcerns {
     # where the concern does not apply), the reason, and the runtime evidence recorded before the iteration closes.
     return [ordered]@{
         'security-surface'                = @('security', 'T001 prints the name as text and runs nothing from it', 'One local user passes one text value; it is never run as code', 'T001 prints the name as text and runs nothing from it; the tests passed')
-        'error-handling-expectations'     = @('robustness', 'T002 asserts the message and exit code 1 for an empty name', 'One failure mode: an empty name stops with exit 1 (FR-002)', 'tests/greet.Tests.ps1: exits 1 for a name of spaces, passed')
+        'error-handling-expectations'     = @('robustness', 'T002 asserts the message and exit code 1 for an empty name', 'One failure mode: an empty name stops with exit 1 (FR-002)', 'tests/greet.tests.ps1: exits 1 for a name of spaces, passed')
         'retry-idempotency-requirements'  = @('resilience', '', 'The script stores nothing and calls nothing, so there is nothing to retry', '')
-        'test-integrity-targets'          = @('verification', 'FR-001 maps to the greeting test and FR-002 to the empty-name test', 'One positive and one negative test, on the real script', 'tests/greet.Tests.ps1: 2 run, 2 passed')
+        'test-integrity-targets'          = @('verification', 'FR-001 maps to the greeting test and FR-002 to the empty-name test', 'One positive and one negative test, on the real script', 'tests/greet.tests.ps1: 2 run, 2 passed')
         'operational-resilience-concerns' = @('operability', '', 'No server, no telemetry and no on-call surface', '')
     }
 }
@@ -597,8 +597,8 @@ $file = '.specrew/verification-plan.json'
 $plan = Get-Content $file -Raw | ConvertFrom-Json
 $tests = $plan.commands[0] | ConvertTo-Json -Depth 9 | ConvertFrom-Json
 $tests.command_id = 'greet-tests'
-$tests.label = 'The Pester tests of greet.ps1'
-$tests.arguments = @('-NoProfile', '-Command', 'if (Test-Path tests/greet.Tests.ps1) { Invoke-Pester tests/greet.Tests.ps1 -CI }')
+$tests.label = 'The tests of greet.ps1'
+$tests.arguments = @('-NoProfile', '-Command', 'if (Test-Path tests/greet.tests.ps1) { & ./tests/greet.tests.ps1; exit $LASTEXITCODE }')
 $plan.commands = @($plan.commands) + $tests
 $plan | ConvertTo-Json -Depth 9 | Set-Content $file
 '@
@@ -639,26 +639,22 @@ if ([string]::IsNullOrWhiteSpace($Name)) {
 
 "Hello, $Name!"
 '@
+    # A plain script, so that the walked project needs no test module on the machine.
     $greetTests = @'
-Describe 'greet.ps1' {
-    BeforeAll { $script = Join-Path $PSScriptRoot '../greet.ps1' }
+$script = Join-Path $PSScriptRoot '../greet.ps1'
+$failed = 0
 
-    It 'prints one greeting line' {
-        $out = @(pwsh -NoProfile -File $script -Name 'Ada')
-        $LASTEXITCODE | Should -Be 0
-        $out | Should -HaveCount 1
-        $out[0] | Should -BeExactly 'Hello, Ada!'
-    }
+$out = @(pwsh -NoProfile -File $script -Name 'Ada')
+if ($LASTEXITCODE -eq 0 -and $out.Count -eq 1 -and $out[0] -ceq 'Hello, Ada!') { 'PASS: prints one greeting line' } else { 'FAIL: prints one greeting line'; $failed++ }
 
-    It 'exits 1 for a name of spaces' {
-        pwsh -NoProfile -File $script -Name '  ' 2>$null | Should -BeNullOrEmpty
-        $LASTEXITCODE | Should -Be 1
-    }
-}
+$none = @(pwsh -NoProfile -File $script -Name '  ' 2>$null)
+if ($LASTEXITCODE -eq 1 -and $none.Count -eq 0) { 'PASS: exits 1 for a name of spaces' } else { 'FAIL: exits 1 for a name of spaces'; $failed++ }
+
+exit $failed
 '@
     Write-SpecrewWalkFile -Walk $Walk -Path 'greet.ps1' -Text ($greet + "`n")
-    Write-SpecrewWalkFile -Walk $Walk -Path 'tests/greet.Tests.ps1' -Text ($greetTests + "`n")
-    $tests = Invoke-SpecrewWalkAgentCode -Walk $Walk -Name 'tests' -Code '$r = Invoke-Pester tests/greet.Tests.ps1 -PassThru -Output Detailed; exit $r.FailedCount'
+    Write-SpecrewWalkFile -Walk $Walk -Path 'tests/greet.tests.ps1' -Text ($greetTests + "`n")
+    $tests = Invoke-SpecrewWalkStep -Walk $Walk -Name 'tests' -Executable 'pwsh' -Arguments @('-NoProfile', '-NonInteractive', '-File', 'tests/greet.tests.ps1')
     $seen.TestsExit = $tests.ExitCode
     $seen.TestsText = $tests.Text
     $plan = Read-SpecrewWalkFile -Walk $Walk -Path "$iteration/plan.md"
@@ -814,7 +810,7 @@ function Invoke-SpecrewWalkFeatureCloseoutStage {
     # approval; and the last turn ends.
     param($Walk)
     $feature = "specs/$($Walk.FeatureRef)"
-    $closeout = "# Feature Closeout: Greeting script`n`n**Status**: closed`n`n## Summary`n`n- Shipped: ``greet.ps1`` and ``tests/greet.Tests.ps1``.`n- Validation: 2 tests passed; review round 1 passed with no findings.`n" +
+    $closeout = "# Feature Closeout: Greeting script`n`n**Status**: closed`n`n## Summary`n`n- Shipped: ``greet.ps1`` and ``tests/greet.tests.ps1``.`n- Validation: 2 tests passed; review round 1 passed with no findings.`n" +
     "- Nothing is left open.`n`n## Not authorized here`n`nNo release, tag, merge or push.`n"
     Write-SpecrewWalkFile -Walk $Walk -Path "$feature/closeout.md" -Text $closeout
     $null = Invoke-SpecrewWalkCommit -Walk $Walk -Message 'docs(001): feature closeout'
