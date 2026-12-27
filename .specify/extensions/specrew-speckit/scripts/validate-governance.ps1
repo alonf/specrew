@@ -1567,9 +1567,26 @@ function Test-NoGapClosurePolicy {
         $findingMatch = [regex]::Match($gapLine, '(?<![A-Za-z0-9-])(finding-[0-9a-f]{6,})(?![A-Za-z0-9])')
         if ($requirementMatch.Success) {
             $requirement = $requirementMatch.Groups[1].Value
+            # Feature 207 iteration 002 T008 (FR-066; D-1): A DECISION THAT NAMES SEVERAL REQUIREMENTS SATISFIES THE LINE OF EACH.
+            # The match wanted the entry's Affected Requirement to equal one id, so the human's one decision for two
+            # requirements was found for neither and the check asked for a new typed deferral of each. The field is read as
+            # a list - commas, semicolons, slashes, ampersands, white space, the word "and" - and each id in it is compared
+            # whole, by the one ledger comparison (ordinal): FR-0012 does not answer for FR-001, and an id with a character
+            # that does not show is not the id. An entry that names the one item it defers is still used for that item only
+            # (E187c); one whose Deferred Item lists requirements is used for each it lists.
+            $namesRequirement = {
+                param([AllowNull()][string]$List)
+                $separators = [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant'
+                foreach ($id in @([regex]::Split([string]$List, '\s*(?:[,;/&]|\band\b)\s*|\s+', $separators) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+                    if (Test-SpecrewLedgerValueEquals -Value $id -Expected $requirement) { return $true }
+                }
+                return $false
+            }
             $matchingRequirement = @($deferEntries | Where-Object {
-                    (Test-SpecrewLedgerValueEquals -Value ([string]$_.AffectedRequirement) -Expected $requirement) -and
-                    ([string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "requirement $requirement"))
+                    $deferredItem = Get-SpecrewDecisionDeferredItem -Entry $_
+                    $itemList = [regex]::Match([string]$deferredItem, '^requirements?\s+(?<list>.+)$', [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant')
+                    (& $namesRequirement ([string]$_.AffectedRequirement)) -and
+                    ([string]::IsNullOrWhiteSpace($deferredItem) -or ($itemList.Success -and (& $namesRequirement $itemList.Groups['list'].Value)))
                 })
             if ($matchingRequirement.Count -eq 0) {
                 $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>)")
