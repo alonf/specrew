@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 31
-**Resolution rate**: 90% (28/31 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 32
+**Resolution rate**: 91% (29/32 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1860,6 +1860,73 @@ with the finding about the closing step recorded for the maintainer's decision; 
   does not run somewhere, it searches the two plan files, the registry, the census and the workflow files.
 - **Effort**: 0.25 for the check and this record. The cases themselves are in each fix's own figure, against
   1.5 sized for the task.
+
+### DRIFT-032 — T019: the UTC rule's proof runs east and west of UTC on Linux, a suite fails on a new zone-less parse, and five suites were found that no push job runs (implementation record)
+
+- **One commit, tests only** (`229005b37`). No product file changes, and nothing was red: west of UTC the walk and
+  the time suites pass as they do east of it.
+- **East and west of UTC**, on Linux and macOS, where the zone is taken from the environment:
+  - `tests/integration/lifecycle-walk-layer1.tests.ps1`: the Codex walk's process runs at UTC+2 as before, and
+    the Claude Code walk's now at UTC-5. Each fails when it did not take its zone. No process is added.
+  - `tests/unit/item-deferral-real-order.tests.ps1`: at UTC+2, then at UTC-5.
+  - `tests/integration/timestamp-read.tests.ps1`: in New York as before, then at UTC+2.
+  - `tests/integration/lifecycle-walk-stored-times.tests.ps1` already ran east, west and at UTC (T017).
+- **Windows was measured at UTC+2 only**, on this machine. .NET on Windows takes no zone from the environment,
+  so the other direction there needs a CI step that sets the runner's zone. That is a workflow change, which
+  waits for the maintainer's word and is not written.
+- **The suite that fails on a new zone-less parse**: `tests/unit/time-parse-outside-readers.tests.ps1`, in lane
+  `f207-i002-walk` and in the CI registry.
+  - It reads nine scripts of the authority and hook path as syntax trees: the seven of T017 (both copies of the
+    dispatcher), the conversation accessor and `timestamp-read.ps1`.
+  - A place that turns something into a date is: a call of Parse, TryParse, ParseExact or TryParseExact on a
+    date type that does not say AssumeUniversal; a cast to a date type; "-as" a date type; Get-Date given a
+    value. A place inside one of the six reading functions is the reader's own work. A cast of a variable that
+    only ever holds what a reading function returned is not counted.
+  - Every other place must be in the suite's reviewed list: 14 lines, one for each function, with the number of
+    places and the reason, taken from the classes of DRIFT-019. A new place fails the suite; the message names
+    the function, the line, the reading functions and the list. The suite also fails when a listed place is
+    gone, and when the list passes 20 lines.
+  - What it does not see, said in its header: a parameter declared with a date type, a time that reaches a
+    comparison as text, and every script outside the nine. The rest of the code is T018, after this iteration.
+  - Proof that it fails: its third group runs eleven shapes on a script written for the case (seven found, four
+    not); and with a zone-less parse added to `turn-end-store.ps1` in a scratch copy it was red, 1 of 24, naming
+    the function and line 1679. The copy was restored.
+- **Found by checking where each suite runs: five suites named in a lane and run by no push job.** The search
+  was the two plan files, the CI registry, the census and the workflow files, and the logs of the three CI runs
+  of `47a553f0f`, where the first two names appear only in the lint step's warnings.
+  - `tests/unit/item-deferral-real-order.tests.ps1` (T001, the test that reproduces E221) and
+    `tests/integration/timestamp-read.tests.ps1` (the time readers' own suite): **added to the CI registry
+    under FR-070**, which asks for the time-handling tests on Linux with the zone forced; the registry is the
+    job that runs on Linux. By the reviewer session's ruling this is the plan row's own content.
+  - `tests/unit/state-lines-nothing-writes.tests.ps1` (T021), `tests/unit/scaffold-writes-once.tests.ps1`
+    (T010's scaffold cases) and `tests/unit/review-stop-answers.Tests.ps1` (T008's cases): **waiting for the
+    maintainer**. Adding a suite to a push job is their decision; the reviewer session has put it to them.
+    Nothing is added for the three.
+  - What it meant until now: outside a review round those five ran only at the release gate, which runs the
+    whole tree on a Windows runner at UTC. The test that reproduces E221 had never run in CI in a zone east of
+    UTC; the crew's Linux runs of it were in WSL.
+- **What the two new rows add to the Linux job**, from the runs in WSL: the item deferral 45 s for its two
+  zones, and the time readers' suite 5 s for its three passes. The new suite takes 2 s. About 52 s in all,
+  across the registry's shards. The walk's west variant adds no time: its two processes ran side by side
+  before.
+- **Runs** on `229005b37`: 40 neighbour suites in two clean clones of the commit on Windows at UTC+2, 40 of 40 by exit code: its five (the walk through all nine boundaries on both hosts in 546 s, the item deferral 30 of 30, the new suite 24 of 24, the stored-times and the time readers' suites), the 25 that read other files' text (named in DRIFT-029), and the lane, registry and plan guards. On Linux in WSL: the new suite 24 of 24; the item deferral 31 of 31 east and 31 of
+  31 west; `timestamp-read` passes behind and ahead of UTC; the stored-times suite 7 of 7 in each of its three
+  zones; the walk exit 0 in 208 s, 61 of 61 on each host, Codex at +02:00 and Claude Code at -05:00, five
+  boundaries as before on a Linux with no cgroup. The home hook files matched their record (19 files) before
+  and after. Seven suites that name `verification-plan.json` were read and left out of the neighbours: each
+  builds its own plan in a temporary project and none reads this repository's file. Not run: macOS; the suites
+  inside the review layout; the seven suites that start a Specrew session, an update or an init, and
+  `bootstrap-to-iteration.ps1`; the five suites of DRIFT-024; the three suites the census excludes as known
+  red; `tests/integration/pr-review-integration.ps1` and the boundary-discipline suite.
+- **The lane**: `f207-i002-walk` gains the new suite, a few seconds; its two suites took 657 s and 60 s in the
+  neighbour run of T008, of a limit of 1500 s. `f207-i002-suites` is unchanged in its list; by the reviewer
+  session's word it is split, not raised, when a quiet run passes 600 s.
+- **The ledger**: T019 was marked in progress through the task writer before the work (20:46 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the walk and the three time suites run east and west of UTC on Linux on every push, and a
+  new parse of a time on the authority and hook path outside the reading functions fails a suite that says
+  what to do. Open: the Windows direction west of UTC, and the three suites waiting for the maintainer.
+- **Effort**: 1.0 as sized.
 
 <!--
   Every new ### DRIFT-... event includes:

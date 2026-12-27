@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T19:13:09.8078204Z"
+updated_at: "2026-12-27T19:33:42.7431495Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -95,9 +95,9 @@ tasks:
     blocked_reason: ""
   T019:
     title: "The proof of the UTC rule: the time-handling tests and layer 1 of the walk run east and west of UTC on Windows and Linux; a test in the repository's own suite fails on a new zone-less parse outside the readers, with a short list of the reviewed safe places"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-27T18:46:54.3021861Z"
-    completed_at: ""
+    completed_at: "2026-12-27T19:33:42.7346418Z"
     blocked_reason: ""
   T020:
     title: "The closeout guidance no longer tells the agent to set the state file to complete before the closeout sync, which the closeout gate refuses; a text change only, found first and reproduced in the task's first commit (the scratch walk's finding 4)"
