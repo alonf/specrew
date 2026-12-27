@@ -118,6 +118,18 @@ Set by the driver:
 
 This limits variables, not files. The session runs as the same Windows user and could still read a file by its full path.
 
+## The key for a real model
+
+There is no real-model walk yet. `--real-model` starts nothing: it says what is missing and ends with exit 2. The key's place is ready:
+
+- The variable is `SPECREW_WALK_ANTHROPIC_API_KEY`. It has its own name, so that your daily tools do not use it and bill it.
+- On a new development machine, run `pwsh tests/support/set-real-host-model-key.ps1` yourself. It asks at a hidden prompt, stores the value
+  for your Windows account, and says how to remove it.
+- Windows keeps such a variable as plain text in your account, and every program you start afterwards can read it, coding agents included.
+  Use a key with its own low spending limit.
+- A walk with the fake model never passes it on. A test holds that.
+- In CI, the key belongs in GitHub's secret store. No workflow uses it yet.
+
 ## Workarounds
 
 The scripted agent steps around three known defects, so that the walk can reach the end. `result.json` and the last lines of the output

@@ -4,6 +4,7 @@ import os
 import pathlib
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import types
@@ -157,6 +158,66 @@ class SessionEnvironment(unittest.TestCase):
     def test_the_readme_lists_every_name(self):
         words = set((project.HERE / "README.md").read_text(encoding="utf-8").replace("`", " ").replace(",", " ").split())
         self.assertEqual(set(project.PASSED + project.SET) - words, set())
+
+
+class ModelKey(unittest.TestCase):
+    """The key of a later real-model walk. Every value here is made up."""
+
+    environment = SessionEnvironment.environment
+    PLANTED = SessionEnvironment.PLANTED
+    setUp = SessionEnvironment.setUp
+
+    def test_a_fake_model_run_never_gets_the_key(self):
+        env = self.environment(**{project.MODEL_KEY: "made-up-key"})
+        self.assertFalse([name for name, value in env.items() if "made-up" in value])
+
+    def test_only_a_real_model_run_gets_it_and_only_under_the_hosts_name(self):
+        with mock.patch.dict(os.environ, {**self.PLANTED, project.MODEL_KEY: "made-up-key"}):
+            env = self.root.environment(self.module, None, real_model=True)
+        self.assertEqual([name for name, value in env.items() if "made-up" in value], ["ANTHROPIC_API_KEY"])
+        self.assertFalse({"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"} & set(env))
+
+    def walk(self, **planted):
+        env = {**{k: v for k, v in os.environ.items() if k != project.MODEL_KEY}, **planted}
+        command = [sys.executable, "walk.py", "--module", "none", "--case", "nine-stages", "--real-model", "--root", str(self.root.path / "new")]
+        done = subprocess.run(command, cwd=project.HERE, env=env, capture_output=True, text=True, encoding="utf8")
+        self.assertEqual((done.returncode, done.stderr), (walk.BAD_CASE, ""))
+        self.assertFalse((self.root.path / "new").exists())
+        return done.stdout.strip()
+
+    def test_without_a_key_the_walk_refuses_and_names_the_setup_script(self):
+        said = self.walk()
+        self.assertEqual(len(said.splitlines()), 1)
+        self.assertIn(project.MODEL_KEY, said)
+        self.assertIn("tests/support/set-real-host-model-key.ps1", said)
+
+    def test_with_a_key_the_walk_still_starts_nothing_and_does_not_show_it(self):
+        said = self.walk(**{project.MODEL_KEY: "made-up-key"})
+        self.assertIn("not built yet", said)
+        self.assertNotIn("made-up", said)
+
+    def test_the_setup_script_hides_what_is_typed(self):
+        script = project.HERE.parent / "support" / "set-real-host-model-key.ps1"
+        shell = terminal.Terminal(["pwsh", "-NoProfile", "-File", str(script), "-WhatIf"], tempfile.gettempdir(), dict(os.environ), lambda *a, **d: None)
+        self.addCleanup(shell.stop)
+
+        def until(words):
+            end = time.time() + 30
+            while words not in shell.text() and time.time() < end:
+                time.sleep(0.2)
+            self.assertIn(words, shell.text())
+
+        until("hidden")
+        shell._process.write("made-up-key\r")
+        until("What if")
+        self.assertNotIn("made-up", shell.text())
+        self.assertNotIn("Stored", shell.text())
+
+    def test_the_setup_script_takes_no_value_from_a_pipe(self):
+        script = project.HERE.parent / "support" / "set-real-host-model-key.ps1"
+        done = subprocess.run(["pwsh", "-NoProfile", "-File", str(script), "-WhatIf"], input="made-up-key\n", capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("made-up", done.stdout + done.stderr)
 
 
 class DriverIdentity(unittest.TestCase):

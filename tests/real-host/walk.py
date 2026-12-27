@@ -2,6 +2,7 @@
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -14,7 +15,7 @@ import traceback
 from agent.kit import WORKAROUNDS, Agent
 from agent.parts import PARTS
 from fake_model import FakeModel
-from project import HERE, RunRoot, SafetyError, driver_identity, machine_state
+from project import HERE, MODEL_KEY, RunRoot, SafetyError, driver_identity, machine_state
 from records import ITEMS, Records
 from terminal import Terminal, TurnTimeout, UnknownScreen
 
@@ -306,7 +307,14 @@ def main():
     optional = [name for name, entry in WORKAROUNDS.items() if entry["optional"]]
     parser.add_argument("--work-around", action="append", default=[], choices=optional, help="step around a defect that this module still has")
     parser.add_argument("--root", default=str(pathlib.Path(tempfile.gettempdir()) / "srh"), help="the run root; keep it short")
+    parser.add_argument("--real-model", action="store_true", help="not built yet: use the real service and the key, which cost money")
     options = parser.parse_args()
+    if options.real_model:
+        if not os.environ.get(MODEL_KEY):
+            print(f"A real-model walk needs {MODEL_KEY}, which this shell does not have: run tests/support/set-real-host-model-key.ps1 yourself, then open a new shell.")
+        else:
+            print("A real-model walk is not built yet, so nothing was started. tests/real-host/WORK-ITEM.md lists what is missing.")
+        return BAD_CASE
     CASE_FOLDERS.extend(pathlib.Path(folder).resolve() for folder in options.cases)
     try:
         names = options.case + (cases_of_set(options.set) if options.set else [])

@@ -30,6 +30,9 @@ SET = (
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "TERM",
 )
 
+# The key of a real-model walk. It has its own name, so that the developer's daily tools do not pick it up.
+MODEL_KEY = "SPECREW_WALK_ANTHROPIC_API_KEY"
+
 
 class SafetyError(Exception):
     """The project or home is not one this driver created. Nothing may be typed."""
@@ -131,7 +134,8 @@ class RunRoot:
             shutil.copytree(source, target)
         return target, key
 
-    def environment(self, module, model_url):
+    def environment(self, module, model_url, real_model=False):
+        """What the session may see. Only a real-model run gets the key, under the name the host reads."""
         env = {name: os.environ[name] for name in PASSED if name in os.environ}
         home, npm = self.home, self.home / "npm"
         env.update(
@@ -152,12 +156,15 @@ class RunRoot:
             UV_TOOL_DIR=str(home / "uv-tools"),
             UV_TOOL_BIN_DIR=str(npm),
             UV_CACHE_DIR=str(self.path / "uv-cache"),
-            ANTHROPIC_BASE_URL=model_url,
+            ANTHROPIC_BASE_URL=model_url or "",
             ANTHROPIC_AUTH_TOKEN="not-a-real-token",
             DISABLE_AUTOUPDATER="1",
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
             TERM="xterm-256color",
         )
+        if real_model:
+            del env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_AUTH_TOKEN"]
+            env["ANTHROPIC_API_KEY"] = os.environ[MODEL_KEY]
         return env
 
     def create(self, module, env):
