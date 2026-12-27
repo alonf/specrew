@@ -100,6 +100,7 @@ class FakeModel:
 
     def close(self):
         self._server.shutdown()
+        self._server.server_close()
 
     def begin_turn(self, parts):
         with self.lock:

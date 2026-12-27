@@ -163,3 +163,7 @@ class Terminal:
             _winapi.TerminateProcess(self._handle, 1)
         _winapi.CloseHandle(self._handle)
         self._handle = None
+        # The library's own two sockets. Its close() is not used: it can end a process by number.
+        self._process.fileobj.close()
+        self._process._server.close()
+        self._process.closed = True

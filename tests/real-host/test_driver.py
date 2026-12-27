@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import socket
 import subprocess
 import tempfile
 import time
@@ -109,6 +110,7 @@ class StopRule(unittest.TestCase):
         while shell.alive() and time.time() < end:
             time.sleep(0.2)
         self.assertFalse(shell.alive())
+        self.assertEqual((shell._process.fileobj.fileno(), shell._process._server.fileno()), (-1, -1))
 
 
 class SessionEnvironment(unittest.TestCase):
@@ -320,6 +322,17 @@ class Workarounds(unittest.TestCase):
             self.assertTrue(plain.work_around("review-block"))
             self.assertTrue(asked.work_around("retro-pending-drafts"))
             self.assertEqual((plain.used, asked.used), (["review-block"], ["retro-pending-drafts"]))
+
+
+class ModelServer(unittest.TestCase):
+    def test_close_lets_go_of_the_port(self):
+        model = FakeModel(lambda *args, **data: None)
+        address = model._server.server_address
+        socket.create_connection(address, 2).close()
+        model.close()
+        self.assertEqual(model._server.socket.fileno(), -1)
+        with self.assertRaises(OSError):
+            socket.create_connection(address, 2).close()
 
 
 class Reviewer(unittest.TestCase):
