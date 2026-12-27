@@ -1570,15 +1570,18 @@ function Test-NoGapClosurePolicy {
             # Feature 207 iteration 002 T008 (FR-066; D-1): A DECISION THAT NAMES SEVERAL REQUIREMENTS SATISFIES THE LINE OF EACH.
             # The match wanted the entry's Affected Requirement to equal one id, so the human's one decision for two
             # requirements was found for neither and the check asked for a new typed deferral of each. The field is read as
-            # a list - commas, semicolons, slashes, ampersands, white space, the word "and" - and each id in it is compared
+            # a list - commas, semicolons, slashes, ampersands, brackets, colons, white space, the word "and" - and each id in it is compared
             # whole, by the one ledger comparison (ordinal): FR-0012 does not answer for FR-001, and an id with a character
             # that does not show is not the id. An entry that names the one item it defers is still used for that item only
             # (E187c); one whose Deferred Item lists requirements is used for each it lists.
             $namesRequirement = {
                 param([AllowNull()][string]$List)
                 $separators = [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant'
-                foreach ($id in @([regex]::Split([string]$List, '\s*(?:[,;/&]|\band\b)\s*|\s+', $separators) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
-                    if (Test-SpecrewLedgerValueEquals -Value $id -Expected $requirement) { return $true }
+                # Follow-up (the reviewer session's ruling, 27 Dec): a list a person wrote. Brackets and the colon separate
+                # too; a full stop is taken off the ends of an id and never splits one, so "FR-001, FR-002." answers for
+                # FR-002 and "FR-001.2" stays one name that answers only for itself.
+                foreach ($id in @([regex]::Split([string]$List, '\s*(?:[,;/&:()\[\]]|\band\b)\s*|\s+', $separators) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+                    if (Test-SpecrewLedgerValueEquals -Value $id.Trim('.') -Expected $requirement) { return $true }
                 }
                 return $false
             }
