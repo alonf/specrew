@@ -1242,8 +1242,9 @@ with the finding about the closing step recorded for the maintainer's decision)
   are listed as known red in the census exclusions: `feature-017-dashboard-core.ps1`,
   `feature-018-rich-dashboard.ps1` and `substantive-interaction-model-iteration2.ps1`. Not looked into here.
 - **Owed to T016's release text**: one plain line. Default runs of the governance check no longer judge closed
-  iterations, in any scope; `-IncludeClosed` is the switch that includes them; a closed iteration whose records
-  do not back its closure claim is named in one line of the run's output.
+  iterations, in any scope; `-IncludeClosed` is the switch that includes them; a closed iteration whose review,
+  retro or gate file does not back its closure claim is named in one line of the run's output, and that line
+  reads those three records and no others.
 - **Runs** (on `c47b21cf4` unless said):
   - the suite: 31 of 31 on Windows (about 110 s) and on Linux in WSL (61 s); red 11 of 21 at `669746153` and
     19 of 31 at `fcae78f3b`;
@@ -1274,11 +1275,90 @@ with the finding about the closing step recorded for the maintainer's decision)
   until its first CI run.
 - **The ledger**: T004 was marked in progress through the task writer before the work (08:38 local on
   2026-12-27) and done after the runs above.
-- **Class closure**: the suite `tests/integration/validator-scope-closed-iterations.tests.ps1` (31 assertions), in
+- **Follow-up after the push** (2026-12-27, by the reviewer session's rulings of about 11:41 and 12:40 local on
+  T004's reports; routine rulings inside the plan, not approvals; they do not reopen the task):
+  - **The history line also carries the status rule's fact.** Two rules speak about the review verdict of an
+    iteration called complete: the closure-evidence rule, and the status rule for a plan Status of retro or
+    complete ("Complete iterations require review.md overall verdict 'accepted'"). The read collected from the
+    first only, so a complete iteration with a needs-rework review showed no unbacked claim. Test first, on the
+    fixture of `tests/unit/review-verdict-names-status.tests.ps1` (`a72d036b6`, red 1 of 3), then the fix
+    (`953c5895e`): the read also reads what the status rule reads, in the closure-evidence rule's words, so both
+    rules firing give one fact. As before it is a read: no error, the exit code untouched, both rules unchanged,
+    and `-IncludeClosed` gives the errors back.
+  - **What the line found on its first run on this repository**: one closed iteration,
+    `198-beta2-hardening/011`, whose review.md overall verdict is 'needs-rework'. The numbers line now counts 1
+    of the 136 left out as closed. Recorded as found: no look and no repair, by the reviewer session's ruling; it
+    is history and the line did its work.
+  - **The crew's own finding, met while checking the follow-up: the read was slow.** It ran the whole
+    closure-evidence rule for every closed iteration a run leaves out. Measured on this repository: 505 s for
+    137 closed iterations, nearly all of it the evaluation of hardening rows (27 s for the gate's state and 26 s
+    for its rows on one iteration with 14 rows); 21 iterations took more than half a second each, the median was
+    2 ms. The 651 s of the changed-only run reported with the push was this, and the crew had put it down to
+    load on the machine. CI did not show it: its run is scoped to the push and leaves few closed iterations out
+    (the governance step took 16 s on `e20cd36a0`). Test first (`a2eb0e531`, red 1 of 34: one assertion per
+    instance that no history line speaks about a hardening concern or about uncommitted changes), then the fix
+    (`1a4e406f4`): the closure-evidence rule gains `-RecordsOnly`, passed by the history read alone, which reads
+    review.md, retro.md, the gate file and its two header lines and returns before the two evaluations. The rule
+    itself never passes the switch. Measured after: 0.6 s for the same 137 iterations, the same one claim found.
+  - **What the history line therefore does not show**: an open hardening concern without evidence, and
+    uncommitted changes in a closed iteration's records. `-IncludeClosed` judges both as before. The narrowing
+    was the crew's choice and is accepted by the reviewer session (12:40 local): a report line must not cost
+    eight minutes, the line exists for the review verdict and the retro, and no cheap read of the rows is to be
+    looked for.
+  - **The lines say what was read**, the reviewer session's one condition. "Its records do not back the claim"
+    could be read as every record of the iteration. Test first (`9ad7780ff`, red 6 of 34 and 1 of 3), then the
+    wording (`6b1758cd4`): the history line and the count in the numbers line now read "its review, retro or
+    gate file does not back the claim". Wording only.
+  - **What `-IncludeClosed` costs on this repository now** (a number only, a finding for the release after):
+    a whole-repository run with the switch took 1437 s at `32febcb19`: 149 iterations judged by the parallel
+    workers (throttle 6), 123 PASS and 26 FAIL, no worker error, with two other suite runs on the machine. That
+    path still runs the whole rule, hardening rows included, over every closed iteration. A first measurement,
+    at `6b1758cd4`, took 598 s and measured nothing: it met the regression below.
+  - **A regression of the first fix, found by the first measurement and fixed** (the crew's own): in a clone at
+    `6b1758cd4` the whole-repository run with `-IncludeClosed` failed all 136 closed iterations with
+    "parallel-subprocess-error ... did not populate cache". The check's parallel workers start one child run
+    per iteration and name it; since `a341ad06a` a named closed iteration is left out unless the switch is
+    given, and the worker did not pass it on, so the child reported the iteration as history and wrote no
+    result. Reach: a project that holds the check's two scripts under `extensions/specrew-speckit/scripts`
+    (this repository; a downstream project holds them under `.specify` and runs serially), in a run with the
+    switch and more than one iteration to judge. No CI workflow uses the switch. Test first (`23ef3b09b`, red 2
+    of 37: a workspace with a copy of the two scripts, a closed and an open iteration named together with the
+    switch), then the fix (`32febcb19`): the worker always passes `-IncludeClosed` to its child, because which
+    iterations are judged is the parent's decision, made before the workers start. How it was missed: the
+    neighbours of `a341ad06a` had no run with the switch over more than one iteration in a project where the
+    workers are used, and the crew did not run the whole repository with the switch after changing what a named
+    closed iteration means. Added to the neighbours of any later change to the check's scope, by the reviewer
+    session's ruling (about 13:22 local): one whole-repository run with the switch, the only place where the workers
+    and the closed iterations meet.
+  - **Runs**: on `1a4e406f4`, the suite 34 of 34 on Windows and on Linux in WSL (63 s), the review-verdict suite
+    3 of 3, and the neighbours of the first push again in a clean clone of the commit: 94 of 94 exit 0. On
+    `32febcb19`, after the wording and the worker fix: the suite 37 of 37 on Windows and on Linux in WSL
+    (120 s); the existing scope suite (15 PASS) and `validator-parallelization` (12 PASS) green on Linux; the
+    same 94 again in a clean clone of the commit: 94 of 94 exit 0; and `pr-review-integration.tests.ps1` in the real
+    checkout on the committed tree: exit 0 (102 s). The home hook files matched their record (19 files) after each
+    run. Not run: as listed above.
+  - **A run the crew stopped**: the first neighbours run of the follow-up was stopped at 44 of 94 (all exit 0)
+    when the slow read was found, in the middle of `tests/unit/approval-form.tests.ps1`. The 34 temp folders
+    that suite had made by then were removed by their exact names; the clone was cleaned.
+- **Findings named together, for the bug list (the release after)**:
+  - suites whose result depends on where they run: the five suites of DRIFT-024 (they start the host programs
+    the developer has installed) and `tests/integration/pr-review-integration.tests.ps1` (its check needs a
+    hosted origin: red in any clone with a local origin, green in the real checkout). The crew's limit, by the
+    reviewer session's ruling: one named suite on a committed tree in the real checkout, said in the report; not
+    a habit;
+  - suites red outside CI, which no CI row runs: `tests/integration/plan-sync-target-iteration.tests.ps1`
+    (Linux; DRIFT-022 and DRIFT-023), `tests/integration/validator-hardening-iteration1.ps1` (Linux; above) and
+    `tests/integration/substantive-interaction-model-boundary-discipline-test.ps1` (red in the crew's clean
+    clone on Windows; not run on Linux and not run in the real checkout). Two fail on Linux, one in a clone on
+    Windows. Each goes with its CI row;
+  - why the 12 old iterations of DRIFT-007 are not closed by the one definition: not known to the crew without
+    a search, and not searched.
+- **Class closure**: the suite `tests/integration/validator-scope-closed-iterations.tests.ps1` (37 assertions), in
   lane `f207-i002-suites` and in the CI registry: the three instances, a named closed iteration, a long-lived
   branch, the unbacked claim and the numbers. The finding about the closing step has NONE here: it is the
   maintainer's decision between two shapes.
-- **Effort**: planned 1.5, spent about 2.0: the proof, the hold and the second fix came with the rulings.
+- **Effort**: planned 1.5, spent about 2.0: the proof, the hold and the second fix came with the rulings. The
+  follow-up took about three hours more; the plan row is not changed.
 
 <!--
   Every new ### DRIFT-... event includes:
