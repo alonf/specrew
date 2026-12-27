@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 22
-**Resolution rate**: 86% (19/22 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 23
+**Resolution rate**: 87% (20/23 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -36,7 +36,8 @@ layer, T012 done; DRIFT-018 open, six findings of the walk waiting for placing
 or for the maintainer's answer; DRIFT-019, T017 done, one stored time fixed and the others listed by class;
 DRIFT-020, seven relayed findings placed for the release after, and proposal 223; DRIFT-021, one rerun under the
 journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux test failure found for the bug
-list)
+list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
+the T002 follow-up)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1002,6 +1003,103 @@ list)
   2026-12-27) and done after the runs above.
 - **Class closure**: the suite, in lane `f207-i002-suites` and in the CI registry.
 - **Effort**: 2.0 points as sized.
+
+### DRIFT-023 — T003: the typed hardening deferral and the closeout use one definition of an open concern, and the check stops asking for the gate's header fields (implementation record)
+
+- **Reproduced first**, as the reviewer session ruled for T003, on `90b260a7c`: `4920765b6`,
+  `tests/integration/hardening-deferral-one-definition.tests.ps1`, red 10 of 22 on Windows. Both defects were
+  present.
+  - D-8: a row with Status addressed and runtime evidence still pending-post-implementation is open for the
+    closeout, and "already addressed or not applicable ... so there is nothing to defer" for the typed line.
+  - D-10: with two rows deferred by two typed decisions, the governance check refuses a header verdict of ready
+    and asks for a gate-level Approval Ref.
+  - Seen by the run, as the CI speed crew had measured (DRIFT-011): the closeout refusal offered no typed line.
+- **Four fixes, one defect each**, with the suite's count after each:
+  - `b32db2e1d`, 5 of 22 red. The deferral calls a row closed only when its Status reads closed and the
+    closeout's own test (`Test-HardeningConcernBlocksClosure`) does not call it open.
+  - `f45da46ba`, 22 of 22. The check takes the header verdict when it is the computed one, or ready where the
+    computed one is deferred-with-approval. It asks for no gate-level reference when every deferred row names a
+    decision with the human's approval. Kept: ready on a gate whose rows compute to blocked; any other header
+    value; a recorded gate-level reference that names no decision of the human; a deferred row that names none.
+  - `caeb941ec`, the suite changed for the two rulings below, red 3 of 26.
+  - `b8ab2fd58`, 2 of 26 red. A failed read of the closeout's test leaves an addressed row deferrable.
+  - `ae102d1ec`, 26 of 26. The closeout's hardening refusal gains one sentence: the third way is the human's
+    alone, with the line's form and what the crew does with the row afterwards.
+- **The reviewer session's rulings of 2026-12-27, 07:23 local, on the report** (routine rulings; the reviewer
+  session reports them to the maintainer, who can reverse them before the release):
+  - The sentence in the refusal is not under the freeze: it adds no gate, no form and no typed line. Conditions,
+    all met: one sentence, as the third way, the two edits unchanged; the line's form written once
+    (`Get-SpecrewItemDeferralLineForm`) and a test that fails when the refusal's line is not one the prompt hook
+    takes; the walk case types the line as the refusal gives it; the test first, in its own commit.
+  - Which way a failed read falls was the crew's to decide. Decided: to the looser side. A refused line costs the
+    human a typed line and a wrong reason; a deferral recorded for a row that proves closed changes no row and
+    costs one ledger entry. A not-applicable row is closed for the closeout whatever its evidence cells say, so
+    it is not asked and stays closed.
+- **The walk case of T013 for this refusal** is in the suite: the closeout step is refused, the line is taken from
+  the refusal's text and typed through the hook program in the hosts' real order, it is recorded, the row is set,
+  and the same sync opens the step.
+- **A choice made inside the task** (the crew's): a concern that does not block closure by its Blocking cell is
+  not open for the closeout, so with Status addressed it stays "nothing to defer". An unresolved row can be
+  deferred as before, whatever its Blocking cell.
+- **Not changed**: nothing writes the row after the deferral is recorded; the crew sets its Status and Approval
+  cell, and the refusal's new sentence says so. The gate template's comment on the header fields is unchanged.
+- **The follow-up to T002 asked for in the same rulings**: the review command discarded the warning stream of the
+  sync it runs for the human. `d3e779430` and `5321d22d5`, two cases in the T002 suite, red 2 of 33 (the first
+  commit's case could not show its warning, because with no changed Markdown file the sync's lint step does
+  nothing; the second commit stages it). `cf2c4134b`, 33 of 33: every warning of that sync is shown after the
+  repair line, also when the sync is then refused; with `--json` or `--quiet` they go to the error stream. What
+  that sync can warn about: a lint step that is missing or could not start, paths too long to lint, and records it
+  could not write. Its lint repair notice was never lost; it goes to the error stream directly.
+- **`plan-sync-target-iteration` on Linux** (DRIFT-022's finding; a bounded look, fifteen minutes): it is the
+  test's own assumption, not the product. The sync refuses on Linux as on Windows, with the same message from
+  the same line, and the message is whole. The test reads it from the child's error output. In a process with
+  no terminal on Linux, PowerShell's error view wraps the message at 80 columns, so the phrase the test looks
+  for ("... step is still waiting for your approval") has a line break in the middle and is not found. On
+  Windows the same view wraps wider and the phrase stays on one line. Shown by a probe outside the product: one
+  script that throws the same sentence, read the way the test reads it, holds the phrase on Windows and not on
+  Linux. The test and its missing registry row go to the release after.
+- **A finding for the bug list: suites that leave a fixture in the tree.** `tests/integration/review-command.ps1`,
+  `gap-governance.ps1` and `quality-evidence-governance.ps1` keep their fixture under the tree's ignored
+  `.scratch/` folder and clear it only at their next start. Two of the three leave a nested git repository,
+  which `git clean` does not remove. The crew's push gate, which asks for a clean clone, stopped once on it
+  (27 Dec, before the T002 push; nothing was pushed by that attempt). The crew now empties that folder in its own
+  scratch clone before the gate; the gate is unchanged. A test must leave the tree as it found it.
+- **For the release text (T016)**, by the same rulings: one plain line for a user who was already in the E220
+  state under beta44. They will see the repaired iteration review on the floor of two rounds, with a reason
+  that speaks of approvals from before budgets were recorded; the review still runs.
+- **Runs** on `d8e714413`:
+  - On Windows at UTC+2, in a clean clone of the commit, forty-seven suites, each in its own process, all exit 0:
+    the new suite, 26 of 26 in 54 s; the deferral and the closeout (item-deferral-real-order 30 of 30,
+    review-stop-answers 119 of 119, review-frame-and-evidence-honesty 30 of 30, hardening-gate-contract,
+    closeout-completed-and-open-rows 14 of 14, crossing-mint-gate, crossing-mirrors); the governance check
+    (validator-hardening-iteration1, gap-governance, quality-evidence-governance, quality-profile-foundation,
+    validate-governance-changed-only); the walk's first layer, 540 s, nine boundaries on both hosts; the
+    stored-times suite; the T002 suite, 33 of 33 in 75 s; state-lines-nothing-writes 8 of 8; the review command
+    for the T002 follow-up (review-command, review-stop-answers-launcher 9 of 9, review-stop-here 15 of 15,
+    review-budget-loop 24 of 24, review-host-resolution, review-flag-whitelist-parity, typed-authority-capture
+    88 of 88, approval-form 55 of 55, capture-disclosure, authorization-ref-not-the-advice,
+    review-window-codex-default 8 of 8, deployed-engine-launch 13 passed and 1 skipped); the lane, registry and
+    test-code guards (every-suite-is-named-by-a-lane 96 of 96, verification-plan-failure-text 136 of 136,
+    verification-plan-active-iteration 26 of 26, f198-registry-shards, ci-registry-lane-tooling 6 of 6,
+    reviewer-launch-stub-guard 17 of 17, test-home-isolation 5 of 5, no-automatic-variable-collisions 4 of 4,
+    self-leak-lint); the structural set (specify-mirror-record 6 of 6, deployed-extension-integrity 7 of 7,
+    twin-copy-parity, ProviderMirrorParity, path-identity 17 passed and 1 skipped), self-repo-review-integrity,
+    protected-surface-guard, authority-control-consumer-guard 7 of 7 and boundary-reader-conformance 20 of 20.
+  - On Linux in WSL on the same commit: the new suite 26 of 26 in 19 s; the T002 suite 33 of 33 in 28 s, with
+    its reduced-path fixture built there from links; closeout-completed-and-open-rows;
+    item-deferral-real-order 31 of 31; every-suite-is-named-by-a-lane 96 of 96; f198-registry-shards.
+  - The home hook files: unchanged, 19 files, after the runs. No temporary folder of these runs left.
+  - Not run: macOS; the suites inside the review layout; `validator-hardening-iteration2.ps1`, which starts a
+    Specrew session and is left to CI.
+- **The lane and the registry**: lane `f207-i002-suites` holds four suites, about 175 s together on Windows; its
+  limit went from 240 s to 480 s in `d8e714413`, which also prices the T002 suite's registry row at 145.5 s from
+  its first CI run (run 52059704741). T003's registry row has no price until its first CI run.
+- **The ledger**: T003 was marked in progress through the task writer before the work (06:57 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the suite, in lane `f207-i002-suites` and in the CI registry; the refusal's line and the
+  prompt hook's matcher are held together by the suite's walk case.
+- **Effort**: planned 1.5, spent about 1.75: the sentence in the refusal and the direction of a failed read came
+  with the rulings, and the T002 follow-up was done beside it.
 
 <!--
   Every new ### DRIFT-... event includes:
