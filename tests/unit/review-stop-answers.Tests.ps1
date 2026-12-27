@@ -1650,6 +1650,33 @@ ConvertTo-Json -InputObject @($errors) -Compress
             $refusals[0] | Should -Match ([regex]::Escape('Deferred gap for FR-002 is missing'))
         }
 
+        # Follow-up (the reviewer session's ruling, 27 Dec): a list a person wrote ends with a full stop, or puts an id in
+        # brackets or before a colon. Brackets and the colon separate; a full stop is taken off the ends of an id and never
+        # splits one, so FR-001.2 is one name that answers only for itself.
+        It 'a hand-written list answers for each id: <Affected>' -TestCases @(
+            @{ Affected = 'FR-001, FR-002.' }, @{ Affected = 'FR-001, (FR-002),' }, @{ Affected = 'FR-001: the export; FR-002: the import' }, @{ Affected = '[FR-001] [FR-002]' }
+        ) {
+            param([string]$Affected)
+            $name = 't008-written-' + ([Math]::Abs($Affected.GetHashCode()))
+            $refusals = @(script:Get-GapRefusals -Name $name -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger (script:New-SeveralLedger $Affected))
+            $refusals | Should -BeNullOrEmpty
+        }
+
+        It 'a full stop inside a name does not split it: FR-001.2 does not answer for FR-001 (pinned)' {
+            $refusals = @(script:Get-GapRefusals -Name 't008-inner-stop' -GapLines @((script:Get-SeveralGapLine 'FR-001')) -Ledger (script:New-SeveralLedger 'FR-001.2, FR-003'))
+            $refusals.Count | Should -Be 1
+            $refusals[0] | Should -Match ([regex]::Escape('Deferred gap for FR-001 is missing'))
+        }
+
+        It 'an id is compared whole in both directions: <Affected> does not answer for <Line> (pinned)' -TestCases @(
+            @{ Affected = 'FR-066, FR-003'; Line = 'FR-06' }, @{ Affected = 'FR-06, FR-003'; Line = 'FR-066' }
+        ) {
+            param([string]$Affected, [string]$Line)
+            $refusals = @(script:Get-GapRefusals -Name ('t008-pair-' + $Line) -GapLines @((script:Get-SeveralGapLine $Line)) -Ledger (script:New-SeveralLedger $Affected))
+            $refusals.Count | Should -Be 1
+            $refusals[0] | Should -Match ([regex]::Escape("Deferred gap for $Line is missing"))
+        }
+
         It 'an entry whose deferred item lists the requirements is used for each of them' {
             $ledger = script:New-SeveralLedger 'FR-001, FR-002' 'requirements FR-001, FR-002'
             $refusals = @(script:Get-GapRefusals -Name 't008-item-list' -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger $ledger)
