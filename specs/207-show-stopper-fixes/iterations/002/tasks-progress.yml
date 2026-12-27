@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T14:35:58.5079819Z"
+updated_at: "2026-12-27T16:32:42.4054821Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -41,14 +41,14 @@ tasks:
     blocked_reason: ""
   T008:
     title: "A decision naming several requirements satisfies the Gap Ledger line of each (D-1)"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-27T13:52:06.6745867Z"
-    completed_at: ""
+    completed_at: "2026-12-27T16:32:42.3793698Z"
     blocked_reason: ""
   T010:
     title: "The retro scaffold writes no draft where the accepted artifact exists; pending drafts and the iteration seal are not counted as changed source (D-6, E16)"
-    status: "pending"
-    started_at: ""
+    status: "in-progress"
+    started_at: "2026-12-27T14:48:05.4143710Z"
     completed_at: ""
     blocked_reason: ""
   T011:

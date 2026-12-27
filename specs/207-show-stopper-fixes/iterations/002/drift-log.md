@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 27
-**Resolution rate**: 89% (24/27 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 28
+**Resolution rate**: 89% (25/28 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1546,7 +1546,88 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: the suite, in lane `f207-i002-suites` and in the CI registry, asks the sync itself, so a
   rule of the gate that reads the result's list where the ledger has the answer fails there; and the
   preflight-only run is compared with the sync in both directions (ready, and refused for the same reason).
-- **Effort**: 1.5 as sized.
+- **Follow-up, ruled by the reviewer session after the push: the sign-off stop counts what the human deferred**
+  (`9a87a203e` test, red 2 of 24 and 1 of 20; `de492cc82` fix). One sentence in the file the review sign-off
+  stop's packet is written from, next to the coverage line: "Findings of this review deferred or dropped by
+  your typed lines: N, of them blocking: K." It is left out when there is none. The count is the other half of
+  the ledger's last step (the findings that would be open but for the human's defer or drop line), taken for
+  the campaign the gate of the same sync decided on. Counts only: the stored listing, its kinds and the
+  retro's reader are unchanged, and naming each finding with its destination stays FR-032. It is a display
+  line: a count that cannot be read leaves it out and refuses nothing. It reaches the human as the coverage
+  line does, through the packet the crew writes; nothing checks that the crew included it. It touches
+  `review-campaign-orchestrator.ps1`, a second file outside the plan row. T005's suite gains one pinned case
+  (a major finding deferred first, then "stop the review here": 24 of 24).
+- **The stop-here refusal of a blocking finding that was deferred first, ruled by the reviewer session** (27
+  Dec): its text goes into this iteration as a text-only change with the next push (the sentence about "option
+  1" is the only message that still names the menu); the check itself does not. It is the same question as
+  the blocking finding in this task's rule, which is the maintainer's to keep or reverse: if he reverses it the
+  refusal is right as it stands, and if he keeps it, loosening the check is the consistent fix for the release
+  after. For the bug list.
+- **Effort**: 1.5 as sized, and 0.25 for the follow-up.
+
+### DRIFT-028 — T008: a deferral decision that names several requirements satisfies the Gap Ledger line of each (implementation record)
+
+- **Reproduced first** (the plan had D-1 as read in the code and relayed from a downstream project): `a48edf080`,
+  cases added to `tests/unit/review-stop-answers.Tests.ps1`, red 11 of 133. A decisions ledger with one defer
+  entry whose Affected Requirement field reads "FR-001, FR-002", approved by the human for the iteration; a
+  review.md whose Gap Ledger defers FR-001 on one line and FR-002 on another. The no-gap closure rule answered
+  "Deferred gap for FR-001 is missing a matching defer entry" and the same for FR-002, and asked the human to
+  type a deferral of each.
+- **The cause**: the rule compared the entry's Affected Requirement field with the line's one id, whole.
+- **The fix** (`f988e91cc`, 133 of 133): the field is read as a list (commas, semicolons, slashes, ampersands,
+  white space, the word "and") and each id in it is compared whole, by the one comparison every ledger value
+  goes through (ordinal). An entry whose Deferred Item reads "requirement(s)" and a list is used for each
+  requirement it lists. It loosens one comparison and adds no rule, form or typed line. The `.specify` mirror
+  and its hash record are in the same commit.
+- **Not changed, each a control**: a requirement the decision does not name is refused; FR-0012 in the
+  decision does not answer for FR-001; an id with a character that does not show is not the id; a decision
+  with one id is found as before; an entry that names the one item it defers is used for that item only
+  (E187c).
+- **Not in this task**: a Gap Ledger line that itself names several requirements is still read by its first
+  id. FR-066 speaks of the line of each requirement, and the lines are written one per requirement.
+- **Where a several-requirement entry comes from**: not from the typed line, which defers one requirement
+  (`defer requirement <id> to <destination>`) and writes one entry. It is an entry from before the typed line
+  existed, or one a project wrote by hand; the rule had no form for either.
+- **The walk case of T013**: the first case of the new section. From the refused state (the decision in the
+  ledger, the two lines deferred) the check is run and passes, with no new typed line.
+- **Runs** on `f988e91cc` (the tip, which also holds the follow-up of DRIFT-027): 159 neighbour suites in two clean clones (105 and 54), 159 of 159 by exit code, the structural set among them; the three suites the census excludes ran beside them, red as on the pushed base, and are not counted. One whole-repository run with `-IncludeClosed` (exit 1, 1300 s): 123 pass, 26 fail, no worker error, and the lists of passing and of failing iterations are the same, line for line, as before this task.  The home hook
+  files matched their record (19 files). The two script suites the follow-up changed pass on Linux in WSL (24
+  of 24 each). Not run: macOS; the suites inside the review layout; the seven suites that start a Specrew
+  session, an update or an init; the five suites of DRIFT-024; the three suites the census excludes as known
+  red (below); `tests/integration/reviewer-artifacts.ps1`, whose fixture names `npm audit` as a scanner command
+  (read since: both configurations it writes switch the scan off, so by the crew's reading it starts no npm;
+  not run until the reviewer session says so. It matters for T010, which changes the script that suite tests).
+- **How the list is read, measured against the product's function** (asked by the reviewer session): an id is
+  matched whole in both directions (a decision naming FR-06 does not answer for FR-066, nor FR-066 for FR-06).
+  An id in free prose counts when it stands as a word of its own ("the export requirement FR-001 as agreed";
+  "FR-001 (the export), see also FR-009 for context" answers for both, FR-009 too). An id with punctuation
+  attached does not count ("FR-001." at a sentence's end, "(FR-009)"), so a list that ends with a full stop
+  leaves its last requirement refused.
+- **Ruled by the reviewer session on that** (27 Dec): the punctuation is loosened as a follow-up of this task,
+  its own test and fix commits with T010's push: brackets and the colon separate, and a full stop is taken off
+  the ends of an id and never splits one, so "FR-001.2" stays one name that answers only for itself. The free
+  prose behaviour stays as built, as known behaviour on the looser side, with the limit that keeps it honest:
+  it only ever satisfies a Gap Ledger line that itself says deferred, and an entry that names the one item it
+  defers is still used for that item only (E187c). An id with a character that does not show stays refused.
+- **Three suites left out of the neighbours, and the crew's wrong report about them**: among 22 suites added
+  to the neighbours for the first time, `tests/integration/feature-017-dashboard-core.ps1`,
+  `tests/integration/feature-018-rich-dashboard.ps1` and
+  `tests/integration/substantive-interaction-model-iteration2.ps1` were red, and red in the same way on the
+  pushed base. The crew reported them to the reviewer session as suites nothing runs and the lane guard does
+  not see. That was wrong: all three are exclusions by the maintainer's ruling in `tests/support/test-census.ps1`,
+  known red (bug list items 16, 19 and 20), the lane guard pins them, and DRIFT-025 of this log already said
+  so. The crew had searched the registry, the plan, the workflows and the sweep list for the file names and not
+  the tests folder. They are named in reports as excluded by ruling in the census; no new bug list entry. The
+  crew now reads the census exclusions before a suite joins a list.
+- **A finding in the census itself** (the reviewer session's, recorded here): each of the three reasons ends
+  "fixed in iteration 002". Iteration 002 was replanned by Amendment 3 and holds none of the three, so the
+  census promises something no plan holds. The exclusions are not changed. The wording may be corrected to name
+  no iteration, as a text-only change with T016's release text, if the guard's pinned starts stay intact.
+- **The lane and the registry**: no new test file; the suite is already in a lane and in the CI registry.
+- **The ledger**: T008 was marked in progress through the task writer before the work (15:52 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the cases, in the suite that already holds the Gap Ledger rule's cases.
+- **Effort**: 0.5 as sized.
 
 <!--
   Every new ### DRIFT-... event includes:
