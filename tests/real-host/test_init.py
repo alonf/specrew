@@ -23,23 +23,34 @@ class InitWithoutTheOthers(unittest.TestCase):
         self.assertTrue((self.root.project / ".specrew").is_dir())
         self.assertLessEqual({"copilot", "gh"}, {entry["program"] for entry in self.root.asked()})
 
-    def test_when_copilot_is_not_installed_and_the_github_tool_has_no_sign_in(self):
-        """Without any GitHub tool, init of 0.40.0-beta44 ends with 4. That is not tested here."""
+    def leave_out(self, *names):
+        """These names lead to no program at all. The other names still lead to their stand-ins."""
         tools = self.root.path / "tools"
         tools.mkdir()
-        shutil.copy(self.root.stand_ins() / "gh.exe", tools)
+        for name in set(project.STAND_INS) - set(names):
+            shutil.copy(self.root.stand_ins() / f"{name}.exe", tools)
         kept = []
         for entry in self.env["PATH"].split(os.pathsep):
-            if any(shutil.which(name, path=entry) for name in project.STAND_INS):
+            if any(shutil.which(name, path=entry) for name in names):
                 for tool in ("uv.exe", "uvx.exe"):  # they can share a folder with Copilot
                     if (pathlib.Path(entry) / tool).exists():
                         shutil.copy(pathlib.Path(entry) / tool, tools)
             else:
                 kept.append(entry)
         self.env["PATH"] = os.pathsep.join([str(tools), *kept])
-        found = {name: shutil.which(name, path=self.env["PATH"]) for name in project.STAND_INS}
-        self.assertEqual((found["codex"], found["copilot"], pathlib.Path(found["gh"]).parent), (None, None, tools))
-        self.root.check_stand_ins = lambda env: None  # here two of them must not be found at all
+        for name in project.STAND_INS:
+            found = shutil.which(name, path=self.env["PATH"])
+            self.assertEqual(found and pathlib.Path(found).parent, None if name in names else tools, name)
+        self.root.check_stand_ins = lambda env: None  # it wants a stand-in for every name
+
+    def test_when_copilot_is_not_installed_and_the_github_tool_has_no_sign_in(self):
+        self.leave_out("codex", "copilot")
+        self.root.create(self.module, self.env)
+        self.assertTrue((self.root.project / ".specrew").is_dir())
+
+    def test_when_the_github_tool_is_not_installed(self):
+        """Red on 0.40.0-beta44: init ended with 4 and called the optional tool a missing required one."""
+        self.leave_out("gh")
         self.root.create(self.module, self.env)
         self.assertTrue((self.root.project / ".specrew").is_dir())
 

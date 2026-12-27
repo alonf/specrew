@@ -110,8 +110,8 @@ writes down the attempt. The end of the output and `blocked` in `result.json` li
 
 Nothing asked for `codex`. A stand-in does not stop a program that is started by its full path, and other programs are not recorded.
 
-`init` treats a refusal like a missing sign-in and goes on. `test_init.py` checks that, and also a machine without Codex and Copilot. It takes
-over a minute. Run it in `tests/real-host`, with `SPECREW_WALK_MODULE` set to the packed module's folder: `python -m unittest test_init`.
+`init` treats a refusal like a missing sign-in and goes on. `test_init.py` checks that, a machine without Codex and Copilot, and a machine
+without `gh`. The last one fails on 0.40.0-beta44, where `init` stops when `gh` is not installed. The tests take two to three minutes. Run them in `tests/real-host`, with `SPECREW_WALK_MODULE` set to the packed module's folder: `python -m unittest test_init`.
 
 ## What the session can see
 
