@@ -70,12 +70,23 @@ python -m pip install -r tests/real-host/requirements.txt
   a saved project from an older driver is allowed here.
 - `--fresh` walks earlier cases again instead of using their saved projects. A set always does.
 - `--work-around retro-pending-drafts` steps around a defect that the walked module still has. Never on a release candidate.
+- `--from-module <folder>` names the packed module that made the project, for a case that starts with an earlier module.
+  `--from-work-around` is its own list of workarounds. The candidate never gets it.
 - `--root <folder>` moves the run root. The default is `srh` in the temporary folder. Keep the path short.
 
 The exit codes, `result.json` and the case format are in [CASE-FORMAT.md](CASE-FORMAT.md). On a stop, read `last-screen.txt` and
 `log.jsonl` in the run folder.
 
 The driver's own rules have fast tests that start no host. Run them in `tests/real-host`: `python -m unittest test_driver`.
+
+## What an upgrade case does not prove
+
+An upgrade case walks a project with a published module, runs the candidate's `specrew update` on it, and walks a second feature.
+
+- It does not run `Update-Module`. Two builds with one version share a folder, so a real upgrade replaces the files in place. The walk
+  keeps two folders. That is stricter about leftover paths, and blind to a folder that was replaced only in part.
+- It does not cover a shell that still has the earlier module loaded while the update runs.
+- It does not cover a project that is updated in the middle of an iteration.
 
 ## Rules the driver keeps
 

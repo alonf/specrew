@@ -49,7 +49,9 @@ and what must be true in the stored records afterwards. JSON, because Python and
   and restores both at the same path. If no saved copy exists for this exact module package, it runs the earlier case first.
   Each saved project names who made it. If the driver's code, the module's build or the earlier case has changed since, or if it used a
   workaround that this run does not allow, the case is refused with exit 8. `--fresh` walks the earlier case again. A set always does, once.
-  `"module": "earlier"` on this start means that an earlier module made the project. Each module has its own workarounds.
+  `"module": "earlier"` on this start means that an earlier module made the project: the one that `--from-module` names. Each module has
+  its own workarounds. With `"update": true` the driver then commits what is open, runs the candidate's `specrew update`, commits that,
+  and starts a new host conversation. An update that ends with another exit state than 0 fails the case before the host starts.
 - `change` then makes the bad state: `write` (path and `text`), `delete` (path), or `json` (path, `set`: key path to value). `commit: true`
   on the start commits the change.
 
@@ -99,6 +101,11 @@ the workarounds the scripted agent used (see the README).
 `earlier_project` is null for a case that starts new. Otherwise it names the saved project that the case started from: whether this run walked it,
 its driver, module and time, and the workarounds it used.
 
+For a case that starts with an earlier module, `module`, `turns` and `workarounds` are the candidate's only. `earlier_module` has the same
+facts for the earlier one, whose own result is in the folder `earlier/` when this run walked it. `blocked` and `left_running` cover both.
+`update` holds the exit state, the seconds, how many files changed (line endings count), the end of its output, and `candidate_in`:
+whether `SPECREW_MODULE_PATH` and `PSModulePath` both led to the candidate. If one does not, nothing is updated and the exit is 8.
+
 `blocked` lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program, arguments and time. It is empty when there was none.
 `left_running` lists each program that still ran after the host, `init` or the governance check had ended and that the driver then ended: program and start time.
 `detached_reviews` names each new record of a review that Specrew started outside the walk.
@@ -106,7 +113,7 @@ its driver, module and time, and the workarounds it used.
 | Exit | Meaning |
 | --- | --- |
 | 0 | every expectation held |
-| 1 | an expectation failed, or the product did not offer exactly one fitting line |
+| 1 | an expectation failed, the update failed, or the product did not offer exactly one fitting line |
 | 2 | the case file or the command is wrong: nothing was started |
 | 3 | unknown screen, or the typed line was not visible: capture saved, nothing more typed |
 | 4 | not a project and home the driver created, or a program the driver could not hold: nothing typed |

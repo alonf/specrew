@@ -240,14 +240,36 @@ class RunRoot:
         first_run = {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}
         settings = {"hasCompletedOnboarding": True, "theme": "dark", "projects": {self.project.as_posix(): first_run}}
         (self.home / ".claude" / ".claude.json").write_text(json.dumps(settings))
-        script = (
-            f"Import-Module '{module / 'Specrew.psd1'}'; if ((Get-Module Specrew).ModuleBase -ne '{module}') {{ exit 97 }}; "
-            "specrew init --agents 'claude'; exit $LASTEXITCODE"
-        )
-        done = self.powershell(["-Command", script], env, 600)
+        done = self.specrew(module, "init --agents 'claude'", env)
         if done.returncode:
             raise RuntimeError(f"init ended with {done.returncode}\n{done.stdout[-3000:]}\n{done.stderr[-2000:]}")
         return done.stdout
+
+    def specrew(self, module, command, env):
+        """A command of this module, in the project. Exit 97 means that PowerShell loaded another module."""
+        script = (
+            f"Import-Module '{module / 'Specrew.psd1'}'; if ((Get-Module Specrew).ModuleBase -ne '{module}') {{ exit 97 }}; "
+            f"specrew {command}; exit $LASTEXITCODE"
+        )
+        return self.powershell(["-Command", script], env, 600)
+
+    def names_module(self, module, env):
+        """Which of the two variables lead to this module. With one alone, PowerShell or Specrew itself can load another."""
+        holders = [folder for folder in env["PSModulePath"].split(os.pathsep) if folder and (pathlib.Path(folder) / "Specrew").is_dir()]
+        first = pathlib.Path(holders[0]) if holders else None
+        return {"SPECREW_MODULE_PATH": pathlib.Path(env["SPECREW_MODULE_PATH"]) == module, "PSModulePath": first == module.parent.parent}
+
+    def git(self, script, env):
+        done = self.powershell(["-Command", script], env)
+        if done.returncode:
+            raise RuntimeError(f"git ended with {done.returncode}\n{done.stdout[-1000:]}\n{done.stderr[-1000:]}")
+        return done.stdout.splitlines()
+
+    def commit(self, message, env):
+        """Commits all of the project, also when nothing is open, and returns how many files that were."""
+        changed = self.git("git status --porcelain --untracked-files=all; exit $LASTEXITCODE", env)
+        self.git(f"git add -A && git commit -q --allow-empty -m '{message}'; exit $LASTEXITCODE", env)
+        return len(changed)
 
     def powershell(self, arguments, env, seconds=300):
         """One command in the project, in a job of its own: what it leaves running is ended and joins the record."""

@@ -82,6 +82,7 @@ def load_case(name):
     start = case.get("start", {})
     need(start.get("from") in ("new", "case"), "start.from must be new or case")
     need("module" not in start or (start["from"], start["module"]) == ("case", "earlier"), "start.module can only be earlier, on a stored start")
+    need("update" not in start or (start["update"] is True and start.get("module") == "earlier"), "start.update needs a project of the earlier module")
     need(start["from"] == "new" or (start.get("case") and start.get("after")), "a stored start needs case and after")
     need(case.get("turns"), "no turns")
     seen = set()
@@ -165,12 +166,23 @@ def packed(root, source, allowed=()):
     return Module(path, content, version, build, tuple(allowed))
 
 
+def tell_apart(module, earlier):
+    """Two packs can carry one version, so the build and the content must differ."""
+    if module.content == earlier.content or (module.build and module.build == earlier.build):
+        raise BadCase("--module and --from-module are the same module")
+
+
+class UpdateFailed(Exception):
+    """The candidate's update did not end well. That is a finding about the module, not a fault of the driver."""
+
+
 class Walk:
     def __init__(self, root, module, folder, earlier=None, run=None, fresh=False):
         """`earlier` is the module that made the project, for a case that starts with "module": "earlier".
         A `fresh` walk starts only from projects that the same `run` made."""
         self.root = root
         self.run_name, self.fresh, self.earlier_project = run or folder.as_posix(), fresh, None
+        self.update_record, self.asked_before, self.logged = None, 0, 0
         self.module, self.earlier = module, earlier
         self.folder = folder
         self.folder.mkdir(parents=True)
@@ -226,11 +238,13 @@ class Walk:
 
     def keep(self, case, turn, used):
         """Saves the project after a turn, with a note of who made it."""
-        inherited = self.earlier_project["workarounds"] if self.earlier_project else []
+        made = self.earlier_project or {"module": self.module.facts(), "workarounds": [], "earlier_module": None}
+        inherited = made["workarounds"]
         self.root.save(self.module.content, case["id"], turn, {
             "driver": DRIVER,
             "code": CODE,
             "module": self.module.facts(),
+            "earlier_module": made["earlier_module"] or (made["module"] if made["module"] != self.module.facts() else None),
             "case_content": content_of(case),
             "workarounds": sorted({*inherited, *used}),
             "run": self.run_name,
@@ -247,7 +261,12 @@ class Walk:
             return "was made by another build of the module"
         if note["case_content"] != content_of(case):
             return "was made by another version of the case"
-        extra = [name for name in note["workarounds"] if WORKAROUNDS[name]["optional"] and name not in maker.allowed]
+        allowed = set(maker.allowed)
+        if note["earlier_module"]:
+            if not self.earlier or note["earlier_module"] != self.earlier.facts():
+                return "began with another earlier module"
+            allowed |= set(self.earlier.allowed)
+        extra = [name for name in note["workarounds"] if WORKAROUNDS[name]["optional"] and name not in allowed]
         return f"used the workaround {', '.join(extra)}, which this run does not allow" if extra else None
 
     def prepare(self, case, loose=False):
@@ -281,16 +300,43 @@ class Walk:
             print(f"  the saved project {misfit}; this result is only partial")
         self.earlier_project = {
             "case": start["case"], "after": start["after"], "walked": walked, "driver": note.get("driver"), "made": note.get("made"),
-            "module": note.get("module"), "workarounds": note.get("workarounds", []),
+            "module": note.get("module"), "earlier_module": note.get("earlier_module"), "workarounds": note.get("workarounds", []),
         }
+        print(f"  starts from {start['case']} after {start['after']}, made with {maker.version} ({(maker.build or 'no build stamp')[:9]})")
+        for name in self.earlier_project["workarounds"]:
+            print(f"  that project worked around {name}: {WORKAROUNDS[name]['covers']}")
         self.root.restore(*place)
         self.root.check()
         for change in start.get("change", []):
             self.change(change)
         if start.get("commit"):
             env = self.root.environment(self.module.path, "http://127.0.0.1:9")
-            self.root.powershell(["-Command", "git add -A; git commit -q -m 'the state this case starts from'"], env)
+            self.root.commit("the state this case starts from", env)
+        if start.get("update"):
+            self.update()
+            return False
         return True
+
+    def update(self):
+        """The candidate's own update between two host sessions: a running host keeps the module it was started with."""
+        env = self.root.environment(self.module.path, "http://127.0.0.1:9")
+        self.root.check()
+        self.root.check_stand_ins(env)
+        named = self.root.names_module(self.module.path, env)
+        self.update_record = {"exit": None, "seconds": None, "changed_files": None, "candidate_in": named, "output": ""}
+        wrong = [name for name, held in named.items() if not held]
+        if wrong:
+            raise Refused(f"{' and '.join(wrong)} does not lead to the candidate, so the update could run the earlier module")
+        self.root.commit("the state before the update", env)
+        began = time.time()
+        done = self.root.specrew(self.module.path, "update", env)
+        self.update_record.update(exit=done.returncode, seconds=round(time.time() - began, 1), output=(done.stdout + done.stderr)[-3000:])
+        self.blocked()
+        self.update_record["changed_files"] = self.root.commit("the update", env)
+        self.event("update", **self.update_record)
+        print(f"  updated the project: exit {done.returncode}, {self.update_record['seconds']} s, {self.update_record['changed_files']} files")
+        if done.returncode:
+            raise UpdateFailed(f"the update ended with {done.returncode}")
 
     def change(self, change):
         name = change.get("write") or change.get("delete") or change.get("json")
@@ -352,8 +398,8 @@ class Walk:
                 for check in [c for c in result["end"] if not c["held"]]:
                     result["exit"] = FAILED
                     print(f"  FAILED end  {check['item']}: expected {check['expected']!r}, found {check['found']!r}")
-        except (UnknownScreen, TurnTimeout, SafetyError, BadCase, NoOffer, Refused) as error:
-            codes = {UnknownScreen: UNKNOWN_SCREEN, TurnTimeout: TIMEOUT, SafetyError: UNSAFE, BadCase: BAD_CASE, NoOffer: FAILED, Refused: REFUSED}
+        except (UnknownScreen, TurnTimeout, SafetyError, BadCase, NoOffer, Refused, UpdateFailed) as error:
+            codes = {UnknownScreen: UNKNOWN_SCREEN, TurnTimeout: TIMEOUT, SafetyError: UNSAFE, BadCase: BAD_CASE, NoOffer: FAILED, Refused: REFUSED, UpdateFailed: FAILED}
             result["exit"], result["stopped"] = codes[type(error)], str(error)
             if terminal:
                 (self.folder / "last-screen.txt").write_text(terminal.text(), encoding="utf-8")
@@ -368,7 +414,9 @@ class Walk:
                 self.root.left += terminal.stop()
             if model:
                 model.close()
+            result["earlier_module"] = self.earlier.facts() if self.earlier else None
             result["earlier_project"] = self.earlier_project
+            result["update"] = self.update_record
             result["blocked"] = self.blocked()
             result["left_running"] = self.root.left[left_before:]
             result["detached_reviews"] = self.detached()
@@ -424,6 +472,8 @@ def main():
     parser.add_argument("--after", help="continue one case after this saved turn; never a release result")
     optional = [name for name, entry in WORKAROUNDS.items() if entry["optional"]]
     parser.add_argument("--work-around", action="append", default=[], choices=optional, help="step around a defect that this module still has")
+    parser.add_argument("--from-module", help="the packed module that made the project, for a case that starts with an earlier module")
+    parser.add_argument("--from-work-around", action="append", default=[], choices=optional, help="the same as --work-around, for --from-module only")
     parser.add_argument("--fresh", action="store_true", help="walk earlier cases again instead of using their saved projects; a set always does")
     parser.add_argument("--root", default=str(pathlib.Path(tempfile.gettempdir()) / "srh"), help="the run root; keep it short")
     parser.add_argument("--real-model", action="store_true", help="not built yet: use the real service and the key, which cost money")
@@ -442,18 +492,23 @@ def main():
             raise BadCase("name a case or a set")
         if options.after and (len(cases) != 1 or options.after not in [t["id"] for t in cases[0]["turns"]]):
             raise BadCase("--after needs one case and one of its turns")
+        if options.from_work_around and not options.from_module:
+            raise BadCase("--from-work-around needs --from-module")
         root = RunRoot(options.root)
+        module = packed(root, options.module, options.work_around)
+        earlier = packed(root, options.from_module, options.from_work_around) if options.from_module else None
+        if earlier:
+            tell_apart(module, earlier)
     except (BadCase, SafetyError) as error:
         print(error)
         return BAD_CASE if isinstance(error, BadCase) else UNSAFE
     before = machine_state()
     print(f"driver {(DRIVER['commit'] or 'without a commit')[:9]}{'' if DRIVER['committed'] else ', NOT AS COMMITTED'}; content {DRIVER['content']}")
     worst, left = HELD, 0
-    module = packed(root, options.module, options.work_around)
     folder = root.path / "runs" / time.strftime("%Y%m%d-%H%M%S")
     for case in cases:
         print(f"{case['id']}")
-        result = Walk(root, module, folder / case["id"], run=folder.name, fresh=options.fresh or bool(options.set)).run(case, after=options.after)
+        result = Walk(root, module, folder / case["id"], earlier, run=folder.name, fresh=options.fresh or bool(options.set)).run(case, after=options.after)
         calls = [" ".join([entry["program"], *entry["arguments"]]) for entry in result["blocked"]]
         for call in dict.fromkeys(calls):
             print(f"  blocked {call} (x{calls.count(call)})")

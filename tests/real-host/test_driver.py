@@ -642,6 +642,14 @@ class Workarounds(unittest.TestCase):
 class TwoModules(unittest.TestCase):
     """A case can start from a project that an earlier module made."""
 
+    # A harmless stand-in for the product: its update writes who ran it, and ends as the file "ends-with" says.
+    SPECREW = """function specrew {
+    Set-Content updated.txt "$args by $(Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))"
+    Add-Content old.txt 'changed'
+    'the update says something'
+    $code = if (Test-Path ends-with) { [int](Get-Content ends-with) } else { 0 }
+    cmd /c exit $code
+}"""
     CASE = {"id": "second", "start": {"from": "case", "case": "nine-stages", "after": "ask", "module": "earlier"}, "turns": []}
 
     def setUp(self):
@@ -655,8 +663,14 @@ class TwoModules(unittest.TestCase):
     def pack(self, folder, build, allowed=()):
         source = pathlib.Path(folder) / build / "Specrew"
         source.mkdir(parents=True)
-        (source / "Specrew.psd1").write_text("@{\n    ModuleVersion = '0.0.1'\n}\n")
         (source / "build-stamp.json").write_text(json.dumps({"commit": build}))
+        (source / "Specrew.psm1").write_text(self.SPECREW)
+        (source / "Specrew.psd1").write_text("@{\n    ModuleVersion = '0.0.1'\n    RootModule = 'Specrew.psm1'\n    FunctionsToExport = 'specrew'\n}\n")
+        engine = project.HERE.parent.parent / "scripts" / "internal" / "continuous-co-review"
+        rule = source / project.AUTHORITY
+        rule.parent.mkdir(parents=True)
+        shutil.copy(engine / rule.name, rule)
+        (rule.parent / "review-authority-mode.json").write_text(json.dumps({"schema_version": "1.0", "mode": "campaign"}))
         return walk.packed(self.root, source, allowed)
 
     def second(self, **more):
@@ -676,14 +690,82 @@ class TwoModules(unittest.TestCase):
         self.assertFalse(agent.work_around("retro-pending-drafts"))
         self.assertEqual(agent.module, self.candidate.path.as_posix())
 
-    def saved(self, module=None, used=(), **more):
+    def saved(self, module=None, used=(), files=None, **more):
         """A project as the first case leaves it after its first turn."""
         first = walk.Walk(self.root, module or self.earlier, self.root.path / "runs" / f"{time.time_ns():x}", **more)
         self.addCleanup(first.log.close)
         self.root.clear_live()
+        self.root.home.mkdir()
         self.root.project.mkdir()
+        (self.root.home / ".gitconfig").write_text("[user]\nname = walk\nemail = walk@example.invalid\n")
+        (self.root.project / "old.txt").write_text("old\n")
+        for name, text in (files or {}).items():
+            (self.root.project / name).write_text(text)
+        self.git("init", "-q")
         first.keep(walk.load_case("nine-stages"), "ask", used)
         return first
+
+    def git(self, *arguments):
+        env = {**os.environ, "HOME": str(self.root.home), "USERPROFILE": str(self.root.home)}
+        done = subprocess.run(["git", *arguments], cwd=self.root.project, env=env, capture_output=True, text=True, check=True)
+        return done.stdout.splitlines()
+
+    UPDATED = {**CASE, "start": {**CASE["start"], "update": True}}
+
+    def test_the_candidate_updates_the_project_between_two_sessions(self):
+        self.saved()
+        one = self.second(earlier=self.earlier)
+        self.assertFalse(one.prepare(self.UPDATED))  # a new conversation: the old host could not change its module
+        self.assertEqual((self.root.project / "updated.txt").read_text().strip(), f"update by {self.candidate.path.parent.parent.name}")
+        self.assertEqual(self.git("log", "--format=%s"), ["the update", "the state before the update"])
+        self.assertEqual(self.git("status", "--porcelain"), [])
+        record = one.update_record
+        self.assertGreater(record.pop("seconds"), 0)
+        self.assertIn("the update says something", record.pop("output"))
+        self.assertEqual(record, {"exit": 0, "changed_files": 2, "candidate_in": {"SPECREW_MODULE_PATH": True, "PSModulePath": True}})
+
+    def test_an_update_that_fails_fails_the_case(self):
+        self.saved(files={"ends-with": "4"})
+        one = self.second(earlier=self.earlier)
+        with mock.patch("builtins.print"):
+            result = one.run(self.UPDATED)
+        self.assertEqual((result["exit"], result["update"]["exit"], result["turns"]), (walk.FAILED, 4, []))
+        self.assertEqual((result["module"], result["earlier_module"]), (self.candidate.facts(), self.earlier.facts()))
+        self.assertIn("update ended with 4", result["stopped"])
+
+    def test_no_update_runs_while_a_variable_still_names_the_earlier_module(self):
+        whole = self.root.environment
+        for name in ("SPECREW_MODULE_PATH", "PSModulePath"):
+            with self.subTest(name):
+                self.saved()
+
+                def mixed(module, *more):
+                    return {**whole(module, *more), name: whole(self.earlier.path, *more)[name]}
+
+                one = self.second(earlier=self.earlier)
+                with mock.patch.object(self.root, "environment", mixed), self.assertRaisesRegex(walk.Refused, name):
+                    one.prepare(self.UPDATED)
+                self.assertFalse(one.update_record["candidate_in"][name])
+                self.assertFalse((self.root.project / "updated.txt").exists())
+
+    def test_two_names_for_one_module_are_refused(self):
+        with self.assertRaisesRegex(walk.BadCase, "same"):
+            walk.tell_apart(self.candidate, self.candidate)
+        with self.assertRaisesRegex(walk.BadCase, "same"):
+            walk.tell_apart(self.candidate, walk.dataclasses.replace(self.earlier, build="candidate"))
+        walk.tell_apart(self.candidate, self.earlier)
+
+    def test_a_project_from_the_upgraded_half_keeps_both_modules_and_their_lists(self):
+        """The candidate never used the workaround, but the project went through it with the earlier module."""
+        self.saved(used=["retro-pending-drafts"])
+        one = self.second(earlier=self.earlier)
+        one.prepare(self.UPDATED)
+        one.keep(walk.load_case("nine-stages"), "ask", [])
+        note = self.root.note(self.candidate.content, "nine-stages", "ask")
+        self.assertEqual((note["module"], note["earlier_module"]), (self.candidate.facts(), self.earlier.facts()))
+        fits = lambda earlier: self.second(earlier=earlier).misfit(note, walk.load_case("nine-stages"), self.candidate)
+        self.assertIsNone(fits(self.earlier))
+        self.assertIn("earlier module", fits(None))
 
     def walked_again(self, one):
         """True when prepare walks the first case instead of restoring its project."""
