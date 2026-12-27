@@ -179,14 +179,37 @@ try {
         $out = (& pwsh @full 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
         [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = ($out -replace '\x1b\[[0-9;]*m', '') }
     }
-    function Invoke-FixtureReviewCli([string]$Root, [string[]]$CliArgs, [string]$Tag) {
+    function Get-FixturePathWithoutLintTool {
+        # The PATH with every directory that holds npx taken out, so a sync run with it cannot find its lint step and
+        # warns that it goes on without it. Where git or pwsh sat in such a directory they are linked into a folder
+        # of their own.
+        $separator = [string][IO.Path]::PathSeparator
+        $kept = [Collections.Generic.List[string]]::new()
+        foreach ($directory in @($env:PATH -split [regex]::Escape($separator) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+            $holds = $false
+            foreach ($name in 'npx', 'npx.cmd', 'npx.ps1', 'npx.exe') { try { if (Test-Path -LiteralPath (Join-Path $directory $name)) { $holds = $true } } catch { $null = $_ } }
+            if (-not $holds) { $kept.Add($directory) }
+        }
+        if (-not $IsWindows) {
+            $links = Join-Path $Work 'bin-without-lint'
+            New-Item -ItemType Directory -Path $links -Force | Out-Null
+            foreach ($tool in 'git', 'pwsh') {
+                $found = Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+                $link = Join-Path $links $tool
+                if ($null -ne $found -and -not (Test-Path -LiteralPath $link)) { $null = New-Item -ItemType SymbolicLink -Path $link -Target $found.Source }
+            }
+            $kept.Insert(0, $links)
+        }
+        return ($kept -join $separator)
+    }
+    function Invoke-FixtureReviewCli([string]$Root, [string[]]$CliArgs, [string]$Tag, [string]$BasePath = $env:PATH) {
         # The review command, in its own process, able to find only reviewer stubs.
         $out = Join-Path $Work ('cli-' + $Tag)
         [IO.File]::WriteAllText("$out.in", '')
         $stubDir = "$out-stub"; $marker = "$out-reviewer-started.txt"
         $commands = @('claude', 'codex', 'copilot', 'cursor-agent', 'agy')
         $null = New-SpecrewTestReviewerStub -Directory $stubDir -Marker $marker -CommandName $commands
-        $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir
+        $safePath = Get-SpecrewTestReviewerSafePath -StubDirectory $stubDir -BasePath $BasePath
         Assert-SpecrewTestReviewerStubResolves -StubDirectory $stubDir -Path $safePath -CommandName $commands -RepoRoot $repoRoot
         $argumentList = @('-NoProfile', '-NonInteractive', '-File', $reviewCli, '-ProjectPath', $Root) + $CliArgs
         $pathBefore = $env:PATH
@@ -272,6 +295,18 @@ try {
     $unnamedRun = Invoke-FixtureReviewCli $unnamed.root @('--live', '--feature', $feature) 'unnamed'
     Assert-True ($unnamedRun.Text -match [regex]::Escape("Campaign: $nextCampaign") -and $unnamedRun.Text -notmatch [regex]::Escape($closedCampaign) -and $unnamedRun.Text -match 'No reviewer has been chosen') "the command with no iteration named goes at iteration $next, never at the closed iteration $closed, and reaches reviewer setup"
     Assert-True (-not $namedRun.ReviewerStarted -and -not $unnamedRun.ReviewerStarted) 'no reviewer was started by either command (none is set up in the fixture)'
+    # The sync the command runs for the human can warn. Here its lint step cannot be found, so it goes on without it and
+    # says so; the human must see that line, because the command ran the sync in their place.
+    $pathWithoutLint = Get-FixturePathWithoutLintTool
+    $pathBeforeCheck = $env:PATH
+    try { $env:PATH = $pathWithoutLint; $lintToolSeen = (@(& pwsh -NoProfile -NonInteractive -Command "if (Get-Command npx -ErrorAction SilentlyContinue) { 'found' } else { 'hidden' }") -join '').Trim() }
+    finally { $env:PATH = $pathBeforeCheck }
+    Assert-True ($lintToolSeen -ceq 'hidden') "the fixture: a process started with the reduced PATH cannot find the lint tool (it reads: $lintToolSeen)"
+    $warned = Copy-FixtureProject $carried 'cli-warned'
+    $warnedRun = Invoke-FixtureReviewCli $warned.root @('--live', '--feature', $feature, '--iteration', $next) 'warned' $pathWithoutLint
+    Assert-True ($warnedRun.Text -match 'Specrew repaired an out-of-date step record' -and $warnedRun.Text -match [regex]::Escape("Campaign: $nextCampaign")) 'with no lint tool to find, the command still brings the step record up to date and goes on to the review'
+    Assert-True ($warnedRun.Text -match 'markdownlint-cli unavailable') 'a warning of the sync the command ran is shown to the human (here: the lint step was not found and the sync went on without it)'
+    Assert-True (-not $warnedRun.ReviewerStarted) 'no reviewer was started by that command'
 
     Write-Host ''
     Write-Host '  group 4: a refused sync changes no file'
