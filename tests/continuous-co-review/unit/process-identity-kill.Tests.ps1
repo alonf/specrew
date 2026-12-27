@@ -654,9 +654,10 @@ Describe 'E114 kill-site guard: every place that can end a process is on the rev
                 @{ file = 'tests/support/fake-process-groups.ps1'; count = 1; text = 'public static int killpg(int pgrp, int sig) { return Handler(pgrp, sig); }'; why = 'a table that the test owns (E116): nothing here reaches a real process' }
                 @{ file = ($unit + 'review-posix-runtime.Tests.ps1'); count = 1; text = '$message | Should -Not -Match ''(?i)\bkill\b|Stop-Process'' -Because ''no command is offered that was not tested on a Mac'''; why = 'a text the message must not contain' }
                 @{ file = ($unit + 'review-posix-runtime.Tests.ps1'); count = 1; text = '$r.sent | Should -Be ''KILL'''; why = 'what the test expects to read' }
-                @{ file = 'tests/real-host/terminal.py'; count = 1; text = '_winapi.TerminateProcess(self._handle, 1)'; why = 'the driver opened this handle when it started the host, and holds it to the end' }
+                @{ file = 'tests/real-host/terminal.py'; count = 1; text = '_winapi.TerminateProcess(self._handle, 1)'; why = 'the driver opened this handle when it started the host, and holds it to the end; its job object, in job.py, ends the rest' }
                 @{ file = 'tests/real-host/test_driver.py'; count = 1; text = 'end_it = terminal._winapi.TerminateProcess'; why = 'the call above, wrapped by a test: it ends the shell that the test started, through the handle the driver holds' }
                 @{ file = 'tests/real-host/test_driver.py'; count = 1; text = 'with mock.patch.object(terminal._winapi, "TerminateProcess", ending):'; why = 'the same wrapped call' }
+                @{ file = 'tests/real-host/job.py'; count = 1; text = 'end_job = declare("TerminateJobObject", B, H, wintypes.UINT)'; why = 'it ends a job by the handle of the job the driver created: only programs that the driver put in it, and what they started' }
             )
         }
 

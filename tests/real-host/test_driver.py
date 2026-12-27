@@ -11,6 +11,7 @@ import time
 import types
 import unittest
 
+import job
 import project
 import terminal
 import walk
@@ -129,6 +130,78 @@ class StopRule(unittest.TestCase):
             shell.stop()
         self.assertFalse(shell.alive())
         self.assertEqual((shell._process.fileobj.fileno(), shell._process._server.fileno()), (-1, -1))
+
+
+class WhatOutlivesTheHost(unittest.TestCase):
+    """The host here is a shell that starts one harmless sleeper. The sleepers end by themselves."""
+
+    SLEEP = "-NoProfile -Command Start-Sleep 12"
+    START = {
+        "in the same console": f"$p = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{{ FileName = 'pwsh'; Arguments = '{SLEEP}'; UseShellExecute = $false }})",
+        "in a hidden window": f"$p = Start-Process pwsh -ArgumentList '{SLEEP}' -WindowStyle Hidden -PassThru",
+        "through WMI": f"$p = @{{ Id = (Invoke-CimMethod Win32_Process Create -Arguments @{{ CommandLine = 'pwsh {SLEEP}' }}).ProcessId }}",
+    }
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.note = pathlib.Path(folder.name) / "number"
+
+    def host(self, way):
+        script = f"{self.START[way]}; Set-Content '{self.note}.part' $p.Id; Move-Item '{self.note}.part' '{self.note}'; Start-Sleep 60"
+        return terminal.Terminal(["pwsh", "-NoProfile", "-Command", script], tempfile.gettempdir(), dict(os.environ), lambda *a, **d: None)
+
+    def wait_for_sleeper(self):
+        end = time.time() + 30
+        while not self.note.exists() and time.time() < end:
+            time.sleep(0.1)
+        return int(self.note.read_text())
+
+    def left_after_stop(self, way):
+        """True when the sleeper still runs after the driver's stop, and what stop had to end."""
+        host = self.host(way)
+        self.addCleanup(host.stop)
+        sleeper = terminal._winapi.OpenProcess(terminal.SYNCHRONIZE, False, self.wait_for_sleeper())
+        self.addCleanup(terminal._winapi.CloseHandle, sleeper)
+        left = host.stop()
+        self.assertFalse(host.alive())
+        self.assertEqual(host.stop(), left)  # a second call changes nothing
+        return terminal._winapi.WaitForSingleObject(sleeper, 1000) != terminal._winapi.WAIT_OBJECT_0, left
+
+    def test_a_program_in_the_same_console_ends(self):
+        self.assertFalse(self.left_after_stop("in the same console")[0])
+
+    def test_a_program_in_its_own_hidden_window_ends(self):
+        runs, left = self.left_after_stop("in a hidden window")
+        self.assertFalse(runs)
+        self.assertIn("pwsh.exe", [entry["program"] for entry in left])
+        self.assertEqual({tuple(entry) for entry in left}, {("program", "started")})
+
+    def test_a_program_started_through_windows_itself_lives_on(self):
+        """The known limit. The driver must notice such a start in another way."""
+        self.assertEqual(self.left_after_stop("through WMI"), (True, []))
+
+    def test_everything_ends_when_the_driver_dies(self):
+        driver = (
+            "import job, os, subprocess, sys; j = job.Job(); p = subprocess.Popen(['pwsh', '-NoProfile', '-Command', 'Start-Sleep 12']); "
+            "j.add(p._handle, p.pid); print(p.pid, flush=True); sys.stdin.readline(); os._exit(1)"
+        )
+        dying = subprocess.Popen([sys.executable, "-c", driver], cwd=project.HERE, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        sleeper = terminal._winapi.OpenProcess(terminal.SYNCHRONIZE, False, int(dying.stdout.readline()))
+        self.addCleanup(terminal._winapi.CloseHandle, sleeper)
+        self.assertEqual(terminal._winapi.WaitForSingleObject(sleeper, 0), terminal._winapi.WAIT_TIMEOUT)
+        dying.communicate("die\n")
+        self.assertEqual(terminal._winapi.WaitForSingleObject(sleeper, 3000), terminal._winapi.WAIT_OBJECT_0)
+
+    def test_a_host_with_a_child_that_the_job_missed_is_refused(self):
+        add = job.Job.add
+
+        def late(*arguments):
+            self.wait_for_sleeper()
+            return add(*arguments)
+
+        with mock.patch.object(job.Job, "add", late), self.assertRaisesRegex(project.SafetyError, "pwsh.exe"):
+            self.host("in the same console")
 
 
 class SessionEnvironment(unittest.TestCase):

@@ -8,7 +8,11 @@ import time
 import pyte
 import winpty
 
-PROCESS_TERMINATE, SYNCHRONIZE = 0x0001, 0x00100000
+from job import Job
+from project import SafetyError
+
+SYNCHRONIZE = 0x00100000
+HOST_RIGHTS = SYNCHRONIZE | 0x0001 | 0x0100 | 0x1000  # wait for it, end it, put it in a job, ask for its start time
 QUIET = 1.5  # seconds without output before a screen counts as drawn
 LOOK_EVERY = 4  # characters typed between two looks at the screen
 STEADY = 4.0  # seconds a ready prompt must last before a turn counts as over
@@ -46,9 +50,15 @@ class Terminal:
         self._screen = pyte.Screen(150, 60)
         self._stream = pyte.Stream(self._screen)
         self._last = time.time()
+        self._job, self._left = Job(), []
         self._process = winpty.PtyProcess.spawn([program, *argv[1:]], cwd=cwd, env=env, dimensions=(60, 150))
         # A handle, not a number: Windows can give the number of an ended process to another program.
-        self._handle = _winapi.OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, False, self._process.pid)
+        self._handle = _winapi.OpenProcess(HOST_RIGHTS, False, self._process.pid)
+        # The library cannot start a program inside a job, so the host joins right after its start.
+        outside = self._job.add(self._handle, self._process.pid)
+        if outside:
+            self.stop()
+            raise SafetyError(f"the host had already started {', '.join(outside)}, which the driver cannot end")
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -156,9 +166,9 @@ class Terminal:
         return False
 
     def stop(self):
-        """Ends the host if it still runs, and lets go of its handle. Safe to call twice."""
+        """Ends the host if it still runs, and everything that it started. Returns what was left beside the host. Safe to call twice."""
         if self._handle is None:
-            return
+            return self._left
         if self.alive():
             try:
                 _winapi.TerminateProcess(self._handle, 1)
@@ -172,3 +182,5 @@ class Terminal:
         self._process.fileobj.close()
         self._process._server.close()
         self._process.closed = True
+        self._left = self._job.close()
+        return self._left

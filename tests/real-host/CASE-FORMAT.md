@@ -99,7 +99,7 @@ lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program,
 | 1 | an expectation failed, or the product did not offer exactly one fitting line |
 | 2 | the case file or the command is wrong: nothing was started |
 | 3 | unknown screen, or the typed line was not visible: capture saved, nothing more typed |
-| 4 | not a project and home the driver created: nothing typed |
+| 4 | not a project and home the driver created, or a program the driver could not hold: nothing typed |
 | 5 | the home hook files or the machine state changed during the run |
 | 6 | a turn did not end in time |
 | 7 | the driver itself failed |

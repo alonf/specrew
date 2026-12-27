@@ -86,8 +86,9 @@ The driver's own rules have fast tests that start no host. Run them in `tests/re
 6. It compares the real home's Specrew hook files, the local accounts and the Codex firewall rules before and after. A difference is exit 5.
 7. It leaves the host by the host's own exit command.
 
-After a timeout or an unknown screen the driver ends the host through a handle it has held since the start. In a check on Windows, a
-child process on the host's console ended with it. A program that a hook starts apart from that console would live on.
+After a timeout or an unknown screen the driver ends the host through a handle it has held since the start. The host runs in a Windows job
+object, so every program that it started ends with it, also when the driver itself dies. If the host started a program before it was in the
+job, the walk stops with exit 4 and names the program.
 
 It deletes nothing. Old projects stay under `old` in the run root; delete the run root yourself when no walk is running.
 
