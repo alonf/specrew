@@ -53,6 +53,18 @@ All references are to the code at tag `v0.40.0-beta44`.
 - **The session worked around it by hand.** `initialize-workshop-controller-state.ps1` refuses to overwrite
   an existing controller file, so the agent moved the committed workshop records aside to start a new one.
   The recovery was manual: preserve the answers as a planning note, restore the records from git.
+- **An approval was recorded against documents the stop did not show** (added 2026-12-27, from a downstream
+  project's records). A tasks stop was recorded from one commit; the session then committed an amendment to
+  the tasks file without a new sync. The human answered the stop, and the approval was recorded with the
+  later commit as its commit, because the capture passes no commit and the writer takes the head at that
+  moment (`shared-governance.ps1`, the capture's call in `HumanAuthorityStore.ps1`). With no supported return,
+  amending under the waiting stop is the route a session takes, and the record then says more was approved
+  than was shown.
+- **A stop the session itself called superseded stayed answerable** (added 2026-12-27, same project). Its drift
+  log said the stop must not be approved; nothing in the product could withdraw it, and it was approved twenty
+  minutes later. After that approval, a sync of a step at or behind the last approval opens no stop and a
+  backward approval is refused, so the human had no supported way to get the corrected documents in front of
+  a fresh plan or tasks approval.
 
 ### What already works in our favour
 
@@ -215,6 +227,8 @@ The release after 0.40.0-beta45, as its own feature. Slice 1 may move earlier on
 ## Status history
 
 - 2026-12-27: candidate, drafted by the reviewer session on the maintainer's request.
+- 2026-12-27: two more observations from a downstream project added to the empirical motivation (an approval
+  recorded against a later commit than its stop; a superseded stop that stayed answerable).
 
 ## Cross-references
 

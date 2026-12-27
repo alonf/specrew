@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 25
-**Resolution rate**: 88% (22/25 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 26
+**Resolution rate**: 88% (23/26 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -866,7 +866,7 @@ with the finding about the closing step recorded for the maintainer's decision)
   T019 adds the test that fails on a new zone-less parse outside the readers.
 - **Effort**: 1.0 point against 1.5 sized: one defect, where the plan counted on several.
 
-### DRIFT-020 — Seven findings from a downstream project on beta44, relayed for the bug list, and proposal 223 (records)
+### DRIFT-020 — Nine findings from a downstream project on beta44, relayed for the bug list, and proposal 223 (records)
 
 - **Where these come from**: the reviewer session's message read at 05:28 local on 2026-12-27. RELAYED: reported
   from a downstream project running 0.40.0-beta44, not read or run here except where a line says so. None is fixed
@@ -894,6 +894,21 @@ with the finding about the closing step recorded for the maintainer's decision)
   although plan is an allowed next step in the same table.
 - **R-3, no first-class path for a corrective release between iterations.** A downstream project had to take the
   correction as its next governed iteration.
+- **R-4, the approval record names the wrong commit** (added from the reviewer session's message read at about
+  15:04 local on 2026-12-27; RELAYED, read by the reviewer session from a downstream project's records, not read
+  or run here). A tasks stop was recorded from one commit. The session then committed an amendment to the tasks
+  file without a new sync. The human answered the stop, and the approval was recorded with the later commit as
+  its commit: the capture passes no commit and the writer takes the head at that moment (by the reviewer
+  session's reading of the beta44 tag: `shared-governance.ps1` at about lines 5024 to 5027, the capture's call
+  in `HumanAuthorityStore.ps1` at about line 2954). The stop was built from the earlier commit's documents; the
+  record says the later ones were approved. The record should carry the commit of the stop that was answered,
+  or the stop should not be answerable once the head has moved past it without a new sync.
+- **R-5, a stop the session itself calls superseded stays answerable** (same message, RELAYED). The project's
+  drift log said that stop must not be approved; nothing in the product could withdraw it, and it was approved
+  twenty minutes later. It is the missing half of R-1: after the approval, a sync of a step at or behind the
+  last approval opens no stop (about line 1512), and a backward approval is refused (about line 5015), so the
+  human had no supported way to get the corrected documents in front of a fresh plan or tasks approval. Their
+  only remaining stop is the next one.
 - **From the code only, not observed** (the reviewer session's reading): the same silent drop when an approval
   waits in the project while a workshop question is asked, and when two features have an open workshop at once.
   The resolve function is byte-identical in beta43, beta44 and this branch's head.
@@ -903,7 +918,10 @@ with the finding about the closing step recorded for the maintainer's decision)
   go back, I mean it is reasonable to find an issue that will force us to go back and replan, even reopen a
   workshop." and, asked whether to draft it, "Yes, draft the proposal, and merge it." The reviewer session reads
   "merge it" as this branch, so that it reaches main with the 207 merge; the crew followed that reading.
-- **Class closure**: NONE — a record of relayed findings; proposal 223 is where W-1 to W-4 and R-1 are answered.
+- **R-4 and R-5 are for the release after, with no work in this iteration** (the reviewer session's ruling of
+  about 15:04 local). They are added to proposal 223 as evidence, by the same ruling.
+- **Class closure**: NONE — a record of relayed findings; proposal 223 is where W-1 to W-4 and R-1 are answered,
+  with R-4 and R-5 as evidence under it.
 - **Effort**: records; none.
 
 ### DRIFT-021 — CI red once on `219bb9207` in the journal concurrency case alone; the failed job rerun once under the allowance, green (records)
@@ -916,6 +934,13 @@ with the finding about the closing step recorded for the maintainer's decision)
 - **By the maintainer's allowance of 2026-12-26** (DRIFT-006): the failed job was rerun once by itself,
   `gh run rerun 52048426888 --failed`. Attempt 2: success. Reported to the reviewer session after.
 - **The fifth sighting** of this flake; the finding for the release after stands (DRIFT-006).
+- **The sixth sighting** (2026-12-27, 14:41 local push of `0c051c7a1`): Cross-Platform Validation 52110071829,
+  attempt 1 red in one job only, "Deterministic fake-provider review runtime (macos-latest)", the same step. One
+  assertion failed: "[macos] (e) no degraded health transition", with "journal-fault-injection: 1 failure(s)".
+  Every other job of the run was green, and so were Specrew CI and Test on the same commit. Under the same
+  allowance the failed job was rerun once, `gh run rerun 52110071829 --failed`, at 14:53 local: attempt 2 success.
+  Reported to the reviewer session after. This one was on macOS and the fifth on Linux, with the same line
+  ("no degraded health transition"), so the two are one failure seen on two systems, not two failures.
 - **Where the fix of the test is placed today**: in no plan and no task. It is recorded twice: as item 27
   (HO-206-10) of `specs/203-beta5-stabilization/handback-to-next-bug-bash.md`, and as a finding for the release
   after beta45 by the maintainer's words of 2026-12-26 (DRIFT-006). No iteration holds it.
@@ -1359,6 +1384,72 @@ with the finding about the closing step recorded for the maintainer's decision)
   maintainer's decision between two shapes.
 - **Effort**: planned 1.5, spent about 2.0: the proof, the hold and the second fix came with the rulings. The
   follow-up took about three hours more; the plan row is not changed.
+
+### DRIFT-026 — T005: the line a review stop offers for ending the review works when the round found a major finding (implementation record)
+
+- **Reproduced first, through the typed line and the hook** (the plan had entered E219 at the landing only):
+  `2d845be58`, `tests/integration/review-stop-here-after-major.tests.ps1`, red 11 of 22 on Windows and on Linux
+  in WSL. The fixture: a project in its implement window with a review budget of two rounds; both rounds
+  complete, each with the same one major finding; the second spends the budget. The stop is written by the
+  engine's own writer for a round (`Add-ReviewCampaignRoundPause`). "stop the review here" goes through the
+  prompt hook's capture in a child process, with the host's record of the typed message, and the review command
+  relays it in its own process with only reviewer stubs on its PATH. Nothing in the landing is injected.
+  - What the run printed, as the human on a downstream project met it: exit 1, "The summary you were shown does
+    not match what this round found - it reported 0 findings needing your attention, and the round actually
+    found 1. ... Run a fresh review of your files as they are now".
+  - The stop record's fields, as the engine writes them: budget_total, campaign_id, fact_type, observed_at,
+    recommendation, rounds_used, run_id, schema_version, stop_kind, stop_reason, target_digest. No count.
+  - The stop itself offers the line and names the open finding by its id (DRIFT-011's planning fact, settled:
+    the line is offered at the stop, and the suite takes it from the stop's own text).
+- **The cause**: the landing's consent check compared the round's major findings with `major_count` on the stop
+  record of the run. The counts stopped being written when the numbered menu was removed (feature 203 T008
+  step (iii)); a comment there said nothing live read them. One reader did: a missing count read as 0, and 0 is
+  never the number of a round with a major finding. So the line could not work for any round with a major.
+- **The fix** (`dee800065`, 22 of 22): the check compares a count only when the stop record carries one. Without
+  one it passes ("stop-lists-its-findings:major=N"): what the human was shown is the findings themselves, listed
+  by the stop from the store, so there is no second number that could disagree with the result. It loosens one
+  comparison and adds nothing. The comment in `review-authority-core.ps1` is corrected.
+- **Not changed, each a control in the suite**: a blocking finding always refuses, in the blocking rule's words;
+  a stop record written before, which carries a count that is not the round's, is still refused as a mismatch
+  before anything is checked or accepted; one whose count is the round's lands as before. A round with a major
+  finding and no stop record at all still refuses as consent that cannot be verified
+  (`tests/continuous-co-review/unit/campaign-pause-wiring.Tests.ps1` holds that case).
+- **Asked by the reviewer session (12:40 local): should the engine's stop writer carry the count from now on, so
+  that the comparison has something to compare for new records?** Not done, and recorded here. It is not one
+  line: five places in the review engine write a stop record, and the suites that pin the record's fields would
+  change with them. And the count would be taken from the same result the landing compares it with, at the
+  moment the stop is written, so for a new record the comparison could not fail. The hazard the check exists
+  for is a stored summary that is wrong; a stop that stores no summary cannot have that one. Left for the
+  maintainer if a stored count is wanted for another reason.
+- **The walk case of T013 for this refusal** is group 2 of the suite: from the refused state (the offered line
+  typed at the stop of a round with a major finding), do what the stop says, reach the next step. The review
+  command exits 0 and says the sign-off is complete; the files were checked by the project's verification plan;
+  the open finding is accepted once, by the human; the stop is closed; no further round launches; the typed
+  line is spent; relayed a second time, nothing more is accepted. All four steps of the landing run (the
+  consent check, the verification, the acceptance, the sign-off gate).
+- **Runs** on `dee800065`: the suite 22 of 22 on Windows (49 s) and on Linux in WSL (18 s); the 59 neighbours in a clean clone of the commit, 59 of 59 exit 0 (the suites around the stop line and its record, the lane's suites, the structural set and the lane and registry guards). The home hook
+  files matched their record (19 files). Not run: macOS; the suites inside the review layout; the seven suites
+  that start a Specrew session, an update or an init; the five suites of DRIFT-024.
+- **The lane and the registry**: the suite is in lane `f207-i002-suites` and in the CI registry since
+  `2d845be58`; the lane's six suites take about 350 s of its 480 s. The registry row has no price until its
+  first CI run.
+- **Met on the way, a small finding for the release after: the home-isolation guard reads text, not structure.**
+  The first run of the neighbours was 58 of 59: `tests/unit/test-home-isolation.Tests.ps1` failed on the new
+  suite, "enters a private home without exiting it in a finally or AfterAll". The suite did exit, in its finally
+  block, after two lines that restore the session's variables; the guard reads the text of the block only up to
+  the first closing brace, and one of those two lines has one. The suite now gives the private home back first
+  (the right order anyway) and the guard is 5 of 5. A correct suite can fail this guard by the order of its
+  lines; recorded, not changed here (the reviewer session's ruling of about 15:04 local).
+- **The commits were rebuilt once before they reached this checkout.** They were made in a scratch clone on top
+  of T004's follow-up while that was being finished, then put on the pushed head: the registry file conflicted
+  with the follow-up's wording commit (the T004 row's text), resolved by keeping the new T004 row and adding the
+  T005 row. The ids above are the rebuilt ones.
+- **The ledger**: T005 was marked in progress through the task writer before the work (11:40 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the suite, in lane `f207-i002-suites` and in the CI registry. It enters at the stop the
+  engine writes and at the hook, where E219 was met, so a field the landing reads and no writer writes fails
+  there.
+- **Effort**: 1.0 as sized.
 
 <!--
   Every new ### DRIFT-... event includes:
