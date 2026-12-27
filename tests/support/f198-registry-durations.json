@@ -35,6 +35,15 @@
       "mode": "shard 2 of 3, ubuntu",
       "suites": 1,
       "note": "one row only, a single measurement and no median: tests/integration/lifecycle-walk-stored-times.tests.ps1 (207 iteration 002 T017)"
+    },
+    {
+      "source": "ci",
+      "run": 52059704741,
+      "commit": "90b260a7c13c069fc8dab12e698e73229a05fd61",
+      "started_at": "2026-12-27T04:57:34Z",
+      "mode": "shard 2 of 3, ubuntu",
+      "suites": 1,
+      "note": "one row only, a single measurement and no median: tests/integration/review-launch-stale-step-record.tests.ps1 (207 iteration 002 T002), measured before its two warning cases were added"
     }
   ],
   "suites": {
@@ -125,6 +134,7 @@
     "tests/integration/pending-verdict-stop-artifact.tests.ps1": 71.2,
     "tests/integration/product-domain-multihost.tests.ps1": 1.0,
     "tests/integration/refocus-deploy.tests.ps1": 29.4,
+    "tests/integration/review-launch-stale-step-record.tests.ps1": 145.5,
     "tests/integration/shipped-orchestration-arrival.tests.ps1": 14.5,
     "tests/integration/spec-not-yet-authored.tests.ps1": 7.6,
     "tests/integration/specify-workshop-routing.tests.ps1": 4.1,
