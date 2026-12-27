@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 35
-**Resolution rate**: 91% (32/35 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 36
+**Resolution rate**: 89% (32/36 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2054,6 +2054,9 @@ with the finding about the closing step recorded for the maintainer's decision; 
     version-label-one-resolver).
   - No suite of this repository runs init with `gh` off the PATH. That end-to-end case is the CI speed crew's
     real-host walk.
+  - Added on 2026-12-28, as the reviewer session relayed it: the case now exists in that crew's driver
+    (`test_when_the_github_tool_is_not_installed` in `tests/real-host/test_init.py`, on its own branch). On the
+    released 0.40.0-beta44 it is red (init ends with 4); on a pack of `50d1e8006` it passes, 3 of 3.
 - **The two rows** (DRIFT-034): `tests/unit/state-lines-nothing-writes.tests.ps1` as a script and
   `tests/unit/scaffold-writes-once.tests.ps1` as a Pester suite. DRIFT-032 called the second a script suite;
   it has two Describe blocks. What the rows add to a push is read from the first CI run that has them.
@@ -2066,6 +2069,114 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: the decision that stops init is in one function that a suite calls on every push, so a
   change that makes a missing optional tool stop init again fails that suite.
 - **Effort**: 0.5 as sized.
+
+### DRIFT-036 — T015: the walk on a stored project of 0.40.0-beta44, and what it met there (implementation record and findings)
+
+- **One commit**: `9c8f9d4b1` (tests only; no product file). A second feature is taken through the lifecycle on
+  a project the released 0.40.0-beta44 left behind after one whole feature.
+- **The stored files**: `tests/fixtures/stored-project-beta44/`, 189 files, 422 KB, as plain files with no
+  repository. `main/` (9) is the project's first commit, `head/` (106) its last commit on the branch `001-hail`,
+  which was never merged, `worktree/` (70) the files git did not track or that differed; with them the branch
+  name, a record of where the project comes from, the older session's conversation file and a README.
+  - Made by running the walk's first layer once with the scripts of the tag `v0.40.0-beta44`, on Claude Code's
+    record shape, in a temporary project with a private home.
+  - Replaced: the owner of the feature claim, which the product writes as user@machine, is the made-up
+    `owner@machine`. Nothing else: the older walk ran in a neutral temporary folder, the only folder the files name.
+    All files were scanned for a profile folder, an address, a user or machine name and a repository; none.
+  - Left out: the release's own deployed copies (`.specify/`, `scripts/internal/`, `.agents/`, `.claude/skills/`,
+    `.cursor/`, `.github/skills/`). This tree's `specrew start` deploys its own, so the project stands for one
+    that was already updated. The update command is not run.
+  - Kept byte for byte (one `.gitattributes` line) and not linted (one `.markdownlintignore` line).
+- **The driver** (`tests/support/lifecycle-walk.ps1`, `tests/support/lifecycle-walk-stages.ps1`; these two files
+  are outside the task's listed files, `tests/fixtures/**` and `tests/integration/**`, and are declared here).
+  It lays the stored files down with the git state made at test time (two commits), moves every path under the
+  stored folder to the walk's folder in the spelling it was found in, puts the running user and machine in the
+  claim, and lays the feature folders down byte for byte, because a closed iteration is sealed over its records.
+- **The four states the task names.**
+  - A step record left at the older feature's last approval: as the release wrote it. Asserted before the first
+    boundary (nine approvals, the last one the feature closeout, the closed feature named).
+  - A closed iteration on a branch that was never merged: as the release wrote it. Asserted.
+  - An installed module older than the project: made at test time, first on the module path of the walk's
+    processes, with files that write a line when they are loaded. Asserted: it is listed where a hook's last
+    rule looks, and nothing loaded it. The walk names this tree, so a hook has no reason to look at installed
+    modules: this shows the older module is ignored, not that the rule a hook falls back to is fixed.
+  - An older iteration that was accepted and never closed: added by hand, because a project this release made
+    cannot hold one. It is the first iteration's records at its retrospective commit, renumbered, edited in
+    three places so that it reads as a release with no review campaign wrote it (the README names them). The
+    whole-project governance check fails on it with one message ("review.md says the review was accepted, but
+    the active review campaign has no completed, valid campaign result"), and the second feature still reaches
+    every boundary. The suite asserts that the iteration is there and that the walk passes, not the failure.
+- **The suites**: `tests/integration/lifecycle-walk-older-beta.tests.ps1` (new, 8 assertions of its own around
+  the first layer's 83), in a lane of its own (`f207-i002-walk-older`; the walk lane is not raised) and in the
+  CI registry. The first layer takes `-StoredProject`, and every walk now asserts that the turn-end hook's
+  review navigator started no review of its own (such a process on Windows does not get the caller's
+  environment, so it would not see the walk's private home; the CI speed crew's finding, relayed 2026-12-27).
+- **The runs** (each with the home hook files unchanged, 19 files):
+  - Windows: the suite 8 of 8, the first layer inside it 83 of 83, all nine boundaries; about 660 s.
+  - Linux in WSL at `9c8f9d4b1`: 8 of 8 in 168 s; the walk ends at the refusal of the sign-off, five
+    boundaries, as the first layer does where no review can run.
+  - Its first Linux run failed in the driver itself ("Cannot find drive. A drive with the name 'C' does not
+    exist"): the stored folder is a Windows path and was joined with a call that needs the drive. The paths are
+    now taken apart as text. Found before the push, in the unpushed commit.
+  - Neighbours on `9c8f9d4b1`: 44 of 44 by exit code, 2239 s in sum.
+  - Not run locally: macOS; the suites inside the review layout.
+
+**What the walk met.** Ten things, each recorded here; only the first is in this iteration.
+
+1. **On a second feature the specify refusal's one line did nothing** when the spec was already written (also
+   in the released 0.40.0-beta44). The start context still names the closed feature; a feature was offered as the
+   owner of an open workshop question only while its spec was the scaffold; so the turn-end hook removed the
+   question, the typed "skip the design workshop" had no question to answer, and the sync refused again with the
+   same text, with no way out. The walk's main path at this commit settles the workshop at intake instead, which
+   passes. **Joined by the maintainer's decision as T023 (DRIFT-037).**
+2. **A stored record of a typed line stops counting when the conversation file is not at the stored path.** Every
+   reader runs one check (`Test-SpecrewAuthorizationRecordSender`), which finds the turn's row in
+   `.specrew/authority/exhausted-turns.jsonl`, takes the conversation file's absolute path from it and reads the
+   message there. With no file at that path the record is not used. By reading, except the first row, which was
+   run:
+   - the workshop skip: checked at every read; the closed feature's workshop then reads as open again, and the
+     next feature's question is handed the closed feature's marker (run);
+   - workshop answers: checked at every read; the receipt reads as absent;
+   - design decisions: checked once, in the turn that records them; no later effect;
+   - item deferrals and the other review lines (stop answer, partial sign-off, the decision to stop the review,
+     allowance reset, coverage deferral, the before-implement approval a review budget comes from): checked at
+     every read; the line is not used;
+   - boundary approvals captured by the hook: checked at read for the open cycle only; a closed iteration's are
+     not asked again.
+   Open. The reviewer session puts a proposal to the maintainer; the release text (T016) owes which records are
+   affected and what a person does; one run is owed for that sentence.
+3. **The ledger of typed turns is a tracked file in a user's project, with the absolute path of the conversation
+   file in every row.** `.specrew/authority/` is not in the ignore list Specrew writes into a project. Two
+   consequences: the profile path goes into the user's repository, and a clone on another machine carries rows
+   that point at a path that is not there. Open; sized for the maintainer.
+4. **`specrew start` asks a question on the console** ("Continue anyway? [y/N]") when the feature claim names
+   another user or machine. A caller with no console waits for ever.
+5. **`specrew start` leaves six review-engine files as the older release wrote them.** By reading, a review round
+   on such a project is refused before it starts and told to run the update command
+   ("review-engine-version-mismatch"), so old review code does not run.
+6. **The second feature's first crossing is shown as "feature-closeout -> specify"**: a crossing that starts at a
+   closed feature's last step. The suite asserts the crossing to specify and pins no name for where it starts.
+7. **The scaffold spec does not pass the specify sync's own lint gate**: with the spec still the scaffold, the
+   sync refuses for line length in five places of text the human did not write, before any workshop text.
+8. **A session from stored records about an hour old is counted as live**
+   ("CROSSING_OWNER_UNKNOWN_CONCURRENT 2 live sessions in this project") at the second feature's specify sync.
+9. **An open question: an older iteration's records stopped a new feature's review round before a reviewer
+   started.** The first hand-made form of the older iteration (not the committed one) ended the round with
+   "verification-command-failed:specrew-governance:diagnostics-require-command-scoped-disclosure". It carried
+   three things the committed form does not: a plan status that did not match its files, a baseline commit that
+   is not in the history, and a derived review block naming a run on a tree that is gone. Which of the three
+   stops a round is not found yet. A baseline commit that is gone is what a squash merge or a rebase leaves in a
+   real project. To be found by reading, after T023 and the three items owed.
+10. **The real upgrade path is not walked here**: install the new module, run the update command on a project
+    the older release wrote, start a second feature. Planned as a case for T014, not built.
+
+- **The ledger**: T015 was marked in progress through the task writer before the work (21:40 local on
+  2026-12-27) and done at 00:37 local on 2026-12-28. Its clock time was several times its 1.5 points; most of it went to the
+  first two findings above.
+- **Class closure**: the suite walks a second feature on the stored project on every push, so a change that
+  stops a project an older release wrote from reaching a boundary fails it. For the nine open items: NONE yet;
+  each needs its own decision.
+- **Effort**: 1.5 as sized; the clock time is in the line above.
 
 <!--
   Every new ### DRIFT-... event includes:

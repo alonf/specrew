@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T20:42:44.1048102Z"
+updated_at: "2026-12-27T22:37:44.0211219Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -77,9 +77,9 @@ tasks:
     blocked_reason: ""
   T015:
     title: "Walk, older-beta variant: a stored snapshot of a project in an older beta's state (the stale step record, closed iterations on an unmerged branch, an installed module older than the project, an old open iteration with a changed project-wide file) walked by layer 1"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-27T19:40:05.3180777Z"
-    completed_at: ""
+    completed_at: "2026-12-27T22:37:44.0124723Z"
     blocked_reason: ""
   T016:
     title: "Release text: what beta45 fixes for a user stopped on beta44, the known issues it closes and the ones that stay open"
