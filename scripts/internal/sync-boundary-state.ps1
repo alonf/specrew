@@ -1009,6 +1009,58 @@ function Get-SpecrewIterationStateTruthIssues {
     return $issues.ToArray()
 }
 
+function Get-SpecrewSyncCopySnapshot {
+    # Feature 207 iteration 002 T002 (FR-060): the iteration's two copy files as they are before the sync's gates write
+    # them forward (Sync-SpecrewCrossingMirrors: state.md and plan.md of the iteration, resolved the same way). Bytes,
+    # so line endings and encoding come back exactly. A file that does not exist is not in the snapshot.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][string]$FeatureRef,
+        [AllowNull()][string]$IterationNumber
+    )
+    $snapshot = New-Object System.Collections.Generic.List[object]
+    try {
+        $copyPaths = Resolve-SpecrewCrossingMirrorPaths -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
+        if ($null -ne $copyPaths) {
+            foreach ($copyPath in @([string]$copyPaths.StatePath, [string]$copyPaths.PlanPath)) {
+                if (Test-Path -LiteralPath $copyPath -PathType Leaf) { $snapshot.Add([pscustomobject]@{ Path = $copyPath; Bytes = [IO.File]::ReadAllBytes($copyPath) }) | Out-Null }
+            }
+        }
+    }
+    catch { $null = $_ }
+    return $snapshot.ToArray()
+}
+
+function Restore-SpecrewSyncCopySnapshot {
+    # Feature 207 iteration 002 T002 (FR-060): puts back each copy file that differs from its snapshot, and says so once
+    # in the handover journal beside the line that recorded the write. Called only when a refusal ends the sync.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][object[]]$Snapshot,
+        [AllowNull()][string]$BoundaryType
+    )
+    $restored = New-Object System.Collections.Generic.List[string]
+    foreach ($copy in @($Snapshot)) {
+        if ($null -eq $copy) { continue }
+        try {
+            $current = if (Test-Path -LiteralPath ([string]$copy.Path) -PathType Leaf) { [IO.File]::ReadAllBytes([string]$copy.Path) } else { $null }
+            if ($null -ne $current -and [System.Linq.Enumerable]::SequenceEqual([byte[]]$current, [byte[]]$copy.Bytes)) { continue }
+            [IO.File]::WriteAllBytes([string]$copy.Path, [byte[]]$copy.Bytes)
+            $restored.Add((Split-Path -Leaf ([string]$copy.Path))) | Out-Null
+        }
+        catch { Write-Warning ("[crossing-mirrors] a refused sync could not put back '{0}': {1}" -f [string]$copy.Path, $_.Exception.Message) }
+    }
+    if ($restored.Count -eq 0) { return }
+    try {
+        $journal = Join-Path (Resolve-ProjectPath -Path $ProjectRoot) '.specrew/runtime/handover-journal.jsonl'
+        if (Test-Path -LiteralPath (Split-Path -Parent $journal) -PathType Container) {
+            (([pscustomobject]@{ event = 'crossing-mirrors-restored'; recorded_at = (Get-Date).ToUniversalTime().ToString('o'); boundary = [string]$BoundaryType; restored = @($restored); reason = 'the sync was refused after the copies were written forward' }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8
+        }
+    }
+    catch { $null = $_ }
+}
+
+
 function Invoke-SpecrewIterationStateTruthGate {
     param(
         [Parameter(Mandatory = $true)]
@@ -2156,44 +2208,57 @@ function Invoke-SpecrewBoundaryStateSync {
         catch { $null = $_ }
     }
 
-    Invoke-SpecrewIterationStateTruthGate `
-        -ProjectRoot $paths.ProjectRoot `
-        -BoundaryType $BoundaryType `
-        -FeatureRef $effectiveFeatureRef `
-        -IterationNumber $effectiveIterationNumber
-
-    # Feature 203 T031 (B5F-093): the previous commit is this feature's own last sync, not another feature's later one
-    # merged in from main; with no feature known, the last entry by position as before.
-    $latestBoundary = Get-LatestSpecrewBoundarySyncState -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
-    $effectiveAuthCommitHash = Resolve-SpecrewBoundaryAuthCommitHash -ProjectRoot $paths.ProjectRoot -AuthCommitHash $AuthCommitHash
+    # Feature 207 iteration 002 T002 (FR-060, E220): A REFUSED SYNC CHANGES NO FILE. The truth gate below first brings the
+    # iteration's copies (state.md Current Phase, plan.md Status) forward from the approval ledger, and three refusals can
+    # follow that write: the gate's own, a boundary commit that is not the current one, and the review sign-off gate.
+    # Each left plan.md changed in the working tree after a sync that recorded nothing; the human met an uncommitted
+    # change they had not made, and the next sync refused a tree that was not clean. The copies are read here and put
+    # back when one of those refusals ends the sync. A sync that goes through keeps what it wrote, as before.
+    $copiesBeforeGates = Get-SpecrewSyncCopySnapshot -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef -IterationNumber $effectiveIterationNumber
     try {
-        if ($null -ne $latestBoundary -and -not [string]::IsNullOrWhiteSpace([string]$latestBoundary.auth_commit_hash)) {
-            $constraintChanges = @(Get-SpecrewConstraintChanges `
-                -ProjectRoot $paths.ProjectRoot `
-                -FeatureRef $effectiveFeatureRef `
-                -IterationNumber $effectiveIterationNumber `
-                -PreviousCommitHash ([string]$latestBoundary.auth_commit_hash) `
-                -CurrentCommitHash $effectiveAuthCommitHash)
-            Publish-SpecrewConstraintChangeRecords `
-                -ProjectRoot $paths.ProjectRoot `
-                -BoundaryType $BoundaryType `
-                -Changes $constraintChanges `
-                -NowUtc ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
+        Invoke-SpecrewIterationStateTruthGate `
+            -ProjectRoot $paths.ProjectRoot `
+            -BoundaryType $BoundaryType `
+            -FeatureRef $effectiveFeatureRef `
+            -IterationNumber $effectiveIterationNumber
+
+        # Feature 203 T031 (B5F-093): the previous commit is this feature's own last sync, not another feature's later one
+        # merged in from main; with no feature known, the last entry by position as before.
+        $latestBoundary = Get-LatestSpecrewBoundarySyncState -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
+        $effectiveAuthCommitHash = Resolve-SpecrewBoundaryAuthCommitHash -ProjectRoot $paths.ProjectRoot -AuthCommitHash $AuthCommitHash
+        try {
+            if ($null -ne $latestBoundary -and -not [string]::IsNullOrWhiteSpace([string]$latestBoundary.auth_commit_hash)) {
+                $constraintChanges = @(Get-SpecrewConstraintChanges `
+                    -ProjectRoot $paths.ProjectRoot `
+                    -FeatureRef $effectiveFeatureRef `
+                    -IterationNumber $effectiveIterationNumber `
+                    -PreviousCommitHash ([string]$latestBoundary.auth_commit_hash) `
+                    -CurrentCommitHash $effectiveAuthCommitHash)
+                Publish-SpecrewConstraintChangeRecords `
+                    -ProjectRoot $paths.ProjectRoot `
+                    -BoundaryType $BoundaryType `
+                    -Changes $constraintChanges `
+                    -NowUtc ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
+            }
         }
+        catch {
+            Write-Warning ("Boundary sync '{0}' could not record constraint edits: {1}" -f $BoundaryType, $_.Exception.Message)
+        }
+
+        # T073 / FR-025 / SC-019 / SC-020: opt-in continuous-co-review signoff gate. A no-op for
+        # every boundary except review-signoff and a no-op unless co_review_gate_enforcement is
+        # enabled; when ON it refuses signoff (throws) on un-reviewed/stale/uncovered state. $BoundaryType
+        # is canonical here (implement/review both alias to review-signoff). Out-Null guards the
+        # boundary-sync result pipeline against the gate's allow-path return value.
+        Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
+        Invoke-ContinuousCoReviewSignoffGateIfEnabled `
+            -ProjectRoot $paths.ProjectRoot `
+            -BoundaryType $BoundaryType | Out-Null
     }
     catch {
-        Write-Warning ("Boundary sync '{0}' could not record constraint edits: {1}" -f $BoundaryType, $_.Exception.Message)
+        Restore-SpecrewSyncCopySnapshot -ProjectRoot $paths.ProjectRoot -Snapshot $copiesBeforeGates -BoundaryType $BoundaryType
+        throw
     }
-
-    # T073 / FR-025 / SC-019 / SC-020: opt-in continuous-co-review signoff gate. A no-op for
-    # every boundary except review-signoff and a no-op unless co_review_gate_enforcement is
-    # enabled; when ON it refuses signoff (throws) on un-reviewed/stale/uncovered state. $BoundaryType
-    # is canonical here (implement/review both alias to review-signoff). Out-Null guards the
-    # boundary-sync result pipeline against the gate's allow-path return value.
-    Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
-    Invoke-ContinuousCoReviewSignoffGateIfEnabled `
-        -ProjectRoot $paths.ProjectRoot `
-        -BoundaryType $BoundaryType | Out-Null
 
     $boundaryOrder = @(Get-SpecrewBoundaryOrder)
     $expectedBoundaryType = if ($null -eq $latestBoundary) {
