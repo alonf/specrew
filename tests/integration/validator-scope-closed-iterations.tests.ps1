@@ -387,6 +387,23 @@ try {
     Assert-True ($explicitJudged.ExitCode -ne 0 -and $explicitJudged.JudgedClosed -and $explicitJudged.Text -match 'retro\.md is missing required section') ("control: named with -IncludeClosed, it is judged and fails with the rule's words ({0})" -f (Get-FailureSummary $explicitJudged))
     $explicitBoth = Invoke-Validator -ProjectPath $named -IterationPath @($closedIteration, $openIteration)
     Assert-True ($explicitBoth.ExitCode -ne 0 -and $explicitBoth.JudgedOpen -and -not $explicitBoth.JudgedClosed) ("named beside an open iteration, only the open one is judged ({0})" -f (Get-FailureSummary $explicitBoth))
+    # Two named iterations go to the check's parallel workers, one child run each. With -IncludeClosed the child run of
+    # the closed iteration judges it too: left without the switch, the child reported it as history, and the run failed
+    # it with a worker error in place of the rule's words (a whole-repository run with the switch failed every closed
+    # iteration that way).
+    # A workspace of its own, so that neither iteration's result is in the check's cache and both go to the workers. The
+    # check uses its cache and its workers only in a project that holds the check's own two scripts (the Specrew
+    # repository does), so the workspace gets a copy of them.
+    $workers = New-Workspace -WorkspaceName 'named-both-judged'
+    $workerScripts = Join-Path $workers 'extensions/specrew-speckit/scripts'
+    $null = New-Item -ItemType Directory -Path $workerScripts -Force
+    foreach ($scriptName in 'validate-governance.ps1', 'shared-governance.ps1') { Copy-Item -LiteralPath (Join-Path $repoRoot "extensions/specrew-speckit/scripts/$scriptName") -Destination (Join-Path $workerScripts $scriptName) }
+    Set-RetroRuleInstance -WorkspaceRoot $workers
+    Save-Workspace -WorkspaceRoot $workers -Message 'closed iteration: a retro rule, for the parallel workers'
+    $explicitBothJudged = Invoke-Validator -ProjectPath $workers -IterationPath @($closedIteration, $openIteration) -IncludeClosed
+    Assert-True ($explicitBothJudged.Text -match '(?m)^\[validator-parallelism\] 2 targets, 0 cache hits served from pre-pass, 2 misses validated in parallel') ("the fixture: the two named iterations went to the parallel workers ({0})" -f (@($explicitBothJudged.Text -split "\r?\n" | Where-Object { $_ -match 'validator-parallelism' }) -join ' '))
+    Assert-True ($explicitBothJudged.Text -notmatch 'parallel-subprocess-error') ("both named with -IncludeClosed: no worker error ({0})" -f (Get-FailureSummary $explicitBothJudged))
+    Assert-True ($explicitBothJudged.ExitCode -ne 0 -and $explicitBothJudged.JudgedClosed -and $explicitBothJudged.JudgedOpen -and $explicitBothJudged.Text -match 'retro\.md is missing required section') ("and both are judged, the closed one by the rule's words ({0})" -f (Get-FailureSummary $explicitBothJudged))
 
     Write-Host '  --- a long-lived branch: the closed iteration with all three, and an open iteration, in the same changes ---'
     $long = New-Workspace -WorkspaceName 'long-lived'
