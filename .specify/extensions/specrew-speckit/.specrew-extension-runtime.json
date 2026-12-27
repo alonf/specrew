@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "52230fdfe8806b5c2217631a0ea6fa4f02f05050ccf1149c41af03789659e08c"
+      "sha256": "cba9db2fb0c27e92d9b8367bfacf0ae906113757f819318f8f0a1eb80629d88e"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",

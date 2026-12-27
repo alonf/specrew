@@ -9399,9 +9399,13 @@ function Resolve-SpecrewItemDeferralTarget {
                     # "addressed, nothing to defer" for a row the closeout refuses as open (addressed, with its runtime
                     # evidence still pending), so the human's typed line was spent for nothing. A row whose Status reads
                     # closed is closed here only when the closeout's own test does not call it open.
+                    # A read of that test that fails falls to the looser side: the addressed row stays deferrable. The other
+                    # way spent the human's typed line with "nothing to defer" and no word that the read had failed; a
+                    # deferral recorded for a row that proves closed changes no row and costs one ledger entry. A
+                    # not-applicable row is closed for the closeout whatever its evidence cells say, so it is not asked.
                     $closedByStatus = ($status -in @('addressed', 'not-applicable'))
                     $openForCloseout = $false
-                    if ($closedByStatus) { try { $openForCloseout = [bool](Test-HardeningConcernBlocksClosure -Concern $concernRow -ProjectRoot $root) } catch { $openForCloseout = $false } }
+                    if ($status -eq 'addressed') { try { $openForCloseout = [bool](Test-HardeningConcernBlocksClosure -Concern $concernRow -ProjectRoot $root) } catch { $openForCloseout = $true } }
                     return [pscustomobject]@{ Item = $name; Destination = $rest.Substring($name.Length + 4).Trim(); Status = $status; Closed = ($closedByStatus -and -not $openForCloseout)
                         Detail = ("hardening concern '{0}' is already addressed or not applicable (its status is {1}), so there is nothing to defer. $kept" -f $name, $status) }
                 }
