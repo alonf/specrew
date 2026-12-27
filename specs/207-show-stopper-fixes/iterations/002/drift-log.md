@@ -32,7 +32,7 @@ lint scope before a push; DRIFT-012, T001 done; DRIFT-002 open until the two fin
 with the maintainer's decision; DRIFT-011 open until T003's and T005's reproductions; DRIFT-013, fixed by T021
 on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015, the suite's fixture changed and green at 21.25
 and at 20; DRIFT-016, the maintainer's word to continue, with a note owed by the retrospective; DRIFT-017, the walk's first
-layer built, T012 in progress until its first CI run; DRIFT-018 open, six findings of the walk waiting for placing
+layer, T012 done; DRIFT-018 open, six findings of the walk waiting for placing
 or for the maintainer's answer)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
@@ -712,6 +712,16 @@ or for the maintainer's answer)
   yet and is balanced at the default of 30 s. In the lane (`f207-i002-walk`) its limit is 1500 s. By the reviewer
   session's ruling (read at 04:36 local on 2026-12-27) the crew sets the price of this one row from the first CI
   run's measured time, inside T012; T012 is marked done after that.
+- **The first CI run**, on `bb6dde2d1`: Specrew CI (run 52047007233), Test (52047007299) and Cross-Platform
+  Validation (52047007356), all green. The walk ran in registry shard 2 on Ubuntu: "PASS (247.623s)". The
+  registry prints only a passing suite's row text, so the walk's own last line is not in that log; the row's text
+  now says that on a Linux runner with no cgroup the review runtime may use, the walk ends at the refusal of the
+  sign-off, five boundaries of nine (`9a7a9e7dd`).
+- **The price**: 247.6 s for the row, one measurement and no median, with the run named in the price file's
+  `built_from` as one row only (`9a7a9e7dd`). The registry guards pass on it (f198-registry-shards,
+  ci-registry-lane-tooling 6 of 6, every-suite-is-named-by-a-lane 96 of 96, self-leak-lint).
+- **The ledger**: T012 was marked in progress at 04:41 local and done at 05:04 local on 2026-12-27 through the task
+  writer, both after the work; the work began at 02:20.
 - **Not run**: macOS; the suite inside the review layout.
 - **The home hook files**: unchanged, 19 files, after each run of the walk and after the clean-clone run.
 - **Class closure**: the suite itself, in the lane and in CI on every push. T013's cases are written on it beside

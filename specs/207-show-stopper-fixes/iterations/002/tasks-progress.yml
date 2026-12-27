@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T02:41:05.2713920Z"
+updated_at: "2026-12-27T03:04:28.9386786Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -59,9 +59,9 @@ tasks:
     blocked_reason: ""
   T012:
     title: "Walk, layer 1: a test driver that runs the product's hook program in each host's real order with records in that host's shape, in CI on every push, with one variant in a zone east of UTC; named in a lane"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-27T02:41:05.2612776Z"
-    completed_at: ""
+    completed_at: "2026-12-27T03:04:28.9310189Z"
     blocked_reason: ""
   T013:
     title: "Walk, layer 1 cases: for each refusal fixed by T001 to T011, start from the refused state, do what the message says, and reach the next step"
