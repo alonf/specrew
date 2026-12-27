@@ -3222,7 +3222,14 @@ function Test-Phase2HardeningGate {
 
     $expectedVerdict = Get-HardeningExpectedVerdict -HardeningState $hardeningState
     $actualVerdict = (Normalize-MarkdownCell ([string]$hardeningState.Metadata.OverallVerdict)).ToLowerInvariant()
-    if ($actualVerdict -ne $expectedVerdict) {
+    # Feature 207 iteration 002 T003 (FR-061, D-10): AFTER A RECORDED DEFERRAL THE HEADER IS NOT A SECOND APPROVAL. The
+    # verdict is computed from the rows, and the gate template says so; a human whose typed deferral was recorded and
+    # whose row names that decision was then refused twice more, for a header verdict that still read `ready` and for a
+    # gate-level Approval Ref - one reference, which cannot name two rows deferred by two decisions. The header verdict
+    # is taken when it is the computed one, or `ready` where the computed one is deferred-with-approval. Every other
+    # value is refused as before, and so is `ready` on a gate whose rows compute to blocked.
+    $staleReadyAfterDeferral = ($expectedVerdict -eq 'deferred-with-approval' -and $actualVerdict -eq 'ready')
+    if ($actualVerdict -ne $expectedVerdict -and -not $staleReadyAfterDeferral) {
         $Errors.Add(("hardening-gate.md overall verdict should be '{0}' based on the concern rows but found '{1}'" -f $expectedVerdict, $hardeningState.Metadata.OverallVerdict))
     }
 
@@ -3241,7 +3248,13 @@ function Test-Phase2HardeningGate {
         }
         'deferred-with-approval' {
             if (Test-IsNullish ([string]$hardeningState.Metadata.ApprovalRef)) {
-                $Errors.Add('hardening-gate.md must record a gate-level Approval Ref when the verdict is deferred-with-approval')
+                # T003 (FR-061, D-10): no gate-level reference is asked for when every deferred row names a decision
+                # with the human's approval. A deferred row that names none keeps this refusal beside its own.
+                $deferredRows = @($concernEvaluations | Where-Object { [string]$_.Status -eq 'deferred-with-approval' })
+                $everyDeferredRowApproved = ($deferredRows.Count -gt 0 -and @($deferredRows | Where-Object { -not [bool]$_.HasHumanApproval }).Count -eq 0)
+                if (-not $everyDeferredRowApproved) {
+                    $Errors.Add('hardening-gate.md must record a gate-level Approval Ref when the verdict is deferred-with-approval')
+                }
             }
             elseif ($null -eq $hardeningState.ApprovalRecord -or -not $hardeningState.ApprovalRecord.HasHumanApproval) {
                 $Errors.Add(("hardening-gate.md approval reference '{0}' is missing explicit human approval evidence in .squad\decisions.md" -f $hardeningState.Metadata.ApprovalRef))
