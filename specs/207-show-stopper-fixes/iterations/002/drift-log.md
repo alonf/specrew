@@ -1227,6 +1227,15 @@ with the finding about the closing step recorded for the maintainer's decision)
   - `tests/unit/validate-governance.public-readiness.tests.ps1`: every call (one complete fixture iteration).
   No assertion changed. Seven further suites that call the governance check start a Specrew session, an update
   or an init and are left to CI; whether any of them needs the switch is seen there.
+- **A seventh, found late** (`975f07a91`, after the fix commits and not before them):
+  `tests/integration/pr-review-integration.tests.ps1` names this repository's own closed iteration
+  (`specs/038-pr-review-integration/iterations/001`) and asserts that the PR-review soft warning is printed for
+  it; the warning is printed for the iterations a run judges, so its call asks for the judgement too. The crew's
+  count of failing suites missed it: the count looked for a text that this suite's last output line also holds.
+  The crew's check before a push reads the exit codes themselves and stopped on it; nothing was pushed. The crew
+  had told the reviewer session "54 exit 0, 10 not" for the 64 suites; the true numbers were 53 and 11. In a
+  clone whose origin is not a hosted repository this suite is red on every commit (no automated-review host is
+  found there); in the real checkout it is red on `a341ad06a` and `c47b21cf4` and green from `975f07a91`.
 - **Found beside it, not T004's**: `tests/integration/substantive-interaction-model-boundary-discipline-test.ps1`
   is red in the crew's clean clone on the un-fixed commit too ("Expected bundled-boundary-advance finding in
   failing fixture"); it is in the sweep's list and in no CI registry row. Three more are red on both commits and
@@ -1240,8 +1249,9 @@ with the finding about the closing step recorded for the maintainer's decision)
     19 of 31 at `fcae78f3b`;
   - the existing scope suite, `tests/integration/validate-governance-changed-only.tests.ps1`: green on Windows and
     on Linux;
-  - 95 suites in a clean clone of the commit, all exit 0: the suites that call the governance check (the six
-    above among them), the suites of this iteration's lanes with the walk, the structural set (path-identity,
+  - 95 suites: 94 in a clean clone of the commit, all exit 0, and `pr-review-integration.tests.ps1` in the real
+    checkout on the committed tree at `975f07a91`, exit 0 (in the clone it is red on every commit, see above).
+    They are the suites that call the governance check (the seven above among them), the suites of this iteration's lanes with the walk, the structural set (path-identity,
     twin-copy-parity, ProviderMirrorParity, deployed-extension-integrity, the mirror record, the protected-surface
     guard) and the lane, registry and test-code guards;
   - Linux in WSL, of the six: `capacity-grandfather-closed-iterations` and `non-specrew-session-bypass` green.
