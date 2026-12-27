@@ -33,6 +33,8 @@ $script:ValidatorMediumWarnings = 0
 $script:ValidatorStartTime = [System.Diagnostics.Stopwatch]::StartNew()
 $script:ValidatorMode = 'unscoped'
 $script:ValidatorIterationsValidated = 0
+# Feature 207 iteration 002 T004: set when the run had iterations in scope and judged none of them.
+$script:ValidatorNothingJudgedLine = ''
 $script:ValidatorTriggerSource = if ($env:CI) { 'ci' } else { 'local' }
 $script:ValidatorFindingRecords = New-Object System.Collections.Generic.List[object]
 
@@ -216,6 +218,11 @@ function Write-ValidatorSummaryAndExit {
         }
     }
 
+    # Feature 207 iteration 002 T004: a run that judged no iteration says so last, so that its exit code is not read
+    # as a pass of iterations it did not look at.
+    if ($ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($script:ValidatorNothingJudgedLine)) {
+        Write-Host $script:ValidatorNothingJudgedLine
+    }
     Write-Output ("[validator-timing] mode={0} elapsed_ms={1} iterations_validated={2} trigger_source={3}" -f $script:ValidatorMode, $durationMs, $script:ValidatorIterationsValidated, $script:ValidatorTriggerSource)
     exit $ExitCode
 }
@@ -4263,6 +4270,35 @@ function Test-IterationCloseoutEvidence {
     }
 }
 
+function Get-ClosedIterationUnbackedClaimFacts {
+    # Feature 207 iteration 002 T004 (FR-062; the reviewer session's ruling of 2026-12-27): a closed iteration is
+    # reported as history in every scope and judged in none. Its closure claim is still READ: the closure-evidence
+    # rule above runs into a list of its own and what it finds comes back as short facts ("review.md is missing").
+    # The caller shows them in one line and nothing here reaches the run's errors or its exit code; -IncludeClosed
+    # is what makes the same facts errors again. A read that fails is itself a fact, never an exception.
+    param(
+        [Parameter(Mandatory = $true)][string]$IterationDirectory,
+        [Parameter(Mandatory = $true)][string]$ProjectRoot
+    )
+
+    $facts = New-Object System.Collections.Generic.List[string]
+    try {
+        $statePath = Join-Path $IterationDirectory 'state.md'
+        if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) { return @() }
+        $found = New-Object System.Collections.Generic.List[string]
+        Test-IterationCloseoutEvidence -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines @(Get-MarkdownContent -Path $statePath) -Errors $found
+        foreach ($failure in $found) {
+            $factMatch = [regex]::Match([string]$failure, '\| message=Iteration Status claims closure (?:but|while) (?<fact>.+?) \| remediation_hint=')
+            $fact = if ($factMatch.Success) { $factMatch.Groups['fact'].Value.Trim().TrimEnd('.') } else { ([string]$failure).Trim() }
+            if (-not $facts.Contains($fact)) { $null = $facts.Add($fact) }
+        }
+    }
+    catch {
+        $null = $facts.Add(('its closure evidence could not be read ({0})' -f $_.Exception.Message))
+    }
+    return @($facts.ToArray())
+}
+
 function Get-ReviewerCloseoutDiffArtifacts {
     # Determine which files this iteration touched, for the reviewer-closeout artifact gate.
     #
@@ -6187,6 +6223,8 @@ try {
     # FR-007: an entry of .specrew/legacy-frozen.yml is judged by no check, in every mode: full-repo,
     # -IncludeClosed, changed-only and explicit targets. Frozen is not closed history; it is outside
     # validation altogether, and the list is closed (no entry after its closed_on date).
+    $inScopeCount = $targets.Count
+    $frozenLeftOutCount = 0
     if ($targets.Count -gt 0) {
         $frozenTargetKeys = @(Get-SpecrewLegacyFrozenIterationKeys -ProjectRoot $resolvedProjectPath)
         if ($frozenTargetKeys.Count -gt 0) {
@@ -6204,6 +6242,7 @@ try {
                 $null = $unfrozen.Add($tp)
             }
             $targets = @($unfrozen.ToArray())
+            $frozenLeftOutCount = $frozenSkippedCount
             if ($frozenSkippedCount -gt 0) {
                 $frozenNoun = if ($frozenSkippedCount -eq 1) { 'iteration' } else { 'iterations' }
                 Write-Host ("[validator-scope] frozen filter: {0} frozen legacy {1} skipped (.specrew/legacy-frozen.yml: judged by no check)" -f $frozenSkippedCount, $frozenNoun)
@@ -6221,6 +6260,8 @@ try {
     # closed records against edits is the seal check below, which runs in every mode and is not part of this filter.
     $closedSkippedCount = 0
     $closedSkippedKeys = New-Object System.Collections.Generic.List[string]
+    $closedSkippedPaths = New-Object System.Collections.Generic.List[string]
+    $closedUnbackedCount = 0
     if (-not $IncludeClosed -and $targets.Count -gt 0) {
         # W51 part 2 (maintainer ruling): A CLOSED ITERATION'S RECORDED STATE IS HISTORY, NOT A GATE
         # INPUT FOR THE NEXT ITERATION. The walk's before-implement readiness run blocked iteration
@@ -6242,6 +6283,7 @@ try {
                 if (Test-SpecrewIterationClosed -ProjectRoot $resolvedProjectPath -Feature $closedFeature -Iteration $closedNumber -ClosedIndex $closedIndex -FrozenKeys $frozenKeys) {
                     $closedSkippedCount++
                     $null = $closedSkippedKeys.Add(('{0}/{1}' -f $closedFeature, $closedNumber))
+                    $null = $closedSkippedPaths.Add([string]$tp)
                     continue
                 }
             }
@@ -6258,9 +6300,24 @@ try {
             else {
                 Write-Host ("[validator-scope] closed-iteration filter: {0} closed iterations skipped (use -IncludeClosed to validate them)" -f $closedSkippedCount)
             }
+            # Reported as history: what each closure claim rests on is read and shown, one line for an iteration
+            # whose records do not back its claim. Shown, not judged: no error, no effect on the exit code.
+            for ($closedPosition = 0; $closedPosition -lt $closedSkippedPaths.Count; $closedPosition++) {
+                $unbackedFacts = @(Get-ClosedIterationUnbackedClaimFacts -IterationDirectory $closedSkippedPaths[$closedPosition] -ProjectRoot $resolvedProjectPath)
+                if ($unbackedFacts.Count -eq 0) { continue }
+                $closedUnbackedCount++
+                Write-Host ("[validator-scope] closed-iteration history: {0} claims closure and its records do not back the claim: {1} (shown, not judged; -IncludeClosed makes each an error)" -f $closedSkippedKeys[$closedPosition], ($unbackedFacts -join '; '))
+            }
         }
     }
     Write-Host $scopeBanner
+    # The banner's count is the iterations in scope. When some were left out, the numbers are given as they are.
+    if (($closedSkippedCount + $frozenLeftOutCount) -gt 0) {
+        Write-Host ("[validator-scope] iterations: {0} in scope, {1} judged, {2} left out as closed ({3} with a closure claim its records do not back), {4} left out as frozen" -f $inScopeCount, $targets.Count, $closedSkippedCount, $closedUnbackedCount, $frozenLeftOutCount)
+        if ($targets.Count -eq 0) {
+            $script:ValidatorNothingJudgedLine = "[validator-scope] no iteration was judged by this run: {0} in scope, {1} left out as closed, {2} left out as frozen. Its exit code speaks for the project-level checks only." -f $inScopeCount, $closedSkippedCount, $frozenLeftOutCount
+        }
+    }
     $script:ValidatorMode = if ($validatorScoped) { 'scoped' } else { 'unscoped' }
     $script:ValidatorIterationsValidated = $targets.Count
 
