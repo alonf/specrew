@@ -25,6 +25,18 @@ Written, but not yet used in a real walk: `offered` with a line the product real
 3. Codex. It needs a place other than a developer's machine.
 4. A project made by an older beta, then updated.
 
+## Added on 27 December 2026, not started
+
+- CI speed: `tests/unit/review-stop-answers.Tests.ps1` (140 cases, 250 to 330 seconds on a busy machine) stays out of the push job, by the
+  maintainer's decision. This work item brings it into CI, nightly or in a shard. It is one of five suites that a lane names and no push
+  job runs. The work on feature 207 adds the two short ones.
+- `init` without `gh`: feature 207 fixes it for beta45 (FR-073), with a test of the function. The test of the whole `init` is in
+  `test_init.py`. It fails on 0.40.0-beta44 and passes on a pack of the 207 branch at 50d1e8006.
+- No CI lane runs the driver's own tests. `test_driver.py` runs by hand before each commit. `test_init.py` needs a packed module and runs by
+  hand, so a later change can break it unseen. Run it before a release walk.
+- `result.json` names the walked module by its version and a hash of its content, not by its build stamp. A pack of the 207 branch still has
+  the version 0.40.0-beta44, so the version cannot tell the two apart. Put the `commit` of `build-stamp.json` into the result.
+
 ## What a push of this branch starts
 
 Read from the workflow files on 26 December 2026. The times are from recent pushes of other branches.
@@ -38,6 +50,6 @@ Read from the workflow files on 26 December 2026. The times are from recent push
 
 What the push buys: the branch is saved on GitHub, and the existing checks run with these files in the repository.
 
-What it does not buy: any check of the driver. No CI lane runs a walk or `test_driver.py`, and no workflow sets up Python for them. No
+What it does not buy: any check of the driver. No CI lane runs a walk, `test_driver.py` or `test_init.py`, and no workflow sets up Python for them. No
 workflow names the changed kill guard, `process-identity-kill.Tests.ps1`, either; it passed on the laptop. So green CI says that the branch broke
 none of the existing checks, not that the driver works. The evidence for the driver is the recorded walk.
