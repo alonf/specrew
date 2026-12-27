@@ -270,11 +270,12 @@ foreach ($kind in $HostKind) {
         }
         if ($go) {
             Write-Host "--- $label retro"
-            $retro = Invoke-SpecrewWalkRetroStage -Walk $walk
+            $retro = Invoke-SpecrewWalkRetroStage -Walk $walk -KeepPendingDrafts
             Assert-True ($retro.ScaffoldRetroExit -eq 0) "$label [retro] the retrospective is scaffolded by the project's script (exit $($retro.ScaffoldRetroExit); $(if ($retro.ScaffoldRetroExit -ne 0) { Get-Shortened $retro.ScaffoldRetroText 400 }))"
             $go = ($retro.ScaffoldRetroExit -eq 0)
             if ($go) {
-                Write-Host "$label [retro] drafts the scaffold left beside the retrospective, removed by the agent before the sync: $(if ($retro.PendingDrafts.Count) { $retro.PendingDrafts -join ', ' } else { 'none' })"
+                # Feature 207 iteration 002 T010 (FR-068, the walk's finding (d)): the walk's agent removes nothing here.
+                Assert-True (@($retro.PendingDrafts).Count -eq 0) "$label [retro] the retro scaffold leaves no draft beside the review's accepted artifacts (found: $(if (@($retro.PendingDrafts).Count) { $retro.PendingDrafts -join ', ' } else { 'none' }))"
                 Assert-True ($retro.GovernanceExit -eq 0) "$label [retro] the governance check passes with the retrospective written (exit $($retro.GovernanceExit); $(if ($retro.GovernanceExit -ne 0) { Get-Shortened $retro.GovernanceText 600 }))"
                 $go = Assert-WalkCrossing -Label $label -Crossing $retro.Crossing -Boundary retro -Earlier $walked -HostKind $kind
                 if ($go) { $walked.Add('retro') }
