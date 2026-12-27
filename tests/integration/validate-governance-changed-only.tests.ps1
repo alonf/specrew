@@ -480,9 +480,15 @@ $explicitChangedOnlyWorkspace = New-Workspace -WorkspaceName 'explicit-changed-o
 Touch-IterationForDiff -WorkspaceRoot $explicitChangedOnlyWorkspace -RelativeIterationFile 'specs\013-validator-hardening\iterations\001\plan.md'
 $explicitChangedOnlyResult = Invoke-Validator -ProjectPath $explicitChangedOnlyWorkspace -ChangedOnly -BaseBranch 'main'
 $explicitChangedOnlyChecksPassed = $true
+# Feature 207 iteration 002 T004 (FR-062, D-5): the touched iteration 001 is CLOSED, and a scoped run leaves a closed
+# iteration out as a whole-repository run does. The three scoped cases that follow used to assert that it was judged;
+# they now assert the scope (one iteration in the branch's changes, the untouched one not in it) and that the closed
+# one is reported as left out. That a scoped run still judges an open iteration, and a closed one with -IncludeClosed,
+# is proven in tests/integration/validator-scope-closed-iterations.tests.ps1.
 if (-not (Assert-True -Condition ($explicitChangedOnlyResult.ExitCode -eq 0) -FailureMessage 'Explicit -ChangedOnly validation should pass when only the touched iteration remains in scope.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
-if (-not (Assert-FirstLineMatch -Text $explicitChangedOnlyResult.Text -Pattern '^\[validator-scope\] changed-only to origin/main\.\.\.HEAD \(1 iterations, 1 files in diff\)$' -FailureMessage 'Explicit -ChangedOnly runs should emit the changed-only scope banner as the first informational line.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
-if (-not (Assert-Match -Text $explicitChangedOnlyResult.Text -Pattern '\[validator\] \(1/1\) validating .*iterations[/\\]001' -FailureMessage 'Explicit -ChangedOnly validation should still validate the touched iteration.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
+if (-not (Assert-FirstLineMatch -Text $explicitChangedOnlyResult.Text -Pattern '^\[validator-scope\] closed-iteration filter: 1 closed iterations skipped' -FailureMessage 'Explicit -ChangedOnly runs should first report the closed touched iteration they leave out.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
+if (-not (Assert-Match -Text $explicitChangedOnlyResult.Text -Pattern '(?m)^\[validator-scope\] changed-only to origin/main\.\.\.HEAD \(1 iterations, 1 files in diff\)$' -FailureMessage 'Explicit -ChangedOnly runs should emit the changed-only scope banner.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
+if (-not (Assert-NotMatch -Text $explicitChangedOnlyResult.Text -Pattern '\[validator\].*validating .*iterations[/\\]001' -FailureMessage 'Explicit -ChangedOnly validation should not judge the closed touched iteration.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
 if (-not (Assert-NotMatch -Text $explicitChangedOnlyResult.Text -Pattern 'iterations\\002' -FailureMessage 'Explicit -ChangedOnly validation should skip untouched iterations.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
 # The timing assertions below check mode, elapsed_ms and iterations_validated - the substance. They used
 # to also match `trigger_source=local`, which is not what any of them is testing: it came along because it
@@ -490,9 +496,9 @@ if (-not (Assert-NotMatch -Text $explicitChangedOnlyResult.Text -Pattern 'iterat
 # assertions UNPASSABLE in CI and unfailable locally - the census was green on this commit twice and could
 # not have caught it. The pin is DROPPED rather than widened to `local|ci`: matching an environment value
 # at all is the defect, and an alternation would only make the wrong assertion pass.
-if (-not (Assert-Match -Text $explicitChangedOnlyResult.Text -Pattern '\[validator-timing\] mode=scoped elapsed_ms=\d+ iterations_validated=1' -FailureMessage 'Explicit -ChangedOnly validation should emit scoped timing output.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
+if (-not (Assert-Match -Text $explicitChangedOnlyResult.Text -Pattern '\[validator-timing\] mode=scoped elapsed_ms=\d+ iterations_validated=0' -FailureMessage 'Explicit -ChangedOnly validation should emit scoped timing output, with the closed iteration not counted.')) { $allChecksPassed = $false; $explicitChangedOnlyChecksPassed = $false }
 if ($explicitChangedOnlyChecksPassed) {
-    Write-Pass 'Explicit -ChangedOnly still validates only the touched iteration and emits the changed-only scope banner.'
+    Write-Pass 'Explicit -ChangedOnly scopes to the touched iteration only, leaves it out because it is closed, and emits the changed-only scope banner.'
 }
 
 $autoScopedWorkspace = New-Workspace -WorkspaceName 'auto-scoped-feature-branch'
@@ -500,11 +506,12 @@ Touch-IterationForDiff -WorkspaceRoot $autoScopedWorkspace -RelativeIterationFil
 $autoScopedResult = Invoke-Validator -ProjectPath $autoScopedWorkspace
 $autoScopedChecksPassed = $true
 if (-not (Assert-True -Condition ($autoScopedResult.ExitCode -eq 0) -FailureMessage 'Feature-branch validation with no flags should auto-scope and pass when only the touched iteration remains in scope.')) { $allChecksPassed = $false; $autoScopedChecksPassed = $false }
-if (-not (Assert-FirstLineMatch -Text $autoScopedResult.Text -Pattern '^\[validator-scope\] auto-scoped to origin/main\.\.\.HEAD \(1 iterations, 1 files in diff\)$' -FailureMessage 'Feature-branch validation with no flags should emit the auto-scoped banner as the first informational line.')) { $allChecksPassed = $false; $autoScopedChecksPassed = $false }
+if (-not (Assert-FirstLineMatch -Text $autoScopedResult.Text -Pattern '^\[validator-scope\] closed-iteration filter: 1 closed iterations skipped' -FailureMessage 'Feature-branch validation with no flags should first report the closed touched iteration it leaves out.')) { $allChecksPassed = $false; $autoScopedChecksPassed = $false }
+if (-not (Assert-Match -Text $autoScopedResult.Text -Pattern '(?m)^\[validator-scope\] auto-scoped to origin/main\.\.\.HEAD \(1 iterations, 1 files in diff\)$' -FailureMessage 'Feature-branch validation with no flags should emit the auto-scoped banner.')) { $allChecksPassed = $false; $autoScopedChecksPassed = $false }
 if (-not (Assert-NotMatch -Text $autoScopedResult.Text -Pattern 'iterations\\002' -FailureMessage 'Auto-scoped validation should skip untouched iterations.')) { $allChecksPassed = $false; $autoScopedChecksPassed = $false }
-if (-not (Assert-Match -Text $autoScopedResult.Text -Pattern '\[validator-timing\] mode=scoped elapsed_ms=\d+ iterations_validated=1' -FailureMessage 'Auto-scoped validation should emit scoped timing output.')) { $allChecksPassed = $false; $autoScopedChecksPassed = $false }
+if (-not (Assert-Match -Text $autoScopedResult.Text -Pattern '\[validator-timing\] mode=scoped elapsed_ms=\d+ iterations_validated=0' -FailureMessage 'Auto-scoped validation should emit scoped timing output, with the closed iteration not counted.')) { $allChecksPassed = $false; $autoScopedChecksPassed = $false }
 if ($autoScopedChecksPassed) {
-    Write-Pass 'Feature-branch validation with no flags auto-scopes and emits the banner first.'
+    Write-Pass 'Feature-branch validation with no flags auto-scopes, leaves the closed touched iteration out and emits the banner.'
 }
 
 $originHeadFallbackWorkspace = New-Workspace -WorkspaceName 'missing-origin-head'
@@ -513,7 +520,8 @@ Remove-OriginHeadTrackingRef -WorkspaceRoot $originHeadFallbackWorkspace
 $originHeadFallbackResult = Invoke-Validator -ProjectPath $originHeadFallbackWorkspace
 $originHeadFallbackChecksPassed = $true
 if (-not (Assert-True -Condition ($originHeadFallbackResult.ExitCode -eq 0) -FailureMessage 'Auto-scoped validation should fall back from missing origin/HEAD to origin/main and still pass.')) { $allChecksPassed = $false; $originHeadFallbackChecksPassed = $false }
-if (-not (Assert-FirstLineMatch -Text $originHeadFallbackResult.Text -Pattern '^\[validator-scope\] auto-scoped to origin/main\.\.\.HEAD \(1 iterations, 1 files in diff\)$' -FailureMessage 'Auto-scoped validation should still resolve origin/main when origin/HEAD is absent.')) { $allChecksPassed = $false; $originHeadFallbackChecksPassed = $false }
+if (-not (Assert-FirstLineMatch -Text $originHeadFallbackResult.Text -Pattern '^\[validator-scope\] closed-iteration filter: 1 closed iterations skipped' -FailureMessage 'Auto-scoped validation should first report the closed touched iteration it leaves out.')) { $allChecksPassed = $false; $originHeadFallbackChecksPassed = $false }
+if (-not (Assert-Match -Text $originHeadFallbackResult.Text -Pattern '(?m)^\[validator-scope\] auto-scoped to origin/main\.\.\.HEAD \(1 iterations, 1 files in diff\)$' -FailureMessage 'Auto-scoped validation should still resolve origin/main when origin/HEAD is unavailable.')) { $allChecksPassed = $false; $originHeadFallbackChecksPassed = $false }
 if ($originHeadFallbackChecksPassed) {
     Write-Pass 'Auto-scoped validation falls back from missing origin/HEAD to origin/main.'
 }
