@@ -75,7 +75,9 @@ Describe 'T011: the review-verdict finding names the real status' {
         $history = @($output -split "`n" | Where-Object { $_ -match '^\[validator-scope\] closed-iteration history: 904-verdict/002 ' })
         $history.Count | Should -Be 1 -Because $output
         $history[0] | Should -Match "review\.md overall verdict is 'needs-rework' instead of accepted"
-        $output | Should -Match '1 left out as closed \(1 with a closure claim its records do not back\)'
+        # The line says what was read: the review, the retro and the gate file, not every record of the iteration.
+        $history[0] | Should -Match 'claims closure and its review, retro or gate file does not back the claim'
+        $output | Should -Match '1 left out as closed \(1 with a closure claim its review, retro or gate file does not back\)'
         $script:LastValidatorExit | Should -Be 0 -Because $output
     }
 }

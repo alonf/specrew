@@ -411,8 +411,8 @@ try {
     $unbacked = New-Workspace -WorkspaceName 'unbacked-claim'
     Set-UnbackedClaimInstance -WorkspaceRoot $unbacked
     Save-Workspace -WorkspaceRoot $unbacked -Message 'closed iteration: the review is not accepted and the retro is gone'
-    $historyLine = '(?m)^\[validator-scope\] closed-iteration history: ' + [regex]::Escape("$feature/001") + ' claims closure and its records do not back the claim: .*$'
-    $numbersLine = { param([int]$InScope, [int]$Judged, [int]$Closed, [int]$Unbacked) '(?m)^\[validator-scope\] iterations: {0} in scope, {1} judged, {2} left out as closed \({3} with a closure claim its records do not back\), 0 left out as frozen\s*$' -f $InScope, $Judged, $Closed, $Unbacked }
+    $historyLine = '(?m)^\[validator-scope\] closed-iteration history: ' + [regex]::Escape("$feature/001") + ' claims closure and its review, retro or gate file does not back the claim: .*$'
+    $numbersLine = { param([int]$InScope, [int]$Judged, [int]$Closed, [int]$Unbacked) '(?m)^\[validator-scope\] iterations: {0} in scope, {1} judged, {2} left out as closed \({3} with a closure claim its review, retro or gate file does not back\), 0 left out as frozen\s*$' -f $InScope, $Judged, $Closed, $Unbacked }
     $nothingJudgedLine = '(?m)^\[validator-scope\] no iteration was judged by this run'
 
     $unbackedScoped = Invoke-Validator -ProjectPath $unbacked -ChangedOnly -BaseBranch 'main'
