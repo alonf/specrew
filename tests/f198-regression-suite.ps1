@@ -271,6 +271,7 @@ $registry = @(
     # resolver + Codex preflight default path treat 'unknown'/unobserved as unverified not healthy (F5); and the REAL
     # `specrew hooks doctor` command surfaces tiers + hook-health + the Codex preflight without health-washing (F4).
     @{ area = 'Prop-145 production-path honesty - receipt-after-validation, SessionStart ambient version DIAGNOSTIC (env removed, byte-capped, System32 cmd.exe), Stop launches no probe, hook-liveness INDEPENDENT of the non-promoting version, a substituted PATH shim stays diagnostic-only, doctor never claims authentication, `specrew hooks doctor` surfacing'; path = 'tests/integration/f198-iter005-hook-health-production-path.tests.ps1'; kind = 'script' }
+    @{ area = 'Feature 207 iteration 002 T012 (FR-048) the lifecycle walk, layer 1 - one feature through the stages in a temporary project with a private home, on Claude Code and Codex record shapes, through the deployed hook commands; approvals read from stored records'; path = 'tests/integration/lifecycle-walk-layer1.tests.ps1'; kind = 'script'; timeout_seconds = 900 }
 )
 
 function Start-F198RegisteredSuite {
