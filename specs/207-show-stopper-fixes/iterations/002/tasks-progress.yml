@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T22:37:44.0211219Z"
+updated_at: "2026-12-27T22:38:02.1142603Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -116,4 +116,10 @@ tasks:
     status: "done"
     started_at: "2026-12-27T19:59:40.0150745Z"
     completed_at: "2026-12-27T20:42:44.0963945Z"
+    blocked_reason: ""
+  T023:
+    title: "On a second feature the line the specify refusal offers works when the spec is already written: the features a workshop question may belong to are built by one function in the conformance provider, which also offers the feature the project's feature record names; a suite calls the function and the resolve, and the walk on the stored older project takes the spec-first order (iteration 002's DRIFT-036; joined on 2026-12-27 by the maintainer's decision)"
+    status: "in-progress"
+    started_at: "2026-12-27T22:38:02.1105665Z"
+    completed_at: ""
     blocked_reason: ""

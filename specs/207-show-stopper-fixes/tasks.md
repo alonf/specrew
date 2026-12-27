@@ -161,9 +161,9 @@ pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-gover
 ## Iteration 002: the beta45 blockers, the walk and the UTC rule (plan verdict, 2026-12-26)
 
 **Iteration plan**: [iterations/002/plan.md](iterations/002/plan.md), approved on 2026-12-26 at 22:16 local.
-**Effort**: 19 tasks, 21.75 story points against this iteration's 21.75. Review is governed by the review budget
-(four rounds), not by points. T021 and T022 joined on 2026-12-27 by the maintainer's decisions (spec.md, the
-seventh and the ninth decision); the plan verdict covered the other seventeen.
+**Effort**: 20 tasks, 22.25 story points against this iteration's 22.25. Review is governed by the review budget
+(four rounds), not by points. T021, T022 and T023 joined on 2026-12-27 by the maintainer's decisions (spec.md,
+the seventh, the ninth and the tenth decision); the plan verdict covered the other seventeen.
 
 **The task ids start again at T001.** The iteration plan was drafted and approved with the ids T001 to T006, T008,
 T010 to T017, T019 and T020, not with ids that continue iteration 001's T001 to T012 as the head of this file said
@@ -189,6 +189,7 @@ form or a typed line.
 pair of commits and its T014 case where the real-host driver has the agent part; T019; T015; T020; T014's run on the
 release candidate when the driver and the candidate exist; T016 last. T021 was done directly after T001, by the
 maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer's decision of the same day.
+T023 is done directly after T015, by the maintainer's decision of the same day.
 
 - T003 after T001 (the same landing path). T017 after T001 and T012 (the same store; its reproductions use the layer
   1 driver). T006 and T011 after T005. T008 and T010 after T004 (the same file).
@@ -277,6 +278,14 @@ maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer
   function in `scripts/init/preflight.ps1`, and `scripts/specrew-init.ps1` calls it. Verify: the new suite on
   Windows and on Linux, the structural set. That init as a whole still passes is shown by CI's init steps, not
   on the crew's machine. (Trace: FR-073)
+- **002 T023** [US3] [Owner: Implementer] [Capacity: 0.5] **On a second feature the line the specify refusal
+  offers works when the spec is already written (iteration 002's DRIFT-036).** Failing tests first: a new suite
+  under `tests/integration/` takes the provider's two functions by its syntax tree and asks which features are
+  offered for an open workshop question and which one the resolve picks; and the walk on the stored older project
+  takes the spec-first order, where it stops at specify. Fix: the list is built by one function in
+  `extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1`, which also offers the feature the
+  project's feature record names; the mirror and its hash record in the same commit. Verify: both suites on
+  Windows, the new suite and the walk on Linux, the provider's neighbours, the structural set. (Trace: FR-074)
 
 ### The UTC rule
 
@@ -345,6 +354,7 @@ maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer
 | FR-071 | T020 |
 | FR-072 | T021 |
 | FR-073 | T022 |
+| FR-074 | T023 |
 
 | Success criterion | Tasks (iteration 002) |
 | --- | --- |

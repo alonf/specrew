@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 36
-**Resolution rate**: 89% (32/36 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 37
+**Resolution rate**: 89% (33/37 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2177,6 +2177,34 @@ with the finding about the closing step recorded for the maintainer's decision; 
   stops a project an older release wrote from reaching a boundary fails it. For the nine open items: NONE yet;
   each needs its own decision.
 - **Effort**: 1.5 as sized; the clock time is in the line above.
+
+### DRIFT-037 — The maintainer's answer of 2026-12-27: the fix for the specify refusal's line on a second feature joins as T023 at 0.5 (records)
+
+- **The question**, put by the reviewer session to the maintainer in its own window at 23:04 local on 2026-12-27
+  and again at about 23:32, quoted as it relayed them:
+  "Decision for you: add this fix to beta45 at half a point (plan becomes 22.25)? Yes (I recommend): it loosens
+  a rule and adds none ... No: it goes to the release after, and beta45 ships with the dead end known."
+  "207: still one open decision, the second-feature dead end at half a point for beta45. I recommend adding it."
+- **The maintainer's words**, typed in the reviewer session's window at 23:34:47 local on 2026-12-27
+  (2026-12-27T21:34:47Z) and relayed with that time:
+  "207: add it"
+  A first form of the line, typed at 23:34:18, had a typing slip in its second word, and a second line about
+  another crew's work. The reviewer session relayed both forms and named the later one as the decision's words.
+- **The limit, as relayed**: that one fix only, at 0.5. It does not cover the second and third things DRIFT-036
+  lists (a typed line's record that depends on the conversation file, and the ledger tracked in a user's
+  project), nor the upgrade case planned for T014.
+- **T023 joins at 0.5** (FR-074; the defect is DRIFT-036's first item): the plan goes from 21.75 to 22.25 of
+  22.25. The cap in `.specrew/iteration-config.yml` is 22.25, with a dated note (override 8); the obligation to
+  restore 20 when the iteration closes is unchanged. The retrospective's note about the size (DRIFT-016) covers
+  it: the iteration is now 2.25 points above the project's 20.
+- **How it is built, by the reviewer session's ruling of 23:34**: a task of its own; red first, with the walk on
+  the stored project in the spec-first order as the failing case; one product file under
+  `extensions/specrew-speckit`, with the mirror and its hash record; and two cases named by the reviewer session
+  (a closed earlier feature whose workshop is complete or skipped does not make the choice ambiguous; the
+  feature the feature record names and a scaffold feature that are the same feature count once).
+- **Class closure**: NONE — a record of one decision. T023's suite and the walk on the stored project are the
+  mechanisms.
+- **Effort**: records; none. T023 is sized at 0.5.
 
 <!--
   Every new ### DRIFT-... event includes:

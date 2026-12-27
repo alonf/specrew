@@ -76,7 +76,14 @@ effort_unit: "story_points"
 # words are in specs/207-show-stopper-fixes/spec.md, the ninth decision). The plan is 21.75. It covers
 # F-207 iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002
 # closes.
-capacity_per_iteration: 21.75
+#
+# OVERRIDE 8 (2026-12-27, F-207 iteration 002): raised 21.75 -> 22.25 on the maintainer's decision, typed
+# in the reviewer session's window at 23:34:47 local on 2026-12-27 and relayed with that time: the fix
+# for the specify refusal's line doing nothing on a second feature joins at 0.5 points (the question
+# and the words are in specs/207-show-stopper-fixes/spec.md, the tenth decision). The plan is 22.25. It
+# covers F-207 iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration
+# 002 closes.
+capacity_per_iteration: 22.25
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

@@ -154,17 +154,41 @@ validator refuses a plan above the configured cap, so the cap is recorded). The 
 suites that only a lane named are added to the registry that runs on every push (iteration 002's drift log,
 DRIFT-032 and DRIFT-034).
 
+**The tenth decision, on a stop the walk on a stored older project met at the specify step.** On a project's
+second feature, when the spec is written before the design workshop is settled, the specify sync refuses and
+offers one line to type ("skip the design workshop"); typing it did nothing, and the sync refused again, with no
+way out (iteration 002's drift log, DRIFT-036). The released 0.40.0-beta44 has the same stop. The crew sized the
+fix that loosens the rule at 0.5 points. The reviewer session put it to the maintainer in its own window, at 23:04
+local on 2026-12-27 and again at about 23:32, quoted as it relayed them:
+
+"Decision for you: add this fix to beta45 at half a point (plan becomes 22.25)? Yes (I recommend): it loosens a
+rule and adds none ... No: it goes to the release after, and beta45 ships with the dead end known."
+
+"207: still one open decision, the second-feature dead end at half a point for beta45. I recommend adding it."
+
+The maintainer's words, typed in the reviewer session's window at 23:34:47 local on 2026-12-27
+(2026-12-27T21:34:47Z) and relayed with that time:
+
+"207: add it"
+
+A first form of the same line, typed 29 seconds earlier, had a typing slip; the reviewer session relayed both and
+named this one as the decision's words. It covers that one fix. It does not cover the other things the same walk
+found (DRIFT-036).
+
+It is FR-074, at 0.5, and the iteration's cap is 22.25.
+
 **What changes in this specification.**
 
-- **New**: FR-059 to FR-073, under "Amendment 3" in the requirements below.
+- **New**: FR-059 to FR-074, under "Amendment 3" in the requirements below.
 - **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, with a stored project in an
   older beta's state, on the release candidate as packed. In beta45 its real-host layer is Claude Code on Windows
   with a scripted model (the sixth decision).
 - **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
   line; with FR-064 it no longer does.
 - **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
-  human's line counts, with its proof; FR-071; FR-072; FR-073; and from the earlier split FR-022 and FR-048. 21.75
-  points of this iteration's 21.75 (iteration 002's plan; the seventh and the ninth decision).
+  human's line counts, with its proof; FR-071; FR-072; FR-073; FR-074; and from the earlier split FR-022 and
+  FR-048. 22.25 points of this iteration's 22.25 (iteration 002's plan; the seventh, the ninth and the tenth
+  decision).
 - **Moved after iteration 2 to make room for FR-070, confirmed by the fifth decision**: FR-065, FR-067, FR-018,
   FR-021, FR-032, and FR-070 for the rest of the code (iteration 002 DRIFT-005).
 - **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
@@ -742,6 +766,12 @@ skill literally.
   stop because the GitHub command-line tool (`gh`) is not installed. A missing `gh` MUST be reported as optional,
   not under the heading for required dependencies. A missing or outdated required tool MUST still stop init. The
   fix loosens a rule; no check is added.
+- **FR-074** (the walk on a stored older project, 2026-12-27; iteration 002's DRIFT-036): on a project's second
+  and later features, the line the specify refusal offers to a human who does not want the design workshop MUST
+  work when the feature's spec is already written. The feature that the project's feature record names MUST be
+  offered as the owner of an open workshop question, whether or not its spec is written; a feature offered twice
+  MUST count once, a closed feature whose workshop is complete or skipped MUST NOT make the choice ambiguous, and
+  two features with an open workshop MUST still be refused. The fix loosens a rule; no check is added.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -773,7 +803,7 @@ skill literally.
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
 | US5 (Amendment 3) | E221, D-8, D-10, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
-| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013, the real-host walk's finding at init | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072, FR-073 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
+| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013, the real-host walk's finding at init, the stored-project walk's stop at specify | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072, FR-073, FR-074 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
 
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
 two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2
