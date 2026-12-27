@@ -6333,19 +6333,20 @@ try {
                 Write-Host ("[validator-scope] closed-iteration filter: {0} closed iterations skipped (use -IncludeClosed to validate them)" -f $closedSkippedCount)
             }
             # Reported as history: what each closure claim rests on is read and shown, one line for an iteration
-            # whose records do not back its claim. Shown, not judged: no error, no effect on the exit code.
+            # whose review, retro or gate file does not back its claim - the line names what was read, and no more.
+            # Shown, not judged: no error, no effect on the exit code.
             for ($closedPosition = 0; $closedPosition -lt $closedSkippedPaths.Count; $closedPosition++) {
                 $unbackedFacts = @(Get-ClosedIterationUnbackedClaimFacts -IterationDirectory $closedSkippedPaths[$closedPosition] -ProjectRoot $resolvedProjectPath)
                 if ($unbackedFacts.Count -eq 0) { continue }
                 $closedUnbackedCount++
-                Write-Host ("[validator-scope] closed-iteration history: {0} claims closure and its records do not back the claim: {1} (shown, not judged; -IncludeClosed makes each an error)" -f $closedSkippedKeys[$closedPosition], ($unbackedFacts -join '; '))
+                Write-Host ("[validator-scope] closed-iteration history: {0} claims closure and its review, retro or gate file does not back the claim: {1} (shown, not judged; -IncludeClosed makes each an error)" -f $closedSkippedKeys[$closedPosition], ($unbackedFacts -join '; '))
             }
         }
     }
     Write-Host $scopeBanner
     # The banner's count is the iterations in scope. When some were left out, the numbers are given as they are.
     if (($closedSkippedCount + $frozenLeftOutCount) -gt 0) {
-        Write-Host ("[validator-scope] iterations: {0} in scope, {1} judged, {2} left out as closed ({3} with a closure claim its records do not back), {4} left out as frozen" -f $inScopeCount, $targets.Count, $closedSkippedCount, $closedUnbackedCount, $frozenLeftOutCount)
+        Write-Host ("[validator-scope] iterations: {0} in scope, {1} judged, {2} left out as closed ({3} with a closure claim its review, retro or gate file does not back), {4} left out as frozen" -f $inScopeCount, $targets.Count, $closedSkippedCount, $closedUnbackedCount, $frozenLeftOutCount)
         if ($targets.Count -eq 0) {
             $script:ValidatorNothingJudgedLine = "[validator-scope] no iteration was judged by this run: {0} in scope, {1} left out as closed, {2} left out as frozen. Its exit code speaks for the project-level checks only." -f $inScopeCount, $closedSkippedCount, $frozenLeftOutCount
         }
