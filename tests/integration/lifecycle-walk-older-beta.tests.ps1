@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Feature 207 iteration 002 T015 (FR-048): the walk on a stored project of an older release.
 #
-# tests/fixtures/stored-project-beta44 is a project as the released 0.40.0-beta44 left it after one whole feature: the
+# tests/fixtures/beta44 is a project as the released 0.40.0-beta44 left it after one whole feature: the
 # walk's first layer was run with that release's scripts, and the files it left were stored. This suite lays that
 # project down in a temporary folder, puts this repository's scripts over it as an update does, and has the first layer
 # (tests/integration/lifecycle-walk-layer1.tests.ps1 -StoredProject) take a SECOND feature through the lifecycle on
@@ -26,7 +26,7 @@
 #   4. an older iteration that was accepted and never closed, with project-wide files changed since
 #                                                                    - added by hand to the stored files: a project
 #                                                                      this release made cannot hold one. See
-#                                                                      tests/fixtures/stored-project-beta44/README.md.
+#                                                                      tests/fixtures/beta44/README.md.
 # States 1 and 2 are asserted by the first layer before its first boundary. This file asserts the stored files, that
 # state 4 is in them, state 3, and that the walk passes.
 #
@@ -59,7 +59,7 @@ function Assert-True {
 }
 
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
-$stored = Join-Path $repoRoot 'tests/fixtures/stored-project-beta44'
+$stored = Join-Path $repoRoot 'tests/fixtures/beta44'
 $layerOne = Join-Path $repoRoot 'tests/integration/lifecycle-walk-layer1.tests.ps1'
 
 Write-Host '--- the stored files'

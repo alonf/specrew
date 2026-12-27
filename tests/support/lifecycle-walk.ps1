@@ -163,6 +163,7 @@ function Copy-SpecrewWalkStoredProject {
     #   worktree/    the files that differed from that commit or that git did not track, as the release left them;
     #   branch.txt   the name of the project's branch;
     #   origin.json  the release that made it, and the folder, the conversation file and the claim owner its files name;
+    #                also the one folder name that is stored under a shorter one (below);
     #   conversation.jsonl  the older session's conversation, in the host's record shape.
     # The history is two commits, not the release's own: records that name a commit of the original history name one
     # this repository does not hold. The deployed scripts of the older release are not stored; New-SpecrewWalk puts this
@@ -226,14 +227,22 @@ function Copy-SpecrewWalkStoredProject {
         [IO.File]::WriteAllBytes($To, $latin.GetBytes($text))
     }
     [IO.Directory]::CreateDirectory($root) | Out-Null
+    # One folder of the project is stored under a shorter name and laid down under its own: a session's folder, whose
+    # name is 64 characters. With it the stored paths were longer than this repository's tracked paths may be (the
+    # review round copies the tracked files under a folder of the user's profile, and a Windows path ends at 260).
+    $sessionFolder = if ($origin.PSObject.Properties['session_folder']) { [string]$origin.session_folder } else { '' }
+    $sessionStoredAs = if ($origin.PSObject.Properties['session_folder_stored_as']) { [string]$origin.session_folder_stored_as } else { '' }
     $copy = {
         param([string]$Part)
         $from = Join-Path $source $Part
         $count = 0
         foreach ($file in @(Get-ChildItem -LiteralPath $from -Recurse -File -Force)) {
-            $target = Join-Path $root ([IO.Path]::GetRelativePath($from, $file.FullName))
-            [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
             $relative = [IO.Path]::GetRelativePath($from, $file.FullName).Replace('\', '/')
+            if ($sessionFolder -and $sessionStoredAs) {
+                $relative = (@($relative -split '/') | ForEach-Object { if ($_ -ceq $sessionStoredAs) { $sessionFolder } else { $_ } }) -join '/'
+            }
+            $target = Join-Path $root $relative
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
             & $lay $file.FullName $target ($relative -like 'specs/*')
             $count++
         }

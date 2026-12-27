@@ -26,4 +26,4 @@ tests/fixtures/hook-payloads/** -text
 
 # feature 207 iteration 002 T015: a project as an older release left it, stored byte for byte (a closed iteration is
 # sealed over its records); no end-of-line conversion in either direction.
-tests/fixtures/stored-project-beta44/** -text
+tests/fixtures/beta44/** -text

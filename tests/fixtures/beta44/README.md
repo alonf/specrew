@@ -17,7 +17,7 @@ stored here:
 | `head/` | the files of the last commit on the feature's branch, `001-hail`, which was never merged |
 | `worktree/` | the files that differed from that commit, or that git did not track, as the release left them |
 | `branch.txt` | the name of the feature's branch |
-| `origin.json` | the release, the folder the project stood in, its conversation file, its claim owner |
+| `origin.json` | the release, the folder the project stood in, its conversation file, its claim owner, and the one folder name stored under a shorter one |
 | `conversation.jsonl` | the older session's conversation, in Claude Code's record shape |
 
 `conversation.jsonl` is the conversation file of the session that made the project: the prompts the walk typed, the
@@ -40,6 +40,24 @@ records at it, so the project is the same machine in its next session, with the 
   that was already updated. The update command is not run.
 
 The files are stored byte for byte (`.gitattributes`: `-text`) and are not linted (`.markdownlintignore`).
+
+## How long a stored path may be
+
+A tracked path of this repository may be at most 161 characters. The review round copies the tracked files under a
+folder of the user's profile, and on Windows a path ends at 260:
+`tests/continuous-co-review/unit/review-public-campaign-command.Tests.ps1` adds the longest tracked path to a fixed
+budget of 98 characters and needs the sum under 260. That case runs on Windows only, in one CI job. The suite that
+walks this project asserts the same limit for every file here, on every system.
+
+The longest path here is 153 characters
+(`tests/fixtures/beta44/worktree/.specrew/review/authority/campaigns/cmp-001-hail-i001/reservations/...`). Two
+things keep it there, and anyone who adds a stored file should count before committing:
+
+- The folder is `tests/fixtures/beta44`, not a longer name.
+- One folder of the project is stored under a shorter name. The older session's folder under
+  `.specrew/runtime/conformance-sessions/` and `.specrew/runtime/turn-end/` has a 64-character name; it is stored as
+  `stored-session`, `origin.json` holds its name, and the driver lays it down under that name. Its 25 files are
+  stored byte for byte.
 
 ## The states it carries
 
