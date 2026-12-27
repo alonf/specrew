@@ -1749,8 +1749,10 @@ function Get-ReviewCampaignOpenFindings {
     # of moved files answers it `resolved` (its finding_resolutions; the open findings are given to that reviewer), or when
     # the human's typed line defers or drops it (maintainer ruling 2026-11-09). `still-open`, no answer, or `resolved` on
     # files that did not move keeps it open; `fix finding` keeps it open for the crew.
+    # -ClosedByTypedLine (feature 207 iteration 002 T006 follow-up) returns the other half of the last step instead: the
+    # findings that would be open but for the human's typed `defer finding` or `drop finding` line.
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$ClosedByTypedLine)
     $open = New-ReviewCampaignFindingIdMap
     $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
             Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'runtime_outcome') -notin @('preflight-failed', 'claim-contended', 'launch-failed') } |
@@ -1803,8 +1805,23 @@ function Get-ReviewCampaignOpenFindings {
     $dispositions = Get-ReviewCampaignFindingDispositions -StoreRoot $StoreRoot -CampaignId $CampaignId
     return @($open.Values | Where-Object {
             $answer = if ($dispositions.ContainsKey([string]$_.finding_key)) { [string]$dispositions[[string]$_.finding_key].answer } else { '' }
-            $answer -cnotin @('defer', 'drop')
+            if ($ClosedByTypedLine) { $answer -cin @('defer', 'drop') } else { $answer -cnotin @('defer', 'drop') }
         })
+}
+
+function Get-ReviewCampaignTypedClosureLine {
+    # Feature 207 iteration 002 T006 follow-up (the reviewer session's ruling, 27 Dec): WHAT THE HUMAN DEFERRED OR DROPPED IS
+    # COUNTED WHERE THEY SIGN OFF. With FR-064 a finding closed by its own typed line no longer holds the sign-off, whatever its
+    # severity, and the sign-off listing names only what is still open, a follow-up or demoted. This is one sentence for the
+    # sign-off stop: how many findings of the campaign are closed by a typed line, and how many of those a round reported as
+    # blocking. Counts only: naming each with its destination is FR-032. '' when there is none.
+    [OutputType([string])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $closed = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine)
+    if ($closed.Count -eq 0) { return '' }
+    $blocking = @($closed | Where-Object { [string]$_.severity -ceq 'blocking' }).Count
+    return ('Findings of this review deferred or dropped by your typed lines: {0}, of them blocking: {1}.' -f $closed.Count, $blocking)
 }
 
 function Add-ReviewCampaignOpenFindingsToScope {

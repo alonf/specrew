@@ -825,6 +825,17 @@ function Sync-SpecrewPendingVerdictStopArtifact {
         }
         catch { $null = $_ }
     }
+    # Feature 207 iteration 002 T006 follow-up: at the review sign-off, the count of findings the human closed by a typed
+    # defer or drop line, as the sign-off gate of this same run read it from the campaign's finding ledger. Absent when there
+    # is none, and when the gate did not run.
+    if ($toMarkerBoundary -ceq 'review-signoff') {
+        $closureVariable = Get-Variable -Name 'ContinuousCoReviewSignoffTypedClosureLine' -Scope Script -ErrorAction SilentlyContinue
+        $closureLine = if ($null -ne $closureVariable) { [string]$closureVariable.Value } else { '' }
+        if (-not [string]::IsNullOrWhiteSpace($closureLine)) {
+            $lines.Add(('Deferred findings line (include it verbatim in the packet''s What Needs Your Review): {0}' -f $closureLine)) | Out-Null
+            $lines.Add('') | Out-Null
+        }
+    }
     $lines.Add('AUTHORITY IN FLIGHT: if the human''s immediately-preceding turn is the bare approval phrase above, that verdict IS given - the hooks may not have recorded it yet, because on some hosts capture lands only at end-of-turn. Do not ask again. Proceed on it, and verify the recorded authorization at the START of your next turn rather than blocking mid-turn. If it is still unrecorded THEN, ask once - and only then.') | Out-Null
 
     Write-FileAtomically -Path $artifactPath -Content (($lines -join [Environment]::NewLine) + [Environment]::NewLine)

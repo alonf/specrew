@@ -263,8 +263,20 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
         }
     }
     Write-ContinuousCoReviewSignoffGateDecisionEvidence -ProjectRoot $ProjectRoot -BoundaryType $BoundaryType -Decision $decision
+    # Feature 207 iteration 002 T006 follow-up: the sentence that counts what the human deferred or dropped, kept for the
+    # writer of the sign-off stop's packet file in this same run (Sync-SpecrewPendingVerdictStopArtifact). A display line: a
+    # count that cannot be read leaves the line out and refuses nothing.
+    $script:ContinuousCoReviewSignoffTypedClosureLine = ''
     if ($decision.decision -ne 'block') {
         Write-ReviewCampaignSignoffListing -ProjectRoot $ProjectRoot -Decision $decision
+        try {
+            $closureCampaign = if ($decision.PSObject.Properties['campaign_id']) { [string]$decision.campaign_id } else { '' }
+            if (-not [string]::IsNullOrWhiteSpace($closureCampaign)) {
+                $script:ContinuousCoReviewSignoffTypedClosureLine = [string](Get-ReviewCampaignTypedClosureLine `
+                        -StoreRoot (Join-Path $ProjectRoot '.specrew/review/authority') -CampaignId $closureCampaign)
+            }
+        }
+        catch { $script:ContinuousCoReviewSignoffTypedClosureLine = '' }
     }
     if ($decision.decision -eq 'block') {
         throw "[continuous-co-review-gate] review-signoff refused ($($decision.reason)): $($decision.message)"
