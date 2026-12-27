@@ -4,6 +4,7 @@
 # How the project is made, with the product's own steps and no network:
 #   - the deployed scripts are this repository's extensions/ folder, copied where init deploys them, with Spec Kit's
 #     scripts and templates from this repository's .specify folder;
+#   - the verification plan and the ignore patterns for one session's files are written by the functions init calls;
 #   - `specrew start` with its no-launch switch writes the session record, the launch contract and the host's files;
 #   - the product's hook deployer writes the host's hook commands (Claude Code: the project's settings file; Codex: the
 #     hooks file of the private home).
@@ -28,11 +29,18 @@
 # The lint step of the boundary sync runs as the product runs it (npx markdownlint-cli on the files changed since the last
 # commit). The walk commits before every sync, as the agent guidance says, so the step has nothing to repair.
 #
+# No real host or reviewer program can start. New-SpecrewWalk writes a stand-in for `claude` and for `codex`
+# (tests/support/reviewer-stub.ps1), gives the walk a PATH with no other reviewer on it, and proves with the review
+# runtime's own resolver that both names resolve to the stand-in, before anything runs. Started as a reviewer, the
+# stand-in answers as a reviewer that found nothing: it writes the candidate result where the prompt says. Asked for its
+# version, it prints one. Every start is written to a file the suite can read.
+#
 # The home: New-SpecrewWalk enters a private home (tests/support/private-test-home.ps1) and points USERPROFILE, HOME, the
 # hosts' own home variables, the user profile file and the temp folder into the walk's own folder. Close-SpecrewWalk puts
 # every value back and removes the folders; call it from a finally block.
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'private-test-home.ps1')
+. (Join-Path $PSScriptRoot 'reviewer-stub.ps1')
 
 function Get-SpecrewWalkEncoding { return [Text.UTF8Encoding]::new($false) }   # UTF-8 without a byte order mark
 
@@ -46,7 +54,7 @@ function New-SpecrewWalk {
     [IO.Directory]::CreateDirectory($work) | Out-Null
     $work = (Resolve-Path -LiteralPath $work).Path
     $saved = @{}
-    $names = @('USERPROFILE', 'HOME', 'TEMP', 'TMP', 'TMPDIR', 'SPECREW_MODULE_PATH', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CLAUDE_PROJECT_DIR', 'SPECREW_USER_PROFILE_PATH', 'SPECREW_SKIP_UPDATE_CHECK')
+    $names = @('PATH', 'USERPROFILE', 'HOME', 'TEMP', 'TMP', 'TMPDIR', 'SPECREW_MODULE_PATH', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CLAUDE_PROJECT_DIR', 'SPECREW_USER_PROFILE_PATH', 'SPECREW_SKIP_UPDATE_CHECK')
     foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
     $privateHome = Enter-SpecrewPrivateTestHome -Label ('walk-' + $Label)
     $walk = [pscustomobject]@{
@@ -60,6 +68,8 @@ function New-SpecrewWalk {
         FeatureRef   = ''
         Token        = ''
         TurnId       = ''
+        Reviewer     = (Join-Path $work 'reviewer')
+        ReviewerLog  = (Join-Path $work 'reviewer-started.txt')
         HookCommands = @{}
         HookTimes    = [Collections.Generic.List[object]]::new()
         Steps        = [Collections.Generic.List[object]]::new()
@@ -69,6 +79,9 @@ function New-SpecrewWalk {
     }
     $built = $false
     try {
+        Install-SpecrewWalkReviewerStandIn -Walk $walk
+        $env:PATH = Get-SpecrewTestReviewerSafePath -StubDirectory $walk.Reviewer
+        Assert-SpecrewTestReviewerStubResolves -StubDirectory $walk.Reviewer -Path $env:PATH -CommandName @('claude', 'codex') -RepoRoot $RepoRoot
         $env:USERPROFILE = $privateHome.Path; $env:HOME = $privateHome.Path
         $env:CLAUDE_CONFIG_DIR = Join-Path $privateHome.Path '.claude'; $env:CODEX_HOME = Join-Path $privateHome.Path '.codex'
         $privateTemp = Join-Path $work 'tmp'; [IO.Directory]::CreateDirectory($privateTemp) | Out-Null
@@ -90,9 +103,17 @@ function New-SpecrewWalk {
             '.squad/decisions.md'           = "# Decisions`n"
             '.github/agents/squad.agent.md' = "# Squad Agent`n"
             'README.md'                     = "# Walk`n"
-            '.gitignore'                    = ".specrew/runtime/`n"
         }
         foreach ($entry in $files.GetEnumerator()) { [IO.File]::WriteAllText((Join-Path $root $entry.Key), $entry.Value, (Get-SpecrewWalkEncoding)) }
+        # Two steps of init, by the functions init calls for them: the project's verification plan, and the ignore
+        # patterns for the files of one session.
+        $initSteps = ". '$(Join-Path $RepoRoot 'scripts/internal/continuous-co-review/verification-plan-materializer.ps1')'; " +
+        "`$result = Invoke-ContinuousCoReviewVerificationPlanMaterialization -RepoRoot '$root'; Write-Host ('verification plan: {0}, {1}' -f `$result.state, `$result.action); " +
+        ". '$(Join-Path $RepoRoot 'scripts/internal/file-classification.ps1')'; `$added = @(Update-GitignoreForSession -ProjectRoot '$root'); Write-Host ('ignore patterns added: {0}' -f `$added.Count)"
+        $prepared = Invoke-SpecrewWalkStep -Walk $walk -Name 'init-steps' -Executable 'pwsh' -Arguments @('-NoProfile', '-NonInteractive', '-Command', $initSteps)
+        if ($prepared.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $root '.specrew/verification-plan.json')) -or -not (Test-Path -LiteralPath (Join-Path $root '.gitignore'))) {
+            throw "the walk project got no verification plan or no ignore file:`n$($prepared.Text)"
+        }
         $null = & git init -q -b main $root 2>&1
         foreach ($setting in @(@('core.autocrlf', 'false'), @('user.email', 'walk@example.invalid'), @('user.name', 'walk'))) { $null = & git -C $root config $setting[0] $setting[1] 2>&1 }
         $null = & git -C $root add -A 2>&1
@@ -122,6 +143,42 @@ function New-SpecrewWalk {
     finally {
         # A walk that could not be built leaves nothing behind. A built walk is closed by its caller, in a finally block.
         if (-not $built) { Exit-SpecrewPrivateTestHome $privateHome; $walk.PrivateHome = $null; Close-SpecrewWalk $walk }
+    }
+}
+
+function Install-SpecrewWalkReviewerStandIn {
+    # Writes the stand-in for `claude` and `codex` into the walk's own folder. The body runs under Windows PowerShell on
+    # Windows (the one shim shape the review runtime starts) and under pwsh elsewhere.
+    param($Walk)
+    $names = @('claude', 'codex')
+    $null = New-SpecrewTestReviewerStub -Directory $Walk.Reviewer -Marker $Walk.ReviewerLog -CommandName $names -ExitCode 0
+    $body = @'
+$ErrorActionPreference = 'Stop'
+$name = '{name}'
+$shown = @($args | ForEach-Object { $text = [string]$_; if ($text.Length -gt 40) { $text.Substring(0, 40) + '...' } else { $text } }) -join ' '
+Add-Content -LiteralPath '{log}' -Value ($name + ' ' + $shown)
+if ($args -contains '--version') { Write-Output '0.0.0 (lifecycle walk stand-in)'; exit 0 }
+$prompt = ''
+if ($name -eq 'claude' -and $args -contains '-p') { $prompt = [Console]::In.ReadToEnd() }
+elseif ($name -eq 'codex' -and $args.Count -gt 1 -and [string]$args[0] -eq 'exec') { $prompt = [string]$args[-1] }
+if ([string]::IsNullOrWhiteSpace($prompt)) { exit 0 }
+$path = [regex]::Match($prompt, '(?ms)Write the candidate directly to this exact path:\s*\r?\n(?<v>[^\r\n]+)').Groups['v'].Value.Trim()
+$run = [regex]::Match($prompt, '(?m)^run_id\s*=\s*"(?<v>[^"]+)"\s*$').Groups['v'].Value
+$digest = [regex]::Match($prompt, '(?m)^target_digest\s*=\s*"(?<v>[^"]+)"\s*$').Groups['v'].Value
+if (-not $path -or -not $run -or -not $digest) { Add-Content -LiteralPath '{log}' -Value ($name + ' could not read the prompt'); exit 42 }
+$json = '{"schema_version":"1.0","run_id":"' + $run + '","target_digest":"' + $digest + '","completion":"complete","verdict":"pass","summary":"No findings.","findings":[],"examined_paths":["greet.ps1"]}'
+[IO.File]::WriteAllText($path, $json, (New-Object Text.UTF8Encoding($false)))
+Add-Content -LiteralPath '{log}' -Value ($name + ' wrote a candidate result for ' + $run)
+exit 0
+'@
+    foreach ($name in $names) {
+        $script = Join-Path $Walk.Reviewer "$name.ps1"
+        [IO.File]::WriteAllText($script, $body.Replace('{name}', $name).Replace('{log}', $Walk.ReviewerLog.Replace("'", "''")), (Get-SpecrewWalkEncoding))
+        if (-not $IsWindows) {
+            $launcher = Join-Path $Walk.Reviewer $name
+            [IO.File]::WriteAllText($launcher, ("#!/bin/sh`nexec pwsh -NoProfile -NonInteractive -File '{0}' `"`$@`"`n" -f $script), (Get-SpecrewWalkEncoding))
+            $null = & chmod +x $launcher
+        }
     }
 }
 
@@ -169,7 +226,7 @@ function Add-SpecrewWalkHostRecord {
 function Invoke-SpecrewWalkHook {
     # One hook, as the host runs it: the command the deployer wrote, with the host's recorded payload on standard input.
     # Returns its exit state and what it wrote, and records its time.
-    param($Walk, [Parameter(Mandatory)][ValidateSet('SessionStart', 'UserPromptSubmit', 'Stop')][string]$HookEvent, [string]$TurnId = '', [string]$Text = '')
+    param($Walk, [Parameter(Mandatory)][ValidateSet('SessionStart', 'UserPromptSubmit', 'Stop')][string]$HookEvent, [string]$TurnId = '', [string]$Text = '', [switch]$StopHookActive)
     $fixture = @{ SessionStart = 'tui-sessionstart-startup.json'; UserPromptSubmit = 'tui-userpromptsubmit-typed.json'; Stop = 'tui-stop.json' }[$HookEvent]
     $payload = Get-Content -LiteralPath (Join-Path $Walk.RepoRoot "tests/fixtures/hook-payloads/$($Walk.HostKind)/$fixture") -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 30
     $payload.session_id = $Walk.Session
@@ -180,6 +237,7 @@ function Invoke-SpecrewWalkHook {
     if ($payload.PSObject.Properties[$idName]) { $payload.$idName = $TurnId }
     if ($HookEvent -eq 'UserPromptSubmit') { $payload.prompt = $Text }
     if ($HookEvent -eq 'Stop' -and $payload.PSObject.Properties['last_assistant_message']) { $payload.last_assistant_message = $Text }
+    if ($HookEvent -eq 'Stop' -and $payload.PSObject.Properties['stop_hook_active']) { $payload.stop_hook_active = [bool]$StopHookActive }
     $bytes = (Get-SpecrewWalkEncoding).GetBytes(($payload | ConvertTo-Json -Compress -Depth 30))
 
     $tokens = [Collections.Generic.List[string]]::new()
@@ -301,5 +359,30 @@ function Complete-SpecrewWalkTurn {
     $text = $Reply.Replace('{declared}', $declared.Text)
     Add-SpecrewWalkHostRecord -Walk $Walk -MessageId '' -Role assistant -Text $text
     $stop = Invoke-SpecrewWalkHook -Walk $Walk -HookEvent Stop -TurnId $Walk.TurnId -Text $text
-    return [pscustomobject]@{ Declared = $declared; Reply = $text; Stop = $stop }
+    # A blocked turn end, as the host and the agent handle it: the host gives the agent the hook's reason, the agent
+    # replies again, and the turn-end hook runs again. Where the reason gives words to say to the human and nothing else,
+    # the agent says exactly those words. Any other reason is left for the suite to read.
+    $blocks = [Collections.Generic.List[string]]::new()
+    while ($blocks.Count -lt 2) {
+        $reason = Get-SpecrewWalkBlockReason -Text $stop.Text
+        if (-not $reason) { break }
+        $blocks.Add($reason)
+        $words = [regex]::Match($reason, '(?s)add nothing else to it:\s*\n\s*\n(?<words>.+)$')
+        if (-not $words.Success) { break }
+        $again = $words.Groups['words'].Value.Trim()
+        Add-SpecrewWalkHostRecord -Walk $Walk -MessageId '' -Role assistant -Text $again
+        $stop = Invoke-SpecrewWalkHook -Walk $Walk -HookEvent Stop -TurnId $Walk.TurnId -Text $again -StopHookActive
+    }
+    return [pscustomobject]@{ Declared = $declared; Reply = $text; Stop = $stop; Blocks = @($blocks) }
+}
+
+function Get-SpecrewWalkBlockReason {
+    # The reason of a turn-end hook's block, or nothing when the hook let the turn end.
+    param([AllowEmptyString()][string]$Text)
+    foreach ($line in @($Text -split "`r?`n")) {
+        if (-not $line.TrimStart().StartsWith('{')) { continue }
+        try { $answer = $line | ConvertFrom-Json -Depth 20 } catch { continue }
+        if ($answer.PSObject.Properties['decision'] -and [string]$answer.decision -eq 'block' -and $answer.PSObject.Properties['reason']) { return [string]$answer.reason }
+    }
+    return ''
 }

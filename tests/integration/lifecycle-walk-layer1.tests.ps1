@@ -11,6 +11,12 @@
 # pending-verdict artifact. A sync's printed "success" is never the evidence that an approval was opened, and a
 # preflight-only run is never the evidence that a sync passes.
 #
+# The stages: specify (the request, the product answers, the refused sync, the line the refusal offers), clarify, plan
+# (two design options, the human's choice in the template's words, the design gate), tasks, before-implement (the
+# hardening gate, the governance check, the readiness verdict), the build, review-signoff (a review round by the
+# product's review command, whose reviewer is the walk's stand-in, and the review record), retro, iteration-closeout and
+# feature-closeout. No real host or reviewer program can start: the driver proves it before anything runs.
+#
 # One process per host. The suite starts a child process for each host and the two walks run at the same time; each
 # child builds its own project and its own private home, and changes only its own environment.
 #
@@ -37,6 +43,33 @@ function Assert-True {
 }
 function Get-Shortened { param([string]$Text, [int]$Length = 400) $flat = ($Text -replace '\s+', ' ').Trim(); return $flat.Substring(0, [Math]::Min($Length, $flat.Length)) }
 
+function Assert-WalkCrossing {
+    # What every boundary must show in the stored records, from the sync to the approval. Returns whether the boundary is
+    # approved, so that the walk goes on only from an approved boundary.
+    param([string]$Label, $Crossing, [Parameter(Mandatory)][string]$Boundary, [string[]]$Earlier = @(), [string]$HostKind, [int]$ExpectedBlocks = 0)
+    $name = "$Label [$Boundary]"
+    $earlierText = @($Earlier) -join ','
+    $open = $Crossing.Open
+    Assert-True ($Crossing.SyncExit -eq 0 -and $open.StopArtifact -and $open.PendingTo -eq $Boundary -and $open.Marker -match (' -> ' + [regex]::Escape($Boundary) + ' @ crossing-[0-9a-f]{64}') -and ($open.History -join ',') -eq $earlierText) (
+        "$name the sync opens the approval in the records and approves nothing: the pending-verdict artifact and the waiting crossing name the boundary (sync exit $($Crossing.SyncExit); artifact: $($open.StopArtifact); " +
+        "crossing: '$($open.PendingTo)'; marker: '$($open.Marker)'; approved so far: $($open.History -join ', ')$(if ($Crossing.SyncExit -ne 0) { '; ' + (Get-Shortened $Crossing.SyncText 700) }))")
+    $blocks = @($Crossing.StopBlocks)
+    Assert-True ($Crossing.PacketHasMarker -and $Crossing.StopExit -eq 0 -and $Crossing.StopText -notmatch '"decision"\s*:\s*"block"' -and $blocks.Count -eq $ExpectedBlocks -and
+        $Crossing.AfterStop.PendingTo -eq $Boundary -and ($Crossing.AfterStop.History -join ',') -eq $earlierText) (
+        "$name the turn-end script returns the crossing's marker for the packet, the turn-end hook lets the stop end, and the turn end approves nothing (marker in the packet: $($Crossing.PacketHasMarker); " +
+        "exit $($Crossing.StopExit); blocked $($blocks.Count) time(s), expected $ExpectedBlocks; $(Get-Shortened (($blocks + $Crossing.StopText) -join ' | ') 400))")
+    Assert-True ($Crossing.OfferedApproval -match ([regex]::Escape($Boundary) + '$')) "$name the pending-verdict artifact offers the approval line ('$($Crossing.OfferedApproval)')"
+    if ($null -eq $Crossing.After) { return $false }
+    $after = $Crossing.After
+    $newest = $after.Newest
+    Assert-True ($Crossing.ApprovalPromptExit -eq 0 -and $after.LastAuthorized -eq $Boundary -and ($after.History -join ',') -eq ((@($Earlier) + $Boundary) -join ',')) (
+        "$name the approval, typed as offered, is recorded at the prompt hook (exit $($Crossing.ApprovalPromptExit); last approved: '$($after.LastAuthorized)'; approved: $($after.History -join ', '); $(Get-Shortened $Crossing.ApprovalPromptText 300))")
+    Assert-True ($null -ne $newest -and [string]$newest.to_boundary -eq $Boundary -and [string]$newest.evidence_source -match '^hook-captured' -and [string]$newest.host_kind -eq $HostKind -and
+        -not [string]::IsNullOrWhiteSpace([string]$newest.turn_identity) -and [string]$newest.crossing_id -and $open.Marker.Contains([string]$newest.crossing_id) -and -not $after.StopArtifact -and -not $after.PendingTo) (
+        "$name the approval record names the hook as its source, this host, the message's identity and the crossing the packet showed, and nothing waits after it ($($newest | ConvertTo-Json -Compress -Depth 4))")
+    return ($after.LastAuthorized -eq $Boundary)
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
 foreach ($support in 'tests/support/lifecycle-walk.ps1', 'tests/support/lifecycle-walk-stages.ps1') {
     $supportPath = Join-Path $repoRoot $support
@@ -53,6 +86,7 @@ if ($script:Failures.Count -gt 0) {
 
 if (-not $InProcess) {
     # The parent: one child process per host, started together, each read to its end.
+    $failedLines = [Collections.Generic.List[string]]::new()
     $children = @(foreach ($kind in $HostKind) {
             $info = [Diagnostics.ProcessStartInfo]::new()
             $info.FileName = 'pwsh'
@@ -71,9 +105,12 @@ if (-not $InProcess) {
         Write-Host "===== $name"
         foreach ($line in @(($child.Out.Result + "`n" + $child.Err.Result) -split "`r?`n" | Where-Object { $_.Trim() })) { Write-Host ($line -replace '\x1b\[[0-9;]*m', '') }
         $summary = [regex]::Match($child.Out.Result, 'lifecycle walk, layer 1 \S+ all (\d+) assertions pass')
+        $failedLines.AddRange([string[]]@(($child.Out.Result -split "`r?`n") | Where-Object { $_ -match '^FAIL: ' } | ForEach-Object { $_.Substring(0, [Math]::Min(400, $_.Length)) }))
         Assert-True ($child.Process.ExitCode -eq 0 -and $summary.Success) "$name the walk passes in its own process (exit $($child.Process.ExitCode); $(if ($summary.Success) { $summary.Groups[1].Value + ' assertions' } else { 'no passing summary line' }))"
     }
     if ($script:Failures.Count -gt 0) {
+        # The failed assertions again, as the last lines: a lane keeps only a failed suite's last lines.
+        $failedLines | Select-Object -First 8 | ForEach-Object { Write-Host $_ -ForegroundColor Red }
         Write-Host ("lifecycle walk, layer 1: {0} of {1} hosts failed" -f $script:Failures.Count, $script:AssertionCount) -ForegroundColor Red
         exit 1
     }
@@ -125,9 +162,108 @@ foreach ($kind in $HostKind) {
                 "$label the approval record names the hook as its source, this host and the message's identity ($($newest | ConvertTo-Json -Compress -Depth 4))")
             Assert-True ($null -ne $newest -and [string]$newest.crossing_id -and $specify.RecordsAfterOpen.Marker.Contains([string]$newest.crossing_id)) "$label and it is bound to the crossing the packet showed"
             Assert-True (-not $after.StopArtifact -and -not $after.PendingTo) "$label nothing waits after the approval"
-            $ended = Complete-SpecrewWalkTurn -Walk $walk -Kind in-flight -Summary 'read the approval' -Pending 'the clarify stage' -Reply "Your approval is recorded. The clarify stage is next.`n`n{declared}"
-            Assert-True ($ended.Stop.ExitCode -eq 0) "$label the turn after the approval ends (exit $($ended.Stop.ExitCode))"
         }
+
+        # The rest of the lifecycle. Each stage begins in the turn its predecessor's approval opened. The walk goes on only
+        # while each boundary is approved in the records; where it stops, the assertions above it say why.
+        $walked = [Collections.Generic.List[string]]::new()
+        if ($specify.OfferedSkipLine -and $specify.OfferedApproval -and $specify.RecordsAfterApproval.LastAuthorized -eq 'specify') { $walked.Add('specify') }
+        $go = ($walked.Count -eq 1)
+
+        if ($go) {
+            Write-Host "--- $label clarify"
+            $go = Assert-WalkCrossing -Label $label -Crossing (Invoke-SpecrewWalkClarifyStage -Walk $walk) -Boundary clarify -Earlier $walked -HostKind $kind
+            if ($go) { $walked.Add('clarify') }
+        }
+        if ($go) {
+            Write-Host "--- $label plan: two design options, the human's choice, the design gate, the plans"
+            $plan = Invoke-SpecrewWalkPlanStage -Walk $walk
+            Assert-True ($plan.SetupPlanExit -eq 0 -and $plan.OptionsStopExit -eq 0 -and $plan.OptionsStopText -notmatch '"decision"\s*:\s*"block"') "$label [plan] the design options are offered and the turn ends (setup-plan exit $($plan.SetupPlanExit); turn end exit $($plan.OptionsStopExit); $(Get-Shortened $plan.OptionsStopText 300))"
+            Assert-True ([bool]$plan.DecisionShape) "$label [plan] the design-analysis template gives the words of the decision ('$($plan.DecisionShape)')"
+            $go = [bool]$plan.DecisionShape
+            if ($go) {
+                Assert-True ($plan.ChoicePromptExit -eq 0 -and $plan.ChoiceApprovedNothing) "$label [plan] the human's choice of an option, typed while no approval waits, approves nothing (prompt hook exit $($plan.ChoicePromptExit))"
+                Assert-True ($plan.DesignGateExit -eq 0) "$label [plan] the recorded choice passes the design gate (exit $($plan.DesignGateExit); $(if ($plan.DesignGateExit -ne 0) { Get-Shortened $plan.DesignGateText 600 }))"
+                Assert-True ($plan.QualityProfileExit -eq 0 -and $plan.ScaffoldExit -eq 0) "$label [plan] the quality profile resolves and the iteration is scaffolded by the project's scripts (exits $($plan.QualityProfileExit), $($plan.ScaffoldExit); $(if ($plan.ScaffoldExit -ne 0) { Get-Shortened $plan.ScaffoldText 400 }))"
+                # The choice was typed in an approval's words while no approval waited. The human must be told that it approved
+                # nothing; this turn ends at the plan stop, so the turn-end hook asks for the words there, once.
+                $told = @($plan.Crossing.StopBlocks)
+                Assert-True ($told.Count -eq 1 -and $told[0] -match 'NO crossing is pending' -and $told[0] -match 'Nothing you wrote is lost') (
+                    "$label [plan] the turn-end hook has the agent tell the human that the choice's words approved nothing, and that nothing is lost (blocked $($told.Count) time(s): $(Get-Shortened ($told -join ' | ') 400))")
+                $go = Assert-WalkCrossing -Label $label -Crossing $plan.Crossing -Boundary plan -Earlier $walked -HostKind $kind -ExpectedBlocks 1
+                if ($go) { $walked.Add('plan') }
+            }
+        }
+        if ($go) {
+            Write-Host "--- $label tasks"
+            $go = Assert-WalkCrossing -Label $label -Crossing (Invoke-SpecrewWalkTasksStage -Walk $walk) -Boundary tasks -Earlier $walked -HostKind $kind
+            if ($go) { $walked.Add('tasks') }
+        }
+        if ($go) {
+            Write-Host "--- $label before-implement: the hardening gate, the governance check, the readiness verdict"
+            $ready = Invoke-SpecrewWalkBeforeImplementStage -Walk $walk
+            Assert-True ($ready.AddTestsExit -eq 0 -and $ready.GovernanceExit -eq 0 -and $ready.ReadinessExit -eq 0) (
+                "$label [before-implement] the project's tests join its verification plan, and the governance check and the readiness verdict pass (exits $($ready.AddTestsExit), $($ready.GovernanceExit), $($ready.ReadinessExit); " +
+                "$(if ($ready.GovernanceExit -ne 0) { Get-Shortened $ready.GovernanceText 600 }) $(if ($ready.ReadinessExit -ne 0) { Get-Shortened $ready.ReadinessText 400 }))")
+            $go = Assert-WalkCrossing -Label $label -Crossing $ready.Crossing -Boundary before-implement -Earlier $walked -HostKind $kind
+            if ($go) { $walked.Add('before-implement') }
+        }
+        if ($go) {
+            Write-Host "--- $label the build: the script, its tests, the records"
+            $build = Invoke-SpecrewWalkBuildStage -Walk $walk
+            Assert-True ($build.TestsExit -eq 0) "$label [build] the feature's own tests pass (exit $($build.TestsExit); $(if ($build.TestsExit -ne 0) { Get-Shortened $build.TestsText 500 }))"
+            Assert-True ($build.GovernanceExit -eq 0) "$label [build] the governance check passes on the built iteration (exit $($build.GovernanceExit); $(if ($build.GovernanceExit -ne 0) { Get-Shortened $build.GovernanceText 600 }))"
+            Assert-True ($build.BuildStopExit -eq 0 -and $build.BuildStopText -notmatch '"decision"\s*:\s*"block"') "$label [build] the turn ends in flight, with the review round pending (exit $($build.BuildStopExit); $(Get-Shortened $build.BuildStopText 300))"
+            $go = ($build.TestsExit -eq 0 -and $build.GovernanceExit -eq 0)
+        }
+        if ($go) {
+            Write-Host "--- $label review-signoff: the review round with the stand-in reviewer, the review record"
+            $review = Invoke-SpecrewWalkReviewStage -Walk $walk
+            $results = @($review.Results)
+            $good = @($results | Where-Object { [string]$_.completion -eq 'complete' -and [string]$_.validation -eq 'valid' })
+            Assert-True ($review.RoundExit -eq 0 -and $results.Count -eq 1 -and $good.Count -eq 1) (
+                "$label [review-signoff] the product's review command runs one round and stores one result, complete and valid (exit $($review.RoundExit); results: $($results.Count); " +
+                "$(($results | ForEach-Object { 'completion=' + $_.completion + ' validation=' + $_.validation }) -join '; ') $(if ($good.Count -ne 1) { Get-Shortened $review.RoundText 700 }))")
+            Assert-True ($review.ReviewerStarts.Count -eq 1) "$label [review-signoff] the reviewer the round started was the walk's stand-in, once (candidate results it wrote: $($review.ReviewerStarts.Count))"
+            Assert-True ($review.RoundStopExit -eq 0 -and $review.RoundStopText -notmatch '"decision"\s*:\s*"block"') "$label [review-signoff] the turn of the round ends in flight (exit $($review.RoundStopExit); $(Get-Shortened $review.RoundStopText 300))"
+            $go = ($good.Count -eq 1 -and $review.ScaffoldReviewExit -eq 0)
+            Assert-True ($review.ScaffoldReviewExit -eq 0) "$label [review-signoff] the review record is scaffolded by the project's script (exit $($review.ScaffoldReviewExit); $(if ($review.ScaffoldReviewExit -ne 0) { Get-Shortened $review.ScaffoldReviewText 400 }))"
+            if ($go) {
+                Assert-True ($review.ReviewBlockExit -eq 0 -and $review.ReviewerArtifactsExit -eq 0 -and $review.GovernanceExit -eq 0) (
+                    "$label [review-signoff] the independent-review block, the reviewer artifacts and the governance check (exits $($review.ReviewBlockExit), $($review.ReviewerArtifactsExit), $($review.GovernanceExit); " +
+                    "$(if ($review.GovernanceExit -ne 0) { Get-Shortened $review.GovernanceText 600 }))")
+                $go = Assert-WalkCrossing -Label $label -Crossing $review.Crossing -Boundary review-signoff -Earlier $walked -HostKind $kind
+                if ($go) { $walked.Add('review-signoff') }
+            }
+        }
+        if ($go) {
+            Write-Host "--- $label retro"
+            $retro = Invoke-SpecrewWalkRetroStage -Walk $walk
+            Assert-True ($retro.ScaffoldRetroExit -eq 0) "$label [retro] the retrospective is scaffolded by the project's script (exit $($retro.ScaffoldRetroExit); $(if ($retro.ScaffoldRetroExit -ne 0) { Get-Shortened $retro.ScaffoldRetroText 400 }))"
+            $go = ($retro.ScaffoldRetroExit -eq 0)
+            if ($go) {
+                Write-Host "$label [retro] drafts the scaffold left beside the retrospective, removed by the agent before the sync: $(if ($retro.PendingDrafts.Count) { $retro.PendingDrafts -join ', ' } else { 'none' })"
+                Assert-True ($retro.GovernanceExit -eq 0) "$label [retro] the governance check passes with the retrospective written (exit $($retro.GovernanceExit); $(if ($retro.GovernanceExit -ne 0) { Get-Shortened $retro.GovernanceText 600 }))"
+                $go = Assert-WalkCrossing -Label $label -Crossing $retro.Crossing -Boundary retro -Earlier $walked -HostKind $kind
+                if ($go) { $walked.Add('retro') }
+            }
+        }
+        if ($go) {
+            Write-Host "--- $label iteration-closeout: the runtime evidence of the hardening gate"
+            $go = Assert-WalkCrossing -Label $label -Crossing (Invoke-SpecrewWalkIterationCloseoutStage -Walk $walk) -Boundary iteration-closeout -Earlier $walked -HostKind $kind
+            if ($go) { $walked.Add('iteration-closeout') }
+        }
+        if ($go) {
+            Write-Host "--- $label feature-closeout"
+            $closed = Invoke-SpecrewWalkFeatureCloseoutStage -Walk $walk
+            $go = Assert-WalkCrossing -Label $label -Crossing $closed.Crossing -Boundary feature-closeout -Earlier $walked -HostKind $kind
+            if ($go) {
+                $walked.Add('feature-closeout')
+                Assert-True ($closed.LastStopExit -eq 0 -and $closed.LastStopText -notmatch '"decision"\s*:\s*"block"') "$label [feature-closeout] the last turn ends (exit $($closed.LastStopExit); $(Get-Shortened $closed.LastStopText 300))"
+            }
+        }
+        Assert-True (($walked -join ',') -eq 'specify,clarify,plan,tasks,before-implement,review-signoff,retro,iteration-closeout,feature-closeout') (
+            "$label the walk reaches the end of the lifecycle: nine boundaries, each approved by a line typed as the product offered it (approved: $($walked -join ', '))")
 
         $times = @($walk.HookTimes)
         $slowest = $times | Sort-Object Milliseconds -Descending | Select-Object -First 1
