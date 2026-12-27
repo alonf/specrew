@@ -14,7 +14,8 @@ MARKER = ".specrew-real-host-root"
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPTS = ".specify/extensions/specrew-speckit/scripts"
 # The throwaway session, its hooks and the scripted commands get these variables and no others. README.md lists them for review.
-# PASSED keep the value of the shell that starts the walk: what Windows and its programs need, and nothing personal or secret.
+# PASSED keep the value of the shell that starts the walk: what Windows and its programs need. USERNAME, USERDOMAIN and COMPUTERNAME name
+# the person and the machine. With the fake model they stay on this machine.
 PASSED = (
     "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "OS", "TEMP", "TMP",
     "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION",

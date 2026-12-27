@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
 Stores the key of a real-model walk for your Windows account. Run it yourself, once on each development machine.
