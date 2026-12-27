@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 29
-**Resolution rate**: 90% (26/29 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 30
+**Resolution rate**: 90% (27/30 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1738,6 +1738,65 @@ with the finding about the closing step recorded for the maintainer's decision; 
   2026-12-27) and done after the runs above.
 - **Class closure**: the record reading is held equal in its two bodies by one case with one expected answer;
   the scaffold case runs the real scripts; the walk keeps the drafts from now on.
+- **Effort**: 1.0 as sized.
+
+### DRIFT-030 — T011: the review command's override-block choice records nothing for a campaign review (implementation record)
+
+- **By the maintainer's decision** of 2026-12-26 (spec.md, the decisions of iteration 002; E218 in DRIFT-001): the
+  route is removed. Their words for the option chosen: "The command no longer writes the acceptance for campaign
+  reviews. Your typed stop line (fixed in the same release) becomes the only way. Adds no rule; a human in a plain
+  terminal loses this command path."
+- **Reproduced first** (`e904b7caa`, red 4 of 30): a fifth group in
+  `tests/integration/review-stop-here-after-major.tests.ps1`, through the real review command, on the round that
+  ended with a major finding open. The command exited 0, printed "campaign finding disposition recorded for run
+  ... by" and the git user name, and left one acceptance record whose authority is the human. The human had
+  typed nothing. That is E218 as a downstream project met it.
+- **The fix** (`a9376dafd`, 30 of 30): the campaign branch of the choice is taken out of `scripts/specrew-review.ps1`.
+  For a campaign review the command now ends where every other remediation choice of a campaign already ended,
+  with a sentence for this one: "For a campaign review the override-block choice records nothing: the findings
+  of a round are accepted, deferred or dropped only by the lines the human types at the review stop. Nothing
+  was written, and the review stop is as it was." Exit 1, nothing written, the stop still open, no reviewer
+  started. The branch for a degraded run outside a campaign is not touched; its two cases in
+  `tests/continuous-co-review/unit/remediation-menu.Tests.ps1` are unchanged and pass (9 of 9).
+- **"Adds no refusal"** (FR-069), as the reviewer session reads it and the crew with it: what the sentence
+  forbids is a new rule on the human, which is a new gate, a new form or a new line to type. A command path
+  that no longer exists has to answer the one who calls it. The honest answer is that nothing was written, with
+  an exit that is not 0, so that an agent cannot take it for a recorded acceptance. An exit 0 that wrote nothing
+  would be the worse defect.
+- **The text around it**: the menu entry in `continuous-co-review-navigator.ps1` and the three guides
+  (`docs/user-guide.md`, `docs/api-reference.md`, `docs/troubleshooting.md`) say what the choice now does and
+  where a finding of a campaign review is answered.
+- **Who else called it**, searched at this tip in everything outside tests, docs and specs: the function that
+  records a human's decision on a finding had two callers, the landing of the typed stop line and the branch
+  removed here. The choice's name is otherwise in the navigator (the menu's text; it runs nothing), in
+  `worktree-review-orchestrator.ps1` (the degraded-run choice, untouched) and in two comments. No hook, skill,
+  command file or extension script names the choice or runs a remediation other than the allowance reset.
+- **The walk case of T013 for this removal** is the last assertion of that fifth group: after the command's
+  answer, the human types the line the stop offers, the review command relays it with exit 0, and the store
+  holds exactly one acceptance, whose reference is not the command's.
+- **A file outside the plan row**: the row names `tests/continuous-co-review/**` and `tests/unit/**`; the case
+  is in `tests/integration/review-stop-here-after-major.tests.ps1`, beside the typed stop line it depends on
+  (T005), because the fixture that ends a round with a major finding is there.
+- **The lane and the registry**: no new test file. The suite is in lane `f207-i002-suites` (limit 720 s) and
+  gains five assertions; the lane's seven suites took 532 s together on this machine when it was quiet. The
+  reviewer session's word stands: if the lane needs another raise, it is split instead.
+- **Seen, not changed, for the ease-of-use list**: every refusal of the review command's remediation block is
+  printed through PowerShell's error report, so the sentence reaches the human wrapped in the script's path and
+  a line number. That is how all of that block's refusals are shown today.
+- **A note on comments, from the reviewer session** (27 Dec): a comment in a product file gives the reason and
+  the requirement, not who ruled; the requirement or the drift entry is the durable reference. Three earlier
+  product comments of this iteration name a ruling and stay as they are unless a later task touches those
+  lines. This task's comment was changed before its push to name FR-069 and E218 only.
+- **Runs** on the tip that holds this task: 72 neighbour suites in two clean clones of the commit, 72 of 72 by exit code: the 59 around the stop line and the sign-off, the 25 that read other files' text (named in DRIFT-029), the menu suite, and five that read the guides' text (`boundary-commit-discipline`, `discovery-surface-contract`, `f049-i003-intake-engine-tests`, `slash-command-discovery`, `wrapper-docs-parity`); the structural set is among them. On Linux in WSL the suite passes, 30 of 30. The home hook files matched their record (19 files)
+  before and after. No validator change, so no whole-repository run with `-IncludeClosed`. Not run: macOS; the
+  suites inside the review layout; the seven suites that start a Specrew session, an update or an init, and
+  `bootstrap-to-iteration.ps1`; the five suites of DRIFT-024; the three suites the census excludes as known
+  red; `tests/integration/pr-review-integration.ps1` (it needs a hosted origin) and the boundary-discipline
+  suite.
+- **The ledger**: T011 was marked in progress through the task writer before the work (19:32 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: one writer of a human's acceptance of a campaign finding is left, and it runs only on a
+  line the human typed. The case runs the real command against the real store.
 - **Effort**: 1.0 as sized.
 
 <!--

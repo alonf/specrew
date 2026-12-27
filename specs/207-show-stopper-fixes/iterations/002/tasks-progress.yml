@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T18:27:32.1314826Z"
+updated_at: "2026-12-27T19:11:33.6034000Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -53,9 +53,9 @@ tasks:
     blocked_reason: ""
   T011:
     title: "The campaign branch of the review command's override-block choice no longer records a human disposition; the degraded-run branch is unchanged; the menu entry and the three guides say what the choice now does (E218)"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-27T17:32:41.8421828Z"
-    completed_at: ""
+    completed_at: "2026-12-27T19:11:33.5940075Z"
     blocked_reason: ""
   T012:
     title: "Walk, layer 1: a test driver that runs the product's hook program in each host's real order with records in that host's shape, in CI on every push, with one variant in a zone east of UTC; named in a lane"
@@ -65,8 +65,8 @@ tasks:
     blocked_reason: ""
   T013:
     title: "Walk, layer 1 cases: for each refusal fixed by T001 to T011, start from the refused state, do what the message says, and reach the next step"
-    status: "pending"
-    started_at: ""
+    status: "in-progress"
+    started_at: "2026-12-27T18:46:54.1392729Z"
     completed_at: ""
     blocked_reason: ""
   T014:
@@ -95,8 +95,8 @@ tasks:
     blocked_reason: ""
   T019:
     title: "The proof of the UTC rule: the time-handling tests and layer 1 of the walk run east and west of UTC on Windows and Linux; a test in the repository's own suite fails on a new zone-less parse outside the readers, with a short list of the reviewed safe places"
-    status: "pending"
-    started_at: ""
+    status: "in-progress"
+    started_at: "2026-12-27T18:46:54.3021861Z"
     completed_at: ""
     blocked_reason: ""
   T020:
