@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 28
-**Resolution rate**: 89% (25/28 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 29
+**Resolution rate**: 90% (26/29 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1449,7 +1449,18 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: the suite, in lane `f207-i002-suites` and in the CI registry. It enters at the stop the
   engine writes and at the hook, where E219 was met, so a field the landing reads and no writer writes fails
   there.
-- **Effort**: 1.0 as sized.
+- **Follow-up, the refusal's text** (`db97e57a9` test, red 1 of 25; `a84e4dcb4` fix, 25 of 25), by the reviewer
+  session's ruling of 27 Dec: the stop-here refusal of a blocking finding ended "reply with option 1 and a new
+  authorization reference", a numbered menu that no longer exists. It now names the two routes that exist: fix
+  the finding and run another round, or answer each blocking finding by its own typed line, after which the
+  sign-off is offered without this line. No typed line is spelled in the text. What is refused is unchanged and
+  no ledger is read. The check behind the refusal is not changed in this iteration (DRIFT-027 has the ruling).
+  A miss of the crew's on the way: an older case in `campaign-pause-wiring.Tests.ps1` expected "option 1" as the
+  next step, and the crew had searched the tests only for the words that stay. The neighbours of the first build
+  showed it (1 of 22 red); the test commit was rebuilt to change that case before the fix (red 1 of 22 there,
+  22 of 22 after). The reviewer session's rule from it: before a message's text changes, search the tests for
+  each phrase being removed, not only the phrase being kept.
+- **Effort**: 1.0 as sized, and 0.1 for the follow-up.
 
 ### DRIFT-027 — T006: the review sign-off is offered after every open finding of the last round is deferred by the human's typed lines, and the preflight-only sync reaches the sign-off gate (implementation record)
 
@@ -1563,6 +1574,10 @@ with the finding about the closing step recorded for the maintainer's decision; 
   the blocking finding in this task's rule, which is the maintainer's to keep or reverse: if he reverses it the
   refusal is right as it stands, and if he keeps it, loosening the check is the consistent fix for the release
   after. For the bug list.
+- **A limit of the counts line, noted by the reviewer session** (27 Dec): the sign-off gate's wiring keeps the
+  sentence in a script-scope variable that the packet writer reads in the same run. It works because the two
+  files share a scope today. If the gate's wiring is ever loaded in another scope the line disappears with no
+  error, and the suite's assertion on the packet file is the only thing that would show it. No change asked.
 - **Effort**: 1.5 as sized, and 0.25 for the follow-up.
 
 ### DRIFT-028 — T008: a deferral decision that names several requirements satisfies the Gap Ledger line of each (implementation record)
@@ -1627,7 +1642,103 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **The ledger**: T008 was marked in progress through the task writer before the work (15:52 local on
   2026-12-27) and done after the runs above.
 - **Class closure**: the cases, in the suite that already holds the Gap Ledger rule's cases.
-- **Effort**: 0.5 as sized.
+- **Follow-up, the punctuation of a hand-written list** (`a8783d6ba` test, red 4 of 140; `17212b0e3` fix, 140 of
+  140), in the shape the reviewer session ruled: brackets and the colon separate the ids, and a full stop is
+  taken off the ends of an id and never splits one. "FR-001, FR-002.", "FR-001, (FR-002),", "FR-001: the
+  export; FR-002: the import" and "[FR-001] [FR-002]" now answer for both requirements. Pinned beside them, and
+  green before and after: FR-001.2 does not answer for FR-001, and FR-066 and FR-06 do not answer for each
+  other in either direction. The `.specify` mirror and its hash record are in the fix commit.
+- **Effort**: 0.5 as sized, and 0.1 for the follow-up.
+
+### DRIFT-029 — T010: the retro scaffold writes no draft beside an accepted reviewer artifact, and a pending draft is not counted as changed source (implementation record)
+
+- **Reproduced first** (D-6 was relayed from a downstream project, and was the lifecycle walk's finding (d)): the
+  walk for one stand-in host with the retro stage keeping whatever the scaffold leaves, on the un-fixed code. 1
+  of 82 red: the governance check at the retro stage answered that the review's run "reviewed tree ... and 5
+  source file(s) have changed since", naming `code-map.md.pending`, `coverage-evidence.md.pending`,
+  `dependency-report.md.pending`, `review-diagrams.md.pending` and `reviewer-index.md.pending`. The retro sync
+  itself exited 0 and the walk reached the end of the lifecycle; the drafts hurt at the governance check, and
+  wherever else the same reading is used (the sign-off gate's records-only rule reads the same function).
+- **Two causes, one for each half of FR-068**:
+  - The review stage writes the five reviewer artifacts and the review is accepted. The retro stage's scaffold
+    runs the reviewer-artifact scaffold again. The project has moved on since the review (the review record
+    alone is a new commit), so what the generator would write differs from what was accepted, and the writer
+    that protects an accepted artifact left its own version beside each as `<name>.pending`.
+  - The reading that tells an execution record from changed source (`Test-SpecrewLifecycleExecutionRecordPath`
+    and the sign-off gate's fallback body) knew the records by name and did not know a draft of one.
+- **The tests** (`34ef2210f`): `tests/unit/scaffold-writes-once.tests.ps1`, the retro scaffold run once and run
+  twice in a row on an accepted iteration whose reviewer artifacts differ from what the generator would write
+  (red 2 of 7), and pinned beside them that a missing artifact is still written;
+  `tests/continuous-co-review/unit/records-only-source-repo-narrowed.Tests.ps1`, fourteen names held to one
+  expected answer in both bodies (red 1 of 50); `tests/integration/lifecycle-walk-layer1.tests.ps1`, the retro
+  stage keeps whatever the scaffold leaves and the walk asserts that nothing is left (red 2 of 83 for each
+  host: the drafts, and the governance check).
+- **The fix** (`3b7aa952a`; 7 of 7, 50 of 50, 83 of 83 for each host):
+  - `scaffold-reviewer-artifacts.ps1` takes a new switch, `-KeepAccepted`: an artifact that stands under an
+    accepted verdict is left as it is and no draft is written beside it. A missing artifact is still written.
+    `scaffold-retro-artifact.ps1` passes the switch, because the retro stage has nothing to say about the
+    evidence the review accepted.
+  - In both bodies of the record reading, a name ending `.pending` is read as the file it stands beside. The
+    draft of a record is a record; the draft of a plan or of a script stays what that file is. No list of draft
+    names was added.
+  - It removes a write and loosens one reading. No rule, form or typed line is added.
+- **Not changed, each a control**: the reviewer-artifact scaffold run by itself still leaves its draft beside a
+  differing accepted artifact for a human to compare, and the governance check still warns about a draft that
+  lies there (W41); the four cases that pin this are untouched. `plan.md.pending`, `tool.ps1.pending` and
+  `quality/check.ps1.pending` stay source.
+- **Known and left** (ruled by the reviewer session, 27 Dec): the retro scaffold run a second time on an
+  iteration that already has a retrospective under an accepted review writes `retro.md.pending`. That is the
+  writer that never overwrites doing its job on a file FR-068 does not name; the draft is now read as a record,
+  so it makes no review out of date.
+- **FR-022, the iteration seal**: already an execution record in both bodies since E190 of iteration 001, pinned
+  by the "closeout seal" case of the same suite. Nothing to change; the walk passes its closeouts with it.
+- **Files outside the plan row**: the row names the two scaffolds, `validate-governance.ps1` and the `.specify`
+  mirror. The reading lives in `extensions/specrew-speckit/scripts/shared-governance.ps1` and in the fallback
+  body of `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1`, so those two were changed
+  and `validate-governance.ps1` was not. A file a requirement cannot be met without is not a scope change (the
+  reviewer session's ruling on T006).
+- **The walk case of T013, and what it means for T014**: the fast walk's retro stage with the drafts kept, in
+  the walk suite itself. The real-host driver's pending-drafts workaround must be off for the release
+  candidate's walk.
+- **Runs** on the tip that holds this task and the two follow-ups of DRIFT-026 and DRIFT-028: 168 neighbour suites in two clean clones, 168 of 168 by exit code, counted as the next bullet says, the structural set among them. One whole-repository run with `-IncludeClosed` (exit 1, 2301 s on a loaded machine): 123 pass, 26 fail, no worker error, the same iterations on each side as before this task. On Linux in WSL the walk suite (both hosts), `reviewer-artifacts.ps1`, the stop-here suite and `scaffolder-protection.tests.ps1` pass. The
+  home hook files matched their record (19 files) before and after. Not run: macOS; the suites inside the review
+  layout; the seven suites that start a Specrew session, an update or an init; the five suites of DRIFT-024;
+  the three suites the census excludes as known red; `tests/integration/pr-review-integration.ps1` (it needs a
+  hosted origin) and the boundary-discipline suite.
+- **How the neighbours are counted, accepted by the reviewer session**: the 168 ran on the first build of the
+  tip. The rebuilt tip differs from it in one test file (`campaign-pause-wiring.Tests.ps1`, DRIFT-026). 142
+  suites are counted from the first build; that suite and the 25 suites of the list that read other files'
+  text were run again on the rebuilt tip: `ProviderMirrorParity.Tests.ps1`, `protected-surface-guard.Tests.ps1`,
+  `authority-control-consumer-guard.Tests.ps1`, `consumer-language.Tests.ps1`, `path-identity.Tests.ps1`,
+  `generator-markdown-parity.tests.ps1`, `hardening-deferral-one-definition.tests.ps1`,
+  `review-evidence-integrity.tests.ps1`, `self-repo-review-integrity.tests.ps1`,
+  `authorization-ref-not-the-advice.tests.ps1`, `consumer-applicability-firewall.tests.ps1`,
+  `deployed-extension-integrity.tests.ps1`, `every-suite-is-named-by-a-lane.tests.ps1`,
+  `lens-order-parity.tests.ps1`, `lint-gate-batching.tests.ps1`, `lint-gate-preflight-only.tests.ps1`,
+  `no-automatic-variable-collisions.tests.ps1`, `regression-harness-isolation.tests.ps1`,
+  `review-flag-whitelist-parity.tests.ps1`, `reviewer-launch-stub-guard.tests.ps1`, `self-leak-lint.tests.ps1`,
+  `specify-mirror-record.Tests.ps1`, `state-lines-nothing-writes.tests.ps1`, `test-home-isolation.Tests.ps1`,
+  `twin-copy-parity.tests.ps1`.
+- **`tests/integration/reviewer-artifacts.ps1` joined the neighbours**, by the reviewer session's word after
+  both sessions read it: the two configurations it writes switch the scan off, the scaffold returns "unscanned"
+  on that pair before it looks at any scanner, and its last cases hand made-up scanner output to the reading
+  function. It starts no package manager.
+- **Found while reading, for the bug list, not for this iteration**:
+  - In a project with no reviewer section in its configuration and a changed manifest, the reviewer scaffold
+    runs the package manager's audit, which sends the project's dependency list to that registry, with no line
+    telling the human it will. The product template ships `auto_detect: true`. A search of the 24 test files
+    that name a scaffold or a closeout or retro sync found no suite that reaches the scan: two write
+    `auto_detect: false`, and one commits a changed `package.json` but calls only the reading functions. The
+    limit of that search: a suite that reaches the scaffold through a script not searched for would not show.
+  - `tests/integration/bootstrap-to-iteration.ps1` sits in no lane and in no CI registry row, and is not a census
+    exclusion. It runs the real init with the `specify` program (with a private home). It is an init suite, so
+    the crew does not run it, by the standing rule; nothing else runs it either.
+- **The lane and the registry**: no new test file; the three suites are already in lanes and the CI registry.
+- **The ledger**: T010 was marked in progress through the task writer before the work (16:48 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the record reading is held equal in its two bodies by one case with one expected answer;
+  the scaffold case runs the real scripts; the walk keeps the drafts from now on.
+- **Effort**: 1.0 as sized.
 
 <!--
   Every new ### DRIFT-... event includes:
