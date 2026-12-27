@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 16
-**Resolution rate**: 88% (14/16 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 18
+**Resolution rate**: 83% (15/18 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -31,7 +31,9 @@ driver; DRIFT-009, the task ids kept and the task list written so that they cann
 lint scope before a push; DRIFT-012, T001 done; DRIFT-002 open until the two findings' recorded destination agrees
 with the maintainer's decision; DRIFT-011 open until T003's and T005's reproductions; DRIFT-013, fixed by T021
 on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015, the suite's fixture changed and green at 21.25
-and at 20; DRIFT-016, the maintainer's word to continue, with a note owed by the retrospective)
+and at 20; DRIFT-016, the maintainer's word to continue, with a note owed by the retrospective; DRIFT-017, the walk's first
+layer built, T012 in progress until its first CI run; DRIFT-018 open, six findings of the walk waiting for placing
+or for the maintainer's answer)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -649,6 +651,125 @@ and at 20; DRIFT-016, the maintainer's word to continue, with a note owed by the
   next planning takes it into account. It is carried here until the retrospective is written.
 - **The release-gate suite**: DRIFT-015.
 - **Class closure**: NONE — a decision record; the retrospective's note is the closure of the size question.
+- **Effort**: records; none.
+
+### DRIFT-017 — T012: the walk's first layer takes one feature through the lifecycle on both hosts' record shapes (implementation record)
+
+- **What it is**: a test driver (`tests/support/lifecycle-walk.ps1`), its stages
+  (`tests/support/lifecycle-walk-stages.ps1`) and one suite (`tests/integration/lifecycle-walk-layer1.tests.ps1`).
+  One tiny feature, a greeting script with two tests, is taken through the lifecycle in a temporary project with a
+  private home, once in Claude Code's record shape and once in Codex's, one process per host, side by side.
+- **How the project is built**: by the product's own steps. The extension is copied in, the two functions that init
+  calls write the verification plan and the ignore patterns, `specrew start` runs without a launch, and the real
+  hook deployer runs with the private home. The hook commands the walk runs are the ones the deployer wrote, read
+  back from the host's settings file.
+- **How a turn runs**: in the hosts' real order. The deployed prompt hook gets the host's recorded payload, the host
+  writes its record of the message, the agent's steps run the project's deployed scripts, the turn-end script is the
+  last step, the host writes the agent's reply, and the deployed turn-end hook runs. When that hook blocks the stop,
+  the walk does what a host and an agent do: the agent says the words the hook asks for, and the hook runs again.
+- **What is asserted**: stored records only. Whether an approval is waiting is read from the pending-verdict
+  artifact and the session record; an approval is read from the session record's verdict history (its boundary, its
+  host, its evidence source, its turn). A sync's printed success is never the evidence, and no preflight-only run is
+  used. Every approval is typed as the line the product offered, taken from the product's own output.
+- **No real host or reviewer can start**: the driver writes a stand-in for both programs, gives the walk a PATH with
+  no other reviewer on it, and proves it with the review runtime's own resolver before the first step and again
+  before the round. The stand-in answers the round's request with a result that finds nothing.
+- **The zone**: on Linux and macOS the Codex walk's process is started with the zone at UTC+2 and fails when it did
+  not take it. On Windows the zone is the machine's, and each walk prints its offset.
+- **What it reaches**:
+  - On Windows: all nine boundaries (specify, clarify, plan, tasks, before-implement, review-signoff, retro,
+    iteration-closeout, feature-closeout), with one review round run by the product's review command.
+  - On a Linux with no cgroup the review runtime may use (an ordinary CI runner, WSL): five boundaries, the build,
+    and the sign-off's refusal. The product refuses the round before a reviewer starts and spends no round; the walk
+    reads that from the product's stored result, asserts that the sign-off sync refuses and opens no approval, and
+    ends. Its last line names the four boundaries it did not reach. On Windows the round is required.
+- **Commits**: `55ec5ebf2` (the suite on one stage, red, 2 of 2, with the lane and the registry row), `a7ee7b12e`
+  (the driver and the specify stage, 24 assertions a host), `8c2098f5e` (the other eight stages, the stand-in, the
+  blocked stop), `284626f76` (the walked feature's tests as a plain script), `8871b54b9` (the route where no review
+  can run, and the reach in the last line).
+- **Runs** on `8871b54b9`:
+  - On Windows at UTC+2, in a clean clone of the commit: the suite exits 0 in 439 s, 82 assertions on each host, and
+    its last line reads "the walk passes on all 2 hosts; reached: [claude] all nine boundaries; [codex] all nine
+    boundaries".
+  - On Linux in WSL, started with the zone at UTC and the Codex walk forced to UTC+2: exit 0 in 157 s, 60 and 61
+    assertions; each walk's last line names the four boundaries not reached.
+  - In the same clean clone, twenty-one more suites, each in its own process, all exit 0: the lane and registry
+    guards (every-suite-is-named-by-a-lane 96 of 96, verification-plan-failure-text 136 of 136,
+    verification-plan-active-iteration 26 of 26, f198-registry-shards, ci-registry-lane-tooling 6 of 6,
+    regression-harness-isolation, full-sweep-direct-exit); the guards of new test code (reviewer-launch-stub-guard
+    17 of 17, test-home-isolation 5 of 5, no-automatic-variable-collisions 4 of 4, self-leak-lint);
+    deployed-engine-launch 13 passed and 1 skipped; self-repo-review-integrity; the structural set
+    (specify-mirror-record 6 of 6, deployed-extension-integrity 7 of 7, twin-copy-parity, ProviderMirrorParity,
+    path-identity 17 passed and 1 skipped); item-deferral-real-order 30 of 30; state-lines-nothing-writes 8 of 8;
+    cross-host-real-hook-replay.
+  - At the red commit `55ec5ebf2` in a clean clone: 2 of 2 failed, exit 1.
+- **Hook times**, through the deployed commands. On Windows: the session-start hook 14.3 s, the turn-end hook 9.4 s
+  on average over 16 runs, the prompt hook 4.6 s on average over 15 runs, 32 hooks a walk. On Linux in WSL: 4.7 s,
+  4.9 s over 12 and 3.3 s over 11, 24 hooks a walk. DRIFT-018 (b).
+- **In CI**: the suite has a row in the regression registry (`tests/f198-regression-suite.ps1`), which the existing
+  Test workflow runs on every push in its three shards on Ubuntu; no workflow changed. Its limit there is 1800 s.
+  The registry's price file belongs to the CI speed crew and is built from named green runs, so the row has no price
+  yet and is balanced at the default of 30 s. In the lane (`f207-i002-walk`) its limit is 1500 s. By the reviewer
+  session's ruling (read at 04:36 local on 2026-12-27) the crew sets the price of this one row from the first CI
+  run's measured time, inside T012; T012 is marked done after that.
+- **Not run**: macOS; the suite inside the review layout.
+- **The home hook files**: unchanged, 19 files, after each run of the walk and after the clean-clone run.
+- **Class closure**: the suite itself, in the lane and in CI on every push. T013's cases are written on it beside
+  each fix.
+- **Effort**: 2.0 points as sized; the stand-in reviewer and the route for a machine with no review runtime were
+  not foreseen at planning.
+
+### DRIFT-018 — What the walk's first layer met in the product (six findings and one check that is by design; none fixed by T012)
+
+- **Why none is fixed here**: by the maintainer's direction for this iteration nothing joins except a stop the walk
+  meets, each by the maintainer's decision. None of these stopped the walk; (d) is already T010.
+- **Placed by the reviewer session** (its message read at 04:36 local on 2026-12-27; routine rulings, not
+  approvals): (a) goes to the maintainer as a candidate for this iteration and is not fixed until the answer; (e)
+  goes after beta45 unless it sizes at a quarter point or less; (f) is a workflow change and waits for the
+  maintainer's word, asked together with the Windows zone step; (b), (c) and (g) are recorded for the release
+  after; (d) is T010.
+- **(a) The design choice is asked for in an approval's words, and the product then tells the human it approved
+  nothing.** The design-analysis template's decision line reads "approved for plan with Option X". The walk's human
+  typed that line with their option and a reason while no approval waited. The prompt hook recorded nothing, which
+  is right, and the next stop, the plan packet, was blocked once on both hosts: the turn-end hook had the agent
+  repeat, word for word, that the reply "reads as a verdict for 'plan', but NO crossing is pending right now". The
+  plan was then approved normally. The human is told off for typing the words the product's own template gave
+  them. The walk asserts today's behaviour (one block with that text) so a change is seen.
+  - What the product already has: a phrase of its own for this choice, "design decision: option N", recorded by
+    `record-design-decision.ps1`, which no approval can match. The template's line and the design gate's packet
+    check still use the older words.
+  - The smallest change, as the crew sizes it (0.5 points): the template's line and the texts that quote it give the
+    product's own decision phrase, and the design gate's packet check accepts it. No check is added. The walk case:
+    the plan stage types the template's line and the plan stop is not blocked; red today (one block), green after.
+- **(b) A hook costs seconds.** The figures are in DRIFT-017. A turn pays one prompt hook and one turn-end hook: 14 s
+  on Windows and 8 s on Linux before and after the agent's own work, on a project with one feature.
+- **(c) Starting a session asks the host program for its version. By design.** With no launch asked for, the walk's
+  stand-in logged one `claude --version`. Read, not run: it is the hook-health check's version read
+  (`scripts/internal/specrew-hook-health.ps1`, iteration 001's T007), made only when a Claude hook file is there to
+  check, with a time limit. Nothing to fix; a walk must have a stand-in on its PATH for it.
+- **(d) The retro scaffold's drafts.** After the product's retro scaffold, five `.pending` drafts lie beside the
+  retrospective (code-map, coverage-evidence, dependency-report, review-diagrams, reviewer-index). The walk's agent
+  removes them before the sync, as the CI speed crew's case does. This is D-6; T010 fixes it, and its walk case is
+  the retro stage with the drafts kept.
+- **(e) Where no review can run, the line the sign-off's refusal offers does not lead to a sign-off.** Probed once
+  in WSL, outside the suite: the refusal offered the partial sign-off line; the human typed it with a reason; the
+  same sync then exited 0 with `boundary_record_status: stage-evidence-absent`, no approval waited, and the stop was
+  blocked with "BOUNDARY NOT READY FOR A VERDICT ... none completed with validation=valid". The route the message
+  offers ends in a second refusal. The walk does not take it.
+  - The smallest change, as the crew sizes it (0.5 points, so after beta45 by the reviewer session's rule): where no
+    round has completed, the refusal does not offer the partial line and says that a round is needed. Text and one
+    test; no check is added.
+- **(f) In CI the walk's last four boundaries are not reached.** The Test workflow's Ubuntu runners have no cgroup
+  the review runtime may use. The cross-platform review-runtime job provisions one; running the walk there is a
+  workflow change, which is the maintainer's word alone. Until then the nine boundaries are reached on Windows only,
+  in the lane.
+- **(g) A project test command that needs a user-installed PowerShell module fails the round's preflight on Linux
+  with a message that does not name the cause.** The walked feature's tests were first a Pester file. In WSL the
+  round was refused with `verification-command-failed:greet-tests:diagnostics-require-command-scoped-disclosure`.
+  Pester is installed there under the user's home only, and a process started with another home does not see it
+  (checked directly). The feature's tests are now a plain script (`284626f76`). A real project on Linux would get
+  the same message.
+- **Class closure**: NONE — a record of findings; each waits for placing.
 - **Effort**: records; none.
 
 <!--
