@@ -2924,7 +2924,10 @@ function Invoke-ReviewCampaignStopHereLanding {
             if ($blocking -gt 0) {
                 return [pscustomobject]@{
                     ok = $false; reason = ('stop-here-refused-blocking-findings:blocking={0}' -f $blocking)
-                    diagnosis = ('This review round found {0} finding{1} that must be fixed before sign-off. Fix them and run another round: reply with option 1 and a new authorization reference.' -f $blocking, $(if ($blocking -eq 1) { '' } else { 's' }))
+                    # Feature 207 iteration 002 (the reviewer session's ruling, 27 Dec): the text named "option 1 and a new
+                    # authorization reference", a numbered menu that no longer exists. It names the routes that exist. What is
+                    # refused is unchanged.
+                    diagnosis = ('This review round found {0} finding{1} that must be fixed before sign-off, so this line cannot end the review. What works: fix {2} and run another round; or answer each blocking finding by its own typed line, as the review stop lists them (a finding you defer or drop by its id is closed here), and the review sign-off is then offered without this line.' -f $blocking, $(if ($blocking -eq 1) { '' } else { 's' }), $(if ($blocking -eq 1) { 'it' } else { 'them' }))
                 }
             }
 
