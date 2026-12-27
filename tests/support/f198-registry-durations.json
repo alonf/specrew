@@ -26,6 +26,15 @@
       "mode": "shard 2 of 3, ubuntu",
       "suites": 1,
       "note": "one row only, a single measurement and no median: tests/integration/lifecycle-walk-layer1.tests.ps1 (207 iteration 002 T012)"
+    },
+    {
+      "source": "ci",
+      "run": 52051745263,
+      "commit": "9595539773c021d521391e1ed90f6a81a4572efe",
+      "started_at": "2026-12-27T03:38:31Z",
+      "mode": "shard 2 of 3, ubuntu",
+      "suites": 1,
+      "note": "one row only, a single measurement and no median: tests/integration/lifecycle-walk-stored-times.tests.ps1 (207 iteration 002 T017)"
     }
   ],
   "suites": {
@@ -110,6 +119,7 @@
     "tests/integration/governed-feature-workshop-controller.tests.ps1": 5.5,
     "tests/integration/host-detection-ux.tests.ps1": 2.0,
     "tests/integration/lifecycle-walk-layer1.tests.ps1": 247.6,
+    "tests/integration/lifecycle-walk-stored-times.tests.ps1": 88.2,
     "tests/integration/multi-host-launch-path.tests.ps1": 16.4,
     "tests/integration/packaged-artifact-deploy.Tests.ps1": 25.9,
     "tests/integration/pending-verdict-stop-artifact.tests.ps1": 71.2,
