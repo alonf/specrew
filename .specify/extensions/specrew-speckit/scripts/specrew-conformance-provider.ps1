@@ -562,6 +562,53 @@ function Test-SpecrewWorkshopComplete {
     return $false
 }
 
+function Get-SpecrewWorkshopFeatureCandidates {
+    # The features a workshop question may belong to, offered to Resolve-SpecrewWorkshopQuestionPause. A name here is
+    # an offer, never a selection: the resolve validates each one as an active workshop and refuses when two are.
+    #
+    # BETA4 (B4F-007): a feature still at INTAKE - its spec is the governed not-yet-authored stub and a feature-level
+    # workshop controller exists.
+    #
+    # Feature 207 iteration 002 T023 (FR-074; that iteration's drift log, DRIFT-036): the feature the project's
+    # feature record (.specify/feature.json) names, when it has a workshop controller, whether or not its spec is
+    # written yet. On a project's second and later features the start context names the previous, closed feature
+    # until the first boundary sync. A spec written before the workshop was settled took the stub away, so the
+    # feature stopped being offered; the turn-end hook then removed the open question, and the one line the specify
+    # refusal offers ("skip the design workshop") was typed to no question. The refusal repeated with no way out.
+    # The feature record is written when the feature is created and names it from then on. Its branch is not
+    # compared with the checked-out one: that is a git call in a hook, and an offered name that is not an active
+    # workshop is not a competitor.
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [AllowNull()][string[]]$SpecPaths
+    )
+    $candidates = [System.Collections.Generic.List[string]]::new()
+    foreach ($specCandidatePath in @($SpecPaths)) {
+        if ([string]::IsNullOrWhiteSpace($specCandidatePath)) { continue }
+        try {
+            $candidateDir = Split-Path $specCandidatePath -Parent
+            if (-not (Test-Path -LiteralPath (Join-Path $candidateDir 'lens-applicability.json') -PathType Leaf)) { continue }
+            $candidateSpec = Get-Content -LiteralPath $specCandidatePath -Raw -Encoding UTF8 -ErrorAction Stop
+            if ($candidateSpec -match 'specrew:spec-not-yet-authored') { $candidates.Add((Split-Path $candidateDir -Leaf)) }
+        }
+        catch { $null = $_ }
+    }
+    try {
+        $featureRecordPath = Join-Path $ProjectRoot '.specify/feature.json'
+        if (Test-Path -LiteralPath $featureRecordPath -PathType Leaf) {
+            $featureRecord = Get-Content -LiteralPath $featureRecordPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $namedDirectory = if ($null -ne $featureRecord -and $featureRecord.PSObject.Properties['feature_directory']) { [string]$featureRecord.feature_directory } else { '' }
+            if (-not [string]::IsNullOrWhiteSpace($namedDirectory)) {
+                $namedFeature = Split-Path -Leaf $namedDirectory.Trim().TrimEnd('/', [char]92)
+                if (-not [string]::IsNullOrWhiteSpace($namedFeature) -and -not $candidates.Contains($namedFeature) -and
+                    (Test-Path -LiteralPath (Join-Path $ProjectRoot "specs/$namedFeature/lens-applicability.json") -PathType Leaf)) { $candidates.Add($namedFeature) }
+            }
+        }
+    }
+    catch { $null = $_ }
+    return $candidates.ToArray()
+}
+
 function Resolve-SpecrewWorkshopQuestionPause {
     # FR-056: controller-owned durable state is the cross-host workshop authority. Model-authored comments and
     # question-tool payloads are intentionally irrelevant: hosts may omit or swallow them. The exact active feature /
@@ -1154,19 +1201,10 @@ try {
     }
     catch { $anySpec = $false }
 
-    # BETA4 (B4F-007): features still at INTAKE - the spec is the governed not-yet-authored stub and a
-    # feature-level workshop controller exists. Reuses the $specs enumeration already taken above, so this
-    # adds no directory walk. This is the signal the workshop resolve prefers over the stale start context.
-    $workshopIntakeCandidates = @()
-    foreach ($specCandidatePath in $specs) {
-        try {
-            $candidateDir = Split-Path $specCandidatePath -Parent
-            if (-not (Test-Path -LiteralPath (Join-Path $candidateDir 'lens-applicability.json') -PathType Leaf)) { continue }
-            $candidateSpec = Get-Content -LiteralPath $specCandidatePath -Raw -Encoding UTF8 -ErrorAction Stop
-            if ($candidateSpec -match 'specrew:spec-not-yet-authored') { $workshopIntakeCandidates += (Split-Path $candidateDir -Leaf) }
-        }
-        catch { $null = $_ }
-    }
+    # The features a workshop question may belong to (Get-SpecrewWorkshopFeatureCandidates). Reuses the $specs
+    # enumeration already taken above, so this adds no directory walk. This is the signal the workshop resolve
+    # prefers over the stale start context.
+    $workshopIntakeCandidates = @(Get-SpecrewWorkshopFeatureCandidates -ProjectRoot $projectRoot -SpecPaths $specs)
 
     # Active feature ref (145 OB-1): workshop validation must scope to THIS feature, not the whole project.
     # session_state.feature_ref is canonical; fall back to the current material signal and then the discovered spec.
