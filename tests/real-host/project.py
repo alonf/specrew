@@ -30,6 +30,9 @@ SET = (
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "TERM",
 )
 
+# Programs that Specrew may start and a walk must not: other hosts, and the GitHub tool, whose sign-in the private home does not replace.
+STAND_INS = ("codex", "copilot", "gh")
+COMPILER = pathlib.Path(os.environ["SYSTEMROOT"]) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"  # part of Windows
 # The key of a real-model walk. It has its own name, so that the developer's daily tools do not pick it up.
 MODEL_KEY = "SPECREW_WALK_ANTHROPIC_API_KEY"
 
@@ -134,6 +137,32 @@ class RunRoot:
             shutil.copytree(source, target)
         return target, key
 
+    def stand_ins(self):
+        """The folder with a stand-in under each name. They are real programs: Windows finds no script when a program starts another."""
+        source = HERE / "stand_in.cs"
+        folder = self.path / "stand-ins" / hashlib.sha256(source.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:12]
+        if not all((folder / f"{name}.exe").exists() for name in STAND_INS):
+            folder.mkdir(parents=True, exist_ok=True)
+            built = folder / "stand-in.exe"
+            done = subprocess.run([COMPILER, "/nologo", f"/out:{built}", source], capture_output=True, text=True)
+            if done.returncode:
+                raise SafetyError(f"the stand-ins could not be built: {done.stdout[-500:]}")
+            for name in STAND_INS:
+                shutil.copy(built, folder / f"{name}.exe")
+        return folder
+
+    def check_stand_ins(self, env):
+        """Called before a session starts: every one of these names must lead to its stand-in."""
+        for name in STAND_INS:
+            found = shutil.which(f"{name}.exe", path=env["PATH"])
+            if not found or pathlib.Path(found).parent != self.stand_ins():
+                raise SafetyError(f"{name} does not lead to its stand-in")
+
+    def asked(self):
+        """What the stand-ins were asked, oldest first, in every walk on this run root."""
+        record = self.stand_ins() / "asked.jsonl"
+        return [json.loads(line) for line in record.read_text(encoding="ascii").splitlines()] if record.exists() else []
+
     def environment(self, module, model_url, real_model=False):
         """What the session may see. Only a real-model run gets the key, under the name the host reads."""
         env = {name: os.environ[name] for name in PASSED if name in os.environ}
@@ -150,7 +179,7 @@ class RunRoot:
             SPECREW_USER_HOME_OVERRIDE=str(home),
             SPECREW_MODULE_PATH=str(module),
             PSModulePath=str(module.parent.parent) + os.pathsep + os.environ.get("PSModulePath", ""),
-            PATH=str(npm) + os.pathsep + os.environ["PATH"],
+            PATH=os.pathsep.join([str(self.stand_ins()), str(npm), os.environ["PATH"]]),
             npm_config_prefix=str(npm),
             npm_config_cache=str(self.path / "npm-cache"),
             UV_TOOL_DIR=str(home / "uv-tools"),
@@ -169,6 +198,7 @@ class RunRoot:
 
     def create(self, module, env):
         """A new repository and home, and the packed module's own init."""
+        self.check_stand_ins(env)
         self.clear_live()
         for folder in (self.project, self.home / "npm", self.home / ".claude", self.home / "AppData/Roaming", self.home / "AppData/Local"):
             folder.mkdir(parents=True)

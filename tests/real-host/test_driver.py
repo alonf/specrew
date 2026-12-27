@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -19,6 +20,8 @@ from records import Records
 from unittest import mock
 
 IDLE = "\n ❯ \n  ? for shortcuts\n"
+# Git's own bash. The one in the Windows folder starts Linux.
+GIT_BASH = next(str(f / "bin" / "bash.exe") for f in pathlib.Path(shutil.which("git")).parents if (f / "bin" / "bash.exe").exists())
 # A first-run menu of another host. It has the same prompt mark as an idle input line. A test line typed on it changed a machine.
 SANDBOX_MENU = """  Set up the agent sandbox to protect your files and control network access.
 › 1. Set up default sandbox (requires Administrator permissions)
@@ -158,6 +161,59 @@ class SessionEnvironment(unittest.TestCase):
     def test_the_readme_lists_every_name(self):
         words = set((project.HERE / "README.md").read_text(encoding="utf-8").replace("`", " ").replace(",", " ").split())
         self.assertEqual(set(project.PASSED + project.SET) - words, set())
+
+
+class StandIns(unittest.TestCase):
+    """codex, copilot and gh in the session. Each test looks where a name leads before it calls it, so no real one can start."""
+
+    setUp = SessionEnvironment.setUp
+
+    # How a program in the session can find another one: the first answer of each is what would start.
+    LOOKUPS = {
+        "pwsh": ["pwsh", "-NoProfile", "-Command", "(Get-Command {0} -CommandType Application,ExternalScript | Select-Object -First 1).Source"],
+        "cmd": ["cmd", "/c", "where {0}"],
+        "bash": [GIT_BASH, "-lc", 'cygpath -w "$(type -p {0})"'],
+        "direct": ["cmd", "/c", "where {0}.exe"],
+    }
+    CALLS = {
+        "pwsh": ["pwsh", "-NoProfile", "-Command", "& {0} --version 'two words'; exit $LASTEXITCODE"],
+        "cmd": 'cmd /c {0} --version "two words"',  # one string: a list would escape the quotes, which cmd does not undo
+        "bash": [GIT_BASH, "-lc", "{0} --version 'two words'"],
+        "direct": ["pwsh", "-NoProfile", "-Command", "$i = [Diagnostics.ProcessStartInfo]::new('{0}'); $i.UseShellExecute = $false; "
+                   "$i.ArgumentList.Add('--version'); $i.ArgumentList.Add('two words'); $p = [Diagnostics.Process]::Start($i); $p.WaitForExit(); exit $p.ExitCode"],
+    }
+
+    def test_every_way_to_call_them_reaches_the_stand_in_and_is_recorded(self):
+        env = self.root.environment(self.module, "http://127.0.0.1:9")
+        filled = lambda command, name: command.replace("{0}", name) if isinstance(command, str) else [part.replace("{0}", name) for part in command]
+        run = lambda command, name: subprocess.run(filled(command, name), env=env, cwd=self.root.path, capture_output=True, text=True)
+        for name in ("codex", "copilot", "gh"):
+            for way in self.LOOKUPS:
+                with self.subTest(name=name, way=way):
+                    found = pathlib.Path(run(self.LOOKUPS[way], name).stdout.splitlines()[0])
+                    self.assertTrue(found.is_relative_to(self.root.path), f"{found} is a real program; it was not called")
+                    before = len(self.root.asked())
+                    done = run(self.CALLS[way], name)
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertIn("blocked", done.stderr)
+                    (entry,) = self.root.asked()[before:]
+                    self.assertEqual((entry["program"], entry["arguments"]), (name, ["--version", "two words"]))
+                    self.assertTrue(entry["time"].endswith("Z"))
+
+    def test_awkward_arguments_and_many_calls_at_once_are_kept(self):
+        env = self.root.environment(self.module, "http://127.0.0.1:9")
+        program = self.root.stand_ins() / "gh.exe"
+        self.assertEqual(self.root.asked(), [])
+        awkward = ['a "quoted" word', "C:\\x\\", "line\nbreak", "é ❯", ""]
+        subprocess.run([program, *awkward], env=env, capture_output=True)
+        self.assertEqual(self.root.asked()[0]["arguments"], awkward)
+        calls = [subprocess.Popen([program, str(n)], env=env, stderr=subprocess.DEVNULL) for n in range(12)]
+        self.assertEqual([call.wait() for call in calls], [1] * 12)
+        self.assertEqual({entry["arguments"][0] for entry in self.root.asked()[1:]}, {str(n) for n in range(12)})
+
+    def test_a_path_that_leads_to_a_real_one_is_refused(self):
+        with self.assertRaises(project.SafetyError):
+            self.root.check_stand_ins({"PATH": str(self.root.path)})
 
 
 class ModelKey(unittest.TestCase):

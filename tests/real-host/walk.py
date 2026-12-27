@@ -163,13 +163,23 @@ class Walk:
                     times.append((attached.get("hookEvent"), attached["type"], attached["durationMs"]))
         return times[since:], len(times)
 
+    def blocked(self):
+        """Logs what the stand-ins were asked since the last look, and returns all of it for this run."""
+        asked = self.root.asked()[self.asked_before:]
+        for entry in asked[self.logged:]:
+            self.event("blocked", **entry)
+        self.logged = len(asked)
+        return asked
+
     def prepare(self, case):
         """Leaves the live folder at the case's start, and returns True when a host conversation is to be continued."""
         start = case["start"]
         if start["from"] == "new":
             began = time.time()
             env = self.root.environment(self.module, "http://127.0.0.1:9")
-            self.event("init", seconds=round(time.time() - began, 1), text=self.root.create(self.module, env)[-3000:])
+            text = self.root.create(self.module, env)[-3000:]
+            self.event("init", seconds=round(time.time() - began, 1), text=text)
+            self.blocked()
             return False
         if not self.root.saved(self.key, start["case"], start["after"]).exists():
             print(f"  no saved {start['case']} after {start['after']} for this module: running it first")
@@ -212,12 +222,14 @@ class Walk:
             place = [t["id"] for t in case["turns"]].index(after) + 1
             case = {**case, "start": {"from": "case", "case": case["id"], "after": after}, "turns": case["turns"][place:]}
         result = {"case": case["id"], **self.identity(), "partial": bool(until or after), "turns": [], "exit": HELD}
+        self.asked_before, self.logged = len(self.root.asked()), 0
         model = terminal = agent = None
         try:
             resume = self.prepare(case)
             model = FakeModel(self.event)
             env = self.root.environment(self.module, model.url)
             self.root.check()
+            self.root.check_stand_ins(env)
             terminal = Terminal(HOST + (["--continue"] if resume else []), str(self.root.project), env, self.event)
             terminal.wait_first_prompt()
             agent = Agent(self.root.project, self.module, self.root.path / "agent-scripts", self.records, model, self.allowed)
@@ -258,6 +270,7 @@ class Walk:
                 terminal.stop()
             if model:
                 model.close()
+            result["blocked"] = self.blocked()
         (self.folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
         return result
 
@@ -281,6 +294,7 @@ class Walk:
         if model.failure():
             checks.insert(0, {"item": "agent part", "expected": "no error", "found": model.failure(), "held": False})
         times, hooks = self.hook_times(hooks)
+        self.blocked()
         entry = {
             "id": turn["id"],
             "seconds": seconds,
@@ -334,6 +348,9 @@ def main():
     for case in cases:
         print(f"{case['id']}")
         result = Walk(root, options.module, folder / case["id"], options.work_around).run(case, after=options.after)
+        calls = [" ".join([entry["program"], *entry["arguments"]]) for entry in result["blocked"]]
+        for call in dict.fromkeys(calls):
+            print(f"  blocked {call} (x{calls.count(call)})")
         for name, covers in result["workarounds"].items():
             print(f"  worked around {name}: {covers}")
         worst = worst or result["exit"]
