@@ -1,5 +1,6 @@
 """Runs one case, or a named set of cases, against a packed Specrew module on the real host. See README.md."""
 import argparse
+import dataclasses
 import datetime
 import json
 import os
@@ -78,6 +79,7 @@ def load_case(name):
     need(not set(case) - {"schema", "id", "about", "start", "turns", "end"}, "unknown key")
     start = case.get("start", {})
     need(start.get("from") in ("new", "case"), "start.from must be new or case")
+    need("module" not in start or (start["from"], start["module"]) == ("case", "earlier"), "start.module can only be earlier, on a stored start")
     need(start["from"] == "new" or (start.get("case") and start.get("after")), "a stored start needs case and after")
     need(case.get("turns"), "no turns")
     seen = set()
@@ -133,13 +135,37 @@ def line_of(turn, records, outputs):
     return " ".join(filter(None, ["approved for " + turn["approve"], turn.get("with")]))
 
 
+@dataclasses.dataclass(frozen=True)
+class Module:
+    """A packed module in the run root, with the workarounds that it needs. They belong to this module: another one in the run never gets them."""
+
+    path: pathlib.Path
+    content: str
+    version: str
+    build: str | None
+    allowed: tuple
+
+    def facts(self):
+        return {"version": self.version, "build": self.build, "content": self.content}
+
+
+def packed(root, source, allowed=()):
+    path, content = root.module(source)
+    manifest = (path / "Specrew.psd1").read_text(encoding="utf-8-sig")
+    field = lambda name: (re.search(rf"(?m)^\s*{name}\s*=\s*['\"]([^'\"]*)['\"]", manifest) or [None, ""])[1]
+    version = "-".join(filter(None, [field("ModuleVersion"), field("Prerelease")]))
+    stamp = path / "build-stamp.json"
+    build = json.loads(stamp.read_text(encoding="utf-8-sig")).get("commit") if stamp.is_file() else None
+    return Module(path, content, version, build, tuple(allowed))
+
+
 class Walk:
-    def __init__(self, root, module_source, folder, allowed=()):
+    def __init__(self, root, module, folder, earlier=None):
+        """`earlier` is the module that made the project, for a case that starts with "module": "earlier"."""
         self.root = root
-        self.allowed = allowed
+        self.module, self.earlier = module, earlier
         self.folder = folder
         self.folder.mkdir(parents=True)
-        self.module, self.key = root.module(module_source)
         self.log = open(folder / "log.jsonl", "w", encoding="utf-8")
         self.records = Records(root.project)
 
@@ -149,15 +175,10 @@ class Walk:
 
     def identity(self):
         """What was walked, and where: enough to tell which driver and package a result belongs to."""
-        manifest = (self.module / "Specrew.psd1").read_text(encoding="utf-8-sig")
-        field = lambda name: (re.search(rf"(?m)^\s*{name}\s*=\s*['\"]([^'\"]*)['\"]", manifest) or [None, ""])[1]
-        version = "-".join(filter(None, [field("ModuleVersion"), field("Prerelease")]))
-        stamp = self.module / "build-stamp.json"
-        build = json.loads(stamp.read_text(encoding="utf-8-sig")).get("commit") if stamp.is_file() else None
-        env = self.root.environment(self.module, "http://127.0.0.1:9")
+        env = self.root.environment(self.module.path, "http://127.0.0.1:9")
         host = subprocess.run([shutil.which(HOST[0]), "--version"], cwd=self.root.path, env=env, capture_output=True, text=True).stdout.strip()
         offset = datetime.datetime.now().astimezone().strftime("%z")
-        return {"driver": DRIVER, "module": {"version": version, "build": build, "content": self.key}, "host": host, "utc_offset": offset}
+        return {"driver": DRIVER, "module": self.module.facts(), "host": host, "utc_offset": offset}
 
     def hook_times(self, since):
         """The host records each hook's duration in its conversation file."""
@@ -177,9 +198,12 @@ class Walk:
         self.logged = len(asked)
         return asked
 
+    def agent(self, model):
+        return Agent(self.root.project, self.module.path, self.root.path / "agent-scripts", self.records, model, self.module.allowed)
+
     def check_authority(self):
         """Without campaign authority, Specrew's stop hook can start a review through WMI: outside the job, the private home and the stand-ins."""
-        mode = self.root.review_authority(self.module, self.root.environment(self.module, "http://127.0.0.1:9"))
+        mode = self.root.review_authority(self.module.path, self.root.environment(self.module.path, "http://127.0.0.1:9"))
         if mode != "campaign":
             raise Refused(
                 f"review authority in this module is {mode or 'not set'}, not campaign: a review could then run outside the walk, "
@@ -197,25 +221,28 @@ class Walk:
         start = case["start"]
         if start["from"] == "new":
             began = time.time()
-            env = self.root.environment(self.module, "http://127.0.0.1:9")
-            text = self.root.create(self.module, env)[-3000:]
+            env = self.root.environment(self.module.path, "http://127.0.0.1:9")
+            text = self.root.create(self.module.path, env)[-3000:]
             self.event("init", seconds=round(time.time() - began, 1), text=text)
             self.blocked()
             return False
-        if not self.root.saved(self.key, start["case"], start["after"]).exists():
+        maker = self.earlier if start.get("module") == "earlier" else self.module
+        if maker is None:
+            raise BadCase("this case starts from a project of an earlier module, and the run names none")
+        if not self.root.saved(maker.content, start["case"], start["after"]).exists():
             print(f"  no saved {start['case']} after {start['after']} for this module: running it first")
             earlier = load_case(start["case"])
             if start["after"] not in [t["id"] for t in earlier["turns"]]:
                 raise BadCase(f"{start['case']} has no turn {start['after']}")
-            result = Walk(self.root, self.module, self.folder / "earlier", self.allowed).run(earlier, until=start["after"])
+            result = Walk(self.root, maker, self.folder / "earlier").run(earlier, until=start["after"])
             if result["exit"]:
                 raise RuntimeError(f"the earlier case ended with {result['exit']}")
-        self.root.restore(self.key, start["case"], start["after"])
+        self.root.restore(maker.content, start["case"], start["after"])
         self.root.check()
         for change in start.get("change", []):
             self.change(change)
         if start.get("commit"):
-            env = self.root.environment(self.module, "http://127.0.0.1:9")
+            env = self.root.environment(self.module.path, "http://127.0.0.1:9")
             self.root.powershell(["-Command", "git add -A; git commit -q -m 'the state this case starts from'"], env)
         return True
 
@@ -250,12 +277,12 @@ class Walk:
             resume = self.prepare(case)
             self.reviews_before = self.root.detached_reviews()
             model = FakeModel(self.event)
-            env = self.root.environment(self.module, model.url)
+            env = self.root.environment(self.module.path, model.url)
             self.root.check()
             self.root.check_stand_ins(env)
             terminal = Terminal(HOST + (["--continue"] if resume else []), str(self.root.project), env, self.event)
             terminal.wait_first_prompt()
-            agent = Agent(self.root.project, self.module, self.root.path / "agent-scripts", self.records, model, self.allowed)
+            agent = self.agent(model)
             _, hooks = self.hook_times(0)
             for turn in case["turns"]:
                 entry, hooks = self.turn(turn, terminal, model, agent, env, hooks)
@@ -268,7 +295,7 @@ class Walk:
                     result["exit"] = FAILED
                 if bad or self.detached():
                     break
-                self.root.save(self.key, case["id"], turn["id"])
+                self.root.save(self.module.content, case["id"], turn["id"])
                 if turn["id"] == until:
                     break
             result["left_cleanly"] = terminal.close()
@@ -373,10 +400,11 @@ def main():
     before = machine_state()
     print(f"driver {(DRIVER['commit'] or 'without a commit')[:9]}{'' if DRIVER['committed'] else ', NOT AS COMMITTED'}; content {DRIVER['content']}")
     worst, left = HELD, 0
+    module = packed(root, options.module, options.work_around)
     folder = root.path / "runs" / time.strftime("%Y%m%d-%H%M%S")
     for case in cases:
         print(f"{case['id']}")
-        result = Walk(root, options.module, folder / case["id"], options.work_around).run(case, after=options.after)
+        result = Walk(root, module, folder / case["id"]).run(case, after=options.after)
         calls = [" ".join([entry["program"], *entry["arguments"]]) for entry in result["blocked"]]
         for call in dict.fromkeys(calls):
             print(f"  blocked {call} (x{calls.count(call)})")

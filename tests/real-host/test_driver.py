@@ -229,7 +229,7 @@ class WrapUp(unittest.TestCase):
         (self.authority.parent / "review-authority-mode.json").write_text(text)
 
     def walk(self, does=""):
-        one = walk.Walk(self.root, self.source, self.root.path / "runs" / f"{time.time_ns():x}")
+        one = walk.Walk(self.root, walk.packed(self.root, self.source), self.root.path / "runs" / f"{time.time_ns():x}")
         self.addCleanup(one.log.close)
 
         def prepare(case):
@@ -300,7 +300,7 @@ class WrapUp(unittest.TestCase):
         left = [{"program": "pwsh.exe", "started": "2026-01-01T00:00:00Z"}] * 2
         result = {"exit": 0, "blocked": [], "workarounds": {}, "left_running": left, "detached_reviews": []}
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
-        with mock.patch.multiple(walk, Walk=mock.DEFAULT, RunRoot=mock.DEFAULT, machine_state=lambda: [], load_case=lambda name: {"id": name}) as fakes:
+        with mock.patch.multiple(walk, Walk=mock.DEFAULT, RunRoot=mock.DEFAULT, packed=mock.DEFAULT, machine_state=lambda: [], load_case=lambda name: {"id": name}) as fakes:
             fakes["RunRoot"].return_value.path = self.root.path
             fakes["Walk"].return_value.run.return_value = result
             with mock.patch.object(sys, "argv", ["walk.py", "--module", "m", "--case", "c"]), mock.patch.object(sys, "stdout", out):
@@ -637,6 +637,48 @@ class Workarounds(unittest.TestCase):
             self.assertTrue(plain.work_around("review-block"))
             self.assertTrue(asked.work_around("retro-pending-drafts"))
             self.assertEqual((plain.used, asked.used), (["review-block"], ["retro-pending-drafts"]))
+
+
+class TwoModules(unittest.TestCase):
+    """A case can start from a project that an earlier module made."""
+
+    CASE = {"id": "second", "start": {"from": "case", "case": "nine-stages", "after": "ask", "module": "earlier"}, "turns": []}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = project.RunRoot(pathlib.Path(folder.name) / "r")
+        self.addCleanup(self.root.close)
+        self.earlier = self.pack(folder.name, "earlier", ["retro-pending-drafts"])
+        self.candidate = self.pack(folder.name, "candidate")
+
+    def pack(self, folder, build, allowed=()):
+        source = pathlib.Path(folder) / build / "Specrew"
+        source.mkdir(parents=True)
+        (source / "Specrew.psd1").write_text("@{\n    ModuleVersion = '0.0.1'\n}\n")
+        (source / "build-stamp.json").write_text(json.dumps({"commit": build}))
+        return walk.packed(self.root, source, allowed)
+
+    def second(self, **more):
+        one = walk.Walk(self.root, self.candidate, self.root.path / "runs" / f"{time.time_ns():x}", **more)
+        self.addCleanup(one.log.close)
+        return one
+
+    def test_each_half_has_only_its_own_workarounds(self):
+        one = self.second(earlier=self.earlier)
+        with mock.patch.object(walk, "Walk") as first, mock.patch("builtins.print"):
+            first.return_value.run.return_value = {"exit": walk.FAILED}
+            with self.assertRaisesRegex(RuntimeError, "earlier case"):
+                one.prepare(self.CASE)
+        self.assertIs(first.call_args.args[1], self.earlier)
+        self.assertEqual((self.earlier.allowed, one.module.allowed), (("retro-pending-drafts",), ()))
+        agent = one.agent(model=None)
+        self.assertFalse(agent.work_around("retro-pending-drafts"))
+        self.assertEqual(agent.module, self.candidate.path.as_posix())
+
+    def test_a_case_with_an_earlier_module_needs_one(self):
+        with self.assertRaisesRegex(walk.BadCase, "earlier module"):
+            self.second().prepare(self.CASE)
 
 
 class ModelServer(unittest.TestCase):

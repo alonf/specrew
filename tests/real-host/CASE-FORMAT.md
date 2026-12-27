@@ -47,6 +47,7 @@ and what must be true in the stored records afterwards. JSON, because Python and
 - `{"from": "new"}`: the driver creates a project and a private home, and runs the packed module's init there.
 - `{"from": "case", "case": ..., "after": <turn id>}`: a stored project. The driver saves the project **and** its home after that turn
   and restores both at the same path. If no saved copy exists for this exact module package, it runs the earlier case first.
+  `"module": "earlier"` on this start means that an earlier module made the project. Each module has its own workarounds.
 - `change` then makes the bad state: `write` (path and `text`), `delete` (path), or `json` (path, `set`: key path to value). `commit: true`
   on the start commits the change.
 
