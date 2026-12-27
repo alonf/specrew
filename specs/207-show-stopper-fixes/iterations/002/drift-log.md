@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 26
-**Resolution rate**: 88% (23/26 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 27
+**Resolution rate**: 89% (24/27 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1450,6 +1450,103 @@ with the finding about the closing step recorded for the maintainer's decision; 
   engine writes and at the hook, where E219 was met, so a field the landing reads and no writer writes fails
   there.
 - **Effort**: 1.0 as sized.
+
+### DRIFT-027 — T006: the review sign-off is offered after every open finding of the last round is deferred by the human's typed lines, and the preflight-only sync reaches the sign-off gate (implementation record)
+
+- **Reproduced first, through the boundary sync itself**: `d16e3bd1f`,
+  `tests/integration/signoff-after-typed-deferrals.tests.ps1`, red 8 of 21 on Windows and on Linux in WSL. The
+  fixture: a project in its implement window with a real authority store and a review budget of two rounds;
+  the last round finds one major finding and spends the budget; the stop is written by the engine's own writer
+  (`Add-ReviewCampaignRoundPause`). "defer finding <id> to the next release" goes through the prompt hook's
+  capture in a child process, with the host's record of the typed message, and the review command lands it in
+  its own process with only reviewer stubs on its PATH. The review record is then committed, a change of
+  records only, and the sign-off is asked of the project's entry script for the boundary sync, in its own
+  process, preflight-only and for real.
+  - What the sync printed, as the human met it on iteration 001 of this feature (DRIFT-095 there): exit 1,
+    `review-signoff refused (records-only-delta-over-non-authorizing-result)`, and the partial sign-off line
+    asked for. The campaign's finding ledger held nothing open at that moment.
+  - What the preflight-only run printed with the major finding left open: exit 0, `"success": true`. The sync
+    itself then refused. The preflight-only run returned before the sign-off gate.
+  - The same at the gate, on a real repository and store, in `tests/unit/review-end-one-approval.Tests.ps1`
+    (seven cases added): red 4 of 19.
+- **The cause**: two rules of the sign-off gate ask whether a findings result still has a blocking or major
+  finding open: the release at the reviewed files, and the records-only rule that keeps a review across a change
+  of records. Both read the result's own stored list, where a finding is open for ever. The human's typed
+  "defer finding" or "drop finding" line closes the finding in the campaign's finding ledger, which the review
+  loop reads and these two rules did not. So the loop said the review had ended clean and the sign-off said that
+  the same result signs nothing off.
+- **The fix** (`37eda9997`, 21 of 21 and 19 of 19): one definition,
+  `Test-ReviewCampaignResultHasGatingFindingOpen`: a finding the result lists as open counts only while the
+  ledger still holds it open. Both rules use it. When the ledger cannot be read the result's list decides, as
+  before. It loosens one comparison and adds no rule, form or typed line.
+- **The preflight-only run**: for `review-signoff` it now runs the sign-off gate, read-only. It reaches the
+  same decision as the sync, counts a typed partial sign-off already on record as the sync counts it, and writes
+  nothing: no override request, no decision record, no listing, and no finalization fact (a `-NoPublish` switch
+  through the gate's decision). A refusal says "would be refused", that it was the preflight-only run and that
+  nothing was written. The suite compares the project's files before and after.
+- **Not changed, each a control**: one of two major findings deferred still refuses; a finding answered with
+  "fix finding" stays open in the ledger and still refuses; code changed after the deferral still refuses
+  (`latest-result-not-current`); a require-correction on the result still blocks; a findings verdict that lists
+  no finding still refuses.
+- **A blocking finding deferred by its own typed line no longer holds the sign-off**, because both rules now
+  follow the ledger. The stop offers "defer finding <id>" and "drop finding <id>" for any open finding and says
+  that the line closes it here, and the review loop already read the ledger that way, so the two no longer
+  disagree. The line that ends a review without naming a finding still refuses a blocking one (DRIFT-026).
+  Reported to the reviewer session before the push as a point for a ruling; it is one line to keep blocking
+  findings out of the rule. Ruled by the reviewer session: kept, because FR-064 says "every open finding" with no
+  exception by severity and Amendment 3 retired FR-031; reported by them to the maintainer as a point he can
+  reverse.
+- **What the sign-off shows of a deferred finding: nothing** (measured on `37eda9997`, one blocking finding
+  deferred, the review record committed, the sync exit 0). The stored listing
+  (`review-signoff-listing.json`) has `"items": []`; the listing renders no line; the packet's file carries
+  only the coverage line. The deferral is in the store, with its destination and the typed turn's identity.
+  The listing has three kinds (still open, follow-up, demoted) and a deferred or dropped gating finding is none
+  of them. Naming it with its destination is FR-032, which the plan placed after this iteration (the fifth
+  decision). This was already so for a deferred major whenever the partial sign-off line was used. The
+  reviewer session had made the severity in the listing a condition of keeping blocking findings in the rule;
+  given three choices (push as built; keep blocking findings out until FR-032; bring FR-032's listing half
+  into this iteration) it ruled the first, withdrew the condition as FR-032 under another name, and took the
+  third to the maintainer with its recommendation. Until he answers, FR-032 stays where the plan has it.
+- **Outside the plan row's files**: the fix also changes
+  `scripts/internal/continuous-co-review/signoff-gate-wiring.ps1`, which the row does not list. The
+  preflight-only run cannot reach the gate without it: the wiring is where the gate's request, record and
+  listing are written, and where they are now left unwritten.
+- **Not the layer 1 driver**: the plan said that a reproduction uses the walk driver. This one uses a light
+  fixture and the real entry script of the sync, because the walk takes about 670 s for two hosts and the suite
+  has to fit the lane. The walk case of T013 for this refusal is group 2 of the suite: from the refused state
+  (every finding deferred, the review record committed) run the sign-off sync and reach the next step, the
+  review sign-off offered. That group is the only place the walk case lives today: it proves that the sync
+  does it, not that a human path on a real host does. Whether a real-host case under `tests/real-host/cases/207/`
+  can carry the typed deferral depends on the driver being able to end a round with a gating finding; it is
+  asked at T014 and T014's record says whether it is carried or left as a named gap.
+- **Observed, not changed**: at the reviewed files, the stop of a round that spent the budget stays open after
+  every finding is deferred, and the gate answers `human-pause-decision-outstanding` there. The human is not
+  left without a line that works: the refusal gives the partial sign-off sequence, and once the review record
+  is committed, which the sign-off needs anyway, the sync passes (measured for a major and for a blocking
+  finding). Recorded for the bug list.
+- **The stop's other line after a deferral** (probed in T005's fixture, which has a verification plan; this
+  suite's fixture has none and cannot land that line): with a major finding deferred first, "stop the review
+  here" still ends the review (exit 0, "review sign-off is complete"). With a blocking finding deferred first
+  it refuses, `stop-here-refused-blocking-findings:blocking=1`: its check counts the round's own list, not the
+  ledger, and its text tells the human to "reply with option 1 and a new authorization reference", a menu that
+  no longer exists. The human is not stuck there (the review record and the sign-off sync work, as above). A
+  finding for the bug list, reported to the reviewer session; not changed here. The major case is pinned in
+  T005's suite by the follow-up to this task.
+- **The suite starts no npm**: the sync's lint step starts npx when a Markdown file has changed. None has in
+  the fixture, and the sync's child process finds a stand-in for npx and npm first on its PATH.
+- **Runs** on `37eda9997`: the suite 21 of 21 on Windows (about 120 s) and on Linux in WSL (38 s); the gate's cases 19 of 19; the 86 neighbours in a clean clone of the commit, 86 of 86 exit 0 (T005's 59 and 27 more that touch the sign-off gate, the boundary sync and its preflight-only run; the structural set and the lane and registry guards are among them). The home
+  hook files matched their record (19 files). Not run: macOS; the suites inside the review layout; the seven
+  suites that start a Specrew session, an update or an init; the five suites of DRIFT-024.
+- **The lane and the registry**: the suite is in lane `f207-i002-suites` and in the CI registry since
+  `d16e3bd1f`. The lane's seven suites take about 470 s, so its limit went from 480 s to 720 s in the same
+  commit. If the lane needs more after this it is split, not raised again (the reviewer session's note). The
+  registry row has no price until its first CI run.
+- **The ledger**: T006 was marked in progress through the task writer before the work (15:03 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the suite, in lane `f207-i002-suites` and in the CI registry, asks the sync itself, so a
+  rule of the gate that reads the result's list where the ledger has the answer fails there; and the
+  preflight-only run is compared with the sync in both directions (ready, and refused for the same reason).
+- **Effort**: 1.5 as sized.
 
 <!--
   Every new ### DRIFT-... event includes:
