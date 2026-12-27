@@ -22,15 +22,16 @@
 
 ## Summary
 
-**Total drift events**: 15
-**Resolution rate**: 80% (12/15 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 16
+**Resolution rate**: 88% (14/16 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
 driver; DRIFT-009, the task ids kept and the task list written so that they cannot be misread; DRIFT-010, the
 lint scope before a push; DRIFT-012, T001 done; DRIFT-002 open until the two findings' recorded destination agrees
 with the maintainer's decision; DRIFT-011 open until T003's and T005's reproductions; DRIFT-013, fixed by T021
-on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015 open until the cap returns to 20)
+on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015, the suite's fixture changed and green at 21.25
+and at 20; DRIFT-016, the maintainer's word to continue, with a note owed by the retrospective)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -587,7 +588,7 @@ on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015 open until the cap
 - **Class closure**: the new suite, as in DRIFT-013.
 - **Effort**: 0.5 points, as sized.
 
-### DRIFT-015 — A release-gate suite fails on this branch while the cap is not 20 (found at T021; open)
+### DRIFT-015 — A release-gate suite failed on this branch while the cap is not 20 (found at T021; its fixture changed)
 
 - **What was seen**: `tests/integration/validator-hardening-iteration1.ps1` fails one case,
   'grandfathered-legacy-pass', before and after T021: 8 pass and 1 fails in the real checkout on `6c16c2c95` and on
@@ -600,8 +601,54 @@ on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015 open until the cap
 - **Expected to clear** when the cap is restored to 20 at this iteration's close, which is already an obligation
   (`f207-i002-cap-revert-obligation`). Not verified. Other suites of the release list may read the cap the same
   way; they were not run.
-- **Class closure**: NONE — a side effect of this iteration's cap; a suite that copies the live project
-  configuration into its fixture is a finding for the release after.
+- **Resolved on the maintainer's instruction** of 2026-12-27 (DRIFT-016: resolve and rerun it against the approved
+  size, do not assume or suppress its failure). The crew's expectation above, that it would clear with the cap, was
+  not relied on.
+  - What was wrong: the fixture, not the rule. The harness writes feature 013's stored plan (capacity 20) into the
+    workspace as an executing iteration and copies the live `.specrew` folder beside it. The validator's rule for an
+    executing iteration is that the plan states the configured capacity; that rule is the intended one and is not
+    changed or switched off.
+  - The change (`8a6b44aa3`, test only): the fixture plan states the capacity the copied configuration holds, in its
+    Capacity line and its Effort Model row. A plan template the two replacements no longer match throws. No
+    expectation of any case changed.
+  - Runs: in the real checkout at capacity 21.25, 9 cases pass, exit 0 (before: 8 pass, 1 fails, exit 1). In the
+    crew's scratch clone of `8a6b44aa3` with the configured capacity edited to 20 there, 9 cases pass, exit 0.
+  - The case 'canonical-pass' of the same suite passed before the change with the same plan of 20. Why was not
+    traced; with the change its plan states the configured capacity as well.
+- **The other suites that copy the live `.specrew` folder into a fixture** (five by a search of `tests/`), run or
+  already run on this branch at capacity 21.25:
+  - `tests/integration/validate-governance-changed-only.tests.ps1`: passes (DRIFT-014's forty).
+  - `tests/integration/substantive-interaction-model-boundary-discipline-test.ps1`: passes, exit 0.
+  - `tests/unit/live-engine-hook-root.tests.ps1`: not run; it matched the search but builds its own `.specrew`
+    folder and names no plan.
+  - `tests/integration/substantive-interaction-model-iteration2.ps1`: fails, exit 1, on another cause: "Docs/template
+    truth scenario missing expected pattern 'Feature 016 Interaction Model'" in `README.md`. The pattern is absent
+    from `README.md` on `origin/main` as well, and the suite is not in the release-gate list. Not this iteration's,
+    and not touched.
+  - The release-gate list holds about 400 suites; the rest of it was not run for this entry.
+- **Class closure**: NONE — the one fixture is repaired; a guard against any suite judging a fixture by the live
+  project configuration is a finding for the release after.
+- **Effort**: about 0.1 point, test only, outside the task table.
+
+### DRIFT-016 — The maintainer's word to continue to the review boundary; the size is accepted, and the retrospective owes a note (records)
+
+- **The words**, typed in the crew's window at 02:20 local on 2026-12-27 (spec.md, the eighth decision):
+  "The owner says yes: continue the remaining iteration 002 tasks in planned order, starting with fast-walk then
+  blockers. Resume under the previously agreed conditions for local work and pushes, stopping at the review
+  boundary; no merge, tag, release or deployment. The owner approves the small size overrun: iteration size can
+  differ from plan. Note in the retrospective that it was a little too large and take this into account in the next
+  planning. Resolve and rerun the release-checklist test against the approved size and intended policy/fixture; do
+  not assume or suppress its failure. Report actual results."
+- **What follows from them**, as the crew reads them:
+  - The remaining tasks run in the plan's order: T012 (the walk's first layer) first, then T017, then the blockers
+    T002 to T011 with their walk cases, T019, T015, T020, T014 and T016.
+  - Pushes go by the maintainer's push word of 2026-12-26 and the reviewer session's push-evidence ruling.
+  - The crew stops at the review boundary. No merge, tag, release or deployment.
+  - The size: 21.25 against the default of 20 is accepted. No task joins by these words.
+- **Owed by the retrospective of iteration 002**: the note that the iteration was a little too large, and that the
+  next planning takes it into account. It is carried here until the retrospective is written.
+- **The release-gate suite**: DRIFT-015.
+- **Class closure**: NONE — a decision record; the retrospective's note is the closure of the size question.
 - **Effort**: records; none.
 
 <!--

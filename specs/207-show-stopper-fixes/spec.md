@@ -115,6 +115,20 @@ afterward; no later tasks, merge, release, or deployment."
 
 It is FR-072, at 0.5, and the iteration's cap is 21.25.
 
+**The eighth decision, on continuing and on the size.** After T021 was pushed and green, the maintainer typed in
+the crew's window at 02:20 local on 2026-12-27:
+
+"The owner says yes: continue the remaining iteration 002 tasks in planned order, starting with fast-walk then
+blockers. Resume under the previously agreed conditions for local work and pushes, stopping at the review
+boundary; no merge, tag, release or deployment. The owner approves the small size overrun: iteration size can
+differ from plan. Note in the retrospective that it was a little too large and take this into account in the next
+planning. Resolve and rerun the release-checklist test against the approved size and intended policy/fixture; do
+not assume or suppress its failure. Report actual results."
+
+No requirement is added or changed by it. The iteration stays at 21.25 of its 21.25; the default of 20 is restored
+when it closes, as before. The retrospective of iteration 002 owes the note about its size (iteration 002's drift
+log, DRIFT-016).
+
 **What changes in this specification.**
 
 - **New**: FR-059 to FR-072, under "Amendment 3" in the requirements below.

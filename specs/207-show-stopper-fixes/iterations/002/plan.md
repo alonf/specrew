@@ -115,8 +115,20 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
   "The owner approves fixing DRIFT-013 now as recommended by the red review session, at 0.5 points, raising the
   iteration cap to 21.25. Verify the product fix, then push the approved 207 work to its intended branch. Stop
   afterward; no later tasks, merge, release, or deployment."
-  It is T021 (FR-072), done next after T001. The maintainer's instruction to stop after it stands: no later task
-  starts without their word.
+  It is T021 (FR-072), done next after T001.
+- **The word to continue, and the size.** The maintainer's words, typed in the crew's window at 02:20 local on
+  2026-12-27 (spec.md, the eighth decision):
+  "The owner says yes: continue the remaining iteration 002 tasks in planned order, starting with fast-walk then
+  blockers. Resume under the previously agreed conditions for local work and pushes, stopping at the review
+  boundary; no merge, tag, release or deployment. The owner approves the small size overrun: iteration size can
+  differ from plan. Note in the retrospective that it was a little too large and take this into account in the next
+  planning. Resolve and rerun the release-checklist test against the approved size and intended policy/fixture; do
+  not assume or suppress its failure. Report actual results."
+  The crew's reading: the remaining tasks run in this plan's order (T012; T017; T002 to T011 with their walk cases;
+  T019; T015; T020; T014; T016) under the push conditions of 2026-12-26, up to the review boundary, where the crew
+  stops. The size of 21.25 against the default of 20 is accepted, and a small difference between planned and actual
+  size needs no further decision; no task joins by it. The retrospective owes the note that the iteration was a
+  little too large, for the next planning (drift log, DRIFT-016).
 
 **Order and dependencies.**
 
