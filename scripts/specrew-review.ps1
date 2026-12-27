@@ -1418,17 +1418,27 @@ if ($Live) {
             $staleStepRecord = $null
             try { $staleStepRecord = (Get-SpecrewWorkingBoundaryReading -ProjectRoot $resolvedProjectPath).Stale } catch { $staleStepRecord = $null }
             if ($null -ne $staleStepRecord -and [string]$staleStepRecord.LastAuthorized -ceq 'before-implement') {
-                try {
-                    $stepRepairOutput = @(Invoke-SpecrewBoundaryStateSync -ProjectPath $resolvedProjectPath -BoundaryType 'before-implement' -FeatureRef ([string]$FeatureId) 6>&1 3>$null)
-                    $stepRepairLine = @($stepRepairOutput | Where-Object { $_ -is [System.Management.Automation.InformationRecord] -and ([string]$_) -match '^Specrew repaired an out-of-date step record' } | Select-Object -First 1)
-                    if (-not $Json -and -not $Quiet) {
+                # The sync's warnings are the human's to read: the command ran the sync in their place, so a warning it
+                # raised (a lint step that did not run, a record it could not write) is shown, never dropped - also when the
+                # sync is then refused, so its lines are taken as they come. Its other lines are the sync's own summary of a
+                # step the human did not ask to see; only the repair line is kept.
+                $stepRepairRecords = [System.Collections.Generic.List[object]]::new()
+                $stepRepairFailure = $null
+                try { Invoke-SpecrewBoundaryStateSync -ProjectPath $resolvedProjectPath -BoundaryType 'before-implement' -FeatureRef ([string]$FeatureId) 6>&1 3>&1 | ForEach-Object { $stepRepairRecords.Add($_) } }
+                catch { $stepRepairFailure = [string]$_.Exception.Message }
+                $stepRepairLine = @($stepRepairRecords | Where-Object { $_ -is [System.Management.Automation.InformationRecord] -and ([string]$_) -match '^Specrew repaired an out-of-date step record' } | Select-Object -First 1)
+                $stepRepairWarnings = @($stepRepairRecords | Where-Object { $_ -is [System.Management.Automation.WarningRecord] } | ForEach-Object { [string]$_.Message })
+                if (-not $Json -and -not $Quiet) {
+                    if ($null -eq $stepRepairFailure) {
                         if ($stepRepairLine.Count -gt 0) { Write-Host ([string]$stepRepairLine[0]) -ForegroundColor Cyan }
                         Write-Host 'That was the before-implement sync, run for you before the review. It wrote its usual record lines (the decisions ledger, and the plan and state lines of that iteration); they are uncommitted and belong with the review record.' -ForegroundColor Cyan
                     }
+                    else { Write-Host ('Specrew tried to bring the out-of-date step record up to date before the review and the before-implement sync did not go through: {0}' -f $stepRepairFailure) -ForegroundColor Yellow }
+                    foreach ($stepRepairWarning in $stepRepairWarnings) { Write-Host ('That sync warned: {0}' -f $stepRepairWarning) -ForegroundColor Yellow }
                 }
-                catch {
-                    if (-not $Json -and -not $Quiet) { Write-Host ('Specrew tried to bring the out-of-date step record up to date before the review and the before-implement sync did not go through: {0}' -f $_.Exception.Message) -ForegroundColor Yellow }
-                    else { [Console]::Error.WriteLine('[specrew-review] WARN STALE_STEP_RECORD_NOT_REPAIRED ' + $_.Exception.Message) }
+                else {
+                    if ($null -ne $stepRepairFailure) { [Console]::Error.WriteLine('[specrew-review] WARN STALE_STEP_RECORD_NOT_REPAIRED ' + $stepRepairFailure) }
+                    foreach ($stepRepairWarning in $stepRepairWarnings) { [Console]::Error.WriteLine('[specrew-review] WARN STALE_STEP_RECORD_SYNC_WARNED ' + $stepRepairWarning) }
                 }
             }
             # Feature 203 T008: one launch per invocation, paid for by the review budget. A run that brings back no complete
