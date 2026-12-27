@@ -3383,6 +3383,20 @@ function Get-SpecrewCloseoutHardeningMintReading {
     return $reading
 }
 
+function Get-SpecrewItemDeferralLineForm {
+    # Feature 207 iteration 002 T003 (FR-061): the form of the human's typed item deferral, written once. The messages
+    # that name the line take it from here - the deferral's own refusals and the closeout's hardening refusal - so the
+    # text a human is given is the text the prompt hook takes (Get-SpecrewItemDeferralShape, the human authority store;
+    # tests/integration/hardening-deferral-one-definition.tests.ps1 types the refusal's line through the hook).
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$ItemKind)
+    switch (([string]$ItemKind).Trim().ToLowerInvariant()) {
+        'task' { return 'defer task <id> to <destination>' }
+        'requirement' { return 'defer requirement <id> to <destination>' }
+        default { return 'defer hardening <concern> to <destination>' }
+    }
+}
+
 function Write-SpecrewCloseoutHardeningMintRefusal {
     # Feature 207 E191: the refusal names the file, each open concern and the two routes the hardening rule accepts, says the
     # recorded approvals are unchanged, and is loud the FR-024 way (stderr + journal). -Announce prints it on the normal
@@ -3402,6 +3416,9 @@ function Write-SpecrewCloseoutHardeningMintRefusal {
     $message = ("The '{0}' -> 'iteration-closeout' crossing was not opened: {1} still has open items, and the governance check refuses a complete iteration that has them:{2}{3}{2}" -f
         $FromBoundary, $file, $nl, ((@($Open) | ForEach-Object { '- ' + $_ }) -join $nl)) +
         ("Each open concern closes one of two ways, as the hardening rule accepts them: (1) record the runtime evidence - Evidence Basis runtime-evidence with Runtime Evidence Status recorded; or (2) when no runtime proof is needed, keep Evidence Basis planning-time-analysis and set Runtime Evidence Status not-needed (a concern that does not apply is Status not-applicable).{0}" -f $nl) +
+        # Feature 207 iteration 002 T003 (FR-061, D-8; the reviewer session's ruling of 2026-12-27): the third way, where the
+        # human is looking when they need it. It is the human's alone, and the line is the one the prompt hook takes.
+        ("A third way is the human's alone: they defer a concern by typing its line as a message of its own - {0} - and the crew then sets that row's Status to deferred-with-approval, with the decision the line records in its Approval cell.{1}" -f (Get-SpecrewItemDeferralLineForm -ItemKind 'hardening'), $nl) +
         ("Then run the closeout sync again.{0}" -f $nl) +
         'The approvals already recorded are unchanged, and no new verdict is being asked for.'
     try { [Console]::Error.WriteLine('[specrew-governance] WARN CLOSEOUT_CROSSING_NOT_MINTED_HARDENING_OPEN ' + $message) } catch { $null = $_ }
@@ -9345,7 +9362,7 @@ function Resolve-SpecrewItemDeferralTarget {
     param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)]$Shape)
     $target = [pscustomobject]@{ Refusal = ''; Detail = ''; Feature = ''; Iteration = ''; IterationDirectory = ''; ItemKind = [string]$Shape.ItemKind; Item = [string]$Shape.Item; Destination = [string]$Shape.Destination; Status = '' }
     $kindWord = if ($target.ItemKind -ceq 'hardening') { 'hardening concern' } else { $target.ItemKind }
-    $form = switch ($target.ItemKind) { 'task' { 'defer task <id> to <destination>' } 'requirement' { 'defer requirement <id> to <destination>' } default { 'defer hardening <concern> to <destination>' } }
+    $form = Get-SpecrewItemDeferralLineForm -ItemKind $target.ItemKind
     $kept = 'Nothing you wrote is lost.'
     $root = [IO.Path]::GetFullPath($ProjectRoot)
     $feature = Resolve-SpecrewActiveFeatureRef -ProjectRoot $root
