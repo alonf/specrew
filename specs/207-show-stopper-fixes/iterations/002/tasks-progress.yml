@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T03:04:28.9386786Z"
+updated_at: "2026-12-27T03:35:24.1456879Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -89,9 +89,9 @@ tasks:
     blocked_reason: ""
   T017:
     title: "The UTC rule on the authority and hook path: every place there that parses or compares a stored time is read, reproduced where its behaviour changes, and fixed through that load domain's existing time reader; the places and their classes are listed in the drift log"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-27T03:35:24.0079206Z"
+    completed_at: "2026-12-27T03:35:24.1445751Z"
     blocked_reason: ""
   T019:
     title: "The proof of the UTC rule: the time-handling tests and layer 1 of the walk run east and west of UTC on Windows and Linux; a test in the repository's own suite fails on a new zone-less parse outside the readers, with a short list of the reviewed safe places"

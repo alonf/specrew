@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 18
-**Resolution rate**: 83% (15/18 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 21
+**Resolution rate**: 86% (18/21 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -33,7 +33,9 @@ with the maintainer's decision; DRIFT-011 open until T003's and T005's reproduct
 on the maintainer's decision; DRIFT-014, T021 done; DRIFT-015, the suite's fixture changed and green at 21.25
 and at 20; DRIFT-016, the maintainer's word to continue, with a note owed by the retrospective; DRIFT-017, the walk's first
 layer, T012 done; DRIFT-018 open, six findings of the walk waiting for placing
-or for the maintainer's answer)
+or for the maintainer's answer; DRIFT-019, T017 done, one stored time fixed and the others listed by class;
+DRIFT-020, seven relayed findings placed for the release after, and proposal 223; DRIFT-021, one rerun under the
+journal allowance, green)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -745,6 +747,10 @@ or for the maintainer's answer)
   repeat, word for word, that the reply "reads as a verdict for 'plan', but NO crossing is pending right now". The
   plan was then approved normally. The human is told off for typing the words the product's own template gave
   them. The walk asserts today's behaviour (one block with that text) so a change is seen.
+  - Field evidence, relayed by the reviewer session (read at 05:28 local on 2026-12-27): on 27 December a
+    downstream project's session on beta44, at its design-analysis stop, told its owner to type the
+    approval-shaped line from the template. That project had used the product's own design-decision phrase and
+    recorded it on 6 December.
   - What the product already has: a phrase of its own for this choice, "design decision: option N", recorded by
     `record-design-decision.ps1`, which no approval can match. The template's line and the design gate's packet
     check still use the older words.
@@ -780,6 +786,135 @@ or for the maintainer's answer)
   (checked directly). The feature's tests are now a plain script (`284626f76`). A real project on Linux would get
   the same message.
 - **Class closure**: NONE — a record of findings; each waits for placing.
+- **Effort**: records; none.
+
+### DRIFT-019 — T017: the stored times on the authority and hook path, read one by one; one was not UTC and is fixed (implementation record)
+
+- **What was read**: every line in the seven files of T017 that parses, casts or compares a time, and every string
+  cast of a stored time field: the authority store, the handover store, the hook dispatcher (two identical copies),
+  the workshop authority store, the turn-end store and the conformance provider. One file outside the seven was
+  read because the handover store's times come from it: the conversation accessor.
+- **The one defect: the hook health record's recovered line** (`first_seen`).
+  - While the hook journal cannot be appended to, the dispatcher writes a "degraded" line with the time the outage
+    was first seen. On the next good append it writes a "recovered" line that carries that time forward.
+  - It read the degraded line with ConvertFrom-Json, which hands the time back as a date, and carried it through a
+    string cast. The recovered line then stored local wall time with no zone: "12/27/2026 05:00:27" for a
+    first-seen time of 2026-12-27T03:00:27+00:00 on a machine two hours east of UTC. This is the `first_seen`
+    "12/26/2026 12:17:06" seen in DRIFT-006's output.
+  - Who reads it: nothing in the product reads a recovered line's time (the workshop store and the governance text
+    read the last line only while it is degraded). The stored value was wrong; no decision was.
+  - **Red**: `d6a4a4d5b`, the stored-times suite through the walk's driver. On Windows at UTC+2, 2 of 6 (the text
+    has no zone; 7199 s from the instant). On Linux in WSL: east of UTC 2 of 7 (7200 s apart), west of UTC 2 of 7
+    (18000 s apart the other way), at UTC 1 of 7 (the text has no zone).
+  - **Fix**: `640d97969`. The time goes through the dispatcher's own reader and is written round-trip in UTC. A
+    time that cannot be read is not carried; the recovered line then takes its own time, as it does when there is
+    none. Both copies of the dispatcher, the deployed mirror and its hash record. No reader is added; the three
+    stay three.
+  - **Green**: on Windows 6 of 6, the same instant to the tick. On Linux 7 of 7 in each of the three zones.
+- **Read and left as written**, by class:
+  - *Through a reader already*: the turn-end store's three comparisons (the render cooldown, the long gap, the
+    token's age) and its token label; the authority store's ledger, pause, reset and deferral comparisons; the
+    dispatcher's undelivered-phrase rows; the workshop store's proposal and skip comparisons; the conformance
+    provider's handover age.
+  - *A validity check only, the value unused*: the partial sign-off request's `created_at` and its
+    authorization's `observed_at` in the authority store.
+  - *A parse of the caller's own "now"*, written by the caller from UTC in round-trip form: three in the authority
+    store, two in the workshop store.
+  - *A presence check through a string cast* (is the field empty), never a time read: nine `spent_at` checks in the
+    authority store, one `verdict_reply_at` in the turn-end store, the handover's `recorded_at` validity.
+  - *Safe while the writer writes a designator, and every writer does; not through a reader*: the workshop store's
+    reads of `first_seen` on a degraded line, `degraded_since`, `asked_at` and the receipt outcome's
+    `recorded_at`; the handover store's freshness parse, its age text and its notes-against-decisions comparison.
+    A zone-less text in these places would be read as local time. No writer in the product writes one.
+  - *Safe while the host writes a designator, and the three hosts do*: four conversions of a host record's time
+    to UTC text (two in the authority store, one in its marker reader, one in the conversation accessor).
+  - *The workshop store's own reader* reads a date of unspecified kind as local, where the other two readers read
+    it as UTC. ConvertFrom-Json makes such a date only from a zone-less ISO text, which no writer writes.
+  - *A key, not a time*: one receipt key built from a string cast of `recorded_at` when the message has no id.
+  - *Both sides local, or both UTC*: the dispatcher's seven-day cleanup by file time; its two thirty-minute
+    cleanups; the elapsed-time and deadline arithmetic.
+  - *Local time for the human*: the governance text that shows since when hook output is degraded prints the time
+    without a zone. By the rule local time may appear in text for the human; it is recorded here, not changed.
+- **Not changed, on purpose**: the places that are safe only while the writer writes a designator, and the
+  workshop store's reader. Moving them to a reader changes no behaviour that a test can show today, and this
+  iteration adds nothing that the walk did not meet. They are listed for T018, which is after this iteration.
+- **Runs** on `640d97969`:
+  - On Windows at UTC+2, in a clean clone of the commit, thirty-two suites, each in its own process, all exit 0:
+    the stored-times suite; the suites that read the health record or the dispatcher's recovery (timestamp-read,
+    hook-output-journal, journal-fault-injection, receipt-disclosure, the hook-health production-path suite);
+    the dispatcher's own suites (DispatcherTranscriptDelivery, dispatcher-self-gate, dispatcher-stop-block,
+    refocus-dispatcher, cross-host-real-hook-replay) and its source guards (protected-surface-guard,
+    authority-control-consumer-guard 7 of 7, boundary-reader-conformance 20 of 20, host-coupling-firewall); the
+    walk's first layer, 435 s, nine boundaries on both hosts; item-deferral-real-order 30 of 30;
+    state-lines-nothing-writes 8 of 8; the lane, registry and test-code guards (every-suite-is-named-by-a-lane 96
+    of 96, verification-plan-failure-text 136 of 136, verification-plan-active-iteration 26 of 26,
+    f198-registry-shards, reviewer-launch-stub-guard 17 of 17, test-home-isolation 5 of 5,
+    no-automatic-variable-collisions 4 of 4, self-leak-lint); the structural set (specify-mirror-record 6 of 6,
+    deployed-extension-integrity 7 of 7, twin-copy-parity, ProviderMirrorParity, path-identity 17 passed and 1
+    skipped) and self-repo-review-integrity.
+  - On Linux in WSL on the same commit: the stored-times suite in its three zones, hook-output-journal 86 of 86,
+    journal-fault-injection 32 of 32, timestamp-read, every-suite-is-named-by-a-lane 96 of 96.
+  - The home hook files: unchanged, 19 files, after the runs. No temporary folder left.
+  - Not run: macOS; the suites inside the review layout.
+- **The ledger**: T017 was marked in progress and done through the task writer after the work, so its two times
+  are the same second (05:35 local on 2026-12-27).
+- **Class closure**: the stored-times suite, in the walk's lane and in the CI registry, in three zones on Linux.
+  T019 adds the test that fails on a new zone-less parse outside the readers.
+- **Effort**: 1.0 point against 1.5 sized: one defect, where the plan counted on several.
+
+### DRIFT-020 — Seven findings from a downstream project on beta44, relayed for the bug list, and proposal 223 (records)
+
+- **Where these come from**: the reviewer session's message read at 05:28 local on 2026-12-27. RELAYED: reported
+  from a downstream project running 0.40.0-beta44, not read or run here except where a line says so. None is fixed
+  in this iteration; they are placed for the release after unless the maintainer says otherwise. Proposal 223
+  covers W-1 to W-4 and R-1.
+- **W-1, a workshop question can be shown with its two marker lines and never be registered.** The turn-end script
+  decides from the files alone (`Get-SpecrewWorkshopOpenTopic`, the workshop authority store); the Stop hook
+  decides from the lifecycle (`Resolve-SpecrewWorkshopQuestionPause`, the conformance provider) and recognises a
+  feature-level workshop only on a stub spec. Observed on a feature with an authored spec and four closed
+  iterations and a fresh feature-level controller file in the pending shape: 17 assistant messages carried the
+  marker, 12 Stop observations had no workshop scope, and there was no question record and no receipt file.
+- **W-2, the typed replies were dropped with no message.** The receipt writer's outcome for a missing question
+  record is the not-applicable class, which is neither stored nor shown. Fourteen answers of the owner, no receipt,
+  no message.
+- **W-3, the repair command answered that no repair was required**, which is true of the controller file and no
+  help to the user.
+- **W-4, no supported way to revisit the product questions or a lens on a feature that is already running.** The
+  session moved the committed workshop records aside by hand to get past the initialise helper's refusal to
+  overwrite. Recovered by hand: the answers kept as a planning note, the records restored from git.
+- **R-1, no supported return to an earlier step once a later stop is recorded.** The ratchet passes only a sync of
+  the waiting step; its refusal names a roll-back that no command performs;
+  `Add-SpecrewBoundaryAuthorizationCorrection` has no caller; the resume skill's replan mode only reports a
+  status. Observed at a waiting tasks stop when a review asked for plan changes.
+- **R-2, after an iteration closeout a plan sync warned that the expected next step was the feature closeout**,
+  although plan is an allowed next step in the same table.
+- **R-3, no first-class path for a corrective release between iterations.** A downstream project had to take the
+  correction as its next governed iteration.
+- **From the code only, not observed** (the reviewer session's reading): the same silent drop when an approval
+  waits in the project while a workshop question is asked, and when two features have an open workshop at once.
+  The resolve function is byte-identical in beta43, beta44 and this branch's head.
+- **Proposal 223**, "Governed Return", was drafted by the reviewer session on the maintainer's request and added to
+  the proposals folder in `27e15cfe2` with its index row, unchanged. The maintainer's words, typed in the reviewer
+  session's window at about 05:15 local on 2026-12-27 and relayed with their time: "I think we must have a way to
+  go back, I mean it is reasonable to find an issue that will force us to go back and replan, even reopen a
+  workshop." and, asked whether to draft it, "Yes, draft the proposal, and merge it." The reviewer session reads
+  "merge it" as this branch, so that it reaches main with the 207 merge; the crew followed that reading.
+- **Class closure**: NONE — a record of relayed findings; proposal 223 is where W-1 to W-4 and R-1 are answered.
+- **Effort**: records; none.
+
+### DRIFT-021 — CI red once on `219bb9207` in the journal concurrency case alone; the failed job rerun once under the allowance, green (records)
+
+- **The run**: Cross-Platform Validation 52048426888 on `219bb9207`, the job "Deterministic fake-provider review
+  runtime (ubuntu-latest)", step "Hook-output journal concurrent append (case e) and outage buffer". One assertion
+  failed: "[linux] (e) no degraded health transition". Every other assertion of the case passed (4000 of 4000
+  records, no torn line, nothing left in the outage buffer). Specrew CI 52048426883 and Test 52048426818 were
+  green on the same commit.
+- **By the maintainer's allowance of 2026-12-26** (DRIFT-006): the failed job was rerun once by itself,
+  `gh run rerun 52048426888 --failed`. Attempt 2: success. Reported to the reviewer session after.
+- **The fifth sighting** of this flake; the finding for the release after stands (DRIFT-006).
+- **Seen in the failed log**: the recovered health lines of that run carry `first_seen` as "12/27/2026 03:..", the
+  stored value T017 fixes (DRIFT-019). The push under test did not yet hold the fix.
+- **Class closure**: NONE — the flake's own finding is placed after beta45 (DRIFT-006).
 - **Effort**: records; none.
 
 <!--
