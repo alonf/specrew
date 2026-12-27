@@ -94,7 +94,7 @@ job, the walk stops with exit 4 and names the program.
 Specrew's `init` and the governance check, which the driver runs itself, each have a job of their own.
 
 What still ran five seconds after the host, or one of these commands, had ended is listed in the output and as `left_running` in `result.json`, and then ended. It does
-not make the walk red yet: first, several walks must show what is normal.
+not make the walk red yet: first, several walks must show what is normal. The first one, on 28 December 2026, left nothing.
 
 A service or a scheduled task that a walk starts is outside every job, and so is a program that is started through WMI. The driver cannot end
 these. The machine check does not look for services or scheduled tasks.

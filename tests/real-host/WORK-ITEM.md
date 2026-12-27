@@ -8,13 +8,15 @@ Claude Code on Windows with a scripted model: the driver, the nine-stage case, t
 `beta45` set. The set cannot run until `cases/207/` holds the cases for that iteration's fixes.
 
 Then, on the same branch: results name the driver, the session gets a named list of variables, the driver looks at the screen while it types,
-`codex`, `copilot` and `gh` cannot start, and the place for a real model's key is ready.
+`codex`, `copilot` and `gh` cannot start, and the place for a real model's key is ready. Every program that the host, `init` or the
+governance check starts ends with it, and the result lists what was left running. A module without campaign authority is refused.
 
 Written, but not yet used in a real walk: `offered` with a line the product really printed, `jsonl`, and the `override-block` agent part.
 
 ## Next slices, not started
 
-1. A Linux walk and a CI job. The driver is Windows-only today. The driver must then also end every program that the host started.
+1. A Linux walk and a CI job. The driver is Windows-only today. It ends what a walk started through a Windows job object;
+   Linux needs a process group or a cgroup for that.
 2. A walk with a real model. It needs the maintainer's key and spending cap, and this work:
    - The driver learns that a turn is over, and what each command returned, from the fake model. With the real service it needs another
      source: a recorder between the host and the service, or the host's own transcript.
@@ -23,7 +25,9 @@ Written, but not yet used in a real walk: `offered` with a line the product real
    - Hooks and commands inherit the key from the host, and the logs hold command output. The key must be kept out of the logs.
    - The driver must stop at the spending cap.
 3. Codex. It needs a place other than a developer's machine.
-4. A project made by an older beta, then updated.
+4. A project made by an older beta, then updated. If the driver refuses it because campaign authority is off, that is a finding for the
+   reviewer. Do not loosen the refusal to let the case through.
+5. Decide whether a program left running makes a walk red, once several walks have shown what is normal.
 
 ## Added on 27 December 2026, not started
 
@@ -32,6 +36,9 @@ Written, but not yet used in a real walk: `offered` with a line the product real
   job runs. The work on feature 207 adds the two short ones.
 - `init` without `gh`: feature 207 fixes it for beta45 (FR-073), with a test of the function. The test of the whole `init` is in
   `test_init.py`. It fails on 0.40.0-beta44 and passes on a pack of the 207 branch at 50d1e8006.
+- CI speed: `process-identity-kill.Tests.ps1` waits fixed times, from 0.3 seconds, for programs to start and end. One start of PowerShell took
+  0.27 to 0.66 seconds on the laptop that evening. The suite had two failures once, beside ten other checks; their names were not kept, so
+  load is likely and not proven. The fix is to wait for the event with a limit. It is a test of the product, so it was not changed here.
 - No CI lane runs the driver's own tests. `test_driver.py` runs by hand before each commit. `test_init.py` needs a packed module and runs by
   hand, so a later change can break it unseen. Run it before a release walk.
 - `result.json` names the walked module by its version and a hash of its content, not by its build stamp. A pack of the 207 branch still has
