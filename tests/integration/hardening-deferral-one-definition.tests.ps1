@@ -16,8 +16,10 @@
 # What this suite holds:
 #   - one definition of open: a concern the closeout calls open can be deferred by its typed line, and a concern the
 #     closeout does not call open still cannot;
-#   - the walk case of this refusal (T013): from the refused closeout step, the typed line is recorded, the row is set,
-#     and the same sync then opens the step;
+#   - the closeout refusal offers the typed line as a third way, and the line it gives is one the prompt hook takes;
+#   - the walk case of this refusal (T013): from the refused closeout step, the line is typed as the refusal gives it
+#     with the concern's name filled in, it is recorded, the row is set, and the same sync then opens the step;
+#   - when the closeout's test cannot be read for a row, the typed line is still taken: a failed read does not spend it;
 #   - after the deferral the check asks for no gate-level reference when every deferred row names a decision with the
 #     human's approval, and takes the header verdict as computed or as the stale `ready`. Every other refusal stays.
 #
@@ -231,18 +233,35 @@ try {
     $first = Invoke-FixtureCloseoutStep $a
     Assert-True (-not $first.Open -and $first.Refusals.Count -eq 1 -and $first.Text -match [regex]::Escape("concern '$open'")) `
         ("the closeout step is not opened and the refusal names '$open' (open: {0}; refusals journaled: {1})" -f $first.Open, $first.Refusals.Count)
-    $offersLine = $first.Text -match 'defer hardening'
-    Write-Host ("  NOTE: the closeout refusal offers the typed deferral line: {0}" -f $(if ($offersLine) { 'yes' } else { 'no - it names the two edits of the gate file only' }))
+    # The refusal is where the human is looking when they need the line, so it gives it. The line is taken from the
+    # refusal's own text and filled in, never written here, so a refusal whose wording the prompt hook does not take
+    # fails the cases below.
+    $offered = [regex]::Match($first.Text, 'defer hardening (?<concern><[^>]+>) to (?<destination><[^>]+>)')
+    Assert-True ($offered.Success -and $first.Text -match 'runtime-evidence' -and $first.Text -match 'not-needed') `
+        ("the closeout refusal offers the typed deferral line beside the two edits of the gate file it named before (offered: {0})" -f $(if ($offered.Success) { $offered.Value } else { 'no line' }))
     Save-FixtureCommit $a.Root 'records of the refused closeout step'
 
-    $lineOpen = "defer hardening $open to beta46"
+    $lineOpen = if ($offered.Success) { $offered.Value.Replace($offered.Groups['concern'].Value, $open).Replace($offered.Groups['destination'].Value, 'beta46') } else { "defer hardening $open to beta46" }
+    $shapeOpen = Get-SpecrewItemDeferralShape -Text $lineOpen
+    Assert-True ($offered.Success -and $null -ne $shapeOpen -and [string]$shapeOpen.ItemKind -ceq 'hardening' -and [string]$shapeOpen.Destination -ceq 'beta46') "the refusal's line, with the concern and a destination filled in, is one the prompt hook takes ('$lineOpen')"
     $targetOpen = Resolve-SpecrewItemDeferralTarget -ProjectRoot $a.Root -Shape (Get-SpecrewItemDeferralShape -Text $lineOpen)
     Assert-True ([string]::IsNullOrWhiteSpace([string]$targetOpen.Refusal)) ("a concern the closeout calls open can be deferred (refusal: '{0}'; said: {1})" -f [string]$targetOpen.Refusal, ([string]$targetOpen.Detail -replace '^(.{0,140}).*$', '$1'))
     $targetClosed = Resolve-SpecrewItemDeferralTarget -ProjectRoot $a.Root -Shape (Get-SpecrewItemDeferralShape -Text "defer hardening $closedConcern to beta46")
     Assert-True ([string]$targetClosed.Refusal -ceq 'item-closed') ("a concern the closeout does not call open still cannot be deferred (refusal: '{0}')" -f [string]$targetClosed.Refusal)
 
+    # A read of the closeout's test that fails must not spend the human's line: the row stays deferrable.
+    $closeoutTest = ${function:Test-HardeningConcernBlocksClosure}
+    try {
+        Set-Item -Path function:Test-HardeningConcernBlocksClosure -Value { throw 'the gate row could not be read' }
+        $targetUnread = Resolve-SpecrewItemDeferralTarget -ProjectRoot $a.Root -Shape (Get-SpecrewItemDeferralShape -Text $lineOpen)
+    }
+    finally { Set-Item -Path function:Test-HardeningConcernBlocksClosure -Value $closeoutTest }
+    Assert-True ([string]::IsNullOrWhiteSpace([string]$targetUnread.Refusal)) ("when the closeout's test cannot be read for an addressed row, the typed line is still taken (refusal: '{0}')" -f [string]$targetUnread.Refusal)
+    $targetReadAgain = Resolve-SpecrewItemDeferralTarget -ProjectRoot $a.Root -Shape (Get-SpecrewItemDeferralShape -Text "defer hardening $closedConcern to beta46")
+    Assert-True ([string]$targetReadAgain.Refusal -ceq 'item-closed') 'the fixture: the closeout test is back in place after that case'
+
     $typedA = Invoke-FixtureTypedLine $a $lineOpen
-    Assert-True ($typedA.NewEntries.Count -eq 1 -and $typedA.Recorded) ("the human's typed '$lineOpen' is recorded once and they are told so (defer entries added: {0}; told: {1})" -f $typedA.NewEntries.Count, $typedA.Recorded)
+    Assert-True ($typedA.NewEntries.Count -eq 1 -and $typedA.Recorded) ("the line typed as the refusal gives it, '$lineOpen', is recorded once and the human is told so (defer entries added: {0}; told: {1})" -f $typedA.NewEntries.Count, $typedA.Recorded)
     Assert-True ($typedA.Said -notmatch 'nothing to defer') 'the human is not told there is nothing to defer'
 
     # The crew's edit of the row: Status and the decision the deferral recorded. The header is left as it was.
