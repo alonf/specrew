@@ -43,7 +43,9 @@ BeforeAll {
         param([string]$IterationPath, [switch]$IncludeClosed)
         $validatorArguments = @('-NoProfile', '-File', $script:Validator, '-ProjectPath', $script:Root, '-IterationPath', $IterationPath)
         if ($IncludeClosed) { $validatorArguments += '-IncludeClosed' }
-        return (@(& pwsh @validatorArguments 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
+        $validatorOutput = @(& pwsh @validatorArguments 2>&1 | ForEach-Object { [string]$_ })
+        $script:LastValidatorExit = $LASTEXITCODE
+        return ($validatorOutput -join "`n")
     }
 }
 
@@ -63,5 +65,17 @@ Describe 'T011: the review-verdict finding names the real status' {
     It 'a complete iteration keeps its message' {
         $output = Invoke-VerdictValidator -IterationPath $script:CompleteDir -IncludeClosed
         $output | Should -Match "Complete iterations require review\.md overall verdict 'accepted' \(found 'needs-rework'\)"
+    }
+
+    # Feature 207 iteration 002 T004 follow-up (FR-062; the reviewer session's ruling of 2026-12-27): left out as
+    # closed, the complete iteration is not judged, and the run still shows that its review was not accepted.
+    It 'a complete iteration left out as closed is not judged, and the run says its review was not accepted' {
+        $output = Invoke-VerdictValidator -IterationPath $script:CompleteDir
+        $output | Should -Not -Match 'Complete iterations require review\.md'
+        $history = @($output -split "`n" | Where-Object { $_ -match '^\[validator-scope\] closed-iteration history: 904-verdict/002 ' })
+        $history.Count | Should -Be 1 -Because $output
+        $history[0] | Should -Match "review\.md overall verdict is 'needs-rework' instead of accepted"
+        $output | Should -Match '1 left out as closed \(1 with a closure claim its records do not back\)'
+        $script:LastValidatorExit | Should -Be 0 -Because $output
     }
 }
