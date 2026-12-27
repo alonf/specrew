@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 37
-**Resolution rate**: 89% (33/37 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 38
+**Resolution rate**: 89% (34/38 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2205,6 +2205,61 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: NONE — a record of one decision. T023's suite and the walk on the stored project are the
   mechanisms.
 - **Effort**: records; none. T023 is sized at 0.5.
+
+### DRIFT-038 — A red CI run on T015's push: the stored project's paths were longer than a tracked path may be (found by CI, fixed)
+
+- **What happened**: the push of `283cef708` (00:46 local on 2026-12-28) turned one of three workflows red.
+  Test and Specrew CI passed. Cross-Platform Validation (run 52183301382) failed in one job of eight,
+  "Deterministic fake-provider review runtime (windows-latest)", on one test of 41:
+  `tests/continuous-co-review/unit/review-public-campaign-command.Tests.ps1`, "normalizes repository token
+  identity and candidate dedup for case-insensitive Windows paths":
+  "Expected the actual value to be less than 260, because the fallback must budget a fixed 40-character user
+  profile plus tracked-path growth, not merely fit the current runner, but got 276."
+- **Cause**: the test adds the repository's longest tracked path to a fixed budget of 98 characters and needs
+  the sum under 260, so a tracked path may be at most 161 characters. The review round copies the tracked files
+  under a folder of the user's profile, where a Windows path ends at 260. Before T015 the longest tracked path
+  was exactly 161. The stored project (DRIFT-036) added nine longer ones, the longest 178; eight were under
+  one session folder with a 64-character name.
+- **Why the crew did not see it**: the case is skipped off Windows, so the registry's Linux shards and the
+  crew's runs in WSL skip it; on Windows it runs in that one CI job only; and the suite was not in the task's
+  neighbours. The suite is also one the crew does not run on its machine: one of its cases makes and removes a
+  folder under the user's real profile.
+- **The maintainer's word for the push of the fix**, typed in the crew's window at 01:01:09 local on 2026-12-28
+  (2026-12-27T23:01:09Z), after the reviewer session put the question to them (the push word of 2026-12-26 asks
+  for the previous push to be green):
+  "You may push the fix for the red Cross-Platform Validation run on top of the red push. After that, the same
+  conditions as before apply again."
+  It covers the fix for the red run. T023 is not pushed with it.
+- **The fix**, tests and stored files only, by the reviewer session's ruling of 00:58 (no change to the test's
+  budget, no exclusion): two commits, `4bee4a7ca` (two assertions in the suite that walks the stored project,
+  red: 2 of 10) and `27ce97b42` (10 of 10).
+  - The folder is `tests/fixtures/beta44`. DRIFT-036 names it by its first name,
+    `tests/fixtures/stored-project-beta44`.
+  - The session folder is stored as `stored-session` in the two places it occurs; `origin.json` holds its
+    name and the driver lays it down under that name. Its 25 files are stored byte for byte, and no stored
+    file's content changes.
+  - The longest stored path is 153. The repository's longest tracked path is again 161, and none is longer.
+  - The stored project's README says what the limit is and what keeps the paths under it.
+- **The runs** (home hook files unchanged, 19 files): Windows, the suite 10 of 10 with the first layer 84 of 84
+  and all nine boundaries; Linux in WSL, 10 of 10 in 184 seconds; neighbours on `27ce97b42`, 44 of 44 by exit code (the structural set among them), 2249 seconds in sum.
+- **Two changes to the crew's own push gate** (not a tracked file). It stops on any tracked path longer than
+  161 characters. And its lint now reads `.markdownlintignore`, as CI's linter does: before the push of
+  `283cef708` it stopped on three stored files that CI does not lint; CI's own lint command, run on the whole
+  tree with the cached copy of CI's linter, passed.
+- **For the list, as the reviewer session ruled (00:58)**:
+  - `review-public-campaign-command.Tests.ps1` writes under the user's real profile. It joins the suites that
+    touch the real home.
+  - The limit as a product question, by reading and later: what a user's project meets on Windows without
+    long paths when its longest tracked path is over the budget, and whether the product says so before a
+    round starts.
+  - The iteration scaffold writes a person's first name into every project's drift log (the line that tells
+    the reader whom to escalate a human decision to; `scaffold-iteration-artifacts.ps1` and its mirror). A
+    user of another project is told to escalate to someone they do not know. To be sized by reading; whether
+    it joins this release is the maintainer's.
+- **Class closure**: the suite that walks the stored project asserts the limit for every stored file on every
+  system, on every push. For other files the limit is still judged only by the Windows job; the crew's push
+  gate checks it before a push.
+- **Effort**: none planned; about an hour of the crew's time and one red CI run.
 
 <!--
   Every new ### DRIFT-... event includes:
