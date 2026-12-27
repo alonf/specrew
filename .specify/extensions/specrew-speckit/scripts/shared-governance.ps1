@@ -4327,6 +4327,29 @@ function Get-SpecrewUnreconciledBoundary {
     return (Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot).Unreconciled
 }
 
+function Get-SpecrewStaleStepRecordIteration {
+    # Feature 207 iteration 002 T002 (FR-060, E220): THE ITERATION THE WORK IS IN WHEN THE STEP RECORD IS OUT OF DATE.
+    # A step record left at a step the human approved and a later iteration cycle has moved past (the Stale reading
+    # of Get-SpecrewWorkingBoundaryReading) names the closed iteration in the session too. The work is then in the
+    # feature's newest iteration folder, as the sync's repair and the review campaign resolve it. $null when the record
+    # is not stale, the feature has no iteration folder, or the reading cannot be made: the caller keeps the session's
+    # iteration. A read; it changes nothing.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][AllowEmptyString()][string]$FeatureRef
+    )
+    if ([string]::IsNullOrWhiteSpace($FeatureRef)) { return $null }
+    try {
+        if ($null -eq (Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot).Stale) { return $null }
+        $iterationsRoot = Join-Path (Join-Path (Resolve-ProjectPath -Path $ProjectRoot) ('specs/' + (Split-Path -Leaf $FeatureRef.Trim()))) 'iterations'
+        if (-not (Test-Path -LiteralPath $iterationsRoot -PathType Container)) { return $null }
+        $newest = @(Get-ChildItem -LiteralPath $iterationsRoot -Directory | Where-Object { $_.Name -match '^\d{3,}$' } | Sort-Object Name -Descending | Select-Object -First 1)
+        if ($newest.Count -eq 0) { return $null }
+        return [string]$newest[0].Name
+    }
+    catch { return $null }
+}
+
 function Get-SpecrewWorkingBoundaryReading {
     # The read behind Get-SpecrewUnreconciledBoundary, with one more answer for the sync (feature 207 E201):
     #   Unreconciled - as Get-SpecrewUnreconciledBoundary returns it ($null when clean)
@@ -5191,6 +5214,14 @@ function Add-SpecrewBoundaryAuthorization {
         $budgetSessionFeature = if ($null -ne $budgetSession -and $budgetSession.Contains('feature_ref') -and -not [string]::IsNullOrWhiteSpace([string]$budgetSession['feature_ref'])) { Split-Path -Leaf ([string]$budgetSession['feature_ref']).Trim() } else { '' }
         $budgetFeature = if ([string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { '' } else { Split-Path -Leaf ([string]$authorizationFeatureRef).Trim() }
         $budgetIteration = if ($null -ne $budgetSession -and $budgetSession.Contains('iteration_number') -and $budgetSessionFeature -ceq $budgetFeature) { [string]$budgetSession['iteration_number'] } else { $null }
+        # Feature 207 iteration 002 T002 (FR-060, E220): WHEN THE STEP RECORD IS OUT OF DATE THE SESSION NAMES THE CLOSED
+        # ITERATION, and the grant was written on the closed iteration's campaign: the approved iteration had no budget,
+        # and a review started with no iteration named ran on the closed one's. The approval is for the iteration the
+        # work is in, so that iteration's campaign gets the grant.
+        if (-not [string]::IsNullOrWhiteSpace($budgetIteration)) {
+            $budgetWorkIteration = Get-SpecrewStaleStepRecordIteration -ProjectRoot $ProjectRoot -FeatureRef $budgetFeature
+            if (-not [string]::IsNullOrWhiteSpace($budgetWorkIteration)) { $budgetIteration = $budgetWorkIteration }
+        }
         $null = Invoke-SpecrewReviewBudgetSnapshot -ProjectRoot $ProjectRoot -FeatureRef $authorizationFeatureRef -IterationNumber $budgetIteration `
             -VerdictEntry ([string]$newAuthorization['authorization_id']) -ObservedAt $effectiveRecordedAt -TurnIdentity $citedTurnIdentity
     }
