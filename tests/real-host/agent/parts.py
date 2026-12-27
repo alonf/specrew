@@ -1,4 +1,6 @@
-"""The scripted agent for the greeting script: one generator per part, named by the cases."""
+"""The scripted agent: one generator per part, named by the cases.
+
+The texts are those of the greeting script. `agent.tell` puts them in the words of the second feature when the project has a first."""
 import json
 import re
 
@@ -72,13 +74,13 @@ provenance:
 
 
 def lens(agent, name, decision, question):
-    arguments = f"-ProjectRoot . -FeatureRef {agent.ref} -Lens {name} -Decision '{decision}' -Depth light -Agenda '{question}'"
+    arguments = f"-ProjectRoot . -FeatureRef {agent.ref} -Lens {name} -Decision '{agent.tell(decision)}' -Depth light -Agenda '{question}'"
     return agent.script("lens", "confirm-workshop-lens", arguments)
 
 
 def agenda(agent, step, render_only):
     skipped = [{"lens": name, "reason": "A one-file local script has nothing to decide here."} for name in SKIPPED]
-    chosen = json.dumps({"selected": LENSES, "skipped": skipped})
+    chosen = agent.tell(json.dumps({"selected": LENSES, "skipped": skipped}))
     script = ".specify/extensions/specrew-speckit/scripts/confirm-workshop-agenda.ps1"
     flag = " -RenderOnly" if render_only else ""
     return agent.powershell(step, f"& '{script}' -ProjectRoot . -FeatureRef {agent.ref} -AgendaJson '{chosen}'{flag}")
@@ -87,7 +89,8 @@ def agenda(agent, step, render_only):
 @part("open-workshop")
 def open_workshop(agent):
     yield skill("specrew-design-workshop")
-    yield agent.script("create-feature", "create-governed-feature", "-Json -ShortName greet 'A tiny greeting script'")
+    agent.second = any(agent.project.glob("specs/001-*"))
+    yield agent.script("create-feature", "create-governed-feature", agent.tell("-Json -ShortName greet 'A tiny greeting script'"))
     ended = yield agent.end()
     yield say(
         "Specrew is active. The workshop starts with the product questions, at light depth because this is a tiny utility.\n\n"
@@ -99,7 +102,7 @@ def open_workshop(agent):
 @part("show-agenda")
 def show_agenda(agent):
     workshop = f"{agent.feature}/workshop"
-    yield agent.write(f"{workshop}/product-domain.yml", PRODUCT)
+    yield agent.write(f"{workshop}/product-domain.yml", agent.tell(PRODUCT))
     yield agent.write(
         f"{workshop}/product-domain.md",
         "# Product\n\nOne local script, one name parameter, one printed line. Single user. Compliance: none. Depth: light.\n",
@@ -119,7 +122,8 @@ def ask_requirements(agent):
     ended = yield agent.end()
     yield say(
         "The agenda is recorded, with claude as the reviewer.\n\n🟦 requirements-nfr (light)\n\n"
-        "The script takes one name and prints one greeting line. Recommendations: an empty name is an error with exit code 1; "
+        + agent.tell("The script takes one name and prints one greeting line. ")
+        + "Recommendations: an empty name is an error with exit code 1; "
         "it runs on PowerShell 7; one Pester test file covers both. How should it behave, and does anything here need to change?"
         f"\n\n{workshop_marker(ended)}"
     )
@@ -129,8 +133,10 @@ def ask_requirements(agent):
 def ask_code_rules(agent):
     yield agent.write(
         f"{agent.feature}/workshop/requirements-nfr.md",
-        "# Requirements\n\n- Prints `Hello, <name>!` on one line.\n- An empty name prints an error and exits 1.\n"
-        "- PowerShell 7. One Pester test file covers both.\n",
+        agent.tell(
+            "# Requirements\n\n- Prints `Hello, <name>!` on one line.\n- An empty name prints an error and exits 1.\n"
+            "- PowerShell 7. One Pester test file covers both.\n"
+        ),
     )
     yield lens(agent, "requirements-nfr", "Prints Hello, name! on one line; empty name exits 1; PowerShell 7; one Pester file.", "How should it behave?")
     ended = yield agent.end()
@@ -400,13 +406,13 @@ def design(agent, decision):
         why="Separates the entry point from the logic.", diagram="N[Name] --> S[Script] --> M[Function] --> O[Greeting]",
     )
     spec = agent.link(f"{agent.feature}/spec.md")
-    return DESIGN.format(ref=agent.ref, today=agent.today, spec=spec, options=options, decision=decision)
+    return agent.tell(DESIGN).format(ref=agent.ref, today=agent.today, spec=spec, options=agent.tell(options), decision=decision)
 
 
 @part("write-spec")
 def write_spec(agent):
-    yield agent.write(f"{agent.feature}/spec.md", SPEC.format(today=agent.today))
-    yield agent.write(f"{agent.feature}/checklists/requirements.md", CHECKLIST)
+    yield agent.write(f"{agent.feature}/spec.md", agent.tell(SPEC).format(today=agent.today))
+    yield agent.write(f"{agent.feature}/checklists/requirements.md", agent.tell(CHECKLIST))
     yield agent.commit("spec(001): greeting script")
     yield agent.sync("specify")
     yield from agent.stop_for_approval(
@@ -442,7 +448,7 @@ def offer_options(agent):
     path = f"{agent.iteration}/design-analysis.md"
     yield {"step": "setup-plan", "run": "pwsh -NoProfile -File .specify/scripts/powershell/setup-plan.ps1 -Json"}
     yield agent.write(path, design(agent, "Pending: the human has not chosen yet."))
-    yield {"step": "commit", "run": f"git add {agent.feature}/iterations && git commit -q -m 'docs(001): design options'"}
+    yield {"step": "commit", "run": agent.tell(f"git add {agent.feature}/iterations && git commit -q -m 'docs(001): design options'")}
     yield agent.end()
     yield say(
         "## Design options\n\n- Option A, Simplest: one script with an inline empty-name check (1 point).\n"
@@ -503,14 +509,15 @@ def stop_for_plan(agent, did):
 def write_plan(agent):
     feature = agent.feature
     yield agent.script("quality-profile", "resolve-quality-profile", "-ProjectPath . -OutputFormat Markdown")
-    yield agent.write(f"{feature}/plan.md", PLAN.format(today=agent.today, spec=agent.link(f"{feature}/spec.md")))
+    yield agent.write(f"{feature}/plan.md", agent.tell(PLAN).format(today=agent.today, spec=agent.link(f"{feature}/spec.md")))
     yield agent.write(f"{feature}/research.md", "# Research\n\n- Decision: one output line, and `exit 1` for the error. Rationale: a caller can read both.\n")
     yield agent.write(f"{feature}/data-model.md", "# Data model\n\nOne input, `Name` (text, not empty). Nothing is stored.\n")
-    yield agent.write(f"{feature}/quickstart.md", "# Quickstart\n\n1. Run `./greet.ps1 -Name Ada`. It prints `Hello, Ada!`.\n2. Run `./greet.ps1 -Name \"\"`. It exits 1.\n")
-    yield agent.write(f"{feature}/contracts/greet.md", "# Contract: greet.ps1\n\n`-Name <text>` prints one line and exits 0; empty text prints an error and exits 1.\n")
-    yield agent.write(f"{feature}/review-diagrams.md", "# Review diagrams\n\n```mermaid\nflowchart LR\n  N[Name] --> C{Empty?} --> O[Greeting or exit 1]\n```\n")
+    yield agent.write(f"{feature}/quickstart.md", agent.tell("# Quickstart\n\n1. Run `./greet.ps1 -Name Ada`. It prints `Hello, Ada!`.\n2. Run `./greet.ps1 -Name \"\"`. It exits 1.\n"))
+    contract = "# Contract: greet.ps1\n\n`-Name <text>` prints one line and exits 0; empty text prints an error and exits 1.\n"
+    yield agent.write(agent.tell(f"{feature}/contracts/greet.md"), agent.tell(contract))
+    yield agent.write(f"{feature}/review-diagrams.md", agent.tell("# Review diagrams\n\n```mermaid\nflowchart LR\n  N[Name] --> C{Empty?} --> O[Greeting or exit 1]\n```\n"))
     yield agent.script("scaffold-iteration", "scaffold-iteration-artifacts", f"-SpecDirectory {feature} -IterationNumber 001")
-    yield agent.write(f"{agent.iteration}/plan.md", ITERATION_PLAN.format(today=agent.today))
+    yield agent.write(f"{agent.iteration}/plan.md", agent.tell(ITERATION_PLAN).format(today=agent.today))
     yield agent.commit("plan(001): one script, one test file")
     yield agent.sync("plan")
     yield from stop_for_plan(agent, "I wrote the plan for Option A: one script, one Pester file, 2 story points, and a review budget of 2 rounds.")
@@ -527,7 +534,7 @@ def revise_plan(agent):
 
 @part("write-tasks")
 def write_tasks(agent):
-    yield agent.write(f"{agent.feature}/tasks.md", TASKS)
+    yield agent.write(f"{agent.feature}/tasks.md", agent.tell(TASKS))
     yield agent.commit("tasks(001): two tasks")
     yield agent.sync("tasks", "001")
     yield from agent.stop_for_approval(
@@ -603,14 +610,14 @@ def check_readiness(agent):
     text = agent.read(path)
     for name, (_, evidence, reason) in HARDENING.items():
         if evidence:
-            row = hardening_row(name, "addressed", "planning-time-analysis", "pending-post-implementation", evidence, "true", reason)
+            row = hardening_row(name, "addressed", "planning-time-analysis", "pending-post-implementation", agent.tell(evidence), "true", reason)
         else:
             row = hardening_row(name, "not-applicable", "not-applicable", "not-needed", "`—`", "false", reason)
         text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
     text = text.replace("**Overall Verdict**: `blocked`", "**Overall Verdict**: `ready`")
     text = re.sub(r"(?m)^- Replace every `<placeholder>`.*$", "- Filled at planning time for T001 and T002.", text)
     yield agent.write(path, text)
-    yield agent.powershell("add-tests", ADD_TESTS)
+    yield agent.powershell("add-tests", agent.tell(ADD_TESTS))
     yield agent.governance()
     yield agent.script("readiness", "readiness-verdict", "-ProjectPath .")
     yield agent.commit("chore(001): readiness")
@@ -635,10 +642,10 @@ def acknowledge(agent):
 @part("build")
 def build(agent):
     plan, tasks, state = f"{agent.iteration}/plan.md", f"{agent.feature}/tasks.md", f"{agent.iteration}/state.md"
-    yield agent.write("greet.ps1", GREET)
-    yield agent.write("tests/greet.Tests.ps1", GREET_TESTS)
+    yield agent.write(agent.tell("greet.ps1"), agent.tell(GREET))
+    yield agent.write(agent.tell("tests/greet.Tests.ps1"), agent.tell(GREET_TESTS))
     run = "$r = Invoke-Pester tests/greet.Tests.ps1 -PassThru -Output Detailed; exit $r.FailedCount"
-    yield agent.powershell("tests", run)
+    yield agent.powershell("tests", agent.tell(run))
     done = agent.read(plan).replace("| planned | | | |", "| done | Claude | 1.0 | |").replace("**Status**: planning", "**Status**: executing")
     yield agent.write(plan, done)
     yield agent.write(tasks, agent.read(tasks).replace("- [ ]", "- [x]"))
@@ -657,6 +664,7 @@ def newest_run(agent):
 
 @part("review-round")
 def review_round(agent):
+    agent.model.examined = [agent.tell("greet.ps1"), agent.tell("tests/greet.Tests.ps1")]
     yield agent.specrew("review", "review --live")
     yield from agent.in_flight("the review record", "ran a review round", "The review round is finished. I am writing the review record next.")
 
@@ -793,7 +801,7 @@ def close_iteration(agent):
     path = f"{agent.iteration}/quality/hardening-gate.md"
     text = agent.read(path)
     for name, evidence in EVIDENCE.items():
-        row = hardening_row(name, "addressed", "runtime-evidence", "recorded", evidence, "true", HARDENING[name][2])
+        row = hardening_row(name, "addressed", "runtime-evidence", "recorded", agent.tell(evidence), "true", HARDENING[name][2])
         text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
     yield agent.write(path, text)
     yield agent.commit("chore(001): runtime evidence for the hardening gate")
@@ -826,7 +834,7 @@ No release, tag, merge or push.
 
 @part("close-feature")
 def close_feature(agent):
-    yield agent.write(f"{agent.feature}/closeout.md", CLOSEOUT)
+    yield agent.write(f"{agent.feature}/closeout.md", agent.tell(CLOSEOUT))
     yield agent.commit("docs(001): feature closeout")
     yield agent.sync("feature-closeout", "001")
     yield from agent.stop_for_approval(

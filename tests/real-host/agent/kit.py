@@ -15,6 +15,13 @@ WORKAROUNDS = {
 }
 
 
+# The scripted agent can build two features in one project, one after the other. The second is the first in other words.
+SECOND = {
+    "001-greet": "002-farewell", "(001)": "(002)", "Hello": "Goodbye",
+    "Greeting": "Farewell", "greeting": "farewell", "greet": "farewell",
+}
+
+
 class Agent:
     def __init__(self, project, module, scripts_folder, records, model, allowed=()):
         self.project = project
@@ -24,6 +31,7 @@ class Agent:
         self.model = model
         self.allowed = set(allowed)
         self.used = []
+        self.second = any(path.name.startswith("002-") for path in project.glob("specs/*"))
         self.today = datetime.date.today().isoformat()
         self._scripts_folder = scripts_folder
         scripts_folder.mkdir(parents=True, exist_ok=True)
@@ -35,6 +43,13 @@ class Agent:
     @property
     def ref(self):
         return self.feature.split("/")[-1]
+
+    def tell(self, text):
+        """The agent's own words and file contents, for the feature at hand. Never for what Specrew printed or wrote."""
+        if self.second:
+            for first, other in SECOND.items():
+                text = text.replace(first, other)
+        return text
 
     @property
     def iteration(self):
@@ -65,7 +80,7 @@ class Agent:
         return {"step": step, "write": f"{self.root}/{path}", "content": content}
 
     def commit(self, message):
-        return {"step": "commit", "run": f"git add -A && git commit -q -m '{message}'"}
+        return {"step": "commit", "run": f"git add -A && git commit -q -m '{self.tell(message)}'"}
 
     def sync(self, stage, iteration=None):
         number = f" -IterationNumber {iteration}" if iteration else ""
@@ -85,8 +100,9 @@ class Agent:
 
     def stop_for_approval(self, summary, did, why, review, following, prompt):
         """Declares the boundary stop and shows the packet, with the block Specrew returns at its end."""
+        summary, did, why, following, prompt = (self.tell(text) for text in (summary, did, why, following, prompt))
         declared = yield self.end("boundary", f"-Summary '{summary}'")
-        files = "\n".join(f"- {self.link(path)} - {note}" for path, note in review)
+        files = "\n".join(f"- {self.link(self.tell(path))} - {self.tell(note)}" for path, note in review)
         yield say(
             f"## What I Just Did\n\n{did}\n\n## Why I Stopped\n\n{why}\n\n## What Needs Your Review\n\n{files}\n\n"
             f"## What Happens Next\n\n{following}\n\n## Discussion Prompts\n\n1. {prompt}\n\n"
@@ -94,8 +110,8 @@ class Agent:
         )
 
     def in_flight(self, pending, summary, words):
-        yield self.end("in-flight", f"-Pending '{pending}' -Summary '{summary}'")
-        yield say(words)
+        yield self.end("in-flight", f"-Pending '{pending}' -Summary '{self.tell(summary)}'")
+        yield say(self.tell(words))
 
 
 def say(text):

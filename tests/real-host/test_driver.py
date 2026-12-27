@@ -3,6 +3,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -829,6 +830,53 @@ class TwoModules(unittest.TestCase):
             self.second().prepare(self.CASE)
 
 
+def everything_said(folder, *earlier):
+    """Drives every part of the nine-stage case without a host, and returns all that the agent runs, writes and says."""
+    root = pathlib.Path(folder) / "project"
+    for name in earlier:
+        (root / "specs" / name / "iterations" / "001").mkdir(parents=True)
+    scripts = pathlib.Path(folder) / "scripts"
+    agent = Agent(root, pathlib.Path("module"), scripts, Records(root), types.SimpleNamespace(token="t"))
+    agent.read = lambda path: (root / path).read_text(encoding="utf-8") if (root / path).is_file() else ""
+    said = []
+    for turn in walk.load_case("nine-stages")["turns"]:
+        for name in walk.parts_of(turn):
+            part, result = walk.PARTS[name](agent), None
+            while True:
+                try:
+                    action = part.send(result)
+                except StopIteration:
+                    break
+                said.append({key: value.replace(root.as_posix(), "") for key, value in action.items()})
+                if action.get("step") == "create-feature":
+                    name = re.search(r"-ShortName (\w+)", action["run"])[1]
+                    (root / "specs" / f"{len(earlier) + 1:03}-{name}" / "iterations" / "001").mkdir(parents=True)
+                if "write" in action:
+                    path = pathlib.Path(action["write"])
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(action["content"], encoding="utf-8")
+                result = Result("", False)
+    return said + [{"script": file.read_text(encoding="utf-8")} for file in sorted(scripts.iterdir())] + [{"examined": " ".join(agent.model.examined)}]
+
+
+class SecondFeature(unittest.TestCase):
+    """The scripted agent builds a second feature in a project that already has one."""
+
+    def test_the_second_feature_says_nothing_of_the_first(self):
+        with tempfile.TemporaryDirectory() as folder:
+            said = everything_said(folder, "001-greet")
+        text = json.dumps(said)
+        self.assertEqual(re.findall(r"(?i).{0,30}(?:greet|hello|\(001\)|001-).{0,30}", text), [])
+        for expected in ("002-farewell", "-ShortName farewell", "farewell.ps1", "tests/farewell.Tests.ps1", "Goodbye, $Name!", "farewell-tests", "(002)"):
+            self.assertIn(expected, text)
+
+    def test_the_first_feature_keeps_its_words(self):
+        with tempfile.TemporaryDirectory() as folder:
+            text = json.dumps(everything_said(folder))
+        self.assertEqual(re.findall(r"(?i).{0,30}(?:farewell|goodbye|\(002\)).{0,30}", text), [])
+        self.assertIn("-ShortName greet", text)
+
+
 class ModelServer(unittest.TestCase):
     def test_close_lets_go_of_the_port(self):
         model = FakeModel(lambda *args, **data: None)
@@ -843,8 +891,8 @@ class ModelServer(unittest.TestCase):
 class Reviewer(unittest.TestCase):
     def test_reports_the_findings_of_the_case(self):
         text = 'run_id = "run-1"\ntarget_digest = "d"\nexact path:\n C:/x/candidate.json'
-        clean = json.loads(reviewer_answer(text, False, [])["content"])
-        found = json.loads(reviewer_answer(text, False, [{"severity": "minor"}])["content"])
+        clean = json.loads(reviewer_answer(text, False, [], ["a.ps1"])["content"])
+        found = json.loads(reviewer_answer(text, False, [{"severity": "minor"}], ["a.ps1"])["content"])
         self.assertEqual((clean["verdict"], found["verdict"], found["findings"][0]["severity"]), ("pass", "findings", "minor"))
 
 

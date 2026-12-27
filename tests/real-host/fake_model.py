@@ -31,7 +31,7 @@ def flat(content):
     return str(content)
 
 
-def reviewer_answer(text, tool_done, findings):
+def reviewer_answer(text, tool_done, findings, examined):
     """The reviewer host asks the same server. The scripted reviewer reports what the case sets, by default nothing."""
     if tool_done:
         return {"say": "The review is written."}
@@ -40,7 +40,7 @@ def reviewer_answer(text, tool_done, findings):
     for number, finding in enumerate(findings, 1):
         scenario = "Failure scenario: a scripted input -> a scripted wrong output."
         defaults = {"local_id": f"F{number}", "severity": "major", "title": f"Scripted finding {number}"}
-        listed.append({**defaults, "description": scenario, "location": "greet.ps1:1", **finding})
+        listed.append({**defaults, "description": scenario, "location": f"{examined[0]}:1", **finding})
     candidate = {
         "schema_version": "1.0",
         "run_id": find(r'run_id = "([^"]+)"'),
@@ -49,7 +49,7 @@ def reviewer_answer(text, tool_done, findings):
         "verdict": "findings" if listed else "pass",
         "summary": f"Scripted reviewer: {len(listed)} finding(s).",
         "findings": listed,
-        "examined_paths": ["greet.ps1", "tests/greet.Tests.ps1"],
+        "examined_paths": examined,
     }
     return {"write": find(r"exact path:\s+([^\r\n]+candidate\.json)"), "content": json.dumps(candidate), "step": "candidate"}
 
@@ -59,6 +59,7 @@ class FakeModel:
         self.on_event = on_event
         self.lock = threading.RLock()
         self.findings = []  # what the scripted reviewer reports
+        self.examined = []  # and the files it says it read
         self.outputs = {}  # the newest output of each step, over all turns
         self.token = None  # the newest turn-end token Specrew gave the agent
         self.begin_turn([])
@@ -144,7 +145,7 @@ class FakeModel:
         messages = request.get("messages", [])
         everything = "\n".join(flat(m["content"]) for m in messages)
         if "Review candidate contract 1.0" in everything and "exact path:" in everything:
-            action = reviewer_answer(everything, b'"tool_result"' in body, self.findings)
+            action = reviewer_answer(everything, b'"tool_result"' in body, self.findings, self.examined)
             self.on_event("reviewer", bytes=len(body), step=action.get("step"))
         elif len(request.get("tools", [])) <= 5:  # a title or a summary, not the conversation
             action = {"say": "walk"}

@@ -71,6 +71,9 @@ Each turn has an `id`, one human input (`say`, `approve` or `offered`), an `agen
   reviewer finds nothing.
 - `agent`: the name of an agent part. Several can be listed and run in order. Each command in a part has a step name.
 
+In a project that already has the feature `001-greet`, the parts build a second one, `002-farewell`: the same script and texts, with
+`farewell.ps1` and `Goodbye, <name>!`. The case names the same parts; its typed lines should ask for that script.
+
 Paths may use `{feature}` and `{iteration}`; all are relative to the project.
 
 ## Expectations
