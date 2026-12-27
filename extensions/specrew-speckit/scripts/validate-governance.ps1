@@ -6211,11 +6211,17 @@ try {
         }
     }
 
-    # Proposal 085: on full-repo paths, filter out closed iterations unless
-    # -IncludeClosed. Scoped paths (changed-only / auto-scoped / explicit-targets)
-    # are unaffected — closed iterations naturally aren't in those sets.
+    # Proposal 085: filter out closed iterations unless -IncludeClosed.
+    # Feature 207 iteration 002 T004 (FR-062, D-5): in EVERY scope. The filter used to run on whole-repository runs only,
+    # on the belief that closed iterations "naturally aren't" in a scoped set. They are: on a long-lived feature branch
+    # the closed iterations of the feature stay in the branch's changes for as long as the branch lives, and a caller can
+    # name one. A scoped run then judged them, so every rule added or tightened later failed on records the seal no
+    # longer lets anyone edit (three reported instances: a retro rule, hardening rows, a review record's evidence). A
+    # closed iteration is history in every scope; -IncludeClosed is the one way to judge it, on purpose. What guards
+    # closed records against edits is the seal check below, which runs in every mode and is not part of this filter.
     $closedSkippedCount = 0
-    if (-not $IncludeClosed -and -not $validatorScoped -and $targets.Count -gt 0) {
+    $closedSkippedKeys = New-Object System.Collections.Generic.List[string]
+    if (-not $IncludeClosed -and $targets.Count -gt 0) {
         # W51 part 2 (maintainer ruling): A CLOSED ITERATION'S RECORDED STATE IS HISTORY, NOT A GATE
         # INPUT FOR THE NEXT ITERATION. The walk's before-implement readiness run blocked iteration
         # 002's work on iteration 001's deliberately-preserved FAIL, because this filter keyed ONLY on
@@ -6230,9 +6236,12 @@ try {
         foreach ($tp in $targets) {
             # A target is a file-system path: only the platform's separator becomes '/' (feature 207 round 5 sweep).
             $normalized = ([string]$tp).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
-            if ($normalized -match 'specs/([^/]+)/iterations/([^/]+)$') {
-                if (Test-SpecrewIterationClosed -ProjectRoot $resolvedProjectPath -Feature $Matches[1] -Iteration $Matches[2] -ClosedIndex $closedIndex -FrozenKeys $frozenKeys) {
+            if ($normalized -match 'specs/([^/]+)/iterations/([^/]+?)/?$') {
+                $closedFeature = [string]$Matches[1]
+                $closedNumber = [string]$Matches[2]
+                if (Test-SpecrewIterationClosed -ProjectRoot $resolvedProjectPath -Feature $closedFeature -Iteration $closedNumber -ClosedIndex $closedIndex -FrozenKeys $frozenKeys) {
                     $closedSkippedCount++
+                    $null = $closedSkippedKeys.Add(('{0}/{1}' -f $closedFeature, $closedNumber))
                     continue
                 }
             }
@@ -6240,7 +6249,15 @@ try {
         }
         $targets = @($filtered.ToArray())
         if ($closedSkippedCount -gt 0) {
-            Write-Host ("[validator-scope] closed-iteration filter: {0} closed iterations skipped (use -IncludeClosed to validate them)" -f $closedSkippedCount)
+            if ($explicitIterationPathsProvided) {
+                # A closed iteration the caller named is answered by name: it is history, and it was not judged.
+                foreach ($closedKey in $closedSkippedKeys) {
+                    Write-Host ("[validator-scope] closed-iteration filter: {0} is closed; it is reported as history and was not judged (use -IncludeClosed to validate it)" -f $closedKey)
+                }
+            }
+            else {
+                Write-Host ("[validator-scope] closed-iteration filter: {0} closed iterations skipped (use -IncludeClosed to validate them)" -f $closedSkippedCount)
+            }
         }
     }
     Write-Host $scopeBanner
@@ -6257,6 +6274,19 @@ try {
     if ($closedSealErrors.Count -gt 0) {
         foreach ($sealError in $closedSealErrors) { Write-Host ("FAIL [trust-hardening] closed-iteration-edited: {0}" -f $sealError) -ForegroundColor Red }
         Write-ValidatorSummaryAndExit -ProjectRoot $resolvedProjectPath -ExitCode 1 -HardWarnings $closedSealErrors.Count -FailureRule 'closed-iteration-edited' -FailureMessages @($closedSealErrors)
+    }
+    # Feature 207 iteration 002 T004 (FR-062): the deployed-machinery check (W43) is part of judging an iteration's review
+    # record, so in a scoped run it used to reach the run through the closed iterations that run judged. Those are left
+    # out now, and the check must not go with them: a hand-edited validator is a reason to distrust the run, whichever
+    # iterations it judges. So a scoped run that left a closed iteration out runs the check once, for the run. Its reach
+    # is what it was: runs that never judged a closed iteration are not changed by this.
+    if ($validatorScoped -and $closedSkippedCount -gt 0) {
+        $deployedIntegrityErrors = New-Object System.Collections.Generic.List[string]
+        Test-DeployedExtensionIntegrity -ProjectRoot $resolvedProjectPath -Errors $deployedIntegrityErrors
+        if ($deployedIntegrityErrors.Count -gt 0) {
+            foreach ($integrityError in $deployedIntegrityErrors) { Write-Host ("FAIL [trust-hardening] deployed-extension-modified: {0}" -f $integrityError) -ForegroundColor Red }
+            Write-ValidatorSummaryAndExit -ProjectRoot $resolvedProjectPath -ExitCode 1 -HardWarnings $deployedIntegrityErrors.Count -FailureRule 'deployed-extension-modified' -FailureMessages @($deployedIntegrityErrors)
+        }
     }
     # W47: the tree-vs-ledger cross-check - source written where the state STOOD, not where it moved.
     # Runs BEFORE the team-composition exit: unauthorized code must not hide behind a config failure.
