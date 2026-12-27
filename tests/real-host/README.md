@@ -77,6 +77,7 @@ The driver's own rules have fast tests that start no host. Run them in `tests/re
 
 1. It types only on a screen it recognises. Any other screen ends the run with a capture and no keystroke. An earlier probe typed a
    test line on an unknown first-run menu, and the menu's first answer changed accounts and firewall rules on the machine.
+   It looks again after every four characters and before Enter. A dialog that opens in between can still get up to four characters.
 2. It types an approval only when that stage is pending, unless the case says the approval is early.
 3. It types only into a project and a home that it created and marked itself.
 4. It reads every command result the host sends back.

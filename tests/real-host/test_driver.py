@@ -57,6 +57,41 @@ class ScreenRules(unittest.TestCase):
             fake.type_line("hello")
         self.assertNotIn("\r", fake.typed)
 
+    def test_typing_stops_when_the_screen_changes_mid_line(self):
+        line = "Build the greeting script now"
+        menu = " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"
+        for other in (menu, SANDBOX_MENU, IDLE + "✻ Working… (3s · esc to interrupt)", "a page without any input line", "\n ❯ someone else's words\n"):
+            with self.subTest(other=other[:30]):
+                fake = screen(IDLE)
+                fake.text = lambda: f"\n ❯ {''.join(fake.typed)}\n" if len(fake.typed) < 10 else other
+                with self.assertRaises(terminal.UnknownScreen):
+                    fake.type_line(line)
+                self.assertLess(len(fake.typed), 10 + terminal.LOOK_EVERY)
+                self.assertNotIn("\r", fake.typed)
+
+    def test_a_change_after_the_last_character_gets_no_enter(self):
+        line = "hello"
+        fake = screen(IDLE)
+        menu = f" ❯ {line}\n Do you want to proceed?\n Esc to cancel"
+        fake.text = lambda: f"\n ❯ {''.join(fake.typed)}\n" if len(fake.typed) < len(line) else menu
+        with self.assertRaises(terminal.UnknownScreen):
+            fake.type_line(line)
+        self.assertEqual("".join(fake.typed), line)
+
+    def test_a_long_line_a_slow_echo_and_a_completion_are_still_the_input_line(self):
+        long = "one two three four five six seven eight nine ten"
+        echoes = {
+            "wrapped": (long, lambda typed: f"\n ❯ {typed[:20]}\n   {typed[20:]}\n"),
+            "slow": (long, lambda typed: f"\n ❯ {typed if len(typed) == len(long) else typed[:-6]}\n"),
+            "completed": ("/exit", lambda typed: f"\n ❯ {typed if len(typed) == 5 else typed + 'port'}\n   /export  Export the talk\n"),
+        }
+        for name, (line, echo) in echoes.items():
+            with self.subTest(name=name):
+                fake = screen(IDLE)
+                fake.text = lambda: echo("".join(fake.typed)) if fake.typed else IDLE
+                fake.type_line(line)
+                self.assertEqual("".join(fake.typed), line + "\r")
+
     def test_unknown_screen_at_start_gets_no_key(self):
         fake = screen(SANDBOX_MENU)
         with self.assertRaises(terminal.UnknownScreen):

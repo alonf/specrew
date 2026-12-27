@@ -10,6 +10,7 @@ import winpty
 
 PROCESS_TERMINATE = 0x0001
 QUIET = 1.5  # seconds without output before a screen counts as drawn
+LOOK_EVERY = 4  # characters typed between two looks at the screen
 STEADY = 4.0  # seconds a ready prompt must last before a turn counts as over
 
 
@@ -32,6 +33,7 @@ CLAUDE_DIALOGS = [
 ]
 CLAUDE_MENU = r"(?i)enter to (confirm|select)|esc to cancel|❯\s*\d\.|do you want to"
 CLAUDE_IDLE = r"(?m)^\s*[❯>]\s*($|Try )"
+CLAUDE_INPUT = r"(?m)^[^\S\n]*[❯>][^\S\n]*(.*)$"
 CLAUDE_BUSY = "esc to interrupt"
 
 
@@ -77,6 +79,18 @@ class Terminal:
         text = self.text()
         return bool(re.search(CLAUDE_IDLE, text)) and not re.search(CLAUDE_MENU, text) and CLAUDE_BUSY not in text
 
+    def taking(self, line, typed):
+        """While a line is typed: still the input line, holding this line, and no menu, question or running turn on the screen."""
+        text = self.text()
+        if re.search(CLAUDE_MENU, text) or CLAUDE_BUSY in text:
+            return False
+        squeeze = lambda value: re.sub(r"\s", "", value)
+        rows = re.findall(CLAUDE_INPUT, text)
+        if not rows:
+            return False
+        shown = squeeze(rows[-1])  # the first row of a wrapped line; it can lag behind the typing, or show a completion after it
+        return shown.startswith("Try") or squeeze(line).startswith(shown) or shown.startswith(squeeze(typed))
+
     def wait_first_prompt(self, seconds=60):
         end = time.time() + seconds
         while time.time() < end:
@@ -94,16 +108,20 @@ class Terminal:
         raise UnknownScreen("no idle prompt after the start")
 
     def type_line(self, line):
-        """Types a line, and presses Enter only when the line is visible on the screen."""
+        """Types a line and looks at the screen on the way. Enter only when the line is visible on a screen that still takes it."""
         if not self.ready():
             raise UnknownScreen("not at an idle prompt; nothing was typed")
-        for character in line:
+        for count, character in enumerate(line):
+            if count % LOOK_EVERY == 0 and not self.taking(line, line[:count]):
+                raise UnknownScreen(f"the screen changed after {count} typed characters; Enter was not pressed")
             self._process.write(character)
             time.sleep(0.01)
         time.sleep(0.8)
         squeeze = lambda value: re.sub(r"\s", "", value)
         if squeeze(line)[-25:] not in squeeze(self.text()):
             raise UnknownScreen("the typed line is not visible; Enter was not pressed")
+        if not self.taking(line, line):
+            raise UnknownScreen("the screen changed after the line was typed; Enter was not pressed")
         self._process.write("\r")
 
     def wait_turn(self, finished, seconds):
