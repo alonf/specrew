@@ -149,7 +149,11 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     #>
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [Parameter(Mandatory = $true)][string]$BoundaryType
+        [Parameter(Mandatory = $true)][string]$BoundaryType,
+        # Feature 207 iteration 002 T006 (FR-064, E216): the preflight-only sync reaches this gate, so that it says what
+        # the sync will. It reads the same decision, with a typed partial sign-off already on record counted as the sync
+        # counts it, and writes nothing (FR-050): no request, no decision record, no listing, no finalization.
+        [switch]$PreflightOnly
     )
 
     if ($BoundaryType -ne 'review-signoff') {
@@ -186,7 +190,7 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     # pre-feature branch, else fail-closed with a config instruction), so a non-`main`-trunk repo no longer fails
     # closed and there is no 'main' default to pre-read here. The decision is persisted before either throw/allow
     # so a failed signoff leaves inspectable evidence.
-    $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot
+    $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot -NoPublish:$PreflightOnly
     if ($decision.decision -eq 'block') {
         $treeId = [string]$decision.current_tree_id
         $campaignId = if ($decision.PSObject.Properties['campaign_id']) { [string]$decision.campaign_id } else { '' }
@@ -211,7 +215,7 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
             }
             if ($null -ne $capturedOverride) {
                 $refused = $decision
-                $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot -OverrideAuthorization $capturedOverride
+                $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot -OverrideAuthorization $capturedOverride -NoPublish:$PreflightOnly
                 # Correction 3: the human accepted the gap the refusal named, so the listing stored at this crossing is the
                 # refusal's own: what stays uncovered is exactly what partial coverage leaves behind.
                 foreach ($carried in @('finding_items', 'feature_id', 'iteration_number', 'campaign_id')) {
@@ -221,6 +225,12 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
                 }
             }
         }
+    }
+    if ($PreflightOnly) {
+        if ($decision.decision -eq 'block') {
+            throw "[continuous-co-review-gate] review-signoff would be refused ($($decision.reason)): $($decision.message) This was the preflight-only run: nothing was written. The sign-off sync itself will refuse the same way, and it is the run that says what you can do next."
+        }
+        return
     }
     if ($decision.decision -eq 'block') {
         $treeId = [string]$decision.current_tree_id

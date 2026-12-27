@@ -973,6 +973,26 @@ function Test-ReviewCampaignResultIsCompleteCurrent {
     )
 }
 
+function Test-ReviewCampaignResultHasGatingFindingOpen {
+    # Feature 207 iteration 002 T006 (FR-064, E216): ONE definition of "this result still has a blocking or major finding
+    # open", for the release at the reviewed files and for the records-only rule. A result's own list keeps a finding
+    # open for ever; whether it is still open is the campaign's finding ledger's to say (Get-ReviewCampaignOpenFindings),
+    # where the human's typed `defer finding` or `drop finding` line closes it. Both rules read the list alone, so a
+    # review whose every finding the human had deferred ended clean for the review loop and signed nothing off here,
+    # and the human paid one more typed line.
+    #
+    # -LedgerOpenFindingKeys $null means the ledger could not be read: every finding the result lists as open counts,
+    # as before (fail closed). `fix finding` keeps a finding open in the ledger, so it still counts.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Result, [AllowNull()]$LedgerOpenFindingKeys = $null)
+    foreach ($finding in @(@(Get-ReviewAuthorityProperty -Object $Result -Name 'findings') | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
+        if ([string]$finding.resolution -cne 'open' -or [string]$finding.severity -notin @('blocking', 'major')) { continue }
+        if ($null -eq $LedgerOpenFindingKeys) { return $true }
+        if ($LedgerOpenFindingKeys.Contains([string](Get-ReviewCampaignFindingKey -Finding $finding))) { return $true }
+    }
+    return $false
+}
+
 function Test-ReviewCampaignDispositionAcceptsResult {
     # ONE definition of "the human has explicitly accepted this exact result", consumed by the pause guard and
     # by the boundary-human-disposition return, so the two cannot disagree about whether a decision was made.
@@ -1035,7 +1055,10 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         # T003: a pending pause on the CURRENT tree is a sanctioned quiet state (the maintainer's
         # architecture-lens addition). A superseded pause - one describing a tree that has moved on -
         # confers nothing, because a stale pause would SILENCE the surface rather than nag it.
-        [AllowNull()]$PendingPause = $null
+        [AllowNull()]$PendingPause = $null,
+        # Feature 207 iteration 002 T006 (FR-064, E216): the keys of the findings the campaign's ledger still holds open
+        # (a set), or $null when the ledger was not read. See Test-ReviewCampaignResultHasGatingFindingOpen.
+        [AllowNull()]$LedgerOpenFindingKeys = $null
     )
     if (-not (Test-ReviewAuthorityIdentifier -Value $CampaignId -Kind campaign) -or [string]::IsNullOrWhiteSpace($CurrentDigest)) {
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'campaign-or-digest-invalid' -Message 'Specrew cannot tell which review this is, or what state your files are in, so it cannot ask you for a decision yet.' -CampaignId $CampaignId -TargetDigest $CurrentDigest -ImplementerAction 'repair-review-state'
@@ -1210,7 +1233,8 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
                 # A findings verdict that lists none is an inconsistent review (maintainer, 2026-11-09), never one that authorizes.
                 $listed = @(@(Get-ReviewAuthorityProperty -Object $latest -Name 'findings') | ForEach-Object { $_ } | Where-Object { $null -ne $_ })
                 $emptyList = ($listed.Count -eq 0)
-                $gatingOpen = @($listed | Where-Object { [string]$_.resolution -ceq 'open' -and [string]$_.severity -in @('blocking', 'major') }).Count -gt 0
+                # Feature 207 iteration 002 T006 (FR-064, E216): open by the campaign's ledger, not by the result's own list.
+                $gatingOpen = Test-ReviewCampaignResultHasGatingFindingOpen -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys
                 $correctionRequired = @($HumanDispositions | Where-Object {
                         (Test-ReviewAuthorityContractObject -ContractName HumanDispositionFact -InputObject $_ -ExpectedCampaignId $CampaignId -ExpectedRunId $latestRunId -ExpectedTargetDigest ([string]$latest.target_digest)).valid -and
                         [string]$_.decision -ceq 'require-correction'
@@ -1305,7 +1329,8 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         if (Test-ReviewCampaignDispositionAcceptsResult -HumanDispositions $HumanDispositions -CampaignId $CampaignId -RunId $latestRunId -CurrentDigest $CurrentDigest) {
             return New-ReviewCampaignVerdictPacketDecision -Route 'boundary-human-disposition' -Reason 'complete-current-findings-human-accepted' -Message 'The exact current result has an explicit identity-bound human disposition accepting its findings.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -RenderBoundaryPacket $true -ImplementerAction 'render-boundary-packet'
         }
-        $actionable = @($latest.findings | Where-Object { [string]$_.resolution -ceq 'open' -and [string]$_.severity -in @('blocking', 'major') }).Count -gt 0
+        # Feature 207 iteration 002 T006 (FR-064, E216): the same definition as the records-only rule above.
+        $actionable = Test-ReviewCampaignResultHasGatingFindingOpen -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys
         if ($actionable -or $requiresCorrection) {
             return New-ReviewCampaignVerdictPacketDecision -Route 'review-actionable' -Reason 'complete-current-actionable-findings' -Message 'The review of your files as they are now has findings to fix. They are fixed within the approved tasks, and the next round checks the fixes within the review budget.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'fix-and-request-rerun-grant'
         }
@@ -1333,7 +1358,10 @@ function Get-ReviewCampaignVerdictPacketDecision {
         [string]$IterationNumber,
         [string[]]$ExcludedPathPatterns = @(),
         # R1: only the navigator's Stop-hook call passes this; the signoff gate never does.
-        [switch]$AllowCache
+        [switch]$AllowCache,
+        # Feature 207 iteration 002 T006 (FR-064): the preflight-only sync asks what the sign-off will say and writes
+        # nothing (FR-050). A finalization that is due is validated as the publishing run validates it, and not published.
+        [switch]$NoPublish
     )
     $root = (Resolve-Path -LiteralPath $RepoRoot).Path
     $identity = $null
@@ -1403,7 +1431,8 @@ function Get-ReviewCampaignVerdictPacketDecision {
         $candidateEnvelope = Test-ReviewCampaignFinalizationEnvelope -RepoRoot $root -CampaignId $CampaignId -Result $latestResult `
             -Fact $candidateFact -CurrentDigest ([string]$digest.tree_id) -FeatureId $FeatureId -IterationNumber $IterationNumber `
             -ExcludedPathPatterns $ExcludedPathPatterns
-        if ($candidateEnvelope.valid) {
+        if ($candidateEnvelope.valid -and $NoPublish) { $finalizationEnvelope = $candidateEnvelope }
+        elseif ($candidateEnvelope.valid) {
             try {
                 Write-ReviewCampaignFinalizationFact -StoreRoot $StoreRoot -Fact $candidateFact | Out-Null
             }
@@ -1453,11 +1482,21 @@ function Get-ReviewCampaignVerdictPacketDecision {
             -ReviewedDigest ([string]$activeRun.target_digest) -CurrentDigest $decisionDigest
     }
 
+    # Feature 207 iteration 002 T006 (FR-064, E216): which findings the campaign's ledger still holds open. $null on any
+    # failure, the fail-closed value: the result's own list then decides, as before.
+    $ledgerOpenFindingKeys = $null
+    try {
+        $openKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($openFinding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) { $null = $openKeys.Add([string]$openFinding.finding_key) }
+        $ledgerOpenFindingKeys = $openKeys
+    }
+    catch { $ledgerOpenFindingKeys = $null }
+
     $packet = Resolve-ReviewCampaignVerdictPacketDecision -CampaignId $CampaignId -CurrentDigest $decisionDigest `
         -RepoRoot $root -OrderedRunIds $orderedRunIds -Results $results -ActiveRun $activeRun `
         -FeatureId $FeatureId -HumanDispositions $dispositions -PendingPause $pendingPause `
         -SignoffGateDecision $recordedGateDecision -ChangedPathsSinceResult $changedSinceResult `
-        -ChangedPathsSinceActiveRun $changedSinceActiveRun
+        -ChangedPathsSinceActiveRun $changedSinceActiveRun -LedgerOpenFindingKeys $ledgerOpenFindingKeys
     # Feature 203 T008 step (iii) (DRIFT-052 item 3; FR-013): a finding still open - from a round, or from a run that
     # brought back only part of a review - keeps the review from counting as clean, so it cannot release the sign-off,
     # whatever the latest result says. It closes only by a fix the next round confirms, or by the human's typed line.
@@ -1548,7 +1587,10 @@ function Get-ContinuousCoReviewSignoffGateDecision {
         [string] $TargetLineage,
         [string] $FeatureId,
         [string] $IterationNumber,
-        [string] $CampaignStoreRoot
+        [string] $CampaignStoreRoot,
+
+        # Feature 207 iteration 002 T006 (FR-064): the preflight-only sync. The decision is read and nothing is published.
+        [switch] $NoPublish
     )
 
     $resolvedRepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
@@ -1573,7 +1615,7 @@ function Get-ContinuousCoReviewSignoffGateDecision {
 
     if ([bool]$authority.campaign_authority_enabled) {
         try {
-            $packet = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $resolvedRepoRoot -CampaignId $CampaignId -TargetLineage $TargetLineage -StoreRoot $CampaignStoreRoot -FeatureId $FeatureId -IterationNumber $IterationNumber -ExcludedPathPatterns $ExcludedPathPatterns
+            $packet = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $resolvedRepoRoot -CampaignId $CampaignId -TargetLineage $TargetLineage -StoreRoot $CampaignStoreRoot -FeatureId $FeatureId -IterationNumber $IterationNumber -ExcludedPathPatterns $ExcludedPathPatterns -NoPublish:$NoPublish
         }
         catch {
             return New-ContinuousCoReviewSignoffGateDecision -Decision 'block' -Reason 'campaign-review-state-invalid' -Message ('Campaign review authority could not be read safely: ' + $_.Exception.Message)

@@ -2175,6 +2175,16 @@ function Invoke-SpecrewBoundaryStateSync {
     # proves only that the current artifacts are structurally ready to enter the boundary command;
     # it never records or authorizes a crossing.
     if ($PreflightOnly) {
+        # Feature 207 iteration 002 T006 (FR-064, E216): the preflight reaches the review sign-off gate, read-only, so
+        # that a sign-off the sync will refuse is not reported as ready. Measured on feature 207 iteration 001
+        # (DRIFT-095): the preflight reported success, and three minutes later the sync refused at this gate.
+        if ($BoundaryType -eq 'review-signoff') {
+            Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
+            Invoke-ContinuousCoReviewSignoffGateIfEnabled `
+                -ProjectRoot $paths.ProjectRoot `
+                -BoundaryType $BoundaryType `
+                -PreflightOnly | Out-Null
+        }
         return [pscustomobject]@{
             success          = $true
             preflight_only   = $true
