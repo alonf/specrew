@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 23
-**Resolution rate**: 87% (20/23 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 25
+**Resolution rate**: 88% (22/25 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -37,7 +37,9 @@ or for the maintainer's answer; DRIFT-019, T017 done, one stored time fixed and 
 DRIFT-020, seven relayed findings placed for the release after, and proposal 223; DRIFT-021, one rerun under the
 journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux test failure found for the bug
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
-the T002 follow-up)
+the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
+the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
+with the finding about the closing step recorded for the maintainer's decision)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1100,6 +1102,173 @@ the T002 follow-up)
   prompt hook's matcher are held together by the suite's walk case.
 - **Effort**: planned 1.5, spent about 1.75: the sentence in the refusal and the direction of a failed read came
   with the rulings, and the T002 follow-up was done beside it.
+
+### DRIFT-024 — The crew ran the full sweep by mistake on an uncommitted tree; a suite of it started the real host programs for a version read; five suites are left out of local runs (records)
+
+- **What happened** (2026-12-27, 09:02 to 09:22 local): to find which suites rely on the governance check judging a
+  closed iteration (T004), the crew built a list of suites with a text search for the validator's name and ran it.
+  The search also matched `tests/full-powershell-test-sweep.ps1`, the sweep's runner. As the fifth entry of the
+  list it ran about 270 of the sweep's 626 files, four at a time, in the real checkout, on a tree that held the
+  uncommitted T004 fix candidate. The crew saw it at 09:22 in the process list and ended that process tree.
+- **The cause, in the crew's words**: a list made by a pattern and not read before it was run. The crew's own rule
+  (a sweep runs only on a committed tree, and never from a list the crew has not read) was not applied to a list
+  the crew believed held single suites.
+- **Checked after**: HEAD and the reflog unchanged (`669746153`); nothing staged; the status held only the crew's
+  own edits; no ref or branch changed; the home hook files matched their record (19 files); nothing under the
+  home Specrew folder changed; the project's authority and review stores untouched apart from this session's own
+  hook lines. The reviewer session checked the reach of the three suites named below and found the installed
+  module and the registered repositories unchanged.
+- **What the sweep ran that the crew never runs**: `tests/integration/distribution-module-update.ps1`,
+  `tests/integration/deployed-extension-marker-on-update.tests.ps1` and
+  `tests/integration/distribution-module-publish.ps1`.
+- **What it left**: fixture folders under the ignored `.scratch/` of the real checkout (23 written in that window),
+  one refreshed `.specrew/version-check-cache.json` (ignored), and temp folders. The crew removed, each by its
+  exact path, the seven temp folders of the four suites it had ended and the sweep's eight output files. The
+  fixture folders under `.scratch/` stay: their removal is the maintainer's decision.
+- **A start-up folder under the home `.codex` folder, created at 09:18:57** (found by the reviewer session). Traced
+  by reading only (the sweep's listing mode, the suites' sources and the fixture folders' times; no suite rerun, no
+  Codex command, nothing under that folder opened):
+  - `tests/integration/f198-iter005-hook-health-production-path.tests.ps1`, the sweep's file 232, runs
+    `specrew hooks doctor` twice (its lines 159 and 174) with the machine's own PATH. The doctor's report asks each
+    of the three hosts for its version: it finds `claude`, `codex` and `copilot` on the PATH and runs each with
+    the one fixed argument `--version` (`scripts/internal/continuous-co-review/hook-health-receipt.ps1`). So the
+    suite starts the real host programs a developer has installed.
+  - That it was running then is read from the order and from two folder times (the fixture of file 228 last written
+    at 09:18:53, the fixture of file 238 at 09:20:36), not from a log line: the sweep's own output ended with it.
+  - The version read takes no other argument and sends nothing to a model; no Codex session file was written. It is
+    bounded at six seconds and then ends the process, which under the sweep's load would leave a start-up folder
+    with its lock. That last part is the crew's reading of the code, not something seen.
+  - `tests/host-probes` is not in the sweep. The other suites the reviewer session named had not started.
+- **The finding that stands, in the reviewer session's words**: suites whose result depends on which host programs
+  the developer has installed, and which start them. The five: the suite above;
+  `tests/continuous-co-review/unit/hook-health-receipt.Tests.ps1`, which calls the version read;
+  `tests/bootstrap/HandoverHookPrimary.Tests.ps1`, `tests/bootstrap/HookCommandCwdResolution.Tests.ps1` and
+  `tests/continuous-co-review/unit/reviewer-hook-suppression.Tests.ps1`, which fire the session-start hook for
+  Codex. The crew has not read those last four to their end to say whether every call puts a stand-in first on the
+  PATH. The product does the same version read at every session start and in the doctor, on every user's machine;
+  the finding is about the tests.
+- **Ruled by the reviewer session** (2026-12-27, routine, until the maintainer speaks): the fix is in the tests only
+  (a stand-in first on the PATH for the calls that have none), placed with the release after beta45; no guard is
+  added. Until then the crew leaves the five out of every run it starts on this machine and names them as not run
+  in each report; they stay in CI, where no host program is installed. If a task changes the hook dispatcher, the
+  hook health record or the doctor, the crew tells the reviewer session before the run.
+- **The correction**: the crew reads a suite list before running it and keeps runner scripts
+  (`tests/full-powershell-test-sweep.ps1`, `tests/f198-regression-suite.ps1`) and the five suites out of it.
+- **Class closure**: NONE — the correction is the crew's practice, and the tests' own fix is placed after beta45.
+- **Effort**: records; none planned. About an hour of the crew's time on the checks and the trace.
+
+### DRIFT-025 — T004: a governance check leaves a closed iteration out in every scope, and shows what its closure claim rests on; the step that closes an iteration reads neither the review nor the retro (implementation record)
+
+- **Reproduced first** (`669746153`, red 11 of 21 on Windows): a temp project whose feature branch holds a closed
+  iteration and an open one. Each of the three reported instances made a run scoped to the branch's changes fail on
+  the closed iteration: a retro rule ("retro.md is missing required section: Improvement Actions"), hardening rows
+  ("still requires runtime evidence"), and a review record resting on a run that is no longer current. With
+  `-IncludeClosed` each control failed in the rule's words. Six assertions of the existing scope suite
+  (`tests/integration/validate-governance-changed-only.tests.ps1`) went red with it: its three scoped cases touch
+  the closed iteration and now state the new behaviour.
+- **The first fix** (`a341ad06a`): the closed filter runs in every scope, with the one definition of a closed
+  iteration; a closed iteration named explicitly is answered by name, one line each. The deployed-machinery check
+  (W43) ran only as part of judging an iteration's review record, so in scoped runs it mostly reached the run
+  through closed iterations; a scoped run that leaves a closed iteration out now runs that check once for the
+  run, so its reach is what it was. The seal check on closed records runs in every mode, as before.
+- **The consequence, and the ways put to the reviewer session**: the closure-evidence rule ("Iteration Status
+  claims closure but review.md is missing", its verdict is not accepted, retro.md is missing, the gate is missing
+  or pending) and every rule for status complete run only on an iteration whose status claims closure. Such an
+  iteration is closed by the one definition, so after the filter no default run reaches those rules.
+  - (B) as planned and approved: FR-062's letter. The claim is looked at by nothing by default.
+  - (D) scoped runs leave out only an iteration recorded in the closed index. Contradicts the one definition of
+    closed (FR-008a).
+  - (E) (B), and the closure-evidence rule alone still fails for an iteration a scoped run leaves out. It can fail
+    on a sealed iteration, which nobody can repair: outside FR-062's letter.
+  - (F) the step that opens the closeout refuses when the review is not accepted or the retro is missing. A new
+    refusal, under the freeze of this iteration.
+- **The reviewer session's first ruling** (2026-12-27, about 09:35 local): (B), on one proof owed before the fix
+  commit: that the step which closes an iteration still judges it, with a test.
+- **The proof could not be given, and the fix was held** (09:58 local). Measured with the real boundary sync on
+  temp git projects in a private home, the same on the un-fixed commit and with the fix:
+  - an iteration at its retro whose review.md says "changes-requested": the retro sync exits 0 and opens the
+    closeout step;
+  - an iteration at its retro with no retro.md: the same;
+  - the closeout being asked for, then state.md set to complete with the review not accepted, or with the retro
+    removed: the iteration-closeout sync exits 0;
+  - the one refusal met is about the order of events ("an iteration is complete only when its closeout is
+    authorized or being asked for") and also refuses an iteration with an accepted review and a retro.
+  The closure-evidence rule has one caller, inside the validator. `scripts/internal/sync-boundary-state.ps1` names
+  neither the validator, nor the review verdict, nor retro.md; the closeout step's one refusal of its own is the
+  hardening one; the seal at the closeout verdict seals what is there.
+- **The reviewer session's second ruling** (2026-12-27, about 10:00 local; provisional under the standing word on
+  routine matters, **the maintainer's to confirm**; the three ways were put to the maintainer by the reviewer
+  session): (B), and the "reported as history" line says what the closure claim rests on, as a line that never
+  changes the exit code. If the maintainer wants the failure kept, (E) is a small change on top; (F) is for after
+  the walk is green.
+- **The second fix** (`c47b21cf4`, test `fcae78f3b`, red 19 of 31):
+  - for each closed iteration a run leaves out, the closure-evidence rule runs into a list of its own; when the
+    records do not back the claim the run prints one line for that iteration naming what is missing
+    ("[validator-scope] closed-iteration history: ... claims closure and its records do not back the claim: ...").
+    No error, no effect on the exit code, no new rule. With `-IncludeClosed` the rule is an error as before;
+  - after the banner, when iterations were left out, one line gives the numbers: in scope, judged, left out as
+    closed, of those with a claim the records do not back, left out as frozen;
+  - a run that had iterations in scope and judged none says so last ("no iteration was judged by this run ...
+    Its exit code speaks for the project-level checks only").
+- **The finding behind it, recorded on its own and not worked on in this iteration**: the step that closes an
+  iteration does not look at the review verdict or at the retro. Only the validator did, in a scoped run after
+  the seal, when nothing could be repaired. Two shapes for a fix, for the maintainer to decide between: the step
+  refuses (a new refusal); or the closeout stop shows the human the review verdict and whether the retro exists,
+  and the human decides knowing it (no refusal). The reviewer session recommends the second to the maintainer.
+- **The suites that needed the old judgement** (`c5ef1f69a`; green before and after the fix): of the 64 suites
+  that call the governance check, six name a closed fixture iteration and assert what judging it finds. Each asks
+  for it with `-IncludeClosed`, where its assertions need it:
+  - `tests/integration/capacity-grandfather-closed-iterations.tests.ps1`: every call (every fixture writes
+    Iteration Status complete in state.md);
+  - `tests/integration/non-specrew-session-bypass.tests.ps1`: its one validator call;
+  - `tests/integration/validator-hardening-iteration1.ps1`: every scenario (variants of one complete iteration);
+  - `tests/unit/review-verdict-names-status.tests.ps1`: the complete iteration's case only;
+  - `tests/unit/overclaim-dirty-check-separator.tests.ps1`: its three validator cases;
+  - `tests/unit/validate-governance.public-readiness.tests.ps1`: every call (one complete fixture iteration).
+  No assertion changed. Seven further suites that call the governance check start a Specrew session, an update
+  or an init and are left to CI; whether any of them needs the switch is seen there.
+- **Found beside it, not T004's**: `tests/integration/substantive-interaction-model-boundary-discipline-test.ps1`
+  is red in the crew's clean clone on the un-fixed commit too ("Expected bundled-boundary-advance finding in
+  failing fixture"); it is in the sweep's list and in no CI registry row. Three more are red on both commits and
+  are listed as known red in the census exclusions: `feature-017-dashboard-core.ps1`,
+  `feature-018-rich-dashboard.ps1` and `substantive-interaction-model-iteration2.ps1`. Not looked into here.
+- **Owed to T016's release text**: one plain line. Default runs of the governance check no longer judge closed
+  iterations, in any scope; `-IncludeClosed` is the switch that includes them; a closed iteration whose records
+  do not back its closure claim is named in one line of the run's output.
+- **Runs** (on `c47b21cf4` unless said):
+  - the suite: 31 of 31 on Windows (about 110 s) and on Linux in WSL (61 s); red 11 of 21 at `669746153` and
+    19 of 31 at `fcae78f3b`;
+  - the existing scope suite, `tests/integration/validate-governance-changed-only.tests.ps1`: green on Windows and
+    on Linux;
+  - 95 suites in a clean clone of the commit, all exit 0: the suites that call the governance check (the six
+    above among them), the suites of this iteration's lanes with the walk, the structural set (path-identity,
+    twin-copy-parity, ProviderMirrorParity, deployed-extension-integrity, the mirror record, the protected-surface
+    guard) and the lane, registry and test-code guards;
+  - Linux in WSL, of the six: `capacity-grandfather-closed-iterations` and `non-specrew-session-bypass` green.
+    `validator-hardening-iteration1.ps1` is red there in two scenarios ("canonical-pass should emit a PASS line",
+    "grandfathered-legacy-pass should emit a PASS line"), the same on the un-fixed commit: an older failure on
+    Linux of a suite no CI row runs; a finding for the bug list, not looked into here;
+  - the home hook files matched their record (19 files) after each run;
+  - not run: macOS; the suites inside the review layout; the seven suites that start a Specrew session, an update
+    or an init; the five suites of DRIFT-024. Those twelve are left to CI.
+- **The changed-only run on this repository after T004**: exit 1, as before. 167 iterations in scope, 13 judged,
+  136 left out as closed (none with a claim its records do not back), 18 left out as frozen. The 12 old iterations
+  of DRIFT-007 still fail, each with the one "no completed, valid campaign result" message, and iteration 002
+  passes: those twelve are not closed by the one definition. The allowance in the crew's check before a push
+  therefore stays.
+- **T013's case for T004**: the suite's long-lived-branch case. It starts from the refused state (a branch whose
+  changes hold a closed iteration with all three instances), runs the check from the project root with no flags,
+  and reaches the next step: the run passes, and an open iteration in the same changes is still judged.
+- **The lane and the registry**: the suite is in lane `f207-i002-suites` since `669746153`; the lane's five suites
+  take about 300 s of its 480 s. The registry row's text names the new cases (`fcae78f3b`); the row has no price
+  until its first CI run.
+- **The ledger**: T004 was marked in progress through the task writer before the work (08:38 local on
+  2026-12-27) and done after the runs above.
+- **Class closure**: the suite `tests/integration/validator-scope-closed-iterations.tests.ps1` (31 assertions), in
+  lane `f207-i002-suites` and in the CI registry: the three instances, a named closed iteration, a long-lived
+  branch, the unbacked claim and the numbers. The finding about the closing step has NONE here: it is the
+  maintainer's decision between two shapes.
+- **Effort**: planned 1.5, spent about 2.0: the proof, the hold and the second fix came with the rulings.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T06:33:46.6042437Z"
+updated_at: "2026-12-27T09:11:18.7869615Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -23,9 +23,9 @@ tasks:
     blocked_reason: ""
   T004:
     title: "Closed iterations are filtered from scoped validator runs as they are from full runs; one named explicitly is reported as history (D-5, three instances)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-27T06:38:00.8355642Z"
+    completed_at: "2026-12-27T09:11:18.7787764Z"
     blocked_reason: ""
   T005:
     title: "The stop-here landing no longer compares against a count the stop record does not carry; a round with one major ends on the offered line (E219)"
