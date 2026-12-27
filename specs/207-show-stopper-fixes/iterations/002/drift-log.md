@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 32
-**Resolution rate**: 91% (29/32 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 33
+**Resolution rate**: 88% (29/33 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033 open, a relayed finding about init sized at 0.5 and waiting for the maintainer's decision)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1927,6 +1927,54 @@ with the finding about the closing step recorded for the maintainer's decision; 
   new parse of a time on the authority and hook path outside the reading functions fails a suite that says
   what to do. Open: the Windows direction west of UTC, and the three suites waiting for the maintainer.
 - **Effort**: 1.0 as sized.
+
+### DRIFT-033 — `specrew init` ends with exit 4 for a person who does not have the GitHub tool installed (relayed finding, sized by reading, not built)
+
+- **The finding**, RELAYED by the reviewer session on 2026-12-27 from the CI speed crew's real-host work, and READ
+  by that session and by this crew in the product code: `specrew init` ends with exit 4 for a person who does not
+  have the GitHub tool (`gh`) installed.
+  - What the human sees: "Missing required dependencies:" and under it the gh line marked "(optional but
+    recommended)", then "Install all required dependencies before running specrew init." and exit 4.
+  - Where: `scripts/specrew-init.ps1`, the pre-flight block (lines 391 to 428 at `5ac7e42e7`, the same at the
+    beta44 tag). The block stops when the list of missing tools holds anything; only an outdated gh is excused.
+    `scripts/init/preflight.ps1` puts a missing gh on that list with the requirement "any (optional)".
+    `docs/getting-started.md` line 66 calls gh optional.
+  - How it was met: the CI speed crew ran init on the packed 0.40.0-beta44 with codex, copilot and gh off the
+    PATH, in a throwaway project with a private home. Its red test is outside this repository, with that crew.
+    Not run by this crew.
+  - The loosening fix: a missing gh is not an error, as an outdated one already is not, and the printed heading
+    no longer calls it a required dependency.
+  - It is old, not new in beta44: `tests/Dockerfile.publish-test` installs gh for this reason and says so in a
+    comment that names the 0.27.6 baseline ("so gh is effectively required to reach init's project
+    scaffolding"). Found by the crew while searching the phrases.
+- **Sized by reading, 0.5 points; not built.** Whether it enters beta45 is the maintainer's decision: it is
+  outside the approved plan. The reviewer session is putting it to them.
+  - The fix is not the one comparison alone. The block runs under strict mode, and its second half reads the
+    count of a filtered list without wrapping it as a list. Today that half is never reached when a tool is
+    missing. Once a missing gh no longer counts, it is reached with nothing outdated, and reading that count
+    throws: "The property 'Count' cannot be found on this object." Measured on that one expression in a
+    PowerShell process of its own, not in init. So both halves change, and the heading is split: required
+    tools under "Missing required dependencies:", a missing gh under its own line as optional.
+  - After the check, init asks gh who is signed in at one place (`scripts/init/agent-detection.ps1`, the
+    "gh api /user" probe). It is inside a try and returns "unavailable" when the call fails. READ only: that
+    init goes through to its end without gh is proven only by a run of init.
+  - One test. The decision is written inline in the init script today, so no case can reach it without
+    running init. The fix moves the decision into a function beside the check in `scripts/init/preflight.ps1`
+    (which tools stop init, and which are only reported). A suite then loads that file and calls the function:
+    with a missing gh alone nothing stops; with a missing required tool it stops; with nothing outdated it
+    does not throw. That case runs init not at all, so it can run on this machine, in WSL, in a lane and in the
+    CI registry.
+  - What only CI can show: that init as a whole still passes with the changed block. The suites that run init
+    are not run on this machine (the seven suites that start a session, an update or an init, and
+    `bootstrap-to-iteration.ps1`); two workflow steps run `bootstrap-to-iteration.ps1` on every push. And no
+    suite of this repository runs init with gh off the PATH: that end-to-end case is the CI speed crew's.
+  - No file under `extensions/specrew-speckit` changes, so no mirror or hash record. The two phrases being
+    reworded were searched in `tests/` and `.github/`: they are in two comments only
+    (`tests/Dockerfile.publish-test` and `publish-module.yml`), in no assertion. The image's comment would be
+    corrected with the fix; the image keeps gh, since it also tests released versions that have the stop.
+- **Class closure**: NONE — a record for the bug list until the maintainer decides. If it enters, the test
+  above is the mechanism.
+- **Effort**: reading and this record; none against a task.
 
 <!--
   Every new ### DRIFT-... event includes:
