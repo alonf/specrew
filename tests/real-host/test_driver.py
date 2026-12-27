@@ -1,4 +1,5 @@
 """Fast checks of the driver's own rules. No host is started: python -m unittest test_driver"""
+import io
 import json
 import os
 import pathlib
@@ -202,6 +203,57 @@ class WhatOutlivesTheHost(unittest.TestCase):
 
         with mock.patch.object(job.Job, "add", late), self.assertRaisesRegex(project.SafetyError, "pwsh.exe"):
             self.host("in the same console")
+
+
+class WrapUp(unittest.TestCase):
+    """The end of a walk, with a harmless shell in place of the host. Its screen is unknown, so the walk stops there."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = project.RunRoot(pathlib.Path(folder.name) / "r")
+        self.addCleanup(self.root.close)
+        self.source = pathlib.Path(folder.name) / "Specrew"
+        self.source.mkdir()
+        (self.source / "Specrew.psd1").write_text("@{ ModuleVersion = '0.0.1' }")
+
+    def walk(self, does=""):
+        one = walk.Walk(self.root, self.source, self.root.path / "runs" / "case")
+        self.addCleanup(one.log.close)
+
+        def prepare(case):
+            self.root.clear_live()
+            for path in (self.root.project, self.root.home):
+                path.mkdir(parents=True)
+            return False
+
+        host = ["pwsh", "-NoProfile", "-Command", f"{does}; 'a screen that nobody knows'; Start-Sleep 60"]
+        with mock.patch.object(one, "prepare", prepare), mock.patch.object(walk, "HOST", host), mock.patch("builtins.print"):
+            result = one.run({"id": "case", "start": {"from": "new"}, "turns": []})
+        self.assertEqual(json.loads((one.folder / "result.json").read_text(encoding="utf-8")), result)
+        return result
+
+    def test_a_program_that_was_left_running_is_ended_and_recorded(self):
+        result = self.walk("Start-Process pwsh -ArgumentList '-NoProfile -Command Start-Sleep 20' -WindowStyle Hidden")
+        self.assertEqual(result["exit"], walk.UNKNOWN_SCREEN)  # a program left running does not change the exit code
+        self.assertIn("pwsh.exe", [entry["program"] for entry in result["left_running"]])
+
+    def test_the_record_is_empty_when_nothing_was_left(self):
+        self.assertEqual(self.walk()["left_running"], [])
+
+    def test_the_last_line_says_how_many_were_left(self):
+        left = [{"program": "pwsh.exe", "started": "2026-01-01T00:00:00Z"}] * 2
+        result = {"exit": 0, "blocked": [], "workarounds": {}, "left_running": left}
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.multiple(walk, Walk=mock.DEFAULT, RunRoot=mock.DEFAULT, machine_state=lambda: [], load_case=lambda name: {"id": name}) as fakes:
+            fakes["RunRoot"].return_value.path = self.root.path
+            fakes["Walk"].return_value.run.return_value = result
+            with mock.patch.object(sys, "argv", ["walk.py", "--module", "m", "--case", "c"]), mock.patch.object(sys, "stdout", out):
+                self.assertEqual(walk.main(), 0)
+        out.flush()
+        lines = out.buffer.getvalue().decode("utf-8").splitlines()
+        self.assertIn("  left running pwsh.exe (x2)", lines)
+        self.assertTrue(lines[-1].startswith("exit 0; 2 programs left running; machine state unchanged"), lines[-1])
 
 
 class SessionEnvironment(unittest.TestCase):

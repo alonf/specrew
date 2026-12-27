@@ -89,6 +89,7 @@ class RunRoot:
         if not marker.exists():
             marker.write_text(uuid.uuid4().hex)
         # One walk at a time: two would share the live folder. Windows frees the lock when the process ends, however it ends.
+        self.left = []  # programs that a walk left running and the driver ended, oldest first
         self._lock = open(self.path / "lock", "a+")
         try:
             self._lock.seek(0)

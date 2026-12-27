@@ -222,7 +222,7 @@ class Walk:
             place = [t["id"] for t in case["turns"]].index(after) + 1
             case = {**case, "start": {"from": "case", "case": case["id"], "after": after}, "turns": case["turns"][place:]}
         result = {"case": case["id"], **self.identity(), "partial": bool(until or after), "turns": [], "exit": HELD}
-        self.asked_before, self.logged = len(self.root.asked()), 0
+        self.asked_before, self.logged, left_before = len(self.root.asked()), 0, len(self.root.left)
         model = terminal = agent = None
         try:
             resume = self.prepare(case)
@@ -267,10 +267,11 @@ class Walk:
         finally:
             result["workarounds"] = {name: WORKAROUNDS[name]["covers"] for name in (agent.used if agent else [])}
             if terminal:
-                terminal.stop()
+                self.root.left += terminal.stop()
             if model:
                 model.close()
             result["blocked"] = self.blocked()
+            result["left_running"] = self.root.left[left_before:]
         (self.folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
         return result
 
@@ -343,7 +344,7 @@ def main():
         return BAD_CASE if isinstance(error, BadCase) else UNSAFE
     before = machine_state()
     print(f"driver {(DRIVER['commit'] or 'without a commit')[:9]}{'' if DRIVER['committed'] else ', NOT AS COMMITTED'}; content {DRIVER['content']}")
-    worst = HELD
+    worst, left = HELD, 0
     folder = root.path / "runs" / time.strftime("%Y%m%d-%H%M%S")
     for case in cases:
         print(f"{case['id']}")
@@ -351,6 +352,10 @@ def main():
         calls = [" ".join([entry["program"], *entry["arguments"]]) for entry in result["blocked"]]
         for call in dict.fromkeys(calls):
             print(f"  blocked {call} (x{calls.count(call)})")
+        programs = [entry["program"] for entry in result["left_running"]]
+        for program in dict.fromkeys(programs):
+            print(f"  left running {program} (x{programs.count(program)})")
+        left += len(programs)
         for name, covers in result["workarounds"].items():
             print(f"  worked around {name}: {covers}")
         worst = worst or result["exit"]
@@ -360,7 +365,7 @@ def main():
         (folder / "machine-changes.txt").write_text("\n".join(changed), encoding="utf-8")
         print("THE MACHINE CHANGED during the run: see machine-changes.txt")
         worst = CHANGED
-    print(f"exit {worst}; machine state {'CHANGED' if changed else 'unchanged'} ({len(before)} items); {folder}")
+    print(f"exit {worst}; {left} program{'' if left == 1 else 's'} left running; machine state {'CHANGED' if changed else 'unchanged'} ({len(before)} items); {folder}")
     return worst
 
 

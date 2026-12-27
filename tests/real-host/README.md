@@ -31,7 +31,7 @@ nine-stages
   ...
   held   approve-feature-closeout  24.2 s
   worked around review-block: nothing before the sign-off shows the agent the independent-review block
-exit 0; machine state unchanged (31 items); <run folder>
+exit 0; 0 programs left running; machine state unchanged (31 items); <run folder>
 ```
 
 The first line names the driver. If it says `NOT AS COMMITTED`, files of the driver were changed: the result is not a release test.
@@ -41,7 +41,7 @@ The first line names the driver. If it says `NOT AS COMMITTED`, files of the dri
 ```text
   FAILED write-retro  73.0 s
          step governance: expected 0, found 1
-exit 1; machine state unchanged (31 items); <run folder>
+exit 1; 0 programs left running; machine state unchanged (31 items); <run folder>
 ```
 
 Do not tag on red. Exit 1 is a product failure or a wrong expectation. Exits 2, 3, 4, 6 and 7 mean that the walk could not finish, which
@@ -89,6 +89,12 @@ The driver's own rules have fast tests that start no host. Run them in `tests/re
 After a timeout or an unknown screen the driver ends the host through a handle it has held since the start. The host runs in a Windows job
 object, so every program that it started ends with it, also when the driver itself dies. If the host started a program before it was in the
 job, the walk stops with exit 4 and names the program.
+
+What still ran five seconds after the host had ended is listed in the output and as `left_running` in `result.json`, and then ended. It does
+not make the walk red yet: first, several walks must show what is normal.
+
+A service or a scheduled task that a walk starts is outside every job, and so is a program that is started through WMI. The driver cannot end
+these. The machine check does not look for services or scheduled tasks.
 
 It deletes nothing. Old projects stay under `old` in the run root; delete the run root yourself when no walk is running.
 
