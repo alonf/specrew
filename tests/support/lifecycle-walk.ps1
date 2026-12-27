@@ -48,7 +48,10 @@ function New-SpecrewWalk {
     param(
         [Parameter(Mandatory)][string]$RepoRoot,
         [Parameter(Mandatory)][ValidateSet('claude', 'codex')][string]$HostKind,
-        [string]$Label = 'walk'
+        [string]$Label = 'walk',
+        # A folder of plain files that hold a project as an older release left it (002 T015, FR-048): the walk starts
+        # on that project instead of a new one. See Copy-SpecrewWalkStoredProject.
+        [string]$StoredProject = ''
     )
     $work = Join-Path ([IO.Path]::GetTempPath()) ('specrew-walk-' + ($Label -replace '[^A-Za-z0-9-]', '-') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     [IO.Directory]::CreateDirectory($work) | Out-Null
@@ -68,6 +71,7 @@ function New-SpecrewWalk {
         FeatureRef   = ''
         Token        = ''
         TurnId       = ''
+        Stored       = $null
         Reviewer     = (Join-Path $work 'reviewer')
         ReviewerLog  = (Join-Path $work 'reviewer-started.txt')
         HookCommands = @{}
@@ -92,6 +96,7 @@ function New-SpecrewWalk {
 
         $root = $walk.Root
         $env:CLAUDE_PROJECT_DIR = $root
+        if ($StoredProject) { $walk.Stored = Copy-SpecrewWalkStoredProject -Walk $walk -StoredProject $StoredProject }
         foreach ($directory in '.specrew', '.squad', '.github/agents', '.specify/extensions') { [IO.Directory]::CreateDirectory((Join-Path $root $directory)) | Out-Null }
         Copy-Item -LiteralPath (Join-Path $RepoRoot 'extensions/specrew-speckit') -Destination (Join-Path $root '.specify/extensions/specrew-speckit') -Recurse
         foreach ($folder in 'scripts', 'templates') { Copy-Item -LiteralPath (Join-Path $RepoRoot ".specify/$folder") -Destination (Join-Path $root ".specify/$folder") -Recurse }
@@ -104,7 +109,9 @@ function New-SpecrewWalk {
             '.github/agents/squad.agent.md' = "# Squad Agent`n"
             'README.md'                     = "# Walk`n"
         }
-        foreach ($entry in $files.GetEnumerator()) { [IO.File]::WriteAllText((Join-Path $root $entry.Key), $entry.Value, (Get-SpecrewWalkEncoding)) }
+        if (-not $StoredProject) {
+            foreach ($entry in $files.GetEnumerator()) { [IO.File]::WriteAllText((Join-Path $root $entry.Key), $entry.Value, (Get-SpecrewWalkEncoding)) }
+        }
         # Two steps of init, by the functions init calls for them: the project's verification plan, and the ignore
         # patterns for the files of one session.
         $initSteps = ". '$(Join-Path $RepoRoot 'scripts/internal/continuous-co-review/verification-plan-materializer.ps1')'; " +
@@ -114,11 +121,13 @@ function New-SpecrewWalk {
         if ($prepared.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $root '.specrew/verification-plan.json')) -or -not (Test-Path -LiteralPath (Join-Path $root '.gitignore'))) {
             throw "the walk project got no verification plan or no ignore file:`n$($prepared.Text)"
         }
-        $null = & git init -q -b main $root 2>&1
-        foreach ($setting in @(@('core.autocrlf', 'false'), @('user.email', 'walk@example.invalid'), @('user.name', 'walk'))) { $null = & git -C $root config $setting[0] $setting[1] 2>&1 }
-        $null = & git -C $root add -A 2>&1
-        $null = & git -C $root commit -q -m 'chore: a new project' 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "the walk project's first commit failed in $root" }
+        if (-not $StoredProject) {
+            $null = & git init -q -b main $root 2>&1
+            foreach ($setting in @(@('core.autocrlf', 'false'), @('user.email', 'walk@example.invalid'), @('user.name', 'walk'))) { $null = & git -C $root config $setting[0] $setting[1] 2>&1 }
+            $null = & git -C $root add -A 2>&1
+            $null = & git -C $root commit -q -m 'chore: a new project' 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "the walk project's first commit failed in $root" }
+        }
         [IO.File]::WriteAllText($walk.Transcript, '', (Get-SpecrewWalkEncoding))
 
         $start = Invoke-SpecrewWalkStep -Walk $walk -Name 'start' -Executable 'pwsh' -Arguments @('-NoProfile', '-NonInteractive', '-File', (Join-Path $RepoRoot 'scripts/specrew-start.ps1'),
@@ -143,6 +152,111 @@ function New-SpecrewWalk {
     finally {
         # A walk that could not be built leaves nothing behind. A built walk is closed by its caller, in a finally block.
         if (-not $built) { Exit-SpecrewPrivateTestHome $privateHome; $walk.PrivateHome = $null; Close-SpecrewWalk $walk }
+    }
+}
+
+function Copy-SpecrewWalkStoredProject {
+    # Lays a stored project down as the walk's project, with the git state made here (002 T015). The stored folder holds
+    # plain files and no repository:
+    #   main/        the files of the project's first commit, on the branch main;
+    #   head/        the files of the last commit on the project's own branch, which was never merged;
+    #   worktree/    the files that differed from that commit or that git did not track, as the release left them;
+    #   branch.txt   the name of the project's branch;
+    #   origin.json  the release that made it, and the folder, the conversation file and the claim owner its files name;
+    #   conversation.jsonl  the older session's conversation, in the host's record shape.
+    # The history is two commits, not the release's own: records that name a commit of the original history name one
+    # this repository does not hold. The deployed scripts of the older release are not stored; New-SpecrewWalk puts this
+    # repository's scripts in their place afterwards, as an update does.
+    param($Walk, [Parameter(Mandatory)][string]$StoredProject)
+    $source = (Resolve-Path -LiteralPath $StoredProject).Path
+    $root = $Walk.Root
+    $branch = ([IO.File]::ReadAllText((Join-Path $source 'branch.txt'))).Trim()
+    if (-not $branch) { throw "the stored project names no branch: $source" }
+    $origin = [IO.File]::ReadAllText((Join-Path $source 'origin.json')) | ConvertFrom-Json
+    $storedWork = [string]$origin.work
+    $storedOwner = [string]$origin.claim_owner
+    if (-not $storedWork -or -not $storedOwner) { throw "the stored project's origin.json names no folder or no claim owner: $source" }
+    # Two things in the stored files belong to the machine the project was made on, and are replaced with this
+    # machine's as the files are laid down: the folder the project stood in, and the owner of its feature claim (the
+    # product's own form, user@machine; a claim of someone else makes `specrew start` ask a question on the console).
+    # Replaced on the bytes, so a file's encoding and line ends stay as stored.
+    $latin = [Text.Encoding]::Latin1
+    $asBytes = { param([string]$Text) $latin.GetString([Text.Encoding]::UTF8.GetBytes($Text)) }
+    $owner = '{0}@{1}' -f [Environment]::UserName, [Environment]::MachineName
+    # The older session's conversation is a file of its own, as a host keeps one file for each session: the stored
+    # records name it, and the walk's session writes another.
+    $talk = Join-Path $Walk.Work 'older-session.jsonl'
+    $storedTalkParts = @(([string]$origin.conversation) -split '[\\/]' | Where-Object { $_ })
+    # The stored folder is a Windows path (origin.json), and the files spell the paths under it three ways: as JSON
+    # text (each backslash doubled), plainly, and with forward slashes. Every path under the stored folder is taken
+    # whole, so that it becomes a path of this machine: under the walk's folder, with this machine's separator, and
+    # written in the spelling it was found in (off Windows a path has no backslash to double).
+    $spellings = @(
+        @{ Separator = '\\'; Stored = $storedWork.Replace('\', '\\') },
+        @{ Separator = '\'; Stored = $storedWork },
+        @{ Separator = '/'; Stored = $storedWork.Replace('\', '/') }
+    )
+    $segment = '[A-Za-z0-9_.-]+'
+    $here = [IO.Path]::DirectorySeparatorChar
+    $movePaths = {
+        param([string]$Text)
+        foreach ($spelling in $spellings) {
+            $separator = [string]$spelling.Separator
+            $pattern = [regex]::Escape([string]$spelling.Stored) + '(?<rest>(?:' + [regex]::Escape($separator) + $segment + ')*)'
+            $Text = [regex]::Replace($Text, $pattern, [Text.RegularExpressions.MatchEvaluator] {
+                    param($match)
+                    $parts = @($match.Groups['rest'].Value -split [regex]::Escape($separator) | Where-Object { $_ })
+                    $isTalk = ($parts.Count -eq $storedTalkParts.Count -and ($parts -join '/') -ceq ($storedTalkParts -join '/'))
+                    $moved = if ($isTalk) { $talk } elseif ($parts.Count) { $Walk.Work + $here + ($parts -join $here) } else { $Walk.Work }
+                    $spelled = if ($here -eq '/') { $moved } elseif ($separator -eq '/') { $moved.Replace('\', '/') } else { $moved.Replace('\', $separator) }
+                    return (& $asBytes $spelled)
+                })
+        }
+        return $Text
+    }
+    $storedOwnerBytes = & $asBytes $storedOwner
+    $ownerBytes = & $asBytes $owner
+    # The feature folders are laid down byte for byte: a closed iteration is sealed over its records, and a project
+    # that moved keeps the links its records were written with.
+    $lay = {
+        param([string]$From, [string]$To, [bool]$AsStored = $false)
+        if ($AsStored) { [IO.File]::Copy($From, $To, $true); return }
+        $text = $latin.GetString([IO.File]::ReadAllBytes($From))
+        $text = (& $movePaths $text).Replace($storedOwnerBytes, $ownerBytes)
+        [IO.File]::WriteAllBytes($To, $latin.GetBytes($text))
+    }
+    [IO.Directory]::CreateDirectory($root) | Out-Null
+    $copy = {
+        param([string]$Part)
+        $from = Join-Path $source $Part
+        $count = 0
+        foreach ($file in @(Get-ChildItem -LiteralPath $from -Recurse -File -Force)) {
+            $target = Join-Path $root ([IO.Path]::GetRelativePath($from, $file.FullName))
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
+            $relative = [IO.Path]::GetRelativePath($from, $file.FullName).Replace('\', '/')
+            & $lay $file.FullName $target ($relative -like 'specs/*')
+            $count++
+        }
+        return $count
+    }
+    $git = {
+        $null = & git -C $root @args 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed in the stored project ($root)" }
+    }
+    $null = & git init -q -b main $root 2>&1
+    foreach ($setting in @(@('core.autocrlf', 'false'), @('user.email', 'walk@example.invalid'), @('user.name', 'walk'))) { & $git config $setting[0] $setting[1] }
+    $mainFiles = & $copy 'main'
+    & $git add -A
+    & $git commit -q -m 'chore: a new project'
+    & $git checkout -q -b $branch
+    $headFiles = & $copy 'head'
+    & $git add -A
+    & $git commit -q -m 'the project as the older release left it at its last commit'
+    $workFiles = & $copy 'worktree'
+    & $lay (Join-Path $source 'conversation.jsonl') $talk
+    return [pscustomobject]@{
+        Branch = $branch; Release = [string]$origin.release; Conversation = $talk; MainFiles = $mainFiles; HeadFiles = $headFiles; WorktreeFiles = $workFiles
+        Head = [string]((& git -C $root rev-parse HEAD) | Select-Object -First 1)
     }
 }
 

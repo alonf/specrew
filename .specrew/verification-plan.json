@@ -626,6 +626,39 @@
         "source": ".specrew/verification-plan.json"
       },
       "label": "Feature 207 iteration 002 T012 (FR-048, SC-003), the lifecycle walk's first layer, in a lane of its own. One tiny feature is taken through the whole lifecycle in a temporary project with a private home: specrew start without a launch, the real hook deployer, then each turn in the hosts' real order (the deployed prompt hook with the host's recorded payload, the host's record of the message, the agent's steps with the project's deployed scripts, the turn end), on Claude Code and on Codex record shapes, one process per host, side by side. No real host or reviewer program can start: the driver writes a stand-in for both, gives the walk a PATH with no other reviewer on it, and proves it with the review runtime's own resolver. Approvals are typed as the product offers them and read back from stored records only (the session record and the pending-verdict artifact); a sync's printed success and a preflight-only run are never the evidence. On Linux and macOS the Codex walk's process is started with the zone forced to UTC+2 and the Claude Code walk's with the zone forced to UTC-5 (T019, FR-070: east and west); on Windows each walk prints the machine's offset. Reached on Windows: all nine boundaries (specify, clarify, plan, tasks, before-implement, review-signoff with a review round by the product's review command and the stand-in reviewer, retro, iteration-closeout, feature-closeout). Reached on a Linux with no cgroup the review runtime may use (an ordinary CI runner, WSL): five boundaries, the build, and the sign-off's refusal; the product refuses the round before a reviewer starts, the walk asserts that refusal from stored records, and its last line names the four boundaries it did not reach. Measured on 2026-12-27 outside the review layout: on Windows at UTC+2, 434 s with the two walks side by side, 82 assertions on each host, 29% of the 1500 s limit before the layout's own overhead, each walk running 32 hooks, a prompt hook at 4.6 s and a turn-end hook at 9.4 s on average through the deployed command; on Linux in WSL, 157 s, 60 and 61 assertions, 24 hooks a walk. T017 (FR-070), the stored-times suite, is in this lane too: through the same driver it holds the hook journal during one message, frees it for the next, and reads the health record's two lines as text; the time the recovered line carries forward must be the same instant, stored as UTC. On Linux and macOS it runs east of UTC, west of UTC and at UTC, side by side; on Windows in the machine's zone. About 75 s on Windows. T019 (FR-070), time-parse-outside-readers, is in this lane too: it reads the scripts of the authority and hook path as syntax trees and fails when a place outside the reading functions turns something into a date and is not in its reviewed list of 14 lines; a new place fails the suite and the message says what to do. A few seconds."
+    },
+    {
+      "command_id": "f207-i002-walk-older",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$tail = @(& pwsh -NoProfile -NonInteractive -File 'tests/integration/lifecycle-walk-older-beta.tests.ps1' *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { Write-Host \"f207 i002 walk on a stored older project FAILED: tests/integration/lifecycle-walk-older-beta.tests.ps1\"; $tail | ForEach-Object { Write-Host ('    ' + $_) }; exit 1 }; exit 0"
+      ],
+      "timeout_seconds": 1500,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002 T015 (FR-048), the lifecycle walk on a stored project of an older release, in a lane of its own (the walk lane is not raised). tests/fixtures/stored-project-beta44 holds a project as the released 0.40.0-beta44 left it after one whole feature, as plain files; the suite lays it down in a temporary folder with the git state made there, puts this tree's scripts over it, and the walk's first layer takes a second feature through the lifecycle on Claude Code's record shape, with the workshop settled at intake. The project carries a step record left at the older feature's last approval, a closed iteration on a branch that was never merged, and, added by hand, an older iteration that was accepted and never closed; an installed module older than the project is made at test time, first on the module path, and must not be loaded. Private home; no real host or reviewer program can start. Measured on Windows: about 660 s with other runs beside it."
     }
   ]
 }

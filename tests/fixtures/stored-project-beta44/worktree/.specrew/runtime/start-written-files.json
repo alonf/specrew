@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "files": {
+    ".github/agents/squad.agent.md": "09ad5936f721f1f2e9af378ac14c374e049100b8d138ac0036912fea015e979b",
+    ".squad/agents/implementer/charter.md": "68fc64685c6269c97697da1576ba4a337d6e6385d332bbee0b507a7493a1d3c9",
+    ".squad/agents/planner/charter.md": "7f770abd6bd8c3acee9fe061d9c12fb9d57272fb559929436959ed4055964c03",
+    ".squad/agents/retro-facilitator/charter.md": "260a011af066c2c93aeeddf91d9e8b46f3ae2376d597d7a7e195c61779193be6",
+    ".squad/agents/reviewer/charter.md": "0600fcd3b0f34e45dfa3262d6a7698fe59dabe3c53ae5233eea6030f42d4dfc1",
+    ".squad/agents/spec-steward/charter.md": "2c75670133644cbff1cc78f8274f0fcbed14b53ca4c8df1f2c6696878f054d72"
+  }
+}

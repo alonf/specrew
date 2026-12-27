@@ -1,0 +1,80 @@
+{
+  "session_id": "c0306c91-5728-409e-b2f8-802ecaa645db",
+  "last_seen_boundary": "feature-closeout",
+  "context_mtime": "2026-12-27T20:01:10.0532578Z",
+  "breaker": null,
+  "journal": [
+    {
+      "at": "2026-12-27T19:55:21.9915856Z",
+      "trigger": "b2",
+      "scope": "general",
+      "channel": "hook",
+      "tokens": 613,
+      "outcome": "injected"
+    },
+    {
+      "at": "2026-12-27T19:56:44.5286927Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    },
+    {
+      "at": "2026-12-27T19:57:31.4627945Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    },
+    {
+      "at": "2026-12-27T19:57:49.0609703Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    },
+    {
+      "at": "2026-12-27T19:58:10.8342245Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    },
+    {
+      "at": "2026-12-27T20:00:02.0393625Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    },
+    {
+      "at": "2026-12-27T20:00:35.7921223Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    },
+    {
+      "at": "2026-12-27T20:01:02.3473005Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    },
+    {
+      "at": "2026-12-27T20:01:28.7022922Z",
+      "trigger": "b3",
+      "scope": "general+boundary.next",
+      "channel": "hook",
+      "tokens": 0,
+      "outcome": "deduped"
+    }
+  ]
+}

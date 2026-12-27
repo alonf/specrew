@@ -1,0 +1,9 @@
+{
+  "release": "0.40.0-beta44",
+  "work": "C:\\specrew-seed-tmp\\specrew-walk-layer1-claude-ad073f03",
+  "claim_owner": "owner@machine",
+  "conversation": "conversation-claude.jsonl",
+  "host": "claude",
+  "last_boundary": "feature-closeout",
+  "feature": "001-hail"
+}

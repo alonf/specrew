@@ -1,0 +1,17 @@
+{"recorded_at":"2026-12-27T19:55:33.0705858Z","action":"no-op","reason":"campaign-cross-session-no-legacy-reap"}
+{"recorded_at":"2026-12-27T19:55:49.1540546Z","action":"no-op","reason":"campaign-not-applicable:no-active-iteration"}
+{"recorded_at":"2026-12-27T19:56:07.9333536Z","action":"no-op","reason":"campaign-not-applicable:no-active-iteration"}
+{"recorded_at":"2026-12-27T19:56:25.5067513Z","action":"no-op","reason":"campaign-not-applicable:no-active-iteration"}
+{"recorded_at":"2026-12-27T19:56:43.0270929Z","action":"no-op","reason":"campaign-not-applicable:no-active-iteration"}
+{"recorded_at":"2026-12-27T19:56:58.5550747Z","action":"no-op","reason":"campaign-not-applicable:pre-implement-stage (clarify)"}
+{"recorded_at":"2026-12-27T19:57:19.2473993Z","action":"no-op","reason":"campaign-not-applicable:pre-implement-stage (plan)"}
+{"recorded_at":"2026-12-27T19:57:30.0118020Z","action":"no-op","reason":"campaign-not-applicable:pre-implement-stage (plan)"}
+{"recorded_at":"2026-12-27T19:57:47.6855124Z","action":"no-op","reason":"campaign-not-applicable:pre-implement-stage (tasks)"}
+{"recorded_at":"2026-12-27T19:58:09.5583940Z","action":"no-op","reason":"no-open-stop"}
+{"recorded_at":"2026-12-27T19:58:26.4776853Z","action":"no-op","reason":"no-open-stop"}
+{"recorded_at":"2026-12-27T19:59:22.2890662Z","action":"no-op","reason":"no-open-stop"}
+{"recorded_at":"2026-12-27T20:00:00.6365559Z","action":"no-op","reason":"not-implement-stage"}
+{"recorded_at":"2026-12-27T20:00:34.3858520Z","action":"no-op","reason":"not-implement-stage"}
+{"recorded_at":"2026-12-27T20:01:01.0609452Z","action":"no-op","reason":"not-implement-stage"}
+{"recorded_at":"2026-12-27T20:01:27.4508084Z","action":"no-op","reason":"not-implement-stage"}
+{"recorded_at":"2026-12-27T20:01:43.3185460Z","action":"no-op","reason":"not-implement-stage"}

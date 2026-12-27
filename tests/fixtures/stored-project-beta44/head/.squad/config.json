@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "agentModelOverrides": {
+    "Spec Steward": "claude-sonnet-4.5",
+    "Reviewer": "claude-sonnet-4.5"
+  },
+  "specrewManagedModelRouting": {
+    "baselineAgentModelOverrides": {
+      "Spec Steward": "claude-sonnet-4.5",
+      "Reviewer": "claude-sonnet-4.5"
+    },
+    "roleAgentFamilies": {
+      "Implementer": "copilot",
+      "Spec Steward": "claude",
+      "Planner": "copilot",
+      "Reviewer": "claude",
+      "Retro Facilitator": "copilot"
+    },
+    "activeEscalation": {
+      "status": "inactive",
+      "role": null,
+      "tier": "efficiency",
+      "sourceIteration": null,
+      "sourceArtifact": null,
+      "sourceGate": null,
+      "updatedAt": null
+    }
+  }
+}

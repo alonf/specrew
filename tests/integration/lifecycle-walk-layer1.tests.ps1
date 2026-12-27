@@ -35,6 +35,11 @@ param(
     [ValidateSet('claude', 'codex')][string[]]$HostKind = @('claude', 'codex'),
     # Set by the suite on the processes it starts: run the walk of the one host named, in this process.
     [switch]$InProcess,
+    # 002 T015: walk a stored project of an older release (tests/support/lifecycle-walk.ps1, Copy-SpecrewWalkStoredProject)
+    # in place of a new one. The walked feature is then the project's second, its approvals follow the older feature's in
+    # the step record, and the workshop is settled at intake, before the spec is written. Used by
+    # tests/integration/lifecycle-walk-older-beta.tests.ps1.
+    [string]$StoredProject = '',
     [switch]$ExpectEastOfUtc,
     [switch]$ExpectWestOfUtc
 )
@@ -44,6 +49,9 @@ $ErrorActionPreference = 'Stop'
 $script:AssertionCount = 0
 $script:Failures = [Collections.Generic.List[string]]::new()
 $script:Reach = 'nothing'
+# The approvals the step record held before the walk's first boundary: none in a new project, the older feature's in a
+# stored one. Every comparison of the approved boundaries is made after these.
+$script:Baseline = @()
 function Assert-True {
     param([bool] $Condition, [string] $Message)
     $script:AssertionCount++
@@ -57,7 +65,7 @@ function Assert-WalkCrossing {
     # approved, so that the walk goes on only from an approved boundary.
     param([string]$Label, $Crossing, [Parameter(Mandatory)][string]$Boundary, [string[]]$Earlier = @(), [string]$HostKind, [int]$ExpectedBlocks = 0)
     $name = "$Label [$Boundary]"
-    $earlierText = @($Earlier) -join ','
+    $earlierText = (@($script:Baseline) + @($Earlier)) -join ','
     $open = $Crossing.Open
     Assert-True ($Crossing.SyncExit -eq 0 -and $open.StopArtifact -and $open.PendingTo -eq $Boundary -and $open.Marker -match (' -> ' + [regex]::Escape($Boundary) + ' @ crossing-[0-9a-f]{64}') -and ($open.History -join ',') -eq $earlierText) (
         "$name the sync opens the approval in the records and approves nothing: the pending-verdict artifact and the waiting crossing name the boundary (sync exit $($Crossing.SyncExit); artifact: $($open.StopArtifact); " +
@@ -71,7 +79,7 @@ function Assert-WalkCrossing {
     if ($null -eq $Crossing.After) { return $false }
     $after = $Crossing.After
     $newest = $after.Newest
-    Assert-True ($Crossing.ApprovalPromptExit -eq 0 -and $after.LastAuthorized -eq $Boundary -and ($after.History -join ',') -eq ((@($Earlier) + $Boundary) -join ',')) (
+    Assert-True ($Crossing.ApprovalPromptExit -eq 0 -and $after.LastAuthorized -eq $Boundary -and ($after.History -join ',') -eq ((@($script:Baseline) + @($Earlier) + $Boundary) -join ',')) (
         "$name the approval, typed as offered, is recorded at the prompt hook (exit $($Crossing.ApprovalPromptExit); last approved: '$($after.LastAuthorized)'; approved: $($after.History -join ', '); $(Get-Shortened $Crossing.ApprovalPromptText 300))")
     Assert-True ($null -ne $newest -and [string]$newest.to_boundary -eq $Boundary -and [string]$newest.evidence_source -match '^hook-captured' -and [string]$newest.host_kind -eq $HostKind -and
         -not [string]::IsNullOrWhiteSpace([string]$newest.turn_identity) -and [string]$newest.crossing_id -and $open.Marker.Contains([string]$newest.crossing_id) -and -not $after.StopArtifact -and -not $after.PendingTo) (
@@ -101,6 +109,7 @@ if (-not $InProcess) {
             $info = [Diagnostics.ProcessStartInfo]::new()
             $info.FileName = 'pwsh'
             foreach ($argument in @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-HostKind', $kind, '-InProcess')) { $info.ArgumentList.Add($argument) }
+            if ($StoredProject) { $info.ArgumentList.Add('-StoredProject'); $info.ArgumentList.Add($StoredProject) }
             $zone = if ($IsWindows) { '' } elseif ($kind -eq 'codex') { 'Etc/GMT-2' } else { 'Etc/GMT+5' }
             if ($zone) { $info.ArgumentList.Add($(if ($kind -eq 'codex') { '-ExpectEastOfUtc' } else { '-ExpectWestOfUtc' })); $info.Environment['TZ'] = $zone }
             $info.WorkingDirectory = $repoRoot
@@ -138,37 +147,68 @@ foreach ($kind in $HostKind) {
     $label = "[$kind]"
     $walk = $null
     try {
-        Write-Host "--- $label a new project: specrew start without a launch, and the real hook deployer"
-        $walk = New-SpecrewWalk -RepoRoot $repoRoot -HostKind $kind -Label "layer1-$kind"
-        $before = Get-SpecrewWalkRecords -Walk $walk
-        Assert-True ($before.HasContext -and -not $before.LastAuthorized -and $before.History.Count -eq 0) "$label specrew start wrote a session record with no approval in it"
+        if ($StoredProject) {
+            Write-Host "--- $label a stored project of an older release: this tree's deployed scripts put over it, specrew start without a launch, and the real hook deployer"
+            $walk = New-SpecrewWalk -RepoRoot $repoRoot -HostKind $kind -Label "older-$kind" -StoredProject $StoredProject
+            $before = Get-SpecrewWalkRecords -Walk $walk
+            $script:Baseline = @($before.History)
+            $older = [string]$walk.Stored.Branch
+            Write-Host ("{0} the stored project: written by {1}; feature and branch {2}; {3} files at its first commit, {4} at its last, {5} uncommitted or ignored" -f $label, $walk.Stored.Release, $older,
+                $walk.Stored.MainFiles, $walk.Stored.HeadFiles, $walk.Stored.WorktreeFiles)
+            Assert-True ($before.HasContext -and $before.LastAuthorized -eq 'feature-closeout' -and ($before.History -join ',') -eq 'specify,clarify,plan,tasks,before-implement,review-signoff,retro,iteration-closeout,feature-closeout') (
+                "$label specrew start keeps the older release's step record: the older feature's nine approvals, the last one its feature closeout (last: '$($before.LastAuthorized)'; approved: $($before.History -join ', '))")
+            $stepRecord = Get-Content -LiteralPath (Join-Path $walk.Root '.specrew/start-context.json') -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 30
+            $namedFeature = Split-Path -Leaf ([string]$stepRecord.session_state.feature_ref)
+            Assert-True ($namedFeature -eq $older) "$label the step record names the older, closed feature when the session starts ('$namedFeature')"
+            $closedIndex = [IO.File]::ReadAllText((Join-Path $walk.Root '.specrew/closed-iterations.yml'))
+            $onMain = @(& git -C $walk.Root ls-tree --name-only main)
+            $ahead = [int](@(& git -C $walk.Root rev-list --count "main..$older")[0])
+            Assert-True ($closedIndex -match ('feature:\s*' + [regex]::Escape($older) + '\s+iteration:\s*001') -and $ahead -ge 1 -and $onMain -notcontains 'specs') (
+                "$label the older feature's iteration is closed and its branch is not merged: main holds no feature folder and is $ahead commit(s) behind $older")
+        }
+        else {
+            Write-Host "--- $label a new project: specrew start without a launch, and the real hook deployer"
+            $walk = New-SpecrewWalk -RepoRoot $repoRoot -HostKind $kind -Label "layer1-$kind"
+            $before = Get-SpecrewWalkRecords -Walk $walk
+            Assert-True ($before.HasContext -and -not $before.LastAuthorized -and $before.History.Count -eq 0) "$label specrew start wrote a session record with no approval in it"
+        }
+        $baselineText = $script:Baseline -join ','
+        $baselineLast = [string]$before.LastAuthorized
+        # A new project's first crossing starts at 'intake'. A second feature's is asserted as a crossing to specify,
+        # with no name pinned for where it starts.
+        $fromPattern = if ($StoredProject) { '\S+' } else { 'intake' }
         Assert-True (@($walk.HookTimes | Where-Object { $_.Event -eq 'SessionStart' -and $_.ExitCode -eq 0 }).Count -eq 1) "$label the deployed session-start hook ran and exited 0"
 
-        Write-Host "--- $label specify: the request, the product answers, the refused sync, the offered line, the approval"
-        $specify = Invoke-SpecrewWalkSpecifyStage -Walk $walk
+        Write-Host "--- $label specify: the request, the product answers, $(if ($StoredProject) { 'the workshop settled before the spec is written' } else { 'the refused sync, the offered line' }), the approval"
+        $specify = Invoke-SpecrewWalkSpecifyStage -Walk $walk -WorkshopAtIntake:([bool]$StoredProject)
         Assert-True ($specify.FirstPromptExit -eq 0 -and $specify.FirstToken) "$label the prompt hook hands the agent a turn token (exit $($specify.FirstPromptExit))"
         Assert-True ($specify.CreateExit -eq 0 -and $walk.FeatureRef) "$label the governed feature is created by the project's own script ($($walk.FeatureRef))"
         Assert-True ($specify.QuestionMarkerShown) "$label the turn-end script gives the agent the open workshop question's marker for its reply"
         Assert-True ($specify.AnswerReceipts -ge 1) "$label the human's typed answer to the product questions leaves a receipt (found $($specify.AnswerReceipts))"
         Assert-True ($specify.LensExit -eq 0) "$label the product answers are recorded through the lens script ($(Get-Shortened $specify.LensText 200))"
-        Assert-True ($specify.RefusedSyncExit -ne 0 -and $specify.RefusedSyncText -match 'Nothing written is lost') "$label with no workshop recorded the specify sync refuses and says nothing is lost"
-        Assert-True (-not $specify.RecordsAfterRefusal.StopArtifact -and -not $specify.RecordsAfterRefusal.PendingTo) "$label the refused sync opens no approval: no pending-verdict artifact and no waiting crossing"
-        Assert-True ([bool]$specify.OfferedSkipLine) "$label the refusal offers exactly one line to type ($(Get-Shortened $specify.RefusedSyncText 300))"
+        if ($StoredProject) {
+            Assert-True ([bool]$specify.OfferedSkipLine) "$label the project's deployed workshop skill names exactly one line for a human who does not want the workshop ('$($specify.OfferedSkipLine)')"
+        }
+        else {
+            Assert-True ($specify.RefusedSyncExit -ne 0 -and $specify.RefusedSyncText -match 'Nothing written is lost') "$label with no workshop recorded the specify sync refuses and says nothing is lost"
+            Assert-True (-not $specify.RecordsAfterRefusal.StopArtifact -and -not $specify.RecordsAfterRefusal.PendingTo) "$label the refused sync opens no approval: no pending-verdict artifact and no waiting crossing"
+            Assert-True ([bool]$specify.OfferedSkipLine) "$label the refusal offers exactly one line to type ($(Get-Shortened $specify.RefusedSyncText 300))"
+        }
         if ($specify.OfferedSkipLine) {
             $open = $specify.RecordsAfterOpen
             Assert-True ($specify.OpenSyncExit -eq 0) "$label after the human typed the offered line the specify sync exits 0 ($(Get-Shortened $specify.OpenSyncText 300))"
-            Assert-True ($open.StopArtifact -and $open.PendingTo -eq 'specify' -and $open.Marker -match 'intake -> specify @ crossing-[0-9a-f]{64}') (
-                "$label the approval is open in the records: the pending-verdict artifact and the waiting crossing name intake -> specify (artifact: $($open.StopArtifact); crossing: '$($open.PendingTo)'; marker: '$($open.Marker)')")
-            Assert-True ($open.History.Count -eq 0 -and -not $open.LastAuthorized) "$label and nothing is approved yet"
+            Assert-True ($open.StopArtifact -and $open.PendingTo -eq 'specify' -and $open.Marker -match ($fromPattern + ' -> specify @ crossing-[0-9a-f]{64}')) (
+                "$label the approval is open in the records: the pending-verdict artifact and the waiting crossing name the crossing to specify (artifact: $($open.StopArtifact); crossing: '$($open.PendingTo)'; marker: '$($open.Marker)')")
+            Assert-True (($open.History -join ',') -eq $baselineText -and [string]$open.LastAuthorized -eq $baselineLast) "$label and nothing is approved yet"
             Assert-True ($specify.PacketHasMarker) "$label the turn-end script returns the waiting crossing's marker for the packet"
             Assert-True ($specify.BoundaryStopExit -eq 0 -and $specify.BoundaryStopText -notmatch '"decision"\s*:\s*"block"') "$label the turn-end hook accepts the boundary stop (exit $($specify.BoundaryStopExit); $(Get-Shortened $specify.BoundaryStopText 300))"
-            Assert-True ($specify.RecordsAfterStop.PendingTo -eq 'specify' -and $specify.RecordsAfterStop.History.Count -eq 0) "$label the turn end approves nothing by itself"
+            Assert-True ($specify.RecordsAfterStop.PendingTo -eq 'specify' -and ($specify.RecordsAfterStop.History -join ',') -eq $baselineText) "$label the turn end approves nothing by itself"
             Assert-True ($specify.OfferedApproval -match 'specify$') "$label the pending-verdict artifact offers the approval line ('$($specify.OfferedApproval)')"
         }
         if ($specify.OfferedSkipLine -and $specify.OfferedApproval) {
             $after = $specify.RecordsAfterApproval
             Assert-True ($specify.ApprovalPromptExit -eq 0) "$label the prompt hook exits 0 on the approval line"
-            Assert-True ($after.LastAuthorized -eq 'specify' -and ($after.History -join ',') -eq 'specify') "$label the typed approval is recorded at the prompt hook: specify is the last approved boundary (last: '$($after.LastAuthorized)'; history: $($after.History -join ','))"
+            Assert-True ($after.LastAuthorized -eq 'specify' -and ($after.History -join ',') -eq ((@($script:Baseline) + 'specify') -join ',')) "$label the typed approval is recorded at the prompt hook: specify is the last approved boundary (last: '$($after.LastAuthorized)'; history: $($after.History -join ','))"
             $newest = $after.Newest
             Assert-True ($null -ne $newest -and [string]$newest.evidence_source -match '^hook-captured' -and [string]$newest.host_kind -eq $kind -and -not [string]::IsNullOrWhiteSpace([string]$newest.turn_identity)) (
                 "$label the approval record names the hook as its source, this host and the message's identity ($($newest | ConvertTo-Json -Compress -Depth 4))")
@@ -258,7 +298,7 @@ foreach ($kind in $HostKind) {
                 if ($noRuntime) {
                     $kept = $review.RecordsAfterRefusal
                     Assert-True ($review.RefusedSyncExit -ne 0 -and $review.RefusedSyncText -match 'no-authoritative-campaign-result' -and $review.RefusedSyncText -match 'specrew review --live' -and
-                        (-not $kept.StopArtifact) -and (-not $kept.PendingTo) -and $kept.LastAuthorized -eq 'before-implement' -and ($kept.History -join ',') -eq ($walked -join ',')) (
+                        (-not $kept.StopArtifact) -and (-not $kept.PendingTo) -and $kept.LastAuthorized -eq 'before-implement' -and ($kept.History -join ',') -eq ((@($script:Baseline) + @($walked)) -join ',')) (
                         "$label [review-signoff] with no review, the sign-off sync refuses, names the review command, and opens no approval (exit $($review.RefusedSyncExit); pending: '$($kept.PendingTo)'; " +
                         "pending-verdict artifact: $($kept.StopArtifact); last authorized: $($kept.LastAuthorized); $(Get-Shortened $review.RefusedSyncText 400))")
                     Assert-True ($review.RefusedStopExit -eq 0 -and $review.RefusedStopText -notmatch '"decision"\s*:\s*"block"') (
@@ -315,6 +355,13 @@ foreach ($kind in $HostKind) {
         Write-Host ("{0} hook times: {1} hooks; slowest {2} at {3} ms; by event: {4}" -f $label, $times.Count, $slowest.Event, $slowest.Milliseconds,
             (($times | Group-Object Event | ForEach-Object { '{0} x{1} mean {2} ms' -f $_.Name, $_.Count, [int](($_.Group | Measure-Object Milliseconds -Average).Average) }) -join '; '))
         Assert-True (@($times | Where-Object { $_.ExitCode -ne 0 }).Count -eq 0) "$label every hook of the walk exited 0"
+        # 002 T015: the turn-end hook's review navigator can start a review of its own, as a detached process. On Windows
+        # such a process is not given the caller's environment, so it would not see the walk's private home. The walk
+        # must never reach that start; the navigator's journal says what it decided at each turn end.
+        $navigatorJournal = Join-Path $walk.Root '.specrew/runtime/co-review-navigator-journal.jsonl'
+        $navigatorDecisions = @(if ([IO.File]::Exists($navigatorJournal)) { [IO.File]::ReadAllLines($navigatorJournal) | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json } })
+        $fired = @($navigatorDecisions | Where-Object { [string]$_.action -ceq 'fired' })
+        Assert-True ($fired.Count -eq 0) ("$label the turn-end hook's review navigator started no review of its own ({0} decisions on record, {1} of them a started review)" -f $navigatorDecisions.Count, $fired.Count)
     }
     catch {
         Assert-True $false "$label the walk ran to its end: $($_.Exception.Message) ($(Get-Shortened ([string]$_.ScriptStackTrace) 300))"
