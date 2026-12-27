@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 33
-**Resolution rate**: 88% (29/33 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 34
+**Resolution rate**: 88% (30/34 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033 open, a relayed finding about init sized at 0.5 and waiting for the maintainer's decision)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033 open until T022 is done, a relayed finding about init sized at 0.5; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -1975,6 +1975,40 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: NONE — a record for the bug list until the maintainer decides. If it enters, the test
   above is the mechanism.
 - **Effort**: reading and this record; none against a task.
+
+### DRIFT-034 — The maintainer's two answers of 2026-12-27: the init fix joins as T022 at 0.5, and two suites that only a lane named run on every push (records)
+
+- **The questions**, put by the reviewer session to the maintainer in its own window at 21:44 local on 2026-12-27,
+  quoted as it relayed them:
+  "1. Init without `gh` into beta45 (half a point, outside the plan). I recommend yes."
+  "2. Two short test suites added to the push job, the long one to the CI speed work item. I recommend yes."
+- **The maintainer's words**, typed in the reviewer session's window at 21:50:43 local on 2026-12-27 and relayed
+  with that time (a third line of the same message answers a question that is not this crew's):
+  "1. without gh you mean with no remote repo? I agree"
+  "2. yes"
+- **Two limits, recorded as the reviewer session relayed them.**
+  - The first answer carries a question. The reviewer session answered at 21:51 that `gh` here means the GitHub
+    command-line program is not installed, and that the agreement still fits; no objection had come when it
+    relayed the words. The init task is built last of the three items; a different word from the maintainer
+    before then stops it.
+  - The second answer says "added to the push job" and names no step in a workflow file. Both suites pass on
+    Linux in WSL (below), so each gets a row in the CI registry and no workflow file changes.
+- **T022 joins at 0.5** (FR-073; the shape is DRIFT-033's): the plan goes from 21.25 to 21.75 of 21.75. The
+  validator refuses a plan above the configured cap and a plan capacity that differs from it, so the cap in
+  `.specrew/iteration-config.yml` is 21.75, with a dated note (override 7); the obligation to restore 20 when the
+  iteration closes is unchanged. The size is inside the overrun the maintainer accepted on 2026-12-27 (DRIFT-016);
+  the retrospective's note about the size covers it.
+- **The three suites of DRIFT-032 that waited for the maintainer**:
+  - `tests/unit/state-lines-nothing-writes.tests.ps1` (script suite): on Linux in WSL at `a44793aa3`, 8 of 8 in
+    7 s. A registry row.
+  - `tests/unit/scaffold-writes-once.tests.ps1` (a Pester suite; DRIFT-032 and the crew's message of 21:20 local
+    called it a script suite, which was wrong): on Linux in WSL at `a44793aa3` with Pester 5.7.1, 7 of 7 in 12 s.
+    A registry row of the Pester kind, of which the registry holds 74.
+  - `tests/unit/review-stop-answers.Tests.ps1` (Pester, 140 cases, 151 to 326 s on Windows): not on a push. It is
+    placed with the CI speed work item (a nightly run or a shard of its own). It still runs in its lane in a
+    review round and at the release gate.
+- **Class closure**: NONE — a record of two decisions. T022's suite and the two registry rows are the mechanisms.
+- **Effort**: records; none. T022 is sized at 0.5.
 
 <!--
   Every new ### DRIFT-... event includes:

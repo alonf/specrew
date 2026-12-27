@@ -129,17 +129,42 @@ No requirement is added or changed by it. The iteration stays at 21.25 of its 21
 when it closes, as before. The retrospective of iteration 002 owes the note about its size (iteration 002's drift
 log, DRIFT-016).
 
+**The ninth decision, on a stop the real-host walk met at the first command.** The CI speed crew ran `specrew init`
+of the packed 0.40.0-beta44 with the GitHub command-line tool (`gh`) off the PATH: init ended with exit 4 and
+listed `gh` under "Missing required dependencies", marked "(optional but recommended)" (iteration 002's drift log,
+DRIFT-033). The crew sized the fix that loosens the rule at 0.5 points by reading. The reviewer session put two
+questions to the maintainer in its own window at 21:44 local on 2026-12-27, quoted as it relayed them:
+
+"1. Init without `gh` into beta45 (half a point, outside the plan). I recommend yes."
+"2. Two short test suites added to the push job, the long one to the CI speed work item. I recommend yes."
+
+The maintainer's words, typed in the reviewer session's window at 21:50:43 local on 2026-12-27 and relayed with
+that time:
+
+"1. without gh you mean with no remote repo? I agree"
+"2. yes"
+
+Two limits, as the reviewer session relayed them. The first answer carries a question; the reviewer session
+answered at 21:51 that `gh` here means the GitHub command-line program is not installed, and no objection had come
+when it relayed the words. The second answer covers the two suites on a push; it does not name a step in a
+workflow file, and none is added.
+
+The first is FR-073, at 0.5, and the iteration's cap is 21.75 (the size was accepted by the eighth decision; the
+validator refuses a plan above the configured cap, so the cap is recorded). The second adds no requirement: two
+suites that only a lane named are added to the registry that runs on every push (iteration 002's drift log,
+DRIFT-032 and DRIFT-034).
+
 **What changes in this specification.**
 
-- **New**: FR-059 to FR-072, under "Amendment 3" in the requirements below.
+- **New**: FR-059 to FR-073, under "Amendment 3" in the requirements below.
 - **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, with a stored project in an
   older beta's state, on the release candidate as packed. In beta45 its real-host layer is Claude Code on Windows
   with a scripted model (the sixth decision).
 - **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
   line; with FR-064 it no longer does.
 - **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
-  human's line counts, with its proof; FR-071; FR-072; and from the earlier split FR-022 and FR-048. 21.25 points
-  of this iteration's 21.25 (iteration 002's plan; the seventh decision).
+  human's line counts, with its proof; FR-071; FR-072; FR-073; and from the earlier split FR-022 and FR-048. 21.75
+  points of this iteration's 21.75 (iteration 002's plan; the seventh and the ninth decision).
 - **Moved after iteration 2 to make room for FR-070, confirmed by the fifth decision**: FR-065, FR-067, FR-018,
   FR-021, FR-032, and FR-070 for the rest of the code (iteration 002 DRIFT-005).
 - **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
@@ -713,6 +738,10 @@ skill literally.
   absent from its `state.md` that none of Specrew's writers writes: the phase line and the iteration status line.
   A line that is present under a wrong label MUST still fail, and the fields the iteration scaffold writes stay
   required. The fix loosens a rule; no check is added.
+- **FR-073** (the real-host walk's finding at init, 2026-12-27; iteration 002's DRIFT-033): `specrew init` MUST NOT
+  stop because the GitHub command-line tool (`gh`) is not installed. A missing `gh` MUST be reported as optional,
+  not under the heading for required dependencies. A missing or outdated required tool MUST still stop init. The
+  fix loosens a rule; no check is added.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -744,7 +773,7 @@ skill literally.
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
 | US5 (Amendment 3) | E221, D-8, D-10, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
-| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013 | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
+| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013, the real-host walk's finding at init | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072, FR-073 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
 
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
 two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2

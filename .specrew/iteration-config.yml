@@ -69,7 +69,14 @@ effort_unit: "story_points"
 # at 0.5 points, "raising the iteration cap to 21.25" (the words are in
 # specs/207-show-stopper-fixes/spec.md, the seventh decision). The plan is 21.25. It covers F-207
 # iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002 closes.
-capacity_per_iteration: 21.25
+#
+# OVERRIDE 7 (2026-12-27, F-207 iteration 002): raised 21.25 -> 21.75 on the maintainer's decision, typed
+# in the reviewer session's window at 21:50:43 local on 2026-12-27 and relayed with that time: the fix
+# for init stopping without the GitHub command-line tool joins at 0.5 points (the question and the
+# words are in specs/207-show-stopper-fixes/spec.md, the ninth decision). The plan is 21.75. It covers
+# F-207 iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002
+# closes.
+capacity_per_iteration: 21.75
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

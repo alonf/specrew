@@ -161,9 +161,9 @@ pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-gover
 ## Iteration 002: the beta45 blockers, the walk and the UTC rule (plan verdict, 2026-12-26)
 
 **Iteration plan**: [iterations/002/plan.md](iterations/002/plan.md), approved on 2026-12-26 at 22:16 local.
-**Effort**: 18 tasks, 21.25 story points against this iteration's 21.25. Review is governed by the review budget
-(four rounds), not by points. T021 joined on 2026-12-27 by the maintainer's decision (spec.md, the seventh
-decision); the plan verdict covered the other seventeen.
+**Effort**: 19 tasks, 21.75 story points against this iteration's 21.75. Review is governed by the review budget
+(four rounds), not by points. T021 and T022 joined on 2026-12-27 by the maintainer's decisions (spec.md, the
+seventh and the ninth decision); the plan verdict covered the other seventeen.
 
 **The task ids start again at T001.** The iteration plan was drafted and approved with the ids T001 to T006, T008,
 T010 to T017, T019 and T020, not with ids that continue iteration 001's T001 to T012 as the head of this file said
@@ -188,7 +188,7 @@ form or a typed line.
 002 T001; T012; T017; then T002, T003, T004, T005, T006, T008, T010 and T011, each with its T013 case in the same
 pair of commits and its T014 case where the real-host driver has the agent part; T019; T015; T020; T014's run on the
 release candidate when the driver and the candidate exist; T016 last. T021 was done directly after T001, by the
-maintainer's decision of 2026-12-27.
+maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer's decision of the same day.
 
 - T003 after T001 (the same landing path). T017 after T001 and T012 (the same store; its reproductions use the layer
   1 driver). T006 and T011 after T005. T008 and T010 after T004 (the same file).
@@ -269,6 +269,14 @@ maintainer's decision of 2026-12-27.
   line under a wrong label still fails and the six fields the scaffold writes stay required; with the mirror and
   its hash record. The one older case that asserts the removed rule is changed. Verify: the new suite,
   governance on iteration 002's own folder, the validator's neighbours, the structural set. (Trace: FR-072)
+- **002 T022** [US3] [Owner: Implementer] [Capacity: 0.5] **`specrew init` does not stop for a missing GitHub
+  command-line tool (iteration 002's DRIFT-033).** Failing test first: a new suite under `tests/unit/` loads
+  `scripts/init/preflight.ps1` and asks which results of the dependency check stop init, without running init. A
+  missing gh alone does not stop and is printed as optional; a missing or outdated required tool stops; with
+  nothing outdated nothing throws under strict mode. Fix: the decision and its printed report move into a
+  function in `scripts/init/preflight.ps1`, and `scripts/specrew-init.ps1` calls it. Verify: the new suite on
+  Windows and on Linux, the structural set. That init as a whole still passes is shown by CI's init steps, not
+  on the crew's machine. (Trace: FR-073)
 
 ### The UTC rule
 
@@ -336,6 +344,7 @@ maintainer's decision of 2026-12-27.
 | FR-048 | T012, T013, T014, T015, T016 |
 | FR-071 | T020 |
 | FR-072 | T021 |
+| FR-073 | T022 |
 
 | Success criterion | Tasks (iteration 002) |
 | --- | --- |
