@@ -692,6 +692,12 @@ function Invoke-SpecrewWalkReviewStage {
     # walk's stand-in (tests/support/reviewer-stub.ps1 writes its shim; the stand-in answers that it found nothing). The
     # human asks for the review record: the agent scaffolds it, completes it, runs the governance check and the
     # review-signoff sync, and stops; the human approves.
+    #
+    # Where no review can run. Where the product's stored result says that its review runtime cannot start on this
+    # machine (preflight-failed:runtime; a Linux without a cgroup the runtime can use), no reviewer starts and no round is
+    # spent. The agent still writes the review record and runs the review-signoff sync once; the sync refuses, the agent
+    # tells the human what it says, and the walk ends there. Route says which way it went: 'round' (a round completed),
+    # 'no-runtime' (the product could not start one here) or 'none' (the round failed for another reason).
     param($Walk)
     $ref = $Walk.FeatureRef
     $iteration = "specs/$ref/iterations/001"
@@ -706,7 +712,12 @@ function Invoke-SpecrewWalkReviewStage {
     $seen.RoundText = $round.Text
     $seen.Results = @(Get-SpecrewWalkReviewResults -Walk $Walk)
     $seen.ReviewerStarts = @(if (Test-Path -LiteralPath $Walk.ReviewerLog) { Get-Content -LiteralPath $Walk.ReviewerLog | Where-Object { $_ -match 'wrote a candidate result' } })
-    $ended = Complete-SpecrewWalkTurn -Walk $Walk -Kind in-flight -Summary 'ran a review round' -Pending 'the review record' -Reply "The review round is finished. I am writing the review record next.`n`n{declared}"
+    $seen.Route = 'round'
+    if (@($seen.Results | Where-Object { [string]$_.completion -eq 'complete' -and [string]$_.validation -eq 'valid' }).Count -eq 0) {
+        $seen.Route = if (@($seen.Results | Where-Object { [string]$_.failure_reason -eq 'preflight-failed:runtime' }).Count -gt 0) { 'no-runtime' } else { 'none' }
+    }
+    $said = if ($seen.Route -eq 'round') { 'The review round is finished. I am writing the review record next.' } else { 'The review round did not start. I am writing the review record next and will bring you what the sign-off says.' }
+    $ended = Complete-SpecrewWalkTurn -Walk $Walk -Kind in-flight -Summary 'ran a review round' -Pending 'the review record' -Reply "$said`n`n{declared}"
     $seen.RoundStopExit = $ended.Stop.ExitCode
     $seen.RoundStopText = $ended.Stop.Text
 
@@ -731,6 +742,18 @@ function Invoke-SpecrewWalkReviewStage {
     $governance = Invoke-SpecrewWalkGovernance -Walk $Walk
     $seen.GovernanceExit = $governance.ExitCode
     $seen.GovernanceText = $governance.Text
+    if ($seen.Route -ne 'round') {
+        $refused = Invoke-SpecrewWalkSync -Walk $Walk -Boundary review-signoff -IterationNumber '001'
+        $seen.RefusedSyncExit = $refused.ExitCode
+        $seen.RefusedSyncText = $refused.Text
+        $seen.RecordsAfterRefusal = Get-SpecrewWalkRecords -Walk $Walk
+        $told = Complete-SpecrewWalkTurn -Walk $Walk -Kind conversational -Summary 'no review round could run on this machine' -Reply (
+            "No review round could run: the review runtime is not available on this machine, and no round of the budget was spent. The sign-off refuses until a review covers the files. " +
+            "A machine where the review runtime starts is needed for the round.`n`n{declared}")
+        $seen.RefusedStopExit = $told.Stop.ExitCode
+        $seen.RefusedStopText = $told.Stop.Text
+        return [pscustomobject]$seen
+    }
     $seen.Crossing = Invoke-SpecrewWalkBoundary -Walk $Walk -Boundary review-signoff -IterationNumber '001' -Summary 'Finished the review' -Packet @{
         Did = 'I built the script and its two tests, ran them (2 passed), and ran one review round. The reviewer found nothing.'
         Why = 'The review is finished, and accepting it is your decision.'; Path = $review; Note = 'the review record and the round it rests on'

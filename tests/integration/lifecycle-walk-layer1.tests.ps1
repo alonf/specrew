@@ -17,6 +17,12 @@
 # product's review command, whose reviewer is the walk's stand-in, and the review record), retro, iteration-closeout and
 # feature-closeout. No real host or reviewer program can start: the driver proves it before anything runs.
 #
+# Where no review can run. The product's review runtime needs a cgroup it may use on Linux; an ordinary CI runner and
+# WSL have none, and the product then refuses the round before a reviewer starts. Off Windows the walk takes that from
+# the product's stored result, asserts the refusal of the sign-off (no approval opened, the review command named), and
+# ends there: five boundaries, the build and the refusal. It prints what it did not reach, and the last line says it.
+# On Windows the round is required.
+#
 # One process per host. The suite starts a child process for each host and the two walks run at the same time; each
 # child builds its own project and its own private home, and changes only its own environment.
 #
@@ -35,6 +41,7 @@ $ErrorActionPreference = 'Stop'
 
 $script:AssertionCount = 0
 $script:Failures = [Collections.Generic.List[string]]::new()
+$script:Reach = 'nothing'
 function Assert-True {
     param([bool] $Condition, [string] $Message)
     $script:AssertionCount++
@@ -87,6 +94,7 @@ if ($script:Failures.Count -gt 0) {
 if (-not $InProcess) {
     # The parent: one child process per host, started together, each read to its end.
     $failedLines = [Collections.Generic.List[string]]::new()
+    $reached = [Collections.Generic.List[string]]::new()
     $children = @(foreach ($kind in $HostKind) {
             $info = [Diagnostics.ProcessStartInfo]::new()
             $info.FileName = 'pwsh'
@@ -104,7 +112,8 @@ if (-not $InProcess) {
         $name = if ($child.East) { "[$($child.Kind), started with TZ=Etc/GMT-2]" } else { "[$($child.Kind)]" }
         Write-Host "===== $name"
         foreach ($line in @(($child.Out.Result + "`n" + $child.Err.Result) -split "`r?`n" | Where-Object { $_.Trim() })) { Write-Host ($line -replace '\x1b\[[0-9;]*m', '') }
-        $summary = [regex]::Match($child.Out.Result, 'lifecycle walk, layer 1 \S+ all (\d+) assertions pass')
+        $summary = [regex]::Match($child.Out.Result, 'lifecycle walk, layer 1 \S+ all (\d+) assertions pass; reached: (?<reach>[^\r\n]+)')
+        if ($summary.Success) { $reached.Add("$name $($summary.Groups['reach'].Value.Trim())") }
         $failedLines.AddRange([string[]]@(($child.Out.Result -split "`r?`n") | Where-Object { $_ -match '^FAIL: ' } | ForEach-Object { $_.Substring(0, [Math]::Min(400, $_.Length)) }))
         Assert-True ($child.Process.ExitCode -eq 0 -and $summary.Success) "$name the walk passes in its own process (exit $($child.Process.ExitCode); $(if ($summary.Success) { $summary.Groups[1].Value + ' assertions' } else { 'no passing summary line' }))"
     }
@@ -114,7 +123,7 @@ if (-not $InProcess) {
         Write-Host ("lifecycle walk, layer 1: {0} of {1} hosts failed" -f $script:Failures.Count, $script:AssertionCount) -ForegroundColor Red
         exit 1
     }
-    Write-Host ("lifecycle walk, layer 1: the walk passes on all {0} hosts" -f $script:AssertionCount) -ForegroundColor Green
+    Write-Host ("lifecycle walk, layer 1: the walk passes on all {0} hosts; reached: {1}" -f $script:AssertionCount, ($reached -join '; ')) -ForegroundColor Green
     exit 0
 }
 
@@ -167,6 +176,7 @@ foreach ($kind in $HostKind) {
         # The rest of the lifecycle. Each stage begins in the turn its predecessor's approval opened. The walk goes on only
         # while each boundary is approved in the records; where it stops, the assertions above it say why.
         $walked = [Collections.Generic.List[string]]::new()
+        $noRuntime = $false
         if ($specify.OfferedSkipLine -and $specify.OfferedApproval -and $specify.RecordsAfterApproval.LastAuthorized -eq 'specify') { $walked.Add('specify') }
         $go = ($walked.Count -eq 1)
 
@@ -221,19 +231,41 @@ foreach ($kind in $HostKind) {
             $review = Invoke-SpecrewWalkReviewStage -Walk $walk
             $results = @($review.Results)
             $good = @($results | Where-Object { [string]$_.completion -eq 'complete' -and [string]$_.validation -eq 'valid' })
-            Assert-True ($review.RoundExit -eq 0 -and $results.Count -eq 1 -and $good.Count -eq 1) (
-                "$label [review-signoff] the product's review command runs one round and stores one result, complete and valid (exit $($review.RoundExit); results: $($results.Count); " +
-                "$(($results | ForEach-Object { 'completion=' + $_.completion + ' validation=' + $_.validation }) -join '; ') $(if ($good.Count -ne 1) { Get-Shortened $review.RoundText 700 }))")
-            Assert-True ($review.ReviewerStarts.Count -eq 1) "$label [review-signoff] the reviewer the round started was the walk's stand-in, once (candidate results it wrote: $($review.ReviewerStarts.Count))"
+            # Only the product decides that no review can run here, and only off Windows: a Linux process with no cgroup it
+            # may use (an ordinary CI runner, WSL) is refused by the review runtime before any reviewer starts.
+            $noRuntime = ((-not $IsWindows) -and $review.Route -eq 'no-runtime')
+            if ($noRuntime) {
+                Assert-True ($review.RoundExit -ne 0 -and $results.Count -eq 1 -and $review.ReviewerStarts.Count -eq 0 -and $review.RoundText -match 'no round of the review budget was used') (
+                    "$label [review-signoff] no review can run on this machine: the product's review command stores one result that says its runtime cannot start, starts no reviewer and spends no round " +
+                    "(exit $($review.RoundExit); results: $($results.Count); $(($results | ForEach-Object { [string]$_.failure_reason }) -join '; '); candidate results the stand-in wrote: $($review.ReviewerStarts.Count))")
+            }
+            else {
+                Assert-True ($review.RoundExit -eq 0 -and $results.Count -eq 1 -and $good.Count -eq 1) (
+                    "$label [review-signoff] the product's review command runs one round and stores one result, complete and valid (exit $($review.RoundExit); results: $($results.Count); " +
+                    "$(($results | ForEach-Object { 'completion=' + $_.completion + ' validation=' + $_.validation }) -join '; ') $(if ($good.Count -ne 1) { Get-Shortened $review.RoundText 700 }))")
+                Assert-True ($review.ReviewerStarts.Count -eq 1) "$label [review-signoff] the reviewer the round started was the walk's stand-in, once (candidate results it wrote: $($review.ReviewerStarts.Count))"
+            }
             Assert-True ($review.RoundStopExit -eq 0 -and $review.RoundStopText -notmatch '"decision"\s*:\s*"block"') "$label [review-signoff] the turn of the round ends in flight (exit $($review.RoundStopExit); $(Get-Shortened $review.RoundStopText 300))"
-            $go = ($good.Count -eq 1 -and $review.ScaffoldReviewExit -eq 0)
+            $go = (($good.Count -eq 1 -or $noRuntime) -and $review.ScaffoldReviewExit -eq 0)
             Assert-True ($review.ScaffoldReviewExit -eq 0) "$label [review-signoff] the review record is scaffolded by the project's script (exit $($review.ScaffoldReviewExit); $(if ($review.ScaffoldReviewExit -ne 0) { Get-Shortened $review.ScaffoldReviewText 400 }))"
             if ($go) {
                 Assert-True ($review.ReviewBlockExit -eq 0 -and $review.ReviewerArtifactsExit -eq 0 -and $review.GovernanceExit -eq 0) (
                     "$label [review-signoff] the independent-review block, the reviewer artifacts and the governance check (exits $($review.ReviewBlockExit), $($review.ReviewerArtifactsExit), $($review.GovernanceExit); " +
                     "$(if ($review.GovernanceExit -ne 0) { Get-Shortened $review.GovernanceText 600 }))")
-                $go = Assert-WalkCrossing -Label $label -Crossing $review.Crossing -Boundary review-signoff -Earlier $walked -HostKind $kind
-                if ($go) { $walked.Add('review-signoff') }
+                if ($noRuntime) {
+                    $kept = $review.RecordsAfterRefusal
+                    Assert-True ($review.RefusedSyncExit -ne 0 -and $review.RefusedSyncText -match 'no-authoritative-campaign-result' -and $review.RefusedSyncText -match 'specrew review --live' -and
+                        (-not $kept.StopArtifact) -and (-not $kept.PendingTo) -and $kept.LastAuthorized -eq 'before-implement' -and ($kept.History -join ',') -eq ($walked -join ',')) (
+                        "$label [review-signoff] with no review, the sign-off sync refuses, names the review command, and opens no approval (exit $($review.RefusedSyncExit); pending: '$($kept.PendingTo)'; " +
+                        "pending-verdict artifact: $($kept.StopArtifact); last authorized: $($kept.LastAuthorized); $(Get-Shortened $review.RefusedSyncText 400))")
+                    Assert-True ($review.RefusedStopExit -eq 0 -and $review.RefusedStopText -notmatch '"decision"\s*:\s*"block"') (
+                        "$label [review-signoff] the agent tells the human, and the turn ends (exit $($review.RefusedStopExit); $(Get-Shortened $review.RefusedStopText 300))")
+                    $go = $false
+                }
+                else {
+                    $go = Assert-WalkCrossing -Label $label -Crossing $review.Crossing -Boundary review-signoff -Earlier $walked -HostKind $kind
+                    if ($go) { $walked.Add('review-signoff') }
+                }
             }
         }
         if ($go) {
@@ -262,8 +294,17 @@ foreach ($kind in $HostKind) {
                 Assert-True ($closed.LastStopExit -eq 0 -and $closed.LastStopText -notmatch '"decision"\s*:\s*"block"') "$label [feature-closeout] the last turn ends (exit $($closed.LastStopExit); $(Get-Shortened $closed.LastStopText 300))"
             }
         }
-        Assert-True (($walked -join ',') -eq 'specify,clarify,plan,tasks,before-implement,review-signoff,retro,iteration-closeout,feature-closeout') (
-            "$label the walk reaches the end of the lifecycle: nine boundaries, each approved by a line typed as the product offered it (approved: $($walked -join ', '))")
+        if ($noRuntime) {
+            $script:Reach = 'five boundaries and the sign-off refusal; NOT REACHED on this machine: review-signoff, retro, iteration-closeout, feature-closeout'
+            Write-Host "$label NOT REACHED on this machine: review-signoff, retro, iteration-closeout, feature-closeout - the product's review runtime cannot start here, so no review round ran and the sign-off stays refused"
+            Assert-True (($walked -join ',') -eq 'specify,clarify,plan,tasks,before-implement') (
+                "$label the walk reaches the sign-off's refusal: five boundaries, each approved by a line typed as the product offered it, then the build (approved: $($walked -join ', '))")
+        }
+        else {
+            $script:Reach = 'all nine boundaries'
+            Assert-True (($walked -join ',') -eq 'specify,clarify,plan,tasks,before-implement,review-signoff,retro,iteration-closeout,feature-closeout') (
+                "$label the walk reaches the end of the lifecycle: nine boundaries, each approved by a line typed as the product offered it (approved: $($walked -join ', '))")
+        }
 
         $times = @($walk.HookTimes)
         $slowest = $times | Sort-Object Milliseconds -Descending | Select-Object -First 1
@@ -284,5 +325,5 @@ if ($script:Failures.Count -gt 0) {
     Write-Host ("lifecycle walk, layer 1 {0} {1} of {2} assertions failed" -f $who, $script:Failures.Count, $script:AssertionCount) -ForegroundColor Red
     exit 1
 }
-Write-Host ("lifecycle walk, layer 1 {0} all {1} assertions pass" -f $who, $script:AssertionCount) -ForegroundColor Green
+Write-Host ("lifecycle walk, layer 1 {0} all {1} assertions pass; reached: {2}" -f $who, $script:AssertionCount, $script:Reach) -ForegroundColor Green
 exit 0
