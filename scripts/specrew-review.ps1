@@ -1406,6 +1406,31 @@ if ($Live) {
                 }
 
             }
+            # Feature 207 iteration 002 T002 (FR-060, E220): THE REVIEW COMMAND BRINGS AN OUT-OF-DATE STEP RECORD UP TO DATE
+            # ITSELF, BEFORE ITS BUDGET CHECK. A project whose step record was left at a closed iteration's closeout, with
+            # the next iteration's approvals on record through before-implement, was refused here for a missing approval,
+            # and with no iteration named the review went at the closed iteration. The step that ends it is the
+            # before-implement sync, which re-records the step record for the iteration the work is in, at the current
+            # commit, and adds or removes no approval (feature 207 E201). It was the human's to find; now the command runs
+            # it, once, and only in that state: the record reads as out of date and the newest approval is
+            # before-implement. It says what it did in the sync's own words. When the sync refuses, nothing was changed
+            # (a refused sync changes no file), its reason is shown, and the launch check below names the cause and the step.
+            $staleStepRecord = $null
+            try { $staleStepRecord = (Get-SpecrewWorkingBoundaryReading -ProjectRoot $resolvedProjectPath).Stale } catch { $staleStepRecord = $null }
+            if ($null -ne $staleStepRecord -and [string]$staleStepRecord.LastAuthorized -ceq 'before-implement') {
+                try {
+                    $stepRepairOutput = @(Invoke-SpecrewBoundaryStateSync -ProjectPath $resolvedProjectPath -BoundaryType 'before-implement' -FeatureRef ([string]$FeatureId) 6>&1 3>$null)
+                    $stepRepairLine = @($stepRepairOutput | Where-Object { $_ -is [System.Management.Automation.InformationRecord] -and ([string]$_) -match '^Specrew repaired an out-of-date step record' } | Select-Object -First 1)
+                    if (-not $Json -and -not $Quiet) {
+                        if ($stepRepairLine.Count -gt 0) { Write-Host ([string]$stepRepairLine[0]) -ForegroundColor Cyan }
+                        Write-Host 'That was the before-implement sync, run for you before the review. It wrote its usual record lines (the decisions ledger, and the plan and state lines of that iteration); they are uncommitted and belong with the review record.' -ForegroundColor Cyan
+                    }
+                }
+                catch {
+                    if (-not $Json -and -not $Quiet) { Write-Host ('Specrew tried to bring the out-of-date step record up to date before the review and the before-implement sync did not go through: {0}' -f $_.Exception.Message) -ForegroundColor Yellow }
+                    else { [Console]::Error.WriteLine('[specrew-review] WARN STALE_STEP_RECORD_NOT_REPAIRED ' + $_.Exception.Message) }
+                }
+            }
             # Feature 203 T008: one launch per invocation, paid for by the review budget. A run that brings back no complete
             # review spends nothing (DRIFT-052 item 3), so there is no per-round approval for an automatic retry to protect;
             # moving to the next host after infrastructure failures is the engine's (FR-009).
