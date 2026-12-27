@@ -78,8 +78,10 @@ Write-Pass 'Test-HostProvidesAutomatedPrReview returns hashtable with Active key
 # new hard validator lands. Exercise the current validator end-to-end to prove the warning fires,
 # then prove structurally that its block cannot mutate the already-computed hard-failure result or
 # call an exit/throw surface.
+# Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed. F-038's iteration is
+# closed, and the warning asserted here is printed for the iterations a run judges, so the call asks for it.
 $nonBlockTest = @"
-`$out = & pwsh -NoProfile -NoLogo -File '$validatorScript' -ProjectPath '$repoRoot' -IterationPath '$repoRoot\specs\038-pr-review-integration\iterations\001' -NoParallel -NoCacheRead 2>&1 | Out-String
+`$out = & pwsh -NoProfile -NoLogo -File '$validatorScript' -ProjectPath '$repoRoot' -IterationPath '$repoRoot\specs\038-pr-review-integration\iterations\001' -IncludeClosed -NoParallel -NoCacheRead 2>&1 | Out-String
 `$exitCode = `$LASTEXITCODE
 if (`$out -match '\[pr-review-soft-warning\]') {
     Write-Host "NONBLOCK_WARNING_REACHED exit=`$exitCode"
