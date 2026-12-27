@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-27T19:59:40.0188086Z"
+updated_at: "2026-12-27T20:42:44.1048102Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -113,7 +113,7 @@ tasks:
     blocked_reason: ""
   T022:
     title: "`specrew init` no longer stops when the GitHub command-line tool (gh) is not installed: the decision moves into a function beside the dependency check, a missing gh is printed as optional and not under the required heading, a missing or outdated required tool still stops init; a suite calls the function without running init (iteration 002's DRIFT-033; joined on 2026-12-27 by the maintainer's decision)"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-27T19:59:40.0150745Z"
-    completed_at: ""
+    completed_at: "2026-12-27T20:42:44.0963945Z"
     blocked_reason: ""

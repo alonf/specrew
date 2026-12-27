@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 34
-**Resolution rate**: 88% (30/34 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 35
+**Resolution rate**: 91% (32/35 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033 open until T022 is done, a relayed finding about init sized at 0.5; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2009,6 +2009,63 @@ with the finding about the closing step recorded for the maintainer's decision; 
     review round and at the release gate.
 - **Class closure**: NONE — a record of two decisions. T022's suite and the two registry rows are the mechanisms.
 - **Effort**: records; none. T022 is sized at 0.5.
+
+### DRIFT-035 — T022: `specrew init` no longer stops for a person without the GitHub tool, and the two suites that only a lane named run on every push (implementation record)
+
+- **Three commits**: `6dcde4b63` (the two registry rows), `53f4da816` (the test, red: 17 of 19) and `89355d2d8`
+  (the fix: 19 of 19). DRIFT-033's finding is fixed by the last one.
+- **The fix** (FR-073). The decision is two functions beside the dependency check in
+  `scripts/init/preflight.ps1`: one says which results stop init, the other prints the report and returns that
+  answer. `scripts/specrew-init.ps1` calls the second and exits 4 only when the answer says stop.
+  - A missing `gh` is printed under "Optional tools not found (specrew init goes on without them):", not under
+    "Missing required dependencies:", and does not stop init. A missing or outdated required tool still stops it.
+    No check is added.
+  - The trap DRIFT-033 measured is closed: every list is wrapped as a list before its count is read, so the
+    block does not throw under strict mode when nothing is missing or nothing is outdated.
+  - No file under `extensions/specrew-speckit` changes, so no mirror or hash record.
+- **The test**: `tests/unit/init-preflight-optional-gh.tests.ps1`, 19 assertions in five groups, in lane
+  `f207-i002-suites` and in the CI registry. It loads the check and calls the functions; it never runs init.
+  - A missing `gh` alone; a missing required tool with and without `gh`; outdated tools, and nothing outdated.
+  - Through the real check with a PATH that holds one empty folder, so every tool is missing.
+  - The init script's text: it calls the report function once and exits 4 only on its answer.
+- **Comments reworded**: the one in `tests/Dockerfile.publish-test` that called `gh` effectively required now
+  says for which releases (up to 0.40.0-beta44). The image keeps `gh`, since it also tests released versions
+  that have the stop. The comment in `publish-module.yml` is about uv and Node, stays true, and was not touched.
+- **A guard caught the first form of the test commit.** The first neighbour run (on the first form of the fix
+  commit) ended 46 of 47: `tests/unit/test-home-isolation.Tests.ps1` named the new suite, because its text
+  names the init script and gives itself no private home.
+  - The suite only reads that script's text, so it now says so on the line the guard asks for
+    ("specrew-test-home: not-a-writer"). The line went into the unpushed test commit, and the fix commit was
+    rebuilt on it. The red count was measured again on the rebuilt test commit: 17 of 19.
+  - The neighbours ran again on `89355d2d8`: 47 of 47 by exit code.
+- **Runs** on `89355d2d8`, in a clean clone of the commit on Windows at UTC+2: 47 neighbour suites, 47 of 47
+  by exit code, 1070 s in sum. They include the new suite, the two suites of the new rows, the walk through all
+  nine boundaries on both hosts, the structural set, the registry's shard check and the check that every suite
+  is named by a lane. The home hook files were unchanged after each of the two runs (19 files).
+  - Linux, in WSL: the new suite 19 of 19 on `89355d2d8`. On the first form of the fix commit, which differs
+    from `89355d2d8` only by that one comment line in the test: `state-lines-nothing-writes` 8 of 8 (7 s),
+    `scaffold-writes-once` 7 of 7 (11 s, Pester), and the registry's shard check passing.
+- **What only CI shows**: that init as a whole still passes with the changed block. Two workflow steps run
+  `bootstrap-to-iteration.ps1` on every push, with `gh` present.
+  - Not run on this machine, because they run init: `bootstrap-to-iteration.ps1`, the seven suites that start a
+    session, an update or an init, and ten more that hold the init script and run it
+    (bootstrap-asset-blocker-recovery, brownfield-conflict-handling, crew-charter-ownership, psgallery-check,
+    refocus-deploy, squad-init-closed-stdin, start-command, start-recovery-flow, version-checks,
+    version-label-one-resolver).
+  - No suite of this repository runs init with `gh` off the PATH. That end-to-end case is the CI speed crew's
+    real-host walk.
+- **The two rows** (DRIFT-034): `tests/unit/state-lines-nothing-writes.tests.ps1` as a script and
+  `tests/unit/scaffold-writes-once.tests.ps1` as a Pester suite. DRIFT-032 called the second a script suite;
+  it has two Describe blocks. What the rows add to a push is read from the first CI run that has them.
+- **T019's three rows in CI, against the crew's estimate.** DRIFT-032 estimated 52 s from runs in WSL. The
+  first CI run that had them (`b5b2bd500`) took 121 s: the item deferral 84.4 s in shard 3, the guard 7.4 s and
+  the stored times 29.6 s in shard 2. Shard 2 was the longest job, at 13 minutes. The balance of the shards is a
+  note for the CI speed work item, by the reviewer session's ruling, not for this iteration.
+- **The ledger**: T022 was marked in progress through the task writer before the work (21:59 local on
+  2026-12-27) and done after the neighbours passed.
+- **Class closure**: the decision that stops init is in one function that a suite calls on every push, so a
+  change that makes a missing optional tool stop init again fails that suite.
+- **Effort**: 0.5 as sized.
 
 <!--
   Every new ### DRIFT-... event includes:
