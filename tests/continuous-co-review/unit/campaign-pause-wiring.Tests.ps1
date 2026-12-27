@@ -510,8 +510,12 @@ Describe 'the pause protocol, reached from the command a consumer runs' {
 
         # And it names the next step rather than only refusing - a prohibition with no way forward is
         # how the stop-block lost its action line.
+        # Feature 207 iteration 002 (the reviewer session's ruling, 27 Dec): the next step was "option 1", an entry of a
+        # numbered menu that no longer exists. It names the routes that exist.
         $text = [string]$landing.message
-        $text | Should -Match '(?i)option 1'
+        $text | Should -Match '(?i)run another round'
+        $text | Should -Match '(?i)by its own typed line'
+        $text | Should -Not -Match '(?i)option 1|authorization reference'
 
         # Nothing was accepted. This is the assertion that matters most: a refusal that still left a
         # human-disposition fact behind would let the gate allow sign-off on the next read.

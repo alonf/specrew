@@ -240,6 +240,9 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     Send-FixtureTypedLine $blocking 'stop the review here'
     $refused = Invoke-FixtureReviewCli $blocking $relay 'typed-blocking'
     Assert-True ($refused.ExitCode -ne 0 -and $refused.Text -match 'must be fixed before sign-off') ("a blocking finding is still refused, in the blocking rule's words (exit {0})" -f $refused.ExitCode)
+    # Feature 207 iteration 002 (the reviewer session's ruling, 27 Dec): the refusal sent the human to "option 1 and a new
+    # authorization reference", a numbered menu that no longer exists. It names the routes that exist.
+    Assert-True ($refused.Text -notmatch 'option 1|authorization reference' -and $refused.Text -match 'run another round' -and $refused.Text -match 'by its own typed line') ("the refusal names no menu option; it names the two routes that exist ({0})" -f (Get-FixtureShort $refused.Text 420))
     Assert-True (@(Get-FixtureAcceptances $blocking).Count -eq 0 -and $null -ne (Get-ReviewCampaignOpenStop -StoreRoot $blocking.store -CampaignId $campaign)) 'nothing is accepted and the stop stays open'
 
     $oldShape = New-FixtureProject 'old-shape-count' -OldShapeMajorCount 3
