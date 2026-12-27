@@ -9395,7 +9395,14 @@ function Resolve-SpecrewItemDeferralTarget {
                     if (-not $rest.Substring(0, $name.Length).Equals($name, [StringComparison]::OrdinalIgnoreCase)) { continue }
                     if (-not $rest.Substring($name.Length).StartsWith(' to ', [StringComparison]::OrdinalIgnoreCase)) { continue }
                     $status = (Normalize-MarkdownCell ([string]$concernRow.Status)).ToLowerInvariant()
-                    return [pscustomobject]@{ Item = $name; Destination = $rest.Substring($name.Length + 4).Trim(); Status = $status; Closed = ($status -in @('addressed', 'not-applicable'))
+                    # Feature 207 iteration 002 T003 (FR-061, D-8): ONE DEFINITION OF OPEN. The Status cell alone said
+                    # "addressed, nothing to defer" for a row the closeout refuses as open (addressed, with its runtime
+                    # evidence still pending), so the human's typed line was spent for nothing. A row whose Status reads
+                    # closed is closed here only when the closeout's own test does not call it open.
+                    $closedByStatus = ($status -in @('addressed', 'not-applicable'))
+                    $openForCloseout = $false
+                    if ($closedByStatus) { try { $openForCloseout = [bool](Test-HardeningConcernBlocksClosure -Concern $concernRow -ProjectRoot $root) } catch { $openForCloseout = $false } }
+                    return [pscustomobject]@{ Item = $name; Destination = $rest.Substring($name.Length + 4).Trim(); Status = $status; Closed = ($closedByStatus -and -not $openForCloseout)
                         Detail = ("hardening concern '{0}' is already addressed or not applicable (its status is {1}), so there is nothing to defer. $kept" -f $name, $status) }
                 }
                 return $null
