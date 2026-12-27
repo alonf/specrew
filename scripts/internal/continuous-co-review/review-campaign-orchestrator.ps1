@@ -1170,6 +1170,61 @@ function Get-ReviewCampaignBeforeImplementVerdict {
     finally { $document.Dispose() }
 }
 
+function Get-ReviewCampaignStepRecordOtherIteration {
+    # Feature 207 iteration 002 T002 (FR-060, E220): WHY NO BEFORE-IMPLEMENT VERDICT WAS FOUND, WHEN THE CAUSE IS THE STEP
+    # RECORD. Ledger entries do not name their iteration, so Get-ReviewCampaignBeforeImplementVerdict gives the session's
+    # iteration its verdict and no other. A project whose step record was left at a closed iteration's closeout has the
+    # next iteration's approvals on record and a session that still names the closed one: the launch said that no approval
+    # was recorded and asked for one, and typing it again records nothing. This read tells that state apart so the refusal
+    # can name it. It answers only when all of these hold, and $null otherwise:
+    #   - the session names this feature and an EARLIER iteration than the one asked for;
+    #   - the one asked for is the feature's newest iteration folder (the iteration the work is in);
+    #   - this feature's ledger holds a before-implement approval recorded after its last iteration-closeout approval.
+    # A read from .specrew/start-context.json as written; it changes nothing and decides nothing.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$FeatureId, [Parameter(Mandatory)][string]$IterationNumber)
+    $path = Join-Path $RepoRoot '.specrew/start-context.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $asked = $IterationNumber.Trim()
+    if ($asked -notmatch '^\d+$') { return $null }
+    $asked = '{0:000}' -f [int]$asked
+    $iterationsRoot = Join-Path $RepoRoot "specs/$FeatureId/iterations"
+    if (-not (Test-Path -LiteralPath $iterationsRoot -PathType Container)) { return $null }
+    $newest = @(Get-ChildItem -LiteralPath $iterationsRoot -Directory | Where-Object { $_.Name -match '^\d{3,}$' } | Sort-Object Name -Descending | Select-Object -First 1)
+    if ($newest.Count -eq 0 -or [string]$newest[0].Name -cne $asked) { return $null }
+    $document = $null
+    try { $document = [System.Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($path)) }
+    catch { return $null }
+    try {
+        $context = $document.RootElement
+        $session = [System.Text.Json.JsonElement]::new()
+        if ($context.ValueKind -ne [System.Text.Json.JsonValueKind]::Object -or -not $context.TryGetProperty('session_state', [ref]$session)) { return $null }
+        $sessionFeature = Get-ReviewJsonStringProperty -Element $session -Name 'feature_ref'
+        if ([string]::IsNullOrWhiteSpace($sessionFeature) -or (Split-Path -Leaf $sessionFeature.Trim()) -cne $FeatureId) { return $null }
+        $sessionIteration = (Get-ReviewJsonStringProperty -Element $session -Name 'iteration_number').Trim()
+        if ($sessionIteration -notmatch '^\d+$' -or [int]$sessionIteration -ge [int]$asked) { return $null }
+        $enforcement = [System.Text.Json.JsonElement]::new()
+        $history = [System.Text.Json.JsonElement]::new()
+        if (-not $context.TryGetProperty('boundary_enforcement', [ref]$enforcement) -or $enforcement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { return $null }
+        if (-not $enforcement.TryGetProperty('verdict_history', [ref]$history) -or $history.ValueKind -ne [System.Text.Json.JsonValueKind]::Array) { return $null }
+        $index = -1; $closeoutAt = -1; $approvalAt = -1; $approvalId = ''
+        foreach ($entry in $history.EnumerateArray()) {
+            $index++
+            $entryFeature = Get-ReviewJsonStringProperty -Element $entry -Name 'feature_ref'
+            if ([string]::IsNullOrWhiteSpace($entryFeature) -or (Split-Path -Leaf $entryFeature.Trim()) -cne $FeatureId) { continue }
+            $to = Get-ReviewJsonStringProperty -Element $entry -Name 'to_boundary'
+            if ($to -ceq 'iteration-closeout') { $closeoutAt = $index }
+            elseif ($to -ceq 'before-implement') {
+                $id = Get-ReviewJsonStringProperty -Element $entry -Name 'authorization_id'
+                if (-not [string]::IsNullOrWhiteSpace($id)) { $approvalAt = $index; $approvalId = $id }
+            }
+        }
+        if ($closeoutAt -lt 0 -or $approvalAt -le $closeoutAt) { return $null }
+        return [pscustomobject][ordered]@{ session_iteration = ('{0:000}' -f [int]$sessionIteration); authorization_id = $approvalId }
+    }
+    finally { $document.Dispose() }
+}
+
 function New-ReviewCampaignFloorGrantFact {
     # SPECREW-AUTHORITY-CONTROL: floor-grant
     # Feature 203 T008 (FR-008; DRIFT-052 item 2, ruled 2026-11-08): a campaign whose before-implement verdict was
@@ -1402,6 +1457,16 @@ function Resolve-ReviewCampaignLaunchAuthority {
             return New-ReviewCampaignVerdictNotConfirmedRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -AuthorizationId ([string]$verdict.authorization_id)
         }
         return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict }
+    }
+    # Feature 207 iteration 002 T002 (FR-060, E220): the approval is on record and the step record names another iteration.
+    # The refusal names that cause and the one step that ends it; the review command runs that step itself before it gets
+    # here (scripts/specrew-review.ps1), so this is what any other caller, or a repair that could not run, is told.
+    $otherIteration = Get-ReviewCampaignStepRecordOtherIteration -RepoRoot $RepoRoot -FeatureId $FeatureId -IterationNumber $IterationNumber
+    if ($null -ne $otherIteration) {
+        return [pscustomobject]@{
+            ok = $false; reason = 'review-budget-step-record-names-another-iteration'; budget_grant = $null; floor_verdict = $null
+            detail = ("Specrew did not start the review for {0} iteration {1}, because the project's step record still names iteration {2}, so the before-implement approval on record for {0} was not matched to iteration {1}. Your approval stands, and nothing was launched, recorded or spent. One step brings the step record up to date and asks for no new approval: the before-implement sync for iteration {1} (sync-boundary-state.ps1 -BoundaryType before-implement -FeatureRef {0} -IterationNumber {1}). Should the crew run it and start the review again?" -f $FeatureId, $IterationNumber, [string]$otherIteration.session_iteration)
+        }
     }
     return [pscustomobject]@{
         ok = $false; reason = 'review-budget-no-verdict'; budget_grant = $null; floor_verdict = $null
