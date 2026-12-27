@@ -8,7 +8,7 @@ Claude Code on Windows with a scripted model: the driver, the nine-stage case, t
 `beta45` set. The set cannot run until `cases/207/` holds the cases for that iteration's fixes.
 
 Then, on the same branch: results name the driver, the session gets a named list of variables, the driver looks at the screen while it types,
-and the place for a real model's key is ready.
+`codex`, `copilot` and `gh` cannot start, and the place for a real model's key is ready.
 
 Written, but not yet used in a real walk: `offered` with a line the product really printed, `jsonl`, and the `override-block` agent part.
 

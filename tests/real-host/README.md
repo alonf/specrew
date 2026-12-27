@@ -18,8 +18,9 @@ Use no `--work-around` switch: the candidate must pass without one. The folder i
 a published version, `Save-PSResource Specrew -Version <version> -Prerelease -Path <empty folder>` makes one.
 
 The set holds the nine-stage case and every case in `cases/207/`. While that folder is missing or empty, the command stops with exit 2
-and walks nothing. If the folder is in another worktree, add `--cases <its cases folder>`. The nine-stage case alone took 20 to 26
-minutes. Do not type in or close anything the walk opens; other work on the machine can go on, but slows it.
+and walks nothing. If the folder is in another worktree, add `--cases <its cases folder>`. The nine-stage case alone took 22 to 26
+minutes on a quiet machine, and 44 on a busy one. Run the release walk on a quiet machine: a turn that takes too long ends the walk with
+exit 6. Do not type in or close anything the walk opens.
 
 **Green** means every line says `held`, and the last line starts with `exit 0`:
 
@@ -92,6 +93,25 @@ It deletes nothing. Old projects stay under `old` in the run root; delete the ru
 
 To teach it a new dialog, read the dialog first, find out what each answer does, and add it to `CLAUDE_DIALOGS` in `terminal.py`. Never
 add an answer that changes the machine.
+
+## What a walk starts, and what it cannot start
+
+A walk starts the real Claude Code, once for the session and again for the review round. Both talk to the scripted model on this machine.
+Specrew, its hooks and the scripted agent start PowerShell and Git. Specrew's `init` also starts Spec Kit (`specify`) and Squad (`squad`), and
+uses the copies that are installed on the machine. So a walk does not test how `init` installs them for a new user.
+
+A walk cannot start `codex`, `copilot` or `gh` by name. A stand-in comes first in `PATH` under each name. It refuses, starts nothing, and
+writes down the attempt. The end of the output and `blocked` in `result.json` list them. The nine-stage walk of 0.40.0-beta44 on 27 December
+2026 recorded three, all from `init`:
+
+- `copilot --version`
+- `gh api /user`
+- `copilot help config`
+
+Nothing asked for `codex`. A stand-in does not stop a program that is started by its full path, and other programs are not recorded.
+
+`init` treats a refusal like a missing sign-in and goes on. `test_init.py` checks that, and also a machine without Codex and Copilot. It takes
+over a minute. Run it in `tests/real-host`, with `SPECREW_WALK_MODULE` set to the packed module's folder: `python -m unittest test_init`.
 
 ## What the session can see
 
