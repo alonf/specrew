@@ -6505,7 +6505,11 @@ try {
             $proj = $using:resolvedProjectPath
             $passNoCacheRead = $using:propagatedNoCacheRead
             try {
-                $argList = @('-NoProfile', '-NoLogo', '-File', $script, '-ProjectPath', $proj, '-IterationPath', $iter, '-NoParallel')
+                # Feature 207 iteration 002 T004: -IncludeClosed, always. The parent has already decided which iterations
+                # this run judges (the closed filter ran above); a worker is given one of them by name and must judge
+                # it. Without the switch the child left a closed iteration out as history and wrote no result, so a run
+                # with -IncludeClosed failed every closed iteration with a worker error.
+                $argList = @('-NoProfile', '-NoLogo', '-File', $script, '-ProjectPath', $proj, '-IterationPath', $iter, '-NoParallel', '-IncludeClosed')
                 if ($passNoCacheRead) { $argList += '-NoCacheRead' }
                 $out = & pwsh @argList 2>&1 | Out-String
                 [pscustomobject]@{
