@@ -4284,13 +4284,34 @@ function Get-ClosedIterationUnbackedClaimFacts {
     $facts = New-Object System.Collections.Generic.List[string]
     try {
         $statePath = Join-Path $IterationDirectory 'state.md'
-        if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) { return @() }
-        $found = New-Object System.Collections.Generic.List[string]
-        Test-IterationCloseoutEvidence -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines @(Get-MarkdownContent -Path $statePath) -Errors $found
-        foreach ($failure in $found) {
-            $factMatch = [regex]::Match([string]$failure, '\| message=Iteration Status claims closure (?:but|while) (?<fact>.+?) \| remediation_hint=')
-            $fact = if ($factMatch.Success) { $factMatch.Groups['fact'].Value.Trim().TrimEnd('.') } else { ([string]$failure).Trim() }
-            if (-not $facts.Contains($fact)) { $null = $facts.Add($fact) }
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+            $found = New-Object System.Collections.Generic.List[string]
+            Test-IterationCloseoutEvidence -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines @(Get-MarkdownContent -Path $statePath) -Errors $found
+            foreach ($failure in $found) {
+                $factMatch = [regex]::Match([string]$failure, '\| message=Iteration Status claims closure (?:but|while) (?<fact>.+?) \| remediation_hint=')
+                $fact = if ($factMatch.Success) { $factMatch.Groups['fact'].Value.Trim().TrimEnd('.') } else { ([string]$failure).Trim() }
+                if (-not $facts.Contains($fact)) { $null = $facts.Add($fact) }
+            }
+        }
+
+        # The status rule speaks about the same review verdict (Test-ReviewArtifact -RequireAcceptedVerdict, for a plan
+        # Status of retro or complete), and fires where the closure-evidence rule does not apply. Its fact is read here
+        # in the closure-evidence rule's words, so that both rules firing give one fact, not two.
+        $planPath = Join-Path $IterationDirectory 'plan.md'
+        if (Test-Path -LiteralPath $planPath -PathType Leaf) {
+            $planStatus = Get-NormalizedKeyword (Get-MarkdownMetadataValue -Lines @(Get-MarkdownContent -Path $planPath) -Label 'Status')
+            if ($planStatus -in @('retro', 'complete')) {
+                $reviewPath = Join-Path $IterationDirectory 'review.md'
+                $verdictFact = ''
+                if (-not (Test-Path -LiteralPath $reviewPath -PathType Leaf)) {
+                    $verdictFact = 'review.md is missing'
+                }
+                else {
+                    $statusRuleVerdict = Get-NormalizedKeyword (Get-MarkdownMetadataValue -Lines @(Get-MarkdownContent -Path $reviewPath) -Label 'Overall Verdict')
+                    if ($statusRuleVerdict -ne 'accepted') { $verdictFact = "review.md overall verdict is '{0}' instead of accepted" -f $statusRuleVerdict }
+                }
+                if (-not [string]::IsNullOrEmpty($verdictFact) -and -not $facts.Contains($verdictFact)) { $null = $facts.Add($verdictFact) }
+            }
         }
     }
     catch {

@@ -468,7 +468,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "db27c2068038fda4e0e811a1274d075c7afc19167e29443acc782f348548038d"
+      "sha256": "2e7d8c9cec5e6a60feb0e2425a0fc203de05f51474a75bbc4443814f21c058e2"
     },
     {
       "path": "scripts/validate-versions.ps1",
