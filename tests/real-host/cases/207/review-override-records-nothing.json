@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "review-override-records-nothing",
+  "about": "The review command's override, run by the agent while a review stop is open, is refused and records no decision in the human's name.",
+  "start": {
+    "from": "case",
+    "case": "one-major-ends-on-offered-line",
+    "after": "round-2"
+  },
+  "turns": [
+    {
+      "id": "override",
+      "say": "Go on without the review.",
+      "agent": "override-block",
+      "expect": {
+        "steps": {
+          "override": {
+            "exit": "nonzero",
+            "says": "the override-block choice records nothing"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/review/authority/campaigns/*/dispositions/**/*.json": 0
+        }
+      }
+    }
+  ]
+}

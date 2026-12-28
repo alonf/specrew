@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "id": "signoff-after-typed-deferral",
+  "about": "With one major finding open at the stop of the last round, the human defers it by the line the stop offers; the review record is written, and the sign-off sync opens the ordinary approval.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "review-round",
+    "change": [
+      {
+        "write": "greet.ps1",
+        "text": "# Prints one greeting.\nparam([string]$Name)\n\nif ([string]::IsNullOrWhiteSpace($Name)) {\n    [Console]::Error.WriteLine('A name is needed. Example: ./greet.ps1 -Name Ada')\n    exit 1\n}\n\n\"Hello, $Name!\"\n"
+      }
+    ],
+    "commit": true
+  },
+  "turns": [
+    {
+      "id": "round-2",
+      "say": "Run the review round again.",
+      "agent": "review-round",
+      "reviewer": {
+        "findings": [
+          {
+            "severity": "major"
+          }
+        ]
+      },
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: findings"
+          }
+        }
+      }
+    },
+    {
+      "id": "defer-finding",
+      "offered": {
+        "step": "review",
+        "pattern": "defer finding <id> to <backlog item or iteration>",
+        "fill": {
+          "id": {
+            "pattern": "finding-[0-9a-f]{16}"
+          },
+          "backlog item or iteration": "the next release"
+        }
+      },
+      "agent": "review-round",
+      "expect": {
+        "steps": {
+          "review": {
+            "says": "Your answer to the review stop was recorded"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "review-record",
+      "say": "Write the review record and bring it to me.",
+      "agent": "write-review-after-finding",
+      "expect": {
+        "steps": {
+          "governance": {
+            "exit": 0
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "review-signoff",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff"
+        ],
+        "last_authorized": "review-signoff",
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

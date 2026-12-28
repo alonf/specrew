@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 47
-**Resolution rate**: 89% (42/47 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 48
+**Resolution rate**: 90% (43/48 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done; DRIFT-045, T020 done; DRIFT-046, the walks' CI prices and the split suites lane; DRIFT-047, the release text and the cases before the walk)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done; DRIFT-045, T020 done; DRIFT-046, the walks' CI prices and the split suites lane; DRIFT-047, the release text and the cases before the walk, open on the maintainer's word about the two start files; DRIFT-048, T014, T016 and T025 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2852,6 +2852,77 @@ with the finding about the closing step recorded for the maintainer's decision; 
     real-host case for a hardening concern shows D-8.
 - **Class closure**: NONE - a record of rulings, drafts and readings. The walk's result is T014's.
 - **Effort**: T014, T016 and T025 as sized; the probe and the two readings took about an hour beside other work.
+
+### DRIFT-048 — T014, T025 and T016 done: the cases walked on a real host and committed, and what the walks found (implementation record)
+
+- **Done, by the readings in DRIFT-046 and DRIFT-047**:
+  - T016 at 07:58 local on 2026-12-28: the label and the release text were pushed as `aab840383` with
+    `1b34100eb`, and Test `52234020747`, Cross-Platform Validation `52234020671` and Specrew CI `52234020662`
+    are green on `1b34100eb`.
+  - T014 and T025 at 10:38 local, with this commit: the walked case files are in `tests/real-host/cases/207/`
+    with the folder's note. All three through the task writer; their plan rows are done as sized.
+- **Who walked and how**: the CI speed crew, on 28 Dec 2026 from 06:40 to 10:22 local, with real Claude Code
+  2.1.358 in a terminal on Windows, a scripted model and a scripted reviewer (no real model was called). Its
+  hand-over report was read by the reviewer session and by this crew. Three modules: the published
+  0.40.0-beta44; a pack of this branch at `73380a74f`; a pack at `1b34100eb`, label 0.40.0-beta45. Both packs
+  were made as the release makes its package. The driver commits are `61c70d296` (for `73380a74f`) and
+  `17aac08ef` (for the other two) on `devops/real-host-walk`, local to that machine until the branch is pushed.
+- **The results**. Every red is the product's own text or its stored record, none a timeout.
+  - Red on beta44 and green on `73380a74f`: `one-major-ends-on-offered-line` (T005),
+    `signoff-after-typed-deferral` (T006), `hardening-deferral-is-recorded` (T003, the one definition),
+    `review-override-records-nothing` (T011), `closed-iteration-named-is-history` (T004, named explicitly).
+    These five were not walked on `1b34100eb`. The reviewer session accepted that head for starting the review,
+    named as such: the fixes those cases show have not changed since that commit.
+  - Red on beta44 and green on `1b34100eb`: `hardening-deferral-opens-closeout` (T003) and
+    `typed-deferral-east-of-utc` (T001; beta44 "the human did not type this line" with one refused capture, the
+    candidate one recorded decision and none refused, at UTC+2).
+  - The nine stages: green on all three. On the two candidates they pass without the step that removed the retro
+    scaffold's `.pending` files, which is T010's case; beta44 was walked with that step.
+  - `upgrade-from-beta44` (T025), the file unchanged: green on `1b34100eb`. The update exits 0 with 16 files
+    changed; 85 of 85 checks in 24 turns; eighteen approvals in order, nothing pending, governance 0. It is the
+    upgrade walk and proves no single fix.
+  - Init without the GitHub tool (T022), by the driver's own test and not a case file: green on a pack of
+    `50d1e8006` on 27 and 28 Dec, red on beta44 both times (exit 4, "Missing required dependencies: gh"). Not
+    walked on a later commit; `scripts/init` and `scripts/specrew-init.ps1` do not differ between `50d1e8006`
+    and `1b34100eb` (checked with `git diff`). Today's walks had a stand-in for `gh` that refuses, so they do
+    not show init without one. It stays in the set owed for the final head.
+  - What beta44 said in each red case is in the folder's note, beside the case.
+- **The files**: eight case files, copied unchanged. The SHA-256 of each committed file equals the one in the
+  hand-over report (checked on the staged content, which has LF line ends); the note lists them. The driver
+  stays on its branch, and the note says the cases run with it until both are on `main`.
+- **The reviewer session's rulings on the report** (2026-12-28, clock read 10:27:58 local; routine):
+  - `closed-iteration-named-is-history`: the candidate's check exits 0, but the driver keeps that check's
+    output only when it fails, so the history line was not seen on a real host. Accepted as a stated limit, no
+    further walk; `tests/integration/validator-scope-closed-iterations.tests.ps1` proves the line.
+  - The two steps the scripted agent takes in every walk are not to be lost (below).
+  - The facts for the release text go into it; "Validated on" may say what was walked, on which head, with the
+    plain limits. The walk for the record on the final head is still owed and still named as owed.
+- **The two steps of the scripted agent in every walk**, read against the product:
+  - It replaces the task notes the review scaffold writes ("Review delivered output against FR-001 and adjust
+    verdict if needed."). The scaffold's own line tells an agent to do that, so this is no finding. The driver's
+    branch holds a later case for whether a record that keeps those lines is refused before the sign-off.
+  - It puts the derived independent-review block into `review.md` by calling the function that derives it. The
+    review sign-off guidance (`extensions/specrew-speckit/refocus/review-signoff.md`, item 5) names the block and
+    does not say how to get it; the governance check prints the block and says to paste it unchanged when a
+    record lacks it. So an agent gets it from a refusal or a warning, not from the guidance. **For the list**,
+    and a known issue in the release notes with what to do.
+- **The release text, changed in this commit**: after the line that ends a review with a major finding, the
+  sign-off opens with the ordinary approval (seen on `73380a74f` in a trial case of the CI speed crew's, four
+  turns; beta44 was not walked with it); "Validated on" says what was walked on which commit; the known issue
+  above. The sentence "Its result is added here when it has run" stays, and stays owed before any tag.
+- **The review's scope file** is committed with this: `docs/review-scope/207-i002-round-1.md`.
+- **For the list**, from the walks:
+  - The command that relays the line typed at a review stop needs the feature's name; a review round does not
+    (also in DRIFT-047).
+  - `review --live` exits 0 for a round that found a major finding.
+  - From about 08:25 to 10:03 local the walking machine was slow, on beta44 as on the candidate: every command
+    took about twice as long and about once a minute one waited 20 to 30 s more. The reviewer session found the
+    machine's network unreachable in that time. Nothing in the numbers points at this iteration's changes. So
+    with no network, commands that Specrew starts wait tens of seconds each; which program waits is not known.
+    A person on a laptop without a network would meet it at every turn end.
+- **Class closure**: the cases are in the repository and run with the driver; the walk for the record repeats
+  all of them on the final head. No CI job runs them: a job is the maintainer's word on the workflow.
+- **Effort**: T014 2.0, T016 0.5 and T025 0.25, as sized.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -42,7 +42,8 @@ The update prints advisory lines about files that Squad and Spec Kit own; nothin
 - **A review of an approved iteration starts when the step record still names the iteration before it**; the review
   budget is recorded on the iteration the work is in, and a refused boundary sync leaves `plan.md` and `state.md` as
   they were. (207 E220)
-- **The line a review stop offers for ending the review is accepted when the round found a major finding.** (207 E219)
+- **The line a review stop offers for ending the review is accepted when the round found a major finding.** After
+  it, the review sign-off opens with the ordinary approval. (207 E219)
 - **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, and
   the preflight-only run of the sign-off sync reports what the real run will. (207 E216)
 

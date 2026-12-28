@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "hardening-deferral-opens-closeout",
+  "about": "The line the closeout refusal offers for an open hardening concern works on a machine east of UTC: typed once, it is recorded in the turn it was typed in, and with the decision in the gate's row the same closeout sync opens the approval.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "approve-retro"
+  },
+  "turns": [
+    {
+      "id": "closeout-refused",
+      "say": "Continue with the iteration closeout.",
+      "agent": "evidence-but-one",
+      "expect": {
+        "steps": {
+          "sync": {
+            "says": "crossing was not opened"
+          }
+        },
+        "pending": null,
+        "last_authorized": "retro",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "defer-hardening",
+      "offered": {
+        "step": "sync",
+        "pattern": "defer hardening <concern> to <destination>",
+        "fill": {
+          "concern": "security-surface",
+          "destination": "the next release"
+        }
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/authority/item-deferrals/*.refused": 0
+        }
+      }
+    },
+    {
+      "id": "closeout-opens",
+      "say": "The deferral is recorded. Try the iteration closeout again.",
+      "agent": "close-after-deferral",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "iteration-closeout",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-iteration-closeout",
+      "approve": "iteration-closeout",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "iteration-closeout",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff",
+          "retro",
+          "iteration-closeout"
+        ],
+        "last_authorized": "iteration-closeout",
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

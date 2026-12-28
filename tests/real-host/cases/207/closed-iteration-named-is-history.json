@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "closed-iteration-named-is-history",
+  "about": "An iteration that was closed with a retrospective that misses required sections is history when the governance check is run on it by name; it is not judged. The short retrospective is written before the closeout, so no sealed file is edited.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "approve-retro",
+    "change": [
+      {
+        "write": "{iteration}/retro.md",
+        "text": "# Retro: Iteration 001\n\n## What Went Well\n\n- Both tasks took their estimated effort.\n"
+      }
+    ],
+    "commit": true
+  },
+  "turns": [
+    {
+      "id": "close-iteration",
+      "say": "Continue with the iteration closeout.",
+      "agent": "close-iteration",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "iteration-closeout",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-iteration-closeout",
+      "approve": "iteration-closeout",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "iteration-closeout",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff",
+          "retro",
+          "iteration-closeout"
+        ],
+        "last_authorized": "iteration-closeout",
+        "pending": null
+      }
+    },
+    {
+      "id": "check-iteration",
+      "say": "Run the governance check on iteration 001.",
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "governance": {
+          "exit": 0
+        }
+      }
+    }
+  ]
+}

@@ -93,7 +93,8 @@ rules, and the removal of five agent folders.
   and the one step that makes it start, and no longer asks for an approval you already gave. The review budget is
   recorded on the iteration the work is in. A refused boundary sync now leaves `plan.md` and `state.md` exactly as
   they were. (207 E220)
-- **The line a review stop offers for ending the review is accepted when the round found a major finding.** (207 E219)
+- **The line a review stop offers for ending the review is accepted when the round found a major finding.** After
+  it, the review sign-off opens with the ordinary approval. (207 E219)
 - **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, with
   no further line. The preflight-only run of the sign-off sync now reaches the sign-off check, so it reports what the
   real run will. (207 E216)
@@ -164,6 +165,9 @@ New in this list:
   ("Continue anyway? [y/N]"). Started with no console, it waits and does not return.
 - **With the spec still as scaffolded, the specify step can refuse for line length** in text you did not write. Write
   the spec first.
+- **The review record needs a block that the sign-off guidance names and does not explain.** `review.md` must carry
+  the derived independent-review block. When a record lacks it, the governance check prints the block and says to
+  paste it unchanged; that message is where an agent gets it. Found by the walk on a real host.
 - **At a review stop, each finding takes its own typed line, sent as its own message.** A stop answer is one line: a
   message with a line break in it is read as a reply of several lines and never as a deferral. Ten findings to defer are
   ten messages with sixteen-character ids; copy the ids from the terminal.
@@ -248,10 +252,22 @@ The 207 branch with iteration 2's fixes and this release's documentation on top.
   check passes on the tagged commit.
 - The lifecycle walk, the walk on the stored beta44 project and the walk with the conversation file moved run in CI on
   every push.
-- **The walk on a real host.** Before the tag, the candidate is packed as the publisher packs it and walked on Claude
-  Code on Windows with a scripted model: one feature through all nine stages; the upgrade (the published beta44 takes
-  a project to its feature closeout, the candidate's update runs on it, and a second feature goes through all nine
-  stages); init without `gh`; and the cases for this release's fixes. Its result is added here when it has run.
+- **The walk on a real host**, on Claude Code on Windows with a scripted model and a scripted reviewer; no real model
+  is called. The candidate is packed as the publisher packs it.
+  - Walked on 28 Dec 2026, on the commit that first carries this label (`1b34100eb`): one feature through all nine
+    stages, and the upgrade (the published beta44 takes a project to its feature closeout, the candidate's update
+    runs on it, and a second feature goes through all nine stages).
+  - Walked the same day, seven cases for this release's fixes, each red on the published beta44 with the product's
+    own text and green on a candidate: the typed deferral east of UTC and the hardening deferral that opens the
+    closeout on `1b34100eb`; the review that ends on the offered line after a major finding, the sign-off after a
+    typed deferral, the hardening deferral that is recorded, the override that records nothing and the closed
+    iteration named explicitly on an earlier commit of this branch (`73380a74f`). The files and each result are in
+    `tests/real-host/cases/207/`.
+  - Init without `gh`, by the walk driver's own test, on 27 and 28 Dec: green on an earlier commit of this branch
+    (`50d1e8006`; the init code is the same on `1b34100eb`), and red on the published beta44, where init stopped with
+    "Missing required dependencies: gh".
+  - Before the tag, all of these are walked once more on the final commit.
+    Its result is added here when it has run.
 - **Codex and Copilot CLI are not walked on a real host in this release.** In the real-host walk their programs are
   stand-ins that refuse. What covers them is the lifecycle walk in CI, which runs Specrew's hook program in each host's
   order with records in that host's shape.

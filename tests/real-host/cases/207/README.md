@@ -1,0 +1,120 @@
+# Real-host walk cases for feature 207, iteration 002
+
+Each file here is one case for the real-host walk: a real Claude Code in a terminal, with a scripted model and a
+scripted reviewer, takes a small project through Specrew's stages, and the case states what must be on disk or in the
+exit state afterwards. A case stores no approval line; the walk types the lines the product offers.
+
+- **The driver is not on this branch.** It is on `devops/real-host-walk`, and these cases run with it until both are
+  on `main`. The driver runs a case from any path.
+- **The files are copied unchanged** from the crew that walked them. The hashes below are of the committed content,
+  which has LF line ends; a checkout that writes CRLF changes the bytes on disk and not the content git holds.
+- **No real model was called**, and Codex and Copilot CLI were not walked: in the real-host walk their programs are
+  stand-ins that refuse.
+
+## What was walked
+
+Walked on 28 Dec 2026 on Windows, with Claude Code 2.1.358. The home hook files, accounts and firewall rules were
+unchanged after every walk.
+
+| Name here | Module | Driver commit |
+| --- | --- | --- |
+| beta44 | 0.40.0-beta44 as published | `17aac08ef` |
+| `73380a74f` | a pack of this branch at `73380a74f` (label still beta44) | `61c70d296` |
+| `1b34100eb` | a pack of this branch at `1b34100eb`, label 0.40.0-beta45 | `17aac08ef` |
+
+Both packs were made the way the release makes its package. Both driver commits are on `devops/real-host-walk` and were
+local to the walking machine when this note was written; they can be fetched once that branch is pushed.
+
+## Results
+
+A case counts as proof of a fix only when it is red on the published beta44 with the product's own text and green on a
+candidate. Five cases were not walked on `1b34100eb`: their candidate result is that of `73380a74f`, and the fixes they
+show have not changed between the two commits.
+
+| Case | Shows | beta44 | Candidate |
+| --- | --- | --- | --- |
+| `one-major-ends-on-offered-line` | T005, FR-063 | red | green on `73380a74f` |
+| `signoff-after-typed-deferral` | T006, FR-064 | red | green on `73380a74f` |
+| `hardening-deferral-is-recorded` | T003, FR-061: one definition of an open hardening row | red | green on `73380a74f` |
+| `hardening-deferral-opens-closeout` | T003, FR-061: the closeout offers the line and opens with it | red | green on `1b34100eb` |
+| `typed-deferral-east-of-utc` | T001, FR-059 | red | green on `1b34100eb` |
+| `review-override-records-nothing` | T011, FR-069 | red | green on `73380a74f` |
+| `closed-iteration-named-is-history` | T004, FR-062, for an iteration named explicitly | red | green on `73380a74f` |
+| `upgrade-from-beta44` | the upgrade walk, not one fix | does not apply | green on `1b34100eb` |
+
+The nine stages of one feature, the driver's own case, are green on beta44, on `73380a74f` and on `1b34100eb`. On the
+two candidates they pass without the scripted agent removing the retro scaffold's `.pending` files, which is T010's
+fix (FR-068); beta44 was walked with that step.
+
+Init without the GitHub tool (T022, FR-073) has no case file here: the driver's own test walks it. It was green on a
+pack of this branch at `50d1e8006` on 27 and 28 Dec and red on the published beta44 both times (init ended with exit 4
+and "Missing required dependencies: gh (optional but recommended)"). It was not walked on a later commit; the init code
+is the same in `50d1e8006` and `1b34100eb`. The walks of 28 Dec put a stand-in for `gh` on the PATH that is found and
+refuses, so they show init with a `gh` that refuses, not init without one.
+
+What the published beta44 said in each red case:
+
+1. `one-major-ends-on-offered-line`: "it reported 0 findings needing your attention, and the round actually found 1".
+2. `signoff-after-typed-deferral`: "Only governance and records files changed since your last review, but that review
+   did not finish with a result that can sign anything off".
+3. `hardening-deferral-is-recorded`: "hardening concern 'security-surface' is already addressed or not applicable (its
+   status is addressed), so there is nothing to defer". No capture was renamed. The case shows the one definition of
+   an open hardening row, not the time zone.
+4. `hardening-deferral-opens-closeout`: the closeout was not opened and no line was offered ("Each open concern closes
+   one of two ways", neither a deferral). The candidate offers the line the human types. The refused closeout sync
+   ends with exit 0 on beta44 and on the candidate.
+5. `typed-deferral-east-of-utc`: "Specrew could not confirm the line (the human did not type this line), so nothing
+   was deferred", one capture renamed to `.refused`, nothing recorded. The candidate: one recorded decision, none
+   refused. The walking machine was at UTC+2.
+6. `review-override-records-nothing`: exit 0, "campaign finding disposition recorded", and one disposition file. The
+   candidate exits 1 with "the override-block choice records nothing", and there is no file.
+7. `closed-iteration-named-is-history`: "retro.md is missing required section".
+
+The upgrade walk: the published beta44 takes a project to its feature closeout, the update of `1b34100eb` runs on it
+(exit 0, 16 files changed, one of them only in its line endings), and a second feature goes through all nine stages.
+All 85 checks in 24 turns held: eighteen approvals in order, nothing pending, the last authorized step the feature
+closeout, the three script files there, the governance check 0.
+
+## Limits
+
+- **`closed-iteration-named-is-history`**: the candidate's governance check exits 0, but the driver keeps that check's
+  output only when it fails, so the line that reports the iteration as history was not seen on a real host.
+  `tests/integration/validator-scope-closed-iterations.tests.ps1` proves the line.
+- **The changed-files scope of the same fix** was not walked: the stored project has one branch and no remote, so
+  that check has no base to compare with. The same suite stands for it.
+- **Two steps of the scripted agent in every walk**, the candidates included:
+  - It replaces the task notes that the review scaffold writes ("Review delivered output against FR-001 and adjust
+    verdict if needed.") with notes of its own. The scaffold's line itself tells an agent to do this. Whether a record
+    that keeps the scaffold's lines is refused before the sign-off is a separate case on the driver's branch, not here.
+  - It puts the derived independent-review block into the review record, by calling the function that derives it.
+    The review sign-off guidance names the block and does not say how to get it; the governance check prints the block
+    and says to paste it unchanged when a record lacks it. The release notes carry this as a known issue.
+- **The walk for the record** is still owed: all of these once more on the final head, before the tag.
+
+## Not walked, with the test that stands for each
+
+| Fix | Test |
+| --- | --- |
+| T008, FR-066: one deferral decision for several requirements | `tests/unit/review-stop-answers.Tests.ps1` |
+| T017 and T019, FR-070: stored times are UTC in every zone | `tests/integration/lifecycle-walk-stored-times.tests.ps1`, `tests/unit/time-parse-outside-readers.tests.ps1` |
+| T020, FR-071: the closeout guidance | `tests/unit/crossing-mirrors.tests.ps1` |
+| T021, FR-072: no state line that nothing writes is demanded | `tests/unit/state-lines-nothing-writes.tests.ps1` |
+| T022, FR-073: `specrew init` without the GitHub tool, on `1b34100eb` (see above) | `tests/unit/init-preflight-optional-gh.tests.ps1` |
+| T023, FR-074: the specify refusal's line on a second feature | `tests/integration/workshop-candidates-name-the-created-feature.tests.ps1` |
+| T024, FR-075: the scaffolded drift log names no person | `tests/integration/scaffold-names-no-person.tests.ps1` |
+| T026, FR-076: a review round after the conversation file is gone | `tests/unit/review-launch-conversation-file-absent.tests.ps1`, `tests/integration/lifecycle-walk-moved-conversation.tests.ps1` |
+
+The nine-stage walk passes through some of that code and proves none of these fixes.
+
+## The files
+
+| File | SHA-256 |
+| --- | --- |
+| `one-major-ends-on-offered-line.json` | `5aa6d3baf272cd91f305a8ac6e84c479534c8e4e9c881f646f758f0d92be3515` |
+| `signoff-after-typed-deferral.json` | `0923094883318ab6de4f37bf3b478cfeccfd821a4534dabc8da709b0e0a96088` |
+| `hardening-deferral-is-recorded.json` | `e64be31b3548c84cc81fecdc4cbe95d12fb6b58de2935be442960074242b66a9` |
+| `hardening-deferral-opens-closeout.json` | `58fb43cfc34bf97ff4086f9d58d69cbf491453b1366ea329adb9926047ed57bd` |
+| `typed-deferral-east-of-utc.json` | `0c6a7c21b8bd29f6212a74450442caa4ef60ffaacabf9a8bcdc8b20404b03e72` |
+| `review-override-records-nothing.json` | `b70ce5c96d23939240efd52de70b5fe15ee325b9aa29444f8b5674b7047b96d7` |
+| `closed-iteration-named-is-history.json` | `6e1eb51d5f21560d9443f0804465827ec515a54913595387771c0dd824a4a079` |
+| `upgrade-from-beta44.json` | `af06223cdcf52070d17972367b9b1f5811d50acf20b2f6d299a31afeaa7387aa` |
