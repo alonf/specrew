@@ -196,14 +196,16 @@ Describe 'R2: a store that cannot be loaded is named, never silent' {
 }
 
 Describe 'R3: the stop text names a typed line that waits, or was recorded but not applied' {
-    It 'before the next launch, the stop text says the typed line is recorded and is applied at the next review launch' {
+    # Feature 207 iteration 002 T027 (FR-077): the sentence names both things that apply the line. Since T028 (FR-078) the
+    # sign-off sync applies stored typed lines as the review command does.
+    It 'before the next launch, the stop text says the typed line is recorded and is applied at the next review launch or at the sign-off' {
         $project = script:New-LauncherProject -Name 'r3-waiting'
         script:Invoke-LauncherTyped -Project $project -Text 'defer finding finding-0123456789abcdef to B5F-099'
         $stop = Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:CampaignId
         $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId)
         $lines = @(Get-ReviewCampaignStopStoredAnswerLines -ProjectRoot $project.root -StoreRoot $project.store -CampaignId $script:CampaignId -Stop $stop -OpenFindings $open)
         $text = (@(Format-ReviewCampaignStopSurface -Stop $stop -OpenFindings $open -StoredAnswerLines $lines) -join "`n")
-        $text | Should -Match ([regex]::Escape('Your line "defer finding finding-0123456789abcdef to B5F-099" is recorded and is applied at the next review launch.'))
+        $text | Should -Match ([regex]::Escape('Your line "defer finding finding-0123456789abcdef to B5F-099" is recorded. It is applied at the next review launch or at the sign-off, whichever comes first.'))
     }
 
     It 'the navigator''s stop block, which the hook shows, names the waiting line (203 iteration 002, round 4''s stop)' {
@@ -220,7 +222,7 @@ Describe 'R3: the stop text names a typed line that waits, or was recorded but n
         Mock -CommandName Get-ReviewCampaignVerdictPacketDecision -MockWith { throw 'packet-gate-must-not-run' }
         $decision = Invoke-ContinuousCoReviewWorktreeNavigator -RepoRoot $project.root
         $decision.reason | Should -Be 'review-stop-open:a-budget-spent'
-        $decision.stop_block | Should -Match ([regex]::Escape('Your line "defer finding finding-0123456789abcdef to B5F-099" is recorded and is applied at the next review launch.'))
+        $decision.stop_block | Should -Match ([regex]::Escape('Your line "defer finding finding-0123456789abcdef to B5F-099" is recorded. It is applied at the next review launch or at the sign-off, whichever comes first.'))
     }
     It 'after a launch, a line that could not be applied is named in the refusal, with its reason' {
         $project = script:New-LauncherProject -Name 'r3-not-applied'
