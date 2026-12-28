@@ -671,8 +671,8 @@ def review_round(agent):
 
 @part("end-review")
 def end_review(agent):
-    """Hands the line that the human typed at the review stop to the review command."""
-    yield agent.specrew("review", "review --live --pause-choice stop-here")
+    """Hands the line that the human typed at the review stop to the review command. Unlike a round, this needs the feature's name."""
+    yield agent.specrew("review", f"review --live --feature {agent.ref} --pause-choice stop-here")
     yield from agent.in_flight("the review record", "handed over the answer to the review stop", "I gave your answer to the review command. Its result is above.")
 
 

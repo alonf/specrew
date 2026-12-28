@@ -719,7 +719,7 @@ class PartsForStopsAndDeferrals(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             actions = played("end-review", folder, {f"{self.PLACE}/x": ""})
         self.assertEqual(actions[0]["step"], "review")
-        self.assertTrue(actions[0]["run"].endswith("review --live --pause-choice stop-here"))
+        self.assertTrue(actions[0]["run"].endswith("review --live --feature 001-greet --pause-choice stop-here"))
 
     def test_a_review_with_a_finding_is_not_reported_as_clean(self):
         with tempfile.TemporaryDirectory() as folder:
