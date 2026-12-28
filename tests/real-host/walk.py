@@ -330,7 +330,9 @@ class Walk:
         self.root.commit("the state before the update", env)
         began = time.time()
         done = self.root.specrew(self.module.path, "update", env)
-        self.update_record.update(exit=done.returncode, seconds=round(time.time() - began, 1), output=(done.stdout + done.stderr)[-3000:])
+        said = done.stdout + done.stderr
+        (self.folder / "update.txt").write_text(said, encoding="utf-8")
+        self.update_record.update(exit=done.returncode, seconds=round(time.time() - began, 1), output=said[-3000:])
         self.blocked()
         self.update_record["changed_files"], self.update_record["only_line_endings"] = self.root.commit("the update", env)
         self.event("update", **self.update_record)

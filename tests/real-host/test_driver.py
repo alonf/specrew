@@ -649,6 +649,8 @@ class TwoModules(unittest.TestCase):
     Add-Content old.txt 'changed'
     if (Test-Path lines.txt) { [IO.File]::WriteAllText("$PWD/lines.txt", "one`ntwo`n") }
     'the update says something'
+    'x' * 4000
+    'the last word'
     $code = if (Test-Path ends-with) { [int](Get-Content ends-with) } else { 0 }
     cmd /c exit $code
 }"""
@@ -723,7 +725,8 @@ class TwoModules(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain"), [])
         record = one.update_record
         self.assertGreater(record.pop("seconds"), 0)
-        self.assertIn("the update says something", record.pop("output"))
+        self.assertTrue(record.pop("output").endswith("the last word\n"))
+        self.assertIn("the update says something", (one.folder / "update.txt").read_text(encoding="utf-8"))  # said before 4000 other characters
         self.assertEqual(record, {"exit": 0, "changed_files": 2, "only_line_endings": 1, "candidate_in": {"SPECREW_MODULE_PATH": True, "PSModulePath": True}})
 
     def test_an_update_that_fails_fails_the_case(self):
@@ -734,6 +737,7 @@ class TwoModules(unittest.TestCase):
         self.assertEqual((result["exit"], result["update"]["exit"], result["turns"]), (walk.FAILED, 4, []))
         self.assertEqual((result["module"], result["earlier_module"]), (self.candidate.facts(), self.earlier.facts()))
         self.assertIn("update ended with 4", result["stopped"])
+        self.assertIn("the update says something", (one.folder / "update.txt").read_text(encoding="utf-8"))
 
     def test_no_update_runs_while_a_variable_still_names_the_earlier_module(self):
         whole = self.root.environment
