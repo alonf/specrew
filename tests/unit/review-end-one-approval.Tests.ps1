@@ -451,6 +451,15 @@ Describe 'Feature 207 iteration 002, review round 1 (finding-26d63f117f511726): 
                 -ObservedAt '2026-11-17T20:02:00Z' -StopKind 'a-budget-spent' -StopReason 'budget-spent'
             $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $Project.store -Fact $stop
         }
+        # Feature 207 iteration 002 T028 (FR-078): the stop the crew raises by asking the human a question
+        # (specrew review --ask), as Add-ReviewCampaignCrewStop writes it.
+        function script:Add-EndAskStop([pscustomobject]$Project, [string]$ObservedAt = '2026-11-17T20:02:00Z') {
+            $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 1 -BudgetTotal 2
+            $stop = New-ReviewCampaignPendingPauseFact -CampaignId $script:Campaign -RunId 'run-crew-0123456789abcdef0123' -TargetDigest $Project.digest -Decision $decision `
+                -ObservedAt $ObservedAt -StopKind 'c-judgment' -StopReason 'ask'
+            $stop | Add-Member -NotePropertyName recommendation -NotePropertyValue 'What should happen to the open finding?' -Force
+            $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $Project.store -Fact $stop
+        }
     }
 
     It 'the stop holds the sign-off while its finding is open (pinned)' {
@@ -506,6 +515,33 @@ Describe 'Feature 207 iteration 002, review round 1 (finding-26d63f117f511726): 
                 -TargetDigest $project.digest -Decision $decision -ObservedAt '2026-11-17T20:02:00Z' -StopKind 'c-judgment' -StopReason 'containment-violated')
         script:Add-EndFindingAnswer -Project $project
         $null -ne (Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:Campaign) | Should -BeTrue -Because 'the review loop reads this stop as open'
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'block'
+        [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'
+    }
+
+    It '(002 T028, FR-078) a question the crew asked about the findings is answered, for the sign-off, by the typed line about each finding' {
+        $project = script:New-EndProject -Name 'ask-stop-then-deferral'
+        script:Add-EndAskStop -Project $project
+        script:Add-EndFindingAnswer -Project $project
+        $null -ne (Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:Campaign) | Should -BeTrue -Because 'the review loop is not changed: there the question is closed by its own answer'
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.reason | Should -Not -Be 'human-pause-decision-outstanding' -Because 'the human answered the question finding by finding'
+        [string]$signoff.decision | Should -BeExactly 'allow'
+    }
+
+    It '(002 T028) the crew''s question holds the sign-off while its finding is open (pinned)' {
+        $project = script:New-EndProject -Name 'ask-stop-open-finding'
+        script:Add-EndAskStop -Project $project
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'block'
+        [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'
+    }
+
+    It '(002 T028) a question raised after the finding was deferred is not answered by that earlier line (pinned)' {
+        $project = script:New-EndProject -Name 'deferral-then-ask-stop'
+        script:Add-EndFindingAnswer -Project $project
+        script:Add-EndAskStop -Project $project -ObservedAt ([DateTimeOffset]::UtcNow.AddMinutes(5).ToString('o'))
         $signoff = script:Get-EndSignoff -Project $project
         [string]$signoff.decision | Should -BeExactly 'block'
         [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'

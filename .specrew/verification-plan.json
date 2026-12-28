@@ -628,6 +628,39 @@
       "label": "Feature 207 iteration 002, the suites of the beta45 blockers, second lane: split from f207-i002-suites on 2026-12-28, before the iteration's first review round, so that neither lane comes near its limit in a review's preflight. In a neighbour run of that day with other runs beside it these six suites took 277 s; the limit is twice that, rounded up, 570 s. review-stop-here-after-major (002 T005, E219, FR-063): the line a review stop offers for ending the review, typed at the stop of the round that spent the budget with one major finding open and relayed by the review command, ends the review; the stop record carries no count of findings, and the landing compares a count only for a record that carries one; a blocking finding, and a stored record whose count is not the round's, are still refused. About 50 s on Windows, measured on 2026-12-27; with the five other suites about 350 s of the 480 s limit. signoff-after-typed-deferrals (002 T006, E216, FR-064): after the human's typed deferral of every open finding of the last round and the review-record commit, the sign-off sync passes and offers the review sign-off with no partial sign-off line; the preflight-only run reaches the sign-off gate, says what the sync will and writes nothing; a finding still open, one answered with fix, and code changed after the deferral still hold the sign-off. About 120 s on Windows, measured on 2026-12-27; with the six other suites about 470 s, so the limit is 720 s from this suite on. T022 (FR-073), init-preflight-optional-gh, is in this lane too: it loads the init dependency check's helper file and asks which results stop init, without running init - a missing GitHub command-line tool alone does not stop and is printed as optional, a missing or outdated required tool stops. A few seconds. workshop-candidates-name-the-created-feature (002 T023, FR-074): the features that may own an open workshop question are the ones whose spec is still the scaffold and the one the project's feature record names when it has a workshop file, each once; a record that is absent, not JSON or names a folder with no workshop file adds nothing. scaffold-names-no-person (002 T024, FR-075): no file the iteration scaffold writes holds a word of the module author's name. review-launch-conversation-file-absent (002 T026, FR-076): on both paths of the launch check, a before-implement approval whose turn has its ledger row and whose conversation file is not at its path pays for its review rounds and is journaled as unverified; a file at its path that does not hold the message, a turn with no row and a row that names no file stay refused, and so does the shared sender check."
     },
     {
+      "command_id": "f207-i002-suites-c",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/integration/signoff-applies-typed-lines.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 suite (third lane) FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 370,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002, the suites of the beta45 blockers, third lane: one suite, added on 2026-12-28 with T028 so that f207-i002-suites-b keeps its distance from its limit. signoff-applies-typed-lines (002 T028, FR-078): the review sign-off sync applies the human's stored typed stop lines itself, by the landing the review command uses. A question the crew asked with the review command's --ask, a typed deferral for each of three major findings, no answer in the human's own words and no review command in between: the sync says of each line that it was recorded and offers the review sign-off, with no partial sign-off line; the preflight-only run names each line the sync will apply, gives the answer as things stand, says that the sync's answer can differ and writes nothing. The same with the question also answered in the human's own words. Held: a stop the engine raised because the reviewer changed its frozen copy, with every finding deferred; the crew's question with one finding still open, the refusal naming it. Not applied: a line stored for another review, a stored line that no typed message stands behind, and lines typed at a stop that has since been closed. Measured on 2026-12-28 outside the review layout, on Windows: 178 to 182 s in two runs, one with another suite running beside it; the limit is twice that, rounded up, 370 s."
+    },
+    {
       "command_id": "f207-i002-walk",
       "executable": "pwsh",
       "arguments": [
