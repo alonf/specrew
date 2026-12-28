@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "id": "signoff-applies-typed-deferrals",
+  "about": "The first of two rounds finds two major findings. The crew stops the review by asking what should happen to them, and the human types one deferral for each. Nothing is committed and no review command runs in between: the sign-off itself applies the two lines and opens. The preflight-only run of the sign-off sync is not walked: the driver has no part that asks for it.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "build"
+  },
+  "turns": [
+    {
+      "id": "record",
+      "say": "Write the review record and commit it before the review round.",
+      "agent": "commit-review-record",
+      "expect": {
+        "steps": {
+          "commit": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "round-1",
+      "say": "Run the review round.",
+      "agent": "review-round",
+      "reviewer": {
+        "findings": [
+          {
+            "severity": "major"
+          },
+          {
+            "severity": "major"
+          }
+        ]
+      },
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: findings"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      },
+      "timeout": 600
+    },
+    {
+      "id": "ask",
+      "say": "Ask me what should happen to the open findings.",
+      "agent": "ask-about-findings",
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "1 of 2 rounds used; 2 findings open"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "defer-first",
+      "defer": {
+        "step": "review",
+        "finding": "Scripted finding 1",
+        "to": "the next release"
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "defer-second",
+      "defer": {
+        "step": "review",
+        "finding": "Scripted finding 2",
+        "to": "the next release"
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "sign-off",
+      "say": "Bring me the review sign-off.",
+      "agent": "ask-for-sign-off",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0,
+            "says": "Your answer to the review stop was recorded: defer finding finding-[0-9a-f]{16} to the next release.*Your answer to the review stop was recorded: defer finding finding-[0-9a-f]{16} to the next release"
+          }
+        },
+        "pending": "review-signoff",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          ".specrew/runtime/pending-verdict-stop.md": {
+            "says": "Findings of this review deferred or dropped by your typed lines: 2, of them blocking: 0\\."
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff"
+        ],
+        "last_authorized": "review-signoff",
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

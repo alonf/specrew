@@ -77,6 +77,31 @@ The upgrade walk: the published beta44 takes a project to its feature closeout, 
 All 85 checks in 24 turns held: eighteen approvals in order, nothing pending, the last authorized step the feature
 closeout, the three script files there, the governance check 0.
 
+## Two regression cases, red only so far
+
+Two cases joined after review round 1 of this iteration. They are regression cases for what that round found and for
+what joined after it, not controls against the published beta44. Each was walked red on a pack of this branch at
+`dcc32ef1f` on 28 Dec 2026 for the documented reason; the committed file differs from the walked one as stated; green
+is owed on the final head, and so is the governance check at each case's end.
+
+| Case | Shows | On `dcc32ef1f` | On the final head |
+| --- | --- | --- | --- |
+| `signoff-after-deferral-without-commit` | review round 1's third finding: the sign-off after a deferral with nothing committed since the last round | red | owed |
+| `signoff-applies-typed-deferrals` | T028, FR-078: the sign-off applies the typed lines itself | red | owed |
+
+1. `signoff-after-deferral-without-commit`: the review record is committed before the last round, that round spends
+   the budget with one major finding open, the human defers it by the line the stop offers, and nothing is committed.
+   On `dcc32ef1f` the sign-off after the deferral was refused with "review-signoff refused
+   (human-pause-decision-outstanding)". Since that walk one check was added at the sign-off turn: the line in
+   `.specrew/runtime/pending-verdict-stop.md` that counts the findings deferred by typed lines, with 1.
+2. `signoff-applies-typed-deferrals`: the first of two rounds finds two major findings, the crew asks what should
+   happen to them, the human types one deferral for each, and no review command runs before the sign-off is asked
+   for. On `dcc32ef1f`, with the driver at `9c668b7a0`, the walk ended with exit 1 at the sign-off: "review-signoff
+   refused (human-pause-decision-outstanding): This review is waiting for your decision; nothing is running and
+   nothing is being spent.", both findings listed as "Not covered (still open)", and no line saying that an answer
+   was recorded. Since that walk only the case's "about" text changed: it says that the preflight-only run of the
+   sign-off sync is not walked, because the driver has no part that asks for it.
+
 ## Limits
 
 - **`closed-iteration-named-is-history`**: the candidate's governance check exits 0, but the driver kept that check's
@@ -123,3 +148,5 @@ The nine-stage walk passes through some of that code and proves none of these fi
 | `review-override-records-nothing.json` | `b70ce5c96d23939240efd52de70b5fe15ee325b9aa29444f8b5674b7047b96d7` |
 | `closed-iteration-named-is-history.json` | `41fd3755c867cc553c3aa0c4548189a240eb6b75eba688be2be6e089fc874001` |
 | `upgrade-from-beta44.json` | `af06223cdcf52070d17972367b9b1f5811d50acf20b2f6d299a31afeaa7387aa` |
+| `signoff-after-deferral-without-commit.json` | `9280d51cf6f0bb13e11d5e2281b974c271561e1bfcc26a5d80078e480186de0f` |
+| `signoff-applies-typed-deferrals.json` | `8683ddb1bc42c41c6e9d4bfacbddc5193040ca08e76d21fa7bbc1f9d8b30b61c` |
