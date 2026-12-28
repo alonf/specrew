@@ -682,8 +682,8 @@ REVIEW_NOTES = {
 }
 
 
-def review_record(agent, block_too=True, notes_too=True, outcome="ran one review round. The reviewer found nothing."):
-    """Specrew's scaffold writes the record; the agent completes it, runs the governance check and asks for the sign-off."""
+def committed_record(agent, block_too=True, notes_too=True):
+    """Specrew's scaffold writes the record; the agent completes and commits it."""
     path = f"{agent.iteration}/review.md"
     verdicts = f"-IterationDirectory {agent.iteration} -OverallVerdict accepted -DefaultTaskVerdict pass"
     yield agent.script("scaffold-review", "scaffold-review-artifact", verdicts)
@@ -698,8 +698,18 @@ def review_record(agent, block_too=True, notes_too=True, outcome="ran one review
     yield agent.write(path, text)
     yield agent.script("reviewer-artifacts", "scaffold-reviewer-artifacts", f"-IterationDirectory {agent.iteration}")
     yield agent.commit("review(001): the review record")
+
+
+def review_record(agent, block_too=True, notes_too=True, outcome="ran one review round. The reviewer found nothing."):
+    """The record, the governance check, and the sign-off."""
+    yield from committed_record(agent, block_too, notes_too)
     yield agent.governance()
     yield agent.sync("review-signoff", "001")
+    yield from show_review(agent, outcome)
+
+
+def show_review(agent, outcome):
+    path = f"{agent.iteration}/review.md"
     yield from agent.stop_for_approval(
         "Finished the review",
         "I built the script and its two tests, ran them (2 passed), and " + outcome,
@@ -715,9 +725,29 @@ def write_review(agent):
     yield from review_record(agent)
 
 
+ANSWERED = "ran two review rounds. The second found one major finding, and you answered it at the review stop."
+
+
 @part("write-review-after-finding")
 def write_review_after_finding(agent):
-    yield from review_record(agent, outcome="ran two review rounds. The second found one major finding, and you answered it at the review stop.")
+    yield from review_record(agent, outcome=ANSWERED)
+
+
+@part("commit-review-record")
+def commit_review_record(agent):
+    """The record alone, for a case that runs one more round after it."""
+    yield from committed_record(agent)
+    yield from agent.in_flight("the next review round", "wrote the review record", "The review record is written and committed.")
+
+
+@part("ask-for-sign-off")
+def ask_for_sign_off(agent):
+    """The sync alone. It writes and commits nothing, so the review still fits the files. When the sign-off opens, the human sees its packet."""
+    yield agent.sync("review-signoff", "001")
+    if agent.records.pending() == "review-signoff":
+        yield from show_review(agent, ANSWERED)
+    else:
+        yield from agent.in_flight("the review sign-off", "tried the review sign-off", "I tried the review sign-off. Its answer is above.")
 
 
 @part("write-review-without-block")

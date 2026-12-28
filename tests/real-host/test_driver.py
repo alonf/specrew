@@ -739,6 +739,21 @@ class PartsForStopsAndDeferrals(unittest.TestCase):
         self.assertNotIn("found nothing", text)
         self.assertIn("one major finding", text)
 
+    def test_the_record_can_be_committed_before_the_last_round_and_the_sign_off_asked_for_without_a_commit(self):
+        state = lambda stage: {".specrew/start-context.json": json.dumps({"boundary_enforcement": {"pending_next_boundary": stage}})}
+        with tempfile.TemporaryDirectory() as folder:
+            record = played("commit-review-record", folder, {f"{self.PLACE}/review.md": "## Task Verdicts\n"})
+            refused = played("ask-for-sign-off", folder, state(None))
+            opened = played("ask-for-sign-off", folder, state("review-signoff"))
+        steps = lambda actions: [action["step"] for action in actions if "step" in action]
+        self.assertIn("commit", steps(record))
+        self.assertNotIn("sync", steps(record))
+        for actions in (refused, opened):  # nothing written and nothing committed: that would change what the review looked at
+            self.assertEqual(steps(actions), ["sync", "turn-end"])
+            self.assertIn("-BoundaryType review-signoff", actions[0]["run"])
+        self.assertEqual(["-Kind boundary" in json.dumps(actions) for actions in (record, refused, opened)], [False, False, True])
+        self.assertNotIn("found nothing", json.dumps(opened))
+
     def test_one_concern_stays_open_until_its_deferral_is_recorded(self):
         with tempfile.TemporaryDirectory() as folder:
             first = played("evidence-but-one", folder, {self.GATE: self.gate()})

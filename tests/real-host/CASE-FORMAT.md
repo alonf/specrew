@@ -115,6 +115,8 @@ The new script must still pass its two tests when the case is about the review, 
 | `review-round` | runs the review command: a new round, or the relay of a typed deferral | `review` |
 | `end-review` | relays the typed line that ends the review | `review` |
 | `write-review-after-finding` | the review record and the sign-off; its words name the finding | `governance`, `sync` |
+| `commit-review-record` | the review record, committed; no sign-off yet | `review-block`, `commit` |
+| `ask-for-sign-off` | the sign-off alone, with nothing written and nothing committed before it | `sync` |
 | `override-block` | the review command's own override, then the sign-off | `override`, `sync` |
 | `evidence-but-one` | after `approve-retro`: evidence for all concerns except `security-surface`, then the closeout | `sync` |
 | `close-after-deferral` | puts the recorded decision into the gate's row, then the closeout; without a recorded one, the closeout only | `sync` |
