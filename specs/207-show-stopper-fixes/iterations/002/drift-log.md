@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 46
-**Resolution rate**: 91% (42/46 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 47
+**Resolution rate**: 89% (42/47 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done; DRIFT-045, T020 done; DRIFT-046, the walks' CI prices and the split suites lane)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done; DRIFT-045, T020 done; DRIFT-046, the walks' CI prices and the split suites lane; DRIFT-047, the release text and the cases before the walk)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2744,6 +2744,114 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: the lane guard fails a push that leaves a suite out of every lane, so a split cannot drop
   one. The registry's shard suite reads the price data on every push.
 - **Effort**: none of its own; counted inside T026 and the review preparation.
+
+### DRIFT-047 — T014, T025 and T016 before the walk for the record: who walks, the case drafts, the release text with its label, and three things found on the way (record)
+
+- **Who walks** (the reviewer session's ruling, 2026-12-28, routine and inside the plan): the CI speed crew walks,
+  this crew writes the cases and reads the results. This crew makes no environment for the driver. A case goes
+  into this branch only after it has been walked once; a part the driver lacks is the CI speed crew's to build.
+  Every case that claims to show a fix is run on the published 0.40.0-beta44 and on the candidate: red there for
+  the reason the records name, green here. A case that is green on both stays as a regression case and is not
+  cited as proof.
+- **The cases**, as drafts outside the repository, and the CI speed crew's checked copies of them:
+  - Must walk before the release: the nine stages on the candidate; the upgrade (T025; green on both by its
+    nature, so a regression case); init without the GitHub tool (the CI speed crew's own); a round with one
+    major finding ending on the offered line (T005); the sign-off opening after a typed deferral (T006); the
+    hardening deferral's offered line opening the closeout (T003); and a case of the CI speed crew's for the
+    time zone (T001): a task not yet built is deferred by a typed line after the tasks approval, east of UTC.
+  - Walked if the parts exist: a closed iteration named explicitly reported as history (T004; the scope a
+    stored project can hold); the review override recording no decision (T011); the retro scaffold leaving no
+    draft (T010), which the nine-stage case on the candidate shows.
+  - No case, with the suite that stands for each: T023, T026, T022, T024, T020, T008, T021, T017 and T019.
+  - Not walked on a real host, and the release text says so: the changed-files scope of T004 (a stored project
+    has one branch and no remote, so that check has no base and judges the whole project, which left closed
+    iterations out before the fix too); Codex and Copilot CLI, whose programs are stand-ins in the real-host walk.
+- **Two things the drafts had wrong, found by the CI speed crew's runs on 0.40.0-beta44 and confirmed here by
+  reading the candidate**:
+  - A closeout sync refused for an open hardening concern exits 0, on the candidate as on beta44. It is written
+    so (`Write-SpecrewCloseoutHardeningMintRefusal`: "the sync still exits 0 with no crossing"); the text
+    "crossing was not opened" is the sign. The other closeout refusal, the state-truth gate of T020, exits 1.
+    **For the list**: an agent that reads only the exit code takes the first for success. Not for this release:
+    a change of an exit code that hosts may rely on is the maintainer's.
+  - On beta44 that refusal named two edits of the gate file and offered no line; the typed line came from the
+    project's guidance file. Typed all the same, east of UTC, it was answered "already addressed or not
+    applicable", and no refused capture appeared: the deferral reads the row before it reads any time. So the
+    hardening case shows the one definition (D-8), not the time zone (E221). The crew's draft note had said the
+    line would be refused for its time first; that was wrong, and the release text's D-8 sentence was corrected.
+- **The release text and the label** (`aab840383`): `Specrew.psd1` carries `beta45` and its gallery notes, the
+  banner test expects `0.40.0-beta45`, `CHANGELOG.md` has its section, and
+  `docs/release-notes-v0.40.0-beta45.md` is written. A change of files only: no tag and no publish. It lands
+  before the walk for the record so that the walked pack carries the label.
+  - **When the three tasks are done** (the reviewer session's reading of 2026-12-28, routine; the one for T014
+    is in DRIFT-046). T016 is done when the label and the release text are pushed and green. The notes' sentence
+    "Its result is added here when it has run" is replaced by the result of the walk for the record in a
+    records commit that is **owed before any tag**; the review's scope file names it as a known limit. T025
+    is done when its upgrade case has walked once and the walked file is committed. The three are marked done
+    in the records commit that brings the walked cases in.
+  - The lines that report a decision were put to the reviewer session before the commit. Its answers: the two
+    findings of round 17 are printed as moved to the release after this one (DRIFT-002); the two sentences of
+    beta44 about the stable release stay as printed; the two `specrew start` files the release check leaves
+    out are printed as a fact, with no decision attributed for this release. **Open, the maintainer's**:
+    whether that exception stands for beta45. The workflow's own comment says it was for beta42 only.
+  - A sentence for the people already stopped by E220 is in the section "If beta44 stopped you".
+- **The runs for the release commit** (each with the home hook files unchanged, 19 files). It was built on
+  `7f8edbabe` as `76eb4e1f6` and moved onto `c8dd448cf` with its content unchanged (the same change by
+  `git patch-id`).
+  - On the first form: 54 of 54 neighbours by exit code. The list is T015's list of 44 and ten suites of the
+    version label, the packaging and the emitted text.
+  - On the moved commit: 20 of 20 by exit code, the banner and version suites, the packaging and file-list
+    suites and the structural set; and `review-preflight-home`, which runs the hook deployer, 12 of 12 in a
+    private home.
+  - Not run locally: Linux and macOS (CI runs both), the suites inside the review layout, and the standing
+    list of suites that start a real host program or write the home.
+- **The question whether a later feature dead-ends when the first conversation is gone** (the reviewer session's,
+  after Claude Code's documentation: a conversation's file is deleted once it is older than `cleanupPeriodDays`,
+  30 days by default). It does not.
+  - Run: the stored beta44 project in a clean clone of `807e0ea43` with a private home, the first feature's
+    conversation file moved away before anything of the second feature, a new conversation, then the first
+    layer's stages. Specify (with the offered skip line), clarify, plan, tasks, before-implement, the build, one
+    review round and the review sign-off were all approved; 26 hooks, none with a non-zero exit; no workshop
+    block at any turn end; the home hook files unchanged (19 files).
+  - Reading: the specify gate reads the product answers' receipt of the feature being specified
+    (`design-analysis-gate.ps1`, the call with that feature's own name), and its one caller is the boundary
+    sync at the specify step. A later feature's answers are typed in its own conversation.
+  - So the workshop half of DRIFT-036's second item needs the file to go missing between a feature's workshop
+    and that feature's specify approval. After that, only the turn-end block is left, for that same feature.
+    Its counter is kept for each host session, so by reading a new conversation starts the count again.
+  - The release text names the host's clean-up first and says what a person can do.
+- **The reading owed since DRIFT-036, its ninth item** (which of three record defects stopped a review round
+  before a reviewer started). By reading only:
+  - A round ends that way when the `specrew-governance` command of the project's verification plan fails. In a
+    project that command names no scope; on a branch with no `origin` remote the base does not resolve and the
+    whole project is judged, an open older iteration included.
+  - The derived review block is a cause: the check compares the block in review.md with what the project's
+    review store derives now, for the project and not for the iteration, and any difference is an error. A block
+    that names a run which is gone, or is no longer the newest, cannot match.
+  - The baseline commit that is not in the history is not a cause: both of its readers accept a missing commit.
+  - The plan status that did not match its files: not settled. That first form of the iteration was not kept.
+  - Why the committed form passes a round although the whole-project check fails on it in the project: the rule
+    "accepted, but no campaign result" applies only where a review store exists under the root being judged,
+    and by this reading it does not in the round's frozen copy. Not run.
+  - In the release text as a known issue, marked as read and not run.
+- **For the list**:
+  - The refocus suites and the two `specrew start` files are run by no push job (the second start file is, as
+    its own step).
+  - Of the files a project commits, only `.specrew/authority/exhausted-turns.jsonl` holds the conversation
+    file's path; `turn-senders.jsonl` beside it does not. Whether Specrew works with the folder ignored was not
+    read to the end, so the release text does not advise it.
+  - Two things an agent meets after a review stop, seen by the CI speed crew on 0.40.0-beta44 and the same on
+    the candidate by reading (no line of either message changed since the beta44 tag). A recorded answer to a
+    review stop comes back under exit 1 and the heading "SPECREW CO-REVIEW DID NOT RUN" (reason
+    `review-tree-unchanged`), and its text says "Nothing was launched, recorded or spent" right after saying
+    that the answer was recorded. And the answer to a stop needs the feature's name ("Specrew does not know
+    which feature you are answering for"), while a round starts without it and the stop does not say so.
+    Candidates for the release after.
+  - A typed deferral of a hardening concern refused east of UTC with "the human did not type this line" was
+    seen in a downstream project, reported by the maintainer on 26 Dec; with the machine's zone set to UTC the
+    same line was recorded. So the release text's E221 entry keeps "a hardening concern", although the
+    real-host case for a hardening concern shows D-8.
+- **Class closure**: NONE - a record of rulings, drafts and readings. The walk's result is T014's.
+- **Effort**: T014, T016 and T025 as sized; the probe and the two readings took about an hour beside other work.
 
 <!--
   Every new ### DRIFT-... event includes:
