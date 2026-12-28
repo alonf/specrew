@@ -4600,9 +4600,27 @@ function Get-SpecrewPlanStatusRank {
     return [Array]::IndexOf($order, $value)
 }
 
+function ConvertFrom-SpecrewMirrorFileBytes {
+    # The text of a copy file from the bytes one read of it returned, decoded the way Get-Content -Raw -Encoding UTF8
+    # decodes it (UTF-8, a byte order mark honoured and left out of the text). The mirror's line writers read a file
+    # once, as bytes, so that what they report as the bytes before their write is exactly what they based it on.
+    [OutputType([string])]
+    param([AllowNull()][byte[]]$Bytes)
+    if ($null -eq $Bytes -or $Bytes.Length -eq 0) { return '' }
+    $stream = [IO.MemoryStream]::new($Bytes)
+    try {
+        $reader = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false), $true)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+    finally { $stream.Dispose() }
+}
+
 function Set-SpecrewMarkdownMetadataLine {
     # Rewrites one `**Label**: value` metadata line in place. Never invents a line: a file without the label
     # is left alone and reported, so a mirror write can never fabricate a field the writer does not own.
+    # Feature 207 iteration 002, review round 2 (finding-c29032ccadd66368): a write also reports the file's bytes as this
+    # call read them (BytesBefore) and as it wrote them (BytesAfter), from one read and one write, so that a caller who
+    # may have to undo the write knows exactly what it was without reading the file again.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$Path,
@@ -4610,7 +4628,8 @@ function Set-SpecrewMarkdownMetadataLine {
         [Parameter(Mandatory = $true)][string]$Value
     )
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [pscustomobject]@{ Path = $Path; Label = $Label; Found = $false; Changed = $false; Previous = $null } }
-    $content = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    $bytesBefore = [IO.File]::ReadAllBytes($Path)
+    $content = ConvertFrom-SpecrewMirrorFileBytes -Bytes $bytesBefore
     # CRLF-safe: .NET's multiline `$` matches before \n only, so the value must be allowed to end before an optional \r.
     $pattern = '(?m)^(\*\*' + [regex]::Escape($Label) + '\*\*:[ \t]*)(?<value>[^\r\n]*)\r?$'
     $match = [regex]::Match($content, $pattern)
@@ -4618,8 +4637,9 @@ function Set-SpecrewMarkdownMetadataLine {
     $previous = $match.Groups['value'].Value.Trim()
     if ($previous -ceq $Value) { return [pscustomobject]@{ Path = $Path; Label = $Label; Found = $true; Changed = $false; Previous = $previous } }
     $updated = $content.Substring(0, $match.Groups['value'].Index) + $Value + $content.Substring($match.Groups['value'].Index + $match.Groups['value'].Length)
-    [IO.File]::WriteAllText($Path, $updated, [Text.UTF8Encoding]::new($false))
-    return [pscustomobject]@{ Path = $Path; Label = $Label; Found = $true; Changed = $true; Previous = $previous }
+    $bytesAfter = [Text.UTF8Encoding]::new($false).GetBytes($updated)
+    [IO.File]::WriteAllBytes($Path, $bytesAfter)
+    return [pscustomobject]@{ Path = $Path; Label = $Label; Found = $true; Changed = $true; Previous = $previous; BytesBefore = $bytesBefore; BytesAfter = $bytesAfter }
 }
 
 function Set-SpecrewPlanCompletedDate {
@@ -4629,22 +4649,26 @@ function Set-SpecrewPlanCompletedDate {
     # requires it of every complete iteration and nothing else writes it.
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Date)
-    $result = [pscustomobject]@{ Path = $Path; Changed = $false; Previous = $null }
+    # Review round 2 (finding-c29032ccadd66368): BytesBefore and BytesAfter as in Set-SpecrewMarkdownMetadataLine.
+    $result = [pscustomobject]@{ Path = $Path; Changed = $false; Previous = $null; BytesBefore = $null; BytesAfter = $null }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $result }
     $previous = Get-SpecrewMirrorMetadataValue -Path $Path -Label 'Completed'
     $result.Previous = $previous
     if ($null -ne $previous) {
         if ($previous -notmatch '^(?:|—|-|none|null|n/a|\(none\)|blank|pending|tbd)$') { return $result }
         # The whole line is rewritten, so a blank `**Completed**:` with no trailing space still reads `**Completed**: <date>`.
-        $content = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+        $bytesBefore = [IO.File]::ReadAllBytes($Path)
+        $content = ConvertFrom-SpecrewMirrorFileBytes -Bytes $bytesBefore
         $blank = [regex]::Match($content, '(?m)^\*\*Completed\*\*:[^\r\n]*?(?=\r?$)')
         if (-not $blank.Success) { return $result }
         $updated = $content.Substring(0, $blank.Index) + '**Completed**: ' + $Date + $content.Substring($blank.Index + $blank.Length)
-        [IO.File]::WriteAllText($Path, $updated, [Text.UTF8Encoding]::new($false))
-        $result.Changed = $true
+        $bytesAfter = [Text.UTF8Encoding]::new($false).GetBytes($updated)
+        [IO.File]::WriteAllBytes($Path, $bytesAfter)
+        $result.Changed = $true; $result.BytesBefore = $bytesBefore; $result.BytesAfter = $bytesAfter
         return $result
     }
-    $content = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    $bytesBefore = [IO.File]::ReadAllBytes($Path)
+    $content = ConvertFrom-SpecrewMirrorFileBytes -Bytes $bytesBefore
     $anchor = $null
     foreach ($label in @('Started', 'Status')) {
         $match = [regex]::Match($content, '(?m)^\*\*' + [regex]::Escape($label) + '\*\*:[^\r\n]*(?<eol>\r?\n|$)')
@@ -4655,8 +4679,9 @@ function Set-SpecrewPlanCompletedDate {
     $insertAt = $anchor.Index + $anchor.Length
     $line = '**Completed**: ' + $Date
     $updated = if ($anchor.Groups['eol'].Value) { $content.Substring(0, $insertAt) + $line + $eol + $content.Substring($insertAt) } else { $content + $eol + $line }
-    [IO.File]::WriteAllText($Path, $updated, [Text.UTF8Encoding]::new($false))
-    $result.Changed = $true
+    $bytesAfter = [Text.UTF8Encoding]::new($false).GetBytes($updated)
+    [IO.File]::WriteAllBytes($Path, $bytesAfter)
+    $result.Changed = $true; $result.BytesBefore = $bytesBefore; $result.BytesAfter = $bytesAfter
     return $result
 }
 
@@ -4719,8 +4744,19 @@ function Sync-SpecrewCrossingMirrors {
         [AllowNull()][string]$FeatureRef,
         [AllowNull()][string]$IterationNumber,
         [AllowNull()][string]$Reason,
-        [AllowNull()][string]$NowUtc
+        [AllowNull()][string]$NowUtc,
+        # Feature 207 iteration 002, review round 2 (finding-c29032ccadd66368): when given, every write this call makes
+        # to a copy file is added here as it is made: the file, the bytes the write was based on, and the bytes it
+        # wrote. A sync that is refused later undoes exactly these writes (Restore-SpecrewSyncCopySnapshot). Added write
+        # by write, so that a call that fails part of the way still leaves its earlier writes on the list.
+        [AllowNull()][System.Collections.Generic.List[object]]$CopyWrites
     )
+    $noteWrite = {
+        param($write)
+        if ($null -eq $CopyWrites -or $null -eq $write -or -not [bool]$write.Changed) { return }
+        if ($null -eq $write.PSObject.Properties['BytesAfter'] -or $null -eq $write.BytesAfter) { return }
+        $CopyWrites.Add([pscustomobject]@{ Path = [string]$write.Path; Bytes = [byte[]]$write.BytesBefore; Written = [byte[]]$write.BytesAfter }) | Out-Null
+    }
     $result = [pscustomobject]@{ Attempted = $false; Wrote = @(); Left = @(); Reason = $Reason; StatePath = $null; PlanPath = $null }
     $map = Get-SpecrewCrossingMirrorMap -Boundary $AuthorizedBoundary
     if (-not [bool]$map.IterationScoped) { $result.Reason = 'feature-level boundary: no iteration copy to write'; return $result }
@@ -4744,11 +4780,13 @@ function Sync-SpecrewCrossingMirrors {
         }
         else {
             $w = Set-SpecrewMarkdownMetadataLine -Path $paths.StatePath -Label 'Current Phase' -Value ([string]$map.CurrentPhase)
+            & $noteWrite $w
             if ([bool]$w.Changed) { $wrote.Add(('state.md Current Phase: {0} -> {1}' -f $w.Previous, $map.CurrentPhase)) | Out-Null }
             elseif (-not [bool]$w.Found) { $left.Add('state.md has no Current Phase line; not invented') | Out-Null }
         }
         if (-not [string]::IsNullOrWhiteSpace([string]$map.IterationStatus)) {
             $w2 = Set-SpecrewMarkdownMetadataLine -Path $paths.StatePath -Label 'Iteration Status' -Value ([string]$map.IterationStatus)
+            & $noteWrite $w2
             if ([bool]$w2.Changed) { $wrote.Add(('state.md Iteration Status: {0} -> {1}' -f $w2.Previous, $map.IterationStatus)) | Out-Null }
         }
     }
@@ -4765,6 +4803,7 @@ function Sync-SpecrewCrossingMirrors {
         }
         else {
             $w3 = Set-SpecrewMarkdownMetadataLine -Path $paths.PlanPath -Label 'Status' -Value ([string]$map.PlanStatus)
+            & $noteWrite $w3
             if ([bool]$w3.Changed) { $wrote.Add(('plan.md Status: {0} -> {1}' -f $w3.Previous, $map.PlanStatus)) | Out-Null }
             elseif (-not [bool]$w3.Found) { $left.Add('plan.md has no Status line; not invented') | Out-Null }
             # Feature 206 T036 (FR-018, bug list item 44): an iteration at complete must record its Completed date,
@@ -4772,6 +4811,7 @@ function Sync-SpecrewCrossingMirrors {
             if ([bool]$w3.Found -and ([string]$map.PlanStatus).ToLowerInvariant() -eq 'complete') {
                 $completedDate = if ([string]::IsNullOrWhiteSpace($NowUtc)) { (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') } else { ([datetimeoffset]$NowUtc).ToUniversalTime().ToString('yyyy-MM-dd') }
                 $wc = Set-SpecrewPlanCompletedDate -Path $paths.PlanPath -Date $completedDate
+                & $noteWrite $wc
                 if ([bool]$wc.Changed) { $wrote.Add(('plan.md Completed: {0}' -f $completedDate)) | Out-Null }
             }
         }

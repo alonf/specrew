@@ -1020,49 +1020,6 @@ function Get-SpecrewIterationStateTruthIssues {
     return $issues.ToArray()
 }
 
-function Get-SpecrewSyncCopySnapshot {
-    # Feature 207 iteration 002 T002 (FR-060): the iteration's two copy files as they are before the sync's gates write
-    # them forward (Sync-SpecrewCrossingMirrors: state.md and plan.md of the iteration, resolved the same way). Bytes,
-    # so line endings and encoding come back exactly. A file that does not exist is not in the snapshot.
-    param(
-        [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [AllowNull()][string]$FeatureRef,
-        [AllowNull()][string]$IterationNumber
-    )
-    $snapshot = New-Object System.Collections.Generic.List[object]
-    try {
-        $copyPaths = Resolve-SpecrewCrossingMirrorPaths -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
-        if ($null -ne $copyPaths) {
-            foreach ($copyPath in @([string]$copyPaths.StatePath, [string]$copyPaths.PlanPath)) {
-                if (Test-Path -LiteralPath $copyPath -PathType Leaf) { $snapshot.Add([pscustomobject]@{ Path = $copyPath; Bytes = [IO.File]::ReadAllBytes($copyPath) }) | Out-Null }
-            }
-        }
-    }
-    catch { $null = $_ }
-    return $snapshot.ToArray()
-}
-
-function Get-SpecrewSyncCopyWrites {
-    # Feature 207 iteration 002, review round 1 (finding-c29032ccadd66368): WHAT THIS SYNC WROTE. Given the copies as they
-    # were read immediately before the sync wrote them forward (Get-SpecrewSyncCopySnapshot), reads them again and returns
-    # one entry for each file whose bytes changed: where it is, what it held before, and what the sync left in it. A file
-    # the write did not change is not in the list, and nothing is ever put back into it.
-    param([AllowNull()][object[]]$Before)
-    $writes = New-Object System.Collections.Generic.List[object]
-    foreach ($copy in @($Before)) {
-        if ($null -eq $copy) { continue }
-        try {
-            $path = [string]$copy.Path
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-            $now = [IO.File]::ReadAllBytes($path)
-            if ([System.Linq.Enumerable]::SequenceEqual([byte[]]$now, [byte[]]$copy.Bytes)) { continue }
-            $writes.Add([pscustomobject]@{ Path = $path; Bytes = [byte[]]$copy.Bytes; Written = [byte[]]$now }) | Out-Null
-        }
-        catch { $null = $_ }
-    }
-    return $writes.ToArray()
-}
-
 function Get-SpecrewSyncKeptEditSentence {
     # Feature 207 iteration 002, review round 1 (finding-c29032ccadd66368): the one sentence a refusal gains when the
     # put-back left a file alone because something else had changed it. '' when no file was kept.
@@ -1077,13 +1034,20 @@ function Get-SpecrewSyncKeptEditSentence {
 function Restore-SpecrewSyncCopySnapshot {
     # Feature 207 iteration 002 T002 (FR-060): puts back the copy files a refused sync wrote forward, and says so once in
     # the handover journal beside the line that recorded the write. Called only when a refusal ends the sync.
-    # Review round 1 (finding-c29032ccadd66368): ONLY WHAT THIS SYNC WROTE, AND ONLY WHILE THE FILE STILL HOLDS IT. Each
-    # entry is one write of this sync (Get-SpecrewSyncCopyWrites). A file that holds exactly what the sync left in it is
-    # put back to what it held before. A file that already holds that is left alone. A file that holds anything else was
-    # changed by something else in the meantime, a person's saved edit or another writer: it is left exactly as it is,
-    # the sync's own line in it included, and its name is returned so that the refusal can say so. An entry that carries
-    # no written bytes is a file this sync did not write, and is never touched. Before this the put-back restored every
-    # file whose bytes differed from the sync's first read, and a saved edit was lost on a refused command.
+    # Review round 1 (finding-c29032ccadd66368): ONLY WHAT THIS SYNC WROTE, AND ONLY WHILE THE FILE STILL HOLDS IT. A file
+    # that holds exactly what the sync left in it is put back to what it held before. A file that already holds that is
+    # left alone. A file that holds anything else was changed by something else in the meantime, a person's saved edit
+    # or another writer: it is left exactly as it is, the sync's own line in it included, and its name is returned so
+    # that the refusal can say so. Before this the put-back restored every file whose bytes differed from the sync's
+    # first read, and a saved edit was lost on a refused command.
+    # Review round 2 (the same finding, still open): WHAT THE SYNC WROTE IS WHAT ITS WRITER REPORTED, NEVER A COMPARISON.
+    # Each entry is one write, reported by the call that made it: the file, the bytes that write was based on, and the
+    # bytes it wrote (Sync-SpecrewCrossingMirrors -CopyWrites). Round 1 read the files before the write forward and
+    # again after it and took every difference for the sync's write, so a save by something else between the two reads
+    # was put back over. A file with no entry was not written by this sync and is never touched. A file with several
+    # entries is put back to what the first write was based on, and only when each later write was based on exactly
+    # what the one before it had written and the file still holds the last one: anything else means something else
+    # wrote in between, and the file is kept as it is.
     # Returns the names of the files it kept.
     [OutputType([string[]])]
     param(
@@ -1093,21 +1057,34 @@ function Restore-SpecrewSyncCopySnapshot {
     )
     $restored = New-Object System.Collections.Generic.List[string]
     $kept = New-Object System.Collections.Generic.List[string]
+    $same = { param($left, $right) ($null -ne $left) -and ($null -ne $right) -and [System.Linq.Enumerable]::SequenceEqual([byte[]]$left, [byte[]]$right) }
+    $order = [System.Collections.Generic.List[string]]::new()
+    $byPath = @{}
     foreach ($copy in @($Snapshot)) {
         if ($null -eq $copy) { continue }
         $written = if ($null -ne $copy.PSObject.Properties['Written']) { $copy.Written } else { $null }
-        if ($null -eq $written) { continue }
+        if ($null -eq $written -or $null -eq $copy.Bytes) { continue }
+        $key = [string]$copy.Path
+        if (-not $byPath.ContainsKey($key)) { $byPath[$key] = [System.Collections.Generic.List[object]]::new(); $order.Add($key) | Out-Null }
+        $byPath[$key].Add($copy) | Out-Null
+    }
+    foreach ($path in $order) {
+        $writes = $byPath[$path].ToArray()
+        $before = $writes[0].Bytes
+        $last = $writes[$writes.Count - 1].Written
+        $unbroken = $true
+        for ($index = 1; $index -lt $writes.Count; $index++) { if (-not (& $same $writes[$index].Bytes $writes[$index - 1].Written)) { $unbroken = $false; break } }
         try {
-            $current = if (Test-Path -LiteralPath ([string]$copy.Path) -PathType Leaf) { [IO.File]::ReadAllBytes([string]$copy.Path) } else { $null }
-            if ($null -ne $current -and [System.Linq.Enumerable]::SequenceEqual([byte[]]$current, [byte[]]$copy.Bytes)) { continue }
-            if ($null -eq $current -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$current, [byte[]]$written)) {
-                $kept.Add((Split-Path -Leaf ([string]$copy.Path))) | Out-Null
+            $current = if (Test-Path -LiteralPath $path -PathType Leaf) { [IO.File]::ReadAllBytes($path) } else { $null }
+            if (& $same $current $before) { continue }
+            if (-not $unbroken -or -not (& $same $current $last)) {
+                $kept.Add((Split-Path -Leaf $path)) | Out-Null
                 continue
             }
-            [IO.File]::WriteAllBytes([string]$copy.Path, [byte[]]$copy.Bytes)
-            $restored.Add((Split-Path -Leaf ([string]$copy.Path))) | Out-Null
+            [IO.File]::WriteAllBytes($path, [byte[]]$before)
+            $restored.Add((Split-Path -Leaf $path)) | Out-Null
         }
-        catch { Write-Warning ("[crossing-mirrors] a refused sync could not put back '{0}': {1}" -f [string]$copy.Path, $_.Exception.Message) }
+        catch { Write-Warning ("[crossing-mirrors] a refused sync could not put back '{0}': {1}" -f $path, $_.Exception.Message) }
     }
     if ($restored.Count -gt 0 -or $kept.Count -gt 0) {
         try {
@@ -1136,8 +1113,9 @@ function Invoke-SpecrewIterationStateTruthGate {
         [AllowNull()]
         [string]$IterationNumber,
 
-        # Review round 1 (finding-c29032ccadd66368): when given, every copy file this gate writes forward is added
-        # here with its bytes before and after the write (Get-SpecrewSyncCopyWrites).
+        # Review round 1 and round 2 (finding-c29032ccadd66368): when given, every write this gate makes to a copy file
+        # is added here by the call that makes it, with the bytes it was based on and the bytes it wrote
+        # (Sync-SpecrewCrossingMirrors -CopyWrites).
         [AllowNull()]
         [System.Collections.Generic.List[object]]$CopyWrites
     )
@@ -1177,16 +1155,11 @@ function Invoke-SpecrewIterationStateTruthGate {
                 $mirrorLast = [string]$BoundaryType
             }
             if (-not [string]::IsNullOrWhiteSpace($mirrorLast)) {
-                # Review round 1 (finding-c29032ccadd66368): the copies are read immediately before this write and again
-                # after it, so the caller knows exactly which files this sync changed and to which bytes. A refusal undoes
-                # those writes and nothing else (Restore-SpecrewSyncCopySnapshot).
-                $copiesBeforeWrite = if ($null -ne $CopyWrites) { @(Get-SpecrewSyncCopySnapshot -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber) } else { @() }
-                try {
-                    $null = Sync-SpecrewCrossingMirrors -ProjectRoot $ProjectRoot -AuthorizedBoundary $mirrorLast -FeatureRef $FeatureRef -IterationNumber $IterationNumber -Reason ('sync:' + $BoundaryType)
-                }
-                finally {
-                    if ($null -ne $CopyWrites) { foreach ($copyWrite in @(Get-SpecrewSyncCopyWrites -Before $copiesBeforeWrite)) { $CopyWrites.Add($copyWrite) | Out-Null } }
-                }
+                # Review round 2 (finding-c29032ccadd66368): the write forward itself reports each write it makes, with
+                # the bytes it was based on and the bytes it wrote. A refusal undoes those writes and nothing else
+                # (Restore-SpecrewSyncCopySnapshot). Round 1 compared the files before and after this call instead, and a
+                # save by something else during the call was taken for a write of the sync.
+                $null = Sync-SpecrewCrossingMirrors -ProjectRoot $ProjectRoot -AuthorizedBoundary $mirrorLast -FeatureRef $FeatureRef -IterationNumber $IterationNumber -Reason ('sync:' + $BoundaryType) -CopyWrites $CopyWrites
             }
         }
         catch { Write-Warning ('[crossing-mirrors] the copies could not be re-mirrored from the store before the truth gate: {0}' -f $_.Exception.Message) }
