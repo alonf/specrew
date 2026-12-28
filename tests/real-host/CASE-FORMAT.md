@@ -101,6 +101,11 @@ hook the host recorded. It names the driver (its commit, whether its files equal
 the commit in its build stamp (`build`, null without a stamp) and its content hash, the host's version, the machine's offset from UTC, and
 the workarounds the scripted agent used (see the README).
 
+`partial` is true when a run did not walk the whole case for its own sake. That has two reasons: `--after` left out the first turns, or
+another case needed this one only up to a certain turn, as in `earlier/result.json`. In the second case it does not mean that the walk was
+cut short: every turn up to that one was walked and checked. Only the checks under `end` were not made, even when that turn is the last one.
+What tells a stopped walk is `exit`, and `stopped` with the reason.
+
 `earlier_project` is null for a case that starts new. Otherwise it names the saved project that the case started from: whether this run walked it,
 its driver, module and time, and the workarounds it used.
 
