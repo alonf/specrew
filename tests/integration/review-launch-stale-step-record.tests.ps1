@@ -355,7 +355,8 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $iterationRoot = Join-Path $Root "specs/$Feature/iterations/$Iteration"
 $before = Get-SpecrewSyncCopySnapshot -ProjectRoot $Root -FeatureRef $Feature -IterationNumber $Iteration
 if ($SyncWrites) { $path = Join-Path $iterationRoot $SyncWrites; [IO.File]::WriteAllText($path, ([IO.File]::ReadAllText($path) + "<!-- written forward by the sync -->`n"), $utf8) }
-$toPutBack = $before
+# What the sync does right after it writes the copies forward: it notes which files it changed and to which bytes.
+$toPutBack = @(Get-SpecrewSyncCopyWrites -Before $before)
 if ($EditedAfter -ceq 'by-hand-back') { $path = Join-Path $iterationRoot $SyncWrites; [IO.File]::WriteAllBytes($path, [byte[]](@($before | Where-Object { (Split-Path -Leaf ([string]$_.Path)) -ceq $SyncWrites })[0].Bytes)) }
 elseif ($EditedAfter) { $path = Join-Path $iterationRoot $EditedAfter; [IO.File]::WriteAllText($path, ([IO.File]::ReadAllText($path) + "A line the human saved while the sync ran.`n"), $utf8) }
 $kept = @(Restore-SpecrewSyncCopySnapshot -ProjectRoot $Root -Snapshot $toPutBack -BoundaryType 'review-signoff' 3>$null | ForEach-Object { [string]$_ })
@@ -389,6 +390,9 @@ $kept = @(Restore-SpecrewSyncCopySnapshot -ProjectRoot $Root -Snapshot $toPutBac
     $untouchedBefore = Get-FixtureFileHash (Join-Path $untouched.root $planRelative)
     $untouchedResult = Invoke-FixtureRestore $untouched -SyncWrites 'plan.md'
     Assert-True ($untouchedResult.planHash -ceq $untouchedBefore -and @($untouchedResult.kept).Count -eq 0) 'pinned: a file the sync wrote and nobody touched is put back as it was, byte for byte, and nothing is reported kept'
+
+    $sentence = (@(& pwsh -NoProfile -NonInteractive -Command ". '$($repoRoot -replace "'", "''")/scripts/internal/sync-boundary-state.ps1'; Get-SpecrewSyncKeptEditSentence -Names @('plan.md')" 2>&1 | ForEach-Object { [string]$_ }) -join ' ')
+    Assert-True ($sentence -ceq 'plan.md was changed by something else while this sync ran, so it was left as it is: that change is kept, and so is the line this sync wrote into it.') ("the refusal's added sentence names the file and says what was kept (found '{0}')" -f $sentence)
 
     $byHand = Copy-FixtureProject $carried 'kept-by-hand-back'
     $byHandBefore = Get-FixtureFileHash (Join-Path $byHand.root $planRelative)
