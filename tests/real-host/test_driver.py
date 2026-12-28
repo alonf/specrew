@@ -562,6 +562,9 @@ class CaseRules(unittest.TestCase):
             {"say": "x", "expect": {"steps": {"sync": {"exits": 1}}}},
             {"say": "x", "expect": {"steps": {"sync": {}}}},
             {"say": "x", "expect": {"steps": {"sync": {"says": "("}}}},
+            {"say": "x", "expect": {"governance": {}}},
+            {"say": "x", "expect": {"governance": {"exit": 0, "keep": True}}},
+            {"say": "x", "expect": {"governance": {"exit": 0, "keep_output": "yes"}}},
             {"say": "x", "expect": {"count": {"../*": 0}}},
             {"say": "x", "expect": {"count": {"*.md": "none"}}},
             {"say": "x", "expect": {"files": {"a.txt": {"count": 0}}}},
@@ -574,6 +577,7 @@ class CaseRules(unittest.TestCase):
             with self.subTest(turn=turn), self.assertRaises(walk.BadCase):
                 self.load({"say": "x"}, turn)
         self.load({"say": "x", "expect": {"steps": {"sync": {"exit": 1, "says": "refused"}}, "count": {"{iteration}/*.pending": 0}}})
+        self.load({"say": "x", "expect": {"governance": {"exit": 0}}}, {"say": "x", "expect": {"governance": {"exit": 0, "keep_output": True}}})
         self.load({"say": "x"}, {"offered": {**offered, "fill": {"id": {"pattern": "finding-[0-9a-f]{16}"}}}})
 
     def test_the_first_turn_cannot_type_what_a_step_offered(self):
@@ -630,6 +634,14 @@ class RecordChecks(unittest.TestCase):
     def test_a_wrong_exit_state_keeps_the_end_of_the_output(self):
         found = self.check({"steps": {"sync": {"exit": 0}}}, {"sync": Result("Exit code 1\nrefused because", True)})[0]
         self.assertEqual((found["held"], "refused because" in found["output"]), (False, True))
+
+    def test_the_governance_output_is_kept_on_failure_and_in_full_when_the_case_asks(self):
+        said = "Iteration 001 is history.\n" + "x" * 5000 + "\nthe last word"
+        for code, keep, whole in ((0, None, None), (0, False, None), (0, True, True), (1, None, False), (1, True, True)):
+            wanted = {"exit": 0} if keep is None else {"exit": 0, "keep_output": keep}
+            with self.subTest(code=code, wanted=wanted):
+                found = Records(pathlib.Path(".")).check({"governance": wanted}, {}, {"jsonl": []}, lambda: (code, said))[0]
+                self.assertEqual((found["held"], found.get("output")), (code == 0, None if whole is None else said if whole else said[-3000:]))
 
     def test_counts_files_by_pattern(self):
         with tempfile.TemporaryDirectory() as folder:

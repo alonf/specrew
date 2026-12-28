@@ -136,8 +136,11 @@ class Records:
             now = self.fingerprint(name)
             add(f"unchanged {name}", True, now == before[name])
         if "governance" in expect:
+            wanted = expect["governance"]
             code, text = governance()
-            add("governance", expect["governance"]["exit"], code)
-            if code != expect["governance"]["exit"]:
+            add("governance", wanted["exit"], code)
+            if wanted.get("keep_output"):
+                out[-1]["output"] = text
+            elif code != wanted["exit"]:
                 out[-1]["output"] = text[-3000:]
         return out

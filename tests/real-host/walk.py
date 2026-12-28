@@ -82,6 +82,9 @@ def expectation_fault(expect):
     for name, wanted in expect.get("steps", {}).items():
         if not wanted or set(wanted) - {"exit", "says"} or not is_pattern(wanted.get("says", "")):
             return f"step {name}: needs exit, or says with a regular expression, or both"
+    wanted = expect.get("governance", {"exit": 0})
+    if type(wanted.get("exit")) is not int or set(wanted) - {"exit", "keep_output"} or type(wanted.get("keep_output", True)) is not bool:
+        return "governance: needs exit as a number, and keep_output only as true or false"
     for pattern, wanted in expect.get("count", {}).items():
         if type(wanted) is not int or ".." in pattern or pattern.startswith("/") or ":" in pattern:
             return f"count {pattern}: needs a number, and a pattern inside the project"

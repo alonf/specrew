@@ -136,7 +136,7 @@ Checked when the turn has ended and the hooks are done. Every named item must ho
 | `json` | a list of: `file`, `key` (a key path) and `equals` |
 | `jsonl` | a list of: `file`, `match` (key paths and values), then `count` (matching records), `added` (new in this turn) or `last` (values in the newest). For a list inside a JSON file, add `list` with its key path |
 | `unchanged` | `history`, or paths whose content must be the same as before the turn |
-| `governance` | the exit state of the governance check, run by the driver itself |
+| `governance` | `exit`: the exit state of the governance check, run by the driver itself. `"keep_output": true` keeps everything it printed in `result.json`, also when it holds; without it, only the end is kept, and only on a failure |
 
 There is no item for the agent's words or the screen. `end` takes the same items, after the last turn.
 
