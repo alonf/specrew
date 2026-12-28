@@ -142,6 +142,27 @@ $r7 = Sync-SpecrewCrossingMirrors -ProjectRoot $f7.Root -AuthorizedBoundary 'rev
 Assert-True (@($r7.Wrote).Count -eq 2 -and (Read-Meta $f7.StatePath 'Current Phase') -eq 'review-signoff' -and (Read-Meta $f7.PlanPath 'Status') -eq 'reviewing') 'both CRLF copies are written forward'
 Assert-True (((Get-Content -LiteralPath $f7.StatePath -Raw -Encoding UTF8) -split "`n" | Where-Object { $_ -match '^\*\*Current Phase\*\*' } | Select-Object -First 1) -match "`r$") 'the CRLF line ending is preserved by the rewrite'
 
-foreach ($f in @($f1, $f2, $f3, $f4, $f5, $f6, $f7)) { try { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue } catch { $null = $_ } }
+Write-Host 'Case 8 (feature 207 iteration 002 T020, FR-071): the closeout guidance does not tell the agent to write what the closeout gate refuses'
+# What the gate refuses: a state.md that says the iteration is complete while the last approval is the retro and no
+# closeout is being asked for. That is where an agent stands that reads "Iteration Status: complete" in the closeout
+# guidance and writes it before the closeout sync; reproduced on a walked project, where the sync then exits 1
+# (207 iteration 002 drift log, T020's record). The gate is right and stays; the guidance must not lead into it.
+$f8 = New-MirrorFixture -LastAuthorized 'retro' -WorkingBoundary 'retro' -CurrentPhase 'retro' -IterationStatus 'complete' -PlanStatus 'retro' -Extra @('review.md', 'retro.md')
+$i8 = @(Get-SpecrewCrossingMirrorIssues -ProjectRoot $f8.Root -FeatureRef '001-feat' -IterationNumber '001' -BoundaryCeiling 'iteration-closeout')
+Assert-True ($i8.Count -eq 1 -and $i8[0] -match "says Iteration Status 'complete', but the last authorized boundary is 'retro'" -and $i8[0] -match 'no closeout is pending') ("the gate of the closeout sync refuses a state file that says complete before the closeout is asked for ({0} issue(s))" -f $i8.Count)
+$f8b = New-MirrorFixture -LastAuthorized 'retro' -WorkingBoundary 'retro' -CurrentPhase 'retro' -IterationStatus 'ready-for-review' -PlanStatus 'retro' -Extra @('review.md', 'retro.md')
+Assert-True (@(Get-SpecrewCrossingMirrorIssues -ProjectRoot $f8b.Root -FeatureRef '001-feat' -IterationNumber '001' -BoundaryCeiling 'iteration-closeout').Count -eq 0) 'and accepts the line as the task writer leaves it when every task is done'
+$null = Sync-SpecrewCrossingMirrors -ProjectRoot $f8b.Root -AuthorizedBoundary 'iteration-closeout' -FeatureRef '001-feat' -IterationNumber '001' -Reason 'test:closeout-approved'
+Assert-True ((Read-Meta $f8b.StatePath 'Iteration Status') -eq 'complete') 'Specrew writes the line itself once the closeout is approved'
+foreach ($copy in @('extensions/specrew-speckit/refocus/iteration-closeout.md', '.specify/extensions/specrew-speckit/refocus/iteration-closeout.md')) {
+    $guidance = Get-Content -LiteralPath (Join-Path $repoRoot $copy) -Raw -Encoding UTF8
+    $item1 = [regex]::Match($guidance, '(?m)^1\. .*$').Value
+    $mentions = [regex]::Matches($item1, 'Iteration Status: complete').Count
+    $saysWho = $item1 -match 'Specrew writes `Iteration Status: complete`' -and $item1 -match 'when the human approves the closeout'
+    $saysNot = $item1 -match 'Do not write it yourself' -and $item1 -match 'the closeout sync refuses'
+    Assert-True ($mentions -eq 1 -and $saysWho -and $saysNot) ("{0}: item 1 names the line once, as the line Specrew writes when the human approves the closeout, and tells the agent not to write it before (mentions: {1}; says who writes it: {2}; says not to: {3})" -f $copy, $mentions, $saysWho, $saysNot)
+}
+
+foreach ($f in @($f1, $f2, $f3, $f4, $f5, $f6, $f7, $f8, $f8b)) { try { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue } catch { $null = $_ } }
 if ($script:failCount -gt 0) { throw ("crossing-mirrors: {0} assertion(s) failed" -f $script:failCount) }
 Write-Host 'crossing-mirrors: all assertions passed' -ForegroundColor Green
