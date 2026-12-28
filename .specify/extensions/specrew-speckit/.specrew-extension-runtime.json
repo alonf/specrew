@@ -400,7 +400,7 @@
     },
     {
       "path": "scripts/scaffold-iteration-artifacts.ps1",
-      "sha256": "ec7cc3af742e185a3e85a8be973acdadd3277ef74d58c44c22e0a7b06c1c53db"
+      "sha256": "229d0b889a024f7adf358540049d6793d3a9fa9dc8be523488e6cd6d146c59fd"
     },
     {
       "path": "scripts/scaffold-iteration-plan.ps1",

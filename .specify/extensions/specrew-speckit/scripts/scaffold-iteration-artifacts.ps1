@@ -731,7 +731,7 @@ The following resolution strategies remain available if drift is detected later 
 - **spec-updated**: Update the spec to reflect implementation choice
 - **implementation-reverted**: Revert implementation to match spec
 - **deferred**: Mark drift as deferred to next iteration
-- **human-decision**: Escalate to Alon for resolution
+- **human-decision**: Escalate to the project's human owner for resolution
 
 ### Notes
 
