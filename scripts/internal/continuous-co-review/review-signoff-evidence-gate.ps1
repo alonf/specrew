@@ -1063,7 +1063,10 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         [AllowNull()]$PendingPause = $null,
         # Feature 207 iteration 002 T006 (FR-064, E216): the keys of the findings the campaign's ledger still holds open
         # (a set), or $null when the ledger was not read. See Test-ReviewCampaignResultHasGatingFindingOpen.
-        [AllowNull()]$LedgerOpenFindingKeys = $null
+        [AllowNull()]$LedgerOpenFindingKeys = $null,
+        # Feature 207 iteration 002 T028 (FR-078): the pending stop is a question the crew asked, and the human deferred
+        # or dropped at least one finding by a typed line since it was raised (Test-ReviewCampaignAskStopAnsweredByLines).
+        [bool]$AskStopAnsweredByLines = $false
     )
     if (-not (Test-ReviewAuthorityIdentifier -Value $CampaignId -Kind campaign) -or [string]::IsNullOrWhiteSpace($CurrentDigest)) {
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'campaign-or-digest-invalid' -Message 'Specrew cannot tell which review this is, or what state your files are in, so it cannot ask you for a decision yet.' -CampaignId $CampaignId -TargetDigest $CurrentDigest -ImplementerAction 'repair-review-state'
@@ -1155,7 +1158,11 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
             # the ledger and keeps the stop. Only the budget stop is released this way: it is the one stop that is about
             # the open findings, and the review loop closes it by the same rule (Get-ReviewCampaignOpenStop). A stop of
             # another kind asks something else and holds until its own answer.
-            elseif ([string](Get-ReviewAuthorityProperty -Object $PendingPause -Name 'stop_kind') -ceq 'a-budget-spent' -and
+            # Feature 207 iteration 002 T028 (FR-078): one more stop is about the open findings, the question the crew asked
+            # about them. The human who typed a deferral or a drop for each finding has answered it finding by finding, and
+            # was told that a decision is outstanding. It releases the same way, by the same ledger check, once such lines
+            # were applied since it was raised; with a blocking or major finding still open it holds.
+            elseif (([string](Get-ReviewAuthorityProperty -Object $PendingPause -Name 'stop_kind') -ceq 'a-budget-spent' -or $AskStopAnsweredByLines) -and
                 (Test-ReviewCampaignResultIsCompleteCurrent -Result $newest -CurrentDigest $CurrentDigest) -and
                 [string]$newest.verdict -ceq 'findings' -and $null -ne $LedgerOpenFindingKeys -and
                 -not (Test-ReviewCampaignResultHasGatingFindingOpen -Result $newest -LedgerOpenFindingKeys $LedgerOpenFindingKeys)) {
@@ -1513,11 +1520,17 @@ function Get-ReviewCampaignVerdictPacketDecision {
     }
     catch { $ledgerOpenFindingKeys = $null }
 
+    # Feature 207 iteration 002 T028 (FR-078): $false on any failure, the value that holds the stop.
+    $askStopAnsweredByLines = $false
+    try { $askStopAnsweredByLines = [bool](Test-ReviewCampaignAskStopAnsweredByLines -StoreRoot $StoreRoot -CampaignId $CampaignId -Stop $pendingPause) }
+    catch { $askStopAnsweredByLines = $false }
+
     $packet = Resolve-ReviewCampaignVerdictPacketDecision -CampaignId $CampaignId -CurrentDigest $decisionDigest `
         -RepoRoot $root -OrderedRunIds $orderedRunIds -Results $results -ActiveRun $activeRun `
         -FeatureId $FeatureId -HumanDispositions $dispositions -PendingPause $pendingPause `
         -SignoffGateDecision $recordedGateDecision -ChangedPathsSinceResult $changedSinceResult `
-        -ChangedPathsSinceActiveRun $changedSinceActiveRun -LedgerOpenFindingKeys $ledgerOpenFindingKeys
+        -ChangedPathsSinceActiveRun $changedSinceActiveRun -LedgerOpenFindingKeys $ledgerOpenFindingKeys `
+        -AskStopAnsweredByLines $askStopAnsweredByLines
     # Feature 203 T008 step (iii) (DRIFT-052 item 3; FR-013): a finding still open - from a round, or from a run that
     # brought back only part of a review - keeps the review from counting as clean, so it cannot release the sign-off,
     # whatever the latest result says. It closes only by a fix the next round confirms, or by the human's typed line.

@@ -4743,7 +4743,9 @@ function Get-SpecrewStopAnswerAuthorizations {
     # its recorded hash, or that is not the human's, is not authority and is skipped. Given -CampaignId (iteration review
     # round B finding 4), a line bound to another campaign's stop on the same run ID is not returned.
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$RunId, [AllowEmptyString()][string]$CampaignId = '')
+    # -ReadOnly (feature 207 iteration 002 T028): the same lines, by the same checks, for a reader that only looks (the
+    # preflight-only sign-off sync): the sender check stores nothing and prints nothing.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$RunId, [AllowEmptyString()][string]$CampaignId = '', [switch]$ReadOnly)
     $directory = Join-Path (Get-SpecrewStopAnswerRoot -ProjectRoot $ProjectRoot) $RunId
     if (-not [IO.Directory]::Exists($directory)) { return @() }
     $answers = foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json')) {
@@ -4756,7 +4758,7 @@ function Get-SpecrewStopAnswerAuthorizations {
         if (-not [string]::IsNullOrWhiteSpace($CampaignId) -and [string]$fact.campaign_id -cne $CampaignId) { continue }
         if (-not [string]::IsNullOrWhiteSpace([string]$fact.spent_at)) { continue }
         # Feature 203 T013 (B5F-066): used only when the human typed it.
-        if (-not (Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $fact -Purpose 'stop answer')) { continue }
+        if (-not (Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $fact -Purpose 'stop answer' -ReadOnly:$ReadOnly)) { continue }
         $fact | Add-Member -NotePropertyName path -NotePropertyValue $file -Force
         $fact
     }

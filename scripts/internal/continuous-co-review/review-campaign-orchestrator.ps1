@@ -2413,6 +2413,50 @@ function Invoke-ReviewCampaignStopAnswerLanding {
     return [pscustomobject]@{ landed = @($landed); skipped = @($skipped) }
 }
 
+function Get-ReviewCampaignStopAnswerWaitingLines {
+    # Feature 207 iteration 002 T028 (FR-078): THE LINES THE LANDING WOULD APPLY NOW, READ WITHOUT WRITING. For the
+    # preflight-only sign-off sync, which says what the sync will apply and applies nothing. The same reader, sender check
+    # and plan as Invoke-ReviewCampaignStopAnswerLanding; a line whose typed turn already landed is not waiting. A typed
+    # line that ends the review is relayed by the landing when no stop is open, and is not named here.
+    [OutputType([string[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $stop = Get-ReviewCampaignOpenStop -StoreRoot $StoreRoot -CampaignId $CampaignId
+    if ($null -eq $stop) { return @() }
+    $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerAuthorizations') -ProjectRoot $ProjectRoot
+    $stopRunId = [string](Get-ReviewAuthorityProperty -Object $stop -Name 'run_id')
+    $offered = @(Get-SpecrewStopAnswerAuthorizations -ProjectRoot $ProjectRoot -RunId $stopRunId -CampaignId $CampaignId -ReadOnly | Where-Object {
+            $null -ne $_ -and @(Get-ReviewCampaignTurnLandings -StoreRoot $StoreRoot -TurnIdentity ([string](Get-ReviewAuthorityProperty -Object $_ -Name 'turn_identity'))).Count -eq 0
+        })
+    $plan = @(Resolve-ReviewCampaignStopAnswerPlan -Answers $offered -Stop $stop -CampaignId $CampaignId `
+            -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
+    return @($plan | Where-Object { [string]$_.action -ceq 'land' } | ForEach-Object { [string]$_.answer.verdict_text })
+}
+
+function Test-ReviewCampaignAskStopAnsweredByLines {
+    # Feature 207 iteration 002 T028 (FR-078; the reviewer session's ruling of 28 Dec): A QUESTION THE CREW ASKED ABOUT THE
+    # OPEN FINDINGS IS ANSWERED, FOR THE SIGN-OFF, BY THE HUMAN'S TYPED LINES ABOUT THOSE FINDINGS. $true when the stop is
+    # the crew's question (stop kind c-judgment, stop reason "ask") and at least one finding was deferred or dropped by a
+    # typed line applied since the stop was raised; whether a blocking or major finding is still open is the caller's
+    # check. Any other stop that waits for the human's judgment (the reviewer changed its frozen copy) is not this one.
+    # The review loop itself is not changed: there the stop is closed by its own answer, as before.
+    [OutputType([bool])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [AllowNull()]$Stop)
+    if ($null -eq $Stop) { return $false }
+    if ([string](Get-ReviewAuthorityProperty -Object $Stop -Name 'stop_kind') -cne 'c-judgment' -or
+        [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'stop_reason') -cne 'ask') { return $false }
+    $raisedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $Stop -Name 'observed_at') -FieldName 'pending-pause.observed_at'
+    $dispositions = Get-ReviewCampaignFindingDispositions -StoreRoot $StoreRoot -CampaignId $CampaignId
+    foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine)) {
+        $key = [string]$finding.finding_key
+        if (-not $dispositions.ContainsKey($key)) { continue }
+        $appliedAt = ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $dispositions[$key] -Name 'observed_at') -FieldName 'finding-disposition.observed_at'
+        if ($appliedAt -ge $raisedAt) { return $true }
+    }
+    return $false
+}
+
 function Resolve-ReviewCampaignStopAnswerPlan {
     # What the landing does with each unspent typed line bound to the open stop, decided before anything is written: land,
     # superseded (spent, naming the newer line) or skip (left unspent, with a reason). The landing follows it, and the stop
