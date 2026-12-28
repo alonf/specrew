@@ -1145,6 +1145,22 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
                 (Test-ReviewCampaignDispositionAcceptsResult -HumanDispositions $HumanDispositions -CampaignId $CampaignId -RunId $newestRunId -CurrentDigest $CurrentDigest)) {
                 $pauseQuiets = $false
             }
+            # Feature 207 iteration 002, review round 1 (finding-26d63f117f511726): THE THIRD RELEASING SHAPE. Since T006
+            # (FR-064) a findings result releases the sign-off when the campaign's ledger holds none of its blocking or
+            # major findings open: the human deferred or dropped each by a typed line. Those lines are the answer to the
+            # stop of the round that reported them, and they are written outside the reviewed files, so the stop is still
+            # on the current files; the review loop reads it as closed and this guard did not, and the sign-off said a
+            # decision was outstanding before it reached the ledger check below. With the ledger not read ($null) the
+            # stop holds, as before. A finding answered `fix`, or one whose disposition has no stored line, is open in
+            # the ledger and keeps the stop. Only the budget stop is released this way: it is the one stop that is about
+            # the open findings, and the review loop closes it by the same rule (Get-ReviewCampaignOpenStop). A stop of
+            # another kind asks something else and holds until its own answer.
+            elseif ([string](Get-ReviewAuthorityProperty -Object $PendingPause -Name 'stop_kind') -ceq 'a-budget-spent' -and
+                (Test-ReviewCampaignResultIsCompleteCurrent -Result $newest -CurrentDigest $CurrentDigest) -and
+                [string]$newest.verdict -ceq 'findings' -and $null -ne $LedgerOpenFindingKeys -and
+                -not (Test-ReviewCampaignResultHasGatingFindingOpen -Result $newest -LedgerOpenFindingKeys $LedgerOpenFindingKeys)) {
+                $pauseQuiets = $false
+            }
         }
     }
     if ($pauseQuiets) {
