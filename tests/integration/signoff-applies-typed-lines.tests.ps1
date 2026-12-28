@@ -326,6 +326,20 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $closedSync = Invoke-FixtureSignoffSync $closed 'asked-then-closed-sync'
     Assert-True ((Get-FixtureAppliedCount $closedSync.Text) -eq 0 -and (Get-FixtureOpenCount $closed) -eq 3 -and (Get-FixtureStampedCount $closed) -eq 0) ("the sync applies none of them ({0} applied, {1} open, {2} stamped)" -f (Get-FixtureAppliedCount $closedSync.Text), (Get-FixtureOpenCount $closed), (Get-FixtureStampedCount $closed))
     Assert-True ($closedSync.ExitCode -ne 0 -and $closedSync.Text -notmatch '"pending_verdict_approval_phrase": "approved for review-signoff"') ("and the sign-off is not offered with the findings open (exit {0}, reason '{1}')" -f $closedSync.ExitCode, (Get-FixtureGateReason $closedSync.Text))
+
+    Write-Host ''
+    Write-Host '  --- 7. a request in the human''s own words, with no finding deferred, answers the crew''s question and does not open the sign-off (pinned) ---'
+    # What a real-host walk of this iteration showed: the human's ordinary request is stored as the answer to the crew's
+    # question, and the sign-off sync applies it. The question is then answered. The findings are not, and the gate
+    # decides in the same sync: a request is never the human's decision on an open major finding.
+    $request = New-FixtureAskProject 'asked-a-request-only'
+    Send-FixtureTypedLine $request 'Bring me the review sign-off.'
+    $requestSync = Invoke-FixtureSignoffSync $request 'asked-a-request-only-sync'
+    Assert-True ((Get-FixtureAppliedCount $requestSync.Text) -eq 1 -and (Get-FixtureStampedCount $request) -eq 1 -and $null -eq (Get-FixtureOpenStop $request)) ("the sync applies the sentence as the answer to the crew's question, and the question is closed ({0} applied, {1} stamped)" -f (Get-FixtureAppliedCount $requestSync.Text), (Get-FixtureStampedCount $request))
+    Assert-True ((Get-FixtureOpenCount $request) -eq 3) ("the three major findings stay open in the finding ledger ({0} open)" -f (Get-FixtureOpenCount $request))
+    Assert-True ($requestSync.ExitCode -ne 0 -and (Get-FixtureGateReason $requestSync.Text) -ceq 'complete-current-actionable-findings' -and $requestSync.Text -notmatch '"pending_verdict_approval_phrase": "approved for review-signoff"') ("the sign-off is refused in the same sync and is not offered (exit {0}, reason '{1}')" -f $requestSync.ExitCode, (Get-FixtureGateReason $requestSync.Text))
+    $requestNamed = @($findingIds | Where-Object { $requestSync.Text -match ('Not covered \(still open\): ' + [regex]::Escape($_)) }).Count
+    Assert-True ($requestNamed -eq 3 -and [string]::IsNullOrWhiteSpace((Get-FixturePacketFile $request))) ("the refusal names each open finding, and no sign-off stop is written ({0} of 3 named)" -f $requestNamed)
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState
