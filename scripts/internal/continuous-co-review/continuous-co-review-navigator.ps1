@@ -1176,7 +1176,9 @@ function Build-ReviewCampaignStopAgentDirective {
     $lines.Add('A review stop is waiting for the human''s typed line. Render the block above verbatim and STOP. Never answer it for them and never send one of its lines yourself; their typed line is the answer, and the next review launch reads it.') | Out-Null
     # Fix 4 (maintainer classification 2026-11-09): the stop replaced the round request, and with it this sentence went.
     # It stays the rule: the loop's rounds are the crew's to run within the budget, and the human is never asked for one.
-    $lines.Add('Running review rounds within the approved budget is your job: never ask the human for a round. Once the stop is answered, the next launch goes on by itself.') | Out-Null
+    # Feature 207 iteration 002 T027 (FR-077): the note says what applies the human's typed lines (since T028, FR-078, the
+    # sign-off sync as well as the review command) and that the review command starts a round only if one is due.
+    $lines.Add('Running review rounds within the approved budget is your job: never ask the human for a round. The human''s typed lines are applied by the next review command or by the sign-off sync, whichever runs first; the review command starts a round only if one is due.') | Out-Null
     $crossingId = [string](Get-ReviewCampaignCrossingField -Crossing $PendingCrossing -Name 'crossing_id')
     $crossingTo = [string](Get-ReviewCampaignCrossingField -Crossing $PendingCrossing -Name 'to_boundary')
     if ([string]::IsNullOrWhiteSpace($crossingTo)) { $crossingTo = [string](Get-ReviewCampaignCrossingField -Crossing $PendingCrossing -Name 'working_boundary') }

@@ -2547,7 +2547,9 @@ function Get-ReviewCampaignStopStoredAnswerLines {
     foreach ($step in @(Resolve-ReviewCampaignStopAnswerPlan -Answers $answers -Stop $Stop -CampaignId $CampaignId -OpenFindings $OpenFindings)) {
         $typed = [string]$step.answer.verdict_text
         switch ([string]$step.action) {
-            'land' { $lines.Add(('Your line "{0}" is recorded and is applied at the next review launch.' -f $typed)) | Out-Null }
+            # Feature 207 iteration 002 T027 (FR-077): names both things that apply the line; since T028 (FR-078) the
+            # sign-off sync applies stored typed lines as the review command does.
+            'land' { $lines.Add(('Your line "{0}" is recorded. It is applied at the next review launch or at the sign-off, whichever comes first.' -f $typed)) | Out-Null }
             'superseded' { $lines.Add(('Your line "{0}" is replaced by the newer line you typed for the same finding.' -f $typed)) | Out-Null }
             default {
                 # Feature 207 E184: a follow-up or an unknown id is said as such, in the crew's words.
