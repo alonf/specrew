@@ -667,7 +667,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$fail = 0; foreach ($s in @('tests/integration/lifecycle-walk-older-beta.tests.ps1','tests/integration/lifecycle-walk-moved-conversation.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 walk on a stored older project FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+        "$fail = 0; foreach ($s in @('tests/integration/lifecycle-walk-older-beta.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 walk on a stored older project FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
       "timeout_seconds": 1500,
       "env_refs": [
@@ -691,7 +691,40 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 207 iteration 002 T015 (FR-048), the lifecycle walk on a stored project of an older release, in a lane of its own (the walk lane is not raised). tests/fixtures/beta44 holds a project as the released 0.40.0-beta44 left it after one whole feature, as plain files; the suite lays it down in a temporary folder with the git state made there, puts this tree's scripts over it, and the walk's first layer takes a second feature through the lifecycle on Claude Code's record shape, with the workshop settled at intake. The project carries a step record left at the older feature's last approval, a closed iteration on a branch that was never merged, and, added by hand, an older iteration that was accepted and never closed; an installed module older than the project is made at test time, first on the module path, and must not be loaded. Private home; no real host or reviewer program can start. Measured on Windows: about 660 s with other runs beside it. T026 (FR-076), lifecycle-walk-moved-conversation, is in this lane too: on the same stored project a second feature is walked to the end of its build, the conversation file is moved away and a new conversation starts; the review round still starts, the before-implement approval it cannot check is journaled as unverified, and on Windows the round and the four crossings to the feature closeout go through in the new conversation; on a Linux with no cgroup the walk ends where the review runtime refuses, after the approval was accepted. Measured on Windows: about 500 s alone, so the lane is about 1160 s of its 1500."
+      "label": "Feature 207 iteration 002 T015 (FR-048), the lifecycle walk on a stored project of an older release, in a lane of its own (the walk lane is not raised). tests/fixtures/beta44 holds a project as the released 0.40.0-beta44 left it after one whole feature, as plain files; the suite lays it down in a temporary folder with the git state made there, puts this tree's scripts over it, and the walk's first layer takes a second feature through the lifecycle on Claude Code's record shape, with the workshop settled at intake. The project carries a step record left at the older feature's last approval, a closed iteration on a branch that was never merged, and, added by hand, an older iteration that was accepted and never closed; an installed module older than the project is made at test time, first on the module path, and must not be loaded. Private home; no real host or reviewer program can start. Measured on Windows: about 660 s with other runs beside it. Split on 2026-12-28, before the iteration's first review round: the walk with the conversation file moved is in the lane f207-i002-walk-moved. Run alone in the review's layout on a quiet machine, the two walks took 1306 s of this lane's 1500 s together, and a lane that passes its limit in a review's preflight ends the round before a reviewer starts. The limit is unchanged."
+    },
+    {
+      "command_id": "f207-i002-walk-moved",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/integration/lifecycle-walk-moved-conversation.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 walk with the conversation file moved FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 1320,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002 T026 (FR-076), the lifecycle walk with the conversation file moved away, in a lane of its own: split from f207-i002-walk-older on 2026-12-28, before the iteration's first review round. On the stored project of the older release (tests/fixtures/beta44) a second feature is walked to the end of its build, the conversation file is moved away and a new conversation starts; the review round still starts, the before-implement approval it cannot check is journaled as unverified, and on Windows the round and the four crossings to the feature closeout go through in the new conversation; on a Linux with no cgroup the walk ends where the review runtime refuses, after the approval was accepted. Measured on Windows: about 500 s alone outside the review's layout; in the layout the two walks of the undivided lane took 1306 s together, half of that is 653 s, and the limit is twice that, rounded up, 1320 s. Private home; no real host or reviewer program can start."
     }
   ]
 }
