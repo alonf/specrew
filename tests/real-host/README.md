@@ -98,6 +98,7 @@ An upgrade case walks a project with a published module, runs the candidate's `s
 4. It reads every command result the host sends back.
 5. It records hook times where the host stores them.
 6. It compares the real home's Specrew hook files, the local accounts and the Codex firewall rules before and after. A difference is exit 5.
+   In an upgrade case it also lists the real npm global and uv folders directly before and after the update. A difference ends the walk.
 7. It leaves the host by the host's own exit command.
 
 After a timeout or an unknown screen the driver ends the host through a handle it has held since the start. The host runs in a Windows job

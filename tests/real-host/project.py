@@ -12,6 +12,7 @@ import uuid
 from job import Job
 
 MACHINE_STATE = pathlib.Path(__file__).resolve().parent.parent / "support" / "real-host-machine-state.ps1"
+INSTALLS = MACHINE_STATE.with_name("real-host-installs.ps1")
 MARKER = ".specrew-real-host-root"
 NOTE = "made-by.json"  # beside each saved project
 HERE = pathlib.Path(__file__).resolve().parent
@@ -67,7 +68,13 @@ def machine_state():
     return subprocess.run(command, capture_output=True, text=True, encoding="utf8", check=True).stdout.splitlines()
 
 
-def driver_identity(folder=HERE, beside=(MACHINE_STATE,)):
+def real_installs(user_folder=None):
+    """The real npm global and uv folders, one line per file, and the versions of Squad and Spec Kit. Reads only."""
+    command = ["pwsh", "-NoProfile", "-File", str(INSTALLS), *(["-UserFolder", str(user_folder)] if user_folder else [])]
+    return subprocess.run(command, capture_output=True, text=True, encoding="utf8", check=True).stdout.splitlines()
+
+
+def driver_identity(folder=HERE, beside=(MACHINE_STATE, INSTALLS)):
     """Which driver ran: the commit, whether its files equal that commit, and a hash of the files that holds without git."""
     def git(*arguments):
         done = subprocess.run(["git", "-C", str(folder), "--no-optional-locks", *arguments], capture_output=True, text=True, encoding="utf8")

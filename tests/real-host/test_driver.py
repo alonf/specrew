@@ -661,6 +661,10 @@ class TwoModules(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = project.RunRoot(pathlib.Path(folder.name) / "r")
         self.addCleanup(self.root.close)
+        self.installs = ["version squad 1", "file 1 a", "file 1 b"]
+        listed = mock.patch.object(walk, "real_installs", side_effect=lambda: list(self.installs))
+        self.listed = listed.start()
+        self.addCleanup(listed.stop)
         self.earlier = self.pack(folder.name, "earlier", ["retro-pending-drafts"])
         self.candidate = self.pack(folder.name, "candidate")
 
@@ -727,7 +731,18 @@ class TwoModules(unittest.TestCase):
         self.assertGreater(record.pop("seconds"), 0)
         self.assertTrue(record.pop("output").endswith("the last word\n"))
         self.assertIn("the update says something", (one.folder / "update.txt").read_text(encoding="utf-8"))  # said before 4000 other characters
-        self.assertEqual(record, {"exit": 0, "changed_files": 2, "only_line_endings": 1, "candidate_in": {"SPECREW_MODULE_PATH": True, "PSModulePath": True}})
+        self.assertEqual(record, {"exit": 0, "changed_files": 2, "only_line_endings": 1, "real_installs": {"files": 2, "versions": ["squad 1"], "changes": 0}, "candidate_in": {"SPECREW_MODULE_PATH": True, "PSModulePath": True}})
+
+    def test_an_update_that_touches_the_real_installs_stops_the_walk(self):
+        self.saved()
+        one = self.second(earlier=self.earlier)
+        self.listed.side_effect = [["file 1 a", "file 1 b"], ["file 2 a", "file 1 b"]]
+        with mock.patch("builtins.print"):
+            result = one.run(self.UPDATED)
+        self.assertEqual((result["exit"], result["turns"], result["update"]["real_installs"]["changes"]), (walk.CHANGED, [], 2))
+        self.assertIn("npm or uv", result["stopped"])
+        self.assertEqual((one.folder / "installs-changes.txt").read_text(encoding="utf-8").splitlines(), ["before file 1 a", "after  file 2 a"])
+        self.assertEqual(self.git("log", "--format=%s"), ["the state before the update"])  # the update is left uncommitted, as it was found
 
     def test_an_update_that_fails_fails_the_case(self):
         self.saved(files={"ends-with": "4"})
@@ -862,6 +877,22 @@ def everything_said(folder, *earlier):
                     path.write_text(action["content"], encoding="utf-8")
                 result = Result("", False)
     return said + [{"script": file.read_text(encoding="utf-8")} for file in sorted(scripts.iterdir())] + [{"examined": " ".join(agent.model.examined)}]
+
+
+class RealInstalls(unittest.TestCase):
+    def test_the_listing_names_versions_and_sees_each_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            squad = pathlib.Path(folder) / "AppData/Roaming/npm/node_modules/@someone/squad-cli/package.json"
+            specify = pathlib.Path(folder) / "AppData/Roaming/uv/tools/specify-cli/Lib/site-packages/specify_cli-0.1.2.dist-info/METADATA"
+            for file, text in ((squad, '{"name": "@someone/squad-cli", "version": "0.9.0"}'), (specify, "x")):
+                file.parent.mkdir(parents=True)
+                file.write_text(text)
+            first = project.real_installs(folder)
+            self.assertEqual(first[:2], ["version @someone/squad-cli 0.9.0", "version specify_cli 0.1.2"])
+            self.assertEqual((len([line for line in first if line.startswith("file ")]), "missing .local/bin" in first), (2, True))
+            self.assertEqual(project.real_installs(folder), first)
+            (specify.parent / "RECORD").write_text("new")
+            self.assertEqual(len(set(project.real_installs(folder)) ^ set(first)), 1)
 
 
 class SecondFeature(unittest.TestCase):

@@ -17,7 +17,7 @@ import traceback
 from agent.kit import WORKAROUNDS, Agent
 from agent.parts import PARTS
 from fake_model import FakeModel
-from project import HERE, MODEL_KEY, RunRoot, SafetyError, driver_code, driver_identity, machine_state
+from project import HERE, MODEL_KEY, RunRoot, SafetyError, driver_code, driver_identity, machine_state, real_installs
 from records import ITEMS, Records
 from terminal import Terminal, TurnTimeout, UnknownScreen
 
@@ -172,6 +172,10 @@ def tell_apart(module, earlier):
         raise BadCase("--module and --from-module are the same module")
 
 
+class InstallsChanged(Exception):
+    """The update reached the real npm or uv folders, outside the private home."""
+
+
 class UpdateFailed(Exception):
     """The candidate's update did not end well. That is a finding about the module, not a fault of the driver."""
 
@@ -323,20 +327,31 @@ class Walk:
         self.root.check()
         self.root.check_stand_ins(env)
         named = self.root.names_module(self.module.path, env)
-        self.update_record = {"exit": None, "seconds": None, "changed_files": None, "only_line_endings": None, "candidate_in": named, "output": ""}
+        self.update_record = {"exit": None, "seconds": None, "changed_files": None, "only_line_endings": None, "real_installs": None, "candidate_in": named, "output": ""}
         wrong = [name for name, held in named.items() if not held]
         if wrong:
             raise Refused(f"{' and '.join(wrong)} does not lead to the candidate, so the update could run the earlier module")
         self.root.commit("the state before the update", env)
+        before = real_installs()
         began = time.time()
         done = self.root.specrew(self.module.path, "update", env)
+        seconds = round(time.time() - began, 1)
+        after = real_installs()
         said = done.stdout + done.stderr
         (self.folder / "update.txt").write_text(said, encoding="utf-8")
-        self.update_record.update(exit=done.returncode, seconds=round(time.time() - began, 1), output=said[-3000:])
+        self.update_record.update(exit=done.returncode, seconds=seconds, output=said[-3000:])
         self.blocked()
+        changes = [f"before {line}" for line in sorted(set(before) - set(after))] + [f"after  {line}" for line in sorted(set(after) - set(before))]
+        versions = [line.removeprefix("version ") for line in after if line.startswith("version ")]
+        self.update_record["real_installs"] = {
+            "files": len([line for line in after if line.startswith("file ")]), "versions": versions, "changes": len(changes),
+        }
+        if changes:
+            (self.folder / "installs-changes.txt").write_text("\n".join(changes), encoding="utf-8")
+            raise InstallsChanged("the real npm or uv folders changed during the update; installs-changes.txt has the lines")
         self.update_record["changed_files"], self.update_record["only_line_endings"] = self.root.commit("the update", env)
         self.event("update", **self.update_record)
-        print(f"  updated the project: exit {done.returncode}, {self.update_record['seconds']} s, {self.update_record['changed_files']} files changed")
+        print(f"  updated the project: exit {done.returncode}, {self.update_record['seconds']} s, {self.update_record['changed_files']} files changed; {self.update_record['real_installs']['files']} files of the real installs unchanged")
         if done.returncode:
             raise UpdateFailed(f"the update ended with {done.returncode}")
 
@@ -400,8 +415,11 @@ class Walk:
                 for check in [c for c in result["end"] if not c["held"]]:
                     result["exit"] = FAILED
                     print(f"  FAILED end  {check['item']}: expected {check['expected']!r}, found {check['found']!r}")
-        except (UnknownScreen, TurnTimeout, SafetyError, BadCase, NoOffer, Refused, UpdateFailed) as error:
-            codes = {UnknownScreen: UNKNOWN_SCREEN, TurnTimeout: TIMEOUT, SafetyError: UNSAFE, BadCase: BAD_CASE, NoOffer: FAILED, Refused: REFUSED, UpdateFailed: FAILED}
+        except (UnknownScreen, TurnTimeout, SafetyError, BadCase, NoOffer, Refused, UpdateFailed, InstallsChanged) as error:
+            codes = {
+                UnknownScreen: UNKNOWN_SCREEN, TurnTimeout: TIMEOUT, SafetyError: UNSAFE, BadCase: BAD_CASE, NoOffer: FAILED, Refused: REFUSED,
+                UpdateFailed: FAILED, InstallsChanged: CHANGED,
+            }
             result["exit"], result["stopped"] = codes[type(error)], str(error)
             if terminal:
                 (self.folder / "last-screen.txt").write_text(terminal.text(), encoding="utf-8")

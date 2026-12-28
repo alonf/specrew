@@ -19,13 +19,16 @@ Before 0.40.0-beta45 is released, one upgrade walk must pass: the maintainer's d
 beta44 to its feature closeout, runs the candidate's `specrew update`, and walks a second feature in a new host conversation.
 
 The driver has the parts: workarounds for each module, saved projects that name who made them, `--from-module`, the update step, and the
-second feature. The case file belongs to the 207 crew. The update step has run only with harmless stand-in modules so far.
+second feature. The case file belongs to the 207 crew.
 
 Two trials on published beta44, both on 28 December, held at every turn: a second feature in the continued conversation, and one in a new
 conversation. Neither had an update in it.
 
-After the first upgrade walk, not before: the driver itself compares the real npm global and uv folders directly before and after the update
-step. A launcher outside the repository does that for the first run. The release run must be reproducible from the repository alone.
+A first rehearsal passed on 28 December, from published beta44 to a pack of the 207 branch at 4731c02d2, with the candidate's half free of
+optional workarounds. It is not the run for the record: that one walks the 207 head that is final for the release.
+
+The comparison of the real npm global and uv folders around the update looks at their default places. A folder that was moved with an npm or
+uv setting is not seen, and nothing looks for writes to other places outside the run root, apart from the machine check's own items.
 
 ## Next slices, not started
 

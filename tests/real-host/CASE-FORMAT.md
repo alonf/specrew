@@ -113,7 +113,8 @@ For a case that starts with an earlier module, `module`, `turns` and `workaround
 facts for the earlier one, whose own result is in the folder `earlier/` when this run walked it. `blocked` and `left_running` cover both.
 `update` holds the exit state, the seconds, how many files changed (`changed_files`: what git's commit of the update holds), how many more differ
 only in line endings (`only_line_endings`: no change of the product), the end of its output (all of it
-is in `update.txt` beside the result), and `candidate_in`:
+is in `update.txt` beside the result), `real_installs`:
+how many files of the real npm and uv folders were compared around the update, the versions found, and how many lines changed, and `candidate_in`:
 whether `SPECREW_MODULE_PATH` and `PSModulePath` both led to the candidate. If one does not, nothing is updated and the exit is 8.
 
 `blocked` lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program, arguments and time. It is empty when there was none.
@@ -127,7 +128,7 @@ whether `SPECREW_MODULE_PATH` and `PSModulePath` both led to the candidate. If o
 | 2 | the case file or the command is wrong: nothing was started |
 | 3 | unknown screen, or the typed line was not visible: capture saved, nothing more typed |
 | 4 | not a project and home the driver created, or a program the driver could not hold: nothing typed |
-| 5 | the home hook files or the machine state changed during the run, or Specrew started a review outside the walk |
+| 5 | the home hook files or the machine state changed during the run, the update changed the real npm or uv folders, or Specrew started a review outside the walk |
 | 6 | a turn did not end in time |
 | 7 | the driver itself failed |
 | 8 | campaign authority is off in the module, or a saved project does not fit this run: no host was started |
