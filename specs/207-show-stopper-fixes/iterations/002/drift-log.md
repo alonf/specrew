@@ -2922,6 +2922,14 @@ with the finding about the closing step recorded for the maintainer's decision; 
   - `f207-i002-walk-older` was too near its limit, so `86243edf0` splits it: the walk on the stored older
     project keeps the lane and its 1500 s, and the walk with the conversation file moved is in
     `f207-i002-walk-moved` with 1320 s (half of 1306 is 653; twice that, rounded up). The plan has 22 lanes.
+  - **Each walk's own time in the layout was not measured.** The lane runner keeps a lane's output only when the
+    lane fails, so the 1306 s is known only for the two walks together. "Half of 1306" is an estimate. What
+    supports it: the two walks took 559 and 546 s in the neighbour run of DRIFT-044 and 397.4 and 390.7 s in CI
+    run `52228612663`, 50.6 and 50.4 percent for the older-project walk. By that share the older-project walk is
+    about 660 s of its 1500 and the moved-conversation walk about 645 s of its 1320. The reviewer session's
+    line (routine): the limits hold while the first is under about 900 s and the second under about 790 s. The
+    first round's preflight runs each walk in its own lane and so measures both.
+  - The 22 text and structural suites on `9e8602c29`: 22 of 22 by exit code, the home hook files unchanged.
   - **A correction to iteration 001's DRIFT-035**, which says the engine runs the lanes on the stripped tree.
     By reading the pinned engine and a stored run record: before the lanes, the engine restores every tracked
     file of the head under a stripped path into the working tree, not the index (symbolic links and the plan
