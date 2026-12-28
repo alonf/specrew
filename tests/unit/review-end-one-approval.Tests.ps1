@@ -212,13 +212,56 @@ Describe 'Feature 207 iteration 002 T006: the human''s typed deferral of every o
     # findings result still has a blocking or major finding open read the result's own list, where a finding is open for
     # ever; the typed deferral is in the campaign's finding ledger.
     BeforeAll {
-        # What the landing of a typed `defer finding <id> to <destination>`, `drop finding <id>` or `fix finding <id>` records.
+        # The typed stop line as the prompt hook stores it and as the landing stamps it once it is applied: the record
+        # published 0.40.0-beta44 leaves under .specrew/review/stop-answer/<the stop's run>/ (field for field from a real
+        # project's records of 2026-12-25; the writer and the stamp have not changed since). Returns the reference the
+        # landing gives the finding's disposition. -Unspent: stored and never applied. -Hash: a hash the text does not have.
+        function script:Add-EndStoredTypedLine([pscustomobject]$Project, [string]$Text, [string]$Turn = 'turn-answer-1', [string]$CampaignId = $script:Campaign, [switch]$Unspent, [string]$Hash = '') {
+            $textHash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text)))).ToLowerInvariant()
+            if (-not [string]::IsNullOrWhiteSpace($Hash)) { $textHash = $Hash }
+            $reference = 'typed-stop-answer:' + $textHash.Substring(0, 32)
+            $words = $Text -split ' '
+            $record = [pscustomobject][ordered]@{
+                schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; authorized_by = 'unattributed-human'
+                answer = $words[0]; finding = $words[2]; argument = $(if ($words.Count -gt 4) { ($words[4..($words.Count - 1)] -join ' ') } else { '' })
+                verdict_text = $Text; response_hash = $textHash; evidence_source = 'hook-captured-user-prompt'; source_event = 'UserPromptSubmit'
+                host_kind = 'claude'; turn_identity = $Turn; campaign_id = $CampaignId; run_id = 'run-end-stop-1'; stop_kind = 'b-dispute-or-defer'
+                observed_at = [DateTimeOffset]::UtcNow.ToString('o'); spent_at = $(if ($Unspent) { $null } else { [DateTimeOffset]::UtcNow.ToString('o') })
+                authorization_ref = $(if ($Unspent) { $null } else { $reference })
+            }
+            $directory = Join-Path (Split-Path -Parent $Project.store) 'stop-answer/run-end-stop-1'
+            New-Item -ItemType Directory -Path $directory -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $directory ('{0}-{1}-{2}.json' -f $words[0], $textHash.Substring(0, 16), $Turn)), ($record | ConvertTo-Json -Depth 8), $script:Utf8)
+            return $reference
+        }
+
+        # What the landing of a typed `defer finding <id> to <destination>`, `drop finding <id>` or `fix finding <id>` records:
+        # the stored line, stamped, and the finding's disposition naming it.
         function script:Add-EndFindingAnswer([pscustomobject]$Project, [string]$FindingId = 'finding-00000000000000a1', [string]$Answer = 'defer') {
             $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $Project.store -CampaignId $script:Campaign | Where-Object { [string]$_.finding_id -ceq $FindingId }) | Select-Object -First 1
             if ($null -eq $open) { throw "fixture: finding $FindingId is not open" }
             $argument = if ($Answer -ceq 'defer') { 'the next release' } else { '' }
+            $text = if ($Answer -ceq 'defer') { "defer finding $FindingId to $argument" } else { "$Answer finding $FindingId" }
+            $reference = script:Add-EndStoredTypedLine -Project $Project -Text $text
             $null = Add-ReviewCampaignFindingDisposition -StoreRoot $Project.store -CampaignId $script:Campaign -FindingKey ([string]$open.finding_key) `
-                -Answer $Answer -Argument $argument -AuthorizationRef 'turn-answer-1' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity 'turn-answer-1'
+                -Answer $Answer -Argument $argument -AuthorizationRef $reference -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity 'turn-answer-1'
+        }
+
+        # A disposition written straight into the store, as any process can write one: the fact is valid by its contract.
+        function script:Add-EndBareDisposition([pscustomobject]$Project, [string]$Reference, [string]$Answer = 'drop', [string]$Argument = '', [string]$Turn = 'turn-answer-1') {
+            $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $Project.store -CampaignId $script:Campaign | Where-Object { [string]$_.finding_id -ceq 'finding-00000000000000a1' }) | Select-Object -First 1
+            if ($null -eq $open) { throw 'fixture: finding-00000000000000a1 is not open' }
+            $null = Add-ReviewCampaignFindingDisposition -StoreRoot $Project.store -CampaignId $script:Campaign -FindingKey ([string]$open.finding_key) `
+                -Answer $Answer -Argument $Argument -AuthorizationRef $Reference -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity $Turn
+        }
+
+        function script:Assert-EndFindingStillHolds([pscustomobject]$Project, [string]$Because) {
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $Project.store -CampaignId $script:Campaign | Where-Object { [string]$_.finding_id -ceq 'finding-00000000000000a1' }).Count |
+                Should -Be 1 -Because $Because
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $Project.store -CampaignId $script:Campaign -ClosedByTypedLine).Count | Should -Be 0 -Because 'it is not counted as closed by a typed line either'
+            [string](script:Get-EndSignoff -Project $Project).decision | Should -BeExactly 'block' -Because $Because
+            script:Add-RecordsCommit -Project $Project
+            [string](script:Get-EndSignoff -Project $Project).decision | Should -BeExactly 'block' -Because ($Because + ' (after the review-record commit)')
         }
     }
 
@@ -290,5 +333,105 @@ Describe 'Feature 207 iteration 002 T006: the human''s typed deferral of every o
         Test-ReviewCampaignResultHasGatingFindingOpen -Result $result -LedgerOpenFindingKeys $nothingOpen | Should -BeFalse
         $minorOnly = [pscustomobject]@{ findings = @((script:New-EndFinding -Id 'finding-00000000000000a2' -Severity 'minor' -Title 'Typo in help text' -Location 'src/app.ps1:3')) }
         Test-ReviewCampaignResultHasGatingFindingOpen -Result $minorOnly -LedgerOpenFindingKeys $null | Should -BeFalse
+    }
+}
+
+Describe 'Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): a finding is closed by a typed line only when Specrew stored that line' {
+    # T006 let the sign-off ask the campaign's finding ledger, where a `defer finding` or `drop finding` disposition closes a
+    # finding. A disposition is a file of the review store, valid by its contract with any reference in it, so one written
+    # with no message from the human released the sign-off; before T006 the result's own open major still held it. The
+    # ledger now closes a finding only on a disposition whose reference names the typed line Specrew itself stored when the
+    # human sent it (.specrew/review/stop-answer/) and stamped when it was applied. The conversation file is not read again:
+    # a host that cleans up its transcripts must not bring a deferred finding back.
+    It 'a disposition with no stored line behind it closes nothing, at the reviewed files and after the review record' {
+        $project = script:New-EndProject -Name 'bare-drop'
+        script:Add-EndBareDisposition -Project $project -Reference 'turn-answer-1'
+        script:Assert-EndFindingStillHolds -Project $project -Because 'no line of the human is stored for this disposition'
+    }
+
+    It 'a reference in the landing''s own form, with no stored line of that text, closes nothing' {
+        $project = script:New-EndProject -Name 'bare-drop-shaped-reference'
+        script:Add-EndBareDisposition -Project $project -Reference ('typed-stop-answer:' + ('ab' * 16))
+        script:Assert-EndFindingStillHolds -Project $project -Because 'the reference names a line that was never stored'
+    }
+
+    It 'a stored line that names another finding closes nothing' {
+        $project = script:New-EndProject -Name 'line-for-another-finding'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text 'drop finding finding-00000000000000a2'
+        script:Add-EndBareDisposition -Project $project -Reference $reference
+        script:Assert-EndFindingStillHolds -Project $project -Because 'the human dropped another finding'
+    }
+
+    It 'a stored line that says fix does not prove a drop' {
+        $project = script:New-EndProject -Name 'line-says-fix'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text 'fix finding finding-00000000000000a1'
+        script:Add-EndBareDisposition -Project $project -Reference $reference
+        script:Assert-EndFindingStillHolds -Project $project -Because 'the human asked for a fix'
+    }
+
+    It 'a stored deferral to one destination does not prove a deferral to another' {
+        $project = script:New-EndProject -Name 'line-other-destination'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text 'defer finding finding-00000000000000a1 to the next release'
+        script:Add-EndBareDisposition -Project $project -Reference $reference -Answer 'defer' -Argument 'never'
+        script:Assert-EndFindingStillHolds -Project $project -Because 'the destination is not the one the human typed'
+    }
+
+    It 'a stored line whose text no longer has its recorded hash closes nothing' {
+        $project = script:New-EndProject -Name 'line-text-changed'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text 'drop finding finding-00000000000000a1' -Hash ('cd' * 32)
+        script:Add-EndBareDisposition -Project $project -Reference $reference
+        script:Assert-EndFindingStillHolds -Project $project -Because 'the stored text is not the text that was hashed'
+    }
+
+    It 'a stored line of another review closes nothing' {
+        $project = script:New-EndProject -Name 'line-other-campaign'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text 'drop finding finding-00000000000000a1' -CampaignId 'cmp-demo-i006'
+        script:Add-EndBareDisposition -Project $project -Reference $reference
+        script:Assert-EndFindingStillHolds -Project $project -Because 'the line answered another iteration''s review'
+    }
+
+    It 'a stored line of another turn closes nothing' {
+        $project = script:New-EndProject -Name 'line-other-turn'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text 'drop finding finding-00000000000000a1' -Turn 'turn-answer-9'
+        script:Add-EndBareDisposition -Project $project -Reference $reference -Turn 'turn-answer-1'
+        script:Assert-EndFindingStillHolds -Project $project -Because 'the disposition names a turn the stored line is not from'
+    }
+
+    It 'a stored line that was never applied closes nothing' {
+        $project = script:New-EndProject -Name 'line-unspent'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text 'drop finding finding-00000000000000a1' -Unspent
+        script:Add-EndBareDisposition -Project $project -Reference $reference
+        script:Assert-EndFindingStillHolds -Project $project -Because 'a line is applied only after its sender was checked, and this one was not applied'
+    }
+
+    It 'the finding left open is answered by the same typed line as before: once that line is stored and applied, it is closed' {
+        $project = script:New-EndProject -Name 'bare-then-typed'
+        script:Add-EndBareDisposition -Project $project -Reference 'turn-answer-1'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 1
+        script:Add-EndFindingAnswer -Project $project -Answer 'drop'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+    }
+
+    It 'the records published 0.40.0-beta44 leaves for a typed deferral still close the finding (pinned)' {
+        $project = script:New-EndProject -Name 'beta44-records'
+        script:Add-EndFindingAnswer -Project $project
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign -ClosedByTypedLine).Count | Should -Be 1
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+    }
+
+    It 'a line typed twice: the first is stamped as replaced, and the second still closes the finding (pinned)' {
+        $project = script:New-EndProject -Name 'typed-twice'
+        $text = 'defer finding finding-00000000000000a1 to the next release'
+        $reference = script:Add-EndStoredTypedLine -Project $project -Text $text -Turn 'turn-answer-2'
+        # The first line's record, as the landing stamps a replaced line.
+        $first = script:Add-EndStoredTypedLine -Project $project -Text $text -Turn 'turn-answer-1'
+        $firstPath = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $project.store) 'stop-answer/run-end-stop-1') -Filter '*turn-answer-1.json')[0].FullName
+        $record = Get-Content -LiteralPath $firstPath -Raw | ConvertFrom-Json
+        $record.authorization_ref = 'superseded-by:' + $first
+        [IO.File]::WriteAllText($firstPath, ($record | ConvertTo-Json -Depth 8), $script:Utf8)
+        script:Add-EndBareDisposition -Project $project -Reference $reference -Answer 'defer' -Argument 'the next release' -Turn 'turn-answer-2'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0
     }
 }
