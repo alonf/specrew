@@ -398,6 +398,95 @@ $kept = @(Restore-SpecrewSyncCopySnapshot -ProjectRoot $Root -Snapshot $toPutBac
     $byHandBefore = Get-FixtureFileHash (Join-Path $byHand.root $planRelative)
     $byHandResult = Invoke-FixtureRestore $byHand -SyncWrites 'plan.md' -EditedAfter 'by-hand-back'
     Assert-True ($byHandResult.planHash -ceq $byHandBefore -and @($byHandResult.kept).Count -eq 0) 'pinned: a file somebody already put back to what it was is left alone and not reported'
+
+    Write-Host ''
+    Write-Host '  group 6: an edit saved while the sync writes the copies forward is kept too (review round 2, finding-c29032ccadd66368 still open)'
+    # Round 1's fix learned what the sync wrote by reading both copies before the write and again after it, and took every
+    # difference for the sync's own write. A save by somebody else that landed between those two reads was therefore taken
+    # for a write of the sync, and the refusal put the old bytes back over it. Group 5 could not see that: it edits only
+    # after the second read. Here the product's own steps run, the truth gate with its write forward and then the
+    # put-back, and the save lands inside the write forward: the product's line writer is wrapped, with its own parameters
+    # passed through unchanged, and the first time it is called for plan.md the other file gains a line first.
+    $gateDriver = Join-Path $Work 'gate-driver.ps1'
+    [IO.File]::WriteAllText($gateDriver, @'
+param([string]$RepoRoot, [string]$Root, [string]$Feature, [string]$Iteration, [string]$SaveInto, [string]$SaveWhen)
+. (Join-Path $RepoRoot 'scripts/internal/sync-boundary-state.ps1')
+$ErrorActionPreference = 'Stop'
+$utf8 = [Text.UTF8Encoding]::new($false)
+$iterationRoot = Join-Path $Root "specs/$Feature/iterations/$Iteration"
+$script:saveWhen = $SaveWhen
+$script:lineWriter = ${function:Set-SpecrewMarkdownMetadataLine}
+$script:saveInto = $SaveInto
+$script:saved = $false
+$script:lineWriterCalls = New-Object System.Collections.Generic.List[string]
+function Set-SpecrewMarkdownMetadataLine {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Label,
+        [Parameter(Mandatory = $true)][string]$Value
+    )
+    $script:lineWriterCalls.Add(((Split-Path -Leaf $Path) + ':' + $Label)) | Out-Null
+    $saveNow = { $script:saved = $true; $target = Join-Path (Split-Path -Parent $Path) $script:saveInto; [IO.File]::WriteAllText($target, ([IO.File]::ReadAllText($target) + "A line the human saved while the sync ran.`n"), [Text.UTF8Encoding]::new($false)) }
+    $isPlan = ((Split-Path -Leaf $Path) -ceq 'plan.md')
+    if ($script:saveInto -and -not $script:saved -and $isPlan -and $script:saveWhen -cne 'after-the-write') { & $saveNow }
+    $written = & $script:lineWriter @PSBoundParameters
+    if ($script:saveInto -and -not $script:saved -and $isPlan -and $script:saveWhen -ceq 'after-the-write') { & $saveNow }
+    $written
+}
+$writes = New-Object System.Collections.Generic.List[object]
+$refusal = ''
+try { Invoke-SpecrewIterationStateTruthGate -ProjectRoot $Root -BoundaryType 'review-signoff' -FeatureRef $Feature -IterationNumber $Iteration -CopyWrites $writes 3>$null | Out-Null }
+catch { $refusal = [string]$_.Exception.Message }
+$afterGate = @{}
+foreach ($name in @('state.md', 'plan.md')) { $afterGate[$name] = [IO.File]::ReadAllText((Join-Path $iterationRoot $name)) }
+$kept = @(Restore-SpecrewSyncCopySnapshot -ProjectRoot $Root -Snapshot $writes.ToArray() -BoundaryType 'review-signoff' 3>$null | ForEach-Object { [string]$_ })
+[pscustomobject]@{
+    kept = @($kept); saved = [bool]$script:saved; refused = (-not [string]::IsNullOrWhiteSpace($refusal))
+    calls = @($script:lineWriterCalls)
+    stateAfterGate = [string]$afterGate['state.md']; planAfterGate = [string]$afterGate['plan.md']
+} | ConvertTo-Json -Compress
+'@, $utf8)
+    function Invoke-FixtureGate($Project, [string]$SaveInto = '', [string]$SaveWhen = '') {
+        $out = @(& pwsh -NoProfile -NonInteractive -File $gateDriver -RepoRoot $repoRoot -Root $Project.root -Feature $feature -Iteration $next -SaveInto $SaveInto -SaveWhen $SaveWhen 2>&1 | ForEach-Object { [string]$_ })
+        if ($LASTEXITCODE -ne 0) { throw ('the gate driver failed: ' + ($out -join ' ')) }
+        $json = $out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1 | ConvertFrom-Json
+        [pscustomobject]@{
+            kept = @($json.kept | Where-Object { $_ }); saved = [bool]$json.saved; refused = [bool]$json.refused; calls = @($json.calls | Where-Object { $_ })
+            stateAfterGate = [string]$json.stateAfterGate; planAfterGate = [string]$json.planAfterGate
+            plan = [IO.File]::ReadAllText((Join-Path $Project.root $planRelative)); state = [IO.File]::ReadAllText((Join-Path $Project.root $stateRelative))
+            planHash = Get-FixtureFileHash (Join-Path $Project.root $planRelative); stateHash = Get-FixtureFileHash (Join-Path $Project.root $stateRelative)
+        }
+    }
+
+    # The control: the same steps with no save. It shows what the sync writes in this fixture, and that the wrapped line
+    # writer changes nothing by itself.
+    $gateControl = Copy-FixtureProject $carried 'gate-control'
+    $controlPlanBefore = Get-FixtureFileHash (Join-Path $gateControl.root $planRelative); $controlStateBefore = Get-FixtureFileHash (Join-Path $gateControl.root $stateRelative)
+    $controlPlanTextBefore = [IO.File]::ReadAllText((Join-Path $gateControl.root $planRelative)); $controlStateTextBefore = [IO.File]::ReadAllText((Join-Path $gateControl.root $stateRelative))
+    $controlResult = Invoke-FixtureGate $gateControl
+    Assert-True ($controlResult.planAfterGate -cne $controlPlanTextBefore -and $controlResult.stateAfterGate -ceq $controlStateTextBefore) ("the fixture: the write forward changes plan.md and leaves state.md as it is (line writer calls: {0})" -f ($controlResult.calls -join ', '))
+    Assert-True ($controlResult.planHash -ceq $controlPlanBefore -and $controlResult.stateHash -ceq $controlStateBefore -and @($controlResult.kept).Count -eq 0 -and -not $controlResult.saved) 'the control: with no save, the put-back leaves both files as they were, byte for byte, and reports nothing kept'
+
+    $savedDuring = Copy-FixtureProject $carried 'gate-saved-during'
+    $savedPlanBefore = Get-FixtureFileHash (Join-Path $savedDuring.root $planRelative)
+    $savedResult = Invoke-FixtureGate $savedDuring -SaveInto 'state.md'
+    Assert-True ($savedResult.saved -and $savedResult.stateAfterGate.Contains($humanLine)) 'the fixture: the save landed in state.md while the sync was writing the copies forward'
+    Assert-True ($savedResult.state.Contains($humanLine)) 'a file the sync did not write, saved by somebody while the sync wrote the other one, keeps the edit after the put-back (state.md)'
+    Assert-True ($savedResult.state -ceq $savedResult.stateAfterGate) 'the put-back does not touch that file at all: it holds what it held before the put-back'
+    Assert-True (@($savedResult.kept).Count -eq 0) ("the put-back does not name it: it was never the sync's to put back (found '{0}')" -f (@($savedResult.kept) -join ','))
+    Assert-True ($savedResult.planHash -ceq $savedPlanBefore) 'the file the sync did write, which nobody touched, is put back as it was, byte for byte (plan.md)'
+
+    # The same for the file the sync does write: a save that lands right after the sync's own write of it, still inside
+    # the write forward. It was taken for part of the sync's write, and the put-back took it out with the sync's line.
+    $savedAfterWrite = Copy-FixtureProject $carried 'gate-saved-after-write'
+    $afterWriteStateBefore = Get-FixtureFileHash (Join-Path $savedAfterWrite.root $stateRelative)
+    $afterWriteResult = Invoke-FixtureGate $savedAfterWrite -SaveInto 'plan.md' -SaveWhen 'after-the-write'
+    Assert-True ($afterWriteResult.saved -and $afterWriteResult.planAfterGate.Contains($humanLine)) 'the fixture: the save landed in plan.md right after the sync wrote it, while the sync was still writing the copies forward'
+    Assert-True ($afterWriteResult.plan.Contains($humanLine)) 'a file the sync wrote, saved by somebody right after that write, keeps the edit after the put-back (plan.md)'
+    Assert-True ($afterWriteResult.plan -ceq $afterWriteResult.planAfterGate) 'it is left exactly as it is, the line the sync wrote included'
+    Assert-True ((@($afterWriteResult.kept) -join ',') -ceq 'plan.md') ("the put-back says which file it kept (found '{0}')" -f (@($afterWriteResult.kept) -join ','))
+    Assert-True ($afterWriteResult.stateHash -ceq $afterWriteStateBefore) 'the other file, which nobody touched, is unchanged'
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState
