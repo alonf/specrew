@@ -85,6 +85,15 @@ def expectation_fault(expect):
     for pattern, wanted in expect.get("count", {}).items():
         if type(wanted) is not int or ".." in pattern or pattern.startswith("/") or ":" in pattern:
             return f"count {pattern}: needs a number, and a pattern inside the project"
+    for name, wanted in expect.get("files", {}).items():
+        if not wanted or set(wanted) - {"exists", "absent", "min_bytes"}:
+            return f"files {name}: needs exists, absent or min_bytes"
+    for wanted in expect.get("json", []):
+        if set(wanted) != {"file", "key", "equals"}:
+            return "json: needs file, key and equals"
+    for wanted in expect.get("jsonl", []):
+        if "file" not in wanted or not {"count", "added", "last"} & set(wanted) or set(wanted) - {"file", "list", "match", "count", "added", "last"}:
+            return "jsonl: needs file, and count, added or last"
     return None
 
 
@@ -117,6 +126,7 @@ def load_case(name):
         need(("step" in offered) != ("file" in offered) and "pattern" in offered, f"{label}: offered needs pattern, and step or file")
         for value in offered.get("fill", {}).values():
             need(isinstance(value, str) or (set(value) == {"pattern"} and is_pattern(value["pattern"])), f"{label}: fill needs a text or a pattern")
+        need("offered" not in turn or "file" in offered or turn is not case["turns"][0], f"{label}: no step has run in this case yet, so none has offered a line")
         need("approve" not in turn or turn["approve"] in STAGES, f"{label}: unknown stage")
         need("\n" not in turn.get("say", "") + turn.get("with", ""), f"{label}: one line only")
         for part in parts_of(turn):

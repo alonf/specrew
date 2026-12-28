@@ -68,7 +68,7 @@ Each turn has an `id`, one human input (`say`, `approve` or `offered`), an `agen
   driver types what the product itself offered. `pattern` is a regular expression, searched in the newest output of a `step` or in a
   `file`. Exactly one distinct line must match, or the run ends with nothing typed. `fill` gives the values for its `<placeholders>`. For a
   value that only the product knows, such as a finding's id, give `{"pattern": "finding-[0-9a-f]{16}"}`: it is searched in the same output and
-  must fit exactly one value.
+  must fit exactly one value. Only steps of this same case count, not those of the case it starts from.
 - `reviewer`: what the scripted reviewer reports in this turn, for example `{"findings": [{"severity": "major"}]}`. Without it the
   reviewer finds nothing.
 - `agent`: the name of an agent part. Several can be listed and run in order. Each command in a part has a step name.

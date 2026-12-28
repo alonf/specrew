@@ -535,9 +535,9 @@ class RunRootRules(unittest.TestCase):
 
 
 class CaseRules(unittest.TestCase):
-    def load(self, turn):
+    def load(self, *turns):
         with tempfile.TemporaryDirectory() as folder:
-            case = {"schema": 1, "id": "sample-case", "start": {"from": "new"}, "turns": [{"id": "one", **turn}]}
+            case = {"schema": 1, "id": "sample-case", "start": {"from": "new"}, "turns": [{"id": f"t{n}", **turn} for n, turn in enumerate(turns)]}
             (pathlib.Path(folder) / "sample-case.json").write_text(json.dumps(case))
             walk.CASE_FOLDERS.append(pathlib.Path(folder))
             try:
@@ -564,13 +564,22 @@ class CaseRules(unittest.TestCase):
             {"say": "x", "expect": {"steps": {"sync": {"says": "("}}}},
             {"say": "x", "expect": {"count": {"../*": 0}}},
             {"say": "x", "expect": {"count": {"*.md": "none"}}},
+            {"say": "x", "expect": {"files": {"a.txt": {"count": 0}}}},
+            {"say": "x", "expect": {"files": {"a.txt": {}}}},
+            {"say": "x", "expect": {"json": [{"file": "a.json", "key": "b"}]}},
+            {"say": "x", "expect": {"jsonl": [{"file": "a.jsonl", "counts": 1}]}},
             {"offered": {**offered, "fill": {"id": {"regex": "x"}}}},
             {"offered": {**offered, "fill": {"id": {"pattern": "("}}}},
         ):
             with self.subTest(turn=turn), self.assertRaises(walk.BadCase):
-                self.load(turn)
+                self.load({"say": "x"}, turn)
         self.load({"say": "x", "expect": {"steps": {"sync": {"exit": 1, "says": "refused"}}, "count": {"{iteration}/*.pending": 0}}})
-        self.load({"offered": {**offered, "fill": {"id": {"pattern": "finding-[0-9a-f]{16}"}}}})
+        self.load({"say": "x"}, {"offered": {**offered, "fill": {"id": {"pattern": "finding-[0-9a-f]{16}"}}}})
+
+    def test_the_first_turn_cannot_type_what_a_step_offered(self):
+        with self.assertRaises(walk.BadCase):  # no step has run in this case, whatever ran in the one it starts from
+            self.load({"offered": {"step": "review", "pattern": "x"}})
+        self.load({"offered": {"file": "a.md", "pattern": "x"}})
 
     def test_a_set_with_a_missing_folder_is_refused(self):
         known = walk.CASE_FOLDERS[:]
