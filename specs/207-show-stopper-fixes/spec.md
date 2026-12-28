@@ -177,6 +177,27 @@ found (DRIFT-036).
 
 It is FR-074, at 0.5, and the iteration's cap is 22.25.
 
+**The eleventh decision, on the release walk.** The walk on a stored older project does not take the real upgrade
+path (iteration 002's drift log, DRIFT-036, the tenth thing). The CI speed crew tried the path by hand and is
+building it into its real-host driver. The reviewer session put the question to the maintainer in its own window,
+quoted as it relayed it:
+
+"Decision for you: should the upgrade walk be required before beta45 is released? - Yes (I recommend): one run,
+about 50 minutes on a quiet machine. It tests the step every one of your projects will take, and a failure there
+is one you would otherwise meet on the desktop. - No: it runs when ready, for information, and does not hold the
+release."
+
+The maintainer's word, typed in the reviewer session's window at 00:47:57 local on 2026-12-28
+(2026-12-27T22:47:57Z) and relayed with that time:
+
+"Yes"
+
+The walk: the published 0.40.0-beta44 takes a project to its feature closeout; the candidate's update command runs
+on that project; a second feature then starts under the candidate and goes through all nine stages, once. It is
+one more required run in the release walk of FR-048, and its result is named in the release text. It adds no
+requirement to the product, and no gate, form or typed line. What it adds to the iteration's size is not decided
+(iteration 002's drift log, DRIFT-040).
+
 **What changes in this specification.**
 
 - **New**: FR-059 to FR-074, under "Amendment 3" in the requirements below.

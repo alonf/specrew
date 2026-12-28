@@ -61,7 +61,7 @@ The entries are recorded in `drift-log.md` (DRIFT-001) and, for E216 and E217, i
 | T020 | The closeout guidance no longer tells the agent to set the state file to complete before the closeout sync, which the closeout gate refuses; a text change only, found first and reproduced in the task's first commit (the scratch walk's finding 4) | FR-071 | US3 | 0.25 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
 | T021 | The validator no longer fails an executing iteration for a missing phase line or iteration status line in state.md, which no writer writes; a mislabelled line and a missing scaffold field still fail; the one older case that asserts the removed rule is changed (iteration 002's DRIFT-013; joined on 2026-12-27 by the maintainer's decision) | FR-072 | US3 | 0.5 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/**, .specrew/verification-plan.json | done | Claude | 0.5 | |
 | T022 | `specrew init` no longer stops when the GitHub command-line tool (gh) is not installed: the decision moves into a function beside the dependency check, a missing gh is printed as optional and not under the required heading, a missing or outdated required tool still stops init; a suite calls the function without running init (iteration 002's DRIFT-033; joined on 2026-12-27 by the maintainer's decision) | FR-073 | US3 | 0.5 | Implementer | scripts/specrew-init.ps1, scripts/init/preflight.ps1, tests/**, .specrew/verification-plan.json | done | Claude | 0.5 | |
-| T023 | On a second feature the line the specify refusal offers works when the spec is already written: the features a workshop question may belong to are built by one function in the conformance provider, which also offers the feature the project's feature record names; a suite calls the function and the resolve, and the walk on the stored older project takes the spec-first order (iteration 002's DRIFT-036; joined on 2026-12-27 by the maintainer's decision) | FR-074 | US3 | 0.5 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/**, .specrew/verification-plan.json | planned | Claude | | |
+| T023 | On a second feature the line the specify refusal offers works when the spec is already written: the features a workshop question may belong to are built by one function in the conformance provider, which also offers the feature the project's feature record names; a suite calls the function and the resolve, and the walk on the stored older project takes the spec-first order (iteration 002's DRIFT-036; joined on 2026-12-27 by the maintainer's decision) | FR-074 | US3 | 0.5 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/**, .specrew/verification-plan.json | done | Claude | 0.5 | |
 
 **Totals.** The fixes T001 to T006, T008, T010, T011, T020, T021, T022 and T023: 12.25. The walk and the release
 text T012 to T016: 7.5. The UTC rule T017 and T019: 2.5. Together 22.25 of 22.25. The numbers T007, T009 and T018 are not in
@@ -139,6 +139,14 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
   "207: add it"
   A first form of the line, 29 seconds earlier, had a typing slip; the reviewer session relayed both (spec.md,
   the tenth decision). It is T023 (FR-074), test first. It covers that one fix only.
+- **The upgrade walk is required before the release.** The reviewer session asked the maintainer whether the
+  walk of the real upgrade path must pass before beta45 is released ("Decision for you: should the upgrade walk
+  be required before beta45 is released? ..."). The maintainer's word, typed in the reviewer session's window
+  at 00:47:57 local on 2026-12-28 and relayed with that time:
+  "Yes"
+  It is one more required run in T014 and its result in T016's release text (spec.md, the eleventh decision;
+  DRIFT-040). It adds no product requirement. What it adds to T014's size is not decided; this plan's numbers
+  are unchanged until it is.
 - **The word to continue, and the size.** The maintainer's words, typed in the crew's window at 02:20 local on
   2026-12-27 (spec.md, the eighth decision):
   "The owner says yes: continue the remaining iteration 002 tasks in planned order, starting with fast-walk then

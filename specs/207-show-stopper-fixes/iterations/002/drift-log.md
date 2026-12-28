@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 38
-**Resolution rate**: 89% (34/38 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 40
+**Resolution rate**: 90% (36/40 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2260,6 +2260,135 @@ with the finding about the closing step recorded for the maintainer's decision; 
   system, on every push. For other files the limit is still judged only by the Windows job; the crew's push
   gate checks it before a push.
 - **Effort**: none planned; about an hour of the crew's time and one red CI run.
+
+### DRIFT-039 — T023: on a second feature the specify refusal's line works when the spec is already written (implementation record)
+
+- **Two commits**: `f85ffaecf` (the tests, red: the function suite 18 of 21; the walk on the stored project 6 of
+  22 in its first layer and 1 of 10 in the suite around it) and `31b810d28` (the fix: 21 of 21, the walk 86 of 86,
+  all nine boundaries, 10 of 10). The first item of DRIFT-036 is fixed by the second.
+- **The fix** (FR-074), one product file, `extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1`,
+  with the `.specify` mirror and its hash record in the same commit.
+  - The features that may own an open workshop question are built by one function,
+    `Get-SpecrewWorkshopFeatureCandidates`: the features whose spec is still the scaffold, as before, and the
+    feature that `.specify/feature.json` names when it has a workshop file.
+  - A feature named both ways counts once. A record that is absent, not JSON, empty, or names a folder with no
+    workshop file adds nothing and throws nothing.
+  - The resolve is not changed. A closed feature is not active, so it does not make the choice ambiguous; two
+    active features are still refused. No check is added.
+  - One difference from the project's main resolver, stated in the function's comment: the feature record is
+    not compared with the current branch here. The resolve checks each offered feature's workshop state, which
+    is what decides.
+- **The tests.**
+  - `tests/integration/workshop-candidates-name-the-created-feature.tests.ps1` (new, 21 assertions; lane
+    `f207-i002-suites` and the CI registry). It takes the two functions from the provider by its syntax tree.
+    Cases: a second feature whose spec is written; the record naming the closed feature; a feature offered
+    twice; five forms of a record that must add nothing; three spellings of the folder; two open workshops.
+  - The walk on the stored project now takes the same order as a new project's first feature: the spec, the
+    refused sync, the offered line. The order that settled the workshop at intake, which T015's commit used to
+    get past this stop, is removed from the driver. That order is now covered at function level only.
+- **The runs** (each with the home hook files unchanged, 19 files):
+  - Windows: the function suite 21 of 21; the stored-project suite 10 of 10 with the first layer 86 of 86.
+  - Linux in WSL: the function suite 21 of 21; the stored-project suite exit 0, 10 of 10, in 185 seconds; workshop-resolve-prefers-open-feature exit 0.
+  - Neighbours on `31b810d28`: 82 of 82 by exit code, 3963 seconds in sum. The list is every suite that names the provider file, the
+    structural set, and T015's list. One suite that names the provider was left out and is named here as not
+    run: `tests/continuous-co-review/unit/codex-stop-gate-fail-open.Tests.ps1` (the standing rule about Codex
+    test runs on this machine; it runs in CI).
+  - Not run locally: macOS; the suites inside the review layout.
+- **How the commits came to be.** The work on the tests began in a scratch clone at about 23:40 local on
+  2026-12-27, after the decision's words were relayed. T023 was marked in progress through the task writer at
+  00:38 local on 2026-12-28 and done at 03:12 local on 2026-12-28. The two commits were built three times: on the first push of
+  T015, then on the red push, then on the path fix (DRIFT-038); the counts above were measured on the last.
+- **Class closure**: the list of features a workshop question may belong to is one function that a suite calls
+  on every push, and the walk on the stored project types the offered line on a second feature on every push.
+- **Effort**: 0.5 as sized.
+
+### DRIFT-040 — The maintainer's answer on the upgrade walk, and what else reached the list (record; nothing built)
+
+- **The eleventh decision** (spec.md). The tenth thing DRIFT-036 lists is that the real upgrade path is not
+  walked. The reviewer session put the question to the maintainer in its own window, quoted as it relayed it:
+  "Decision for you: should the upgrade walk be required before beta45 is released? - Yes (I recommend): one
+  run, about 50 minutes on a quiet machine. It tests the step every one of your projects will take, and a
+  failure there is one you would otherwise meet on the desktop. - No: it runs when ready, for information, and
+  does not hold the release."
+  The maintainer's word, typed there at 00:47:57 local on 2026-12-28 (2026-12-27T22:47:57Z) and relayed with
+  that time:
+  "Yes"
+- **What it covers.** One more required run in the release walk (T014), and its result in the release text
+  (T016). The published 0.40.0-beta44 walks a project to its feature closeout; the candidate's update command
+  runs on that project inside the walk's private home; a second feature then starts under the candidate and goes
+  through all nine stages, once. It adds no requirement to the product, no gate, form or typed line, and it does
+  not change the order of the tasks. The case file is this crew's; the driver side is the CI speed crew's. The
+  pack for that walk must be of a head that has T023.
+- **Not decided**: what it adds to T014's size. The crew's estimate for its case file is 0.25; the reviewer
+  session puts it to the maintainer. The plan's numbers are not changed here.
+- **For the list, from the CI speed crew's trial of the upgrade** (relayed by the reviewer session, 00:46 and
+  01:15 local on 2026-12-28):
+  - The candidate's update on a project that 0.40.0-beta44 made printed "29 advisory finding(s)" about the
+    project's own files. Open questions, by reading and later: whether beta44's own update prints the same on
+    its own project, and what a person makes of 29 advisories on files they never touched.
+  - After its feature closeout a project has six uncommitted files: `.specrew/authority/exhausted-turns.jsonl`,
+    `.specrew/handoff-evidence.json`, `.squad/decisions.md`, `.squad/events/lifecycle-events.jsonl`,
+    `.squad/identity/now.md`, and `specs/<feature>/closeout-dashboard.md` (the only untracked one). The update's
+    own instructions tell people to commit first, so a person who has just closed a feature is asked to commit
+    files Specrew left behind. The first of the six is the ledger of DRIFT-036's third item. The release text
+    owes this (T016).
+- **For the list, on DRIFT-036's second item** (a stored typed-line record stops counting when the conversation
+  file is not at the stored path). The crew ran the three kinds on T023's code: the stored project, a second
+  feature walked through the build, the conversation file moved away and a new conversation started; and for
+  the deferral, the fixture of `tests/integration/signoff-after-typed-deferrals.tests.ps1`.
+  - The boundary approval of the open cycle: typing it again does not help. The review command exits 1 with
+    the reason `review-budget-verdict-not-confirmed` and says so itself ("Typing the approval again would not
+    help, because nothing is waiting for it"); the retyped line is answered with "already approved, so nothing
+    was recorded from this reply"; running the sync again opens no crossing. No review round can start. Putting
+    the file back at its path restores it.
+  - The workshop skip and the product answers: not recovered in the crew's runs. The state falls from complete
+    to active. The retyped skip is accepted, but the state stays active because the product answers' record is
+    also unconfirmed, and each turn end is blocked until the refusal cap releases it after three. Recording a
+    retyped product answer fails with the same words as the approval. The product's text also says to set the
+    unrecorded product records aside first; no command does that, and the crew did not move the files by hand.
+  - An item deferral that has landed: it survives. The finding ledger still holds nothing open, the sign-off
+    sync passes and offers the sign-off, and the stop still counts the deferral.
+  - The reviewer session is putting the first two to the maintainer as a proposal for the release after this
+    one, and owes them one number from the crew, by reading, after T023 is pushed.
+- **For the list, on DRIFT-036's eighth item** (a session counted as live). The CI speed crew walked a second
+  feature on the published 0.40.0-beta44 in a new host conversation, on a real Claude Code host with a scripted
+  model, after the first session had ended by its own exit (relayed by the reviewer session, 02:30 local on
+  2026-12-28). From the spec turn on, the sync printed in 10 turns the note that there are 2 live sessions in
+  the project and that the crossing's owner is recorded as unknown. One session was running; the note still
+  appeared about 50 minutes after the first session's last activity. A host's own exit removes no session
+  record. A second feature in the continued conversation never prints it. Nothing was blocked. So a person who
+  closes the host and starts the next feature in a new conversation is told there are two live sessions and
+  gets crossings with an unknown owner. The evidence is the CI speed crew's, outside the repository.
+- **For the list, on DRIFT-036's third item**: init, after it writes the ignore list, untracks every tracked
+  file that matches a pattern of the list, by itself; a person may not expect that. The update command writes
+  no ignore list, so a change to the list does nothing for a project that exists today. The crew's sizes by
+  reading: 0.5 for init alone with a carve-out and its tests, 0.75 with update.
+- **For the list, the first name in the scaffolded drift log** (DRIFT-038): one line and its mirror; no test
+  pins the words; 0.25 with one assertion. Whether it joins this release is the maintainer's.
+- **For the list, from a downstream project on 0.40.0-beta44** (Claude Code; relayed by the reviewer session at
+  02:08 local on 2026-12-28). One iteration's review had ended with its budget spent and ten major findings
+  the owner wanted to leave for the next iteration; to close it they were asked for three different typed
+  lines at three stops in one sitting, then three approvals.
+  1. The stop offered the line for ending the review with major findings open, which beta44 refuses. T005
+     fixes it; one more sighting for the release text.
+  2. The coverage stop fired for a one-line change to a build-configuration file (an SDK version pin) after
+     the last review: it is counted as product source moving beyond the review.
+  3. The coverage stop's text shows the human the instructions addressed to the agent; the host prints the
+     hook's text, so the human reads both those and the agent's retelling.
+  4. In the review stop's list, the sentence about a reply inside a question UI appears twice within three
+     lines.
+  5. Deferring ten findings takes ten typed lines with sixteen-character ids; there is no line for all of
+     them. A note for the ease-of-use work, not a request.
+  6. The agent told the human twice that it did not know whether two typed lines in one message are accepted.
+     The product's guidance does not say.
+  7. The same stop reached the human twice: as the agent's own description, then raised by Specrew.
+  Items 2 to 7 belong with the ease-of-use draft for the release after this one; items 3 and 4 are text only.
+- **For the CI speed crew, the cost of T015's row in CI.** The stored-project suite takes 501 and 555 seconds
+  in the registry's second shard (184 to 200 alone, in WSL), beside the first-layer walk, which went from 348
+  seconds to 492 and 541. The shard went from 549 seconds to 705 and 776; the other two take 281 to 388. The
+  two walks in different shards would take most of that back. The crew changes no workflow or shard file.
+- **Class closure**: NONE - this is a record of a decision and of findings. The decision's run is T014's.
+- **Effort**: none planned; the three runs on the moved conversation file took about an hour beside other work.
 
 <!--
   Every new ### DRIFT-... event includes:
