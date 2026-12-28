@@ -46,6 +46,10 @@ The update prints advisory lines about files that Squad and Spec Kit own; nothin
   it, the review sign-off opens with the ordinary approval. (207 E219)
 - **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, and
   the preflight-only run of the sign-off sync reports what the real run will. (207 E216)
+- **The review sign-off applies the lines you typed at the review stop**; before, only a review command did. A
+  question the crew asked you about the findings counts as answered, for the sign-off, once your lines leave no
+  blocking or major finding open. (207 FR-078)
+- **A review stop says what applies a typed line**: the next review command or the sign-off. (207 FR-077)
 
 #### Closeout and records
 
@@ -53,6 +57,9 @@ The update prints advisory lines about files that Squad and Spec Kit own; nothin
   for no approval reference on the gate's header. (207 D-8, D-10)
 - **A governance check no longer fails on a closed iteration's records.** (207 D-5)
 - **A deferral decision that names several requirements satisfies the Gap Ledger line of each.** (207 D-1)
+- **A gap the review found in a requirement whose tasks are done can be deferred**: the typed requirement deferral is
+  accepted, and a Gap Ledger line that names a requirement and a finding is satisfied by your deferral of either.
+  (207 FR-079, FR-080)
 - **The retro step leaves no `.pending` draft beside an accepted review artifact**, and a draft is not counted as
   changed source. (207 D-6)
 - **The governance check no longer fails an iteration for a missing phase line or iteration status line in

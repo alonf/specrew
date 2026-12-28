@@ -47,10 +47,12 @@ two candidates they pass without the scripted agent removing the retro scaffold'
 fix (FR-068); beta44 was walked with that step.
 
 Init without the GitHub tool (T022, FR-073) has no case file here: the driver's own test walks it. It was green on a
-pack of this branch at `50d1e8006` on 27 and 28 Dec and red on the published beta44 both times (init ended with exit 4
-and "Missing required dependencies: gh (optional but recommended)"). It was not walked on a later commit; the init code
-is the same in `50d1e8006` and `1b34100eb`. The walks of 28 Dec put a stand-in for `gh` on the PATH that is found and
-refuses, so they show init with a `gh` that refuses, not init without one.
+pack of `1b34100eb` on 28 Dec (three of three tests; init ended with exit 0 and printed "Optional tools not found
+(specrew init goes on without them):" and "All required dependencies are installed."), and red on the published beta44
+in the earlier runs (init ended with exit 4 and "Missing required dependencies: gh (optional but recommended)"). It is
+owed once more for the final commit. Its limits: Windows only; started with `--agents 'claude'` only; it shows that init
+ends well and that `.specrew` exists, not that a later stage works without `gh`. The case walks of 28 Dec put a stand-in
+for `gh` on the PATH that is found and refuses, so they show init with a `gh` that refuses, not init without one.
 
 What the published beta44 said in each red case:
 
@@ -77,9 +79,12 @@ closeout, the three script files there, the governance check 0.
 
 ## Limits
 
-- **`closed-iteration-named-is-history`**: the candidate's governance check exits 0, but the driver keeps that check's
-  output only when it fails, so the line that reports the iteration as history was not seen on a real host.
-  `tests/integration/validator-scope-closed-iterations.tests.ps1` proves the line.
+- **`closed-iteration-named-is-history`**: the candidate's governance check exits 0, but the driver kept that check's
+  output only when it failed, so the line that reports the iteration as history was not seen on a real host in the walk
+  of `73380a74f`. `tests/integration/validator-scope-closed-iterations.tests.ps1` proves the line. Since that walk one
+  key was added to the file, `"keep_output": true` beside `"exit"` in the governance expectation, so that the driver
+  keeps the output of a check that passes; the expectations are otherwise as walked. The file with the key has not been
+  walked yet: the walk on the final commit walks it.
 - **The changed-files scope of the same fix** was not walked: the stored project has one branch and no remote, so
   that check has no base to compare with. The same suite stands for it.
 - **Two steps of the scripted agent in every walk**, the candidates included:
@@ -116,5 +121,5 @@ The nine-stage walk passes through some of that code and proves none of these fi
 | `hardening-deferral-opens-closeout.json` | `58fb43cfc34bf97ff4086f9d58d69cbf491453b1366ea329adb9926047ed57bd` |
 | `typed-deferral-east-of-utc.json` | `0c6a7c21b8bd29f6212a74450442caa4ef60ffaacabf9a8bcdc8b20404b03e72` |
 | `review-override-records-nothing.json` | `b70ce5c96d23939240efd52de70b5fe15ee325b9aa29444f8b5674b7047b96d7` |
-| `closed-iteration-named-is-history.json` | `6e1eb51d5f21560d9443f0804465827ec515a54913595387771c0dd824a4a079` |
+| `closed-iteration-named-is-history.json` | `41fd3755c867cc553c3aa0c4548189a240eb6b75eba688be2be6e089fc874001` |
 | `upgrade-from-beta44.json` | `af06223cdcf52070d17972367b9b1f5811d50acf20b2f6d299a31afeaa7387aa` |

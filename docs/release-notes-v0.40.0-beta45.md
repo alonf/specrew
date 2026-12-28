@@ -44,6 +44,15 @@ rules, and the removal of five agent folders.
 - **You deferred every open finding by typed lines and the sign-off still asked for the partial sign-off line.** After
   the update the sign-off is offered with the ordinary approval. A project that already went through with the partial
   sign-off line on beta44 has nothing to do. (207 E216)
+- **You typed a deferral for each finding at a review stop, the crew asked for the sign-off, and it was refused as if
+  you had typed nothing.** Only a review command applied your lines, and none was run. After the update, ask for the
+  sign-off again: the sign-off applies the lines you typed on beta44 itself, as long as that stop is still the one
+  waiting, and you type nothing. A project that already went through with the partial sign-off line has nothing to do.
+  (207 FR-078)
+- **At the retro, the governance check asked for `defer requirement <id> to <destination>` for a gap the review had
+  found, and that line was refused with "every task that traces requirement ... is already done".** After the update
+  the check passes when your deferral of the finding itself is in `.squad/decisions.md`; otherwise type the
+  requirement line once more, and it is accepted. (207 FR-079, FR-080)
 - **The closeout was not opened for a hardening concern, and the line for deferring it was refused.** The refusal
   named two edits of the gate file and offered no line. `defer hardening <concern> to <destination>`, typed all the
   same, was answered with "already addressed or not applicable ... so there is nothing to defer". After the update
@@ -99,6 +108,13 @@ rules, and the removal of five agent folders.
   no further line. The preflight-only run of the sign-off sync now reaches the sign-off check, so it reports what the
   real run will. (207 E216)
 - **A review round starts when the conversation file of the approval is gone**; see "What is changed". (207 FR-076)
+- **The review sign-off applies the lines you typed at the review stop.** Before, only a review command applied
+  them, so a sign-off asked for right after your deferrals found every finding still open. A question the crew asked
+  you about the findings counts as answered, for the sign-off, once your lines leave no blocking or major finding
+  open. The preflight-only run of the sign-off sync writes nothing: it names the lines the sync will apply, and its
+  answer can differ from the sync's. (207 FR-078)
+- **A review stop says what applies a typed line**: the next review command or the sign-off, whichever comes first.
+  (207 FR-077)
 
 ### Closeout and records
 
@@ -109,6 +125,10 @@ rules, and the removal of five agent folders.
   named iteration. Three cases were reported: a retrospective rule, hardening rows read as still needing evidence, and
   a review record resting on a run that is no longer current. (207 D-5)
 - **A deferral decision that names several requirements satisfies the Gap Ledger line of each.** (207 D-1)
+- **A gap the review found in a requirement whose tasks are done can be deferred.** `defer requirement <id> to
+  <destination>` is accepted when every task of the requirement is done, and the decision says that the tasks were
+  done and that a gap is deferred. A Gap Ledger line that names a requirement and a finding is satisfied by your
+  deferral of either. (207 FR-079, FR-080)
 - **The retro step leaves no `.pending` draft beside an accepted review artifact**, and a draft that is there is not
   counted as changed source, so the review no longer looks out of date after the retrospective. (207 D-6)
 - **The governance check no longer fails an iteration for a missing phase line or iteration status line in
@@ -263,9 +283,9 @@ The 207 branch with iteration 2's fixes and this release's documentation on top.
     typed deferral, the hardening deferral that is recorded, the override that records nothing and the closed
     iteration named explicitly on an earlier commit of this branch (`73380a74f`). The files and each result are in
     `tests/real-host/cases/207/`.
-  - Init without `gh`, by the walk driver's own test, on 27 and 28 Dec: green on an earlier commit of this branch
-    (`50d1e8006`; the init code is the same on `1b34100eb`), and red on the published beta44, where init stopped with
-    "Missing required dependencies: gh".
+  - Init without `gh`, by the walk driver's own test: green on `1b34100eb` on 28 Dec, and red on the published beta44
+    in the earlier runs, where init stopped with "Missing required dependencies: gh". On Windows, started for Claude
+    Code only; it shows that init ends well and that `.specrew` exists, not that a later stage works without `gh`.
   - Before the tag, all of these are walked once more on the final commit.
     Its result is added here when it has run.
 - **Codex and Copilot CLI are not walked on a real host in this release.** In the real-host walk their programs are

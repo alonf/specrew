@@ -65,7 +65,8 @@
           "history"
         ],
         "governance": {
-          "exit": 0
+          "exit": 0,
+          "keep_output": true
         }
       }
     }
