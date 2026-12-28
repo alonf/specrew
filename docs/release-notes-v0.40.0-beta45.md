@@ -194,6 +194,15 @@ New in this list:
 - **A line that defers, drops or fixes a finding is recorded only while a review stop is waiting.** Typed while the
   agent is still working, or queued behind its turn, it is not recorded, and the message says so. Type it again at the
   stop that lists the finding.
+- **A stop the crew raises with a question lists the open findings and does not offer the lines that defer or drop
+  one.** Both lines are accepted there when you type them in the form a review round's stop offers.
+- **While a crew's question is unanswered, a typed reply that is no recognised line is stored as its answer**, also a
+  reply you meant for something else. Nothing tells you when it is stored. The next review command or sign-off
+  applies it, and prints "Your answer to the review stop was recorded:" with your words; that output goes to the
+  agent, so ask the agent what was recorded. There is no command to withdraw a stored line. The answer closes the
+  question and defers nothing. With the question closed, the next review command is no longer held by it and starts
+  a round when one is due: a round is left in the allowance and the files have changed since the last round, and a
+  review record written since then counts as a change.
 - **In Claude Code, Specrew's turn-end hook is slow on a real project.** It took 26 to 48 seconds each time it ran, and
   it ran twice at more than half of the turn ends. Nothing is blocked; the turn ends late.
 - **An older iteration that was accepted and never closed can stop every later review round.** By our reading of the
