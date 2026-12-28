@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 44
-**Resolution rate**: 91% (40/44 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 46
+**Resolution rate**: 91% (42/46 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done; DRIFT-045, T020 done; DRIFT-046, the walks' CI prices and the split suites lane)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2632,6 +2632,118 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: a suite on every push moves the conversation file away before the first round and walks
   the stored project to its closeout, and the function suite pins each case that must stay refused.
 - **Effort**: 0.5 as sized, the status line and the price data included.
+
+### DRIFT-045 — T020: the closeout guidance no longer tells the agent to write what the closeout gate refuses (implementation record)
+
+- **Reproduced first**, on `807e0ea43`, in a scratch clone with a private home (392 s; the home hook files
+  unchanged, 19 files). The walk's first layer took one feature to its approved retrospective. Then, as item 1
+  of the guidance said, `**Iteration Status**: complete` was written into the iteration's state.md and
+  committed, and the iteration-closeout sync was run. It ended with exit 1: "[iteration-state-truth-gate]
+  Boundary sync 'iteration-closeout' refused ... state.md for iteration 001 says Iteration Status 'complete',
+  but the last authorized boundary is 'retro' ... and no closeout is pending". The guidance asked for the state
+  that the gate refuses.
+- **Where the line really comes from**: the task writer writes `blocked`, `executing`, `ready-for-review` and
+  `not-started`, never `complete`. The sync writes `Iteration Status: complete` itself, when the closeout is
+  authorized. So an agent has no reason to write it, and one that follows the old text cannot get past the gate.
+- **Two commits**: `8d4b48ecf` (the test, red: 2 of 25) and `4a2ae0dfc` (the fix: 25 of 25). They were built
+  and run on `807e0ea43` as `2b0e3603e` and `7f8edbabe`, before T026's records commit, and moved onto
+  `ee467f6e9` with their content unchanged: the fix's change is the same by `git patch-id`, and the two fix
+  commits' trees differ only in the five record files of `ee467f6e9`.
+- **The fix** (FR-071), a change of text only: item 1 of
+  `extensions/specrew-speckit/refocus/iteration-closeout.md`, with the `.specify` copy and its hash record in
+  the same commit. It now reads: "Specrew writes `Iteration Status: complete` in state.md when the human
+  approves the closeout. Do not write it yourself: the closeout sync refuses a state.md that already says it."
+  The rest of the item is as it was. No check is added or changed. No test held the removed words.
+- **The test**: a case added to `tests/unit/crossing-mirrors.tests.ps1`, which is in the CI registry. With the
+  last authorized boundary at the retrospective, the gate refuses `Iteration Status: complete` with one issue
+  and accepts `ready-for-review`; the sync for an authorized closeout writes `complete` itself; and both copies
+  of the guidance name the line once, say that Specrew writes it when the human approves the closeout, say not
+  to write it, and say that the closeout sync refuses it.
+- **The runs** (each with the home hook files unchanged, 19 files):
+  - Windows: the suite 2 of 25 failed at the test commit; 25 of 25 at the fix.
+  - Neighbours on the fix commit as first built (`7f8edbabe`): 63 of 63 by exit code. The list is T015's
+    list of 44 with the structural set, and the suites that name the guidance, the refocus digests or the
+    crossing mirrors.
+  - On the branch tip after the move (`6e7fcb4dd`, which also holds the two commits of DRIFT-046): 16 of 16
+    by exit code. They are the task's suite, three refocus suites, the structural set (path-identity,
+    twin-copy-parity, ProviderMirrorParity, deployed-extension-integrity, specify-mirror-record, the lane
+    guard, the registry shards suite, test-home-isolation, self-leak-lint) and three suites of the
+    verification plan.
+  - Linux in WSL, on `7f8edbabe`: crossing-mirrors 25 of 25; refocus-digests,
+    extension-deploy-refocus-digests and refocus-catalog exit 0; refocus-engine failed one case, the same on
+    the pushed head before this task (see the list below).
+  - Not run locally: macOS; the suites inside the review layout; `tests/integration/refocus-dispatcher.tests.ps1`
+    (it runs the real dispatcher with no private home); the five suites that start the real host programs.
+- **For the list**:
+  - The refusal prints the time of the last approval with no zone mark ("approved 12/28/2026 03:12:28"). It is
+    text shown to a person, so the UTC rule does not forbid local time there, but nothing says which zone it is.
+  - The refocus suites (`refocus-catalog`, `refocus-channels`, `refocus-digests`, `refocus-engine`,
+    `refocus-dispatcher`) are in no workflow, no lane and not in the CI registry, so nothing runs them on a
+    push. The crew ran the first four here; it changes no workflow.
+  - `refocus-engine` fails one case on Linux ("absolute and traversal paths each warn SOURCE_CONFINED": one
+    warning where two are expected), the same on the pushed head before this task. Its fixture names a Windows
+    absolute path and a traversal written with backslashes. Read afterwards (`Test-RefocusConfinedPath`): the
+    check splits on both slashes, so the backslash traversal is refused on Linux too, and that is the one
+    warning; the Windows absolute path is not a rooted path on Linux and resolves under the project. A path
+    rooted on Linux is refused by the same line. So the fixture is Windows-shaped and the engine has no gap
+    by this reading; the suite runs in no push job.
+- **Times**: marked in progress through the task writer at 05:04 local on 2026-12-28 and done at 07:28 local.
+- **Class closure**: the case reads both copies of the guidance on every push and fails when item 1 again asks
+  for a state the gate refuses, or stops saying who writes the line.
+- **Effort**: 0.25 as sized.
+
+### DRIFT-046 — The four walks' CI prices from one run, the suites lane split in two, and when the review may start (records)
+
+- **The walks' prices** (commit `f5c09a0ea`, data only: `tests/support/f198-registry-durations.json`).
+  - Run `52228612663` on `ee467f6e9` was the first green run with the two long walks in separate shards. Its
+    three shard jobs took 332, 645 and 732 s. On `dfdc7e6cf` they took 277, 717 and 286 s.
+  - Each walk's time is from its own PASS line in that run: the older-project walk 397.4 s and the
+    moved-conversation walk 390.7 s in shard 2; the first-layer walk 473.8 s and the stored-times walk 187.0 s
+    in shard 3.
+  - The stored prices were 247.6 (first layer), 88.2 (stored times) and 452.1 (older project, measured beside
+    another walk); the moved-conversation walk had none. Shard 3 was the long one because two of its prices
+    were about half of what the walks take.
+  - The commit sets the four prices from that one run and adds one `built_from` entry that names it. With them
+    the registry estimates the three shards at 609.0, 612.2 and 612.1 s, with the first-layer walk in shard 2
+    and the other three walks in shard 3. An estimate, not a measurement: the next run's shard times are
+    reported to the reviewer session.
+  - No workflow, shard count or rule is changed; those are not the crew's.
+- **The suites lane is split** (commit `6e7fcb4dd`, `.specrew/verification-plan.json` only).
+  - In the neighbour run of DRIFT-044 the eleven suites of `f207-i002-suites` took 703 s of the lane's 720,
+    with other runs beside it. A lane that passes its limit in a review's preflight ends the round before a
+    reviewer starts.
+  - The standing rule was to split the lane when a quiet run passes 600 s, with no raise. The reviewer
+    session's ruling of 2026-12-28 (routine, clock read 07:18:44 local): "split it now, before the first
+    round, without waiting for a quiet figure ... A split costs nothing and a lane that times out in the
+    preflight costs two hours and a round. Measure both halves in your layout run and report them; no limit
+    is raised."
+  - `f207-i002-suites` keeps the five suites of T001, T021, T002, T003 and T004 (426 s in that run) and its
+    720 s limit. `f207-i002-suites-b` holds the six of T005, T006, T022, T023, T024 and T026 (277 s in that
+    run); its limit is 570 s, twice the measured time rounded up. The plan has 21 lanes.
+  - The second lane's label also describes the suites of T023, T024 and T026, which the lane ran and its label
+    did not describe.
+  - Both halves are measured in the review layout before the first round is asked for.
+- **Checked** on `6e7fcb4dd`: the 16 suites named in DRIFT-045, with the home hook files unchanged (19 files).
+  The lane guard passes: every suite is still named by a lane.
+- **When the review may start** (the reviewer session's reading, same message; routine, not an approval). The
+  maintainer's typed line of 2026-12-28 (stored 01:16:37Z) lets the review start "when the remaining
+  iteration 002 tasks are done and CI is green". T014, the real-host walk's cases, is one of those tasks. The
+  reviewer session reads it this way, so that the review and the walk do not wait on each other:
+  - For the purpose of starting the review, T014 is done when the fix cases have walked (red on the published
+    0.40.0-beta44 for the cited reason, green on a pack of the branch head) and the walked case files are
+    committed and pushed with the folder's note of what is not walked.
+  - The walk for the record is a separate, later step. It runs on the head after the review's fixes and
+    before the tag, and its result goes into the release text in a records commit.
+- **The first launch** (same message). The round starts the reviewer hosts in the order the budget grant
+  holds, Codex first. The reviewer session reads the earlier stop on Codex as a stop on test runs that drive
+  Codex in a fresh home, and a review round that starts the installed Codex as its reviewer as the product's
+  ordinary use; it tells the maintainer this reading before the launch. Its conditions: if the Codex reviewer
+  does not start, or ends with a sandbox, sign-in or setup error, the crew stops there with no retry, no
+  repair, no change of host order and no second launch, and reports the reviewer's own output; no real-host
+  walk runs during the preflight lanes; a launch that asks for a typed line is a stop.
+- **Class closure**: the lane guard fails a push that leaves a suite out of every lane, so a split cannot drop
+  one. The registry's shard suite reads the price data on every push.
+- **Effort**: none of its own; counted inside T026 and the review preparation.
 
 <!--
   Every new ### DRIFT-... event includes:

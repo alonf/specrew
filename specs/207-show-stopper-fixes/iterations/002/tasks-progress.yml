@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-28T04:56:15.4372961Z"
+updated_at: "2026-12-28T05:28:54.4248993Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -101,9 +101,9 @@ tasks:
     blocked_reason: ""
   T020:
     title: "The closeout guidance no longer tells the agent to set the state file to complete before the closeout sync, which the closeout gate refuses; a text change only, found first and reproduced in the task's first commit (the scratch walk's finding 4)"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-28T03:04:03.5837456Z"
-    completed_at: ""
+    completed_at: "2026-12-28T05:28:54.4165700Z"
     blocked_reason: ""
   T021:
     title: "The validator no longer fails an executing iteration for a missing phase line or iteration status line in state.md, which no writer writes; a mislabelled line and a missing scaffold field still fail; the one older case that asserts the removed rule is changed (iteration 002's DRIFT-013; joined on 2026-12-27 by the maintainer's decision)"
