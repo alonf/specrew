@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 43
-**Resolution rate**: 91% (39/43 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 44
+**Resolution rate**: 91% (40/44 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2537,6 +2537,101 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: NONE - a record of a decision and of the runs behind it. T026's two suites are the
   mechanism.
 - **Effort**: none planned; T026 is 0.5.
+
+### DRIFT-044 — T026: a review round still starts when the conversation file of its before-implement approval is gone (implementation record)
+
+- **Two commits**: `8c632e6f1` (the tests, red: the function suite 11 of 28, the walk 4 of 11 on Windows) and
+  `807e0ea43` (the fix: the function suite 28 of 28, the walk 24 of 24 on Windows).
+- **The fix** (FR-076), the launch form and only it:
+  - `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1`: one function, called on both
+    paths of the launch check (a stored planned grant; the floor), after the rule for records of an older
+    release and before the full check.
+  - `scripts/internal/bootstrap/HumanAuthorityStore.ps1`: a reader (the turn's last ledger row that names a
+    conversation file, returned only when nothing is at that path) and a journal writer (reason
+    `conversation-file-absent`, sender unverified, with the turn, the authorization and the host).
+  - The approval is accepted only when its journal row was written. The rule answers "no" on any error, a store
+    older than the rule included, and the full check then decides as before. The boundary matcher and every stop
+    line are not changed.
+- **The status health line**, inside T026 by the reviewer session's ruling of 04:42 local on 2026-12-28, with
+  no change of size: a new journal reason counted under a sentence that tells the person to update Claude Code
+  would make the product say something untrue about a case this task creates.
+  `extensions/specrew-speckit/scripts/shared-governance.ps1`, with the `.specify` mirror and its hash record in
+  the same commit. These rows have a sentence of their own on the same line, counted by approval and by
+  launch: "Review approvals: 1 before-implement approval used for 1 review launch that Specrew could not confirm
+  you typed, because the conversation it was typed in is not on this machine (it was moved or cleaned away, or
+  the project was opened somewhere else). The review ran all the same, and every later step still needs a line
+  you type. Nothing needs doing if you gave that approval; if you did not, do not sign the review off." The
+  older sentence is as it was and counts only its own rows. Text only: no gate and no refusal.
+- **The tests**, both in the CI registry:
+  - `tests/unit/review-launch-conversation-file-absent.tests.ps1` (new, 28 assertions; lane
+    `f207-i002-suites`), on both paths. The file not at its path: accepted, journaled once. A file at its path
+    that does not hold the message, and an empty file at its path: refused. A turn with no ledger row, a row
+    that names no file, an entry that names no turn: refused. The shared sender check and its read-only form
+    still refuse the same approval and journal nothing, which is what shows that the loosening is at the launch
+    only. With the file back the full check accepts and nothing more is journaled. The status line's sentence,
+    its count by launch, both kinds on one line, and the older sentence unchanged.
+  - `tests/integration/lifecycle-walk-moved-conversation.tests.ps1` (new; lane `f207-i002-walk-older`): the
+    stored older project, a second feature to the end of its build, the file moved before the first round, a new
+    conversation, then the round and the four crossings. It asserts that the full check accepts the approval
+    before the move and refuses it after, so the round that runs is the launch form's doing.
+- **CI prices**, by the same ruling (data, not a workflow or shard rule):
+  `tests/support/f198-registry-durations.json` prices the older-project walk at 452.1 s from the last green run
+  (`52209780655`, where it ran beside the first-layer walk in one shard, which took 717 s). The registry then
+  puts the older-project walk and the new walk in shard 2 and the first-layer walk and the stored-times walk in
+  shard 3, with the three shards estimated at 594, 594 and 597 s. The new walk has no CI measurement yet and is priced at the default until its first
+  green run. The first-layer walk stays at its stored 247.6 s for this push: a time measured beside another walk
+  is not its price. By the reviewer session's later ruling of the same morning, after the first green run with
+  the walks in separate shards all four walk prices are set from that one run, in a single data commit.
+- **The runs** (each with the home hook files unchanged, 19 files):
+  - Windows, the function suite: 11 of 28 failed at the test commit; 28 of 28 at the fix.
+  - Windows, the walk: 4 of 11 failed at the test commit in 315 s (the launch refused, nothing journaled, no
+    round, the feature not closed). At the fix 24 of 24 in 501 s: one round, complete and valid, from the
+    walk's stand-in reviewer; review-signoff, retro, iteration-closeout and feature-closeout approved in the
+    new conversation; 33 hooks and none with a non-zero exit.
+  - Linux in WSL. The fix commit was built twice: its first form counted the approvals of the status line with
+    a sort that the path-identity guard refuses in product code, so the count became an ordinal set and the
+    commit was rebuilt; neither form was pushed before this push. On the first form: the walk 9 of 9 in 176 s
+    with other runs beside it, ending where the review runtime refuses for the missing cgroup, after the
+    approval was accepted; review-launch-verdict-sender, review-launch-legacy-verdict (18),
+    review-launch-legacy-grant (12), f198-registry-shards (20) and test-home-isolation all exit 0. On the pushed
+    form, which differs in four lines of the status line's function: the function suite 28 of 28,
+    authorization-sender and path-identity exit 0; the walk was run again on it and passed (9 of 9 in 195 s).
+  - Neighbours on the fix commit: 103 of 103 by exit code, each suite in its own process, one after another.
+    The list is T015's list of 44 with the structural set, the suites that name the launch check, the sender
+    check, the unverified journal, the authority store or the status line, and the two new suites.
+  - Lane `f207-i002-suites`, the sum of its eleven suites in that run: 703 s of its 720 (the split is owed
+    when a quiet run passes 600). The run had other runs of the crew's beside it (a probe walk, then T020's
+    neighbours and a Linux run), so this is not a quiet figure. Lane `f207-i002-walk-older`: its two walks took
+    1105 s (559 and 546) in that run, of its 1500.
+  - Not run locally: macOS; the suites inside the review layout; the five suites that start the real host
+    programs; and, of the suites that name the authority store, `codex-capture-line-agrees-with-record.tests.ps1`
+    and `codex-stop-gate-fail-open.Tests.ps1` (no Codex test run on this machine) and
+    `review-public-campaign-command.Tests.ps1` (it touches the real home).
+- **Limits**:
+  - On a Linux with no cgroup the review runtime cannot start, so the round and the four crossings after the
+    move are proven on Windows only; the Linux run proves that the approval is accepted and journaled.
+  - The workshop part of the same finding is not built (DRIFT-043). In the walk, the turn in which the round
+    runs ends with the block about product answers with no recorded typed reply; the suite prints it as seen
+    and does not assert it.
+  - A person who does not know why the line appears has only the status line to tell them; the release text
+    (T016) says the same and says what to do.
+- **Times**: marked in progress through the task writer at 04:22 local on 2026-12-28 and done at 06:56 local.
+- **For T014, T016 and the list, from the reviewer session at 04:45 local on 2026-12-28**:
+  - The CI speed crew's second rehearsal of the upgrade walk passed on a pack of `73380a74f`: the published
+    0.40.0-beta44 walked to its closeout, the update ran in 34.6 s with exit 0, and a second feature went
+    through nine stages in a new conversation; 52 minutes. The update's own commit holds 18 files, the 17 of the
+    first rehearsal and `specrew-conformance-provider.ps1`, which is T023. Their walk settles the workshop
+    before the spec, so it does not exercise T023's own case; the stored-project suite proves that one.
+  - The driver on its branch is now `708b393b9`: it counts the update's own commit in its changed files, keeps
+    the update's whole output, and compares the installs itself.
+  - The update's 29 advisory lines are all "Consumer assumption" warnings about files that Squad or Spec Kit
+    own, in a project Specrew made itself, so a person who updates is told to edit files they did not write.
+    Whether 0.40.0-beta44's own update prints the same is not checked. A candidate for T016's known issues: what
+    the lines mean, and that nothing needs doing.
+  - For the walk for the record the pack is to be made the way the publisher makes it.
+- **Class closure**: a suite on every push moves the conversation file away before the first round and walks
+  the stored project to its closeout, and the function suite pins each case that must stay refused.
+- **Effort**: 0.5 as sized, the status line and the price data included.
 
 <!--
   Every new ### DRIFT-... event includes:

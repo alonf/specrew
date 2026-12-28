@@ -863,7 +863,10 @@ skill literally.
 - **FR-076** (iteration 002's DRIFT-036, the second thing; the thirteenth decision, 2026-12-28): a review round
   MUST still start when the before-implement approval its budget comes from was captured from a typed turn, that
   turn has its row in the project's ledger of typed turns, and the conversation file the row names is not at its
-  stored path. The approval MUST then be journaled as unverified, where the status health line shows it. A
+  stored path. The approval MUST then be journaled as unverified, where the status health line shows it. The
+  status health line MUST say it in a sentence of its own (the conversation the approval was typed in is not on
+  this machine, the review ran all the same, every later step still needs a typed line, and what the person can
+  do), never under the sentence that tells the person to update the host. A
   conversation file that is at its path and does not hold the message MUST stay refused, and so MUST an approval
   whose turn has no ledger row. Nothing else changes: the boundary matcher and every stop line keep the full
   check. **What this weakens, in plain words**: an agent that forged an approval record whose ledger row names a
