@@ -17,6 +17,24 @@ python tests/real-host/walk.py --module <folder with Specrew.psd1> --set beta45
 Use no `--work-around` switch: the candidate must pass without one. The folder is the unpacked package, not a repository checkout. For
 a published version, `Save-PSResource Specrew -Version <version> -Prerelease -Path <empty folder>` makes one.
 
+### The packed candidate
+
+Make the package of a commit that is not published yet with the repository's own script:
+
+```powershell
+pwsh tests/support/pack-like-release.ps1 -Commit <commit> -ReleaseTag v0.40.0-beta45 -Out <new folder>
+```
+
+It makes a real git checkout with the Windows line endings that the release job gets, then runs the release's own packaging functions up to
+the publish call. It publishes nothing, and the tag need not exist.
+
+Leaving out the `.gitkeep` files is the one step that is not the release's own. The control of 28 December 2026 shows that this gives what the
+Gallery has: the tag `v0.40.0-beta44`, packed this way, has the staging hash that the published build stamp records (`218f2424`, 419 files), and
+all 417 files of the published module are byte-identical. The staging holds 420 files: these 417 and three `.gitkeep` files. The stamp's count
+of 419 leaves out the stamp itself. To repeat the control, add `-CompareWith <folder of the published module>`.
+
+### The walk
+
 The set holds the nine-stage case and every case in `cases/207/`. While that folder is missing or empty, the command stops with exit 2
 and walks nothing. If the folder is in another worktree, add `--cases <its cases folder>`. The nine-stage case alone took 22 to 26
 minutes on a quiet machine, and 44 on a busy one. Run the release walk on a quiet machine: a turn that takes too long ends the walk with

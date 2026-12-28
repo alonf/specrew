@@ -25,7 +25,8 @@ Two trials on published beta44, both on 28 December, held at every turn: a secon
 conversation. Neither had an update in it.
 
 A first rehearsal passed on 28 December, from published beta44 to a pack of the 207 branch at 4731c02d2, with the candidate's half free of
-optional workarounds. It is not the run for the record: that one walks the 207 head that is final for the release.
+optional workarounds. A second one passed the same day with a pack of 73380a74f, from the repository's driver alone. Neither is the run for the
+record: that one walks the 207 head that is final for the release, packed with `tests/support/pack-like-release.ps1`.
 
 The comparison of the real npm global and uv folders around the update looks at their default places. A folder that was moved with an npm or
 uv setting is not seen, and nothing looks for writes to other places outside the run root, apart from the machine check's own items.
