@@ -1,12 +1,18 @@
 """Expectations on stored records, files and exit states. Never on the agent's words or the screen."""
 import hashlib
 import json
+import re
 
-ITEMS = {"pending", "last_authorized", "history", "approval", "steps", "files", "json", "jsonl", "unchanged", "governance"}
+ITEMS = {"pending", "last_authorized", "history", "approval", "steps", "files", "json", "jsonl", "unchanged", "governance", "count"}
 
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def one_line(text):
+    """Printed text without the line breaks and the margin that PowerShell's error report puts into a sentence."""
+    return re.sub(r"\s*\n(?:\s*\d*\s*\|)?\s*", " ", text)
 
 
 def at(value, dotted):
@@ -93,8 +99,14 @@ class Records:
                     add(f"approval {name}", value, newest.get(fields[name]))
         for name, wanted in expect.get("steps", {}).items():
             found = steps[name].exit if name in steps else None
-            held = found is not None and (found != 0 if wanted["exit"] == "nonzero" else found == wanted["exit"])
-            add(f"step {name}", wanted["exit"], found, held)
+            text = one_line(steps[name].text) if name in steps else ""
+            if "exit" in wanted:
+                held = found is not None and (found != 0 if wanted["exit"] == "nonzero" else found == wanted["exit"])
+                add(f"step {name}", wanted["exit"], found, held)
+                if not held:
+                    out[-1]["output"] = text[-3000:]
+            if "says" in wanted:
+                add(f"step {name} says", wanted["says"], text[-3000:], bool(re.search(wanted["says"], text)))
         for name, wanted in expect.get("files", {}).items():
             path = self.path(name)
             if "exists" in wanted:
@@ -104,6 +116,10 @@ class Records:
             if "min_bytes" in wanted:
                 size = path.stat().st_size if path.is_file() else -1
                 add(f"file {name} bytes", wanted["min_bytes"], size, size >= wanted["min_bytes"])
+        for pattern, wanted in expect.get("count", {}).items():
+            files = sorted(p.relative_to(self.project).as_posix() for p in self.project.glob(self.expand(pattern)) if p.is_file())
+            add(f"count {pattern}", wanted, len(files))
+            out[-1]["files"] = files[:20]
         for wanted in expect.get("json", []):
             path = self.path(wanted["file"])
             add(f"json {wanted['file']} {wanted['key']}", wanted["equals"], at(read_json(path), wanted["key"]) if path.exists() else None)

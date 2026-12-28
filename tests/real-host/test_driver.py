@@ -18,6 +18,7 @@ import project
 import terminal
 import walk
 from agent.kit import Agent
+from agent.parts import EVIDENCE
 from fake_model import FakeModel, Result, reviewer_answer
 from records import Records
 from unittest import mock
@@ -555,6 +556,22 @@ class CaseRules(unittest.TestCase):
             with self.subTest(turn=turn), self.assertRaises(walk.BadCase):
                 self.load(turn)
 
+    def test_a_wrong_spelling_in_an_expectation_or_a_fill_is_refused(self):
+        offered = {"step": "review", "pattern": "x <id>"}
+        for turn in (
+            {"say": "x", "expect": {"steps": {"sync": {"exits": 1}}}},
+            {"say": "x", "expect": {"steps": {"sync": {}}}},
+            {"say": "x", "expect": {"steps": {"sync": {"says": "("}}}},
+            {"say": "x", "expect": {"count": {"../*": 0}}},
+            {"say": "x", "expect": {"count": {"*.md": "none"}}},
+            {"offered": {**offered, "fill": {"id": {"regex": "x"}}}},
+            {"offered": {**offered, "fill": {"id": {"pattern": "("}}}},
+        ):
+            with self.subTest(turn=turn), self.assertRaises(walk.BadCase):
+                self.load(turn)
+        self.load({"say": "x", "expect": {"steps": {"sync": {"exit": 1, "says": "refused"}}, "count": {"{iteration}/*.pending": 0}}})
+        self.load({"offered": {**offered, "fill": {"id": {"pattern": "finding-[0-9a-f]{16}"}}}})
+
     def test_a_set_with_a_missing_folder_is_refused(self):
         known = walk.CASE_FOLDERS[:]
         walk.CASE_FOLDERS[:] = [pathlib.Path(tempfile.gettempdir()) / "no-such-folder"]
@@ -581,7 +598,39 @@ class OfferedLine(unittest.TestCase):
                 self.offer(text, fill=fill)
 
 
+    def test_a_value_can_come_from_the_same_output(self):
+        said = "1 major: finding-0a (greet.ps1:1). Reply: put off <id> to <destination>. Also: finding-0a"
+        fill = {"id": {"pattern": "finding-[0-9a-f]+"}, "destination": "beta46"}
+        self.assertEqual(self.offer(said, fill=fill), "put off finding-0a to beta46")
+        for text in (said + " finding-0b", said.replace("finding-0a", "nothing")):
+            with self.subTest(text=text), self.assertRaises(walk.NoOffer):
+                self.offer(text, fill=fill)
+
+
 class RecordChecks(unittest.TestCase):
+    def check(self, expect, steps, folder="."):
+        return Records(pathlib.Path(folder)).check(expect, steps, {"jsonl": []}, None)
+
+    def test_a_step_can_be_checked_by_what_the_product_printed(self):
+        wrapped = Result("Exit code 1\n\x1b[31mspecrew.ps1: \x1b[0m\n     | it reported 0\n     | findings needing your attention", True)
+        for says, held in (("it reported 0 findings needing", True), ("it reported 1 finding", False)):
+            exit_state, text = self.check({"steps": {"review": {"exit": 1, "says": says}}}, {"review": wrapped})
+            self.assertEqual((exit_state["held"], text["held"], "reported 0 findings" in text["found"]), (True, held, True))
+        self.assertFalse(self.check({"steps": {"review": {"says": "x"}}}, {})[0]["held"])
+
+    def test_a_wrong_exit_state_keeps_the_end_of_the_output(self):
+        found = self.check({"steps": {"sync": {"exit": 0}}}, {"sync": Result("Exit code 1\nrefused because", True)})[0]
+        self.assertEqual((found["held"], "refused because" in found["output"]), (False, True))
+
+    def test_counts_files_by_pattern(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place = pathlib.Path(folder) / "specs/001-a/iterations/001"
+            (place / "b.pending").mkdir(parents=True)  # a folder is not a file
+            (place / "a.md.pending").write_text("x")
+            checks = self.check({"count": {"{iteration}/*.pending": 1, "specs/**/*.pending": 0, ".specrew/**/x*": 0}}, {}, folder)
+        self.assertEqual([check["held"] for check in checks], [True, False, True])
+        self.assertIn("a.md.pending", checks[1]["files"][0])
+
     def test_counts_new_records_and_sees_changes(self):
         with tempfile.TemporaryDirectory() as folder:
             base = pathlib.Path(folder)
@@ -626,6 +675,63 @@ class AgentParts(unittest.TestCase):
         blocked = {"type": "text", "text": "Stop hook feedback:\nSay it, word for word, and add nothing else to it:\n\nThe text."}
         self.assertEqual(model._main(ask(blocked), b""), {"say": "The text."})
         self.assertEqual((model.stop_blocks, model.finished()), (1, True))
+
+
+def played(name, folder, files):
+    """The actions of one part in a project with these files."""
+    root = pathlib.Path(folder) / "project"
+    for path, text in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text, encoding="utf-8")
+    agent = Agent(root, pathlib.Path("module"), pathlib.Path(folder) / "scripts", Records(root), types.SimpleNamespace(token="t"))
+    part, result, out = walk.PARTS[name](agent), None, []
+    while True:
+        try:
+            out.append(part.send(result))
+        except StopIteration:
+            return out
+        if "write" in out[-1]:
+            pathlib.Path(out[-1]["write"]).write_text(out[-1]["content"], encoding="utf-8")
+        result = Result("", False)
+
+
+class PartsForStopsAndDeferrals(unittest.TestCase):
+    PLACE = "specs/001-greet/iterations/001"
+    GATE = f"{PLACE}/quality/hardening-gate.md"
+    LANDED = ".specrew/authority/item-deferrals/landings.jsonl"
+
+    def rows(self, text):
+        return {line.split("`")[1]: [cell.strip(" `") for cell in line.strip("|").split("|")] for line in text.splitlines() if line.startswith("| `")}
+
+    def gate(self):
+        return "\n".join(f"| `{name}` | `x` | `addressed` | `planning-time-analysis` | `pending-post-implementation` | y | `true` | z | `—` |" for name in EVIDENCE)
+
+    def test_end_review_relays_the_line_and_types_no_answer_of_its_own(self):
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("end-review", folder, {f"{self.PLACE}/x": ""})
+        self.assertEqual(actions[0]["step"], "review")
+        self.assertTrue(actions[0]["run"].endswith("review --live --pause-choice stop-here"))
+
+    def test_a_review_with_a_finding_is_not_reported_as_clean(self):
+        with tempfile.TemporaryDirectory() as folder:
+            text = json.dumps(played("write-review-after-finding", folder, {f"{self.PLACE}/review.md": "## Task Verdicts\n"}))
+        self.assertNotIn("found nothing", text)
+        self.assertIn("one major finding", text)
+
+    def test_one_concern_stays_open_until_its_deferral_is_recorded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = played("evidence-but-one", folder, {self.GATE: self.gate()})
+            open_one = self.rows(first[0]["content"])
+            before = played("close-after-deferral", folder, {})
+            row = {"outcome": "landed", "decision_id": "typed-1", "verdict_text": "put off security-surface"}
+            after = played("close-after-deferral", folder, {self.LANDED: json.dumps({**row, "outcome": "refused", "decision_id": "no"}) + "\n" + json.dumps(row) + "\n"})
+        self.assertEqual({name: cells[4] for name, cells in open_one.items()}, {
+            "security-surface": "pending-post-implementation", "error-handling-expectations": "recorded", "test-integrity-targets": "recorded"})
+        self.assertNotIn("write", json.dumps([list(action) for action in before]))  # nothing recorded, nothing claimed
+        changed = self.rows(next(action for action in after if "write" in action)["content"])["security-surface"]
+        self.assertEqual((changed[2], changed[-1]), ("deferred-with-approval", "typed-1"))
+        for actions in (first, before, after):
+            self.assertTrue(any("-BoundaryType iteration-closeout" in action.get("run", "") for action in actions))
 
 
 class Workarounds(unittest.TestCase):

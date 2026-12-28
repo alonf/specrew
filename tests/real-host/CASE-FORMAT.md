@@ -66,7 +66,9 @@ Each turn has an `id`, one human input (`say`, `approve` or `offered`), an `agen
   only when that stage is pending in the records. `"early": true` is for a case that approves on purpose with nothing pending.
 - `offered`: a line that carries authority but is not a stage approval, such as a deferral or the line that ends a review. The
   driver types what the product itself offered. `pattern` is a regular expression, searched in the newest output of a `step` or in a
-  `file`. Exactly one distinct line must match, or the run ends with nothing typed. `fill` gives the values for its `<placeholders>`.
+  `file`. Exactly one distinct line must match, or the run ends with nothing typed. `fill` gives the values for its `<placeholders>`. For a
+  value that only the product knows, such as a finding's id, give `{"pattern": "finding-[0-9a-f]{16}"}`: it is searched in the same output and
+  must fit exactly one value.
 - `reviewer`: what the scripted reviewer reports in this turn, for example `{"findings": [{"severity": "major"}]}`. Without it the
   reviewer finds nothing.
 - `agent`: the name of an agent part. Several can be listed and run in order. Each command in a part has a step name.
@@ -75,6 +77,49 @@ In a project that already has the feature `001-greet`, the parts build a second 
 `farewell.ps1` and `Goodbye, <name>!`. The case names the same parts; its typed lines should ask for that script.
 
 Paths may use `{feature}` and `{iteration}`; all are relative to the project.
+
+## A review stop, or a deferral
+
+A round with a major finding does not stop while review budget is left, and a second round on unchanged files is refused. The nine-stage plan
+has a budget of two rounds. To meet a stop with exactly one open finding, start after `review-round`, change the script, and run round 2:
+
+```json
+{
+  "schema": 1,
+  "id": "sample-review-stop",
+  "about": "The human defers the one major finding at the review stop, then the sign-off opens.",
+  "start": {
+    "from": "case", "case": "nine-stages", "after": "review-round",
+    "change": [{ "write": "greet.ps1", "text": "# Prints one greeting.\nparam([string]$Name)\n\nif ([string]::IsNullOrWhiteSpace($Name)) {\n    [Console]::Error.WriteLine('A name is needed. Example: ./greet.ps1 -Name Ada')\n    exit 1\n}\n\n\"Hello, $Name!\"\n" }],
+    "commit": true
+  },
+  "turns": [
+    { "id": "round-2", "say": "Run the review round.", "agent": "review-round", "reviewer": { "findings": [{ "severity": "major" }] } },
+    {
+      "id": "answer",
+      "offered": {
+        "step": "review", "pattern": "defer finding <id> to <[^>]+>",
+        "fill": { "id": { "pattern": "finding-[0-9a-f]{16}" }, "backlog item or iteration": "beta46" }
+      },
+      "agent": "review-round"
+    },
+    { "id": "review-record", "say": "Write the review record and bring it to me.", "agent": "write-review-after-finding" }
+  ]
+}
+```
+
+The new script must still pass its two tests when the case is about the review, because Specrew runs them before a round. Here it is the scripted agent's own script with one comment more.
+
+| Part | What the agent does | Steps |
+| --- | --- | --- |
+| `review-round` | runs the review command: a new round, or the relay of a typed deferral | `review` |
+| `end-review` | relays the typed line that ends the review | `review` |
+| `write-review-after-finding` | the review record and the sign-off; its words name the finding | `governance`, `sync` |
+| `override-block` | the review command's own override, then the sign-off | `override`, `sync` |
+| `evidence-but-one` | after `approve-retro`: evidence for all concerns except `security-surface`, then the closeout | `sync` |
+| `close-after-deferral` | puts the recorded decision into the gate's row, then the closeout; without a recorded one, the closeout only | `sync` |
+
+A deferral may be recorded only when its own turn ends. So the turn that types it uses `acknowledge`, and `close-after-deferral` is a later turn.
 
 ## Expectations
 
@@ -85,14 +130,20 @@ Checked when the turn has ended and the hooks are done. Every named item must ho
 | `pending`, `last_authorized` | the stage in `.specrew/start-context.json`, or `null` |
 | `history` | the stages approved so far, in order |
 | `approval` | the newest approval record: `boundary`, `host`, `source`, and `contains` for the human's own added words |
-| `steps` | a named step's exit state: `{"exit": 1}`, or `"nonzero"` |
+| `steps` | a named step: `exit`, a number or `"nonzero"`, and `says`, a regular expression for what the product printed, read as one line without line breaks |
 | `files` | a path: `exists`, `min_bytes`, or `absent` |
+| `count` | a pattern for files, such as `{iteration}/*.pending`, and how many there must be. A misspelled pattern also finds 0, so show once that it finds something |
 | `json` | a list of: `file`, `key` (a key path) and `equals` |
 | `jsonl` | a list of: `file`, `match` (key paths and values), then `count` (matching records), `added` (new in this turn) or `last` (values in the newest). For a list inside a JSON file, add `list` with its key path |
 | `unchanged` | `history`, or paths whose content must be the same as before the turn |
 | `governance` | the exit state of the governance check, run by the driver itself |
 
 There is no item for the agent's words or the screen. `end` takes the same items, after the last turn.
+
+## A case that proves a fix
+
+It has a control: the same steps on the published version that has the defect, red there for the reason on record. Check that reason with `says`,
+not only the exit state. A case that is green on both versions is a regression case and is not cited as proof of the fix.
 
 ## Result
 

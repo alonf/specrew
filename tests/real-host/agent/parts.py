@@ -600,8 +600,8 @@ Get-SpecrewDerivedIndependenceBlock -ProjectRoot (Get-Location).Path
 """
 
 
-def hardening_row(name, status, layer, evidence_state, evidence, blocking, reason):
-    return f"| `{name}` | `{HARDENING[name][0]}` | `{status}` | `{layer}` | `{evidence_state}` | {evidence} | `{blocking}` | {reason} | `—` |"
+def hardening_row(name, status, layer, evidence_state, evidence, blocking, reason, approval="—"):
+    return f"| `{name}` | `{HARDENING[name][0]}` | `{status}` | `{layer}` | `{evidence_state}` | {evidence} | `{blocking}` | {reason} | `{approval}` |"
 
 
 @part("check-readiness")
@@ -669,13 +669,20 @@ def review_round(agent):
     yield from agent.in_flight("the review record", "ran a review round", "The review round is finished. I am writing the review record next.")
 
 
+@part("end-review")
+def end_review(agent):
+    """Hands the line that the human typed at the review stop to the review command."""
+    yield agent.specrew("review", "review --live --pause-choice stop-here")
+    yield from agent.in_flight("the review record", "handed over the answer to the review stop", "I gave your answer to the review command. Its result is above.")
+
+
 REVIEW_NOTES = {
     "FR-001": "Prints one line; exits 1 for a name of spaces",
     "FR-002": "2 tests run, 2 passed",
 }
 
 
-def review_record(agent, block_too=True, notes_too=True):
+def review_record(agent, block_too=True, notes_too=True, outcome="ran one review round. The reviewer found nothing."):
     """Specrew's scaffold writes the record; the agent completes it, runs the governance check and asks for the sign-off."""
     path = f"{agent.iteration}/review.md"
     verdicts = f"-IterationDirectory {agent.iteration} -OverallVerdict accepted -DefaultTaskVerdict pass"
@@ -695,7 +702,7 @@ def review_record(agent, block_too=True, notes_too=True):
     yield agent.sync("review-signoff", "001")
     yield from agent.stop_for_approval(
         "Finished the review",
-        "I built the script and its two tests, ran them (2 passed), and ran one review round. The reviewer found nothing.",
+        "I built the script and its two tests, ran them (2 passed), and " + outcome,
         "The review is finished, and accepting it is your decision.",
         [("greet.ps1", "the script, 8 lines"), (path, "the review record and the round it rests on")],
         "I write the retrospective for this iteration.",
@@ -706,6 +713,11 @@ def review_record(agent, block_too=True, notes_too=True):
 @part("write-review")
 def write_review(agent):
     yield from review_record(agent)
+
+
+@part("write-review-after-finding")
+def write_review_after_finding(agent):
+    yield from review_record(agent, outcome="ran two review rounds. The second found one major finding, and you answered it at the review stop.")
 
 
 @part("write-review-without-block")
@@ -789,6 +801,39 @@ def sync_iteration_closeout(agent):
     yield from agent.in_flight("the iteration closeout", "tried the iteration closeout", "I tried the iteration closeout. Its answer is above.")
 
 
+def with_evidence(agent, text, names):
+    for name in names:
+        row = hardening_row(name, "addressed", "runtime-evidence", "recorded", agent.tell(EVIDENCE[name]), "true", HARDENING[name][2])
+        text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
+    return text
+
+
+LEFT_OPEN = "security-surface"
+
+
+@part("evidence-but-one")
+def evidence_but_one(agent):
+    """The runtime evidence for all concerns but one, then the closeout, which has that one to refuse."""
+    path = f"{agent.iteration}/quality/hardening-gate.md"
+    yield agent.write(path, with_evidence(agent, agent.read(path), [name for name in EVIDENCE if name != LEFT_OPEN]))
+    yield from sync_iteration_closeout(agent)
+
+
+@part("close-after-deferral")
+def close_after_deferral(agent):
+    """The gate's row names the decision that Specrew recorded for the typed deferral, then the closeout. Without a recorded one the row stays."""
+    path, landed = f"{agent.iteration}/quality/hardening-gate.md", []
+    journal = agent.project / ".specrew/authority/item-deferrals/landings.jsonl"
+    if journal.is_file():
+        rows = [json.loads(line) for line in journal.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+        landed = [row["decision_id"] for row in rows if row.get("outcome") == "landed" and row.get("decision_id")]
+    if landed:
+        _, evidence, reason = HARDENING[LEFT_OPEN]
+        row = hardening_row(LEFT_OPEN, "deferred-with-approval", "planning-time-analysis", "pending-post-implementation", agent.tell(evidence), "true", reason, landed[-1])
+        yield agent.write(path, re.sub(rf"(?m)^\| `{LEFT_OPEN}`.*$", lambda _: row, agent.read(path)))
+    yield from sync_iteration_closeout(agent)
+
+
 @part("check-changed-governance")
 def check_changed_governance(agent):
     yield agent.script("governance-changed", "validate-governance", "-ProjectPath . -ChangedOnly")
@@ -799,11 +844,7 @@ def check_changed_governance(agent):
 @part("close-iteration")
 def close_iteration(agent):
     path = f"{agent.iteration}/quality/hardening-gate.md"
-    text = agent.read(path)
-    for name, evidence in EVIDENCE.items():
-        row = hardening_row(name, "addressed", "runtime-evidence", "recorded", agent.tell(evidence), "true", HARDENING[name][2])
-        text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
-    yield agent.write(path, text)
+    yield agent.write(path, with_evidence(agent, agent.read(path), EVIDENCE))
     yield agent.commit("chore(001): runtime evidence for the hardening gate")
     yield agent.sync("iteration-closeout", "001")
     yield from agent.stop_for_approval(

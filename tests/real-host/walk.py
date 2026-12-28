@@ -68,6 +68,26 @@ def cases_of_set(name):
     return names
 
 
+def is_pattern(text):
+    try:
+        return isinstance(text, str) and bool(re.compile(text))
+    except re.error:
+        return False
+
+
+def expectation_fault(expect):
+    """What is misspelled in an expectation, or None."""
+    if set(expect) - ITEMS:
+        return "unknown expectation"
+    for name, wanted in expect.get("steps", {}).items():
+        if not wanted or set(wanted) - {"exit", "says"} or not is_pattern(wanted.get("says", "")):
+            return f"step {name}: needs exit, or says with a regular expression, or both"
+    for pattern, wanted in expect.get("count", {}).items():
+        if type(wanted) is not int or ".." in pattern or pattern.startswith("/") or ":" in pattern:
+            return f"count {pattern}: needs a number, and a pattern inside the project"
+    return None
+
+
 def load_case(name):
     path = find_case(name)
     case = json.loads(path.read_text(encoding="utf-8"))
@@ -95,12 +115,16 @@ def load_case(name):
         need("say" not in turn or not AUTHORITY.match(turn["say"]), f"{label}: this line can carry authority; use approve or offered")
         offered = turn.get("offered", {"step": 1, "pattern": ""})
         need(("step" in offered) != ("file" in offered) and "pattern" in offered, f"{label}: offered needs pattern, and step or file")
+        for value in offered.get("fill", {}).values():
+            need(isinstance(value, str) or (set(value) == {"pattern"} and is_pattern(value["pattern"])), f"{label}: fill needs a text or a pattern")
         need("approve" not in turn or turn["approve"] in STAGES, f"{label}: unknown stage")
         need("\n" not in turn.get("say", "") + turn.get("with", ""), f"{label}: one line only")
         for part in parts_of(turn):
             need(part in PARTS, f"{label}: no agent part {part}")
-        need(not set(turn.get("expect", {})) - ITEMS, f"{label}: unknown expectation")
-    need(not set(case.get("end", {})) - ITEMS, "end: unknown expectation")
+        fault = expectation_fault(turn.get("expect", {}))
+        need(not fault, f"{label}: {fault}")
+    fault = expectation_fault(case.get("end", {}))
+    need(not fault, f"end: {fault}")
     return case
 
 
@@ -128,6 +152,11 @@ def offered_line(offered, records, outputs):
     for name, value in offered.get("fill", {}).items():
         if f"<{name}>" not in line:
             raise NoOffer(f"the offered line has no <{name}>: {line}")
+        if isinstance(value, dict):  # an id that only the product knows
+            values = sorted({match.group(0) for match in re.finditer(value["pattern"], text)})
+            if len(values) != 1:
+                raise NoOffer(f"{len(values)} values fit the pattern for <{name}>: {values}")
+            value = values[0]
         line = line.replace(f"<{name}>", value)
     if re.search(r"<[^>]+>", line) or "\n" in line:
         raise NoOffer(f"the offered line still has a placeholder or a line break: {line}")
