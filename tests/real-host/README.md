@@ -36,9 +36,13 @@ of 419 leaves out the stamp itself. To repeat the control, add `-CompareWith <fo
 ### The walk
 
 The set holds the nine-stage case and every case in `cases/207/`. While that folder is missing or empty, the command stops with exit 2
-and walks nothing. If the folder is in another worktree, add `--cases <its cases folder>`. The nine-stage case alone took 22 to 26
-minutes on a quiet machine, and 44 on a busy one. Run the release walk on a quiet machine: a turn that takes too long ends the walk with
-exit 6. Do not type in or close anything the walk opens.
+and walks nothing.
+
+The cases in `cases/207/` are kept on the branch `207-show-stopper-fixes` until that branch and this driver are both on `main`. Until then, walk
+them from a worktree of that branch: add `--cases <that worktree>/tests/real-host/cases`. The driver takes cases from any folder.
+
+The nine-stage case alone took 22 to 26 minutes on a quiet machine, and 44 on a busy one. Run the release walk on a quiet machine: a turn
+that takes too long ends the walk with exit 6. Do not type in or close anything the walk opens.
 
 **Green** means every line says `held`, and the last line starts with `exit 0`:
 
