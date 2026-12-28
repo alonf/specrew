@@ -98,7 +98,23 @@ effort_unit: "story_points"
 # specs/207-show-stopper-fixes/spec.md, the thirteenth decision; the workshop part is not built and goes
 # back to the maintainer). The plan is 23.25. It covers F-207 iteration 002 only. The obligation above is
 # unchanged: restore 20 when F-207 iteration 002 closes.
-capacity_per_iteration: 23.25
+#
+# OVERRIDE 11 (2026-12-28, F-207 iteration 002): raised 23.25 -> 24.5 on the maintainer's decision, typed
+# in the reviewer session's window at 16:14:49 local on 2026-12-28 and relayed with that time: after the
+# first review round two items join, the text fix at 0.25 points (the review stop says what applies a typed
+# line) and the behaviour fix at 1.0 (the review sign-off sync applies the stored typed stop lines itself);
+# the questions and the word are in specs/207-show-stopper-fixes/spec.md, the fourteenth decision. The plan
+# is 24.5. It covers F-207 iteration 002 only. The obligation above is unchanged: restore 20 when F-207
+# iteration 002 closes.
+#
+# OVERRIDE 12 (2026-12-28, F-207 iteration 002): raised 24.5 -> 25.5 on the maintainer's decision, typed
+# in the reviewer session's window at 17:03:36 local on 2026-12-28 and relayed with that time: two items
+# join at 0.5 points each, so that a gap the review found in a requirement whose tasks are done can be
+# deferred (the governance check accepts the finding's deferral for a line that names both; the typed
+# requirement deferral is accepted when the tasks are done); the question and the word are in
+# specs/207-show-stopper-fixes/spec.md, the fifteenth decision. The plan is 25.5. It covers F-207
+# iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002 closes.
+capacity_per_iteration: 25.5
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

@@ -262,18 +262,87 @@ How the condition came out, and what is built (the reviewer session's reading, r
 
 The iteration's cap is 23.25.
 
+**The fourteenth decision, on typed stop lines that only a review launch applied.** A downstream project on
+0.40.0-beta44 met it: one round of two found major findings, the crew asked the human what should happen to them
+(a review stop the crew raises by asking), the human typed a deferral line for each finding, and the crew asked
+for the review sign-off. Only a review launch applied typed stop lines; none was run, so none of the lines
+counted, and the sign-off was refused until the human typed the partial sign-off line. The reviewer session put
+two questions to the maintainer in its own window on 2026-12-28, quoted as it relayed them:
+
+```text
+1. The text fix (0.25 points): yes or no? Specrew tells the agent to run the review command after your typed lines and before the sign-off, and tells you that the sign-off does not apply them. I recommend yes.
+2. The behaviour fix (about 1 point): in beta45 or after? The sign-off applies your stored typed lines itself. I recommend in beta45; with the text fix in, 'after' is a reasonable second choice.
+```
+
+The maintainer's word, typed in the reviewer session's window at 16:14:49 local on 2026-12-28
+(2026-12-28T14:14:49Z) and relayed with that time:
+
+```text
+1. yes
+2. in beta45
+```
+
+What is built (the reviewer session's rulings inside the decision, relayed at 16:14 and 16:25 local the same day;
+iteration 002's drift log, DRIFT-050):
+
+- **The behaviour fix is FR-078, at 1.0.** The sign-off sync applies the stored typed lines first, by the one
+  landing the review command uses. The order the human met must end with the sign-off offered: a question the
+  crew asked about the findings counts as answered, for the sign-off, once the human's typed lines have left no
+  blocking or major finding open. A stop the engine raised because the reviewer changed its frozen copy keeps
+  holding until its own answer.
+- **The text fix is FR-077, at 0.25,** and its two sentences are written for the behaviour after FR-078, not for
+  the state between the two.
+
+Both join before the second review round, as changes outside the first round's findings. The iteration's cap is
+24.5.
+
+**The fifteenth decision, on a gap in a finished requirement that could not be deferred.** A downstream project on
+0.40.0-beta44 met it at the retro. Its review record's Gap Ledger held lines that named a requirement and the
+finding that found the gap, each deferred to a later release; every task of the requirement was done. The
+governance check asked for `defer requirement <id> to <destination>`. The human typed that line, and the capture
+answered that every task tracing the requirement was done, so there was nothing to defer. The check asked for a
+line that the capture refused, whenever a review finds a gap in a requirement whose tasks are done: an ordinary
+outcome of a review, with no way through. The reviewer session put the question to the maintainer in its own
+window on 2026-12-28, quoted as it relayed it:
+
+```text
+One decision for you: should the fix join beta45? I recommend yes, because it is a dead end with no supported way out. The fix would loosen two rules and add none: the requirement deferral is accepted when the tasks are done, and a gap line naming a finding accepts your finding deferral. I will give you the size when the crew answers; I expect about half a point.
+```
+
+The maintainer's word, the first line of a message typed in the reviewer session's window at 17:03:36 local on
+2026-12-28 (2026-12-28T15:03:36Z) and relayed with that time (the message's second line was an instruction to the
+reviewer session on another matter and is not quoted):
+
+```text
+yes for adding to beta45
+```
+
+What is built (the reviewer session's rulings inside the decision, relayed at 17:04 and after the crew's reading
+the same day; iteration 002's drift log, DRIFT-051). The size is 1.0 for both, which the reviewer session told
+the maintainer after the half point it had expected:
+
+- **The check's side is FR-079, at 0.5.** A Gap Ledger line that names a requirement and a finding accepts the
+  human's typed deferral of either. The finding's deferral counts only when its decision names that finding.
+- **The capture's side is FR-080, at 0.5,** in the form that removes the rule: the requirement deferral is
+  accepted when every tracing task is done. The form that would accept it only when the review record lists a
+  gap adds a reader on the hook's path and is not built.
+
+Both join before the second review round, as changes outside the first round's findings. The iteration's cap is
+25.5.
+
 **What changes in this specification.**
 
-- **New**: FR-059 to FR-076, under "Amendment 3" in the requirements below.
+- **New**: FR-059 to FR-080, under "Amendment 3" in the requirements below.
 - **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, with a stored project in an
   older beta's state, on the release candidate as packed. In beta45 its real-host layer is Claude Code on Windows
   with a scripted model (the sixth decision).
 - **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
   line; with FR-064 it no longer does.
 - **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
-  human's line counts, with its proof; FR-071; FR-072; FR-073; FR-074; FR-075; FR-076; and from the earlier split
-  FR-022 and FR-048. 23.25 points of this iteration's 23.25 (iteration 002's plan; the seventh, the ninth, the
-  tenth, the twelfth and the thirteenth decision).
+  human's line counts, with its proof; FR-071; FR-072; FR-073; FR-074; FR-075; FR-076; FR-077; FR-078; FR-079;
+  FR-080; and from the earlier split FR-022 and FR-048. 25.5 points of this iteration's 25.5 (iteration 002's
+  plan; the seventh, the ninth, the tenth, the twelfth, the thirteenth, the fourteenth and the fifteenth
+  decision).
 - **Moved after iteration 2 to make room for FR-070, confirmed by the fifth decision**: FR-065, FR-067, FR-018,
   FR-021, FR-032, and FR-070 for the rest of the code (iteration 002 DRIFT-005).
 - **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
@@ -872,6 +941,36 @@ skill literally.
   check. **What this weakens, in plain words**: an agent that forged an approval record whose ledger row names a
   missing file could get review rounds run. It could not cross any step and could not start implementation. The
   fix loosens a rule; no gate, form or typed line is added.
+- **FR-077** (the fourteenth decision, 2026-12-28): what a review stop says about a typed line MUST be true of
+  what applies it. The agent's note while a review stop is open MUST say that the human's typed lines are applied
+  by the next review command or by the sign-off sync, whichever runs first, and that the review command starts a
+  round only if one is due. The stop's sentence for a line the human already typed MUST say that the line is
+  applied at the next review launch or at the sign-off, whichever comes first. Two sentences; no behaviour, gate,
+  form or typed line.
+- **FR-078** (the fourteenth decision, 2026-12-28): the review sign-off sync MUST apply the human's stored typed
+  stop lines before the sign-off gate decides, by the same landing the review command uses (the same reader,
+  sender check, proof and stamp), and MUST say of each applied line what the review command says. A stop the
+  crew raised by asking a question MUST count as answered, for the sign-off, once typed deferral or drop lines
+  applied since it was raised have left no blocking or major finding open; with one still open the sign-off MUST
+  be refused as before, and a stop the engine raised because the reviewer changed its frozen copy MUST keep
+  holding until its own answer. A stored line whose sender check fails, a line of another review and a line
+  typed at a stop that has since been closed MUST NOT be applied. When the lines cannot be read, the sync MUST
+  say so in one line and decide on the finding ledger as it is. The preflight-only run MUST write nothing: it
+  names each line the sync will apply, gives the answer as things stand, and says that the sync's answer can
+  differ. The fix loosens a rule; no gate, form, typed line or refusal is added.
+- **FR-079** (the fifteenth decision, 2026-12-28): a Gap Ledger line that names a requirement and a finding MUST
+  be satisfied by the human's deferral of either: a defer decision for the requirement, as before, or a defer
+  decision that names that finding, as the human's typed line at the review stop writes it. A decision that
+  names another finding, or one that names no item, MUST NOT satisfy the line by the finding. With neither, the
+  refusal MUST name the requirement line and say that a deferral of the finding typed at the review stop also
+  answers. A line that names only a requirement or only a finding keeps its rule and its message. The fix
+  loosens a rule; no gate, form or typed line is added.
+- **FR-080** (the fifteenth decision, 2026-12-28): the human's typed `defer requirement <id> to <destination>`
+  MUST be accepted when every task that traces the requirement is done, and its decision MUST say that the
+  tasks were done and that a gap in the requirement is deferred. When the requirement's tasks are only in
+  earlier iterations and all done there, the decision MUST be for the active iteration, whose review found the
+  gap; open tasks in an earlier iteration are deferred there, as before. A task that is done and a hardening
+  concern that is addressed MUST still be refused. The fix removes a rule; no gate, form or typed line is added.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -903,7 +1002,7 @@ skill literally.
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
 | US5 (Amendment 3) | E221, D-8, D-10, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
-| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013, the real-host walk's finding at init, the stored-project walk's stop at specify, a person's name in the scaffolded drift log, a review that cannot start once the conversation file is gone | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072, FR-073, FR-074, FR-075, FR-076 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
+| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013, the real-host walk's finding at init, the stored-project walk's stop at specify, a person's name in the scaffolded drift log, a review that cannot start once the conversation file is gone, typed stop lines that only a review launch applied, a gap in a finished requirement that could not be deferred | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072, FR-073, FR-074, FR-075, FR-076, FR-077, FR-078, FR-079, FR-080 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
 
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
 two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2

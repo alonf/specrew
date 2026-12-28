@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-28T08:38:07.8948122Z"
+updated_at: "2026-12-28T15:22:10.4571792Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -140,4 +140,28 @@ tasks:
     status: "done"
     started_at: "2026-12-28T02:22:40.6320269Z"
     completed_at: "2026-12-28T04:56:15.4268121Z"
+    blocked_reason: ""
+  T027:
+    title: "The review stop says what applies a typed line: the agent's note says that the human's typed lines are applied by the next review command or by the sign-off sync, whichever runs first, and that the review command starts a round only if one is due; the stop's sentence for a stored line says it is applied at the next review launch or at the sign-off, whichever comes first (joined on 2026-12-28 by the maintainer's decision)"
+    status: "done"
+    started_at: "2026-12-28T15:22:03.3888378Z"
+    completed_at: "2026-12-28T15:22:04.2834623Z"
+    blocked_reason: ""
+  T028:
+    title: "The review sign-off sync applies the human's stored typed stop lines itself, by the landing the review command uses, before the sign-off gate decides; a question the crew asked about the findings counts as answered, for the sign-off, once typed lines have left no blocking or major finding open; the preflight-only run writes nothing and names the lines the sync will apply (joined on 2026-12-28 by the maintainer's decision)"
+    status: "done"
+    started_at: "2026-12-28T15:22:05.2318370Z"
+    completed_at: "2026-12-28T15:22:06.2519243Z"
+    blocked_reason: ""
+  T029:
+    title: "A Gap Ledger line that names a requirement and a finding accepts the human's typed deferral of either: the governance check passes the line when the finding's own deferral, typed at the review stop, is in the decision log, and with neither it names the requirement line and says that the finding's deferral also answers; a line that names one of the two keeps its rule and its message (joined on 2026-12-28 by the maintainer's decision)"
+    status: "done"
+    started_at: "2026-12-28T15:22:07.2759322Z"
+    completed_at: "2026-12-28T15:22:08.2931847Z"
+    blocked_reason: ""
+  T030:
+    title: "The typed requirement deferral is accepted when every task that traces the requirement is done: the decision says that the tasks were done and that a gap is deferred; with the tasks done only in an earlier iteration the decision is for the active iteration, whose review found the gap; a done task and an addressed hardening concern are still refused (joined on 2026-12-28 by the maintainer's decision)"
+    status: "done"
+    started_at: "2026-12-28T15:22:09.3267815Z"
+    completed_at: "2026-12-28T15:22:10.4447501Z"
     blocked_reason: ""

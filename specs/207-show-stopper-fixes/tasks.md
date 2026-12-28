@@ -161,10 +161,11 @@ pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-gover
 ## Iteration 002: the beta45 blockers, the walk and the UTC rule (plan verdict, 2026-12-26)
 
 **Iteration plan**: [iterations/002/plan.md](iterations/002/plan.md), approved on 2026-12-26 at 22:16 local.
-**Effort**: 23 tasks, 23.25 story points against this iteration's 23.25. Review is governed by the review budget
+**Effort**: 27 tasks, 25.5 story points against this iteration's 25.5. Review is governed by the review budget
 (four rounds), not by points. T021, T022 and T023 joined on 2026-12-27 by the maintainer's decisions (spec.md,
-the seventh, the ninth and the tenth decision), and T024 and T025 on 2026-12-28 (the twelfth decision), and T026 on 2026-12-28 (the thirteenth decision); the
-plan verdict covered the other seventeen.
+the seventh, the ninth and the tenth decision), and T024 and T025 on 2026-12-28 (the twelfth decision), and T026 on 2026-12-28 (the thirteenth decision), and T027 and T028 on
+2026-12-28 (the fourteenth decision), and T029 and T030 on 2026-12-28 (the fifteenth decision); the plan verdict
+covered the other seventeen.
 
 **The task ids start again at T001.** The iteration plan was drafted and approved with the ids T001 to T006, T008,
 T010 to T017, T019 and T020, not with ids that continue iteration 001's T001 to T012 as the head of this file said
@@ -192,6 +193,8 @@ release candidate when the driver and the candidate exist; T016 last. T021 was d
 maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer's decision of the same day.
 T023 is done directly after T015, by the maintainer's decision of the same day. T024 is done before T020, and
 T025 with T014, by the maintainer's decision of 2026-12-28. T026 is done after T024 and before T020.
+T028 and then T027 are done after the first review round's fixes and before the second round.
+T029 and T030 follow them, with one test file for both.
 
 - T003 after T001 (the same landing path). T017 after T001 and T012 (the same store; its reproductions use the layer
   1 driver). T006 and T011 after T005. T008 and T010 after T004 (the same file).
@@ -313,6 +316,52 @@ T025 with T014, by the maintainer's decision of 2026-12-28. T026 is done after T
   `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1` and one reader and one journal writer
   in `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. Verify: both suites on Windows and Linux, the launch's
   neighbours, the structural set. (Trace: FR-076)
+- **002 T027** [US3] [Owner: Implementer] [Capacity: 0.25] **The review stop says what applies a typed line (the
+  fourteenth decision).** Failing tests first: the suite that reads the agent's note at a review stop expects the
+  sentence that the human's typed lines are applied by the next review command or by the sign-off sync,
+  whichever runs first, and that the review command starts a round only if one is due; the suite that pins the
+  stop's sentence for a stored line expects "applied at the next review launch or at the sign-off, whichever
+  comes first". Fix: one sentence in `scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1`
+  and one in `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1`. Done after T028, whose
+  behaviour the sentences describe. Verify: both suites, the suites that check the wording of stops, the
+  structural set. (Trace: FR-077)
+- **002 T028** [US3] [Owner: Implementer] [Capacity: 1.0] **The review sign-off sync applies the human's stored
+  typed stop lines itself (the fourteenth decision).** Failing tests first. A suite under `tests/integration/`
+  asks the sign-off of the boundary sync in its own process with no review command after the typed lines: a
+  question the crew asked, a typed deferral for each of three major findings and no answer in the human's own
+  words, each line recorded and the sign-off offered with no partial sign-off line; the same with the question
+  also answered; a stop the engine raised because the reviewer changed its frozen copy holds with every finding
+  deferred; the crew's question holds with one finding still open, the refusal naming it; a line of another
+  review, a stored line that no typed message stands behind and lines typed at a stop that has since been closed
+  are not applied; the preflight-only run names the lines, says that the sync's answer can differ and writes
+  nothing. Function cases under `tests/unit/` for the sign-off gate's reading of the crew's question. Fix: the
+  sign-off gate's entry in `scripts/internal/continuous-co-review/signoff-gate-wiring.ps1`, the gate's reading
+  of a pending stop in `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1`, two readers in
+  `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1`, and a read-only switch on the store
+  reader in `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. Verify: the suites, the review loop's and the
+  sign-off's neighbours, the structural set; a lane of its own in the review's preflight. (Trace: FR-078)
+- **002 T029** [US3] [Owner: Implementer] [Capacity: 0.5] **A Gap Ledger line that names a requirement and a
+  finding accepts the human's deferral of either (the fifteenth decision).** Failing tests first, in a suite
+  under `tests/integration/` shared with T030 that runs the no-gap closure rule of the governance check in its
+  own process: the finding's deferral alone passes the line; the requirement's deferral passes it as before;
+  with neither the line is refused once, and the refusal names the requirement line and says that the finding's
+  deferral typed at the review stop also answers; a deferral of another finding and an entry that names no item
+  do not answer by the finding; a line that names a requirement alone keeps its message. Fix: the gap loop of
+  `extensions/specrew-speckit/scripts/validate-governance.ps1`, with its deployed copy and the copy's record.
+  Verify: the suite, the governance check's neighbours with one whole-repository run that includes closed
+  iterations, the structural set. (Trace: FR-079)
+- **002 T030** [US3] [Owner: Implementer] [Capacity: 0.5] **The typed requirement deferral is accepted when
+  every tracing task is done (the fifteenth decision).** Failing tests first, in the suite shared with T029,
+  typing the line as the prompt hook captures it and landing it as the turn end does, each in its own process:
+  one decision is recorded for the requirement, the human is not told there is nothing to defer, the decision
+  says that the tasks were done and that a gap is deferred, and the governance check then passes the line; with
+  the tasks done only in an earlier iteration the decision is for the active iteration and its check passes;
+  open tasks in an earlier iteration are deferred there and a done task is still refused. The case that pinned
+  the refusal, in `tests/unit/review-stop-answers.Tests.ps1`, leaves that file's list of refused lines. Fix: the
+  target rule and the captured fact in `extensions/specrew-speckit/scripts/shared-governance.ps1`, with its
+  deployed copy and the copy's record, and the decision's rationale in
+  `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. Verify: both suites, the typed deferral's neighbours,
+  the structural set. (Trace: FR-080)
 
 ### The UTC rule
 
@@ -384,6 +433,10 @@ T025 with T014, by the maintainer's decision of 2026-12-28. T026 is done after T
 | FR-074 | T023 |
 | FR-075 | T024 |
 | FR-076 | T026 |
+| FR-077 | T027 |
+| FR-078 | T028 |
+| FR-079 | T029 |
+| FR-080 | T030 |
 
 | Success criterion | Tasks (iteration 002) |
 | --- | --- |
