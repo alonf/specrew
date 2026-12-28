@@ -163,6 +163,75 @@ foreach ($copy in @('extensions/specrew-speckit/refocus/iteration-closeout.md', 
     Assert-True ($mentions -eq 1 -and $saysWho -and $saysNot) ("{0}: item 1 names the line once, as the line Specrew writes when the human approves the closeout, and tells the agent not to write it before (mentions: {1}; says who writes it: {2}; says not to: {3})" -f $copy, $mentions, $saysWho, $saysNot)
 }
 
+Write-Host ''
+Write-Host 'Case 9 (feature 207 iteration 002, review round 2, finding-c29032ccadd66368): a line writer changes its line and nothing else, and reports the bytes it read and wrote'
+# The two writers the mirror calls now read a file once, as bytes, and write it once, so that a refused sync can undo
+# exactly their writes. What they leave on disk must be what they left before that change, byte for byte: a writer that
+# normalised line ends on its way through would rewrite a whole state file at every crossing. Compared against the
+# writers of the commit before on 29 inputs when this was written (207 iteration 002 drift log); pinned here.
+$case9Root = Join-Path ([System.IO.Path]::GetTempPath()) ("mirror-writers-{0}" -f [guid]::NewGuid().ToString('N').Substring(0, 10))
+New-Item -ItemType Directory -Force -Path $case9Root | Out-Null
+$case9Utf8 = [Text.UTF8Encoding]::new($false)
+function Invoke-Case9Writer {
+    param([string]$Name, [byte[]]$Content, [scriptblock]$Write)
+    $path = Join-Path $case9Root ($Name + '.md')
+    [IO.File]::WriteAllBytes($path, $Content)
+    $stamp = [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+    [IO.File]::SetLastWriteTimeUtc($path, $stamp)
+    $result = & $Write $path
+    [pscustomobject]@{ Result = $result; After = [IO.File]::ReadAllBytes($path); Written = ([IO.File]::GetLastWriteTimeUtc($path) -ne $stamp) }
+}
+function Test-Case9Bytes { param([byte[]]$Left, [byte[]]$Right) ($null -ne $Left) -and ($null -ne $Right) -and [System.Linq.Enumerable]::SequenceEqual([byte[]]$Left, [byte[]]$Right) }
+$setStatus = { param($p) Set-SpecrewMarkdownMetadataLine -Path $p -Label 'Status' -Value 'executing' }
+$setDate = { param($p) Set-SpecrewPlanCompletedDate -Path $p -Date '2026-12-29' }
+
+$mixedIn = $case9Utf8.GetBytes("# Plan`r`n`n**Status**: planning`r`n**Started**: 2026-01-01`n`r`ncaf$([char]0xE9) $([char]0x2014) mixed`n")
+$mixedOut = $case9Utf8.GetBytes("# Plan`r`n`n**Status**: executing`r`n**Started**: 2026-01-01`n`r`ncaf$([char]0xE9) $([char]0x2014) mixed`n")
+$mixed = Invoke-Case9Writer -Name 'mixed' -Content $mixedIn -Write $setStatus
+Assert-True (Test-Case9Bytes $mixed.After $mixedOut) 'a file with mixed line ends keeps every line end as it was: only the value of the line changes'
+Assert-True ([bool]$mixed.Result.Changed -and (Test-Case9Bytes $mixed.Result.BytesBefore $mixedIn) -and (Test-Case9Bytes $mixed.Result.BytesAfter $mixedOut)) 'the write reports the bytes it read and the bytes it wrote, and they are what was on disk before and after'
+
+$noEol = Invoke-Case9Writer -Name 'no-final-eol' -Content ($case9Utf8.GetBytes("# Plan`r`n`r`n**Status**: planning")) -Write $setStatus
+Assert-True (Test-Case9Bytes $noEol.After ($case9Utf8.GetBytes("# Plan`r`n`r`n**Status**: executing"))) 'a file with no line end after its last line gets none'
+
+$sameIn = $case9Utf8.GetBytes("# Plan`r`n`n**Status**: executing`n")
+$same = Invoke-Case9Writer -Name 'same-value' -Content $sameIn -Write $setStatus
+Assert-True (-not $same.Written -and (Test-Case9Bytes $same.After $sameIn) -and -not [bool]$same.Result.Changed -and $null -eq $same.Result.PSObject.Properties['BytesAfter']) 'a line that already holds the value is not written at all, and no write is reported'
+
+$lacksIn = $case9Utf8.GetBytes("# Plan`n`n**Started**: 2026-01-01`n")
+$lacks = Invoke-Case9Writer -Name 'lacks' -Content $lacksIn -Write $setStatus
+Assert-True (-not $lacks.Written -and (Test-Case9Bytes $lacks.After $lacksIn) -and -not [bool]$lacks.Result.Found) 'a file without the line is left alone and reported as without it'
+
+$empty = Invoke-Case9Writer -Name 'empty' -Content ([byte[]]@()) -Write $setStatus
+Assert-True (-not $empty.Written -and $empty.After.Length -eq 0 -and -not [bool]$empty.Result.Found -and -not [bool]$empty.Result.Changed) 'an empty file is left empty and reported as a file without the line (before review round 2 the writer failed on it; the mirror never reaches the writer with one, because its own read of the line fails first)'
+
+$dateIn = $case9Utf8.GetBytes("# Plan`r`n**Status**: complete`nrest`r`n")
+$dateOut = $case9Utf8.GetBytes("# Plan`r`n**Status**: complete`n**Completed**: 2026-12-29`nrest`r`n")
+$date = Invoke-Case9Writer -Name 'date-mixed' -Content $dateIn -Write $setDate
+Assert-True (Test-Case9Bytes $date.After $dateOut) 'the completed date is added after its anchor with the anchor''s own line end, and every other byte stays'
+Assert-True ([bool]$date.Result.Changed -and (Test-Case9Bytes $date.Result.BytesBefore $dateIn) -and (Test-Case9Bytes $date.Result.BytesAfter $dateOut)) 'that write reports the bytes it read and the bytes it wrote too'
+$recordedIn = $case9Utf8.GetBytes("**Status**: complete`n**Completed**: 2026-05-05`n")
+$recorded = Invoke-Case9Writer -Name 'date-recorded' -Content $recordedIn -Write $setDate
+Assert-True (-not $recorded.Written -and (Test-Case9Bytes $recorded.After $recordedIn) -and -not [bool]$recorded.Result.Changed -and $null -eq $recorded.Result.BytesAfter) 'a recorded date is kept, the file is not written, and no write is reported'
+
+# What the mirror hands a caller that may have to undo it: one entry for each write, in order, each based on what the
+# one before it wrote.
+$f9 = New-MirrorFixture -LastAuthorized 'iteration-closeout' -WorkingBoundary 'iteration-closeout' -CurrentPhase 'retro' -IterationStatus 'ready-for-review' -PlanStatus 'retro' -Extra @('review.md', 'retro.md')
+$stateBefore9 = [IO.File]::ReadAllBytes($f9.StatePath); $planBefore9 = [IO.File]::ReadAllBytes($f9.PlanPath)
+$writes9 = [System.Collections.Generic.List[object]]::new()
+$r9 = Sync-SpecrewCrossingMirrors -ProjectRoot $f9.Root -AuthorizedBoundary 'iteration-closeout' -FeatureRef '001-feat' -IterationNumber '001' -Reason 'test:writes-reported' -CopyWrites $writes9
+$stateWrites9 = @($writes9 | Where-Object { [string]$_.Path -eq [string]$f9.StatePath }); $planWrites9 = @($writes9 | Where-Object { [string]$_.Path -eq [string]$f9.PlanPath })
+Assert-True (@($r9).Count -eq 1 -and $stateWrites9.Count -eq 2 -and $planWrites9.Count -eq 2) ("the closeout's write forward returns its one result and reports two writes to state.md and two to plan.md (found {0} and {1})" -f $stateWrites9.Count, $planWrites9.Count)
+$chained9 = $stateWrites9.Count -eq 2 -and $planWrites9.Count -eq 2 -and
+    (Test-Case9Bytes $stateWrites9[0].Bytes $stateBefore9) -and (Test-Case9Bytes $stateWrites9[1].Bytes $stateWrites9[0].Written) -and (Test-Case9Bytes $stateWrites9[1].Written ([IO.File]::ReadAllBytes($f9.StatePath))) -and
+    (Test-Case9Bytes $planWrites9[0].Bytes $planBefore9) -and (Test-Case9Bytes $planWrites9[1].Bytes $planWrites9[0].Written) -and (Test-Case9Bytes $planWrites9[1].Written ([IO.File]::ReadAllBytes($f9.PlanPath)))
+Assert-True $chained9 'for each file the first write is based on what the file held, each later write on what the one before it wrote, and the last one is what the file holds'
+$writes9b = [System.Collections.Generic.List[object]]::new()
+$null = Sync-SpecrewCrossingMirrors -ProjectRoot $f9.Root -AuthorizedBoundary 'iteration-closeout' -FeatureRef '001-feat' -IterationNumber '001' -Reason 'test:nothing-to-write' -CopyWrites $writes9b
+Assert-True ($writes9b.Count -eq 0) 'a write forward that has nothing to change reports no write'
+try { Remove-Item -LiteralPath $case9Root -Recurse -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
+try { Remove-Item -LiteralPath $f9.Root -Recurse -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
+
 foreach ($f in @($f1, $f2, $f3, $f4, $f5, $f6, $f7, $f8, $f8b)) { try { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue } catch { $null = $_ } }
 if ($script:failCount -gt 0) { throw ("crossing-mirrors: {0} assertion(s) failed" -f $script:failCount) }
 Write-Host 'crossing-mirrors: all assertions passed' -ForegroundColor Green
