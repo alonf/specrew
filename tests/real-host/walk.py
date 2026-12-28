@@ -323,7 +323,7 @@ class Walk:
         self.root.check()
         self.root.check_stand_ins(env)
         named = self.root.names_module(self.module.path, env)
-        self.update_record = {"exit": None, "seconds": None, "changed_files": None, "candidate_in": named, "output": ""}
+        self.update_record = {"exit": None, "seconds": None, "changed_files": None, "only_line_endings": None, "candidate_in": named, "output": ""}
         wrong = [name for name, held in named.items() if not held]
         if wrong:
             raise Refused(f"{' and '.join(wrong)} does not lead to the candidate, so the update could run the earlier module")
@@ -332,9 +332,9 @@ class Walk:
         done = self.root.specrew(self.module.path, "update", env)
         self.update_record.update(exit=done.returncode, seconds=round(time.time() - began, 1), output=(done.stdout + done.stderr)[-3000:])
         self.blocked()
-        self.update_record["changed_files"] = self.root.commit("the update", env)
+        self.update_record["changed_files"], self.update_record["only_line_endings"] = self.root.commit("the update", env)
         self.event("update", **self.update_record)
-        print(f"  updated the project: exit {done.returncode}, {self.update_record['seconds']} s, {self.update_record['changed_files']} files")
+        print(f"  updated the project: exit {done.returncode}, {self.update_record['seconds']} s, {self.update_record['changed_files']} files changed")
         if done.returncode:
             raise UpdateFailed(f"the update ended with {done.returncode}")
 

@@ -111,7 +111,8 @@ its driver, module and time, and the workarounds it used.
 
 For a case that starts with an earlier module, `module`, `turns` and `workarounds` are the candidate's only. `earlier_module` has the same
 facts for the earlier one, whose own result is in the folder `earlier/` when this run walked it. `blocked` and `left_running` cover both.
-`update` holds the exit state, the seconds, how many files changed (line endings count), the end of its output, and `candidate_in`:
+`update` holds the exit state, the seconds, how many files changed (`changed_files`: what git's commit of the update holds), how many more differ
+only in line endings (`only_line_endings`: no change of the product), the end of its output, and `candidate_in`:
 whether `SPECREW_MODULE_PATH` and `PSModulePath` both led to the candidate. If one does not, nothing is updated and the exit is 8.
 
 `blocked` lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program, arguments and time. It is empty when there was none.

@@ -266,10 +266,12 @@ class RunRoot:
         return done.stdout.splitlines()
 
     def commit(self, message, env):
-        """Commits all of the project, also when nothing is open, and returns how many files that were."""
-        changed = self.git("git status --porcelain --untracked-files=all; exit $LASTEXITCODE", env)
+        """Commits all of the project, also when nothing is open. Returns how many files the commit holds, and how many more git had listed
+        as changed: those differ only in line endings, which git does not store."""
+        listed = self.git("git status --porcelain --untracked-files=all; exit $LASTEXITCODE", env)
         self.git(f"git add -A && git commit -q --allow-empty -m '{message}'; exit $LASTEXITCODE", env)
-        return len(changed)
+        held = self.git("git show --name-only --no-renames --format= HEAD; exit $LASTEXITCODE", env)
+        return len(held), len(listed) - len(held)
 
     def powershell(self, arguments, env, seconds=300):
         """One command in the project, in a job of its own: what it leaves running is ended and joins the record."""

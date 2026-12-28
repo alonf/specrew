@@ -647,6 +647,7 @@ class TwoModules(unittest.TestCase):
     SPECREW = """function specrew {
     Set-Content updated.txt "$args by $(Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))"
     Add-Content old.txt 'changed'
+    if (Test-Path lines.txt) { [IO.File]::WriteAllText("$PWD/lines.txt", "one`ntwo`n") }
     'the update says something'
     $code = if (Test-Path ends-with) { [int](Get-Content ends-with) } else { 0 }
     cmd /c exit $code
@@ -698,10 +699,10 @@ class TwoModules(unittest.TestCase):
         self.root.clear_live()
         self.root.home.mkdir()
         self.root.project.mkdir()
-        (self.root.home / ".gitconfig").write_text("[user]\nname = walk\nemail = walk@example.invalid\n")
+        (self.root.home / ".gitconfig").write_text("[user]\nname = walk\nemail = walk@example.invalid\n[core]\nautocrlf = true\n")
         (self.root.project / "old.txt").write_text("old\n")
         for name, text in (files or {}).items():
-            (self.root.project / name).write_text(text)
+            (self.root.project / name).write_text(text, newline="")
         self.git("init", "-q")
         first.keep(walk.load_case("nine-stages"), "ask", used)
         return first
@@ -714,7 +715,7 @@ class TwoModules(unittest.TestCase):
     UPDATED = {**CASE, "start": {**CASE["start"], "update": True}}
 
     def test_the_candidate_updates_the_project_between_two_sessions(self):
-        self.saved()
+        self.saved(files={"lines.txt": "one\r\ntwo\r\n"})
         one = self.second(earlier=self.earlier)
         self.assertFalse(one.prepare(self.UPDATED))  # a new conversation: the old host could not change its module
         self.assertEqual((self.root.project / "updated.txt").read_text().strip(), f"update by {self.candidate.path.parent.parent.name}")
@@ -723,7 +724,7 @@ class TwoModules(unittest.TestCase):
         record = one.update_record
         self.assertGreater(record.pop("seconds"), 0)
         self.assertIn("the update says something", record.pop("output"))
-        self.assertEqual(record, {"exit": 0, "changed_files": 2, "candidate_in": {"SPECREW_MODULE_PATH": True, "PSModulePath": True}})
+        self.assertEqual(record, {"exit": 0, "changed_files": 2, "only_line_endings": 1, "candidate_in": {"SPECREW_MODULE_PATH": True, "PSModulePath": True}})
 
     def test_an_update_that_fails_fails_the_case(self):
         self.saved(files={"ends-with": "4"})
