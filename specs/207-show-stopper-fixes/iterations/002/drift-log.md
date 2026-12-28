@@ -2911,6 +2911,23 @@ with the finding about the closing step recorded for the maintainer's decision; 
   turns; beta44 was not walked with it); "Validated on" says what was walked on which commit; the known issue
   above. The sentence "Its result is added here when it has run" stays, and stays owed before any tag.
 - **The review's scope file** is committed with this: `docs/review-scope/207-i002-round-1.md`.
+- **The lanes before the first round**, run in the review's own layout on `1b34100eb` on a quiet machine, with
+  the home hook files unchanged (19 files) and a name lookup answering before and after:
+  - The reviewer session's ruling (2026-12-28, routine): a round that ends in its preflight spends none of the
+    grant's rounds (iteration 001's DRIFT-035; the pinned engine leaves such a run out of both counts), so
+    only what this iteration added is rehearsed, not all the lanes.
+  - `f207-i002-suites` 490 s of 720; `f207-i002-suites-b` 302 s of 570; `f207-i002-walk` 832 s of 1500;
+    `f207-i002-walk-older` 1306 s of 1500. All four exit 0. Before them, of a full run that was stopped on that
+    ruling: the governance lane 25 s of 180 and `f203-i001-suites` 767 s of 1620, both exit 0.
+  - `f207-i002-walk-older` was too near its limit, so `86243edf0` splits it: the walk on the stored older
+    project keeps the lane and its 1500 s, and the walk with the conversation file moved is in
+    `f207-i002-walk-moved` with 1320 s (half of 1306 is 653; twice that, rounded up). The plan has 22 lanes.
+  - **A correction to iteration 001's DRIFT-035**, which says the engine runs the lanes on the stripped tree.
+    By reading the pinned engine and a stored run record: before the lanes, the engine restores every tracked
+    file of the head under a stripped path into the working tree, not the index (symbolic links and the plan
+    file left out), and gives each lane a fresh temporary home. The crew's first rehearsal of this iteration
+    left that step out and its governance lane failed at once on a missing team file; the run was stopped and
+    the layout corrected. Not the product's failure.
 - **For the list**, from the walks:
   - The command that relays the line typed at a review stop needs the feature's name; a review round does not
     (also in DRIFT-047).
