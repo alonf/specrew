@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 41
-**Resolution rate**: 90% (37/41 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 43
+**Resolution rate**: 91% (39/43 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2447,6 +2447,96 @@ with the finding about the closing step recorded for the maintainer's decision; 
 - **Class closure**: NONE - a record of a decision, a word and findings. T024's suite is the mechanism for the
   first item; the upgrade walk is T025's.
 - **Effort**: none planned.
+
+### DRIFT-042 — T024: the drift log that Specrew scaffolds for an iteration names no person (implementation record)
+
+- **Two commits**: `f980815d1` (the test, red: 4 of 7) and `e171d0bb0` (the fix: 7 of 7).
+- **The fix** (FR-075): one line of
+  `extensions/specrew-speckit/scripts/scaffold-iteration-artifacts.ps1`, with the `.specify` mirror and its hash
+  record in the same commit. The scaffolded drift log's line about a decision for a human now reads "Escalate to
+  the project's human owner for resolution".
+- **The test**: `tests/integration/scaffold-names-no-person.tests.ps1` (new, 7 assertions; lane
+  `f207-i002-suites` and the CI registry). It reads the author's name from the module manifest, runs the product
+  scaffold and the `.specify` copy in a temporary project, and asserts the line and that no file the scaffold
+  wrote holds a word of that name.
+- **Not changed**: the stored 0.40.0-beta44 project under `tests/fixtures/beta44` holds the old line in two
+  drift logs, as beta44 wrote them. Stored files stay as the older version wrote them.
+- **The runs** (each with the home hook files unchanged, 19 files):
+  - Windows: 4 of 7 failed at the test commit; 7 of 7 at the fix.
+  - Linux in WSL at `e171d0bb0`: the new suite 7 of 7; state-lines-nothing-writes 8 of 8; pretag-slice2-smalls
+    5 of 5.
+  - Neighbours on `e171d0bb0`: 49 of 49 by exit code. The list is T015's list of 44, the new suite, and the
+    suites that name the scaffold or the drift log's form.
+  - The two suites that read the cap, on the cap of 22.75: `validator-hardening-iteration1.ps1` exit 0 and
+    `capacity-grandfather-closed-iterations.tests.ps1` exit 0.
+  - Not run locally: macOS; the suites inside the review layout.
+- **Times**: marked in progress through the task writer at 03:34 local on 2026-12-28 and done at 04:20 local.
+- **For T014 and T025, from the CI speed crew's rehearsal of the upgrade walk** (relayed by the reviewer
+  session at 03:33 local on 2026-12-28): the published 0.40.0-beta44 walked to its feature closeout, the update
+  to a pack of `4731c02d2` ran in 57.5 seconds with exit 0, and a second feature went through nine stages in a
+  new conversation; 48 minutes. The pack's manifest still said 0.40.0-beta44. The crew's answer, agreed by the
+  reviewer session at 03:57 local: the release's label and the draft of the release text are written in T016
+  before the walk for the record, so that the walked pack carries 0.40.0-beta45; the walk's result is added to
+  the notes afterwards in a records commit. A file change only: no tag and no publish.
+- **For the list, from that rehearsal**: governance on a project that Specrew itself made prints 64
+  "handoff-block-missing" warnings and 1 "review-authorship-unobserved", the same on beta44 and after the
+  update; the update prints "consumer-assumption-advisory 29 advisory finding(s); user files preserved", seen
+  twice now; the update's own commit holds 17 files in substance (5 scripts and the runtime hash file under
+  `.specify`, 6 under `scripts/internal/continuous-co-review`, the team file, the casting registry, and three
+  `.gitkeep` files from packing).
+- **Class closure**: a suite on every push scaffolds an iteration and fails if a file it writes holds the
+  author's name.
+- **Effort**: 0.25 as sized.
+
+### DRIFT-043 — The maintainer's choice on the records that depend on the conversation file: the review part is built as T026, the workshop part goes back (record)
+
+- **The thirteenth decision** (spec.md, where the reviewer session's question is quoted). The maintainer's
+  word, typed in the reviewer session's window at 03:50:28 local on 2026-12-28 (2026-12-28T01:50:28Z) and
+  relayed with that time:
+  "1"
+  It chose the lighter fix, of two parts at about 1 point, under the condition in the question: build it only
+  if it takes a stuck project all the way to its closeout, and bring it back to the maintainer otherwise.
+- **The condition, the review part: met.** One run on the stored older project with a control, on T023's code
+  (`31b810d28`), in a private home, the home hook files unchanged after it (19 files).
+  - The run: a second feature walked to the end of the build; the review round run with the conversation file
+    in place, which stands in for what the launch form allows; then the file moved away and a new conversation
+    started; then the review record and four crossings, each approval typed in the new conversation as the stop
+    offers it.
+  - With the file moved: the review-signoff sync exit 0, the stop with no block, the approval offered and
+    captured; the same for retro, iteration-closeout and feature-closeout. At the end the last authorized
+    boundary was feature-closeout with nothing pending, governance exit 0, 33 hooks and none with a non-zero
+    exit. The control, with the file in place, printed the same lines with 32 hooks.
+  - So the sync and the boundary matcher do not read the before-implement approval's sender again at the later
+    crossings; only the review launch does.
+  - Limits: one review round, run before the move. A round launched after the move goes through the form to be
+    built, so T026's own walk covers it. The workshop's state read "active" from the move to the end and
+    stopped no crossing.
+- **The condition, the workshop part: not as the maintainer was told.** By reading: the product answers' typed
+  reply is read by the skip check (`workshop-authority-store.ps1`), by the specify gate
+  (`scripts/internal/design-analysis-gate.ps1`, an error after the skip is accepted) and by the turn-end
+  provider. One rule for the three is 0.75 to 1.0, not 0.5. Not sized: a project that did the whole workshop
+  and loses the file before the specify or plan sync, where the same gate also reads the agenda's reply and
+  each lens's reply.
+- **What is built, by the reviewer session's reading of the decision** (relayed at 04:15 local on 2026-12-28):
+  the review part, as T026 (FR-076, 0.5), test first. The workshop part is not built; the reviewer session
+  takes it back to the maintainer. The plan is 23.25 and so is the cap (`.specrew/iteration-config.yml`,
+  override 10; the duty to restore 20 at closeout stands). 23 tasks.
+- **An error of the crew's own, corrected before anything was built on it.** The first two runs were read
+  wrongly and reported to the reviewer session at 03:56 local as "the sign-off sync failed" and "an approval
+  entry with no typed line behind it". The scratch script ran the review-signoff crossing twice: the part
+  copied from the walk's review stage already held the whole crossing, and the script printed only its own
+  second sync. The entry was the approval the walk's human typed in the new conversation. Corrected to the
+  reviewer session at 04:03 local, the script corrected, both runs repeated; the result above is from the
+  repeated runs.
+- **For the list, seen in these runs.**
+  - A review-signoff sync run again after that crossing is approved halts on markdownlint MD013 at the plan's
+    task table lines (110, 110, 98 and 130 characters), with the file in place as with the file moved. The
+    first sync does not. The cause was not looked at.
+  - In a project whose conversation file is gone, a turn end that is not a boundary stop carries the "workshop
+    record repair" block, released after three.
+- **Class closure**: NONE - a record of a decision and of the runs behind it. T026's two suites are the
+  mechanism.
+- **Effort**: none planned; T026 is 0.5.
 
 <!--
   Every new ### DRIFT-... event includes:

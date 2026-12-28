@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-28T01:34:44.2717057Z"
+updated_at: "2026-12-28T02:22:40.6355271Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -125,13 +125,19 @@ tasks:
     blocked_reason: ""
   T024:
     title: "The drift log that Specrew scaffolds for an iteration names no person: its line about a decision for a human names the project's human owner by role; one assertion that a scaffolded log names no person (iteration 002's DRIFT-038; joined on 2026-12-28 by the maintainer's decision)"
-    status: "in-progress"
+    status: "done"
     started_at: "2026-12-28T01:34:44.2679693Z"
-    completed_at: ""
+    completed_at: "2026-12-28T02:20:11.2309203Z"
     blocked_reason: ""
   T025:
     title: "Walk, layer 2, the upgrade walk's case file: the published 0.40.0-beta44 takes a project to its feature closeout, the candidate's update command runs on it, and a second feature goes through all nine stages under the candidate; written in the CI speed crew's case format for its driver, and run once on the release candidate with T014's run (joined on 2026-12-28 by the maintainer's decision)"
     status: "pending"
     started_at: ""
+    completed_at: ""
+    blocked_reason: ""
+  T026:
+    title: "A review round still starts when the conversation file of the before-implement approval is gone: the launch accepts the approval its budget comes from when the approval's turn has its ledger row and the file that row names is not at its path, journaled as unverified; a file that is there without the message stays refused; function cases and one walk of the stored project with the file moved before the first round (joined on 2026-12-28 by the maintainer's decision)"
+    status: "in-progress"
+    started_at: "2026-12-28T02:22:40.6320269Z"
     completed_at: ""
     blocked_reason: ""

@@ -90,7 +90,15 @@ effort_unit: "story_points"
 # upgrade walk (the question and the word are in specs/207-show-stopper-fixes/spec.md, the twelfth
 # decision). The plan is 22.75. It covers F-207 iteration 002 only. The obligation above is unchanged:
 # restore 20 when F-207 iteration 002 closes.
-capacity_per_iteration: 22.75
+#
+# OVERRIDE 10 (2026-12-28, F-207 iteration 002): raised 22.75 -> 23.25 on the maintainer's decision, typed
+# in the reviewer session's window at 03:50:28 local on 2026-12-28 and relayed with that time: of the
+# lighter fix for the records that depend on the conversation file, the review part joins at 0.5 points
+# (the question, the word, its condition and how the condition came out are in
+# specs/207-show-stopper-fixes/spec.md, the thirteenth decision; the workshop part is not built and goes
+# back to the maintainer). The plan is 23.25. It covers F-207 iteration 002 only. The obligation above is
+# unchanged: restore 20 when F-207 iteration 002 closes.
+capacity_per_iteration: 23.25
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

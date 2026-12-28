@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 22.75/22.75 story_points
+**Capacity**: 23.25/23.25 story_points
 **Started**: 2026-12-26
 **Completed**:
 
@@ -62,11 +62,12 @@ The entries are recorded in `drift-log.md` (DRIFT-001) and, for E216 and E217, i
 | T021 | The validator no longer fails an executing iteration for a missing phase line or iteration status line in state.md, which no writer writes; a mislabelled line and a missing scaffold field still fail; the one older case that asserts the removed rule is changed (iteration 002's DRIFT-013; joined on 2026-12-27 by the maintainer's decision) | FR-072 | US3 | 0.5 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/**, .specrew/verification-plan.json | done | Claude | 0.5 | |
 | T022 | `specrew init` no longer stops when the GitHub command-line tool (gh) is not installed: the decision moves into a function beside the dependency check, a missing gh is printed as optional and not under the required heading, a missing or outdated required tool still stops init; a suite calls the function without running init (iteration 002's DRIFT-033; joined on 2026-12-27 by the maintainer's decision) | FR-073 | US3 | 0.5 | Implementer | scripts/specrew-init.ps1, scripts/init/preflight.ps1, tests/**, .specrew/verification-plan.json | done | Claude | 0.5 | |
 | T023 | On a second feature the line the specify refusal offers works when the spec is already written: the features a workshop question may belong to are built by one function in the conformance provider, which also offers the feature the project's feature record names; a suite calls the function and the resolve, and the walk on the stored older project takes the spec-first order (iteration 002's DRIFT-036; joined on 2026-12-27 by the maintainer's decision) | FR-074 | US3 | 0.5 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/**, .specrew/verification-plan.json | done | Claude | 0.5 | |
-| T024 | The drift log that Specrew scaffolds for an iteration names no person: its line about a decision for a human names the project's human owner by role; one assertion that a scaffolded log names no person (iteration 002's DRIFT-038; joined on 2026-12-28 by the maintainer's decision) | FR-075 | US3 | 0.25 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/**, .specrew/verification-plan.json | planned | Claude | | |
+| T024 | The drift log that Specrew scaffolds for an iteration names no person: its line about a decision for a human names the project's human owner by role; one assertion that a scaffolded log names no person (iteration 002's DRIFT-038; joined on 2026-12-28 by the maintainer's decision) | FR-075 | US3 | 0.25 | Implementer | extensions/specrew-speckit/**, .specify/extensions/specrew-speckit/**, tests/**, .specrew/verification-plan.json | done | Claude | 0.25 | |
 | T025 | Walk, layer 2, the upgrade walk's case file: the published 0.40.0-beta44 takes a project to its feature closeout, the candidate's update command runs on it, and a second feature goes through all nine stages under the candidate; written in the CI speed crew's case format for its driver, and run once on the release candidate with T014's run (joined on 2026-12-28 by the maintainer's decision) | FR-048 | US3 | 0.25 | Implementer | tests/real-host/** | planned | Claude | | |
+| T026 | A review round still starts when the conversation file of the before-implement approval is gone: the launch accepts the approval its budget comes from when the approval's turn has its ledger row and the file that row names is not at its path, journaled as unverified; a file that is there without the message stays refused; function cases and one walk of the stored project with the file moved before the first round (joined on 2026-12-28 by the maintainer's decision) | FR-076 | US3 | 0.5 | Implementer | scripts/internal/**, tests/**, .specrew/verification-plan.json | planned | Claude | | |
 
-**Totals.** The fixes T001 to T006, T008, T010, T011, T020, T021, T022, T023 and T024: 12.5. The walk and the release
-text T012 to T016 and T025: 7.75. The UTC rule T017 and T019: 2.5. Together 22.75 of 22.75. The numbers T007, T009 and T018 are not in
+**Totals.** The fixes T001 to T006, T008, T010, T011, T020, T021, T022, T023, T024 and T026: 13.0. The walk and the release
+text T012 to T016 and T025: 7.75. The UTC rule T017 and T019: 2.5. Together 23.25 of 23.25. The numbers T007, T009 and T018 are not in
 this iteration (below).
 
 **The size of this iteration is the maintainer's decision.** The reviewer session asked in its question dialog and
@@ -165,6 +166,15 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
   The crew's reading: it replaces "stopping at the review boundary" of the word of 2026-12-27 for the first two
   rounds only. It is not a typed approval line; if a launch needs a line the maintainer has not typed, the crew
   stops there. Findings that do not concern this iteration's own changes are recorded, not fixed.
+- **One part of the conversation-file fix joins, at 0.5, and the cap is 23.25.** The reviewer session put three
+  choices to the maintainer in its own window on 2026-12-28 (the question is quoted in spec.md, the thirteenth
+  decision), with one condition: the lighter fix is built only if it takes a stuck project to its closeout. The
+  maintainer's word, typed there at 03:50:28 local and relayed with that time:
+  "1"
+  The lighter fix had two parts. The review part meets the condition (drift log, DRIFT-043) and is T026 (FR-076),
+  test first. The workshop part does not meet what the maintainer was told (three readers, 0.75 to 1.0 instead
+  of 0.5) and is not built; the reviewer session takes it back to the maintainer. This reading of the decision
+  is the reviewer session's, relayed at 04:15 local on 2026-12-28.
 - **The word to continue, and the size.** The maintainer's words, typed in the crew's window at 02:20 local on
   2026-12-27 (spec.md, the eighth decision):
   "The owner says yes: continue the remaining iteration 002 tasks in planned order, starting with fast-walk then
@@ -197,16 +207,17 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
   the stored project T015 adds.
 - T024 before T020 (both are text changes), and T025 with T014, by the maintainer's decision of 2026-12-28
   (Notes).
+- T026 after T024 and before T020, by the reviewer session's order of 04:15 local on 2026-12-28.
 
 ## Effort Model
 
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 22.75 | The cap in .specrew/iteration-config.yml, raised from 20 for this iteration, in five steps (Notes). |
+| Capacity per Iteration | 23.25 | The cap in .specrew/iteration-config.yml, raised from 20 for this iteration, in six steps (Notes). |
 | Iteration Bounding | scope | Scope fixed by the plan verdict. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | 22.75 planned against this iteration's 22.75 (Notes). |
+| Overcommit Threshold | 1.0 | 23.25 planned against this iteration's 23.25 (Notes). |
 | Defer Strategy | manual | Any deferral is the maintainer's decision. |
 | Calibration Enabled | true | Iteration 001: 19 planned, 21.0 actual on tasks, and 17 review rounds against 3 planned. |
 
@@ -225,7 +236,7 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
 | ----- | ---------------- | ----- |
 | Planning | done | Amendment 3 to the spec; no workshop lens is reopened and no design analysis is written (Notes) |
 | Discovery/Spikes | outside this plan | The walk spike is the CI speed crew's, done on 2026-12-26 |
-| Implementation | 22.75 | T001 to T006, T008, T010 to T017, T019, T020, T021, T022, T023, T024, T025 |
+| Implementation | 23.25 | T001 to T006, T008, T010 to T017, T019, T020, T021, T022, T023, T024, T025, T026 |
 | Review | budget | 4 rounds, codex then copilot (feature plan, Review budget) |
 | Rework | outside the cap | About 2 points per round, as feature 203's retro measured |
 
@@ -252,10 +263,10 @@ The multi-requirement deferral fix (T008, D-1) stays in, by the same answer.
   taken in while it ran.
 - **Capacity**: 21 for this iteration, by the maintainer's answer above, 21.25 by their decision of
   2026-12-27 at about 00:40 local, 21.75 with T022 by their decision of 21:50 local the same day, 22.25
-  with T023 by their decision of 23:34 local, and 22.75 with T024 and T025 by their decision of 03:16 local on
-  2026-12-28; 22.75 planned. The project default in
-  `.specrew/iteration-config.yml` is set to 22.75 with dated
-  override notes that name the five decisions and the obligation to restore 20 when this iteration closes. The
+  with T023 by their decision of 23:34 local, 22.75 with T024 and T025 by their decision of 03:16 local on
+  2026-12-28, and 23.25 with T026 by their decision of 03:50 local on 2026-12-28; 23.25 planned. The project
+  default in `.specrew/iteration-config.yml` is set to 23.25 with dated
+  override notes that name the six decisions and the obligation to restore 20 when this iteration closes. The
   validator refuses 20.5 planned under a default of 20
   ("plan.md is over capacity") and refuses a plan capacity that differs from the configured value ("does not match
   iteration-config"), so the decision could not be recorded in the plan alone, as iteration 001's raise was.

@@ -161,10 +161,10 @@ pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-gover
 ## Iteration 002: the beta45 blockers, the walk and the UTC rule (plan verdict, 2026-12-26)
 
 **Iteration plan**: [iterations/002/plan.md](iterations/002/plan.md), approved on 2026-12-26 at 22:16 local.
-**Effort**: 22 tasks, 22.75 story points against this iteration's 22.75. Review is governed by the review budget
+**Effort**: 23 tasks, 23.25 story points against this iteration's 23.25. Review is governed by the review budget
 (four rounds), not by points. T021, T022 and T023 joined on 2026-12-27 by the maintainer's decisions (spec.md,
-the seventh, the ninth and the tenth decision), and T024 and T025 on 2026-12-28 (the twelfth decision); the plan
-verdict covered the other seventeen.
+the seventh, the ninth and the tenth decision), and T024 and T025 on 2026-12-28 (the twelfth decision), and T026 on 2026-12-28 (the thirteenth decision); the
+plan verdict covered the other seventeen.
 
 **The task ids start again at T001.** The iteration plan was drafted and approved with the ids T001 to T006, T008,
 T010 to T017, T019 and T020, not with ids that continue iteration 001's T001 to T012 as the head of this file said
@@ -191,7 +191,7 @@ pair of commits and its T014 case where the real-host driver has the agent part;
 release candidate when the driver and the candidate exist; T016 last. T021 was done directly after T001, by the
 maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer's decision of the same day.
 T023 is done directly after T015, by the maintainer's decision of the same day. T024 is done before T020, and
-T025 with T014, by the maintainer's decision of 2026-12-28.
+T025 with T014, by the maintainer's decision of 2026-12-28. T026 is done after T024 and before T020.
 
 - T003 after T001 (the same landing path). T017 after T001 and T012 (the same store; its reproductions use the layer
   1 driver). T006 and T011 after T005. T008 and T010 after T004 (the same file).
@@ -301,6 +301,18 @@ T025 with T014, by the maintainer's decision of 2026-12-28.
   The case file is written under `tests/real-host/cases/207/` in the CI speed crew's case format, for the driver
   that crew builds, and is run once on the release candidate with T014's run; the result names the driver's
   commit. It is required before the release, by the maintainer's decision of 2026-12-28. (Trace: FR-048)
+- **002 T026** [US3] [Owner: Implementer] [Capacity: 0.5] **A review round still starts when the conversation
+  file of the before-implement approval is gone (iteration 002's DRIFT-036, the second thing).** Failing tests
+  first. A suite under `tests/unit/` calls the launch's authority check on both of its paths (a stored budget
+  grant, and the floor with no grant yet): the approval's turn has its ledger row and the file is not at its
+  path, accepted and journaled as unverified; the file is at its path and does not hold the message, refused as
+  today; the turn has no ledger row, refused as today; the shared sender check that the boundary matcher and the
+  stop lines call still refuses the approval. A suite under `tests/integration/` walks the stored older project
+  with the conversation file moved away before the first review round, through the round and the four crossings
+  after it to the feature closeout. Fix: the launch's authority check in
+  `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1` and one reader and one journal writer
+  in `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. Verify: both suites on Windows and Linux, the launch's
+  neighbours, the structural set. (Trace: FR-076)
 
 ### The UTC rule
 
@@ -371,6 +383,7 @@ T025 with T014, by the maintainer's decision of 2026-12-28.
 | FR-073 | T022 |
 | FR-074 | T023 |
 | FR-075 | T024 |
+| FR-076 | T026 |
 
 | Success criterion | Tasks (iteration 002) |
 | --- | --- |

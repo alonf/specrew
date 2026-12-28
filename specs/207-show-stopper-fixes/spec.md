@@ -227,18 +227,53 @@ What it covers, item by item:
 
 The iteration's cap is 22.75.
 
+**The thirteenth decision, on the records that depend on the conversation file.** The reviewer session put three
+choices to the maintainer in its own window on 2026-12-28, quoted as it relayed them (the line of three dots is
+the reviewer session's own omission):
+
+```text
+Your choices
+1. Lighter fix, about 1 point (I recommend). It adds no typed line and removes both dead ends.
+   - Review: if the approval's record exists but its conversation file is missing, the review still runs and the approval is noted as unverified.
+   - Workshop: a skip you type in the current conversation stands, even though the old product answers can no longer be confirmed.
+   - What it weakens: an agent that forged an approval record pointing at a missing file could get review rounds run. It could not cross any step or start implementation. And under a skip, old workshop answers stand without proof you gave them.
+2. Strict fix, about 1.75 points. Nothing is weakened: you retype a line and it counts. The size is less certain, and one part is unverified.
+3. After beta45. The release notes warn plainly, and the dead ends stay.
+...
+One condition. I am still waiting for one fact from the crew: whether the lighter fix takes a stuck project all the way to closeout, or only one step further. If you say "1", I will tell the crew to build it only if that answer is yes, and bring it back to you otherwise.
+The plan would grow from 22.75 to 23.75 points.
+```
+
+The maintainer's word, typed in the reviewer session's window at 03:50:28 local on 2026-12-28
+(2026-12-28T01:50:28Z) and relayed with that time:
+
+"1"
+
+How the condition came out, and what is built (the reviewer session's reading, relayed at 04:15 local on
+2026-12-28; iteration 002's drift log, DRIFT-043):
+
+- **The review part meets the condition and is built.** One run on the stored older project, with a control,
+  showed that once the review round can start, a project whose conversation file is gone goes through the
+  review sign-off, the retrospective, the iteration closeout and the feature closeout, each approval typed in
+  the new conversation. It is FR-076, at the 0.5 the maintainer was told.
+- **The workshop part does not meet what the maintainer was told and is not built.** By reading, the product
+  answers' typed reply is read in three places, not one, so the part is 0.75 to 1.0 and not 0.5, and a project
+  that did the whole workshop is not sized. It goes back to the maintainer.
+
+The iteration's cap is 23.25.
+
 **What changes in this specification.**
 
-- **New**: FR-059 to FR-075, under "Amendment 3" in the requirements below.
+- **New**: FR-059 to FR-076, under "Amendment 3" in the requirements below.
 - **Reworded**: FR-048. The acceptance replay becomes an automated walk in two layers, with a stored project in an
   older beta's state, on the release candidate as packed. In beta45 its real-host layer is Claude Code on Windows
   with a scripted model (the sixth decision).
 - **Retired**: FR-031. It asked the texts to say that a deferred gating finding still needs the partial sign-off
   line; with FR-064 it no longer does.
 - **Iteration 2 is now**: FR-059 to FR-064, FR-066, FR-068 and FR-069; FR-070 for the path that decides whether a
-  human's line counts, with its proof; FR-071; FR-072; FR-073; FR-074; FR-075; and from the earlier split FR-022
-  and FR-048. 22.75 points of this iteration's 22.75 (iteration 002's plan; the seventh, the ninth, the tenth and
-  the twelfth decision).
+  human's line counts, with its proof; FR-071; FR-072; FR-073; FR-074; FR-075; FR-076; and from the earlier split
+  FR-022 and FR-048. 23.25 points of this iteration's 23.25 (iteration 002's plan; the seventh, the ninth, the
+  tenth, the twelfth and the thirteenth decision).
 - **Moved after iteration 2 to make room for FR-070, confirmed by the fifth decision**: FR-065, FR-067, FR-018,
   FR-021, FR-032, and FR-070 for the rest of the code (iteration 002 DRIFT-005).
 - **In iteration 2 only if the walk meets them, each by the maintainer's decision at that time**: FR-016, FR-019,
@@ -825,6 +860,15 @@ skill literally.
 - **FR-075** (a finding relayed on 2026-12-28; iteration 002's DRIFT-038): the drift log that Specrew scaffolds
   for an iteration MUST NOT name a person. Its line about a decision that needs a human MUST name the project's
   human owner by role, so that it reads the same in every project. A text change; no rule, form or typed line.
+- **FR-076** (iteration 002's DRIFT-036, the second thing; the thirteenth decision, 2026-12-28): a review round
+  MUST still start when the before-implement approval its budget comes from was captured from a typed turn, that
+  turn has its row in the project's ledger of typed turns, and the conversation file the row names is not at its
+  stored path. The approval MUST then be journaled as unverified, where the status health line shows it. A
+  conversation file that is at its path and does not hold the message MUST stay refused, and so MUST an approval
+  whose turn has no ledger row. Nothing else changes: the boundary matcher and every stop line keep the full
+  check. **What this weakens, in plain words**: an agent that forged an approval record whose ledger row names a
+  missing file could get review rounds run. It could not cross any step and could not start implementation. The
+  fix loosens a rule; no gate, form or typed line is added.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -856,7 +900,7 @@ skill literally.
 | US5 (Amendment 1) | E42 | FR-055, FR-056 | Implementer; Reviewer | 4 |
 | US8 (Amendment 2) | E47 | FR-058 | Implementer; Reviewer | 2 |
 | US5 (Amendment 3) | E221, D-8, D-10, E219, E216, E218, the UTC rule | FR-059, FR-061, FR-063, FR-064, FR-069, FR-070 | Implementer; Reviewer | 2; FR-070 outside the authority and hook path after 2 |
-| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013, the real-host walk's finding at init, the stored-project walk's stop at specify, a person's name in the scaffolded drift log | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072, FR-073, FR-074, FR-075 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
+| US3 (Amendment 3) | E220, D-5, E217, D-1, D-4, D-6, the scratch walk's fourth finding, iteration 002's DRIFT-013, the real-host walk's finding at init, the stored-project walk's stop at specify, a person's name in the scaffolded drift log, a review that cannot start once the conversation file is gone | FR-060, FR-062, FR-065 to FR-068, FR-071, FR-072, FR-073, FR-074, FR-075, FR-076 | Implementer; Reviewer | 2; FR-065 and FR-067 after 2 |
 
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
 two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2
