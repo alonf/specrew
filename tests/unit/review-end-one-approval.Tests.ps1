@@ -435,3 +435,88 @@ Describe 'Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): 
         @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0
     }
 }
+
+Describe 'Feature 207 iteration 002, review round 1 (finding-26d63f117f511726): with every finding deferred, the round''s budget stop no longer holds the sign-off on the same files' {
+    # The round that spends the review's budget ends in a stop on the files it reviewed. The human defers every finding by
+    # typed lines; those are written outside the reviewed files, so the files are still the ones the round reviewed. The
+    # review loop then says the review ended clean (the stop is about its open findings, and none is left), but the sign-off
+    # asked the pause guard first, found the stop unanswered on the current files, and answered "waiting for your decision"
+    # before it reached T006's ledger check. T006's own cases never met it: their fixture has no stop, and the integration
+    # walk commits the review record, which moves the files off the stop's digest.
+    BeforeAll {
+        # The stop the engine writes when a round spends the budget, on the files that round reviewed.
+        function script:Add-EndBudgetStop([pscustomobject]$Project) {
+            $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
+            $stop = New-ReviewCampaignPendingPauseFact -CampaignId $script:Campaign -RunId $script:RunId -TargetDigest $Project.digest -Decision $decision `
+                -ObservedAt '2026-11-17T20:02:00Z' -StopKind 'a-budget-spent' -StopReason 'budget-spent'
+            $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $Project.store -Fact $stop
+        }
+    }
+
+    It 'the stop holds the sign-off while its finding is open (pinned)' {
+        $project = script:New-EndProject -Name 'stop-open-finding'
+        script:Add-EndBudgetStop -Project $project
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'block'
+        [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'
+    }
+
+    It 'once the human has deferred the finding, the files being the same, the sign-off is released' {
+        $project = script:New-EndProject -Name 'stop-then-deferral'
+        script:Add-EndBudgetStop -Project $project
+        script:Add-EndFindingAnswer -Project $project
+        [string](Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $project.root).tree_id | Should -BeExactly $project.digest -Because 'the deferral is written outside the reviewed files'
+        $null -eq (Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:Campaign) | Should -BeTrue -Because 'the review loop already reads this stop as closed'
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.reason | Should -Not -Be 'human-pause-decision-outstanding' -Because 'no decision is outstanding: the human answered every finding the stop was about'
+        [string]$signoff.decision | Should -BeExactly 'allow'
+    }
+
+    It 'a dropped finding releases it the same way' {
+        $project = script:New-EndProject -Name 'stop-then-drop'
+        script:Add-EndBudgetStop -Project $project
+        script:Add-EndFindingAnswer -Project $project -Answer 'drop'
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+    }
+
+    It 'the sign-off reads the same before and after the review-record commit' {
+        $project = script:New-EndProject -Name 'stop-deferral-records'
+        script:Add-EndBudgetStop -Project $project
+        script:Add-EndFindingAnswer -Project $project
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+        script:Add-RecordsCommit -Project $project
+        [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+    }
+
+    It 'a finding answered with fix keeps the stop (pinned)' {
+        $project = script:New-EndProject -Name 'stop-then-fix'
+        script:Add-EndBudgetStop -Project $project
+        script:Add-EndFindingAnswer -Project $project -Answer 'fix'
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'block'
+        [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'
+    }
+
+    It 'a stop of another kind on the same files still holds with every finding deferred: only the budget stop is about the findings (pinned)' {
+        # A stop that asks for the human's judgment (the reviewer changed its frozen copy, or the crew asked a question)
+        # is closed by its own answer and by nothing else, as the review loop reads it (Get-ReviewCampaignOpenStop).
+        $project = script:New-EndProject -Name 'judgment-stop-then-deferral'
+        $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
+        $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $project.store -Fact (New-ReviewCampaignPendingPauseFact -CampaignId $script:Campaign -RunId $script:RunId `
+                -TargetDigest $project.digest -Decision $decision -ObservedAt '2026-11-17T20:02:00Z' -StopKind 'c-judgment' -StopReason 'containment-violated')
+        script:Add-EndFindingAnswer -Project $project
+        $null -ne (Get-ReviewCampaignOpenStop -StoreRoot $project.store -CampaignId $script:Campaign) | Should -BeTrue -Because 'the review loop reads this stop as open'
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'block'
+        [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'
+    }
+
+    It 'a disposition with no stored line behind it keeps the stop (pinned)' {
+        $project = script:New-EndProject -Name 'stop-then-bare-drop'
+        script:Add-EndBudgetStop -Project $project
+        script:Add-EndBareDisposition -Project $project -Reference 'turn-answer-1'
+        $signoff = script:Get-EndSignoff -Project $project
+        [string]$signoff.decision | Should -BeExactly 'block'
+        [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'
+    }
+}

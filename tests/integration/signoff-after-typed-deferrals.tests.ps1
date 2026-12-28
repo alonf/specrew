@@ -91,7 +91,9 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     # A project on its feature branch, in the implement window, with a review budget of two rounds. Both rounds are complete
     # and found the same findings, one per severity given; the second spent the budget, and its stop is the one the engine
     # writes for that round.
-    function New-FixtureProject([string]$Name, [string[]]$Severities = @('major')) {
+    # -RecordFirst: the iteration's review record is in the first commit, before the rounds, so nothing has to be
+    # committed between the last round and the sign-off.
+    function New-FixtureProject([string]$Name, [string[]]$Severities = @('major'), [switch]$RecordFirst) {
         $root = Join-Path $Work $Name
         New-Item -ItemType Directory -Path (Join-Path $root '.specrew'), (Join-Path $root "specs/$feature/iterations/$iteration"), (Join-Path $root 'src') -Force | Out-Null
         [IO.File]::WriteAllText((Join-Path $root "specs/$feature/spec.md"), "# Fixture design context`n", $utf8)
@@ -101,6 +103,10 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
         [IO.File]::WriteAllText((Join-Path $iterationRoot 'tasks.md'), "# Tasks`n`n- [x] T001 Answer`n", $utf8)
         [IO.File]::WriteAllText((Join-Path $iterationRoot 'tasks-progress.yml'), "feature: $feature`niteration: `"$iteration`"`ntasks:`n  T001:`n    title: Answer`n    status: done`n    started_at: `"2026-11-08T10:00:00Z`"`n    completed_at: `"2026-11-08T11:00:00Z`"`n    blocked_reason: `"`"`n", $utf8)
         [IO.File]::WriteAllText((Join-Path $root '.gitignore'), ".specrew/review/`n.specrew/start-context.json`n", $utf8)
+        if ($RecordFirst) {
+            [IO.File]::WriteAllText((Join-Path $iterationRoot 'review.md'), "# Review`n`nThe review's record, written before its last round.`n", $utf8)
+            [IO.File]::WriteAllText((Join-Path $iterationRoot 'drift-log.md'), "# Drift`n`n- nothing yet`n", $utf8)
+        }
         [IO.File]::WriteAllText((Join-Path $root '.specrew/config.yml'), "specrew_version: `"0.40.0`"`nbootstrap_mode: `"fixture`"`n", $utf8)
         Invoke-FixtureGit $root @('init', '-q', '-b', $feature)
         Invoke-FixtureGit $root @('add', '-A')
@@ -131,7 +137,7 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
         }
         $observedAt = [DateTimeOffset]::UtcNow.AddSeconds(-5).ToString('o')
         $stop = Add-ReviewCampaignRoundPause -StoreRoot $store -CampaignId $campaign -RunId $stopRun -TargetDigest $digest -ProjectName $feature -Result $result -ObservedAt $observedAt -RepoRoot $root
-        [pscustomobject]@{ root = $root; store = $store; stop = $stop }
+        [pscustomobject]@{ root = $root; store = $store; stop = $stop; digest = $digest }
     }
 
     # The typed line as the host and the prompt hook leave it: the host's record of the typed message, and the hook's
@@ -292,6 +298,32 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $minorSync = Invoke-FixtureSignoffSync $minorOnly 'nothing-deferred-sync'
     $minorPacket = Get-FixturePacketFile $minorOnly
     Assert-True ($minorSync.ExitCode -eq 0 -and $minorPacket -match 'approved for review-signoff' -and $minorPacket -notmatch 'deferred or dropped') ("a review that left nothing deferred or dropped gets no such line (exit {0})" -f $minorSync.ExitCode)
+
+    Write-Host ''
+    Write-Host '  --- 5. nothing is committed between the deferral and the sign-off (review round 1, finding-26d63f117f511726) ---'
+    # The review record was committed before the last round, so the files are still the ones that round reviewed when the
+    # sign-off is asked for: the stop of that round is on the current files. Groups 1 to 4 commit the record after the
+    # deferral, which moves the files off the stop's digest, and never met the stop.
+    function Get-FixtureDigest($Project) { [string](Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Project.root).tree_id }
+    $stopReason = 'human-pause-decision-outstanding'
+    $held = New-FixtureProject 'same-files-open' -RecordFirst
+    $heldPreflight = Invoke-FixtureSignoffSync $held 'same-files-open-preflight' -PreflightOnly
+    Assert-True ($heldPreflight.ExitCode -ne 0 -and (Get-FixtureGateReason $heldPreflight.Text) -ceq $stopReason) ("control: with the finding open and the stop unanswered, the preflight-only run names the stop (exit {0}, reason '{1}')" -f $heldPreflight.ExitCode, (Get-FixtureGateReason $heldPreflight.Text))
+    Assert-True ($heldPreflight.Text -match 'This review is waiting for your decision; nothing is running and nothing is being spent\.') 'and says that the review is waiting for the human''s decision'
+
+    $same = New-FixtureProject 'same-files-deferred' -RecordFirst
+    $sameLanding = Send-FixtureDeferral $same 0 'same-files-deferred'
+    Assert-True ($sameLanding.Text -match 'Your answer to the review stop was recorded: defer finding ' -and (Get-FixtureOpenCount $same) -eq 0) 'the typed deferral is recorded and the ledger holds nothing open'
+    Assert-True ((Get-FixtureDigest $same) -ceq [string]$same.digest -and [string]::IsNullOrWhiteSpace((@(& git -C $same.root status --porcelain --untracked-files=no 2>&1) -join ''))) 'the files are the ones the last round reviewed: no tracked file changed, the same digest (the deferral''s own entry is written outside the reviewed files)'
+    $sameBefore = Get-FixtureTreeState $same
+    $samePreflight = Invoke-FixtureSignoffSync $same 'same-files-deferred-preflight' -PreflightOnly
+    Assert-True ((Get-FixtureGateReason $samePreflight.Text) -cne $stopReason) ("the preflight-only run does not say a decision is outstanding (reason '{0}')" -f (Get-FixtureGateReason $samePreflight.Text))
+    Assert-True ($samePreflight.ExitCode -eq 0 -and $samePreflight.Text -match '"preflight_only": true') ("it reports that the sign-off is ready: exit {0} ({1})" -f $samePreflight.ExitCode, (Get-FixtureShort $samePreflight.Text 200))
+    Assert-True ((Get-FixtureTreeState $same) -ceq $sameBefore) 'and changed no file of the project'
+    $sameSync = Invoke-FixtureSignoffSync $same 'same-files-deferred-sync'
+    Assert-True ((Get-FixtureGateReason $sameSync.Text) -cne $stopReason) ("the sync does not say a decision is outstanding (reason '{0}')" -f (Get-FixtureGateReason $sameSync.Text))
+    Assert-True ($sameSync.ExitCode -eq 0 -and $sameSync.Text -match '"pending_verdict_approval_phrase": "approved for review-signoff"') ("the sync passes and offers the review sign-off: exit {0} ({1})" -f $sameSync.ExitCode, (Get-FixtureShort $sameSync.Text 200))
+    Assert-True ((Get-FixturePacketFile $same) -match 'deferred or dropped by your typed lines: 1, of them blocking: 0\.') 'and the sign-off stop counts the deferred finding'
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState
