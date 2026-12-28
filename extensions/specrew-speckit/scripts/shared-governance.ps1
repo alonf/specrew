@@ -9377,10 +9377,11 @@ function Resolve-SpecrewItemDeferralTarget {
     # newest iteration is looked in first; an item not there is looked for in the feature's other iterations: found in one, it
     # is that one, and the message names it; in several, the line is ambiguous; in none, unknown. Only an abandoned iteration
     # refuses; a complete or sealed one takes the deferral of an open item. Returns { Refusal; Detail; Feature; Iteration;
-    # IterationDirectory; ItemKind; Item; Destination; Status }. Writes nothing.
+    # IterationDirectory; ItemKind; Item; Destination; Status; TasksDone }. TasksDone is true for a requirement whose tracing
+    # tasks are all done (T030): it is deferred all the same, and its decision entry says so. Writes nothing.
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)]$Shape)
-    $target = [pscustomobject]@{ Refusal = ''; Detail = ''; Feature = ''; Iteration = ''; IterationDirectory = ''; ItemKind = [string]$Shape.ItemKind; Item = [string]$Shape.Item; Destination = [string]$Shape.Destination; Status = '' }
+    $target = [pscustomobject]@{ Refusal = ''; Detail = ''; Feature = ''; Iteration = ''; IterationDirectory = ''; ItemKind = [string]$Shape.ItemKind; Item = [string]$Shape.Item; Destination = [string]$Shape.Destination; Status = ''; TasksDone = $false }
     $kindWord = if ($target.ItemKind -ceq 'hardening') { 'hardening concern' } else { $target.ItemKind }
     $form = Get-SpecrewItemDeferralLineForm -ItemKind $target.ItemKind
     $kept = 'Nothing you wrote is lost.'
@@ -9419,8 +9420,13 @@ function Resolve-SpecrewItemDeferralTarget {
                 $tracing = @($rows | Where-Object { (Get-ObjectPropertyString -InputObject $_ -PropertyNames @('Requirement', 'Requirements')) -match $pattern })
                 if ($tracing.Count -eq 0) { return $null }
                 $statuses = @($tracing | ForEach-Object { & $statusOf $_ })
-                return [pscustomobject]@{ Item = $target.Item.ToUpperInvariant(); Destination = $target.Destination; Status = ($statuses -join ','); Closed = (@($statuses | Where-Object { $_ -notin $closedStatuses }).Count -eq 0)
-                    Detail = ("every task that traces requirement {0} is already done, so there is nothing to defer. $kept" -f $target.Item.ToUpperInvariant()) }
+                # Feature 207 iteration 002 T030 (FR-080): A REQUIREMENT WHOSE TASKS ARE ALL DONE CAN STILL BE DEFERRED. It was
+                # refused as closed, "there is nothing to defer". A review finds a gap in a requirement whose tasks are
+                # done as an ordinary outcome, and the governance check then asks the human for exactly this line: the
+                # check asked for what the capture refused, and the iteration could not close. A done task and an
+                # addressed hardening concern are still refused; a requirement is not closed by its tasks.
+                return [pscustomobject]@{ Item = $target.Item.ToUpperInvariant(); Destination = $target.Destination; Status = ($statuses -join ','); Closed = $false
+                    TasksDone = (@($statuses | Where-Object { $_ -notin $closedStatuses }).Count -eq 0); Detail = '' }
             }
             default {
                 $gatePath = Join-Path $IterationDirectory 'quality/hardening-gate.md'
@@ -9457,13 +9463,22 @@ function Resolve-SpecrewItemDeferralTarget {
         if ($null -ne $hit) { $hitDirectory = $active }
         else {
             $elsewhere = @(foreach ($directory in @($iterations | Select-Object -SkipLast 1)) { $answer = & $find $directory; if ($null -ne $answer) { [pscustomobject]@{ Directory = $directory; Answer = $answer } } })
-            if ($elsewhere.Count -gt 1) {
+            # T030: the requirement's tasks are only in earlier iterations and all done there. Nothing is open in those
+            # iterations; the gap was found by the active iteration's review, and its governance check reads only its own
+            # iteration's entries. The deferral is of the active iteration.
+            $doneElsewhere = ($target.ItemKind -ceq 'requirement' -and $elsewhere.Count -gt 0 -and
+                @($elsewhere | Where-Object { -not ($_.Answer.PSObject.Properties['TasksDone'] -and [bool]$_.Answer.TasksDone) }).Count -eq 0)
+            if ($doneElsewhere) {
+                $hit = [pscustomobject]@{ Item = [string]$elsewhere[0].Answer.Item; Destination = $target.Destination; Status = (@($elsewhere | ForEach-Object { [string]$_.Answer.Status }) -join ','); Closed = $false; TasksDone = $true; Detail = '' }
+                $hitDirectory = $active
+            }
+            elseif ($elsewhere.Count -gt 1) {
                 $names = @($elsewhere | ForEach-Object { [IO.Path]::GetFileName($_.Directory) })
                 $target.Refusal = 'ambiguous-item'
                 $target.Detail = ("{0} {1} is in iterations {2} of feature {3}, and not in the active iteration {4}, so Specrew cannot tell which one you mean, and nothing was deferred. $kept This line defers an item of the active iteration, or one found in exactly one other iteration." -f $kindWord, $target.Item, (($names[0..($names.Count - 2)] -join ', ') + ' and ' + $names[-1]), $feature, [IO.Path]::GetFileName($active))
                 return $target
             }
-            if ($elsewhere.Count -eq 1) { $hit = $elsewhere[0].Answer; $hitDirectory = $elsewhere[0].Directory }
+            if (-not $doneElsewhere -and $elsewhere.Count -eq 1) { $hit = $elsewhere[0].Answer; $hitDirectory = $elsewhere[0].Directory }
         }
         # A requirement no task traces yet is deferred from the active iteration when the spec names it.
         if ($null -eq $hit -and $target.ItemKind -ceq 'requirement') {
@@ -9481,6 +9496,7 @@ function Resolve-SpecrewItemDeferralTarget {
         return $target
     }
     $target.Item = [string]$hit.Item; $target.Destination = [string]$hit.Destination; $target.Status = [string]$hit.Status
+    $target.TasksDone = [bool]($hit.PSObject.Properties['TasksDone'] -and [bool]$hit.TasksDone)
     $target.IterationDirectory = $hitDirectory; $target.Iteration = [IO.Path]::GetFileName($hitDirectory)
     if ((Get-SpecrewIterationStatusValue -StatePath (Join-Path $hitDirectory 'state.md')) -match '^abandoned\b') {
         $target.Refusal = 'iteration-closed'
@@ -9609,6 +9625,7 @@ function Write-SpecrewItemDeferralAuthorization {
         schema_version = '1.0'; fact_type = 'item-deferral'; authority_kind = 'human'; authorized_by = 'unattributed-human'
         verdict_text = $typed; response_hash = $hash
         item_kind = [string]$target.ItemKind; item = [string]$target.Item; destination = [string]$target.Destination
+        item_state = $(if ([bool]$target.TasksDone) { 'tasks-done' } else { '' })
         feature = [string]$target.Feature; iteration = [string]$target.Iteration
         evidence_source = $evidenceSource; source_event = $event; host_kind = [string]$HostKind; session_id = ''
         turn_identity = [string]$TurnIdentity; observed_at = $NowUtc

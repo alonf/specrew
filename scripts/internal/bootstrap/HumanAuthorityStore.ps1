@@ -5004,6 +5004,11 @@ function Write-SpecrewDeferDecisionEntry {
         $authorizationRef = 'typed-item-deferral:' + $hash.Substring(0, 32)
         $title = 'Deferred {0} {1} to {2} (typed by the human)' -f $itemKind, $item, $destination
         $rationale = 'the human typed this deferral; Specrew wrote this entry from the captured line.'
+        # Feature 207 iteration 002 T030 (FR-080): a requirement deferred with its tasks done. The entry says so, so that it
+        # and the plan's done tasks read together: what is deferred is a gap, not open work.
+        if ($itemKind -ceq 'requirement' -and (& $field 'item_state') -ceq 'tasks-done') {
+            $rationale = ('the human typed this deferral when every task that traces {0} was done, so what is deferred is a gap in the requirement and not open work; Specrew wrote this entry from the captured line.' -f $item)
+        }
     }
     # Feature 207 E210 (reopened after round 12): no value with a character a reader may not see, as every ledger writer refuses.
     if ((Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $item) -or (Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $destination) -or

@@ -2032,7 +2032,6 @@ switch ($Mode) {
                 @{ Text = 'defer task T020 to beta45'; Said = 'iterations? 001 and 002'; Form = '' }
                 @{ Text = 'defer task T030 to beta45'; Said = 'abandoned'; Form = '' }
                 @{ Text = 'defer task T001 to beta45'; Said = 'already done'; Form = '' }
-                @{ Text = 'defer requirement FR-001 to beta45'; Said = 'already done'; Form = '' }
                 @{ Text = 'defer hardening Audit trail to beta45'; Said = 'already addressed'; Form = '' }
                 @{ Text = 'defer hardening Nothing here to beta45'; Said = 'Nothing here'; Form = 'defer hardening <concern> to <destination>' }
                 @{ Text = 'defer task T002'; Said = 'needs a destination'; Form = 'defer task T002 to <destination>' }
