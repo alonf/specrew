@@ -44,6 +44,15 @@
       "mode": "shard 2 of 3, ubuntu",
       "suites": 1,
       "note": "one row only, a single measurement and no median: tests/integration/review-launch-stale-step-record.tests.ps1 (207 iteration 002 T002), measured before its two warning cases were added"
+    },
+    {
+      "source": "ci",
+      "run": 52209780655,
+      "commit": "dfdc7e6cf5bb0459a7fb14f1b249f0658c2125ca",
+      "started_at": "2026-12-28T02:29:02Z",
+      "mode": "shard 2 of 3, ubuntu",
+      "suites": 1,
+      "note": "one row only, a single measurement and no median: tests/integration/lifecycle-walk-older-beta.tests.ps1 (207 iteration 002 T015), measured with tests/integration/lifecycle-walk-layer1.tests.ps1 running beside it in the same shard; priced in T026 so that the two long walks are not put in one shard"
     }
   ],
   "suites": {
@@ -128,6 +137,7 @@
     "tests/integration/governed-feature-workshop-controller.tests.ps1": 5.5,
     "tests/integration/host-detection-ux.tests.ps1": 2.0,
     "tests/integration/lifecycle-walk-layer1.tests.ps1": 247.6,
+    "tests/integration/lifecycle-walk-older-beta.tests.ps1": 452.1,
     "tests/integration/lifecycle-walk-stored-times.tests.ps1": 88.2,
     "tests/integration/multi-host-launch-path.tests.ps1": 16.4,
     "tests/integration/packaged-artifact-deploy.Tests.ps1": 25.9,

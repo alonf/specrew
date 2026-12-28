@@ -2938,16 +2938,36 @@ function Get-SpecrewAuthorizationSenderHealthLine {
     # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): ONE line, shown while an approval was used whose transcript
     # record carried none of the fields that say who sent it (an older Claude), so the text rules alone decided it was the
     # human's. That is the unprotected path, and it must be visible. $null when no such approval has been used.
+    # Feature 207 iteration 002 T026 (FR-076): a before-implement approval a review launch used while its conversation file
+    # was not at its path (reason conversation-file-absent) is another unprotected path with another cause, so it has a
+    # sentence of its own on the same line: counted by approval and by launch, never under the sentence that tells the
+    # person to update the host.
     param([Parameter(Mandatory)][string]$ProjectRoot)
     try {
         $path = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/runtime/authorization-sender-unverified.jsonl'
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
-        $rows = @(Get-Content -LiteralPath $path -ErrorAction Stop | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null } } | Where-Object { $null -ne $_ })
-        if ($rows.Count -eq 0) { return $null }
-        $last = [string]$rows[$rows.Count - 1].checked_at
-        # Maintainer ruling 2026-11-12: shown by host. Codex and Copilot record no sender, and an older Claude may not either.
-        $byHost = @($rows | Group-Object { $h = [string]$_.host_kind; if ([string]::IsNullOrWhiteSpace($h)) { 'claude' } else { $h } } | Sort-Object Name | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join ', '
-        return ('Approvals: {0} used since {1} that Specrew could not confirm you typed ({2}): the host records no sender, so only the text rules checked them. On Claude, update Claude Code so the sender is recorded.' -f $rows.Count, $(if ($last) { $last } else { 'an earlier session' }), $byHost)
+        $allRows = @(Get-Content -LiteralPath $path -ErrorAction Stop | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null } } | Where-Object { $null -ne $_ })
+        if ($allRows.Count -eq 0) { return $null }
+        $isAbsent = { param($Row) [bool]($Row.PSObject.Properties['reason'] -and [string]$Row.reason -ceq 'conversation-file-absent') }
+        $rows = @($allRows | Where-Object { -not (& $isAbsent $_) })
+        $absent = @($allRows | Where-Object { & $isAbsent $_ })
+        $sentences = [System.Collections.Generic.List[string]]::new()
+        if ($rows.Count -gt 0) {
+            $last = [string]$rows[$rows.Count - 1].checked_at
+            # Maintainer ruling 2026-11-12: shown by host. Codex and Copilot record no sender, and an older Claude may not either.
+            $byHost = @($rows | Group-Object { $h = [string]$_.host_kind; if ([string]::IsNullOrWhiteSpace($h)) { 'claude' } else { $h } } | Sort-Object Name | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join ', '
+            $sentences.Add(('Approvals: {0} used since {1} that Specrew could not confirm you typed ({2}): the host records no sender, so only the text rules checked them. On Claude, update Claude Code so the sender is recorded.' -f $rows.Count, $(if ($last) { $last } else { 'an earlier session' }), $byHost))
+        }
+        if ($absent.Count -gt 0) {
+            # Counted by approval: an ordinal set of authorization ids (the turn where a row names none), so two launches on one approval are one.
+            $approvalIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            foreach ($row in $absent) { $null = $approvalIds.Add($(if ($row.PSObject.Properties['authorization_id'] -and -not [string]::IsNullOrWhiteSpace([string]$row.authorization_id)) { [string]$row.authorization_id } else { [string]$row.turn_identity })) }
+            $approvals = $approvalIds.Count
+            $sentences.Add(('Review approvals: {0} before-implement approval{1} used for {2} review launch{3} that Specrew could not confirm you typed, because the conversation {4} typed in is not on this machine (it was moved or cleaned away, or the project was opened somewhere else). The review ran all the same, and every later step still needs a line you type. Nothing needs doing if you gave that approval; if you did not, do not sign the review off.' -f
+                    $approvals, $(if ($approvals -eq 1) { '' } else { 's' }), $absent.Count, $(if ($absent.Count -eq 1) { '' } else { 'es' }), $(if ($approvals -eq 1) { 'it was' } else { 'they were' })))
+        }
+        if ($sentences.Count -eq 0) { return $null }
+        return ($sentences -join ' ')
     }
     catch { return $null }
 }

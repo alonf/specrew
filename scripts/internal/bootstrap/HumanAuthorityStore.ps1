@@ -4161,6 +4161,54 @@ function Add-SpecrewLegacyAuthorizationAcceptance {
     return $row
 }
 
+function Get-SpecrewAuthorizationAbsentConversationRow {
+    # Feature 207 iteration 002 T026 (FR-076; drift log DRIFT-036 and DRIFT-043): the ledger row of a typed turn whose
+    # conversation file is NOT AT ITS PATH, or $null. The row is the one Resolve-SpecrewAuthorizationSender reads the sender
+    # through: the turn's last row that names a conversation file. Not at its path means exactly that. A file that is there
+    # and does not hold the message is not this case, and neither is a turn with no row or a row that names no file: each
+    # of those is still answered by the full check. Only the review launch asks this (review-campaign-orchestrator.ps1,
+    # Test-ReviewCampaignAbsentConversationBudgetSource); the boundary matcher and the stop lines never do. A ledger that
+    # cannot be read answers $null, so the full check decides.
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][AllowEmptyString()][string]$TurnIdentity)
+    if ([string]::IsNullOrWhiteSpace($TurnIdentity)) { return $null }
+    $row = $null
+    try {
+        $ledger = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot ([IO.Path]::GetFullPath($ProjectRoot))
+        if (-not [IO.File]::Exists($ledger)) { return $null }
+        foreach ($line in [IO.File]::ReadAllLines($ledger)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            $entry = $null
+            try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
+            if ($null -eq $entry -or -not $entry.PSObject.Properties['turn_id'] -or [string]$entry.turn_id -cne $TurnIdentity.Trim()) { continue }
+            if ($entry.PSObject.Properties['transcript_path'] -and -not [string]::IsNullOrWhiteSpace([string]$entry.transcript_path)) { $row = $entry }
+        }
+        if ($null -eq $row) { return $null }
+        $path = [string]$row.transcript_path
+        if ([IO.File]::Exists($path) -or [IO.Directory]::Exists($path)) { return $null }
+    }
+    catch { return $null }
+    return $row
+}
+
+function Add-SpecrewAbsentConversationAcceptance {
+    # Feature 207 iteration 002 T026 (FR-076): the review launch went on with a before-implement approval it could not
+    # check, because the conversation file its turn's ledger row names is not at its path. That is an unprotected path:
+    # journaled with the unverified approvals (.specrew/runtime/authorization-sender-unverified.jsonl), which the status
+    # health line counts, under the turn, the authorization and the host the row names. A write that fails throws, and the
+    # caller then does not accept.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$TurnIdentity, [AllowNull()][AllowEmptyString()][string]$AuthorizationId,
+        [AllowNull()][AllowEmptyString()][string]$Purpose, [AllowNull()][AllowEmptyString()][string]$HostKind, [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')))
+    $root = [IO.Path]::GetFullPath($ProjectRoot)
+    $row = [pscustomobject][ordered]@{ turn_identity = $TurnIdentity.Trim(); sender = 'unverified'; accepted = $true; reason = 'conversation-file-absent'
+        authorization_id = [string]$AuthorizationId; peer_name = ''; peer_address = ''; record_uuid = ''; purpose = [string]$Purpose
+        host_kind = ([string]$HostKind).Trim().ToLowerInvariant(); checked_at = $NowUtc }
+    $runtime = Join-Path $root '.specrew/runtime'
+    [IO.Directory]::CreateDirectory($runtime) | Out-Null
+    Add-Content -LiteralPath (Join-Path $runtime 'authorization-sender-unverified.jsonl') -Value ($row | ConvertTo-Json -Compress) -Encoding UTF8 -ErrorAction Stop
+    return $row
+}
+
 function Test-SpecrewAuthorizationRecordSender {
     # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): the check every store reader runs before it hands an
     # authorization to the place that uses it, so no place can skip it and a new reader gets it by calling this. $true when

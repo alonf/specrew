@@ -1348,6 +1348,38 @@ function Test-ReviewCampaignLegacyBudgetSource {
     return $true
 }
 
+function Test-ReviewCampaignAbsentConversationBudgetSource {
+    # Feature 207 iteration 002 T026 (FR-076; drift log DRIFT-036 and DRIFT-043): A REVIEW ROUND STILL STARTS WHEN THE
+    # CONVERSATION FILE OF THE BEFORE-IMPLEMENT APPROVAL IS GONE. The sender check reads who typed the approval from the
+    # conversation file its turn's ledger row names. With that file moved or cleaned away, or the project opened where the
+    # file is not, the launch was refused, and typing the approval again records nothing once the boundary is crossed: the
+    # iteration could not be reviewed, signed off or closed. So, on both paths of the launch check, an approval that was
+    # captured from a typed turn, whose turn has its ledger row, and whose conversation file is not at its path, pays for
+    # its review rounds, journaled as unverified (conversation-file-absent). A file that is at its path and does not hold
+    # the message, a turn with no row, and a row that names no file are not this case and stay refused by the full check.
+    # WHAT THIS WEAKENS: an approval record forged together with a ledger row that names a missing file gets review rounds
+    # run. It crosses no step and starts no implementation: the boundary matcher and the stop lines keep the full check
+    # (Test-SpecrewAuthorizationRecordSender) and never call this.
+    # $false on anything that goes wrong, a store older than this rule included, so the full check decides as before; an
+    # approval is accepted here only when its acceptance was journaled.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$RepoRoot, [AllowNull()]$Entry)
+    if ($null -eq $Entry -or $Entry -isnot [System.Collections.IDictionary]) { return $false }
+    if (([string]$Entry['evidence_source']) -notmatch '^hook-captured') { return $false }
+    $turn = [string]$Entry['turn_identity']
+    if ([string]::IsNullOrWhiteSpace($turn)) { return $false }
+    try {
+        $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewAuthorizationAbsentConversationRow', 'Add-SpecrewAbsentConversationAcceptance') -ProjectRoot $RepoRoot
+        $row = Get-SpecrewAuthorizationAbsentConversationRow -ProjectRoot $RepoRoot -TurnIdentity $turn
+        if ($null -eq $row) { return $false }
+        $hostKind = if ($row.PSObject.Properties['host_kind']) { [string]$row.host_kind } else { [string]$Entry['host_kind'] }
+        $null = Add-SpecrewAbsentConversationAcceptance -ProjectRoot $RepoRoot -TurnIdentity $turn -AuthorizationId ([string]$Entry['authorization_id']) `
+            -Purpose 'before-implement approval this review budget comes from' -HostKind $hostKind
+        return $true
+    }
+    catch { return $false }
+}
+
 function Import-ReviewCampaignHumanAuthorityStore {
     # Feature 203 iteration 002, round 4's stop (the maintainer's "land it with a preloaded launch, fix the loader in 203",
     # 2026-11-23 22:52 local): ONE LOADER FOR THE HUMAN AUTHORITY STORE. The budget verdict's sender check, the landing of
@@ -1424,6 +1456,10 @@ function Resolve-ReviewCampaignLaunchAuthority {
         try { $legacyAccepted = Test-ReviewCampaignLegacyBudgetSource -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited) -Grant $grant }
         catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
         if ($legacyAccepted) { return [pscustomobject]@{ ok = $true; reason = 'budget-grant'; detail = ''; budget_grant = $grant; floor_verdict = $null; sender = 'legacy-record-no-sender-fields' } }
+        # Feature 207 iteration 002 T026 (FR-076): the approval's conversation file is not at its path.
+        if (Test-ReviewCampaignAbsentConversationBudgetSource -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited)) {
+            return [pscustomobject]@{ ok = $true; reason = 'budget-grant'; detail = ''; budget_grant = $grant; floor_verdict = $null; sender = 'conversation-file-absent' }
+        }
         $senderConfirmed = $false
         try { $senderConfirmed = Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId $cited) }
         catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
@@ -1449,6 +1485,10 @@ function Resolve-ReviewCampaignLaunchAuthority {
             try { $floorLegacy = Test-ReviewCampaignLegacyBudgetSource -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -Entry $floorEntry -Grant $null }
             catch { if (([string]$_.Exception.Message).StartsWith('authority-store-unavailable:', [StringComparison]::Ordinal)) { return New-ReviewCampaignAuthorityStoreUnavailableRefusal -FeatureId $FeatureId -IterationNumber $IterationNumber -LoadError ([string]$_.Exception.Message) }; throw }
             if ($floorLegacy) { return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict; sender = 'legacy-record-no-sender-fields' } }
+        }
+        # Feature 207 iteration 002 T026 (FR-076): the approval's conversation file is not at its path.
+        if (Test-ReviewCampaignAbsentConversationBudgetSource -RepoRoot $RepoRoot -Entry $floorEntry) {
+            return [pscustomobject]@{ ok = $true; reason = 'budget-floor'; detail = ''; budget_grant = $null; floor_verdict = $verdict; sender = 'conversation-file-absent' }
         }
         $senderConfirmed = $false
         try { $senderConfirmed = Test-ReviewCampaignVerdictSender -RepoRoot $RepoRoot -Entry (Get-ReviewCampaignVerdictHistoryEntry -RepoRoot $RepoRoot -AuthorizationId ([string]$verdict.authorization_id)) }
