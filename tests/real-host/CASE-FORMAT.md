@@ -59,7 +59,7 @@ Stored projects are never committed: they hold absolute paths, and approvals tie
 
 ## Turns
 
-Each turn has an `id`, one human input (`say`, `approve` or `offered`), an `agent` part and an `expect`.
+Each turn has an `id`, one human input (`say`, `approve`, `offered` or `defer`), an `agent` part and an `expect`.
 
 - `say`: an ordinary line, typed as it is. A line that begins like an approval or a deferral is rejected when the case loads.
 - `approve`: a stage name; `with` adds text after it. The driver composes the line, so no approval phrase is stored in a file. It types
@@ -69,6 +69,8 @@ Each turn has an `id`, one human input (`say`, `approve` or `offered`), an `agen
   `file`. Exactly one distinct line must match, or the run ends with nothing typed. `fill` gives the values for its `<placeholders>`. For a
   value that only the product knows, such as a finding's id, give `{"pattern": "finding-[0-9a-f]{16}"}`: it is searched in the same output and
   must fit exactly one value. Only steps of this same case count, not those of the case it starts from.
+- `defer`: puts off one finding at a stop that lists the findings but offers no line for them: `step`, `finding` (its title) and `to`.
+  The driver takes the id from the product's list in the newest output of that step, so exactly one listed finding must have that title.
 - `reviewer`: what the scripted reviewer reports in this turn, for example `{"findings": [{"severity": "major"}]}`. Without it the
   reviewer finds nothing.
 - `agent`: the name of an agent part. Several can be listed and run in order. Each command in a part has a step name.
@@ -113,6 +115,7 @@ The new script must still pass its two tests when the case is about the review, 
 | Part | What the agent does | Steps |
 | --- | --- | --- |
 | `review-round` | runs the review command: a new round, or the relay of a typed deferral | `review` |
+| `ask-about-findings` | raises the stop by a question while a round is left, and shows the block as printed | `review` |
 | `end-review` | relays the typed line that ends the review | `review` |
 | `write-review-after-finding` | the review record and the sign-off; its words name the finding | `governance`, `sync` |
 | `commit-review-record` | the review record, committed; no sign-off yet | `review-block`, `commit` |
@@ -133,7 +136,7 @@ Checked when the turn has ended and the hooks are done. Every named item must ho
 | `history` | the stages approved so far, in order |
 | `approval` | the newest approval record: `boundary`, `host`, `source`, and `contains` for the human's own added words |
 | `steps` | a named step: `exit`, a number or `"nonzero"`, and `says`, a regular expression for what the product printed, read as one line without line breaks |
-| `files` | a path: `exists`, `min_bytes`, or `absent` |
+| `files` | a path: `exists`, `min_bytes`, `absent`, or `says`, a regular expression for its text, read as one line without line breaks |
 | `count` | a pattern for files, such as `{iteration}/*.pending`, and how many there must be. A misspelled pattern also finds 0, so show once that it finds something |
 | `json` | a list of: `file`, `key` (a key path) and `equals` |
 | `jsonl` | a list of: `file`, `match` (key paths and values), then `count` (matching records), `added` (new in this turn) or `last` (values in the newest). For a list inside a JSON file, add `list` with its key path |

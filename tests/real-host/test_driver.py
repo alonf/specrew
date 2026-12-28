@@ -569,20 +569,32 @@ class CaseRules(unittest.TestCase):
             {"say": "x", "expect": {"count": {"*.md": "none"}}},
             {"say": "x", "expect": {"files": {"a.txt": {"count": 0}}}},
             {"say": "x", "expect": {"files": {"a.txt": {}}}},
+            {"say": "x", "expect": {"files": {"a.txt": {"say": "x"}}}},
+            {"say": "x", "expect": {"files": {"a.txt": {"says": ""}}}},
+            {"say": "x", "expect": {"files": {"a.txt": {"says": "("}}}},
             {"say": "x", "expect": {"json": [{"file": "a.json", "key": "b"}]}},
             {"say": "x", "expect": {"jsonl": [{"file": "a.jsonl", "counts": 1}]}},
+            {"defer": {"step": "review", "finding": "First"}},
+            {"defer": {"step": "review", "finding": "First", "to": ""}},
+            {"defer": {"step": "review", "finding": "First", "to": "a\nb"}},
+            {"defer": {"step": "review", "finding": "First", "to": "x", "too": "y"}},
+            {"say": "x", "defer": {"step": "review", "finding": "First", "to": "x"}},
             {"offered": {**offered, "fill": {"id": {"regex": "x"}}}},
             {"offered": {**offered, "fill": {"id": {"pattern": "("}}}},
         ):
             with self.subTest(turn=turn), self.assertRaises(walk.BadCase):
                 self.load({"say": "x"}, turn)
         self.load({"say": "x", "expect": {"steps": {"sync": {"exit": 1, "says": "refused"}}, "count": {"{iteration}/*.pending": 0}}})
+        self.load({"say": "x", "expect": {"files": {"a.txt": {"exists": True, "says": "lines: 1"}}}})
         self.load({"say": "x", "expect": {"governance": {"exit": 0}}}, {"say": "x", "expect": {"governance": {"exit": 0, "keep_output": True}}})
         self.load({"say": "x"}, {"offered": {**offered, "fill": {"id": {"pattern": "finding-[0-9a-f]{16}"}}}})
 
     def test_the_first_turn_cannot_type_what_a_step_offered(self):
-        with self.assertRaises(walk.BadCase):  # no step has run in this case, whatever ran in the one it starts from
-            self.load({"offered": {"step": "review", "pattern": "x"}})
+        defer = {"defer": {"step": "review", "finding": "First", "to": "the next release"}}
+        for turn in ({"offered": {"step": "review", "pattern": "x"}}, defer):
+            with self.subTest(turn=turn), self.assertRaises(walk.BadCase):  # no step has run in this case, whatever ran in the one it starts from
+                self.load(turn)
+        self.load({"say": "x"}, defer)
         self.load({"offered": {"file": "a.md", "pattern": "x"}})
 
     def test_a_set_with_a_missing_folder_is_refused(self):
@@ -610,6 +622,17 @@ class OfferedLine(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(walk.NoOffer):
                 self.offer(text, fill=fill)
 
+
+    def test_a_deferral_names_the_one_listed_finding_with_this_title(self):
+        listed = "2 findings open.\n  - finding-00000000000000a1 (major) First at a.ps1:1\n  - finding-00000000000000b2 (major) Second one at a.ps1:1\nSend a line."
+        line = lambda text, title: walk.line_of({"defer": {"step": "review", "finding": title, "to": "the next release"}}, None, {"review": Result(text, False)})
+        self.assertEqual(line(listed + "\n" + listed, "Second one"), "defer" + " finding finding-00000000000000b2 to the next release")
+        same = listed.replace("Second one", "First")
+        for text, title in ((listed, "Second"), (listed, "Third"), (same, "First"), ("nothing here", "First")):
+            with self.subTest(text=text, title=title), self.assertRaises(walk.NoOffer):
+                line(text, title)
+        with self.assertRaises(walk.NoOffer):
+            walk.line_of({"defer": {"step": "review", "finding": "First", "to": "x"}}, None, {})
 
     def test_a_value_can_come_from_the_same_output(self):
         said = "1 major: finding-0a (greet.ps1:1). Reply: put off <id> to <destination>. Also: finding-0a"
@@ -642,6 +665,14 @@ class RecordChecks(unittest.TestCase):
             with self.subTest(code=code, wanted=wanted):
                 found = Records(pathlib.Path(".")).check({"governance": wanted}, {}, {"jsonl": []}, lambda: (code, said))[0]
                 self.assertEqual((found["held"], found.get("output")), (code == 0, None if whole is None else said if whole else said[-3000:]))
+
+    def test_a_file_can_be_checked_by_what_it_says(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "packet.md").write_text("Findings put off by\n  your lines: 1, of them blocking: 0.\n", encoding="utf-8")
+            for name, says, held in (("packet.md", "off by your lines: 1, of", True), ("packet.md", "lines: 2", False), ("gone.md", "lines", False), ("gone.md", ".*", False)):
+                with self.subTest(name=name, says=says):
+                    found = self.check({"files": {name: {"says": says}}}, {}, folder)
+                    self.assertEqual([check["held"] for check in found], [held])
 
     def test_counts_files_by_pattern(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -698,8 +729,8 @@ class AgentParts(unittest.TestCase):
         self.assertEqual((model.stop_blocks, model.finished()), (1, True))
 
 
-def played(name, folder, files):
-    """The actions of one part in a project with these files."""
+def played(name, folder, files, printed={}):
+    """The actions of one part in a project with these files. `printed` is what a step prints."""
     root = pathlib.Path(folder) / "project"
     for path, text in files.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -713,7 +744,7 @@ def played(name, folder, files):
             return out
         if "write" in out[-1]:
             pathlib.Path(out[-1]["write"]).write_text(out[-1]["content"], encoding="utf-8")
-        result = Result("", False)
+        result = Result(printed.get(out[-1].get("step"), ""), False)
 
 
 class PartsForStopsAndDeferrals(unittest.TestCase):
@@ -753,6 +784,15 @@ class PartsForStopsAndDeferrals(unittest.TestCase):
             self.assertIn("-BoundaryType review-signoff", actions[0]["run"])
         self.assertEqual(["-Kind boundary" in json.dumps(actions) for actions in (record, refused, opened)], [False, False, True])
         self.assertNotIn("found nothing", json.dumps(opened))
+
+    def test_the_question_about_the_findings_is_asked_and_shown_as_the_product_prints_it(self):
+        block = "What happened: 1 of 2 rounds used; 2 findings open.\n  - finding-0a (major) First at a.ps1:1"
+        said = f"The review stop is recorded and waits. Show them this block as it is, then stop:\n\n{block}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("ask-about-findings", folder, {f"{self.PLACE}/x": ""}, {"review": said})
+        self.assertIn("specrew-review.ps1' -ProjectPath . --ask 'What should happen to the open major findings?' --feature 001-greet --iteration 001", actions[0]["run"])
+        self.assertEqual([action.get("step") for action in actions], ["review", "turn-end", None])
+        self.assertEqual(actions[-1], {"say": block})
 
     def test_one_concern_stays_open_until_its_deferral_is_recorded(self):
         with tempfile.TemporaryDirectory() as folder:

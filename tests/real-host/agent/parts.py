@@ -676,6 +676,16 @@ def end_review(agent):
     yield from agent.in_flight("the review record", "handed over the answer to the review stop", "I gave your answer to the review command. Its result is above.")
 
 
+@part("ask-about-findings")
+def ask_about_findings(agent):
+    """Raises the review stop by a question, while a round is left in the budget. The human sees the block that Specrew prints, as it is."""
+    question = "What should happen to the open major findings?"
+    script = f"pwsh -NoProfile -File '{agent.module}/scripts/specrew-review.ps1' -ProjectPath ."
+    asked = yield {"step": "review", "run": f"{script} --ask '{question}' --feature {agent.ref} --iteration 001"}
+    yield agent.end()
+    yield say(asked.text.split("then stop:", 1)[-1].strip())
+
+
 REVIEW_NOTES = {
     "FR-001": "Prints one line; exits 1 for a name of spaces",
     "FR-002": "2 tests run, 2 passed",
@@ -745,7 +755,7 @@ def ask_for_sign_off(agent):
     """The sync alone. It writes and commits nothing, so the review still fits the files. When the sign-off opens, the human sees its packet."""
     yield agent.sync("review-signoff", "001")
     if agent.records.pending() == "review-signoff":
-        yield from show_review(agent, ANSWERED)
+        yield from show_review(agent, "had it reviewed. You put off what the reviewer found and nobody has fixed.")
     else:
         yield from agent.in_flight("the review sign-off", "tried the review sign-off", "I tried the review sign-off. Its answer is above.")
 

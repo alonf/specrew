@@ -116,6 +116,9 @@ class Records:
             if "min_bytes" in wanted:
                 size = path.stat().st_size if path.is_file() else -1
                 add(f"file {name} bytes", wanted["min_bytes"], size, size >= wanted["min_bytes"])
+            if "says" in wanted:
+                text = one_line(path.read_text(encoding="utf-8-sig", errors="replace")) if path.is_file() else None
+                add(f"file {name} says", wanted["says"], text and text[-3000:], text is not None and bool(re.search(wanted["says"], text)))
         for pattern, wanted in expect.get("count", {}).items():
             files = sorted(p.relative_to(self.project).as_posix() for p in self.project.glob(self.expand(pattern)) if p.is_file())
             add(f"count {pattern}", wanted, len(files))

@@ -89,8 +89,10 @@ def expectation_fault(expect):
         if type(wanted) is not int or ".." in pattern or pattern.startswith("/") or ":" in pattern:
             return f"count {pattern}: needs a number, and a pattern inside the project"
     for name, wanted in expect.get("files", {}).items():
-        if not wanted or set(wanted) - {"exists", "absent", "min_bytes"}:
-            return f"files {name}: needs exists, absent or min_bytes"
+        if not wanted or set(wanted) - {"exists", "absent", "min_bytes", "says"}:
+            return f"files {name}: needs exists, absent, min_bytes or says"
+        if "says" in wanted and not (wanted["says"] and is_pattern(wanted["says"])):
+            return f"files {name}: says needs a regular expression"
     for wanted in expect.get("json", []):
         if set(wanted) != {"file", "key", "equals"}:
             return "json: needs file, key and equals"
@@ -122,14 +124,18 @@ def load_case(name):
         label = turn.get("id", "?")
         need(label not in seen and re.fullmatch(r"[a-z0-9-]+", label), f"turn id {label} is missing, repeated or not plain")
         seen.add(label)
-        need(not set(turn) - {"id", "say", "approve", "with", "early", "offered", "reviewer", "agent", "expect", "timeout"}, f"{label}: unknown key")
-        need(sum(key in turn for key in ("say", "approve", "offered")) == 1, f"{label}: needs exactly one of say, approve, offered")
+        need(not set(turn) - {"id", "say", "approve", "with", "early", "offered", "defer", "reviewer", "agent", "expect", "timeout"}, f"{label}: unknown key")
+        need(sum(key in turn for key in ("say", "approve", "offered", "defer")) == 1, f"{label}: needs exactly one of say, approve, offered, defer")
         need("say" not in turn or not AUTHORITY.match(turn["say"]), f"{label}: this line can carry authority; use approve or offered")
         offered = turn.get("offered", {"step": 1, "pattern": ""})
         need(("step" in offered) != ("file" in offered) and "pattern" in offered, f"{label}: offered needs pattern, and step or file")
         for value in offered.get("fill", {}).values():
             need(isinstance(value, str) or (set(value) == {"pattern"} and is_pattern(value["pattern"])), f"{label}: fill needs a text or a pattern")
         need("offered" not in turn or "file" in offered or turn is not case["turns"][0], f"{label}: no step has run in this case yet, so none has offered a line")
+        defer = turn.get("defer", {"step": "x", "finding": "x", "to": "x"})
+        plain = set(defer) == {"step", "finding", "to"} and all(isinstance(value, str) and re.fullmatch(r"[^\n<>]+", value) for value in defer.values())
+        need(plain, f"{label}: defer needs step, finding and to, each one line of text")
+        need("defer" not in turn or turn is not case["turns"][0], f"{label}: no step has run in this case yet, so none has listed a finding")
         need("approve" not in turn or turn["approve"] in STAGES, f"{label}: unknown stage")
         need("\n" not in turn.get("say", "") + turn.get("with", ""), f"{label}: one line only")
         for part in parts_of(turn):
@@ -176,9 +182,22 @@ def offered_line(offered, records, outputs):
     return line
 
 
+def deferral_line(wanted, outputs):
+    """The deferral of the one finding with this title in the product's list, for a stop that lists findings but offers no line for them."""
+    if wanted["step"] not in outputs:
+        raise NoOffer(f"step {wanted['step']} has no output in this run")
+    listed = rf"(?m)^\s*- (finding-[0-9a-f]{{16}}) \([a-z]+\) {re.escape(wanted['finding'])} at "
+    found = sorted(set(re.findall(listed, outputs[wanted["step"]].text)))
+    if len(found) != 1:
+        raise NoOffer(f"{len(found)} listed findings have the title {wanted['finding']!r}: {found}")
+    return f"defer finding {found[0]} to {wanted['to']}"
+
+
 def line_of(turn, records, outputs):
     if "say" in turn:
         return turn["say"]
+    if "defer" in turn:
+        return deferral_line(turn["defer"], outputs)
     if "offered" in turn:
         return offered_line(turn["offered"], records, outputs)
     return " ".join(filter(None, ["approved for " + turn["approve"], turn.get("with")]))
