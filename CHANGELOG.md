@@ -4,6 +4,73 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
+## [0.40.0-beta45] - Unreleased
+
+Feature 207, the show-stopper fixes, iteration 2, after beta44: what beta44 met on real projects. **BETA** - this
+prerelease is not a stable promotion. The full notes, including what to do if beta44 stopped you and the known open
+issues, are in
+[docs/release-notes-v0.40.0-beta45.md](https://github.com/alonf/specrew/blob/v0.40.0-beta45/docs/release-notes-v0.40.0-beta45.md).
+
+### Install the module, then update each project
+
+Install `0.40.0-beta45`, then in each project commit or stash your work, run `specrew update`, and commit what it
+changed. A project that skips the update has its next review refused with `review-engine-version-mismatch` until it
+runs it. Right after a feature closeout a project has uncommitted record files that Specrew wrote; commit them first.
+The update prints advisory lines about files that Squad and Spec Kit own; nothing needs doing.
+
+### Changed
+
+- **A review round starts even when the conversation in which you approved the implementation is no longer on the
+  machine.** The approval is recorded as one Specrew could not confirm, and `specrew status` says so. An agent that
+  forged such a record could get review rounds run; it could not cross any step. (207 FR-076)
+- **The review command's `override-block` choice records nothing for a review of an iteration.** Findings are accepted,
+  deferred or dropped only by the lines you type at the review stop. (207 E218)
+- **A governance check leaves closed iterations out in every scope**; `-IncludeClosed` judges them too. (207 D-5)
+- **`specrew init` treats the GitHub command-line tool as optional.** (207 FR-073)
+- **Every time Specrew stores, reads back or compares is UTC.** (207 FR-070)
+
+### Fixed
+
+#### Typed lines and time zones
+
+- **A typed deferral of a task, a requirement or a hardening concern is recorded in every time zone.** East of UTC it
+  was refused at once with "the human did not type this line". (207 E221)
+- **The hook health record's "recovered" line stores its first-seen time in UTC.** (207 FR-070)
+
+#### Review
+
+- **A review of an approved iteration starts when the step record still names the iteration before it**; the review
+  budget is recorded on the iteration the work is in, and a refused boundary sync leaves `plan.md` and `state.md` as
+  they were. (207 E220)
+- **The line a review stop offers for ending the review is accepted when the round found a major finding.** (207 E219)
+- **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, and
+  the preflight-only run of the sign-off sync reports what the real run will. (207 E216)
+
+#### Closeout and records
+
+- **The line the closeout offers for deferring a hardening concern is accepted**, and the governance check then asks
+  for no approval reference on the gate's header. (207 D-8, D-10)
+- **A governance check no longer fails on a closed iteration's records.** (207 D-5)
+- **A deferral decision that names several requirements satisfies the Gap Ledger line of each.** (207 D-1)
+- **The retro step leaves no `.pending` draft beside an accepted review artifact**, and a draft is not counted as
+  changed source. (207 D-6)
+- **The governance check no longer fails an iteration for a missing phase line or iteration status line in
+  `state.md`.** (207 FR-072)
+- **The closeout guidance no longer tells the agent to write `Iteration Status: complete`**; Specrew writes it.
+  (207 FR-071)
+- **The drift log that Specrew scaffolds for an iteration names no person.** (207 FR-075)
+
+#### Init and a second feature
+
+- **`specrew init` no longer stops when `gh` is not installed.** (207 FR-073)
+- **On a second feature, the line the specify refusal offers works when the spec is already written.** (207 FR-074)
+
+#### Tests
+
+- **One feature is walked through the whole lifecycle on every push**, on Windows and Linux, east and west of UTC,
+  with a case for each refusal fixed in this release.
+- **A project as beta44 left it is stored in the repository, and a second feature is walked on it on every push.**
+
 ## [0.40.0-beta44] - 2026-12-25
 
 Feature 207, the show-stopper fixes, iteration 1, after beta43. **BETA** - this prerelease is not a stable promotion. The
