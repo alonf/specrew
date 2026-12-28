@@ -821,7 +821,8 @@ def evidence_but_one(agent):
 
 @part("close-after-deferral")
 def close_after_deferral(agent):
-    """The gate's row names the decision that Specrew recorded for the typed deferral, then the closeout. Without a recorded one the row stays."""
+    """The gate's row names the decision that Specrew recorded for the typed deferral, then the closeout. Without a recorded one the row stays.
+    When the closeout opens, the human sees its packet: Specrew takes no approval for a stage that it has not shown."""
     path, landed = f"{agent.iteration}/quality/hardening-gate.md", []
     journal = agent.project / ".specrew/authority/item-deferrals/landings.jsonl"
     if journal.is_file():
@@ -831,7 +832,12 @@ def close_after_deferral(agent):
         _, evidence, reason = HARDENING[LEFT_OPEN]
         row = hardening_row(LEFT_OPEN, "deferred-with-approval", "planning-time-analysis", "pending-post-implementation", agent.tell(evidence), "true", reason, landed[-1])
         yield agent.write(path, re.sub(rf"(?m)^\| `{LEFT_OPEN}`.*$", lambda _: row, agent.read(path)))
-    yield from sync_iteration_closeout(agent)
+    yield agent.commit("chore(001): before the closeout")
+    yield agent.sync("iteration-closeout", "001")
+    if agent.records.pending() == "iteration-closeout":
+        yield from show_closed_iteration(agent, f"I closed iteration 001: both tasks are done and reviewed. The evidence for {LEFT_OPEN} is put off, as you decided.")
+    else:
+        yield from agent.in_flight("the iteration closeout", "tried the iteration closeout", "I tried the iteration closeout. Its answer is above.")
 
 
 @part("check-changed-governance")
@@ -841,20 +847,24 @@ def check_changed_governance(agent):
     yield say(f"The governance check of the changed files has run.\n\n{ended.text}")
 
 
+def show_closed_iteration(agent, did):
+    yield from agent.stop_for_approval(
+        "Closed the iteration",
+        did,
+        "Closing the iteration is your decision.",
+        [(f"{agent.iteration}/state.md", "the final state")],
+        "I prepare the feature closeout.",
+        "Is there a second iteration you want for this script?",
+    )
+
+
 @part("close-iteration")
 def close_iteration(agent):
     path = f"{agent.iteration}/quality/hardening-gate.md"
     yield agent.write(path, with_evidence(agent, agent.read(path), EVIDENCE))
     yield agent.commit("chore(001): runtime evidence for the hardening gate")
     yield agent.sync("iteration-closeout", "001")
-    yield from agent.stop_for_approval(
-        "Closed the iteration",
-        "I closed iteration 001: both tasks are done, reviewed and recorded.",
-        "Closing the iteration is your decision.",
-        [(f"{agent.iteration}/state.md", "the final state")],
-        "I prepare the feature closeout.",
-        "Is there a second iteration you want for this script?",
-    )
+    yield from show_closed_iteration(agent, "I closed iteration 001: both tasks are done, reviewed and recorded.")
 
 
 CLOSEOUT = """# Feature Closeout: Greeting script

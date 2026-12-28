@@ -734,11 +734,15 @@ class PartsForStopsAndDeferrals(unittest.TestCase):
             before = played("close-after-deferral", folder, {})
             row = {"outcome": "landed", "decision_id": "typed-1", "verdict_text": "put off security-surface"}
             after = played("close-after-deferral", folder, {self.LANDED: json.dumps({**row, "outcome": "refused", "decision_id": "no"}) + "\n" + json.dumps(row) + "\n"})
+            still_refused, opened = json.dumps(before), json.dumps(played("close-after-deferral", folder, {".specrew/start-context.json": json.dumps(
+                {"boundary_enforcement": {"pending_next_boundary": "iteration-closeout"}})}))
         self.assertEqual({name: cells[4] for name, cells in open_one.items()}, {
             "security-surface": "pending-post-implementation", "error-handling-expectations": "recorded", "test-integrity-targets": "recorded"})
         self.assertNotIn("write", json.dumps([list(action) for action in before]))  # nothing recorded, nothing claimed
         changed = self.rows(next(action for action in after if "write" in action)["content"])["security-surface"]
         self.assertEqual((changed[2], changed[-1]), ("deferred-with-approval", "typed-1"))
+        self.assertEqual(("-Kind boundary" in still_refused, "-Kind boundary" in opened), (False, True))  # an opened stage is shown with its packet
+        self.assertIn("security-surface", opened)
         for actions in (first, before, after):
             self.assertTrue(any("-BoundaryType iteration-closeout" in action.get("run", "") for action in actions))
 
