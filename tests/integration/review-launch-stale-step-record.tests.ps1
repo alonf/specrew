@@ -338,6 +338,62 @@ try {
     Assert-True ($old.ExitCode -ne 0 -and $old.Text -match 'is stale') "the before-implement sync naming an earlier commit is refused (exit $($old.ExitCode))"
     $statusAfter2 = Get-FixtureStatus $staleCommit.root
     Assert-True ((Get-FixtureFileHash $planPath2) -ceq $planBefore2 -and [string]::IsNullOrWhiteSpace($statusAfter2)) ("after that refused sync plan.md is unchanged and git reports no changed file (found: '$statusAfter2')")
+
+    Write-Host ''
+    Write-Host '  group 5: a refused sync keeps an edit made while it ran (review round 1, finding-c29032ccadd66368)'
+    # T002 put both copy files back whenever their bytes differed from what the sync read at its start. That also put back
+    # a file the sync never wrote, and one that somebody edited after the sync wrote it: the human's saved edit was lost on
+    # a refused command, and reported as a restored copy. The sequence below is the sync's own, function by function, in a
+    # child process (the sync library sets strict mode in whatever scope loads it): read the copies, write one forward or
+    # not, an edit by somebody else, the refusal's put-back.
+    $restoreDriver = Join-Path $Work 'restore-driver.ps1'
+    [IO.File]::WriteAllText($restoreDriver, @'
+param([string]$RepoRoot, [string]$Root, [string]$Feature, [string]$Iteration, [string]$SyncWrites, [string]$EditedAfter)
+. (Join-Path $RepoRoot 'scripts/internal/sync-boundary-state.ps1')
+$ErrorActionPreference = 'Stop'
+$utf8 = [Text.UTF8Encoding]::new($false)
+$iterationRoot = Join-Path $Root "specs/$Feature/iterations/$Iteration"
+$before = Get-SpecrewSyncCopySnapshot -ProjectRoot $Root -FeatureRef $Feature -IterationNumber $Iteration
+if ($SyncWrites) { $path = Join-Path $iterationRoot $SyncWrites; [IO.File]::WriteAllText($path, ([IO.File]::ReadAllText($path) + "<!-- written forward by the sync -->`n"), $utf8) }
+$toPutBack = $before
+if ($EditedAfter -ceq 'by-hand-back') { $path = Join-Path $iterationRoot $SyncWrites; [IO.File]::WriteAllBytes($path, [byte[]](@($before | Where-Object { (Split-Path -Leaf ([string]$_.Path)) -ceq $SyncWrites })[0].Bytes)) }
+elseif ($EditedAfter) { $path = Join-Path $iterationRoot $EditedAfter; [IO.File]::WriteAllText($path, ([IO.File]::ReadAllText($path) + "A line the human saved while the sync ran.`n"), $utf8) }
+$kept = @(Restore-SpecrewSyncCopySnapshot -ProjectRoot $Root -Snapshot $toPutBack -BoundaryType 'review-signoff' 3>$null | ForEach-Object { [string]$_ })
+[pscustomobject]@{ kept = @($kept) } | ConvertTo-Json -Compress
+'@, $utf8)
+    function Invoke-FixtureRestore($Project, [string]$SyncWrites = '', [string]$EditedAfter = '') {
+        $out = @(& pwsh -NoProfile -NonInteractive -File $restoreDriver -RepoRoot $repoRoot -Root $Project.root -Feature $feature -Iteration $next -SyncWrites $SyncWrites -EditedAfter $EditedAfter 2>&1 | ForEach-Object { [string]$_ })
+        if ($LASTEXITCODE -ne 0) { throw ('the restore driver failed: ' + ($out -join ' ')) }
+        $kept = @(($out | Where-Object { $_ -match '^\{' } | Select-Object -Last 1 | ConvertFrom-Json).kept | Where-Object { $_ })
+        [pscustomobject]@{
+            kept = $kept
+            plan = [IO.File]::ReadAllText((Join-Path $Project.root $planRelative)); state = [IO.File]::ReadAllText((Join-Path $Project.root $stateRelative))
+            planHash = Get-FixtureFileHash (Join-Path $Project.root $planRelative); stateHash = Get-FixtureFileHash (Join-Path $Project.root $stateRelative)
+        }
+    }
+    $humanLine = 'A line the human saved while the sync ran.'; $syncLine = 'written forward by the sync'
+
+    $unwritten = Copy-FixtureProject $carried 'kept-unwritten'
+    $unwrittenResult = Invoke-FixtureRestore $unwritten -EditedAfter 'state.md'
+    Assert-True ($unwrittenResult.state.Contains($humanLine)) 'a file the sync did not write and somebody edited meanwhile keeps the edit (state.md)'
+
+    $editedPlan = Copy-FixtureProject $carried 'kept-written-edited'
+    $editedPlanBefore = Get-FixtureFileHash (Join-Path $editedPlan.root $stateRelative)
+    $editedResult = Invoke-FixtureRestore $editedPlan -SyncWrites 'plan.md' -EditedAfter 'plan.md'
+    Assert-True ($editedResult.plan.Contains($humanLine)) 'a file the sync wrote and somebody edited afterwards keeps the edit (plan.md)'
+    Assert-True ($editedResult.plan.Contains($syncLine)) 'it is left exactly as it is, the line the sync wrote included: nothing is taken out of an edited file'
+    Assert-True ((@($editedResult.kept) -join ',') -ceq 'plan.md') ("the put-back says which file it kept (found '{0}')" -f (@($editedResult.kept) -join ','))
+    Assert-True ($editedResult.stateHash -ceq $editedPlanBefore) 'the other file, which nobody touched, is unchanged'
+
+    $untouched = Copy-FixtureProject $carried 'kept-written-untouched'
+    $untouchedBefore = Get-FixtureFileHash (Join-Path $untouched.root $planRelative)
+    $untouchedResult = Invoke-FixtureRestore $untouched -SyncWrites 'plan.md'
+    Assert-True ($untouchedResult.planHash -ceq $untouchedBefore -and @($untouchedResult.kept).Count -eq 0) 'pinned: a file the sync wrote and nobody touched is put back as it was, byte for byte, and nothing is reported kept'
+
+    $byHand = Copy-FixtureProject $carried 'kept-by-hand-back'
+    $byHandBefore = Get-FixtureFileHash (Join-Path $byHand.root $planRelative)
+    $byHandResult = Invoke-FixtureRestore $byHand -SyncWrites 'plan.md' -EditedAfter 'by-hand-back'
+    Assert-True ($byHandResult.planHash -ceq $byHandBefore -and @($byHandResult.kept).Count -eq 0) 'pinned: a file somebody already put back to what it was is left alone and not reported'
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState
