@@ -1484,12 +1484,29 @@ Describe 'a finding line whose finding closed before its turn is left unspent an
         $writeDisposition = (Get-Command -Name 'Add-ReviewCampaignFindingDisposition').ScriptBlock
         # Spending the first line, another landing of the same stop closes the finding first (it drops it), as a second
         # review command running at the same moment would.
+        # Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): that other landing leaves what a landing
+        # leaves, the typed line Specrew stored, with its applied stamp, and the finding's fact naming it. The fact alone,
+        # as this fixture wrote it before, closes nothing.
+        $otherText = 'drop finding finding-0123456789abcdef'
+        $otherHash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($otherText)))).ToLowerInvariant()
+        $otherRef = 'typed-stop-answer:' + $otherHash.Substring(0, 32)
+        $otherFile = Join-Path $project.root ('.specrew/review/stop-answer/run-answer-stop-1/drop-{0}-turn-other.json' -f $otherHash.Substring(0, 16))
+        $utf8 = [Text.UTF8Encoding]::new($false)
         $complete = {
             param($answer, $ref)
             $spent.Add([string]$answer.turn_identity) | Out-Null
             if ([string]$answer.answer -ceq 'allow-reviewer') {
+                $now = [DateTimeOffset]::UtcNow.ToString('o')
+                New-Item -ItemType Directory -Path (Split-Path -Parent $otherFile) -Force | Out-Null
+                [IO.File]::WriteAllText($otherFile, ([pscustomobject][ordered]@{
+                            schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; authorized_by = 'unattributed-human'
+                            answer = 'drop'; finding = 'finding-0123456789abcdef'; argument = ''; verdict_text = $otherText; response_hash = $otherHash
+                            evidence_source = 'hook-captured-user-prompt'; source_event = 'UserPromptSubmit'; host_kind = 'claude'; turn_identity = 'turn-other'
+                            campaign_id = $campaign; run_id = 'run-answer-stop-1'; stop_kind = 'a-budget-spent'; observed_at = $now; spent_at = $now
+                            authorization_ref = $otherRef
+                        } | ConvertTo-Json -Depth 4), $utf8)
                 $null = & $writeDisposition -StoreRoot $store -CampaignId $campaign -FindingKey 'finding-0123456789abcdef' -Answer drop `
-                    -AuthorizationRef 'typed-stop-answer:other-landing' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+                    -AuthorizationRef $otherRef -ObservedAt $now -TurnIdentity 'turn-other'
             }
             $true
         }.GetNewClosure()

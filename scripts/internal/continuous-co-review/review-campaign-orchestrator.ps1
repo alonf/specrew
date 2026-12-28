@@ -1783,12 +1783,85 @@ function Get-ReviewCampaignFindingDispositions {
     return $latest
 }
 
+function Get-ReviewCampaignStoredTypedLines {
+    # SPECREW-AUTHORITY-CONSUMER: stop-answer
+    # Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): THE TYPED STOP LINES SPECREW STORED AND APPLIED
+    # FOR THIS CAMPAIGN. The prompt hook stores the human's `defer finding`, `drop finding` or `fix finding` line when they
+    # send it, beside the review store (.specrew/review/stop-answer/<the stop's run>/), and the landing stamps the record
+    # with the reference of the fact the line became, after the sender check. This reads those records and nothing else:
+    # the conversation file is not opened again, so a host that cleans up its transcripts brings no finding back. A record
+    # counts when it is a human stop line of this campaign, its text still has its recorded hash, the one recognizer
+    # reads a finding line in that text (the stored answer, finding and argument are never trusted), and it is stamped.
+    # The records are files in the project like the dispositions: this ties a disposition to what the capture left when
+    # the line was typed; it does not make either file impossible to write by hand. Any failure returns no line (the
+    # finding then stays open).
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $lines = [Collections.Generic.List[object]]::new()
+    try {
+        $fullStore = [IO.Path]::GetFullPath($StoreRoot)
+        $reviewRoot = Split-Path -Parent $fullStore
+        $answerRoot = Join-Path $reviewRoot 'stop-answer'
+        if (-not [IO.Directory]::Exists($answerRoot)) { return @() }
+        $projectRoot = if ((($fullStore -replace '\\', '/') -split '/' | Select-Object -Last 3) -join '/' -ceq '.specrew/review/authority') { Split-Path -Parent (Split-Path -Parent $reviewRoot) } else { $reviewRoot }
+        $null = Import-ReviewCampaignHumanAuthorityStore -RequiredFunctions @('Get-SpecrewStopAnswerShape') -ProjectRoot $projectRoot
+        foreach ($directory in [IO.Directory]::EnumerateDirectories($answerRoot)) {
+            foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) {
+                $record = $null
+                try { $record = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json -Depth 8 -ErrorAction Stop } catch { continue }
+                if ($null -eq $record) { continue }
+                if ([string](Get-ReviewAuthorityProperty -Object $record -Name 'fact_type') -cne 'review-stop-answer' -or [string](Get-ReviewAuthorityProperty -Object $record -Name 'authority_kind') -cne 'human') { continue }
+                if ([string](Get-ReviewAuthorityProperty -Object $record -Name 'campaign_id') -cne $CampaignId) { continue }
+                $text = [string](Get-ReviewAuthorityProperty -Object $record -Name 'verdict_text')
+                $hash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))).ToLowerInvariant()
+                if ([string](Get-ReviewAuthorityProperty -Object $record -Name 'response_hash') -cne $hash) { continue }
+                $shape = Get-SpecrewStopAnswerShape -Text $text
+                if ($null -eq $shape -or [string]$shape.Answer -cnotin @('defer', 'drop')) { continue }
+                $stamp = [string](Get-ReviewAuthorityProperty -Object $record -Name 'authorization_ref')
+                if ([string]::IsNullOrWhiteSpace([string](Get-ReviewAuthorityProperty -Object $record -Name 'spent_at')) -or $stamp -cne ('typed-stop-answer:' + $hash.Substring(0, 32))) { continue }
+                $lines.Add([pscustomobject]@{
+                        reference = $stamp; answer = [string]$shape.Answer; finding = [string]$shape.Finding; argument = [string]$shape.Argument
+                        turn_identity = [string](Get-ReviewAuthorityProperty -Object $record -Name 'turn_identity')
+                    }) | Out-Null
+            }
+        }
+    }
+    catch { return @() }
+    return $lines.ToArray()
+}
+
+function Test-ReviewCampaignFindingDispositionIsTyped {
+    # Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): is this defer or drop disposition the fact one
+    # stored, applied typed line became? Its reference is that line's stamp, the line says the same answer about this
+    # finding (by its id or its key, exactly), a deferral names the same destination, and a disposition that names its
+    # turn names the line's turn.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Disposition, [Parameter(Mandatory)]$Finding, [AllowEmptyCollection()][object[]]$StoredLines = @())
+    $reference = [string](Get-ReviewAuthorityProperty -Object $Disposition -Name 'authorization_ref')
+    $answer = [string](Get-ReviewAuthorityProperty -Object $Disposition -Name 'answer')
+    $argument = [string](Get-ReviewAuthorityProperty -Object $Disposition -Name 'argument')
+    $turn = [string](Get-ReviewAuthorityProperty -Object $Disposition -Name 'turn_identity')
+    foreach ($line in @($StoredLines)) {
+        if ($null -eq $line -or [string]$line.reference -cne $reference -or [string]$line.answer -cne $answer) { continue }
+        if (-not ((Test-ReviewCampaignFindingIdEquals -Left ([string]$line.finding) -Right ([string]$Finding.finding_id)) -or (Test-ReviewCampaignFindingIdEquals -Left ([string]$line.finding) -Right ([string]$Finding.finding_key)))) { continue }
+        if ($answer -ceq 'defer' -and [string]$line.argument -cne $argument) { continue }
+        if (-not [string]::IsNullOrWhiteSpace($turn) -and [string]$line.turn_identity -cne $turn) { continue }
+        return $true
+    }
+    return $false
+}
+
 function Get-ReviewCampaignOpenFindings {
     # The findings still open in this campaign, oldest first. A finding opens when a round, or a run that brought back only
     # part of a review, reports it at a gating severity. It closes only when a later round that collected a complete review
     # of moved files answers it `resolved` (its finding_resolutions; the open findings are given to that reviewer), or when
     # the human's typed line defers or drops it (maintainer ruling 2026-11-09). `still-open`, no answer, or `resolved` on
     # files that did not move keeps it open; `fix finding` keeps it open for the crew.
+    # Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): a defer or drop disposition closes its finding
+    # only when it is the fact a stored, applied typed line became (Test-ReviewCampaignFindingDispositionIsTyped). Any
+    # other disposition is as if no line had been typed: the finding is open, here and for every reader, and the same
+    # typed line as before answers it.
     # -ClosedByTypedLine (feature 207 iteration 002 T006 follow-up) returns the other half of the last step instead: the
     # findings that would be open but for the human's typed `defer finding` or `drop finding` line.
     [CmdletBinding()]
@@ -1843,10 +1916,21 @@ function Get-ReviewCampaignOpenFindings {
     }
     # SPECREW-AUTHORITY-CONSUMER: finding-disposition
     $dispositions = Get-ReviewCampaignFindingDispositions -StoreRoot $StoreRoot -CampaignId $CampaignId
-    return @($open.Values | Where-Object {
-            $answer = if ($dispositions.ContainsKey([string]$_.finding_key)) { [string]$dispositions[[string]$_.finding_key].answer } else { '' }
-            if ($ClosedByTypedLine) { $answer -cin @('defer', 'drop') } else { $answer -cnotin @('defer', 'drop') }
-        })
+    $storedLines = $null
+    $selected = [Collections.Generic.List[object]]::new()
+    foreach ($finding in @($open.Values)) {
+        $closedByLine = $false
+        if ($dispositions.ContainsKey([string]$finding.finding_key)) {
+            $disposition = $dispositions[[string]$finding.finding_key]
+            if ([string](Get-ReviewAuthorityProperty -Object $disposition -Name 'answer') -cin @('defer', 'drop')) {
+                # Read once, and only when a disposition asks to close a finding.
+                if ($null -eq $storedLines) { $storedLines = @(Get-ReviewCampaignStoredTypedLines -StoreRoot $StoreRoot -CampaignId $CampaignId) }
+                $closedByLine = Test-ReviewCampaignFindingDispositionIsTyped -Disposition $disposition -Finding $finding -StoredLines $storedLines
+            }
+        }
+        if ($closedByLine -eq [bool]$ClosedByTypedLine) { $selected.Add($finding) | Out-Null }
+    }
+    return $selected.ToArray()
 }
 
 function Get-ReviewCampaignTypedClosureLine {
