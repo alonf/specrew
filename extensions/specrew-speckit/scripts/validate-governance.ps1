@@ -1591,7 +1591,21 @@ function Test-NoGapClosurePolicy {
                     (& $namesRequirement ([string]$_.AffectedRequirement)) -and
                     ([string]::IsNullOrWhiteSpace($deferredItem) -or ($itemList.Success -and (& $namesRequirement $itemList.Groups['list'].Value)))
                 })
-            if ($matchingRequirement.Count -eq 0) {
+            if ($matchingRequirement.Count -eq 0 -and $findingMatch.Success) {
+                # Feature 207 iteration 002 T029 (FR-079): A LINE THAT NAMES A REQUIREMENT AND A FINDING ACCEPTS THE HUMAN'S
+                # DEFERRAL OF EITHER. A review that finds a gap in a requirement writes the line with both names. The
+                # requirement was looked for first and the finding never, so the deferral the human typed at the review
+                # stop did not count for the line the review wrote about that finding, and the check asked for a second
+                # typed line. The finding's entry must name this finding: an entry from before entries named their item
+                # answers for a line that names a finding alone, as it did, and not for this one, or one old entry of
+                # another requirement would release it. A line that names one of the two keeps its rule and its message.
+                $finding = $findingMatch.Groups[1].Value
+                $namedFinding = @($deferEntries | Where-Object { Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "finding $finding" })
+                if ($namedFinding.Count -eq 0) {
+                    $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>; a deferral of $finding that the human typed at the review stop also answers for this line)")
+                }
+            }
+            elseif ($matchingRequirement.Count -eq 0) {
                 $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>)")
             }
         }
