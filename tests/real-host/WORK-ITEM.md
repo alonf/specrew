@@ -13,6 +13,20 @@ governance check starts ends with it, and the result lists what was left running
 
 Written, but not yet used in a real walk: `offered` with a line the product really printed, `jsonl`, and the `override-block` agent part.
 
+## The upgrade case
+
+Before 0.40.0-beta45 is released, one upgrade walk must pass: the maintainer's decision of 28 December 2026. It walks a project on published
+beta44 to its feature closeout, runs the candidate's `specrew update`, and walks a second feature in a new host conversation.
+
+The driver has the parts: workarounds for each module, saved projects that name who made them, `--from-module`, the update step, and the
+second feature. The case file belongs to the 207 crew. The update step has run only with harmless stand-in modules so far.
+
+Two trials on published beta44, both on 28 December, held at every turn: a second feature in the continued conversation, and one in a new
+conversation. Neither had an update in it.
+
+After the first upgrade walk, not before: the driver itself compares the real npm global and uv folders directly before and after the update
+step. A launcher outside the repository does that for the first run. The release run must be reproducible from the repository alone.
+
 ## Next slices, not started
 
 1. A Linux walk and a CI job. The driver is Windows-only today. It ends what a walk started through a Windows job object;
