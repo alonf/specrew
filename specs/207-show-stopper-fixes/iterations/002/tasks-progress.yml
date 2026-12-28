@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "002"
-updated_at: "2026-12-28T01:12:56.7594282Z"
+updated_at: "2026-12-28T01:34:44.2717057Z"
 tasks:
   T001:
     title: "The item-deferral landing reads the capture's time as an instant; a test drives the capture and the landing in real hook order (the prompt hook, then the message, then the turn end) for Claude Code and Codex record shapes, in a child process with the zone forced east of UTC (E221)"
@@ -122,4 +122,16 @@ tasks:
     status: "done"
     started_at: "2026-12-27T22:38:02.1105665Z"
     completed_at: "2026-12-28T01:12:56.7514038Z"
+    blocked_reason: ""
+  T024:
+    title: "The drift log that Specrew scaffolds for an iteration names no person: its line about a decision for a human names the project's human owner by role; one assertion that a scaffolded log names no person (iteration 002's DRIFT-038; joined on 2026-12-28 by the maintainer's decision)"
+    status: "in-progress"
+    started_at: "2026-12-28T01:34:44.2679693Z"
+    completed_at: ""
+    blocked_reason: ""
+  T025:
+    title: "Walk, layer 2, the upgrade walk's case file: the published 0.40.0-beta44 takes a project to its feature closeout, the candidate's update command runs on it, and a second feature goes through all nine stages under the candidate; written in the CI speed crew's case format for its driver, and run once on the release candidate with T014's run (joined on 2026-12-28 by the maintainer's decision)"
+    status: "pending"
+    started_at: ""
+    completed_at: ""
     blocked_reason: ""

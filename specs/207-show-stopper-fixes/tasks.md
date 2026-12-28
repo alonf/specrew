@@ -161,9 +161,10 @@ pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-gover
 ## Iteration 002: the beta45 blockers, the walk and the UTC rule (plan verdict, 2026-12-26)
 
 **Iteration plan**: [iterations/002/plan.md](iterations/002/plan.md), approved on 2026-12-26 at 22:16 local.
-**Effort**: 20 tasks, 22.25 story points against this iteration's 22.25. Review is governed by the review budget
+**Effort**: 22 tasks, 22.75 story points against this iteration's 22.75. Review is governed by the review budget
 (four rounds), not by points. T021, T022 and T023 joined on 2026-12-27 by the maintainer's decisions (spec.md,
-the seventh, the ninth and the tenth decision); the plan verdict covered the other seventeen.
+the seventh, the ninth and the tenth decision), and T024 and T025 on 2026-12-28 (the twelfth decision); the plan
+verdict covered the other seventeen.
 
 **The task ids start again at T001.** The iteration plan was drafted and approved with the ids T001 to T006, T008,
 T010 to T017, T019 and T020, not with ids that continue iteration 001's T001 to T012 as the head of this file said
@@ -189,7 +190,8 @@ form or a typed line.
 pair of commits and its T014 case where the real-host driver has the agent part; T019; T015; T020; T014's run on the
 release candidate when the driver and the candidate exist; T016 last. T021 was done directly after T001, by the
 maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer's decision of the same day.
-T023 is done directly after T015, by the maintainer's decision of the same day.
+T023 is done directly after T015, by the maintainer's decision of the same day. T024 is done before T020, and
+T025 with T014, by the maintainer's decision of 2026-12-28.
 
 - T003 after T001 (the same landing path). T017 after T001 and T012 (the same store; its reproductions use the layer
   1 driver). T006 and T011 after T005. T008 and T010 after T004 (the same file).
@@ -286,6 +288,19 @@ T023 is done directly after T015, by the maintainer's decision of the same day.
   `extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1`, which also offers the feature the
   project's feature record names; the mirror and its hash record in the same commit. Verify: both suites on
   Windows, the new suite and the walk on Linux, the provider's neighbours, the structural set. (Trace: FR-074)
+- **002 T024** [US3] [Owner: Implementer] [Capacity: 0.25] **The drift log that Specrew scaffolds for an iteration
+  names no person (iteration 002's DRIFT-038).** Failing test first: a suite under `tests/integration/` runs the
+  scaffold in a temporary project and asserts that the drift log it writes names the project's human owner by role
+  and holds no person's name. Fix: the one line in
+  `extensions/specrew-speckit/scripts/scaffold-iteration-artifacts.ps1`; the mirror and its hash record in the
+  same commit. Verify: the suite on Windows and Linux, the scaffold's neighbours, the structural set.
+  (Trace: FR-075)
+- **002 T025** [US3] [Owner: Implementer] [Capacity: 0.25] **Walk, layer 2: the upgrade walk's case file.** The
+  published 0.40.0-beta44 takes a project to its feature closeout; the candidate's update command runs on that
+  project inside the walk's private home; a second feature then goes through all nine stages under the candidate.
+  The case file is written under `tests/real-host/cases/207/` in the CI speed crew's case format, for the driver
+  that crew builds, and is run once on the release candidate with T014's run; the result names the driver's
+  commit. It is required before the release, by the maintainer's decision of 2026-12-28. (Trace: FR-048)
 
 ### The UTC rule
 
@@ -350,11 +365,12 @@ T023 is done directly after T015, by the maintainer's decision of the same day.
 | FR-022 | T010 |
 | FR-069 | T011 |
 | FR-070 | T017, T019 |
-| FR-048 | T012, T013, T014, T015, T016 |
+| FR-048 | T012, T013, T014, T015, T016, T025 |
 | FR-071 | T020 |
 | FR-072 | T021 |
 | FR-073 | T022 |
 | FR-074 | T023 |
+| FR-075 | T024 |
 
 | Success criterion | Tasks (iteration 002) |
 | --- | --- |

@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 40
-**Resolution rate**: 90% (36/40 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 41
+**Resolution rate**: 90% (37/41 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -39,7 +39,7 @@ journal allowance, green; DRIFT-022, T002 done, four defects fixed and one Linux
 list; DRIFT-023, T003 done, with the sentence in the closeout refusal by the reviewer session's ruling and
 the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, with a test finding placed for
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
-with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list)
+with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -2389,6 +2389,64 @@ with the finding about the closing step recorded for the maintainer's decision; 
   two walks in different shards would take most of that back. The crew changes no workflow or shard file.
 - **Class closure**: NONE - this is a record of a decision and of findings. The decision's run is T014's.
 - **Effort**: none planned; the three runs on the moved conversation file took about an hour beside other work.
+
+### DRIFT-041 — The maintainer's answer on four small items, their word to start the review, and what else reached the list (record)
+
+- **The twelfth decision** (spec.md). The reviewer session put four items to the maintainer in its own window
+  at 03:14 local on 2026-12-28, quoted as it relayed them:
+  "3. Here, in my window: the four small decisions. A plain "yes" takes my recommendations:"
+  "- The scaffold line that names you is fixed in beta45 (a quarter point)."
+  "- The upgrade walk's case file joins the plan (a quarter point)."
+  "- The ledger folder in the ignore list goes after beta45."
+  "- The conversation-file blocker: I bring you its size tomorrow, and you decide then."
+  The maintainer's word, typed there at 03:16:49 local on 2026-12-28 (2026-12-28T01:16:49Z) and relayed with
+  that time:
+  "yes"
+- **What changes.** T024 (FR-075, 0.25): the scaffolded drift log names no person, test first. T025 (FR-048,
+  0.25): the upgrade walk's case file, its own row so that T014 keeps its 2.0. The plan is 22.75 and so is the
+  cap (`.specrew/iteration-config.yml`, override 9; the duty to restore 20 at closeout stands). 22 tasks.
+- **Placed after beta45 by the same word**: the ledger of typed turns in the ignore list (DRIFT-036, the third
+  thing).
+- **Not decided**: the records that stop counting without the conversation file (DRIFT-036, the second thing).
+  The crew's sizes for the smallest fix, by reading only, sent to the reviewer session at 03:32 local:
+  - The workshop skip: a skip typed again is already accepted. What keeps the workshop open is the product
+    answers' typed reply, which the skip rule also asks for.
+  - The product answers: about 1.0 for a typed answer to count again (when both product files exist, a typed
+    reply is read as an agenda confirmation, so the question's phase must go back); or 0.5 for a weaker form in
+    which a skip typed in the current conversation stands when the product files exist and their typed reply
+    cannot be found. The weaker form lets product answers stand that Specrew can no longer show the human gave.
+  - The boundary approval: 1.5 to 2.0 for the approval typed again to count (a second entry for a boundary
+    already crossed, the budget grant re-pointed without opening a second budget, and no packet is shown for it);
+    or 0.5 by the precedent of approvals recorded before Specrew kept their sender, which the launch accepts and
+    journals as unverified: accept an approval whose ledger row exists and whose conversation file is absent.
+    That form lets an entry forged with such a row pay for the floor's review rounds; it authorizes no crossing.
+    A middle form at about 0.75: the existing line for an allowance reset, typed in the current conversation,
+    stands in for the approval that cannot be confirmed.
+- **The word to start the review**, typed in the crew's window at 03:16:37 local on 2026-12-28
+  (2026-12-28T01:16:37Z):
+  "When the remaining iteration 002 tasks are done and CI is green, you may start the review of iteration 002
+  without waiting for me. Run the first round, fix its blocking and major findings that concern this iteration's
+  own changes, and run the second round. Then stop at the review stop and wait for me. No allowance reset, no
+  sign-off, no merge, tag, release or deployment. The push conditions stay as they are."
+  The crew's reading is in the plan's Notes. It is not a typed approval line.
+- **T023's push**: `4731c02d2..73380a74f` at 03:17 local; Test, Specrew CI and Cross-Platform Validation all
+  passed on `73380a74f`. The validator refused the first form of DRIFT-040's Class closure line in the crew's
+  gate, before the push; the unpushed records commit was amended.
+- **For T014 and T025**: the real-host driver's branch on origin is at `1bd22e4eb` (relayed at 03:18 local on
+  2026-12-28, with its CI still running then). It holds the init case with no GitHub command-line tool, the job
+  object with what was left running, the walked module's build stamp in the result, and the upgrade case. A
+  result names the driver's commit only after its CI has passed.
+- **For the list, the turn-end hook's time on a real project** (a downstream project on 0.40.0-beta44, Claude
+  Code on Windows; relayed by the reviewer session at 03:25 local on 2026-12-28, from the host's own hook
+  summaries of 12 turn ends). The hook took 26 to 48 seconds where a duration was recorded, against its limit
+  of 90. In 7 of the 12 it produced output for the agent, so the agent answered and the hook ran again: one
+  turn end as the human sees it is then about two minutes. The slowest runs are past half of the limit; a hook
+  cut off at the limit would not record a line typed in that turn. The situation was a review stop answered one
+  finding at a time, where the product asks for the most typed lines. Not profiled. For the list: what the hook
+  reads each time, how its time grows with the conversation, and how close it runs to its limit.
+- **Class closure**: NONE - a record of a decision, a word and findings. T024's suite is the mechanism for the
+  first item; the upgrade walk is T025's.
+- **Effort**: none planned.
 
 <!--
   Every new ### DRIFT-... event includes:
