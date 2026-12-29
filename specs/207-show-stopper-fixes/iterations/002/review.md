@@ -14,16 +14,17 @@ maintainer's typed deferral, as a records-only change before the sign-off.
 
 ## Independent review
 
-<!-- SPECREW-DERIVED-INDEPENDENT-REVIEW v1 -->
-<!-- Derived from the review authority store. Do not hand-edit: the validator recomputes it. -->
-- Run: run-20261228-183657975-2e693bbe (harness codex-cli-file-primary)
-- Outcome: findings, complete, current, valid - 0 finding(s)
-- Reviewed tree: 68ace3047873ca7c49e13abe9e92ba7f026dda34
-- Coverage: 32 source path(s) of 41 declared and checked against the frozen target.
-<!-- /SPECREW-DERIVED-INDEPENDENT-REVIEW -->
+This record carries no machine-derived block, on purpose (DRIFT-052). The governance check recomputes that block from
+the review store, and the store is not part of the repository. A record that carries the block passes the check in
+this project and fails it in any clean checkout, CI included, once the iteration is in review.
 
-Specrew derives the block above from the review store, and the governance check recomputes it. It counts round 2's new
-findings, which are none; the finding still open from round 1 is in the tables below.
+What the store derives in this project, as plain text: run `run-20261228-183657975-2e693bbe` (harness
+`codex-cli-file-primary`); outcome findings, complete, current, valid, with 0 new findings; reviewed tree
+`68ace3047873ca7c49e13abe9e92ba7f026dda34`; 32 source paths of 41 declared and checked against the frozen target. The
+finding still open from round 1 is in the tables below.
+
+The independence of this review rests on the two campaign runs in the table below: the reviewer was Codex, a
+different host from the code writer.
 
 Campaign `cmp-207-show-stopper-fixes-i002`, reviewer Codex (harness `codex-cli-file-primary`), code writer Claude, on
 the whole tree at each round's head, launched from the pinned engine at `41b99bfc5`. Budget: four rounds (grant

@@ -3439,6 +3439,31 @@ T030 done; DRIFT-052, review round 2 and the maintainer's typed deferral of the 
     at the sign-off.
   - This commit carries the sign-off's own records and the review record's verdict line as the bare word, in the
     order the third rehearsal walked.
+- **The derived block is taken out of the review record** (30 Dec, local times)
+  - The commit of the sign-off's records (`b59691b62`) was not pushed. On a clean clone of it the governance check
+    failed for this iteration: "review.md carries a derived independent-review block that does not match what this
+    project's review store derives". The stale-state check was quiet on it.
+  - Cause: the block is derived from the review store, and the store is not part of the repository. A clean checkout
+    has no store, derives "No run in this project's review store qualifies", and refuses a record that carries the
+    real block. The check reads the review record only once the plan's status is `reviewing`, and the sign-off
+    approval moved it there. That is why the three pushes before it were green with the block in the file.
+  - Two rules meet here as well. In this project, where the record's authorship was observed, a record without the
+    block is an error. In a clean checkout, CI included, a record with the block is an error and one without it is a
+    warning. No form of the record passes both while the iteration is in review or retro.
+  - This is known since feature 205 (B5F-049), where the ruling was never to add the block. This crew added it in
+    `025f9d8c0`, because the check in this project asked for it, and its rehearsals ran no clean clone at this point.
+    Iteration 001's record carried no block at its sign-off.
+  - The block is out of the record. A paragraph states the same four facts as text and says why the block is absent.
+  - A fourth rehearsal, 00:13 to 00:28 on a copy of `b59691b62`, walked this form through the retrospective and the
+    iteration closeout. A clean clone of every commit on the way passed (13 pass, 0 fail; 12 after the closeout), the
+    stale-state check was quiet on each, and the scaffold and both syncs exited 0. The check in the copy failed
+    throughout on the one item, "review.md carries no derived independent-review block", and on nothing else.
+  - By the reviewer session's ruling of 30 Dec, for this iteration until its closeout: a push needs the clean clone to
+    pass and the stale-state check quiet on the exact commit, and the check in this project may fail on that one
+    item only. Each push report names it.
+  - For the list of the release after: the block's check cannot pass both in the project and in a clean checkout
+    (B5F-049, open in beta45); nothing warns before the sign-off approval; and the check's own message advises
+    pasting a block that turns CI red.
 - **Why the ninth and the tenth real-host case end red at beta45**
   (`tests/real-host/cases/207/signoff-after-deferral-without-commit.json` and
   `signoff-applies-typed-deferrals.json`, DRIFT-049): each commits the review record before the last round and allows
