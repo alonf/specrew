@@ -30629,3 +30629,40 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: 66fd2ac70055db02f63ea85ae9bc14c20b2461fe
 - **Recorded At**: 2026-12-26T21:37:37Z
+
+## 2026-12-29T21:52:48Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-2ccc8511f64dda79f69a
+- **Boundary Attempt**: review-signoff
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 21
+- **Current Value**: 25.5
+- **Previous Auth Commit**: 66fd2ac70055db02f63ea85ae9bc14c20b2461fe
+- **Current Auth Commit**: 46714aa45fe3e91ad3950164b5d52680339ff3c7
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-29T21:53:43Z — Deferred finding finding-c29032ccadd66368 to the release after beta45 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-c29032ccadd66368-c99211b9
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\207-show-stopper-fixes\iterations\002
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-29T21:53:43Z
+- **Next Action**: deferred to the release after beta45
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-c29032ccadd66368
+- **Destination**: the release after beta45
+- **Authorization Ref**: typed-stop-answer:c99211b90bd625464e487c0e678ca2c4
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-c275488e0d7c4d932751/defer-c99211b90bd62546.json
+- **Authorization Text**:
+> defer finding finding-c29032ccadd66368 to the release after beta45
+
+## 2026-12-29T22:01:11Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 46714aa45fe3e91ad3950164b5d52680339ff3c7
+- **Recorded At**: 2026-12-29T22:01:07Z

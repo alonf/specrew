@@ -3386,8 +3386,8 @@ T030 done; DRIFT-052, review round 2 and the maintainer's typed deferral of the 
     sync itself calls nothing the pinned copy lacks. Only a project with a pinned engine meets this. In this project
     the preflight-only answer is unreliable for this reason as well, beside the one above.
   - The way on is the maintainer's choice: the partial sign-off line, or a fix of the gate rule with a third round.
-    It is recorded in a later entry. By the reviewer session's ruling these records are committed and pushed now,
-    and the sync does not run in this project before the choice.
+    It is recorded below, under "The route taken". By the reviewer session's ruling these records are committed and
+    pushed now, and the sync does not run in this project before the choice.
   - A second rehearsal walked the partial sign-off line to its end, on 29 Dec, 21:49 to 21:55 local, on copies of
     `025f9d8c0` with the project's own tracked hook files and a private home; every human line went through the
     prompt hook. The sync applied the deferral and refused. The partial line was stored against the refusal's pending
@@ -3419,6 +3419,26 @@ T030 done; DRIFT-052, review round 2 and the maintainer's typed deferral of the 
     before apply again."
   - Both are on the list for the release after: the two rules that meet, and a CI suite that reads this
     repository's own state, so that a records commit of the feature in flight can turn CI red.
+- **The route taken: the partial sign-off line** (29 and 30 Dec, local times)
+  - The maintainer chose it on 29 Dec at about 22:09: "I choose way 1, the partial sign-off. Run the sign-off step
+    and show me the line to type."
+  - With CI green on `46714aa45`, the sign-off sync ran once in this project, 23:52:30 to 23:53:48, exit 1. It
+    printed "Your answer to the review stop was recorded: defer finding finding-c29032ccadd66368 to the release
+    after beta45" and wrote the decision `defer-finding-finding-c29032ccadd66368-c99211b9`. Then it refused with
+    `records-only-delta-over-non-authorizing-result`, as on the copies, and opened the request
+    `override-057bea1aac2b546ed6b96cd2` for this campaign and for round 2's run.
+  - The maintainer's partial sign-off line was stored against that request at 00:00:40 on 30 Dec, captured by the
+    prompt hook. Its reason, as stored: "the one open finding of round 2 is deferred to the release after beta45 by
+    my typed line and is listed as a known issue in the release notes".
+  - The sync ran again at 00:00:53 with nothing written or committed between: exit 0, and the gate allowed with
+    `human-authorized-partial-override`. The governance check passed. The sign-off packet was shown, and the
+    maintainer's approval of the review sign-off was captured at 00:05:10 on 30 Dec.
+  - Also printed by the first sync: "Specrew constraint change detected: capacity_per_iteration changed from '21'
+    to '25.5'. The edit is recorded but not authorized by this record." The record is in `.squad/decisions.md`. The
+    cap of 25.5 is the maintainer's, by the decisions recorded for T022 to T030; the copies did not show this note
+    at the sign-off.
+  - This commit carries the sign-off's own records and the review record's verdict line as the bare word, in the
+    order the third rehearsal walked.
 - **Why the ninth and the tenth real-host case end red at beta45**
   (`tests/real-host/cases/207/signoff-after-deferral-without-commit.json` and
   `signoff-applies-typed-deferrals.json`, DRIFT-049): each commits the review record before the last round and allows
