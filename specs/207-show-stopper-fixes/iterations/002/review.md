@@ -2,12 +2,7 @@
 
 **Schema**: v1
 **Reviewed**: 2026-12-29
-**Overall Verdict**: accepted
-
-Two rounds by Codex. Round 1 found three major and two minor findings; the three major ones were fixed failing-test
-first. Round 2 found nothing new, found two of the three resolved and left one open in a narrower form; the maintainer
-deferred it to the release after beta45 by a typed line at a deferral stop (DRIFT-052). The two minor findings hold
-nothing open and wait for the maintainer as follow-ups.
+**Overall Verdict**: accepted: two rounds by Codex. Round 1 found three major and two minor findings; the three major ones were fixed failing-test first. Round 2 found nothing new, found two of the three resolved and left one open in a narrower form; the maintainer deferred it to the release after beta45 by a typed line at a deferral stop (DRIFT-052). The two minor findings hold nothing open and wait for the maintainer as follow-ups
 
 This record covers the review campaign of iteration 002. It was written after round 2, the last round, and after the
 maintainer's typed deferral, as a records-only change before the sign-off.

@@ -3398,8 +3398,27 @@ T030 done; DRIFT-052, review round 2 and the maintainer's typed deferral of the 
     a commit of records only between the line and the sync did not refuse, though the refusal's text says it will.
     Here nothing is committed between them all the same.
   - It found one fault in the review record: the retrospective scaffold takes only the bare word on the
-    `Overall Verdict` line and stopped on the sentence that followed it. The sentence is now the paragraph below the
-    line. Iteration 001's record has the same form of line.
+    `Overall Verdict` line and stopped on the sentence that followed it. `015d97553` moved the sentence to a
+    paragraph below the line. Iteration 001's record has the same form of line.
+  - That change turned Specrew CI red on `015d97553` (pushed 29 Dec, 21:58 local), in the suite
+    `tests/integration/project-path-resolution-regression.ps1`. No product file had changed. `specrew start` reads a
+    review record whose verdict line is the bare word as stale state until the sign-off is recorded: "Late boundary
+    sync mismatch: review.md is accepted in iteration 002, but the recorded boundary is 'before-implement' instead of
+    review-signoff or later." The suite builds its test project from this repository's own governance files, so it
+    met this iteration's record.
+  - Two rules meet between writing the review record and committing the sign-off's records: the retrospective
+    scaffold takes only the bare word, and the start check refuses the bare word before the sign-off is recorded.
+    The line is back in the form that was green on `025f9d8c0`. The bare word goes in with the commit of the
+    sign-off's own records, right after the maintainer's approval and before the retrospective is scaffolded.
+  - A third rehearsal walked that order on a copy, on 29 Dec, 22:15 to 22:22 local, and passed to the
+    retrospective's approval. The start check, called directly on a clean clone, reported nothing on the commit that
+    carries the bare word together with the sign-off's records. On `015d97553` it gave CI's message; on `025f9d8c0`
+    it reported nothing.
+  - The push of this correction sits on top of a red push, by the maintainer's word of 29 Dec, about 23:38 local:
+    "You may push the fix for the red Specrew CI run on top of the red push. After that, the same conditions as
+    before apply again."
+  - Both are on the list for the release after: the two rules that meet, and a CI suite that reads this
+    repository's own state, so that a records commit of the feature in flight can turn CI red.
 - **Why the ninth and the tenth real-host case end red at beta45**
   (`tests/real-host/cases/207/signoff-after-deferral-without-commit.json` and
   `signoff-applies-typed-deferrals.json`, DRIFT-049): each commits the review record before the last round and allows
