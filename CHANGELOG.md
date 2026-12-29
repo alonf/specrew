@@ -44,8 +44,9 @@ The update prints advisory lines about files that Squad and Spec Kit own; nothin
   they were. (207 E220)
 - **The line a review stop offers for ending the review is accepted when the round found a major finding.** After
   it, the review sign-off opens with the ordinary approval. (207 E219)
-- **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, and
-  the preflight-only run of the sign-off sync reports what the real run will. (207 E216)
+- **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, except
+  when that round found nothing new (see the known open issues), and the preflight-only run of the sign-off sync
+  reports what the real run will. (207 E216)
 - **The review sign-off applies the lines you typed at the review stop**; before, only a review command did. A
   question the crew asked you about the findings counts as answered, for the sign-off, once your lines leave no
   blocking or major finding open. (207 FR-078)

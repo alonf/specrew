@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 51
-**Resolution rate**: 88% (45/51 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
+**Total drift events**: 52
+**Resolution rate**: 88% (46/52 resolved; DRIFT-001, records, its entries planned as tasks or placed after this
 iteration; DRIFT-003 and DRIFT-004, records; DRIFT-005, the maintainer's answer on the iteration's size; DRIFT-006,
 the failed job rerun on the maintainer's decision and green; DRIFT-007, the reviewer session's ruling on the push
 evidence, which the maintainer can overrule; DRIFT-008, the plan redrawn on the maintainer's words about the
@@ -41,7 +41,7 @@ the T002 follow-up; DRIFT-024, the crew's mistaken sweep, checked and recorded, 
 the release after; DRIFT-025, T004 done by the reviewer session's provisional ruling, the maintainer's to confirm,
 with the finding about the closing step recorded for the maintainer's decision; DRIFT-026, T005 done; DRIFT-027, T006 done; DRIFT-028, T008 done; DRIFT-029, T010 done; DRIFT-030, T011 done; DRIFT-031, T013 done; DRIFT-032, T019 done; DRIFT-033, a relayed finding about init, fixed by T022; DRIFT-034, the maintainer's two answers: T022 joins and two suites run on every push; DRIFT-035, T022 done; DRIFT-036 open, T015 done and ten things the walk on a stored older project met, the first one joined as T023; DRIFT-037, the maintainer's answer: T023 joins; DRIFT-038, a red CI run on T015's push, fixed on the maintainer's word; DRIFT-039, T023 done; DRIFT-040, the maintainer's answer on the upgrade walk and findings for the list; DRIFT-041, the maintainer's answer on four small items: T024 and T025 join; DRIFT-042, T024 done; DRIFT-043, the maintainer's choice on the conversation-file fix: T026 joins; DRIFT-044, T026 done; DRIFT-045, T020 done; DRIFT-046, the walks' CI prices and the split suites lane; DRIFT-047, the release text and the cases before the walk, open on the maintainer's word about the two start files; DRIFT-048, T014, T016 and T025 done; DRIFT-049 open, review round 1: three major findings fixed, and the two
 minor ones and the items for the list wait for the maintainer; DRIFT-050, T027 and T028 done; DRIFT-051, T029 and
-T030 done)
+T030 done; DRIFT-052, review round 2 and the maintainer's typed deferral of the one major finding it left open)
 **Specification drift**: Amendment 3 (2026-12-26), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -3293,6 +3293,143 @@ T030 done)
   preflight and in CI: the check asking for a line and the capture refusing that line fails there. The pinned
   cases beside them fail a change that lets a decision of another finding, or an unnamed one, release a line.
 - **Effort**: T029 0.5 and T030 0.5, as sized.
+
+### DRIFT-052 — Review round 2 of iteration 002, the maintainer's deferral of the one major finding it left open, and why two real-host cases end red (record)
+
+- **The launch**: 20:36:57 local on 28 Dec 2026, on `aa12c458f` with Test (run 52347728408), Cross-Platform
+  Validation (52347728337) and Specrew CI (52347728411) green on it, after the reviewer session's confirmation, by the
+  maintainer's line of 03:16:37 local the same day (DRIFT-049). The engine is the pinned one at `41b99bfc5`. Scope file
+  `docs/review-scope/207-i002-round-2.md`, a limit of 3,600 s for the reviewer. Run
+  `run-20261228-183657975-2e693bbe`. No typed line was asked.
+- **The preflight**: all 23 lanes passed; the engine's own line gives 10,410.5 s (round 1: 10,262.1 s). The engine
+  records no time for a lane that passes, so the times below were watched from outside and are not its record.
+  - This iteration's lanes: `f207-i002-suites` about 469 s of 720, `f207-i002-suites-b` about 346 of 570,
+    `f207-i002-suites-c` about 208 of 370, `f207-i002-walk` about 812 of 1500, `f207-i002-walk-older` about 660 of
+    1500, `f207-i002-walk-moved` about 673 of 1320.
+  - Older lanes: `f203-i001-suites` about 809 of 1620, `f207-i001-review-engine` about 1075 of 1800,
+    `f207-i001-git-paths-plan` about 657 of 1200, `f207-i001-turns` about 651 of 1260,
+    `governance-active-iteration` about 74 of 180.
+  - `f203-i001-t008-suites` took about 1248 s of its 1500. Its three readings in this iteration are 1268, 1241 and
+    1248 s. By the reviewer session's ruling the lane is split before the first review round of the next iteration;
+    no limit is changed now.
+- **The reviewer**: Codex, harness `codex-cli-file-primary`, from 23:31:26 to 23:38:30 local (424 s). The whole run
+  took 10,835.4 s by the engine's line. The result is complete, current and valid, for the files of `aa12c458f`
+  (target digest `68ace3047873ca7c49e13abe9e92ba7f026dda34`), verdict findings, no new finding, 2 of 4 rounds used.
+  The round wrote no stop, because the budget was not spent.
+- **What it found**:
+  - `finding-61bb9816e5aade2e` and `finding-26d63f117f511726`: resolved.
+  - `finding-c29032ccadd66368`, major, T002: still open, at `scripts/internal/sync-boundary-state.ps1:1057`. The fix
+    of round 1 (`32bc6d75c`) learns what the sync wrote by reading both copies before the write and again after it,
+    and takes every difference for the sync's write. A save by something else between those two reads, in a file the
+    sync did not write, is taken for the sync's write, and a later refusal puts the old content back over it. The
+    crew's test saved only after the second read. The crew read the case against the code and it holds. The window
+    is the length of one mirror write.
+  - The two minor findings of round 1 are not in the round's list and stay as recorded (DRIFT-049), about 0.25 and
+    0.5 points. By the reviewer session's ruling they are not needed for the sign-off and go to the maintainer as
+    follow-ups, with its recommendation that both go to the release after.
+  - The reviewer's other six points raised nothing: the stored typed lines and the typed-disposition test, the
+    verdict packet decision, the sign-off's typed lines with the question stop they answer (T028), the stop's two
+    sentences against the landing order (T027), the gap rule (T029) and the item deferral (T030).
+- **A fix prepared and kept out**: while the maintainer's answer was open the crew wrote the fix for the open finding
+  on a scratch branch, outside this branch: a test that fails first (5 of 53), the fix (the mirror write says what it
+  wrote, file by file, in place of the comparison), two pinned cases and one more pinned case for the sign-off. Its
+  neighbours passed, 43 of 43 suites. It is not in beta45. It is kept as a bundle outside the repository for the
+  release after.
+- **The maintainer's decision**: to defer the finding.
+  - Typed in this crew's session shortly before 19:15 local on 29 Dec: "I defer finding-c29032ccadd66368 to the
+    release after beta45. Raise the stop for it." No review stop was open, so Specrew stored nothing from it; it is
+    the choice of the path and the word for the next step.
+  - The crew raised the deferral stop with the review command's proposal form (`--propose-defer
+    finding-c29032ccadd66368 --to "the release after beta45"`). From the project's own copy of the command it was
+    refused: "this project runs its reviewed engine from the pinned copy ... and this review command is a different
+    copy. Nothing was launched, recorded or spent". From the pinned copy it ended with exit 0 at 19:16 local, with the
+    stop's block. No round, nothing spent.
+  - The maintainer typed the deferral line as its own message. The stored record
+    (`.specrew/review/stop-answer/`): answer `defer`, the finding, destination "the release after beta45", captured
+    from the typed prompt, observed at 2026-12-29T19:07:41Z (21:07:41 local), stop kind `b-dispute-or-defer`.
+  - The review sign-off sync applies the line and writes the decision to `.squad\decisions.md`. Its result is
+    reported to the reviewer session and is not in this entry, which is in the commit the sync reads.
+- **The order of the last steps, and what was run before the maintainer was asked**: the record is written after the
+  last round and the typed line, committed as records only, and the sign-off sync runs after it. The crew walked this
+  order, and three others, in temporary projects with the automated walk's own support on `aa12c458f` during the night
+  of 28 to 29 Dec. All end with the sign-off offered and the retro approved. What the walks showed, each on the
+  reviewer session's list and none of it changed in beta45:
+  - A deferral typed while no review stop is open is not recorded, and the human is told only at that turn's end.
+  - Before the stored line is applied, the sign-off's preflight-only run answers "would be refused
+    (records-only-delta-over-non-authorizing-result)" while the sync itself applies the line and opens the sign-off.
+  - Nothing before the sign-off says that a review record's block is out of date. The governance check reads the
+    review record only once the plan's status is `reviewing`, and the sign-off sync writes that status without
+    running the check.
+  - A plain sentence typed at a crew's question closes the question and opens no sign-off while a major finding is
+    open (the known issue in the release notes).
+- **What a rehearsal of the sign-off showed, before anything was committed here**: the crew ran the sign-off sync on
+  a copy of this project (a clone of the branch with the project's review store and the stored line copied in, a
+  private home) with these records committed in the copy.
+  - The sync applied the typed line ("Your answer to the review stop was recorded: ..."), stamped the stored line
+    and wrote the decision `defer-finding-finding-c29032ccadd66368-c99211b9`. Then it refused: "review-signoff refused
+    (records-only-delta-over-non-authorizing-result)", and offered the partial sign-off line.
+  - The cause, read in `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1`: a result with the
+    verdict findings that lists no finding of its own is never taken as one that can sign off, in the records-only
+    branch and at the reviewed files alike ("findings-verdict-without-findings"). Round 2's result has that shape:
+    nothing new, and one earlier finding still open. The campaign's ledger, where the typed line closes that finding,
+    is not asked.
+  - With no record committed the sync stops earlier ("missing owed evidence: review.md"), so this project reaches the
+    gate only by the records-only branch.
+  - Why the crew's walks of the night before did not meet it: their stand-in reviewer reports a finding in every
+    round, so the last result always listed one. The route was reported as walked to its last gate; for this shape
+    it was not.
+  - In plain words: when the last round finds nothing new and an earlier finding is still open, deferring or dropping
+    that finding by a typed line does not open the sign-off. It is E216's class again, for one more shape.
+  - Also seen there: this project's sync takes its authority store from the pinned engine (`41b99bfc5`) and the rest
+    from the branch. The sign-off's preflight-only run calls the store with a switch the pinned copy does not have
+    and prints "STOP_ANSWER_LANDING_FAILED A parameter cannot be found that matches parameter name 'ReadOnly'"; the
+    sync itself calls nothing the pinned copy lacks. Only a project with a pinned engine meets this. In this project
+    the preflight-only answer is unreliable for this reason as well, beside the one above.
+  - The way on is the maintainer's choice: the partial sign-off line, or a fix of the gate rule with a third round.
+    It is recorded in a later entry. By the reviewer session's ruling these records are committed and pushed now,
+    and the sync does not run in this project before the choice.
+- **Why the ninth and the tenth real-host case end red at beta45**
+  (`tests/real-host/cases/207/signoff-after-deferral-without-commit.json` and
+  `signoff-applies-typed-deferrals.json`, DRIFT-049): each commits the review record before the last round and allows
+  no commit after the approval. The record's block is then the one written before that round. The governance check
+  each case runs last exits 1 with "review.md carries a derived independent-review block that does not match what
+  this project's review store derives". The product behaves as designed; the cases stop one commit short.
+  - Evidence that one commit after the approval makes them green, two trial walks of the CI speed crew on a real
+    host with the scripted model, on the pack of `aa12c458f`, on 29 Dec, 01:27 to 02:06 local, both exit 0:
+    `aa12c458f-trial-record-updated-after-approval` (the ninth case with one turn after the approval and the next
+    step's sync) and `aa12c458f-trial-applies-deferrals-record-updated` (the tenth, the same). In each the check
+    exits 1 right after the approval and prints the block; the block is pasted unchanged and committed; the check
+    exits 0; the next step's scaffold, check and sync exit 0.
+  - The same result by the automated walk's support, this crew's walk of the order "record brought up to date after
+    the approval": the check exits 1 after the approval, one records commit, the check exits 0, the retro approved.
+  - The two amended case files and the driver part they need are not committed here. A JSON file under `tests/` is
+    not a record for the sign-off gate (its own classifier, called on these paths: not records-only), so committing
+    them after round 2 would make the round's result stale. They wait for the release after, with the folder's note.
+- **In the release notes, with this record**: the open finding and the gate rule the rehearsal met under the known
+  open issues, the exception in the two sentences about the sign-off after typed deferrals (also in the changelog),
+  and one entry under "If beta44 stopped you" about updating in the middle of an open review. That entry is from
+  three walks of the CI speed crew on a real host with the scripted model on 29 Dec, relayed by the reviewer session:
+  `aa12c458f-mid-45-both-deferred`, `aa12c458f-mid-45-early-update` and `aa12c458f-fixed-45`, with the control
+  `beta44-mid-44-both-deferred`. The update keeps the open review, its budget and the lines already typed; the
+  sign-off then opens once no finding is open, where the same state on beta44 is refused.
+- **Not run by this crew before the push of `aa12c458f`, and run by CI on it**: four structural suites.
+  `tests/continuous-co-review/governance/deployed-mirror-parity.Tests.ps1` is named in
+  `.github/workflows/specrew-ci.yml`; `tests/continuous-co-review/unit/path-identity-mutation-gate.Tests.ps1`,
+  `tests/continuous-co-review/unit/path-identity-volume-differential.Tests.ps1` and
+  `tests/unit/wrapper-filelist-parity.tests.ps1` are named in `.github/workflows/cross-platform-validation.yml`; the
+  third is also in a lane of the review's plan. Also not run locally: the five suites that start a real host
+  program (DRIFT-051), and the three suites the census leaves out as red for old reasons
+  (`tests/integration/feature-017-dashboard-core.ps1`, `tests/integration/feature-018-rich-dashboard.ps1`,
+  `tests/integration/substantive-interaction-model-iteration2.ps1`).
+- **The home hook files**: MATCH (19 files) before and after round 2, after each walk in the temporary projects, and
+  before and after the stop was raised.
+- **Owed**: the walk on a real host for the record, on the final head, before any tag; the lane split above; the
+  retrospective's note that this iteration was a little too large; the configured capacity back to 20 at the
+  closeout.
+- **Class closure**: NONE - the open finding is deferred by the maintainer's typed line, and its test and fix are
+  prepared for the release after; the gate rule the rehearsal met is recorded and not changed. The two resolved
+  findings have their failing tests in lanes of the review's plan (DRIFT-049).
+- **Effort**: the review's own work, no task and no points.
 
 <!--
   Every new ### DRIFT-... event includes:

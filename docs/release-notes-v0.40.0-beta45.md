@@ -42,8 +42,9 @@ rules, and the removal of five agent folders.
 - **The review stop offered a line for ending the review, and typing it was refused** because the round had found a
   major finding. After the update the same line is accepted. (207 E219)
 - **You deferred every open finding by typed lines and the sign-off still asked for the partial sign-off line.** After
-  the update the sign-off is offered with the ordinary approval. A project that already went through with the partial
-  sign-off line on beta44 has nothing to do. (207 E216)
+  the update the sign-off is offered with the ordinary approval, with one exception: when the last round found nothing
+  new and an earlier finding was still open, it still asks for that line (see the known open issues). A project that
+  already went through with the partial sign-off line on beta44 has nothing to do. (207 E216)
 - **You typed a deferral for each finding at a review stop, the crew asked for the sign-off, and it was refused as if
   you had typed nothing.** Only a review command applied your lines, and none was run. After the update, ask for the
   sign-off again: the sign-off applies the lines you typed on beta44 itself, as long as that stop is still the one
@@ -60,6 +61,10 @@ rules, and the removal of five agent folders.
 - **`specrew init` stopped because the GitHub command-line tool was not installed.** It no longer does. (207 FR-073)
 - **On a second feature, `skip the design workshop` did nothing and the specify step refused again.** After the update
   the line works when the spec is already written. (207 FR-074)
+- **You are in the middle of a review, with findings open or already deferred.** You can update now: the update
+  keeps the open review, its budget and the lines you already typed, and the sign-off opens once no finding is
+  open, where beta44 refused it. If the governance check after your approval says that the review record's block
+  does not match, paste the block it prints into `review.md` and commit.
 
 ## What is changed
 
@@ -105,8 +110,9 @@ rules, and the removal of five agent folders.
 - **The line a review stop offers for ending the review is accepted when the round found a major finding.** After
   it, the review sign-off opens with the ordinary approval. (207 E219)
 - **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, with
-  no further line. The preflight-only run of the sign-off sync now reaches the sign-off check, so it reports what the
-  real run will. (207 E216)
+  no further line. One shape is not covered and is in the known open issues: a last round that found nothing new and
+  left an earlier finding open. The preflight-only run of the sign-off sync now reaches the sign-off check, so it
+  reports what the real run will. (207 E216)
 - **A review round starts when the conversation file of the approval is gone**; see "What is changed". (207 FR-076)
 - **The review sign-off applies the lines you typed at the review stop.** Before, only a review command applied
   them, so a sign-off asked for right after your deferrals found every finding still open. A question the crew asked
@@ -212,6 +218,17 @@ New in this list:
   iterations are left out of the check; one that was never closed is not.
 - **The stop for work done after the last review counts a change to a build-configuration file as source**, even a
   one-line version pin.
+- **A refused boundary sync can undo an edit saved at the moment it wrote its own lines.** New in beta45, a sync
+  that is refused puts the iteration's `plan.md` and `state.md` back as they were, and leaves alone a file that
+  something else changed while it ran. One case is not caught: if an editor or another program saves one of those
+  two files in the instant in which the sync writes its lines into them, the sync takes that save for its own
+  write, and the refusal puts the older content back over it. Do not save those two files while a boundary sync
+  runs; if an edit is gone after a refused sync, make it again. Found by the review of this release; the fix is
+  written and moves to the release after this one.
+- **When the last review round finds nothing new and an earlier finding is still open, deferring or dropping that
+  finding does not open the ordinary sign-off.** The sign-off applies your typed line and then refuses, because that
+  round's result lists no finding of its own. The refusal offers the partial sign-off line: type it with your reason
+  as its own message and run the sign-off again, with no commit in between. Found on this release's own review.
 
 Unchanged from beta44:
 
