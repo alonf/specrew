@@ -3388,6 +3388,18 @@ T030 done; DRIFT-052, review round 2 and the maintainer's typed deferral of the 
   - The way on is the maintainer's choice: the partial sign-off line, or a fix of the gate rule with a third round.
     It is recorded in a later entry. By the reviewer session's ruling these records are committed and pushed now,
     and the sync does not run in this project before the choice.
+  - A second rehearsal walked the partial sign-off line to its end, on 29 Dec, 21:49 to 21:55 local, on copies of
+    `025f9d8c0` with the project's own tracked hook files and a private home; every human line went through the
+    prompt hook. The sync applied the deferral and refused. The partial line was stored against the refusal's pending
+    request. The next sync opened the sign-off, and the typed approval was recorded. The governance check passed with
+    the review record's block as it stands. The retrospective was scaffolded, checked and synced, and its approval
+    was recorded.
+  - Two variants of it: a second refused sync before the line leaves the same pending request and changes nothing;
+    a commit of records only between the line and the sync did not refuse, though the refusal's text says it will.
+    Here nothing is committed between them all the same.
+  - It found one fault in the review record: the retrospective scaffold takes only the bare word on the
+    `Overall Verdict` line and stopped on the sentence that followed it. The sentence is now the paragraph below the
+    line. Iteration 001's record has the same form of line.
 - **Why the ninth and the tenth real-host case end red at beta45**
   (`tests/real-host/cases/207/signoff-after-deferral-without-commit.json` and
   `signoff-applies-typed-deferrals.json`, DRIFT-049): each commits the review record before the last round and allows
