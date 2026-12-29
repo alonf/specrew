@@ -40,7 +40,8 @@ rules, and the removal of five agent folders.
 - **A line you typed to defer a task, a requirement or a hardening concern was refused with "the human did not type
   this line"**, on a machine east of UTC. After the update, type the line again. (207 E221)
 - **The review stop offered a line for ending the review, and typing it was refused** because the round had found a
-  major finding. After the update the same line is accepted. (207 E219)
+  major finding. After the update the same line is accepted at the stop of a review round that reported no blocking
+  finding. Two other states still refuse it; see the known open issues. (207 E219)
 - **You deferred every open finding by typed lines and the sign-off still asked for the partial sign-off line.** After
   the update the sign-off is offered with the ordinary approval, with one exception: when the last round found nothing
   new and an earlier finding was still open, it still asks for that line (see the known open issues). A project that
@@ -108,7 +109,8 @@ rules, and the removal of five agent folders.
   recorded on the iteration the work is in. A refused boundary sync now leaves `plan.md` and `state.md` exactly as
   they were. (207 E220)
 - **The line a review stop offers for ending the review is accepted when the round found a major finding.** After
-  it, the review sign-off opens with the ordinary approval. (207 E219)
+  it, the review sign-off opens with the ordinary approval. This holds at the stop of a review round that reported no
+  blocking finding; the known open issues name two states that still refuse the line. (207 E219)
 - **The review sign-off is offered once every open finding of the last round is deferred by your typed lines**, with
   no further line. One shape is not covered and is in the known open issues: a last round that found nothing new and
   left an earlier finding open. The preflight-only run of the sign-off sync now reaches the sign-off check, so it
@@ -191,9 +193,28 @@ New in this list:
   ("Continue anyway? [y/N]"). Started with no console, it waits and does not return.
 - **With the spec still as scaffolded, the specify step can refuse for line length** in text you did not write. Write
   the spec first.
-- **The review record needs a block that the sign-off guidance names and does not explain.** `review.md` must carry
-  the derived independent-review block. When a record lacks it, the governance check prints the block and says to
-  paste it unchanged; that message is where an agent gets it. Found by the walk on a real host.
+- **A review record that carries the derived independent-review block fails the governance check in any clean
+  checkout once the review sign-off is approved, CI included.** The block is derived from the review store, and the
+  store is not committed. In the project itself the check passes with the block and fails without it ("review.md
+  carries no derived independent-review block"), and its message says to paste the block. If your CI runs the
+  governance check, that advice is wrong for you: leave the block out, and say in plain text what the record's
+  independence rests on (the run, its outcome, the tree it reviewed). The check in the project then fails on that one
+  item until the iteration is closed; on our walk the retrospective and closeout steps did not refuse over it. The
+  check reads the review record only after the sign-off approval, so nothing warns before. Found on this release's
+  own sign-off.
+- **The line that ends a review is still refused in two states.** At a stop the crew raised with a question it is
+  refused, because that stop has no review result of its own ("Specrew cannot find the saved result for this review
+  round"). And when the last round reported a blocking finding it is refused, also after you deferred or dropped that
+  finding by its typed line, because the line counts what the round reported. In both states, answer each open
+  finding by its own line; the review sign-off is then offered with the ordinary approval or, when it refuses, with
+  the partial sign-off line it prints.
+- **Between writing the review record and the review sign-off, `specrew start` reports stale state when the record's
+  `Overall Verdict` line is the bare word `accepted`** ("Late boundary sync mismatch: review.md is accepted ... but
+  the recorded boundary is ... instead of review-signoff or later"). After the sign-off, the retrospective scaffold
+  accepts only the bare word and stops on anything else ("review.md contains an invalid overall verdict"). If you
+  start a session in that window, or a check of yours runs `specrew start` on the committed files, write the line as
+  the word, a colon and a sentence until the sign-off, and change it to the bare word in the commit of the sign-off's
+  records. Found on this release's own review.
 - **At a review stop, each finding takes its own typed line, sent as its own message.** A stop answer is one line: a
   message with a line break in it is read as a reply of several lines and never as a deferral. Ten findings to defer are
   ten messages with sixteen-character ids; copy the ids from the terminal.
