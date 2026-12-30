@@ -101,6 +101,18 @@ function Set-ContentUtf8 {
     [System.IO.File]::WriteAllText($Path, $Content, [System.Text.UTF8Encoding]::new($false))
 }
 
+function Get-ConfiguredCapacity {
+    # The capacity this repository's .specrew/iteration-config.yml holds, read as the validator reads it.
+    $configPath = Join-Path $repoRoot '.specrew\iteration-config.yml'
+    foreach ($line in @(Get-Content -LiteralPath $configPath -Encoding UTF8)) {
+        if ($line -match '^\s*capacity_per_iteration:\s*("?)([^"#]+)\1\s*$') {
+            return $Matches[2].Trim()
+        }
+    }
+
+    throw "No capacity_per_iteration line in $configPath"
+}
+
 function Get-FeaturePlanTemplate {
     param([Parameter(Mandatory = $true)][string]$FeatureId)
 
@@ -108,6 +120,20 @@ function Get-FeaturePlanTemplate {
     if ($FeatureId -ne '013-validator-hardening') {
         $planContent = $planContent -replace '013-validator-hardening', $FeatureId
     }
+
+    # Feature 207 iteration 002, DRIFT-015: the workspace copies this repository's .specrew folder, so the fixture
+    # iteration is judged against the capacity configured here, and feature 013's stored plan says the capacity of
+    # its own time. An executing iteration's plan must state the configured capacity (the validator's rule, which
+    # this harness does not switch off), so the fixture plan states the value the copied configuration holds. A
+    # template the two replacements no longer match is an error, not a silent skip.
+    $configuredCapacity = Get-ConfiguredCapacity
+    $capacityLinePattern = '(?m)^(\*\*Capacity\*\*: [0-9.]+/)[0-9.]+( story_points)'
+    $capacityRowPattern = '(?m)^(\| Capacity per Iteration \| )[0-9.]+( \|)'
+    if ($planContent -notmatch $capacityLinePattern -or $planContent -notmatch $capacityRowPattern) {
+        throw "The feature 013 plan template has no Capacity line or no 'Capacity per Iteration' row in the expected form: $feature013PlanPath"
+    }
+    $planContent = $planContent -replace $capacityLinePattern, ('${1}' + $configuredCapacity + '${2}')
+    $planContent = $planContent -replace $capacityRowPattern, ('${1}' + $configuredCapacity + '${2}')
 
     $planContent = $planContent -replace '\*\*Status\*\*: .+', '**Status**: executing'
     $planContent = $planContent -replace '\*\*Completed\*\*: .+', '**Completed**: pending'
@@ -183,8 +209,10 @@ function Invoke-Validator {
         [Parameter(Mandatory = $true)][string]$IterationPath
     )
 
+    # Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed. Every scenario
+    # of this suite is a variant of one complete fixture iteration, and each asserts what judging it finds.
     $output = @(
-        & pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScriptPath -ProjectPath $ProjectPath -IterationPath $IterationPath 2>&1
+        & pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScriptPath -ProjectPath $ProjectPath -IterationPath $IterationPath -IncludeClosed 2>&1
     )
 
     return [pscustomobject]@{
@@ -249,12 +277,15 @@ $scenarios = @(
     @{
         Name              = 'state-missing-field'
         FeatureId         = '013-validator-hardening'
-        StateFixturePath  = (Join-Path $fixtureRoot 'state-noncanonical\missing-current-phase.md')
+        # Feature 207 DRIFT-013 (FR-072): this case used a state.md with no Current Phase line. No Specrew writer writes
+        # that line, so the validator no longer demands it (tests/unit/state-lines-nothing-writes.tests.ps1). The case
+        # keeps its meaning with a field the iteration scaffold does write.
+        StateFixturePath  = (Join-Path $fixtureRoot 'state-noncanonical\missing-baseline-ref.md')
         GateFixturePath   = $gateReadyFixture
         ExpectPass        = $false
-        RequiredPatterns  = @('category=canonical-schema', 'missing canonical field ''Current Phase''', 'file_path=specs/013-validator-hardening/iterations/001/state.md')
+        RequiredPatterns  = @('category=canonical-schema', 'missing canonical field ''Baseline Ref''', 'file_path=specs/013-validator-hardening/iterations/001/state.md')
         RelativeArtifact  = 'specs/013-validator-hardening/iterations/001/state.md'
-        SuccessMessage    = 'Missing Current Phase fails with a structured canonical-schema issue.'
+        SuccessMessage    = 'A missing Baseline Ref fails with a structured canonical-schema issue.'
     },
     @{
         Name              = 'grandfathered-legacy-pass'

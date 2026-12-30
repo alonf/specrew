@@ -6,7 +6,11 @@ param(
     [switch]$DryRun,
     [switch]$PassThru,
     [switch]$SummaryOnly,
-    [switch]$Force
+    [switch]$Force,
+    # Feature 207 iteration 002 T010 (FR-068): an artifact that already stands under an accepted verdict is left as it is
+    # and no .pending draft is written beside it. The retro scaffold passes this: the retro stage has nothing to say about
+    # the evidence the review accepted. Without it, a run still leaves its draft for a human to compare (W41).
+    [switch]$KeepAccepted
 )
 
 Set-StrictMode -Version Latest
@@ -210,6 +214,10 @@ function Write-ScaffoldFile {
 
     $finalPath = $TargetPath
     if (Test-SpecrewFileHasPopulatedVerdict -TargetPath $TargetPath) {
+        if ($KeepAccepted) {
+            Add-ScaffoldAction -Actions $Actions -Action 'preserved' -Path $TargetPath
+            return
+        }
         $finalPath = "$TargetPath.pending"
         Write-Host "WARN: Protected existing accepted artifact '$TargetPath'. Emitting template default to sibling '$finalPath' instead." -ForegroundColor Yellow
     }

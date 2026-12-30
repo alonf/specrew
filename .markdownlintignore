@@ -8,3 +8,7 @@ specs/199-beta3-stabilization/iterations/003/
 # Preserved answer records are byte-identical evidence: their SHA-256 is recorded in 202's intake drift log
 # (DRIFT-202-INTAKE-004), so they are excluded rather than reformatted (202 DRIFT-018).
 specs/*/workshop/preserved-product-answers/
+
+# A project as an older release left it, stored byte for byte and laid down by a test (207 iteration 002 T015): its
+# records are the release's, sealed where an iteration is closed, so they are excluded rather than reformatted.
+tests/fixtures/beta44/

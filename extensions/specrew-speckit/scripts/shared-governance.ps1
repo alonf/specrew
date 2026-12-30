@@ -2938,16 +2938,36 @@ function Get-SpecrewAuthorizationSenderHealthLine {
     # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): ONE line, shown while an approval was used whose transcript
     # record carried none of the fields that say who sent it (an older Claude), so the text rules alone decided it was the
     # human's. That is the unprotected path, and it must be visible. $null when no such approval has been used.
+    # Feature 207 iteration 002 T026 (FR-076): a before-implement approval a review launch used while its conversation file
+    # was not at its path (reason conversation-file-absent) is another unprotected path with another cause, so it has a
+    # sentence of its own on the same line: counted by approval and by launch, never under the sentence that tells the
+    # person to update the host.
     param([Parameter(Mandatory)][string]$ProjectRoot)
     try {
         $path = Join-Path ([IO.Path]::GetFullPath($ProjectRoot)) '.specrew/runtime/authorization-sender-unverified.jsonl'
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
-        $rows = @(Get-Content -LiteralPath $path -ErrorAction Stop | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null } } | Where-Object { $null -ne $_ })
-        if ($rows.Count -eq 0) { return $null }
-        $last = [string]$rows[$rows.Count - 1].checked_at
-        # Maintainer ruling 2026-11-12: shown by host. Codex and Copilot record no sender, and an older Claude may not either.
-        $byHost = @($rows | Group-Object { $h = [string]$_.host_kind; if ([string]::IsNullOrWhiteSpace($h)) { 'claude' } else { $h } } | Sort-Object Name | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join ', '
-        return ('Approvals: {0} used since {1} that Specrew could not confirm you typed ({2}): the host records no sender, so only the text rules checked them. On Claude, update Claude Code so the sender is recorded.' -f $rows.Count, $(if ($last) { $last } else { 'an earlier session' }), $byHost)
+        $allRows = @(Get-Content -LiteralPath $path -ErrorAction Stop | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null } } | Where-Object { $null -ne $_ })
+        if ($allRows.Count -eq 0) { return $null }
+        $isAbsent = { param($Row) [bool]($Row.PSObject.Properties['reason'] -and [string]$Row.reason -ceq 'conversation-file-absent') }
+        $rows = @($allRows | Where-Object { -not (& $isAbsent $_) })
+        $absent = @($allRows | Where-Object { & $isAbsent $_ })
+        $sentences = [System.Collections.Generic.List[string]]::new()
+        if ($rows.Count -gt 0) {
+            $last = [string]$rows[$rows.Count - 1].checked_at
+            # Maintainer ruling 2026-11-12: shown by host. Codex and Copilot record no sender, and an older Claude may not either.
+            $byHost = @($rows | Group-Object { $h = [string]$_.host_kind; if ([string]::IsNullOrWhiteSpace($h)) { 'claude' } else { $h } } | Sort-Object Name | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join ', '
+            $sentences.Add(('Approvals: {0} used since {1} that Specrew could not confirm you typed ({2}): the host records no sender, so only the text rules checked them. On Claude, update Claude Code so the sender is recorded.' -f $rows.Count, $(if ($last) { $last } else { 'an earlier session' }), $byHost))
+        }
+        if ($absent.Count -gt 0) {
+            # Counted by approval: an ordinal set of authorization ids (the turn where a row names none), so two launches on one approval are one.
+            $approvalIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            foreach ($row in $absent) { $null = $approvalIds.Add($(if ($row.PSObject.Properties['authorization_id'] -and -not [string]::IsNullOrWhiteSpace([string]$row.authorization_id)) { [string]$row.authorization_id } else { [string]$row.turn_identity })) }
+            $approvals = $approvalIds.Count
+            $sentences.Add(('Review approvals: {0} before-implement approval{1} used for {2} review launch{3} that Specrew could not confirm you typed, because the conversation {4} typed in is not on this machine (it was moved or cleaned away, or the project was opened somewhere else). The review ran all the same, and every later step still needs a line you type. Nothing needs doing if you gave that approval; if you did not, do not sign the review off.' -f
+                    $approvals, $(if ($approvals -eq 1) { '' } else { 's' }), $absent.Count, $(if ($absent.Count -eq 1) { '' } else { 'es' }), $(if ($approvals -eq 1) { 'it was' } else { 'they were' })))
+        }
+        if ($sentences.Count -eq 0) { return $null }
+        return ($sentences -join ' ')
     }
     catch { return $null }
 }
@@ -3383,6 +3403,20 @@ function Get-SpecrewCloseoutHardeningMintReading {
     return $reading
 }
 
+function Get-SpecrewItemDeferralLineForm {
+    # Feature 207 iteration 002 T003 (FR-061): the form of the human's typed item deferral, written once. The messages
+    # that name the line take it from here - the deferral's own refusals and the closeout's hardening refusal - so the
+    # text a human is given is the text the prompt hook takes (Get-SpecrewItemDeferralShape, the human authority store;
+    # tests/integration/hardening-deferral-one-definition.tests.ps1 types the refusal's line through the hook).
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$ItemKind)
+    switch (([string]$ItemKind).Trim().ToLowerInvariant()) {
+        'task' { return 'defer task <id> to <destination>' }
+        'requirement' { return 'defer requirement <id> to <destination>' }
+        default { return 'defer hardening <concern> to <destination>' }
+    }
+}
+
 function Write-SpecrewCloseoutHardeningMintRefusal {
     # Feature 207 E191: the refusal names the file, each open concern and the two routes the hardening rule accepts, says the
     # recorded approvals are unchanged, and is loud the FR-024 way (stderr + journal). -Announce prints it on the normal
@@ -3402,6 +3436,9 @@ function Write-SpecrewCloseoutHardeningMintRefusal {
     $message = ("The '{0}' -> 'iteration-closeout' crossing was not opened: {1} still has open items, and the governance check refuses a complete iteration that has them:{2}{3}{2}" -f
         $FromBoundary, $file, $nl, ((@($Open) | ForEach-Object { '- ' + $_ }) -join $nl)) +
         ("Each open concern closes one of two ways, as the hardening rule accepts them: (1) record the runtime evidence - Evidence Basis runtime-evidence with Runtime Evidence Status recorded; or (2) when no runtime proof is needed, keep Evidence Basis planning-time-analysis and set Runtime Evidence Status not-needed (a concern that does not apply is Status not-applicable).{0}" -f $nl) +
+        # Feature 207 iteration 002 T003 (FR-061, D-8; the reviewer session's ruling of 2026-12-27): the third way, where the
+        # human is looking when they need it. It is the human's alone, and the line is the one the prompt hook takes.
+        ("A third way is the human's alone: they defer a concern by typing its line as a message of its own - {0} - and the crew then sets that row's Status to deferred-with-approval, with the decision the line records in its Approval cell.{1}" -f (Get-SpecrewItemDeferralLineForm -ItemKind 'hardening'), $nl) +
         ("Then run the closeout sync again.{0}" -f $nl) +
         'The approvals already recorded are unchanged, and no new verdict is being asked for.'
     try { [Console]::Error.WriteLine('[specrew-governance] WARN CLOSEOUT_CROSSING_NOT_MINTED_HARDENING_OPEN ' + $message) } catch { $null = $_ }
@@ -4327,6 +4364,29 @@ function Get-SpecrewUnreconciledBoundary {
     return (Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot).Unreconciled
 }
 
+function Get-SpecrewStaleStepRecordIteration {
+    # Feature 207 iteration 002 T002 (FR-060, E220): THE ITERATION THE WORK IS IN WHEN THE STEP RECORD IS OUT OF DATE.
+    # A step record left at a step the human approved and a later iteration cycle has moved past (the Stale reading
+    # of Get-SpecrewWorkingBoundaryReading) names the closed iteration in the session too. The work is then in the
+    # feature's newest iteration folder, as the sync's repair and the review campaign resolve it. $null when the record
+    # is not stale, the feature has no iteration folder, or the reading cannot be made: the caller keeps the session's
+    # iteration. A read; it changes nothing.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][AllowEmptyString()][string]$FeatureRef
+    )
+    if ([string]::IsNullOrWhiteSpace($FeatureRef)) { return $null }
+    try {
+        if ($null -eq (Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot).Stale) { return $null }
+        $iterationsRoot = Join-Path (Join-Path (Resolve-ProjectPath -Path $ProjectRoot) ('specs/' + (Split-Path -Leaf $FeatureRef.Trim()))) 'iterations'
+        if (-not (Test-Path -LiteralPath $iterationsRoot -PathType Container)) { return $null }
+        $newest = @(Get-ChildItem -LiteralPath $iterationsRoot -Directory | Where-Object { $_.Name -match '^\d{3,}$' } | Sort-Object Name -Descending | Select-Object -First 1)
+        if ($newest.Count -eq 0) { return $null }
+        return [string]$newest[0].Name
+    }
+    catch { return $null }
+}
+
 function Get-SpecrewWorkingBoundaryReading {
     # The read behind Get-SpecrewUnreconciledBoundary, with one more answer for the sync (feature 207 E201):
     #   Unreconciled - as Get-SpecrewUnreconciledBoundary returns it ($null when clean)
@@ -5191,6 +5251,14 @@ function Add-SpecrewBoundaryAuthorization {
         $budgetSessionFeature = if ($null -ne $budgetSession -and $budgetSession.Contains('feature_ref') -and -not [string]::IsNullOrWhiteSpace([string]$budgetSession['feature_ref'])) { Split-Path -Leaf ([string]$budgetSession['feature_ref']).Trim() } else { '' }
         $budgetFeature = if ([string]::IsNullOrWhiteSpace($authorizationFeatureRef)) { '' } else { Split-Path -Leaf ([string]$authorizationFeatureRef).Trim() }
         $budgetIteration = if ($null -ne $budgetSession -and $budgetSession.Contains('iteration_number') -and $budgetSessionFeature -ceq $budgetFeature) { [string]$budgetSession['iteration_number'] } else { $null }
+        # Feature 207 iteration 002 T002 (FR-060, E220): WHEN THE STEP RECORD IS OUT OF DATE THE SESSION NAMES THE CLOSED
+        # ITERATION, and the grant was written on the closed iteration's campaign: the approved iteration had no budget,
+        # and a review started with no iteration named ran on the closed one's. The approval is for the iteration the
+        # work is in, so that iteration's campaign gets the grant.
+        if (-not [string]::IsNullOrWhiteSpace($budgetIteration)) {
+            $budgetWorkIteration = Get-SpecrewStaleStepRecordIteration -ProjectRoot $ProjectRoot -FeatureRef $budgetFeature
+            if (-not [string]::IsNullOrWhiteSpace($budgetWorkIteration)) { $budgetIteration = $budgetWorkIteration }
+        }
         $null = Invoke-SpecrewReviewBudgetSnapshot -ProjectRoot $ProjectRoot -FeatureRef $authorizationFeatureRef -IterationNumber $budgetIteration `
             -VerdictEntry ([string]$newAuthorization['authorization_id']) -ObservedAt $effectiveRecordedAt -TurnIdentity $citedTurnIdentity
     }
@@ -9309,12 +9377,13 @@ function Resolve-SpecrewItemDeferralTarget {
     # newest iteration is looked in first; an item not there is looked for in the feature's other iterations: found in one, it
     # is that one, and the message names it; in several, the line is ambiguous; in none, unknown. Only an abandoned iteration
     # refuses; a complete or sealed one takes the deferral of an open item. Returns { Refusal; Detail; Feature; Iteration;
-    # IterationDirectory; ItemKind; Item; Destination; Status }. Writes nothing.
+    # IterationDirectory; ItemKind; Item; Destination; Status; TasksDone }. TasksDone is true for a requirement whose tracing
+    # tasks are all done (T030): it is deferred all the same, and its decision entry says so. Writes nothing.
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)]$Shape)
-    $target = [pscustomobject]@{ Refusal = ''; Detail = ''; Feature = ''; Iteration = ''; IterationDirectory = ''; ItemKind = [string]$Shape.ItemKind; Item = [string]$Shape.Item; Destination = [string]$Shape.Destination; Status = '' }
+    $target = [pscustomobject]@{ Refusal = ''; Detail = ''; Feature = ''; Iteration = ''; IterationDirectory = ''; ItemKind = [string]$Shape.ItemKind; Item = [string]$Shape.Item; Destination = [string]$Shape.Destination; Status = ''; TasksDone = $false }
     $kindWord = if ($target.ItemKind -ceq 'hardening') { 'hardening concern' } else { $target.ItemKind }
-    $form = switch ($target.ItemKind) { 'task' { 'defer task <id> to <destination>' } 'requirement' { 'defer requirement <id> to <destination>' } default { 'defer hardening <concern> to <destination>' } }
+    $form = Get-SpecrewItemDeferralLineForm -ItemKind $target.ItemKind
     $kept = 'Nothing you wrote is lost.'
     $root = [IO.Path]::GetFullPath($ProjectRoot)
     $feature = Resolve-SpecrewActiveFeatureRef -ProjectRoot $root
@@ -9351,8 +9420,13 @@ function Resolve-SpecrewItemDeferralTarget {
                 $tracing = @($rows | Where-Object { (Get-ObjectPropertyString -InputObject $_ -PropertyNames @('Requirement', 'Requirements')) -match $pattern })
                 if ($tracing.Count -eq 0) { return $null }
                 $statuses = @($tracing | ForEach-Object { & $statusOf $_ })
-                return [pscustomobject]@{ Item = $target.Item.ToUpperInvariant(); Destination = $target.Destination; Status = ($statuses -join ','); Closed = (@($statuses | Where-Object { $_ -notin $closedStatuses }).Count -eq 0)
-                    Detail = ("every task that traces requirement {0} is already done, so there is nothing to defer. $kept" -f $target.Item.ToUpperInvariant()) }
+                # Feature 207 iteration 002 T030 (FR-080): A REQUIREMENT WHOSE TASKS ARE ALL DONE CAN STILL BE DEFERRED. It was
+                # refused as closed, "there is nothing to defer". A review finds a gap in a requirement whose tasks are
+                # done as an ordinary outcome, and the governance check then asks the human for exactly this line: the
+                # check asked for what the capture refused, and the iteration could not close. A done task and an
+                # addressed hardening concern are still refused; a requirement is not closed by its tasks.
+                return [pscustomobject]@{ Item = $target.Item.ToUpperInvariant(); Destination = $target.Destination; Status = ($statuses -join ','); Closed = $false
+                    TasksDone = (@($statuses | Where-Object { $_ -notin $closedStatuses }).Count -eq 0); Detail = '' }
             }
             default {
                 $gatePath = Join-Path $IterationDirectory 'quality/hardening-gate.md'
@@ -9364,7 +9438,18 @@ function Resolve-SpecrewItemDeferralTarget {
                     if (-not $rest.Substring(0, $name.Length).Equals($name, [StringComparison]::OrdinalIgnoreCase)) { continue }
                     if (-not $rest.Substring($name.Length).StartsWith(' to ', [StringComparison]::OrdinalIgnoreCase)) { continue }
                     $status = (Normalize-MarkdownCell ([string]$concernRow.Status)).ToLowerInvariant()
-                    return [pscustomobject]@{ Item = $name; Destination = $rest.Substring($name.Length + 4).Trim(); Status = $status; Closed = ($status -in @('addressed', 'not-applicable'))
+                    # Feature 207 iteration 002 T003 (FR-061, D-8): ONE DEFINITION OF OPEN. The Status cell alone said
+                    # "addressed, nothing to defer" for a row the closeout refuses as open (addressed, with its runtime
+                    # evidence still pending), so the human's typed line was spent for nothing. A row whose Status reads
+                    # closed is closed here only when the closeout's own test does not call it open.
+                    # A read of that test that fails falls to the looser side: the addressed row stays deferrable. The other
+                    # way spent the human's typed line with "nothing to defer" and no word that the read had failed; a
+                    # deferral recorded for a row that proves closed changes no row and costs one ledger entry. A
+                    # not-applicable row is closed for the closeout whatever its evidence cells say, so it is not asked.
+                    $closedByStatus = ($status -in @('addressed', 'not-applicable'))
+                    $openForCloseout = $false
+                    if ($status -eq 'addressed') { try { $openForCloseout = [bool](Test-HardeningConcernBlocksClosure -Concern $concernRow -ProjectRoot $root) } catch { $openForCloseout = $true } }
+                    return [pscustomobject]@{ Item = $name; Destination = $rest.Substring($name.Length + 4).Trim(); Status = $status; Closed = ($closedByStatus -and -not $openForCloseout)
                         Detail = ("hardening concern '{0}' is already addressed or not applicable (its status is {1}), so there is nothing to defer. $kept" -f $name, $status) }
                 }
                 return $null
@@ -9378,13 +9463,22 @@ function Resolve-SpecrewItemDeferralTarget {
         if ($null -ne $hit) { $hitDirectory = $active }
         else {
             $elsewhere = @(foreach ($directory in @($iterations | Select-Object -SkipLast 1)) { $answer = & $find $directory; if ($null -ne $answer) { [pscustomobject]@{ Directory = $directory; Answer = $answer } } })
-            if ($elsewhere.Count -gt 1) {
+            # T030: the requirement's tasks are only in earlier iterations and all done there. Nothing is open in those
+            # iterations; the gap was found by the active iteration's review, and its governance check reads only its own
+            # iteration's entries. The deferral is of the active iteration.
+            $doneElsewhere = ($target.ItemKind -ceq 'requirement' -and $elsewhere.Count -gt 0 -and
+                @($elsewhere | Where-Object { -not ($_.Answer.PSObject.Properties['TasksDone'] -and [bool]$_.Answer.TasksDone) }).Count -eq 0)
+            if ($doneElsewhere) {
+                $hit = [pscustomobject]@{ Item = [string]$elsewhere[0].Answer.Item; Destination = $target.Destination; Status = (@($elsewhere | ForEach-Object { [string]$_.Answer.Status }) -join ','); Closed = $false; TasksDone = $true; Detail = '' }
+                $hitDirectory = $active
+            }
+            elseif ($elsewhere.Count -gt 1) {
                 $names = @($elsewhere | ForEach-Object { [IO.Path]::GetFileName($_.Directory) })
                 $target.Refusal = 'ambiguous-item'
                 $target.Detail = ("{0} {1} is in iterations {2} of feature {3}, and not in the active iteration {4}, so Specrew cannot tell which one you mean, and nothing was deferred. $kept This line defers an item of the active iteration, or one found in exactly one other iteration." -f $kindWord, $target.Item, (($names[0..($names.Count - 2)] -join ', ') + ' and ' + $names[-1]), $feature, [IO.Path]::GetFileName($active))
                 return $target
             }
-            if ($elsewhere.Count -eq 1) { $hit = $elsewhere[0].Answer; $hitDirectory = $elsewhere[0].Directory }
+            if (-not $doneElsewhere -and $elsewhere.Count -eq 1) { $hit = $elsewhere[0].Answer; $hitDirectory = $elsewhere[0].Directory }
         }
         # A requirement no task traces yet is deferred from the active iteration when the spec names it.
         if ($null -eq $hit -and $target.ItemKind -ceq 'requirement') {
@@ -9402,6 +9496,7 @@ function Resolve-SpecrewItemDeferralTarget {
         return $target
     }
     $target.Item = [string]$hit.Item; $target.Destination = [string]$hit.Destination; $target.Status = [string]$hit.Status
+    $target.TasksDone = [bool]($hit.PSObject.Properties['TasksDone'] -and [bool]$hit.TasksDone)
     $target.IterationDirectory = $hitDirectory; $target.Iteration = [IO.Path]::GetFileName($hitDirectory)
     if ((Get-SpecrewIterationStatusValue -StatePath (Join-Path $hitDirectory 'state.md')) -match '^abandoned\b') {
         $target.Refusal = 'iteration-closed'
@@ -9530,6 +9625,7 @@ function Write-SpecrewItemDeferralAuthorization {
         schema_version = '1.0'; fact_type = 'item-deferral'; authority_kind = 'human'; authorized_by = 'unattributed-human'
         verdict_text = $typed; response_hash = $hash
         item_kind = [string]$target.ItemKind; item = [string]$target.Item; destination = [string]$target.Destination
+        item_state = $(if ([bool]$target.TasksDone) { 'tasks-done' } else { '' })
         feature = [string]$target.Feature; iteration = [string]$target.Iteration
         evidence_source = $evidenceSource; source_event = $event; host_kind = [string]$HostKind; session_id = ''
         turn_identity = [string]$TurnIdentity; observed_at = $NowUtc
@@ -10221,6 +10317,11 @@ function Test-SpecrewLifecycleExecutionRecordPath {
     $iteration = [regex]::Match($relative, '^iterations/[^/]+/(?<rest>.*)$')
     if ($iteration.Success) { $relative = [string]$iteration.Groups['rest'].Value }
     if ([string]::IsNullOrWhiteSpace($relative)) { return $false }
+
+    # Feature 207 iteration 002 T010 (FR-068): a scaffold that finds an accepted record writes its own version beside it as
+    # <name>.pending. A draft is read as the file it stands beside: the draft of a record is a record, and the draft of
+    # anything else is what that file is. The gate's fallback copy of this function does the same.
+    if ($relative.Length -gt 8 -and $relative.EndsWith('.pending', [System.StringComparison]::OrdinalIgnoreCase)) { $relative = $relative.Substring(0, $relative.Length - 8) }
 
     # Process records and review OUTPUT. The review-evidence names are the same set the finalization
     # envelope allowlists, so the two cannot disagree about what counts as review evidence.

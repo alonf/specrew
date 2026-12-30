@@ -1,0 +1,24 @@
+schema_version: "1.0"
+depth: "light"
+depth_reason: "A tiny single-user utility."
+context_scope: "feature_standalone"
+product_id: null
+product_context_ref: null
+areas:
+  users: "The project owner"
+  pain: "Retyping hails"
+  mvp: "One script, one name parameter, one printed line"
+  compliance: "none"
+  data_residency: "not stated"
+  carry_over: "not stated"
+  where_it_runs: "the owner's machine"
+  who_operates_it: "the owner"
+  budget: "not stated"
+statements:
+  - text: "The owner runs the script locally."
+    area: "users"
+    evidence: "known"
+skipped:
+follow_up_research:
+confirmation: "human-confirmed"
+confirmation_scope: "lens-question"

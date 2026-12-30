@@ -1107,19 +1107,16 @@ if (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.Remediate)) {
                 Write-Host 'The reset grants one fix round and one verification round. Run the next review with:  specrew review --live' -ForegroundColor Cyan
                 exit 0
             }
-            if ([string]$parsedArgs.Remediate -cne 'override-block') { throw "Campaign remediation '$($parsedArgs.Remediate)' does not create signoff authority; use a new explicitly authorized run." }
-            if ([string]::IsNullOrWhiteSpace([string]$parsedArgs.RunId) -or [string]::IsNullOrWhiteSpace([string]$parsedArgs.AckReason)) {
-                throw 'Campaign override-block requires --run-id and --ack-reason; the disposition is never implicit.'
+            # Feature 207 iteration 002 T011 (FR-069, E218): this branch used to record, for a campaign review, that the human
+            # accepted every finding of the run. It was reached from a command an agent can run in a tool call and was signed
+            # with the git user name, so a sign-off packet could say the human had accepted a finding they never saw. It is
+            # removed: the findings of a campaign round are accepted, deferred or
+            # dropped only by the lines the human types at the review stop. The branch for a degraded run outside a campaign,
+            # below, is unchanged.
+            if ([string]$parsedArgs.Remediate -ceq 'override-block') {
+                throw 'For a campaign review the override-block choice records nothing: the findings of a round are accepted, deferred or dropped only by the lines the human types at the review stop. Nothing was written, and the review stop is as it was.'
             }
-            $identity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $resolvedProjectPath -FeatureId ([string]$FeatureId) -IterationNumber ([string]$IterationNumber) -RunId ([string]$parsedArgs.RunId)
-            $actor = (& git -C $resolvedProjectPath config user.name 2>$null)
-            if ([string]::IsNullOrWhiteSpace([string]$actor)) { $actor = [string]$env:USERNAME }
-            if ([string]::IsNullOrWhiteSpace([string]$actor)) { $actor = 'human' }
-            $store = Join-Path $resolvedProjectPath '.specrew/review/authority'
-            $disposition = Add-ReviewCampaignHumanDisposition -StoreRoot $store -CampaignId $identity.campaign_id -RunId ([string]$parsedArgs.RunId) -Decision accept-current -AuthorizedBy ([string]$actor).Trim() -AuthorizationRef ("public-cli:override-block:{0}" -f $parsedArgs.RunId) -Rationale ([string]$parsedArgs.AckReason)
-            if ($Json) { $disposition | ConvertTo-Json -Depth 10 }
-            else { Write-Host ("campaign finding disposition recorded for run {0} by {1}" -f $parsedArgs.RunId, $actor) -ForegroundColor Green }
-            exit 0
+            throw "Campaign remediation '$($parsedArgs.Remediate)' does not create signoff authority; use a new explicitly authorized run."
         }
         if (-not [bool]$remediationAuthority.legacy_promotion_enabled) { throw 'Review authority is not available for legacy remediation.' }
         . (Join-Path $reviewEngineRoot 'worktree-review-orchestrator.ps1')
@@ -1405,6 +1402,41 @@ if ($Live) {
                     exit 1
                 }
 
+            }
+            # Feature 207 iteration 002 T002 (FR-060, E220): THE REVIEW COMMAND BRINGS AN OUT-OF-DATE STEP RECORD UP TO DATE
+            # ITSELF, BEFORE ITS BUDGET CHECK. A project whose step record was left at a closed iteration's closeout, with
+            # the next iteration's approvals on record through before-implement, was refused here for a missing approval,
+            # and with no iteration named the review went at the closed iteration. The step that ends it is the
+            # before-implement sync, which re-records the step record for the iteration the work is in, at the current
+            # commit, and adds or removes no approval (feature 207 E201). It was the human's to find; now the command runs
+            # it, once, and only in that state: the record reads as out of date and the newest approval is
+            # before-implement. It says what it did in the sync's own words. When the sync refuses, nothing was changed
+            # (a refused sync changes no file), its reason is shown, and the launch check below names the cause and the step.
+            $staleStepRecord = $null
+            try { $staleStepRecord = (Get-SpecrewWorkingBoundaryReading -ProjectRoot $resolvedProjectPath).Stale } catch { $staleStepRecord = $null }
+            if ($null -ne $staleStepRecord -and [string]$staleStepRecord.LastAuthorized -ceq 'before-implement') {
+                # The sync's warnings are the human's to read: the command ran the sync in their place, so a warning it
+                # raised (a lint step that did not run, a record it could not write) is shown, never dropped - also when the
+                # sync is then refused, so its lines are taken as they come. Its other lines are the sync's own summary of a
+                # step the human did not ask to see; only the repair line is kept.
+                $stepRepairRecords = [System.Collections.Generic.List[object]]::new()
+                $stepRepairFailure = $null
+                try { Invoke-SpecrewBoundaryStateSync -ProjectPath $resolvedProjectPath -BoundaryType 'before-implement' -FeatureRef ([string]$FeatureId) 6>&1 3>&1 | ForEach-Object { $stepRepairRecords.Add($_) } }
+                catch { $stepRepairFailure = [string]$_.Exception.Message }
+                $stepRepairLine = @($stepRepairRecords | Where-Object { $_ -is [System.Management.Automation.InformationRecord] -and ([string]$_) -match '^Specrew repaired an out-of-date step record' } | Select-Object -First 1)
+                $stepRepairWarnings = @($stepRepairRecords | Where-Object { $_ -is [System.Management.Automation.WarningRecord] } | ForEach-Object { [string]$_.Message })
+                if (-not $Json -and -not $Quiet) {
+                    if ($null -eq $stepRepairFailure) {
+                        if ($stepRepairLine.Count -gt 0) { Write-Host ([string]$stepRepairLine[0]) -ForegroundColor Cyan }
+                        Write-Host 'That was the before-implement sync, run for you before the review. It wrote its usual record lines (the decisions ledger, and the plan and state lines of that iteration); they are uncommitted and belong with the review record.' -ForegroundColor Cyan
+                    }
+                    else { Write-Host ('Specrew tried to bring the out-of-date step record up to date before the review and the before-implement sync did not go through: {0}' -f $stepRepairFailure) -ForegroundColor Yellow }
+                    foreach ($stepRepairWarning in $stepRepairWarnings) { Write-Host ('That sync warned: {0}' -f $stepRepairWarning) -ForegroundColor Yellow }
+                }
+                else {
+                    if ($null -ne $stepRepairFailure) { [Console]::Error.WriteLine('[specrew-review] WARN STALE_STEP_RECORD_NOT_REPAIRED ' + $stepRepairFailure) }
+                    foreach ($stepRepairWarning in $stepRepairWarnings) { [Console]::Error.WriteLine('[specrew-review] WARN STALE_STEP_RECORD_SYNC_WARNED ' + $stepRepairWarning) }
+                }
             }
             # Feature 203 T008: one launch per invocation, paid for by the review budget. A run that brings back no complete
             # review spends nothing (DRIFT-052 item 3), so there is no per-round approval for an automatic retry to protect;

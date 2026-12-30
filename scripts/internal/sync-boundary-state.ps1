@@ -825,6 +825,17 @@ function Sync-SpecrewPendingVerdictStopArtifact {
         }
         catch { $null = $_ }
     }
+    # Feature 207 iteration 002 T006 follow-up: at the review sign-off, the count of findings the human closed by a typed
+    # defer or drop line, as the sign-off gate of this same run read it from the campaign's finding ledger. Absent when there
+    # is none, and when the gate did not run.
+    if ($toMarkerBoundary -ceq 'review-signoff') {
+        $closureVariable = Get-Variable -Name 'ContinuousCoReviewSignoffTypedClosureLine' -Scope Script -ErrorAction SilentlyContinue
+        $closureLine = if ($null -ne $closureVariable) { [string]$closureVariable.Value } else { '' }
+        if (-not [string]::IsNullOrWhiteSpace($closureLine)) {
+            $lines.Add(('Deferred findings line (include it verbatim in the packet''s What Needs Your Review): {0}' -f $closureLine)) | Out-Null
+            $lines.Add('') | Out-Null
+        }
+    }
     $lines.Add('AUTHORITY IN FLIGHT: if the human''s immediately-preceding turn is the bare approval phrase above, that verdict IS given - the hooks may not have recorded it yet, because on some hosts capture lands only at end-of-turn. Do not ask again. Proceed on it, and verify the recorded authorization at the START of your next turn rather than blocking mid-turn. If it is still unrecorded THEN, ask once - and only then.') | Out-Null
 
     Write-FileAtomically -Path $artifactPath -Content (($lines -join [Environment]::NewLine) + [Environment]::NewLine)
@@ -1009,6 +1020,108 @@ function Get-SpecrewIterationStateTruthIssues {
     return $issues.ToArray()
 }
 
+function Get-SpecrewSyncCopySnapshot {
+    # Feature 207 iteration 002 T002 (FR-060): the iteration's two copy files as they are before the sync's gates write
+    # them forward (Sync-SpecrewCrossingMirrors: state.md and plan.md of the iteration, resolved the same way). Bytes,
+    # so line endings and encoding come back exactly. A file that does not exist is not in the snapshot.
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][string]$FeatureRef,
+        [AllowNull()][string]$IterationNumber
+    )
+    $snapshot = New-Object System.Collections.Generic.List[object]
+    try {
+        $copyPaths = Resolve-SpecrewCrossingMirrorPaths -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
+        if ($null -ne $copyPaths) {
+            foreach ($copyPath in @([string]$copyPaths.StatePath, [string]$copyPaths.PlanPath)) {
+                if (Test-Path -LiteralPath $copyPath -PathType Leaf) { $snapshot.Add([pscustomobject]@{ Path = $copyPath; Bytes = [IO.File]::ReadAllBytes($copyPath) }) | Out-Null }
+            }
+        }
+    }
+    catch { $null = $_ }
+    return $snapshot.ToArray()
+}
+
+function Get-SpecrewSyncCopyWrites {
+    # Feature 207 iteration 002, review round 1 (finding-c29032ccadd66368): WHAT THIS SYNC WROTE. Given the copies as they
+    # were read immediately before the sync wrote them forward (Get-SpecrewSyncCopySnapshot), reads them again and returns
+    # one entry for each file whose bytes changed: where it is, what it held before, and what the sync left in it. A file
+    # the write did not change is not in the list, and nothing is ever put back into it.
+    param([AllowNull()][object[]]$Before)
+    $writes = New-Object System.Collections.Generic.List[object]
+    foreach ($copy in @($Before)) {
+        if ($null -eq $copy) { continue }
+        try {
+            $path = [string]$copy.Path
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            $now = [IO.File]::ReadAllBytes($path)
+            if ([System.Linq.Enumerable]::SequenceEqual([byte[]]$now, [byte[]]$copy.Bytes)) { continue }
+            $writes.Add([pscustomobject]@{ Path = $path; Bytes = [byte[]]$copy.Bytes; Written = [byte[]]$now }) | Out-Null
+        }
+        catch { $null = $_ }
+    }
+    return $writes.ToArray()
+}
+
+function Get-SpecrewSyncKeptEditSentence {
+    # Feature 207 iteration 002, review round 1 (finding-c29032ccadd66368): the one sentence a refusal gains when the
+    # put-back left a file alone because something else had changed it. '' when no file was kept.
+    [OutputType([string])]
+    param([AllowNull()][string[]]$Names)
+    $kept = @($Names | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($kept.Count -eq 0) { return '' }
+    if ($kept.Count -eq 1) { return ('{0} was changed by something else while this sync ran, so it was left as it is: that change is kept, and so is the line this sync wrote into it.' -f $kept[0]) }
+    return ('{0} were changed by something else while this sync ran, so they were left as they are: those changes are kept, and so are the lines this sync wrote into them.' -f ($kept -join ' and '))
+}
+
+function Restore-SpecrewSyncCopySnapshot {
+    # Feature 207 iteration 002 T002 (FR-060): puts back the copy files a refused sync wrote forward, and says so once in
+    # the handover journal beside the line that recorded the write. Called only when a refusal ends the sync.
+    # Review round 1 (finding-c29032ccadd66368): ONLY WHAT THIS SYNC WROTE, AND ONLY WHILE THE FILE STILL HOLDS IT. Each
+    # entry is one write of this sync (Get-SpecrewSyncCopyWrites). A file that holds exactly what the sync left in it is
+    # put back to what it held before. A file that already holds that is left alone. A file that holds anything else was
+    # changed by something else in the meantime, a person's saved edit or another writer: it is left exactly as it is,
+    # the sync's own line in it included, and its name is returned so that the refusal can say so. An entry that carries
+    # no written bytes is a file this sync did not write, and is never touched. Before this the put-back restored every
+    # file whose bytes differed from the sync's first read, and a saved edit was lost on a refused command.
+    # Returns the names of the files it kept.
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][object[]]$Snapshot,
+        [AllowNull()][string]$BoundaryType
+    )
+    $restored = New-Object System.Collections.Generic.List[string]
+    $kept = New-Object System.Collections.Generic.List[string]
+    foreach ($copy in @($Snapshot)) {
+        if ($null -eq $copy) { continue }
+        $written = if ($null -ne $copy.PSObject.Properties['Written']) { $copy.Written } else { $null }
+        if ($null -eq $written) { continue }
+        try {
+            $current = if (Test-Path -LiteralPath ([string]$copy.Path) -PathType Leaf) { [IO.File]::ReadAllBytes([string]$copy.Path) } else { $null }
+            if ($null -ne $current -and [System.Linq.Enumerable]::SequenceEqual([byte[]]$current, [byte[]]$copy.Bytes)) { continue }
+            if ($null -eq $current -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$current, [byte[]]$written)) {
+                $kept.Add((Split-Path -Leaf ([string]$copy.Path))) | Out-Null
+                continue
+            }
+            [IO.File]::WriteAllBytes([string]$copy.Path, [byte[]]$copy.Bytes)
+            $restored.Add((Split-Path -Leaf ([string]$copy.Path))) | Out-Null
+        }
+        catch { Write-Warning ("[crossing-mirrors] a refused sync could not put back '{0}': {1}" -f [string]$copy.Path, $_.Exception.Message) }
+    }
+    if ($restored.Count -gt 0 -or $kept.Count -gt 0) {
+        try {
+            $journal = Join-Path (Resolve-ProjectPath -Path $ProjectRoot) '.specrew/runtime/handover-journal.jsonl'
+            if (Test-Path -LiteralPath (Split-Path -Parent $journal) -PathType Container) {
+                (([pscustomobject]@{ event = 'crossing-mirrors-restored'; recorded_at = (Get-Date).ToUniversalTime().ToString('o'); boundary = [string]$BoundaryType; restored = @($restored); kept_changed_since = @($kept); reason = 'the sync was refused after the copies were written forward' }) | ConvertTo-Json -Compress -Depth 4) | Add-Content -LiteralPath $journal -Encoding UTF8
+            }
+        }
+        catch { $null = $_ }
+    }
+    return $kept.ToArray()
+}
+
+
 function Invoke-SpecrewIterationStateTruthGate {
     param(
         [Parameter(Mandatory = $true)]
@@ -1021,7 +1134,12 @@ function Invoke-SpecrewIterationStateTruthGate {
         [string]$FeatureRef,
 
         [AllowNull()]
-        [string]$IterationNumber
+        [string]$IterationNumber,
+
+        # Review round 1 (finding-c29032ccadd66368): when given, every copy file this gate writes forward is added
+        # here with its bytes before and after the write (Get-SpecrewSyncCopyWrites).
+        [AllowNull()]
+        [System.Collections.Generic.List[object]]$CopyWrites
     )
 
     # FR-030 (T021): the truth gate runs at EVERY iteration-scoped boundary, not only the last four - a copy
@@ -1059,7 +1177,16 @@ function Invoke-SpecrewIterationStateTruthGate {
                 $mirrorLast = [string]$BoundaryType
             }
             if (-not [string]::IsNullOrWhiteSpace($mirrorLast)) {
-                $null = Sync-SpecrewCrossingMirrors -ProjectRoot $ProjectRoot -AuthorizedBoundary $mirrorLast -FeatureRef $FeatureRef -IterationNumber $IterationNumber -Reason ('sync:' + $BoundaryType)
+                # Review round 1 (finding-c29032ccadd66368): the copies are read immediately before this write and again
+                # after it, so the caller knows exactly which files this sync changed and to which bytes. A refusal undoes
+                # those writes and nothing else (Restore-SpecrewSyncCopySnapshot).
+                $copiesBeforeWrite = if ($null -ne $CopyWrites) { @(Get-SpecrewSyncCopySnapshot -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber) } else { @() }
+                try {
+                    $null = Sync-SpecrewCrossingMirrors -ProjectRoot $ProjectRoot -AuthorizedBoundary $mirrorLast -FeatureRef $FeatureRef -IterationNumber $IterationNumber -Reason ('sync:' + $BoundaryType)
+                }
+                finally {
+                    if ($null -ne $CopyWrites) { foreach ($copyWrite in @(Get-SpecrewSyncCopyWrites -Before $copiesBeforeWrite)) { $CopyWrites.Add($copyWrite) | Out-Null } }
+                }
             }
         }
         catch { Write-Warning ('[crossing-mirrors] the copies could not be re-mirrored from the store before the truth gate: {0}' -f $_.Exception.Message) }
@@ -2123,6 +2250,16 @@ function Invoke-SpecrewBoundaryStateSync {
     # proves only that the current artifacts are structurally ready to enter the boundary command;
     # it never records or authorizes a crossing.
     if ($PreflightOnly) {
+        # Feature 207 iteration 002 T006 (FR-064, E216): the preflight reaches the review sign-off gate, read-only, so
+        # that a sign-off the sync will refuse is not reported as ready. Measured on feature 207 iteration 001
+        # (DRIFT-095): the preflight reported success, and three minutes later the sync refused at this gate.
+        if ($BoundaryType -eq 'review-signoff') {
+            Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
+            Invoke-ContinuousCoReviewSignoffGateIfEnabled `
+                -ProjectRoot $paths.ProjectRoot `
+                -BoundaryType $BoundaryType `
+                -PreflightOnly | Out-Null
+        }
         return [pscustomobject]@{
             success          = $true
             preflight_only   = $true
@@ -2156,44 +2293,63 @@ function Invoke-SpecrewBoundaryStateSync {
         catch { $null = $_ }
     }
 
-    Invoke-SpecrewIterationStateTruthGate `
-        -ProjectRoot $paths.ProjectRoot `
-        -BoundaryType $BoundaryType `
-        -FeatureRef $effectiveFeatureRef `
-        -IterationNumber $effectiveIterationNumber
-
-    # Feature 203 T031 (B5F-093): the previous commit is this feature's own last sync, not another feature's later one
-    # merged in from main; with no feature known, the last entry by position as before.
-    $latestBoundary = Get-LatestSpecrewBoundarySyncState -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
-    $effectiveAuthCommitHash = Resolve-SpecrewBoundaryAuthCommitHash -ProjectRoot $paths.ProjectRoot -AuthCommitHash $AuthCommitHash
+    # Feature 207 iteration 002 T002 (FR-060, E220): A REFUSED SYNC CHANGES NO FILE. The truth gate below first brings the
+    # iteration's copies (state.md Current Phase, plan.md Status) forward from the approval ledger, and three refusals can
+    # follow that write: the gate's own, a boundary commit that is not the current one, and the review sign-off gate.
+    # Each left plan.md changed in the working tree after a sync that recorded nothing; the human met an uncommitted
+    # change they had not made, and the next sync refused a tree that was not clean. The copies are read here and put
+    # back when one of those refusals ends the sync. A sync that goes through keeps what it wrote, as before.
+    # Review round 1 (finding-c29032ccadd66368): the truth gate notes the writes it makes, each with the bytes before and
+    # after; the put-back undoes those and only while the file still holds them. A file that something else changed in
+    # the meantime is kept as it is, and the refusal says so in one sentence.
+    $copyWrites = New-Object System.Collections.Generic.List[object]
     try {
-        if ($null -ne $latestBoundary -and -not [string]::IsNullOrWhiteSpace([string]$latestBoundary.auth_commit_hash)) {
-            $constraintChanges = @(Get-SpecrewConstraintChanges `
-                -ProjectRoot $paths.ProjectRoot `
-                -FeatureRef $effectiveFeatureRef `
-                -IterationNumber $effectiveIterationNumber `
-                -PreviousCommitHash ([string]$latestBoundary.auth_commit_hash) `
-                -CurrentCommitHash $effectiveAuthCommitHash)
-            Publish-SpecrewConstraintChangeRecords `
-                -ProjectRoot $paths.ProjectRoot `
-                -BoundaryType $BoundaryType `
-                -Changes $constraintChanges `
-                -NowUtc ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
+        Invoke-SpecrewIterationStateTruthGate `
+            -ProjectRoot $paths.ProjectRoot `
+            -BoundaryType $BoundaryType `
+            -FeatureRef $effectiveFeatureRef `
+            -IterationNumber $effectiveIterationNumber `
+            -CopyWrites $copyWrites
+
+        # Feature 203 T031 (B5F-093): the previous commit is this feature's own last sync, not another feature's later one
+        # merged in from main; with no feature known, the last entry by position as before.
+        $latestBoundary = Get-LatestSpecrewBoundarySyncState -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
+        $effectiveAuthCommitHash = Resolve-SpecrewBoundaryAuthCommitHash -ProjectRoot $paths.ProjectRoot -AuthCommitHash $AuthCommitHash
+        try {
+            if ($null -ne $latestBoundary -and -not [string]::IsNullOrWhiteSpace([string]$latestBoundary.auth_commit_hash)) {
+                $constraintChanges = @(Get-SpecrewConstraintChanges `
+                    -ProjectRoot $paths.ProjectRoot `
+                    -FeatureRef $effectiveFeatureRef `
+                    -IterationNumber $effectiveIterationNumber `
+                    -PreviousCommitHash ([string]$latestBoundary.auth_commit_hash) `
+                    -CurrentCommitHash $effectiveAuthCommitHash)
+                Publish-SpecrewConstraintChangeRecords `
+                    -ProjectRoot $paths.ProjectRoot `
+                    -BoundaryType $BoundaryType `
+                    -Changes $constraintChanges `
+                    -NowUtc ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
+            }
         }
+        catch {
+            Write-Warning ("Boundary sync '{0}' could not record constraint edits: {1}" -f $BoundaryType, $_.Exception.Message)
+        }
+
+        # T073 / FR-025 / SC-019 / SC-020: opt-in continuous-co-review signoff gate. A no-op for
+        # every boundary except review-signoff and a no-op unless co_review_gate_enforcement is
+        # enabled; when ON it refuses signoff (throws) on un-reviewed/stale/uncovered state. $BoundaryType
+        # is canonical here (implement/review both alias to review-signoff). Out-Null guards the
+        # boundary-sync result pipeline against the gate's allow-path return value.
+        Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
+        Invoke-ContinuousCoReviewSignoffGateIfEnabled `
+            -ProjectRoot $paths.ProjectRoot `
+            -BoundaryType $BoundaryType | Out-Null
     }
     catch {
-        Write-Warning ("Boundary sync '{0}' could not record constraint edits: {1}" -f $BoundaryType, $_.Exception.Message)
+        $refusal = $_
+        $keptEdits = @(Restore-SpecrewSyncCopySnapshot -ProjectRoot $paths.ProjectRoot -Snapshot $copyWrites.ToArray() -BoundaryType $BoundaryType)
+        if ($keptEdits.Count -gt 0) { throw ((([string]$refusal.Exception.Message).TrimEnd()) + ' ' + (Get-SpecrewSyncKeptEditSentence -Names $keptEdits)) }
+        throw
     }
-
-    # T073 / FR-025 / SC-019 / SC-020: opt-in continuous-co-review signoff gate. A no-op for
-    # every boundary except review-signoff and a no-op unless co_review_gate_enforcement is
-    # enabled; when ON it refuses signoff (throws) on un-reviewed/stale/uncovered state. $BoundaryType
-    # is canonical here (implement/review both alias to review-signoff). Out-Null guards the
-    # boundary-sync result pipeline against the gate's allow-path return value.
-    Set-SpecrewBoundaryHumanAuthorityStoreRoot -ProjectRoot $paths.ProjectRoot
-    Invoke-ContinuousCoReviewSignoffGateIfEnabled `
-        -ProjectRoot $paths.ProjectRoot `
-        -BoundaryType $BoundaryType | Out-Null
 
     $boundaryOrder = @(Get-SpecrewBoundaryOrder)
     $expectedBoundaryType = if ($null -eq $latestBoundary) {

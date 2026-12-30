@@ -1,4 +1,4 @@
-# Tasks: show-stopper fixes (iteration 001)
+# Tasks: show-stopper fixes (iterations 001 and 002)
 
 **Feature**: 207-show-stopper-fixes
 **Plan**: [plan.md](plan.md)
@@ -9,7 +9,8 @@ cap of 20, as approved at the plan verdict (five iterations). Review is governed
 
 The task ids here are the iteration plan's ids, T001 to T012, and the task ledger uses the same ids: one set, so a
 session start cannot misread the iteration (entry E13 is this feature's own defect). Iterations 002 to 005 get their
-tasks at their own tasks stage, continuing the numbering.
+tasks at their own tasks stage, continuing the numbering. (Iteration 002 did not continue it: its plan was approved
+with ids that start again at T001. See the note at the head of the iteration 002 section below.)
 
 **Every task lands red first**: its failing test is committed first with the red count stated, then the fix; one bug
 per fix commit. On every commit that touches `extensions/specrew-speckit`, the `.specify` mirror and its hash record
@@ -155,4 +156,305 @@ Invoke-Pester -Path tests/unit/<suite>.Tests.ps1 -Output Detailed
 pwsh -NoProfile -File tools/maintenance/sweep/run-lane.ps1 -Dir . -LaneIds f207-i001-suites
 # The governance check on the changed scope:
 pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -ChangedOnly
+```
+
+## Iteration 002: the beta45 blockers, the walk and the UTC rule (plan verdict, 2026-12-26)
+
+**Iteration plan**: [iterations/002/plan.md](iterations/002/plan.md), approved on 2026-12-26 at 22:16 local.
+**Effort**: 27 tasks, 25.5 story points against this iteration's 25.5. Review is governed by the review budget
+(four rounds), not by points. T021, T022 and T023 joined on 2026-12-27 by the maintainer's decisions (spec.md,
+the seventh, the ninth and the tenth decision), and T024 and T025 on 2026-12-28 (the twelfth decision), and T026 on 2026-12-28 (the thirteenth decision), and T027 and T028 on
+2026-12-28 (the fourteenth decision), and T029 and T030 on 2026-12-28 (the fifteenth decision); the plan verdict
+covered the other seventeen.
+
+**The task ids start again at T001.** The iteration plan was drafted and approved with the ids T001 to T006, T008,
+T010 to T017, T019 and T020, not with ids that continue iteration 001's T001 to T012 as the head of this file said
+they would (iteration 002 DRIFT-009). They are kept, because the approved plan is the authority for the ids and the
+task ledger is one file for each iteration. Two consequences:
+
+- The entries below are not checkbox lines. The product reads this file's checkbox lines as iteration 001's task
+  state, so a second unchecked T001 here could read as iteration 001's. The state of iteration 002's tasks is in the
+  plan's task table and in `iterations/002/tasks-progress.yml`.
+- In commit subjects and records a task of this iteration is written with its iteration, as "002 T001".
+
+**Every task lands red first**, as in iteration 001: the failing test with its red count, then the fix, one bug for
+each fix commit. Each fix's test starts from the refused state, does what the refusal says, and must then pass. A
+defect that does not reproduce is reported and its task dropped, not fixed blind. On every commit that touches
+`extensions/specrew-speckit`, the `.specify` mirror and its hash record change in the same commit. Every new test
+file is named in a lane in the commit that creates it. Tests that reach the updater, init, start, the hooks command
+or the deployer run with a private home, and the home hook files are hashed before and after. No task adds a gate, a
+form or a typed line.
+
+### Execution order (iteration 002)
+
+002 T001; T012; T017; then T002, T003, T004, T005, T006, T008, T010 and T011, each with its T013 case in the same
+pair of commits and its T014 case where the real-host driver has the agent part; T019; T015; T020; T014's run on the
+release candidate when the driver and the candidate exist; T016 last. T021 was done directly after T001, by the
+maintainer's decision of 2026-12-27. T022 is done beside T015, by the maintainer's decision of the same day.
+T023 is done directly after T015, by the maintainer's decision of the same day. T024 is done before T020, and
+T025 with T014, by the maintainer's decision of 2026-12-28. T026 is done after T024 and before T020.
+T028 and then T027 are done after the first review round's fixes and before the second round.
+T029 and T030 follow them, with one test file for both.
+
+- T003 after T001 (the same landing path). T017 after T001 and T012 (the same store; its reproductions use the layer
+  1 driver). T006 and T011 after T005. T008 and T010 after T004 (the same file).
+- T014's run depends on the CI speed crew's driver. If it is late, the fallback is layer 1 plus that crew's scratch
+  walk repeated on the candidate, and the maintainer decides then whether that is enough to tag.
+
+### The blocker fixes
+
+- **002 T001** [US5] [Owner: Implementer] [Capacity: 0.5] **A typed item deferral is recorded east of UTC (E221).**
+  Failing test first: a new suite under `tests/unit/` drives the capture and the landing in the hosts' real order
+  (the prompt hook, then the host's record of the message, then the turn end) with Claude Code and Codex record
+  shapes, in a child process whose zone is east of UTC, and shows the deferral refused at once. Where the platform
+  takes the zone from the environment (Linux, macOS) the test forces it; on Windows it reads the machine's offset
+  and says so when the machine is not east of UTC. Fix: the item-deferral landing in
+  `scripts/internal/bootstrap/HumanAuthorityStore.ps1` reads the capture's time through the store's own time reader,
+  as an instant. Verify: the new suite, the existing item-deferral suites, the structural set. (Trace: FR-059; E221)
+- **002 T002** [US3] [Owner: Implementer] [Capacity: 2.0] **A carried-over project can start its review (E220).**
+  Failing test first: a fixture whose before-implement approval is on record while the step record names another
+  iteration; the review launch refuses with "no before-implement approval", and a refused sync leaves `plan.md`
+  changed. Fix: the review command runs the stale-record repair itself before its budget check; the refusal names
+  the real cause and one step that works; the budget snapshot records the grant on the approved iteration's
+  campaign; a refused sync changes no file. In `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1`,
+  `scripts/internal/sync-boundary-state.ps1`, `scripts/specrew-review.ps1` and both copies of
+  `shared-governance.ps1`. Verify: the new suite with a message test for the refusal, the review-campaign suites.
+  (Trace: FR-060; E220; SC-005)
+- **002 T003** [US5] [Owner: Implementer] [Capacity: 1.5] **One definition of an open hardening concern, and no
+  second copy of the approval (D-8, D-10).** Failing test first: the closeout refuses and names a concern as open;
+  the deferral line it offers is answered with "nothing to defer"; after a recorded deferral the governance check
+  refuses the gate file's header twice. Fix: the hardening deferral decides "open" from the closeout's own
+  evaluation; the check asks for no gate-level reference when every deferred row names a decision with the human's
+  approval, and accepts the header verdict as computed or as the stale `ready`. The negative case stays: a deferred
+  row with no approved decision is still refused. In both copies of `shared-governance.ps1` and of
+  `validate-governance.ps1`. Verify: the new suite, the hardening-gate suites. (Trace: FR-061; D-8, D-10)
+- **002 T004** [US3] [Owner: Implementer] [Capacity: 1.5] **Scoped validator runs do not judge closed iterations
+  (D-5).** Failing test first: three fixtures, one for each reported instance (a retro wording rule on a sealed
+  iteration; a review launch refused on a closed iteration's hardening rows; a closed iteration's review evidence
+  read as stale once the next iteration is implemented). Fix: closed iterations are filtered from scoped runs as
+  they are from full runs; one named explicitly is reported as history. Verify: the new suite, the validator scope
+  suites, a long-lived branch fixture validated from the project root. (Trace: FR-062; D-5)
+- **002 T005** [US5] [Owner: Implementer] [Capacity: 1.0] **The line a review stop offers works after a major
+  finding (E219).** Failing test first: a round with one major finding; the offered stop line, typed and taken
+  through the hook, is refused because the stop record carries no count. Fix: the stop-here landing no longer
+  compares against a count the stop record does not carry. In `review-campaign-orchestrator.ps1` and
+  `review-authority-core.ps1`. Verify: the new suite, the stop-answer suites. (Trace: FR-063; E219)
+- **002 T006** [US5] [Owner: Implementer] [Capacity: 1.5] **Sign-off after every finding is deferred (E216).**
+  Failing test first: every open finding of the last round deferred by typed lines; the sign-off sync refuses over a
+  records-only change, and the preflight-only run reports success without reaching that gate. Fix: the sign-off
+  gate's records-only rule reads the typed deferrals in the campaign's finding ledger; the preflight-only sync
+  reaches the gate. In `review-signoff-evidence-gate.ps1` and `scripts/internal/sync-boundary-state.ps1`. Verify:
+  the new suite, the sign-off gate suites. (Trace: FR-064; E216)
+- **002 T008** [US3] [Owner: Implementer] [Capacity: 0.5] **A deferral naming several requirements satisfies each
+  (D-1).** Failing test first: one decision that names two requirements; the governance check finds it for neither
+  Gap Ledger line. Fix: the check matches each listed requirement. In both copies of `validate-governance.ps1`.
+  Verify: the new suite, the Gap Ledger suites. (Trace: FR-066; D-1)
+- **002 T010** [US3] [Owner: Implementer] [Capacity: 1.0] **The retro scaffold's drafts and the seal are not changed
+  source (D-6, E16).** Failing test first: after the product's own retro scaffold the governance check says source
+  files changed since the review. Fix: the scaffold writes no draft where the accepted artifact exists; a pending
+  draft and the iteration seal are not counted as changed source. In `scaffold-retro-artifact.ps1`,
+  `scaffold-reviewer-artifacts.ps1` and `validate-governance.ps1`, both copies. Verify: the new suite, the retro
+  scaffold suites. (Trace: FR-068, FR-022; D-6, E16)
+- **002 T011** [US5] [Owner: Implementer] [Capacity: 1.0] **The override-block choice no longer records the human's
+  acceptance (E218). A removal.** Failing test first: the review command's override-block choice, run for a campaign
+  review with a run id and a reason, writes a human disposition and the sign-off gate then allows. Fix: the campaign
+  branch writes no disposition; the branch for a degraded run is unchanged; the menu entry and the three guides say
+  what the choice now does. In `scripts/specrew-review.ps1`, `continuous-co-review-navigator.ps1`,
+  `docs/user-guide.md`, `docs/api-reference.md`, `docs/troubleshooting.md`. Verify: the new suite, the review
+  command suites. (Trace: FR-069; E218)
+- **002 T020** [US3] [Owner: Implementer] [Capacity: 0.25] **The closeout guidance does not tell the agent to write
+  a state the gate refuses (the scratch walk's fourth finding).** First commit: find the guidance text and reproduce
+  the refusal in a fixture (follow the guidance, run the closeout sync, see it refuse). If it does not reproduce, the
+  task is reported and dropped. Fix: a change of text only, with the mirror; no check is added. Verify: the
+  reproduction passes; the text-parity suites. (Trace: FR-071)
+- **002 T021** [US3] [Owner: Implementer] [Capacity: 0.5] **The validator does not demand a state line that no
+  writer writes (iteration 002's DRIFT-013).** Failing test first: a new suite under `tests/unit/` builds an
+  executing iteration of a feature numbered 13, lets the product's own scaffold write `state.md` and the product's
+  own task writer mark a task, and shows the validator failing on the missing phase line and iteration status
+  line. Fix: in the validator's state check a missing phase line or iteration status line is not a failure; a
+  line under a wrong label still fails and the six fields the scaffold writes stay required; with the mirror and
+  its hash record. The one older case that asserts the removed rule is changed. Verify: the new suite,
+  governance on iteration 002's own folder, the validator's neighbours, the structural set. (Trace: FR-072)
+- **002 T022** [US3] [Owner: Implementer] [Capacity: 0.5] **`specrew init` does not stop for a missing GitHub
+  command-line tool (iteration 002's DRIFT-033).** Failing test first: a new suite under `tests/unit/` loads
+  `scripts/init/preflight.ps1` and asks which results of the dependency check stop init, without running init. A
+  missing gh alone does not stop and is printed as optional; a missing or outdated required tool stops; with
+  nothing outdated nothing throws under strict mode. Fix: the decision and its printed report move into a
+  function in `scripts/init/preflight.ps1`, and `scripts/specrew-init.ps1` calls it. Verify: the new suite on
+  Windows and on Linux, the structural set. That init as a whole still passes is shown by CI's init steps, not
+  on the crew's machine. (Trace: FR-073)
+- **002 T023** [US3] [Owner: Implementer] [Capacity: 0.5] **On a second feature the line the specify refusal
+  offers works when the spec is already written (iteration 002's DRIFT-036).** Failing tests first: a new suite
+  under `tests/integration/` takes the provider's two functions by its syntax tree and asks which features are
+  offered for an open workshop question and which one the resolve picks; and the walk on the stored older project
+  takes the spec-first order, where it stops at specify. Fix: the list is built by one function in
+  `extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1`, which also offers the feature the
+  project's feature record names; the mirror and its hash record in the same commit. Verify: both suites on
+  Windows, the new suite and the walk on Linux, the provider's neighbours, the structural set. (Trace: FR-074)
+- **002 T024** [US3] [Owner: Implementer] [Capacity: 0.25] **The drift log that Specrew scaffolds for an iteration
+  names no person (iteration 002's DRIFT-038).** Failing test first: a suite under `tests/integration/` runs the
+  scaffold in a temporary project and asserts that the drift log it writes names the project's human owner by role
+  and holds no person's name. Fix: the one line in
+  `extensions/specrew-speckit/scripts/scaffold-iteration-artifacts.ps1`; the mirror and its hash record in the
+  same commit. Verify: the suite on Windows and Linux, the scaffold's neighbours, the structural set.
+  (Trace: FR-075)
+- **002 T025** [US3] [Owner: Implementer] [Capacity: 0.25] **Walk, layer 2: the upgrade walk's case file.** The
+  published 0.40.0-beta44 takes a project to its feature closeout; the candidate's update command runs on that
+  project inside the walk's private home; a second feature then goes through all nine stages under the candidate.
+  The case file is written under `tests/real-host/cases/207/` in the CI speed crew's case format, for the driver
+  that crew builds, and is run once on the release candidate with T014's run; the result names the driver's
+  commit. It is required before the release, by the maintainer's decision of 2026-12-28. (Trace: FR-048)
+- **002 T026** [US3] [Owner: Implementer] [Capacity: 0.5] **A review round still starts when the conversation
+  file of the before-implement approval is gone (iteration 002's DRIFT-036, the second thing).** Failing tests
+  first. A suite under `tests/unit/` calls the launch's authority check on both of its paths (a stored budget
+  grant, and the floor with no grant yet): the approval's turn has its ledger row and the file is not at its
+  path, accepted and journaled as unverified; the file is at its path and does not hold the message, refused as
+  today; the turn has no ledger row, refused as today; the shared sender check that the boundary matcher and the
+  stop lines call still refuses the approval. A suite under `tests/integration/` walks the stored older project
+  with the conversation file moved away before the first review round, through the round and the four crossings
+  after it to the feature closeout. Fix: the launch's authority check in
+  `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1` and one reader and one journal writer
+  in `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. Verify: both suites on Windows and Linux, the launch's
+  neighbours, the structural set. (Trace: FR-076)
+- **002 T027** [US3] [Owner: Implementer] [Capacity: 0.25] **The review stop says what applies a typed line (the
+  fourteenth decision).** Failing tests first: the suite that reads the agent's note at a review stop expects the
+  sentence that the human's typed lines are applied by the next review command or by the sign-off sync,
+  whichever runs first, and that the review command starts a round only if one is due; the suite that pins the
+  stop's sentence for a stored line expects "applied at the next review launch or at the sign-off, whichever
+  comes first". Fix: one sentence in `scripts/internal/continuous-co-review/continuous-co-review-navigator.ps1`
+  and one in `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1`. Done after T028, whose
+  behaviour the sentences describe. Verify: both suites, the suites that check the wording of stops, the
+  structural set. (Trace: FR-077)
+- **002 T028** [US3] [Owner: Implementer] [Capacity: 1.0] **The review sign-off sync applies the human's stored
+  typed stop lines itself (the fourteenth decision).** Failing tests first. A suite under `tests/integration/`
+  asks the sign-off of the boundary sync in its own process with no review command after the typed lines: a
+  question the crew asked, a typed deferral for each of three major findings and no answer in the human's own
+  words, each line recorded and the sign-off offered with no partial sign-off line; the same with the question
+  also answered; a stop the engine raised because the reviewer changed its frozen copy holds with every finding
+  deferred; the crew's question holds with one finding still open, the refusal naming it; a line of another
+  review, a stored line that no typed message stands behind and lines typed at a stop that has since been closed
+  are not applied; the preflight-only run names the lines, says that the sync's answer can differ and writes
+  nothing. Function cases under `tests/unit/` for the sign-off gate's reading of the crew's question. Fix: the
+  sign-off gate's entry in `scripts/internal/continuous-co-review/signoff-gate-wiring.ps1`, the gate's reading
+  of a pending stop in `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1`, two readers in
+  `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1`, and a read-only switch on the store
+  reader in `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. Verify: the suites, the review loop's and the
+  sign-off's neighbours, the structural set; a lane of its own in the review's preflight. (Trace: FR-078)
+- **002 T029** [US3] [Owner: Implementer] [Capacity: 0.5] **A Gap Ledger line that names a requirement and a
+  finding accepts the human's deferral of either (the fifteenth decision).** Failing tests first, in a suite
+  under `tests/integration/` shared with T030 that runs the no-gap closure rule of the governance check in its
+  own process: the finding's deferral alone passes the line; the requirement's deferral passes it as before;
+  with neither the line is refused once, and the refusal names the requirement line and says that the finding's
+  deferral typed at the review stop also answers; a deferral of another finding and an entry that names no item
+  do not answer by the finding; a line that names a requirement alone keeps its message. Fix: the gap loop of
+  `extensions/specrew-speckit/scripts/validate-governance.ps1`, with its deployed copy and the copy's record.
+  Verify: the suite, the governance check's neighbours with one whole-repository run that includes closed
+  iterations, the structural set. (Trace: FR-079)
+- **002 T030** [US3] [Owner: Implementer] [Capacity: 0.5] **The typed requirement deferral is accepted when
+  every tracing task is done (the fifteenth decision).** Failing tests first, in the suite shared with T029,
+  typing the line as the prompt hook captures it and landing it as the turn end does, each in its own process:
+  one decision is recorded for the requirement, the human is not told there is nothing to defer, the decision
+  says that the tasks were done and that a gap is deferred, and the governance check then passes the line; with
+  the tasks done only in an earlier iteration the decision is for the active iteration and its check passes;
+  open tasks in an earlier iteration are deferred there and a done task is still refused. The case that pinned
+  the refusal, in `tests/unit/review-stop-answers.Tests.ps1`, leaves that file's list of refused lines. Fix: the
+  target rule and the captured fact in `extensions/specrew-speckit/scripts/shared-governance.ps1`, with its
+  deployed copy and the copy's record, and the decision's rationale in
+  `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. Verify: both suites, the typed deferral's neighbours,
+  the structural set. (Trace: FR-080)
+
+### The UTC rule
+
+- **002 T017** [US5] [Owner: Implementer] [Capacity: 1.5] **Stored times on the authority and hook path are read as
+  UTC.** Each place on that path that parses or compares a stored time (about 20, found by a search and not yet
+  read) is read; where its behaviour changes with the machine's zone a failing test comes first, driven through the
+  layer 1 driver; the fix goes through that load domain's existing time reader. The three readers stay three and
+  none is added. The places and their classes are listed in the drift log, with the `first_seen` field of the hook
+  journal's health record. Verify: the new cases, the store suites, the structural set. (Trace: FR-070)
+- **002 T019** [US5] [Owner: Implementer] [Capacity: 1.0] **The proof east and west of UTC.** The time-handling
+  tests and layer 1 of the walk run with the zone east and west of UTC on Linux, and east on this Windows machine. A
+  test in the repository's own suite fails on a new zone-less parse outside the readers, with a short list of the
+  reviewed safe places; if that list would pass about twenty entries it is reported before it is written. The CI
+  job step that sets the Windows runner's zone is a workflow change and is made only on the maintainer's word.
+  Verify: the suites in both zones; the new test fails on a planted zone-less parse. (Trace: FR-070)
+
+### The walk and the release text
+
+- **002 T012** [US3] [Owner: Implementer] [Capacity: 2.0] **Walk, layer 1: the driver.** A test driver under
+  `tests/support/` builds a temporary project with a private home and runs the product's own hook program in each
+  host's real order, with records in that host's shape (Claude Code and Codex), through the lifecycle's stages; one
+  variant runs east of UTC. It asserts on stored records: whether an approval was opened is read from the
+  pending-verdict artifact, never from a sync's "success" field, and a preflight-only success is never read as proof.
+  It records hook times. Its suite is named in a new lane for this iteration in `.specrew/verification-plan.json`
+  and runs in CI on every push through the existing jobs; if that needs a workflow change, it is reported for the
+  maintainer's word. First commit: the driver's own test, red, on one stage. (Trace: FR-048; SC-003)
+- **002 T013** [US3] [Owner: Implementer] [Capacity: 1.5] **Walk, layer 1 cases.** For each refusal fixed by T001
+  to T011: start from the refused state, do what the message says, and reach the next step. Each case is written in
+  the same pair of commits as its fix, so it is red at the test commit and green at the fix. (Trace: FR-048; SC-003,
+  SC-005)
+- **002 T014** [US3] [Owner: Implementer] [Capacity: 2.0] **Walk, layer 2, this crew's part.** Case files in the CI
+  speed crew's format under `tests/real-host/cases/207/`: the human's lines (typed as the line the product itself
+  offered, where the line carries authority) and expectations on stored records and exit states, for the fixes whose
+  effect is in records (E220, E219, E216, D-8 with D-10, D-5, D-6, E218 and the deferral records of E221). A case
+  whose agent part the driver does not have stays a layer 1 case only and is named in the task's record. Then the
+  run on the release candidate as packed, before the tag, with its transcript and timings kept. Claude Code on
+  Windows with a scripted model; Codex, Linux, a CI run of this layer and a real model are not in beta45. The walk's
+  scripted agent pastes the independent-review block and classifies each Gap Ledger entry at sign-off, as the
+  guidance says. (Trace: FR-048; SC-003)
+- **002 T015** [US3] [Owner: Implementer] [Capacity: 1.5] **Walk, older-beta variant.** A stored snapshot of a
+  project in an older beta's state under `tests/fixtures/`, walked by layer 1: the stale step record; closed
+  iterations on an unmerged branch; an installed module older than the project (S-1); an old open iteration with a
+  changed project-wide file (D-11). A real-host run of the snapshot is the driver's next slice, not this
+  iteration's. (Trace: FR-048; SC-003)
+- **002 T016** [US3] [Owner: Implementer] [Capacity: 0.5] **Release text.** What beta45 fixes for a user stopped on
+  beta44, the known issues it closes and the ones that stay open, and what the release test proves and does not
+  prove. In `CHANGELOG.md` and the release notes. A line that reports a decision of the maintainer goes to the
+  reviewer session first. (Trace: FR-048)
+
+### Traceability, iteration 002 (both ways)
+
+| Requirement | Tasks (iteration 002) |
+| --- | --- |
+| FR-059 | T001 |
+| FR-060 | T002 |
+| FR-061 | T003 |
+| FR-062 | T004 |
+| FR-063 | T005 |
+| FR-064 | T006 |
+| FR-066 | T008 |
+| FR-068 | T010 |
+| FR-022 | T010 |
+| FR-069 | T011 |
+| FR-070 | T017, T019 |
+| FR-048 | T012, T013, T014, T015, T016, T025 |
+| FR-071 | T020 |
+| FR-072 | T021 |
+| FR-073 | T022 |
+| FR-074 | T023 |
+| FR-075 | T024 |
+| FR-076 | T026 |
+| FR-077 | T027 |
+| FR-078 | T028 |
+| FR-079 | T029 |
+| FR-080 | T030 |
+
+| Success criterion | Tasks (iteration 002) |
+| --- | --- |
+| SC-003 (the replay needs no hand edit, no internal script and no reading of engine source) | T012 to T015 |
+| SC-005 (each changed refusal names what it found and one next step, shown by a message test) | T002, T013 |
+| SC-009 (the home hook files are unchanged) | every task, by the rule above |
+| SC-010 (the full sweep and the three CI workflows green on the closing head) | the iteration's closing head |
+
+- Every task of iteration 002 traces to at least one requirement and one user story (US3 or US5); every requirement
+  in iteration 002's scope has at least one task. No orphan either way.
+- SC-001, SC-002, SC-004 and SC-006 to SC-008 belong to requirements outside iteration 002.
+- FR-070 is in iteration 002 for the authority and hook path and its proof; the rest of the code comes after it.
+
+### Verification commands, iteration 002
+
+```powershell
+# The iteration's own folder:
+pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -IterationPath specs/207-show-stopper-fixes/iterations/002
+# One suite:
+Invoke-Pester -Path tests/unit/<suite>.Tests.ps1 -Output Detailed
 ```

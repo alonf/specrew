@@ -1484,12 +1484,29 @@ Describe 'a finding line whose finding closed before its turn is left unspent an
         $writeDisposition = (Get-Command -Name 'Add-ReviewCampaignFindingDisposition').ScriptBlock
         # Spending the first line, another landing of the same stop closes the finding first (it drops it), as a second
         # review command running at the same moment would.
+        # Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): that other landing leaves what a landing
+        # leaves, the typed line Specrew stored, with its applied stamp, and the finding's fact naming it. The fact alone,
+        # as this fixture wrote it before, closes nothing.
+        $otherText = 'drop finding finding-0123456789abcdef'
+        $otherHash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($otherText)))).ToLowerInvariant()
+        $otherRef = 'typed-stop-answer:' + $otherHash.Substring(0, 32)
+        $otherFile = Join-Path $project.root ('.specrew/review/stop-answer/run-answer-stop-1/drop-{0}-turn-other.json' -f $otherHash.Substring(0, 16))
+        $utf8 = [Text.UTF8Encoding]::new($false)
         $complete = {
             param($answer, $ref)
             $spent.Add([string]$answer.turn_identity) | Out-Null
             if ([string]$answer.answer -ceq 'allow-reviewer') {
+                $now = [DateTimeOffset]::UtcNow.ToString('o')
+                New-Item -ItemType Directory -Path (Split-Path -Parent $otherFile) -Force | Out-Null
+                [IO.File]::WriteAllText($otherFile, ([pscustomobject][ordered]@{
+                            schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; authorized_by = 'unattributed-human'
+                            answer = 'drop'; finding = 'finding-0123456789abcdef'; argument = ''; verdict_text = $otherText; response_hash = $otherHash
+                            evidence_source = 'hook-captured-user-prompt'; source_event = 'UserPromptSubmit'; host_kind = 'claude'; turn_identity = 'turn-other'
+                            campaign_id = $campaign; run_id = 'run-answer-stop-1'; stop_kind = 'a-budget-spent'; observed_at = $now; spent_at = $now
+                            authorization_ref = $otherRef
+                        } | ConvertTo-Json -Depth 4), $utf8)
                 $null = & $writeDisposition -StoreRoot $store -CampaignId $campaign -FindingKey 'finding-0123456789abcdef' -Answer drop `
-                    -AuthorizationRef 'typed-stop-answer:other-landing' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+                    -AuthorizationRef $otherRef -ObservedAt $now -TurnIdentity 'turn-other'
             }
             $true
         }.GetNewClosure()
@@ -1588,6 +1605,100 @@ ConvertTo-Json -InputObject @($errors) -Compress
         $other.Count | Should -Be 1
         $other[0] | Should -Match ([regex]::Escape('is missing a matching defer entry in .squad\decisions.md'))
         (@($missing) + @($other)) -join "`n" | Should -Not -Match ([regex]::Escape('\\')) -Because 'the file is .squad\decisions.md, with one backslash'
+    }
+
+    # Feature 207 iteration 002 T008 (FR-066; D-1, relayed from a downstream project on beta44): A DEFERRAL DECISION THAT NAMES
+    # SEVERAL REQUIREMENTS SATISFIES THE GAP LEDGER LINE OF EACH. The match wanted the decision's Affected Requirement field to
+    # equal one id, so a decision that listed two was found for neither, and the check asked the human for one new typed
+    # deferral per requirement although their decision was in the ledger.
+    Context 'a deferral decision that names several requirements satisfies the Gap Ledger line of each (207 iteration 002 T008, FR-066)' {
+        BeforeAll {
+            function script:New-SeveralLedger([string]$Affected, [string]$DeferredItem = '') {
+                $lines = @('# Decisions Ledger', '', ('## 2026-12-26T21:00:00Z {0} Deferred requirements' -f [char]0x2014), '', '- **Decision ID**: defer-several', '- **Type**: defer',
+                    ('- **Affected Requirement**: {0}' -f $Affected), '- **Affected Iteration**: specs\001-fixture\iterations\001', '- **Approving Human**: the human, by typed line')
+                if (-not [string]::IsNullOrWhiteSpace($DeferredItem)) { $lines += ('- **Deferred Item**: {0}' -f $DeferredItem) }
+                return ((@($lines) + @('')) -join "`n")
+            }
+            function script:Get-SeveralGapLine([string]$Requirement) { ('- {0} gap: deferred to iteration 002; see .squad\decisions.md' -f $Requirement) }
+        }
+
+        It 'a decision whose requirement field lists two ids is found for the line of each' {
+            $refusals = @(script:Get-GapRefusals -Name 't008-two' -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger (script:New-SeveralLedger 'FR-001, FR-002'))
+            $refusals | Should -BeNullOrEmpty -Because 'the human''s one decision names both requirements'
+        }
+
+        It 'the list may be written as <Affected>' -TestCases @(
+            @{ Affected = 'FR-001 and FR-002' }, @{ Affected = 'FR-001; FR-002' }, @{ Affected = 'FR-001 / FR-002' }, @{ Affected = 'FR-001 & FR-002' },
+            @{ Affected = 'FR-001,FR-002' }, @{ Affected = 'FR-001 FR-002' }, @{ Affected = 'FR-003, FR-001 and FR-002' }
+        ) {
+            param([string]$Affected)
+            $name = 't008-form-' + ([Math]::Abs($Affected.GetHashCode()))
+            $refusals = @(script:Get-GapRefusals -Name $name -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger (script:New-SeveralLedger $Affected))
+            $refusals | Should -BeNullOrEmpty
+        }
+
+        It 'a decision that names one requirement is found as before (pinned)' {
+            $refusals = @(script:Get-GapRefusals -Name 't008-one' -GapLines @((script:Get-SeveralGapLine 'FR-002')) -Ledger (script:New-SeveralLedger 'FR-002'))
+            $refusals | Should -BeNullOrEmpty
+        }
+
+        It 'a requirement the decision does not name is still refused' {
+            $refusals = @(script:Get-GapRefusals -Name 't008-not-named' -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger (script:New-SeveralLedger 'FR-001, FR-003'))
+            $refusals.Count | Should -Be 1
+            $refusals[0] | Should -Match ([regex]::Escape('Deferred gap for FR-002 is missing a matching defer entry'))
+        }
+
+        It 'an id is compared whole: FR-0012 in the decision does not answer for FR-001' {
+            $refusals = @(script:Get-GapRefusals -Name 't008-whole-id' -GapLines @((script:Get-SeveralGapLine 'FR-001')) -Ledger (script:New-SeveralLedger 'FR-0012, FR-003'))
+            $refusals.Count | Should -Be 1
+            $refusals[0] | Should -Match ([regex]::Escape('Deferred gap for FR-001 is missing'))
+        }
+
+        It 'an id with a character that does not show is not the id (the ledger comparison is ordinal)' {
+            $hidden = 'FR-001, FR-00' + [char]0x00AD + '2'
+            $refusals = @(script:Get-GapRefusals -Name 't008-soft-hyphen' -GapLines @((script:Get-SeveralGapLine 'FR-002')) -Ledger (script:New-SeveralLedger $hidden))
+            $refusals.Count | Should -Be 1
+        }
+
+        It 'an entry that names the one item it defers is used for that item only, whatever its requirement field lists (207 E187c, pinned)' {
+            $ledger = script:New-SeveralLedger 'FR-001, FR-002' 'requirement FR-001'
+            $refusals = @(script:Get-GapRefusals -Name 't008-item-one' -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger $ledger)
+            $refusals.Count | Should -Be 1
+            $refusals[0] | Should -Match ([regex]::Escape('Deferred gap for FR-002 is missing'))
+        }
+
+        # Follow-up (the reviewer session's ruling, 27 Dec): a list a person wrote ends with a full stop, or puts an id in
+        # brackets or before a colon. Brackets and the colon separate; a full stop is taken off the ends of an id and never
+        # splits one, so FR-001.2 is one name that answers only for itself.
+        It 'a hand-written list answers for each id: <Affected>' -TestCases @(
+            @{ Affected = 'FR-001, FR-002.' }, @{ Affected = 'FR-001, (FR-002),' }, @{ Affected = 'FR-001: the export; FR-002: the import' }, @{ Affected = '[FR-001] [FR-002]' }
+        ) {
+            param([string]$Affected)
+            $name = 't008-written-' + ([Math]::Abs($Affected.GetHashCode()))
+            $refusals = @(script:Get-GapRefusals -Name $name -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger (script:New-SeveralLedger $Affected))
+            $refusals | Should -BeNullOrEmpty
+        }
+
+        It 'a full stop inside a name does not split it: FR-001.2 does not answer for FR-001 (pinned)' {
+            $refusals = @(script:Get-GapRefusals -Name 't008-inner-stop' -GapLines @((script:Get-SeveralGapLine 'FR-001')) -Ledger (script:New-SeveralLedger 'FR-001.2, FR-003'))
+            $refusals.Count | Should -Be 1
+            $refusals[0] | Should -Match ([regex]::Escape('Deferred gap for FR-001 is missing'))
+        }
+
+        It 'an id is compared whole in both directions: <Affected> does not answer for <Line> (pinned)' -TestCases @(
+            @{ Affected = 'FR-066, FR-003'; Line = 'FR-06' }, @{ Affected = 'FR-06, FR-003'; Line = 'FR-066' }
+        ) {
+            param([string]$Affected, [string]$Line)
+            $refusals = @(script:Get-GapRefusals -Name ('t008-pair-' + $Line) -GapLines @((script:Get-SeveralGapLine $Line)) -Ledger (script:New-SeveralLedger $Affected))
+            $refusals.Count | Should -Be 1
+            $refusals[0] | Should -Match ([regex]::Escape("Deferred gap for $Line is missing"))
+        }
+
+        It 'an entry whose deferred item lists the requirements is used for each of them' {
+            $ledger = script:New-SeveralLedger 'FR-001, FR-002' 'requirements FR-001, FR-002'
+            $refusals = @(script:Get-GapRefusals -Name 't008-item-list' -GapLines @((script:Get-SeveralGapLine 'FR-001'), (script:Get-SeveralGapLine 'FR-002')) -Ledger $ledger)
+            $refusals | Should -BeNullOrEmpty
+        }
     }
 }
 
@@ -1921,7 +2032,6 @@ switch ($Mode) {
                 @{ Text = 'defer task T020 to beta45'; Said = 'iterations? 001 and 002'; Form = '' }
                 @{ Text = 'defer task T030 to beta45'; Said = 'abandoned'; Form = '' }
                 @{ Text = 'defer task T001 to beta45'; Said = 'already done'; Form = '' }
-                @{ Text = 'defer requirement FR-001 to beta45'; Said = 'already done'; Form = '' }
                 @{ Text = 'defer hardening Audit trail to beta45'; Said = 'already addressed'; Form = '' }
                 @{ Text = 'defer hardening Nothing here to beta45'; Said = 'Nothing here'; Form = 'defer hardening <concern> to <destination>' }
                 @{ Text = 'defer task T002'; Said = 'needs a destination'; Form = 'defer task T002 to <destination>' }

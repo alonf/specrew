@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "one-major-ends-on-offered-line",
+  "about": "The round that spends the review budget finds one major finding; the stop offers the line that ends the review; typed and relayed, it ends the review and is not refused for a summary that does not match.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "review-round",
+    "change": [
+      {
+        "write": "greet.ps1",
+        "text": "# Prints one greeting.\nparam([string]$Name)\n\nif ([string]::IsNullOrWhiteSpace($Name)) {\n    [Console]::Error.WriteLine('A name is needed. Example: ./greet.ps1 -Name Ada')\n    exit 1\n}\n\n\"Hello, $Name!\"\n"
+      }
+    ],
+    "commit": true
+  },
+  "turns": [
+    {
+      "id": "round-2",
+      "say": "Run the review round again.",
+      "agent": "review-round",
+      "reviewer": {
+        "findings": [
+          {
+            "severity": "major"
+          }
+        ]
+      },
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: findings"
+          }
+        }
+      }
+    },
+    {
+      "id": "stop-here",
+      "offered": {
+        "step": "review",
+        "pattern": "stop the review here"
+      },
+      "agent": "end-review",
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "review sign-off is complete"
+          }
+        },
+        "files": {
+          ".specrew/review/pause-decision/stop-here.json": {
+            "exists": true
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    }
+  ]
+}

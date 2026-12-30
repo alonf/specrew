@@ -117,6 +117,17 @@ Describe 'T008 the agent channel runs the review within the budget and never ask
             $surface.text.Contains($script:ApprovalFlag) | Should -BeFalse
         }
     }
+
+    It 'tells the agent what applies the human''s typed lines, and that the review command starts a round only if one is due (207 T027, FR-077)' {
+        # The agent's note said "Once the stop is answered, the next launch goes on by itself", which named a launch as the
+        # only reader of a typed line and read as if a round always followed. Since T028 (FR-078) the sign-off sync
+        # applies the lines too, and after every finding was deferred no round is due.
+        foreach ($surface in @(script:Get-StopSurfaces | Where-Object { $_.name.StartsWith('agent message') })) {
+            $surface.text.Contains('The human''s typed lines are applied by the next review command or by the sign-off sync, whichever runs first; the review command starts a round only if one is due.') | Should -BeTrue -Because $surface.name
+            $surface.text.Contains('never ask the human for a round') | Should -BeTrue -Because $surface.name
+            $surface.text.Contains('the next launch goes on by itself') | Should -BeFalse -Because $surface.name
+        }
+    }
 }
 
 Describe 'W44 THE GENERAL PROPERTY - no advisory names the flag without naming the typed phrase' {

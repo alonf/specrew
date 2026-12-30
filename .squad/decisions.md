@@ -30584,3 +30584,114 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: 64bf10bd621e877625a30044b22b70c10f95d48e
 - **Recorded At**: 2026-12-25T16:34:34Z
+
+## 2026-12-26T20:08:24Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-a35a609b847c23765b0e
+- **Boundary Attempt**: plan
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 20
+- **Current Value**: 21
+- **Previous Auth Commit**: 64bf10bd621e877625a30044b22b70c10f95d48e
+- **Current Auth Commit**: 50a76a9927e3ceb49ab68dcd3c73f65659b6e21d
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-26T20:08:25Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-26T20:08:25Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-12-26T20:08:32Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 50a76a9927e3ceb49ab68dcd3c73f65659b6e21d
+- **Recorded At**: 2026-12-26T20:08:25Z
+
+## 2026-12-26T20:36:36Z — Boundary sync: tasks
+
+- **Boundary Type**: tasks
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 1d8380a4afe2022e2c3d298f891bfaa94caa35db
+- **Recorded At**: 2026-12-26T20:36:27Z
+
+## 2026-12-26T21:37:45Z — Boundary sync: before-implement
+
+- **Boundary Type**: before-implement
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 66fd2ac70055db02f63ea85ae9bc14c20b2461fe
+- **Recorded At**: 2026-12-26T21:37:37Z
+
+## 2026-12-29T21:52:48Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-2ccc8511f64dda79f69a
+- **Boundary Attempt**: review-signoff
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 21
+- **Current Value**: 25.5
+- **Previous Auth Commit**: 66fd2ac70055db02f63ea85ae9bc14c20b2461fe
+- **Current Auth Commit**: 46714aa45fe3e91ad3950164b5d52680339ff3c7
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-29T21:53:43Z — Deferred finding finding-c29032ccadd66368 to the release after beta45 (typed at the review stop)
+
+- **Decision ID**: defer-finding-finding-c29032ccadd66368-c99211b9
+- **Type**: defer
+- **Affected Requirement**: (none)
+- **Affected Iteration**: specs\207-show-stopper-fixes\iterations\002
+- **Approving Human**: the human, by typed line
+- **Recorded At**: 2026-12-29T21:53:43Z
+- **Next Action**: deferred to the release after beta45
+- **Rationale**: the human typed this deferral at the review stop; Specrew wrote this entry from the captured line.
+- **Deferred Item**: finding finding-c29032ccadd66368
+- **Destination**: the release after beta45
+- **Authorization Ref**: typed-stop-answer:c99211b90bd625464e487c0e678ca2c4
+- **Authorization Fact**: .specrew/review/stop-answer/run-crew-c275488e0d7c4d932751/defer-c99211b90bd62546.json
+- **Authorization Text**:
+> defer finding finding-c29032ccadd66368 to the release after beta45
+
+## 2026-12-29T22:01:11Z — Boundary sync: review-signoff
+
+- **Boundary Type**: review-signoff
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 46714aa45fe3e91ad3950164b5d52680339ff3c7
+- **Recorded At**: 2026-12-29T22:01:07Z
+
+## 2026-12-29T22:55:48Z — Boundary sync: retro
+
+- **Boundary Type**: retro
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 51458ad271b3ff29dd688269312f0df8bb89eba4
+- **Recorded At**: 2026-12-29T22:55:43Z
+
+## 2026-12-30T01:20:13Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-77b0390688d76e86edfd
+- **Boundary Attempt**: iteration-closeout
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 25.5
+- **Current Value**: 20
+- **Previous Auth Commit**: 51458ad271b3ff29dd688269312f0df8bb89eba4
+- **Current Auth Commit**: 2ceea795ae5a5b24d77ecf8d38372d178d3ec982
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-30T01:20:19Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 2ceea795ae5a5b24d77ecf8d38372d178d3ec982
+- **Recorded At**: 2026-12-30T01:20:13Z

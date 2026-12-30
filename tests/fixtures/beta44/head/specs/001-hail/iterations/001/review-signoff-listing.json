@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "feature_id": "001-hail",
+  "iteration": "001",
+  "campaign_id": "cmp-001-hail-i001",
+  "run_id": "run-20261227-195835858-2c1adc96",
+  "decision": "records-only-delta-does-not-stale",
+  "recorded_at": "2026-12-27T19:59:44+00:00",
+  "items": []
+}

@@ -491,8 +491,29 @@ Describe 'partial findings stay open until a fix or a typed line closes them (DR
         script:Set-StopBudgetGrant -Repo $repo -Total 3
         $null = script:Invoke-StopRound -Repo $repo -RunId 'run-stop-pd-1' -Kind partial
         $finding = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)[0]
-        $null = Add-ReviewCampaignFindingDisposition -StoreRoot $repo.store -CampaignId $script:CampaignId -FindingKey ([string]$finding.finding_key) `
+        # Feature 207 iteration 002, review round 1 (finding-61bb9816e5aade2e): a drop closes a finding only with the typed
+        # line Specrew stored behind it. So the fixture leaves what the landing of that line leaves: the stored line with
+        # its applied stamp, and the finding's fact naming it. The fact alone, as this case wrote it before, closes nothing.
+        $bare = Add-ReviewCampaignFindingDisposition -StoreRoot $repo.store -CampaignId $script:CampaignId -FindingKey ([string]$finding.finding_key) `
             -Answer drop -Argument '' -AuthorizationRef 'typed-drop-finding' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 1 -Because 'no typed line is stored for that fact'
+        $null = $bare
+        $text = 'drop finding ' + [string]$finding.finding_id
+        $hash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))).ToLowerInvariant()
+        $reference = 'typed-stop-answer:' + $hash.Substring(0, 32)
+        $lineFolder = Join-Path $repo.root '.specrew/review/stop-answer/run-stop-pd-1'
+        New-Item -ItemType Directory -Path $lineFolder -Force | Out-Null
+        $now = [DateTimeOffset]::UtcNow.ToString('o')
+        $line = [pscustomobject][ordered]@{
+            schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; authorized_by = 'unattributed-human'
+            answer = 'drop'; finding = [string]$finding.finding_id; argument = ''; verdict_text = $text; response_hash = $hash
+            evidence_source = 'hook-captured-user-prompt'; source_event = 'UserPromptSubmit'; host_kind = 'claude'; turn_identity = 'turn-drop-1'
+            campaign_id = $script:CampaignId; run_id = 'run-stop-pd-1'; stop_kind = 'a-budget-spent'; observed_at = $now; spent_at = $now
+            authorization_ref = $reference
+        }
+        [IO.File]::WriteAllText((Join-Path $lineFolder ('drop-{0}-turn-drop-1.json' -f $hash.Substring(0, 16))), ($line | ConvertTo-Json -Depth 4), $script:Utf8)
+        $null = Add-ReviewCampaignFindingDisposition -StoreRoot $repo.store -CampaignId $script:CampaignId -FindingKey ([string]$finding.finding_key) `
+            -Answer drop -Argument '' -AuthorizationRef $reference -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o')) -TurnIdentity 'turn-drop-1'
         @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 0
     }
 }

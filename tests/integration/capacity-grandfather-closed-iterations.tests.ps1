@@ -98,7 +98,10 @@ $completedLine
 
 function Get-ValidatorText {
     param([string]$Root, [string]$IterationDir)
-    $out = @(pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $Root -IterationPath $IterationDir -NoParallel -NoCacheRead 2>&1)
+    # Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed. Every fixture of this
+    # suite writes Iteration Status complete in state.md, and the capacity rule under test is a rule for judged
+    # iterations, so every call asks for the judgement.
+    $out = @(pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $Root -IterationPath $IterationDir -IncludeClosed -NoParallel -NoCacheRead 2>&1)
     return ($out | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
 }
 

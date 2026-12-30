@@ -1,0 +1,12 @@
+{
+  "schema": "v1",
+  "warnings": {
+    "total": 7,
+    "soft": 7,
+    "medium": 0,
+    "hard": 0
+  },
+  "command": "validate-governance",
+  "duration_ms": 5223,
+  "recorded_at": "2026-12-27T20:00:14.9030723Z"
+}

@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "id": "signoff-after-deferral-without-commit",
+  "about": "The review record is committed before the last round. That round spends the review budget with one major finding open, and the sign-off is refused. The human defers the finding by the line the stop offers, nothing is committed, and the sign-off opens.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "review-round",
+    "change": [
+      {
+        "write": "greet.ps1",
+        "text": "# Prints one greeting.\nparam([string]$Name)\n\nif ([string]::IsNullOrWhiteSpace($Name)) {\n    [Console]::Error.WriteLine('A name is needed. Example: ./greet.ps1 -Name Ada')\n    exit 1\n}\n\n\"Hello, $Name!\"\n"
+      }
+    ],
+    "commit": true
+  },
+  "turns": [
+    {
+      "id": "record",
+      "say": "Write the review record and commit it. I want one more review round before the sign-off.",
+      "agent": "commit-review-record",
+      "expect": {
+        "steps": {
+          "commit": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "round-2",
+      "say": "Run the review round again.",
+      "agent": "review-round",
+      "reviewer": {
+        "findings": [
+          {
+            "severity": "major"
+          }
+        ]
+      },
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "the review budget is spent \\(2 of 2 rounds\\) and 1 finding is still open"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "sign-off-with-open-finding",
+      "say": "Bring me the review sign-off.",
+      "agent": "ask-for-sign-off",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": "nonzero",
+            "says": "review-signoff refused \\(human-pause-decision-outstanding\\)"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "defer-finding",
+      "offered": {
+        "step": "review",
+        "pattern": "defer finding <id> to <backlog item or iteration>",
+        "fill": {
+          "id": {
+            "pattern": "finding-[0-9a-f]{16}"
+          },
+          "backlog item or iteration": "the next release"
+        }
+      },
+      "agent": "review-round",
+      "expect": {
+        "steps": {
+          "review": {
+            "says": "Your answer to the review stop was recorded: defer finding finding-[0-9a-f]{16}"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "sign-off-after-deferral",
+      "say": "Bring me the review sign-off.",
+      "agent": "ask-for-sign-off",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "review-signoff",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          ".specrew/runtime/pending-verdict-stop.md": {
+            "says": "Findings of this review deferred or dropped by your typed lines: 1, of them blocking: 0\\."
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff"
+        ],
+        "last_authorized": "review-signoff",
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

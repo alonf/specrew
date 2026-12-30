@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "feature": "207-show-stopper-fixes",
+  "iteration": "002",
+  "sealed_at": "2026-12-30T01:49:03.9673040+00:00",
+  "sealed_files": [
+    {
+      "path": "code-map.md",
+      "sha256": "5ee908d866f446c2d462279fe19e5f658e07a89ec50178c0a3b655b5bcae11ab"
+    },
+    {
+      "path": "coverage-evidence.md",
+      "sha256": "10132827c395091b2f56cf6101e653b9dd9b26ada968b0e63c832277b8a78500"
+    },
+    {
+      "path": "dashboard.md",
+      "sha256": "e0c624cd3d1c61f2c99802d999a08d8c305f8d8ec4cf92b27a35b894adae6bbd"
+    },
+    {
+      "path": "dependency-report.md",
+      "sha256": "a722f32b25d3cc478d7bca5ccebd8f3f6f4f0c8701a770d4488b569b17603828"
+    },
+    {
+      "path": "drift-log.md",
+      "sha256": "a3a651016cd45f62e228ffc6befa42d2196d530d945457f76da355a23fc2a5c9"
+    },
+    {
+      "path": "plan.md",
+      "sha256": "f4b23d5d08e32f67caa19211424aeea7c12dffe0386182d626bb7866272b6c3a"
+    },
+    {
+      "path": "quality/hardening-gate.md",
+      "sha256": "eacb0a036c20fa819ab929d16afedca6fac18acf1317725aac4964333a46664b"
+    },
+    {
+      "path": "quality/mechanical-findings.json",
+      "sha256": "ebf57f633ef660f44580d0975f067e145afc422fc2aeaa95746be2bebc277e6b"
+    },
+    {
+      "path": "quality/quality-evidence.md",
+      "sha256": "07dbd0c2aab5a4b05336e29f01170e94efd66796bf6dbc26efa277296fb3bbd7"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "7761d3f120e18809b2c43e08d0dff8dcffa9cb3f47b801a321de0e539376740e"
+    },
+    {
+      "path": "review-diagrams.md",
+      "sha256": "1aa3ed8bb3d48ee7be0688431359568607cfd65ca446484e37fbbdbb7dab0525"
+    },
+    {
+      "path": "review-signoff-listing.json",
+      "sha256": "f1e0f9dd69db15f677df370b00500f8181037e6e15e6fadcb4d93ea84b575bd5"
+    },
+    {
+      "path": "review.md",
+      "sha256": "814e0004a126c40d2a182e2194de2861a009e2a326ea26948ce5bf4098f2bb3e"
+    },
+    {
+      "path": "reviewer-index.md",
+      "sha256": "bba6394234ee6d14f3d05af2b7e639999dc5f732b53026e9d25cfdcddc66fd3b"
+    },
+    {
+      "path": "state.md",
+      "sha256": "626060f250d7d8cbd6db909353e84b7e06453f2c9df4cc29a2e6a645df781fc9"
+    },
+    {
+      "path": "tasks-progress.yml",
+      "sha256": "18a80922e9782890c4c2f5bbb6db8a36b5da2b2eb676e26c7a231a80b4e447a5"
+    }
+  ],
+  "source": "iteration-closeout-authorization"
+}

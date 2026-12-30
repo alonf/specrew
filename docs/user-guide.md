@@ -631,6 +631,10 @@ autonomous round ceiling. Two hard rules: an explicit `--host` is honoured or th
 `requested-host-not-available` (never a silent substitute), and `override-block` refuses to override
 a full+independent blocking verdict — only a human-visible repair path clears those.
 
+For a campaign review, `override-block` records nothing. The findings of a campaign round are accepted,
+deferred or dropped only by the lines you type at the review stop; the choice still applies to a degraded
+run outside a campaign.
+
 If the reviewer escalates (round ceiling with unresolved blocking findings), the escalation surfaces
 ONCE and then waits quietly for a real human decision.
 

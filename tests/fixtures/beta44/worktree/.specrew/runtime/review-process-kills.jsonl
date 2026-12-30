@@ -1,0 +1,1 @@
+{"campaign_id":"cmp-001-hail-i001","run_id":"run-20261227-195835858-2c1adc96","event":"job-terminated","at":"2026-12-27T19:59:12.0689449Z","pid":798820,"image":"","started_at":"2026-12-27T19:59:05.3380400Z","reason":"review runtime: run ended","root_pid":798820,"mode":"job-object"}

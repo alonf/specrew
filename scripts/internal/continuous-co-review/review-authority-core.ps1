@@ -765,8 +765,9 @@ function Test-ReviewAuthorityContractObject {
         'PendingPauseFact' {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 32 -Enum @('pending-pause')
             Test-ReviewAuthorityIntegerField -Object $InputObject -Name 'rounds_used' -Errors $errors -Minimum 0 -Maximum ([int]::MaxValue)
-            # Feature 203 T008 step (iii): the finding counts are no longer written (nothing live read them); a fact stored
-            # before carries them and stays valid.
+            # Feature 203 T008 step (iii): the finding counts are no longer written; a fact stored before carries them and
+            # stays valid. One reader is live: the stop-here landing compares major_count with the round's result, and
+            # only for a fact that carries it (feature 207 iteration 002 T005).
             foreach ($name in @('blocking_count', 'major_count', 'minor_count', 'demoted_count')) {
                 if ((Get-ReviewAuthorityPropertyNames -Object $InputObject) -contains $name) {
                     Test-ReviewAuthorityIntegerField -Object $InputObject -Name $name -Errors $errors -Minimum 0 -Maximum ([int]::MaxValue)

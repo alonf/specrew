@@ -117,6 +117,36 @@ needs a cap override recorded in `.specrew/iteration-config.yml`, as the project
 (each reverted at closeout). The crew recommends the five-iteration split. The choice is the maintainer's, in their
 verdict on this plan.
 
+### Amendment 3 (2026-12-26): Iteration 2 Re-Sorted for Beta45
+
+Iteration 1 closed on 2026-12-25 at 21.0 actual task points. By the maintainer's decisions of 2026-12-26 (spec.md,
+Amendment 3), beta45 is a short release and iteration 2 is no longer the list above. It is:
+
+- **Iteration 2, 21.25 of 21.25 — the blockers beta44 met on real projects, the walk, and the UTC rule on the authority
+  path.** E221 0.5, E220 2, D-8 with D-10 1.5, D-5 1.5, E219 1, E216 1.5, D-1 0.5, D-6 with E16 1, E218 1 (nine fix
+  tasks, 10.5), the closeout guidance text 0.25 (FR-071, shown for the maintainer's verdict with the plan), and
+  the state-line fix 0.5 (FR-072, a stop the iteration's own work met, by the maintainer's decision of
+  2026-12-27); the
+  walk in two layers with its older-beta variant 7.0; the release text 0.5; the maintainer's UTC rule (FR-070) on
+  the authority and hook path 1.5 and its proof 1.0. The tasks are in `iterations/002/plan.md`.
+- **The real-host driver is not this feature's**: by the maintainer's words of 21:45 local on 2026-12-26 ("yes, CI
+  speed crew builds the driver", relayed), the CI speed crew builds it as its own work item. This feature writes
+  the human's lines and the expectations for its fixes and runs them on the release candidate. In beta45 the
+  real-host layer is Claude Code on Windows with a scripted model.
+- **Moved after iteration 2 to make room for the UTC rule**: E217 0.5, D-4 with E09 0.5, D-2 with E11 0.5, E33 0.5,
+  and the UTC rule for the rest of the code 1.0.
+- **The size is the maintainer's decision**: asked how large iteration 2 may be, they chose "21 points
+  (Recommended)" over "Stay at 20" and "24 points, everything" (the reviewer session's question dialog, answer
+  read at 14:20 local on 2026-12-26, relayed; the words are in spec.md, Amendment 3). It covers iteration 2 only.
+  On 2026-12-27 they raised it to 21.25 for the state-line fix (spec.md, the seventh decision).
+- **Only if the walk meets them, each by the maintainer's decision at that time**: E08, E10, E41, E42 and E134.
+- **After iteration 2**: every other entry of the earlier iterations 2 to 5, the two major findings of round 17, and
+  E136, E132, E137 and E135 (still before 0.40.0 stable). They belong to the release after beta45. Whether that is a
+  later iteration of this feature or another feature is not decided, so this plan gives no point total for it.
+
+The condition that goes with iteration 2's review budget: after its plan verdict nothing joins the iteration except
+a stop the walk itself meets, each by the maintainer's decision.
+
 ## Review budget
 
 ```yaml
@@ -125,7 +155,7 @@ iteration-001:
   host_order: [codex, copilot]
   infra_failure_cap: 2
 iteration-002:
-  rounds: 3
+  rounds: 4
   host_order: [codex, copilot]
   infra_failure_cap: 2
 iteration-003:
@@ -151,6 +181,12 @@ iteration-005:
   agenda ("confirm, codex"); Copilot is the fallback. Codex's delivery of its findings in a file with an empty console
   is not an infrastructure failure.
 - **infra_failure_cap: 2.** Two consecutive failures to run on one host move to the next host.
+- **Iteration 2 after Amendment 3: four rounds, not three.** As re-sorted it changes authority code (the deferral
+  landing, the stop-here landing, the sign-off gate, and how the stores read a time), which this section gives the
+  ceiling of four. Iteration 1 used
+  17 rounds against 3 planned, most of them after entries taken in while it ran; iteration 2 takes nothing in after
+  its plan verdict except a stop the walk itself meets. The entries for iterations 3 to 5 above stand until the work
+  after iteration 2 is planned.
 
 ## When 207's Changes Reach the Live Hooks
 

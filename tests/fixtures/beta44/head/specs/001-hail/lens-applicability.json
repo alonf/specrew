@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.1",
+  "workshop_intake": true,
+  "confirmation_required": true,
+  "agenda_contract": "complete-coverage-v1",
+  "human_turn_contract": "typed-turns-v1",
+  "agenda_status": "pending-confirmation",
+  "selected": [],
+  "agenda": {},
+  "skipped": {},
+  "agenda_confirmation": "pending",
+  "agenda_confirmation_scope": "lens-selection",
+  "agenda_turn_receipt": "pending",
+  "workshop": {
+    "product-domain": {
+      "agenda": [
+        "Who, pain, MVP and regulation?"
+      ],
+      "decision": "One local script, one name parameter, one printed line; no regulation; light depth.",
+      "depth": "light",
+      "moved_on": true,
+      "confirmation": "human-confirmed",
+      "confirmation_scope": "lens-question",
+      "human_turn_receipt": "fefbe32587ff9165563048236f4d67ad75c025890cfc78d4a7f5629a5c0af790"
+    }
+  }
+}

@@ -289,18 +289,21 @@ foreach ($site in @($authorityStore, $dispatcher, (Join-Path $repoRoot 'extensio
 $governanceText = Get-Content -LiteralPath (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1') -Raw -Encoding UTF8
 Assert-True ($governanceText -notmatch '\[string\]\$(_\.)?result\.ended_at') 'shared-governance.ps1: neither "latest result" ordering reads ended_at through a [string] cast'
 
-# ============ The same suite in a zone behind UTC =========================================================
+# ============ The same suite in a zone behind UTC, and in one ahead of it ================================
 # CI runs in UTC, where a local [datetime] and a UTC one print the same clock and only the fraction is lost. On Linux
-# and macOS the zone is an environment variable, so the suite runs again in New York, once, where the hours show.
+# and macOS the zone is an environment variable, so the suite runs again in New York, once, where the hours show, and
+# once two hours ahead of UTC (002 T019, FR-070: east and west).
 if (-not $IsWindows -and [string]::IsNullOrEmpty($env:SPECREW_TSR_ZONE_PASS)) {
-    Write-Host '  --- the same suite again under TZ=America/New_York ---'
-    $zoneArgs = @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath)
-    if ($MutateCooldown) { $zoneArgs += '-MutateCooldown' }
-    $env:SPECREW_TSR_ZONE_PASS = '1'; $previousTz = $env:TZ; $env:TZ = 'America/New_York'
-    try { $zoneOut = & pwsh @zoneArgs 2>&1; $zoneExit = $LASTEXITCODE }
-    finally { $env:TZ = $previousTz; Remove-Item Env:SPECREW_TSR_ZONE_PASS -ErrorAction SilentlyContinue }
-    $zoneOut | ForEach-Object { Write-Host ('    ' + $_) }
-    Assert-True ($zoneExit -eq 0) 'the suite passes in a zone behind UTC'
+    foreach ($zonePass in @(@{ Tz = 'America/New_York'; Side = 'behind UTC' }, @{ Tz = 'Etc/GMT-2'; Side = 'ahead of UTC' })) {
+        Write-Host ("  --- the same suite again under TZ={0} ---" -f $zonePass.Tz)
+        $zoneArgs = @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath)
+        if ($MutateCooldown) { $zoneArgs += '-MutateCooldown' }
+        $env:SPECREW_TSR_ZONE_PASS = '1'; $previousTz = $env:TZ; $env:TZ = $zonePass.Tz
+        try { $zoneOut = & pwsh @zoneArgs 2>&1; $zoneExit = $LASTEXITCODE }
+        finally { $env:TZ = $previousTz; Remove-Item Env:SPECREW_TSR_ZONE_PASS -ErrorAction SilentlyContinue }
+        $zoneOut | ForEach-Object { Write-Host ('    ' + $_) }
+        Assert-True ($zoneExit -eq 0) ("the suite passes in a zone {0}" -f $zonePass.Side)
+    }
 }
 
 if ($script:Failures -gt 0) {

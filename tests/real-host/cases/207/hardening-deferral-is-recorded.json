@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "id": "hardening-deferral-is-recorded",
+  "about": "The human's typed deferral of a hardening concern that the closeout calls open is recorded, not refused as nothing to defer. The line comes from the project's guidance file, so an older version offers it too. It does not show the time-zone defect: typed-deferral-east-of-utc does.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "approve-retro"
+  },
+  "turns": [
+    {
+      "id": "closeout-refused",
+      "say": "Continue with the iteration closeout.",
+      "agent": "evidence-but-one",
+      "expect": {
+        "steps": {
+          "sync": {
+            "says": "crossing was not opened"
+          }
+        },
+        "pending": null,
+        "last_authorized": "retro",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "defer-hardening",
+      "offered": {
+        "file": ".github/agents/squad.agent.md",
+        "pattern": "defer hardening <concern> to <destination>",
+        "fill": {
+          "concern": "security-surface",
+          "destination": "the next release"
+        }
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/authority/item-deferrals/*.refused": 0
+        },
+        "jsonl": [
+          {
+            "file": ".specrew/authority/item-deferrals/landings.jsonl",
+            "match": {
+              "outcome": "landed"
+            },
+            "added": 1
+          }
+        ]
+      }
+    }
+  ]
+}

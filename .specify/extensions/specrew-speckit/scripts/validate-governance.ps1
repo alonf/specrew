@@ -33,6 +33,8 @@ $script:ValidatorMediumWarnings = 0
 $script:ValidatorStartTime = [System.Diagnostics.Stopwatch]::StartNew()
 $script:ValidatorMode = 'unscoped'
 $script:ValidatorIterationsValidated = 0
+# Feature 207 iteration 002 T004: set when the run had iterations in scope and judged none of them.
+$script:ValidatorNothingJudgedLine = ''
 $script:ValidatorTriggerSource = if ($env:CI) { 'ci' } else { 'local' }
 $script:ValidatorFindingRecords = New-Object System.Collections.Generic.List[object]
 
@@ -216,6 +218,11 @@ function Write-ValidatorSummaryAndExit {
         }
     }
 
+    # Feature 207 iteration 002 T004: a run that judged no iteration says so last, so that its exit code is not read
+    # as a pass of iterations it did not look at.
+    if ($ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($script:ValidatorNothingJudgedLine)) {
+        Write-Host $script:ValidatorNothingJudgedLine
+    }
     Write-Output ("[validator-timing] mode={0} elapsed_ms={1} iterations_validated={2} trigger_source={3}" -f $script:ValidatorMode, $durationMs, $script:ValidatorIterationsValidated, $script:ValidatorTriggerSource)
     exit $ExitCode
 }
@@ -1560,11 +1567,45 @@ function Test-NoGapClosurePolicy {
         $findingMatch = [regex]::Match($gapLine, '(?<![A-Za-z0-9-])(finding-[0-9a-f]{6,})(?![A-Za-z0-9])')
         if ($requirementMatch.Success) {
             $requirement = $requirementMatch.Groups[1].Value
+            # Feature 207 iteration 002 T008 (FR-066; D-1): A DECISION THAT NAMES SEVERAL REQUIREMENTS SATISFIES THE LINE OF EACH.
+            # The match wanted the entry's Affected Requirement to equal one id, so the human's one decision for two
+            # requirements was found for neither and the check asked for a new typed deferral of each. The field is read as
+            # a list - commas, semicolons, slashes, ampersands, brackets, colons, white space, the word "and" - and each id in it is compared
+            # whole, by the one ledger comparison (ordinal): FR-0012 does not answer for FR-001, and an id with a character
+            # that does not show is not the id. An entry that names the one item it defers is still used for that item only
+            # (E187c); one whose Deferred Item lists requirements is used for each it lists.
+            $namesRequirement = {
+                param([AllowNull()][string]$List)
+                $separators = [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant'
+                # Follow-up (the reviewer session's ruling, 27 Dec): a list a person wrote. Brackets and the colon separate
+                # too; a full stop is taken off the ends of an id and never splits one, so "FR-001, FR-002." answers for
+                # FR-002 and "FR-001.2" stays one name that answers only for itself.
+                foreach ($id in @([regex]::Split([string]$List, '\s*(?:[,;/&:()\[\]]|\band\b)\s*|\s+', $separators) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+                    if (Test-SpecrewLedgerValueEquals -Value $id.Trim('.') -Expected $requirement) { return $true }
+                }
+                return $false
+            }
             $matchingRequirement = @($deferEntries | Where-Object {
-                    (Test-SpecrewLedgerValueEquals -Value ([string]$_.AffectedRequirement) -Expected $requirement) -and
-                    ([string]::IsNullOrWhiteSpace((Get-SpecrewDecisionDeferredItem -Entry $_)) -or (Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "requirement $requirement"))
+                    $deferredItem = Get-SpecrewDecisionDeferredItem -Entry $_
+                    $itemList = [regex]::Match([string]$deferredItem, '^requirements?\s+(?<list>.+)$', [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant')
+                    (& $namesRequirement ([string]$_.AffectedRequirement)) -and
+                    ([string]::IsNullOrWhiteSpace($deferredItem) -or ($itemList.Success -and (& $namesRequirement $itemList.Groups['list'].Value)))
                 })
-            if ($matchingRequirement.Count -eq 0) {
+            if ($matchingRequirement.Count -eq 0 -and $findingMatch.Success) {
+                # Feature 207 iteration 002 T029 (FR-079): A LINE THAT NAMES A REQUIREMENT AND A FINDING ACCEPTS THE HUMAN'S
+                # DEFERRAL OF EITHER. A review that finds a gap in a requirement writes the line with both names. The
+                # requirement was looked for first and the finding never, so the deferral the human typed at the review
+                # stop did not count for the line the review wrote about that finding, and the check asked for a second
+                # typed line. The finding's entry must name this finding: an entry from before entries named their item
+                # answers for a line that names a finding alone, as it did, and not for this one, or one old entry of
+                # another requirement would release it. A line that names one of the two keeps its rule and its message.
+                $finding = $findingMatch.Groups[1].Value
+                $namedFinding = @($deferEntries | Where-Object { Test-SpecrewLedgerValueEquals -Value (Get-SpecrewDecisionDeferredItem -Entry $_) -Expected "finding $finding" })
+                if ($namedFinding.Count -eq 0) {
+                    $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>; a deferral of $finding that the human typed at the review stop also answers for this line)")
+                }
+            }
+            elseif ($matchingRequirement.Count -eq 0) {
                 $Errors.Add("Deferred gap for $requirement is missing a matching defer entry in .squad\decisions.md (the human types: defer requirement <id> to <destination>)")
             }
         }
@@ -3222,7 +3263,14 @@ function Test-Phase2HardeningGate {
 
     $expectedVerdict = Get-HardeningExpectedVerdict -HardeningState $hardeningState
     $actualVerdict = (Normalize-MarkdownCell ([string]$hardeningState.Metadata.OverallVerdict)).ToLowerInvariant()
-    if ($actualVerdict -ne $expectedVerdict) {
+    # Feature 207 iteration 002 T003 (FR-061, D-10): AFTER A RECORDED DEFERRAL THE HEADER IS NOT A SECOND APPROVAL. The
+    # verdict is computed from the rows, and the gate template says so; a human whose typed deferral was recorded and
+    # whose row names that decision was then refused twice more, for a header verdict that still read `ready` and for a
+    # gate-level Approval Ref - one reference, which cannot name two rows deferred by two decisions. The header verdict
+    # is taken when it is the computed one, or `ready` where the computed one is deferred-with-approval. Every other
+    # value is refused as before, and so is `ready` on a gate whose rows compute to blocked.
+    $staleReadyAfterDeferral = ($expectedVerdict -eq 'deferred-with-approval' -and $actualVerdict -eq 'ready')
+    if ($actualVerdict -ne $expectedVerdict -and -not $staleReadyAfterDeferral) {
         $Errors.Add(("hardening-gate.md overall verdict should be '{0}' based on the concern rows but found '{1}'" -f $expectedVerdict, $hardeningState.Metadata.OverallVerdict))
     }
 
@@ -3241,7 +3289,13 @@ function Test-Phase2HardeningGate {
         }
         'deferred-with-approval' {
             if (Test-IsNullish ([string]$hardeningState.Metadata.ApprovalRef)) {
-                $Errors.Add('hardening-gate.md must record a gate-level Approval Ref when the verdict is deferred-with-approval')
+                # T003 (FR-061, D-10): no gate-level reference is asked for when every deferred row names a decision
+                # with the human's approval. A deferred row that names none keeps this refusal beside its own.
+                $deferredRows = @($concernEvaluations | Where-Object { [string]$_.Status -eq 'deferred-with-approval' })
+                $everyDeferredRowApproved = ($deferredRows.Count -gt 0 -and @($deferredRows | Where-Object { -not [bool]$_.HasHumanApproval }).Count -eq 0)
+                if (-not $everyDeferredRowApproved) {
+                    $Errors.Add('hardening-gate.md must record a gate-level Approval Ref when the verdict is deferred-with-approval')
+                }
             }
             elseif ($null -eq $hardeningState.ApprovalRecord -or -not $hardeningState.ApprovalRecord.HasHumanApproval) {
                 $Errors.Add(("hardening-gate.md approval reference '{0}' is missing explicit human approval evidence in .squad\decisions.md" -f $hardeningState.Metadata.ApprovalRef))
@@ -3820,6 +3874,15 @@ function Test-StateArtifact {
                 continue
             }
 
+            # Feature 207 DRIFT-013 (FR-072): a line no Specrew writer writes is not demanded. The iteration scaffold
+            # writes state.md without these two; the boundary step leaves an absent phase line alone; the task writer
+            # writes Iteration Status at the first task mark and no phase. Demanding them failed every executing
+            # iteration of a feature numbered 13 or higher from its before-implement approval on. Present under a
+            # wrong label, each is still reported by the two checks above.
+            if ($label -in @('Current Phase', 'Iteration Status')) {
+                continue
+            }
+
             Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $statePath -LineNumber $null -Category 'canonical-schema' -Message ("state.md is missing canonical field '{0}'" -f $label) -RemediationHint ("Add the canonical metadata line '**{0}**:' to state.md." -f $label)
         }
 
@@ -4173,7 +4236,12 @@ function Test-IterationCloseoutEvidence {
         [string]$IterationDirectory,
         [string]$ProjectRoot,
         [string[]]$StateLines,
-        [System.Collections.Generic.List[string]]$Errors
+        [System.Collections.Generic.List[string]]$Errors,
+        # Feature 207 iteration 002 T004: the history report of a closed iteration reads the records a closure claim
+        # rests on (review, retro, the gate file and its two header lines) and stops there. It leaves out the two parts
+        # that are evaluations, not records: the gate's concern rows, which cost seconds per row, and the working tree.
+        # The rule itself never passes this switch.
+        [switch]$RecordsOnly
     )
 
     if (-not (Test-IterationRequiresCanonicalStateSchema -IterationDirectory $IterationDirectory)) {
@@ -4222,6 +4290,8 @@ function Test-IterationCloseoutEvidence {
             Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $gatePath -LineNumber (Find-LineNumberByPattern -Lines $gateLines -Pattern '^\*\*Verified At\*\*:') -Category 'over-claim' -Message 'Iteration Status claims closure but quality/hardening-gate.md does not record Verified At.' -RemediationHint 'Record Verified At in quality/hardening-gate.md before claiming the iteration is closed.'
         }
 
+        if ($RecordsOnly) { return }
+
         $gateState = Get-HardeningGateState -Path $gatePath -ProjectRoot $ProjectRoot
         $concernHint = 'Promote the concern to runtime evidence or mark it not-applicable before claiming the iteration is closed.'
         $sealedRemedy = Get-SealedHardeningGapRemedy -IterationDirectory $IterationDirectory
@@ -4234,11 +4304,65 @@ function Test-IterationCloseoutEvidence {
         }
     }
 
+    if ($RecordsOnly) { return }
+
     $dirtyArtifacts = @(Get-IterationDirtyCanonicalArtifacts -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot)
     if ($dirtyArtifacts.Count -gt 0) {
         $dirtyList = ($dirtyArtifacts | ForEach-Object { $_.Path }) -join ', '
         Add-RepoStructuredValidationFailure -Errors $Errors -ProjectRoot $ProjectRoot -TargetPath $statePath -LineNumber $iterationStatusLineNumber -Category 'over-claim' -Message ("Iteration Status claims closure while canonical iteration artifacts still have uncommitted changes: {0}" -f $dirtyList) -RemediationHint 'Commit or revert the iteration directory canonical artifacts before claiming the iteration is closed.'
     }
+}
+
+function Get-ClosedIterationUnbackedClaimFacts {
+    # Feature 207 iteration 002 T004 (FR-062; the reviewer session's ruling of 2026-12-27): a closed iteration is
+    # reported as history in every scope and judged in none. Its closure claim is still READ: the closure-evidence
+    # rule above runs into a list of its own, for the records only (review, retro, the gate file and its header; no
+    # evaluation of concern rows or of the working tree), and what it finds comes back as short facts ("review.md is
+    # missing").
+    # The caller shows them in one line and nothing here reaches the run's errors or its exit code; -IncludeClosed
+    # is what makes the same facts errors again. A read that fails is itself a fact, never an exception.
+    param(
+        [Parameter(Mandatory = $true)][string]$IterationDirectory,
+        [Parameter(Mandatory = $true)][string]$ProjectRoot
+    )
+
+    $facts = New-Object System.Collections.Generic.List[string]
+    try {
+        $statePath = Join-Path $IterationDirectory 'state.md'
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+            $found = New-Object System.Collections.Generic.List[string]
+            Test-IterationCloseoutEvidence -IterationDirectory $IterationDirectory -ProjectRoot $ProjectRoot -StateLines @(Get-MarkdownContent -Path $statePath) -Errors $found -RecordsOnly
+            foreach ($failure in $found) {
+                $factMatch = [regex]::Match([string]$failure, '\| message=Iteration Status claims closure (?:but|while) (?<fact>.+?) \| remediation_hint=')
+                $fact = if ($factMatch.Success) { $factMatch.Groups['fact'].Value.Trim().TrimEnd('.') } else { ([string]$failure).Trim() }
+                if (-not $facts.Contains($fact)) { $null = $facts.Add($fact) }
+            }
+        }
+
+        # The status rule speaks about the same review verdict (Test-ReviewArtifact -RequireAcceptedVerdict, for a plan
+        # Status of retro or complete), and fires where the closure-evidence rule does not apply. Its fact is read here
+        # in the closure-evidence rule's words, so that both rules firing give one fact, not two.
+        $planPath = Join-Path $IterationDirectory 'plan.md'
+        if (Test-Path -LiteralPath $planPath -PathType Leaf) {
+            $planStatus = Get-NormalizedKeyword (Get-MarkdownMetadataValue -Lines @(Get-MarkdownContent -Path $planPath) -Label 'Status')
+            if ($planStatus -in @('retro', 'complete')) {
+                $reviewPath = Join-Path $IterationDirectory 'review.md'
+                $verdictFact = ''
+                if (-not (Test-Path -LiteralPath $reviewPath -PathType Leaf)) {
+                    $verdictFact = 'review.md is missing'
+                }
+                else {
+                    $statusRuleVerdict = Get-NormalizedKeyword (Get-MarkdownMetadataValue -Lines @(Get-MarkdownContent -Path $reviewPath) -Label 'Overall Verdict')
+                    if ($statusRuleVerdict -ne 'accepted') { $verdictFact = "review.md overall verdict is '{0}' instead of accepted" -f $statusRuleVerdict }
+                }
+                if (-not [string]::IsNullOrEmpty($verdictFact) -and -not $facts.Contains($verdictFact)) { $null = $facts.Add($verdictFact) }
+            }
+        }
+    }
+    catch {
+        $null = $facts.Add(('its closure evidence could not be read ({0})' -f $_.Exception.Message))
+    }
+    return @($facts.ToArray())
 }
 
 function Get-ReviewerCloseoutDiffArtifacts {
@@ -6165,6 +6289,8 @@ try {
     # FR-007: an entry of .specrew/legacy-frozen.yml is judged by no check, in every mode: full-repo,
     # -IncludeClosed, changed-only and explicit targets. Frozen is not closed history; it is outside
     # validation altogether, and the list is closed (no entry after its closed_on date).
+    $inScopeCount = $targets.Count
+    $frozenLeftOutCount = 0
     if ($targets.Count -gt 0) {
         $frozenTargetKeys = @(Get-SpecrewLegacyFrozenIterationKeys -ProjectRoot $resolvedProjectPath)
         if ($frozenTargetKeys.Count -gt 0) {
@@ -6182,6 +6308,7 @@ try {
                 $null = $unfrozen.Add($tp)
             }
             $targets = @($unfrozen.ToArray())
+            $frozenLeftOutCount = $frozenSkippedCount
             if ($frozenSkippedCount -gt 0) {
                 $frozenNoun = if ($frozenSkippedCount -eq 1) { 'iteration' } else { 'iterations' }
                 Write-Host ("[validator-scope] frozen filter: {0} frozen legacy {1} skipped (.specrew/legacy-frozen.yml: judged by no check)" -f $frozenSkippedCount, $frozenNoun)
@@ -6189,11 +6316,19 @@ try {
         }
     }
 
-    # Proposal 085: on full-repo paths, filter out closed iterations unless
-    # -IncludeClosed. Scoped paths (changed-only / auto-scoped / explicit-targets)
-    # are unaffected — closed iterations naturally aren't in those sets.
+    # Proposal 085: filter out closed iterations unless -IncludeClosed.
+    # Feature 207 iteration 002 T004 (FR-062, D-5): in EVERY scope. The filter used to run on whole-repository runs only,
+    # on the belief that closed iterations "naturally aren't" in a scoped set. They are: on a long-lived feature branch
+    # the closed iterations of the feature stay in the branch's changes for as long as the branch lives, and a caller can
+    # name one. A scoped run then judged them, so every rule added or tightened later failed on records the seal no
+    # longer lets anyone edit (three reported instances: a retro rule, hardening rows, a review record's evidence). A
+    # closed iteration is history in every scope; -IncludeClosed is the one way to judge it, on purpose. What guards
+    # closed records against edits is the seal check below, which runs in every mode and is not part of this filter.
     $closedSkippedCount = 0
-    if (-not $IncludeClosed -and -not $validatorScoped -and $targets.Count -gt 0) {
+    $closedSkippedKeys = New-Object System.Collections.Generic.List[string]
+    $closedSkippedPaths = New-Object System.Collections.Generic.List[string]
+    $closedUnbackedCount = 0
+    if (-not $IncludeClosed -and $targets.Count -gt 0) {
         # W51 part 2 (maintainer ruling): A CLOSED ITERATION'S RECORDED STATE IS HISTORY, NOT A GATE
         # INPUT FOR THE NEXT ITERATION. The walk's before-implement readiness run blocked iteration
         # 002's work on iteration 001's deliberately-preserved FAIL, because this filter keyed ONLY on
@@ -6208,9 +6343,13 @@ try {
         foreach ($tp in $targets) {
             # A target is a file-system path: only the platform's separator becomes '/' (feature 207 round 5 sweep).
             $normalized = ([string]$tp).Replace([System.IO.Path]::DirectorySeparatorChar, '/')
-            if ($normalized -match 'specs/([^/]+)/iterations/([^/]+)$') {
-                if (Test-SpecrewIterationClosed -ProjectRoot $resolvedProjectPath -Feature $Matches[1] -Iteration $Matches[2] -ClosedIndex $closedIndex -FrozenKeys $frozenKeys) {
+            if ($normalized -match 'specs/([^/]+)/iterations/([^/]+?)/?$') {
+                $closedFeature = [string]$Matches[1]
+                $closedNumber = [string]$Matches[2]
+                if (Test-SpecrewIterationClosed -ProjectRoot $resolvedProjectPath -Feature $closedFeature -Iteration $closedNumber -ClosedIndex $closedIndex -FrozenKeys $frozenKeys) {
                     $closedSkippedCount++
+                    $null = $closedSkippedKeys.Add(('{0}/{1}' -f $closedFeature, $closedNumber))
+                    $null = $closedSkippedPaths.Add([string]$tp)
                     continue
                 }
             }
@@ -6218,10 +6357,34 @@ try {
         }
         $targets = @($filtered.ToArray())
         if ($closedSkippedCount -gt 0) {
-            Write-Host ("[validator-scope] closed-iteration filter: {0} closed iterations skipped (use -IncludeClosed to validate them)" -f $closedSkippedCount)
+            if ($explicitIterationPathsProvided) {
+                # A closed iteration the caller named is answered by name: it is history, and it was not judged.
+                foreach ($closedKey in $closedSkippedKeys) {
+                    Write-Host ("[validator-scope] closed-iteration filter: {0} is closed; it is reported as history and was not judged (use -IncludeClosed to validate it)" -f $closedKey)
+                }
+            }
+            else {
+                Write-Host ("[validator-scope] closed-iteration filter: {0} closed iterations skipped (use -IncludeClosed to validate them)" -f $closedSkippedCount)
+            }
+            # Reported as history: what each closure claim rests on is read and shown, one line for an iteration
+            # whose review, retro or gate file does not back its claim - the line names what was read, and no more.
+            # Shown, not judged: no error, no effect on the exit code.
+            for ($closedPosition = 0; $closedPosition -lt $closedSkippedPaths.Count; $closedPosition++) {
+                $unbackedFacts = @(Get-ClosedIterationUnbackedClaimFacts -IterationDirectory $closedSkippedPaths[$closedPosition] -ProjectRoot $resolvedProjectPath)
+                if ($unbackedFacts.Count -eq 0) { continue }
+                $closedUnbackedCount++
+                Write-Host ("[validator-scope] closed-iteration history: {0} claims closure and its review, retro or gate file does not back the claim: {1} (shown, not judged; -IncludeClosed makes each an error)" -f $closedSkippedKeys[$closedPosition], ($unbackedFacts -join '; '))
+            }
         }
     }
     Write-Host $scopeBanner
+    # The banner's count is the iterations in scope. When some were left out, the numbers are given as they are.
+    if (($closedSkippedCount + $frozenLeftOutCount) -gt 0) {
+        Write-Host ("[validator-scope] iterations: {0} in scope, {1} judged, {2} left out as closed ({3} with a closure claim its review, retro or gate file does not back), {4} left out as frozen" -f $inScopeCount, $targets.Count, $closedSkippedCount, $closedUnbackedCount, $frozenLeftOutCount)
+        if ($targets.Count -eq 0) {
+            $script:ValidatorNothingJudgedLine = "[validator-scope] no iteration was judged by this run: {0} in scope, {1} left out as closed, {2} left out as frozen. Its exit code speaks for the project-level checks only." -f $inScopeCount, $closedSkippedCount, $frozenLeftOutCount
+        }
+    }
     $script:ValidatorMode = if ($validatorScoped) { 'scoped' } else { 'unscoped' }
     $script:ValidatorIterationsValidated = $targets.Count
 
@@ -6235,6 +6398,19 @@ try {
     if ($closedSealErrors.Count -gt 0) {
         foreach ($sealError in $closedSealErrors) { Write-Host ("FAIL [trust-hardening] closed-iteration-edited: {0}" -f $sealError) -ForegroundColor Red }
         Write-ValidatorSummaryAndExit -ProjectRoot $resolvedProjectPath -ExitCode 1 -HardWarnings $closedSealErrors.Count -FailureRule 'closed-iteration-edited' -FailureMessages @($closedSealErrors)
+    }
+    # Feature 207 iteration 002 T004 (FR-062): the deployed-machinery check (W43) is part of judging an iteration's review
+    # record, so in a scoped run it used to reach the run through the closed iterations that run judged. Those are left
+    # out now, and the check must not go with them: a hand-edited validator is a reason to distrust the run, whichever
+    # iterations it judges. So a scoped run that left a closed iteration out runs the check once, for the run. Its reach
+    # is what it was: runs that never judged a closed iteration are not changed by this.
+    if ($validatorScoped -and $closedSkippedCount -gt 0) {
+        $deployedIntegrityErrors = New-Object System.Collections.Generic.List[string]
+        Test-DeployedExtensionIntegrity -ProjectRoot $resolvedProjectPath -Errors $deployedIntegrityErrors
+        if ($deployedIntegrityErrors.Count -gt 0) {
+            foreach ($integrityError in $deployedIntegrityErrors) { Write-Host ("FAIL [trust-hardening] deployed-extension-modified: {0}" -f $integrityError) -ForegroundColor Red }
+            Write-ValidatorSummaryAndExit -ProjectRoot $resolvedProjectPath -ExitCode 1 -HardWarnings $deployedIntegrityErrors.Count -FailureRule 'deployed-extension-modified' -FailureMessages @($deployedIntegrityErrors)
+        }
     }
     # W47: the tree-vs-ledger cross-check - source written where the state STOOD, not where it moved.
     # Runs BEFORE the team-composition exit: unauthorized code must not hide behind a config failure.
@@ -6363,7 +6539,11 @@ try {
             $proj = $using:resolvedProjectPath
             $passNoCacheRead = $using:propagatedNoCacheRead
             try {
-                $argList = @('-NoProfile', '-NoLogo', '-File', $script, '-ProjectPath', $proj, '-IterationPath', $iter, '-NoParallel')
+                # Feature 207 iteration 002 T004: -IncludeClosed, always. The parent has already decided which iterations
+                # this run judges (the closed filter ran above); a worker is given one of them by name and must judge
+                # it. Without the switch the child left a closed iteration out as history and wrote no result, so a run
+                # with -IncludeClosed failed every closed iteration with a worker error.
+                $argList = @('-NoProfile', '-NoLogo', '-File', $script, '-ProjectPath', $proj, '-IterationPath', $iter, '-NoParallel', '-IncludeClosed')
                 if ($passNoCacheRead) { $argList += '-NoCacheRead' }
                 $out = & pwsh @argList 2>&1 | Out-String
                 [pscustomobject]@{

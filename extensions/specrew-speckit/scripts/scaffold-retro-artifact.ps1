@@ -618,6 +618,7 @@ try {
             -IterationDirectory $resolvedIterationDirectory `
             -PassThru `
             -SummaryOnly `
+            -KeepAccepted `
             -DryRun:$DryRun
     )
     if ($LASTEXITCODE -ne 0) { throw "reviewer-artifact scaffold exited with code $LASTEXITCODE" }

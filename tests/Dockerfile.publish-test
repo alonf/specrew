@@ -46,8 +46,11 @@ RUN apt-get update \
 
 # GitHub CLI (gh). Baseline v0.27.6 `specrew init`'s dependency check lists gh under
 # "Missing required dependencies" and ABORTS when it is absent, despite labelling it
-# "optional but recommended" — so gh is effectively required to reach init's project
-# scaffolding. Installed from GitHub's official apt repository.
+# "optional but recommended" — so for that baseline, and for every release up to
+# 0.40.0-beta44, gh is effectively required to reach init's project scaffolding. From
+# Feature 207 (FR-073) a missing gh is reported as optional and init goes on; this image
+# keeps gh because it also runs those earlier releases. Installed from GitHub's official
+# apt repository.
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
         -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \

@@ -17,6 +17,51 @@
       "mode": "bounded-parallel",
       "max_parallel": 4,
       "suites": 135
+    },
+    {
+      "source": "ci",
+      "run": 52047007233,
+      "commit": "bb6dde2d1fdc31f0eaf1f9434beb096b18531c85",
+      "started_at": "2026-12-27T02:52:54Z",
+      "mode": "shard 2 of 3, ubuntu",
+      "suites": 1,
+      "note": "one row only, a single measurement and no median: tests/integration/lifecycle-walk-layer1.tests.ps1 (207 iteration 002 T012)"
+    },
+    {
+      "source": "ci",
+      "run": 52051745263,
+      "commit": "9595539773c021d521391e1ed90f6a81a4572efe",
+      "started_at": "2026-12-27T03:38:31Z",
+      "mode": "shard 2 of 3, ubuntu",
+      "suites": 1,
+      "note": "one row only, a single measurement and no median: tests/integration/lifecycle-walk-stored-times.tests.ps1 (207 iteration 002 T017)"
+    },
+    {
+      "source": "ci",
+      "run": 52059704741,
+      "commit": "90b260a7c13c069fc8dab12e698e73229a05fd61",
+      "started_at": "2026-12-27T04:57:34Z",
+      "mode": "shard 2 of 3, ubuntu",
+      "suites": 1,
+      "note": "one row only, a single measurement and no median: tests/integration/review-launch-stale-step-record.tests.ps1 (207 iteration 002 T002), measured before its two warning cases were added"
+    },
+    {
+      "source": "ci",
+      "run": 52209780655,
+      "commit": "dfdc7e6cf5bb0459a7fb14f1b249f0658c2125ca",
+      "started_at": "2026-12-28T02:29:02Z",
+      "mode": "shard 2 of 3, ubuntu",
+      "suites": 1,
+      "note": "one row only, a single measurement and no median: tests/integration/lifecycle-walk-older-beta.tests.ps1 (207 iteration 002 T015), measured with tests/integration/lifecycle-walk-layer1.tests.ps1 running beside it in the same shard; priced in T026 so that the two long walks are not put in one shard"
+    },
+    {
+      "source": "ci",
+      "run": 52228612663,
+      "commit": "ee467f6e9db83205dd78323d794e1795556cb32c",
+      "started_at": "2026-12-28T05:03:31Z",
+      "mode": "shards 2 and 3 of 3, ubuntu",
+      "suites": 4,
+      "note": "four rows, a single measurement each and no median: the four lifecycle walks from one run, the first with the two walks on the stored older project in one shard (tests/integration/lifecycle-walk-older-beta.tests.ps1 397.4, tests/integration/lifecycle-walk-moved-conversation.tests.ps1 390.7) and the first-layer and stored-times walks in another (tests/integration/lifecycle-walk-layer1.tests.ps1 473.8, tests/integration/lifecycle-walk-stored-times.tests.ps1 187.0); these four replace the walks' earlier single measurements above, which were taken beside another walk or before the walk grew (207 iteration 002 T026)"
     }
   ],
   "suites": {
@@ -100,11 +145,16 @@
     "tests/integration/generator-markdown-parity.tests.ps1": 6.4,
     "tests/integration/governed-feature-workshop-controller.tests.ps1": 5.5,
     "tests/integration/host-detection-ux.tests.ps1": 2.0,
+    "tests/integration/lifecycle-walk-layer1.tests.ps1": 473.8,
+    "tests/integration/lifecycle-walk-moved-conversation.tests.ps1": 390.7,
+    "tests/integration/lifecycle-walk-older-beta.tests.ps1": 397.4,
+    "tests/integration/lifecycle-walk-stored-times.tests.ps1": 187.0,
     "tests/integration/multi-host-launch-path.tests.ps1": 16.4,
     "tests/integration/packaged-artifact-deploy.Tests.ps1": 25.9,
     "tests/integration/pending-verdict-stop-artifact.tests.ps1": 71.2,
     "tests/integration/product-domain-multihost.tests.ps1": 1.0,
     "tests/integration/refocus-deploy.tests.ps1": 29.4,
+    "tests/integration/review-launch-stale-step-record.tests.ps1": 145.5,
     "tests/integration/shipped-orchestration-arrival.tests.ps1": 14.5,
     "tests/integration/spec-not-yet-authored.tests.ps1": 7.6,
     "tests/integration/specify-workshop-routing.tests.ps1": 4.1,

@@ -560,6 +560,204 @@
         "source": ".specrew/verification-plan.json"
       },
       "label": "Feature 207 iteration 001, the suites of what the module ships and what specrew update does with it. update-missing-template (E131): update goes on when a project does not have a changed template file or has it empty; a file or an agent someone removed is not restored, and the summary says so; no .squad folder and no GitHub workflow on another forge is created. update-line-endings (E133): a difference only between CRLF and LF is not an edit, also for a retired template; an updated file and the conflict text keep the line endings of the project's file; any other difference stays an edit. init-git-line-ending-settings (E133): init sets core.autocrlf and core.safecrlf in the project's repository only when git has no value for them at any level, each on its own, and says so. charter-line-endings (E133): a crew charter that git wrote again with CRLF is still Specrew's, an edited one is the user's, and none is rewritten only because of its line endings. shipped-agent-history (E124a): the module ships seven agents with a neutral history and no file of Specrew's own team; update and init, -Force included, never write, delete or mark a history the project has; no shipped file holds a real profile path."
+    },
+    {
+      "command_id": "f207-i002-suites",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/unit/item-deferral-real-order.tests.ps1','tests/unit/state-lines-nothing-writes.tests.ps1','tests/integration/review-launch-stale-step-record.tests.ps1','tests/integration/hardening-deferral-one-definition.tests.ps1','tests/integration/validator-scope-closed-iterations.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 720,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002, the suites of the beta45 blockers. A lane of its own from the first task on, so that iteration 001's sealed lanes keep describing iteration 001. Measured on 2026-12-27 outside the review layout, on Windows at UTC+2: item-deferral-real-order 47 to 50 s and state-lines-nothing-writes 10 s, 60 s together, 25% of the 240 s limit before the layout's own overhead. item-deferral-real-order (002 T001, E221, FR-059): a typed deferral of a hardening concern, a task or a requirement, with Claude Code and Codex record shapes, in the hosts' real order (the prompt hook, then the host's record of the message, then the turn end), waits for the host's record and is recorded at the turn end; on Linux and macOS the suite runs itself in a child process with the zone forced to UTC+2 and then in one forced to UTC-5 (T019), on Windows it prints the machine's offset. state-lines-nothing-writes (002 T021, DRIFT-013, FR-072): in an executing iteration of a feature numbered 13, a state.md as the product's own scaffold writes it, and as the task writer leaves it, has no canonical-schema issue: the validator does not demand a phase line or an iteration status line that no writer writes; a line under a wrong label and a missing scaffold field still fail. review-launch-stale-step-record (002 T002, E220, FR-060): in a project whose step record still names the closed iteration while the next iteration's typed approvals are on record through before-implement, the launch check's refusal names that cause and the before-implement sync that ends it, and that sync works; the review command brings the step record up to date by itself and goes at the iteration the work is in; the approval's review budget is written on that iteration's campaign; a refused sync changes no file. About 45 s on Windows before the fixes, measured on 2026-12-27; with the two other suites about 105 s of the 240 s limit. hardening-deferral-one-definition (002 T003, D-8 and D-10, FR-061): a hardening concern the closeout calls open can be deferred by its typed line, and one the closeout does not call open still cannot; from the refused closeout step the typed line is recorded, the row is set and the same sync opens the step; after the deferral the governance check asks for no gate-level reference when every deferred row names a decision of the human, and takes the header verdict as computed or as ready. About 45 s on Windows before the fixes, measured on 2026-12-27; with the three other suites about 150 s of the 240 s limit. The limit is 480 s from 2026-12-27: the four suites measured about 37, 11, 75 and 52 s on Windows after T003, 175 s together, and the stale-step-record suite took 145 s on the CI runner. validator-scope-closed-iterations (002 T004, D-5, FR-062): a governance check scoped to a branch's changes or to a named iteration does not judge a closed iteration, for each of the three reported instances (a retro rule, hardening rows, a review record resting on a run that is no longer current); -IncludeClosed still judges it, a closed iteration named explicitly is reported as history, and an open iteration in the same run is still judged. About 125 s on Windows, measured on 2026-12-27; with the four other suites about 300 s of the 480 s limit. Split on 2026-12-28, before the iteration's first review round: the suites from T005 on are in the lane f207-i002-suites-b. In a neighbour run of that day with other runs beside it the eleven suites took 703 s of the 720 s limit together, and a lane that passes its limit in a review's preflight ends the round before a reviewer starts. These five took 426 s in that run. The limit is unchanged."
+    },
+    {
+      "command_id": "f207-i002-suites-b",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/integration/review-stop-here-after-major.tests.ps1','tests/integration/signoff-after-typed-deferrals.tests.ps1','tests/unit/init-preflight-optional-gh.tests.ps1','tests/integration/workshop-candidates-name-the-created-feature.tests.ps1','tests/integration/scaffold-names-no-person.tests.ps1','tests/unit/review-launch-conversation-file-absent.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 suite (second lane) FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 570,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002, the suites of the beta45 blockers, second lane: split from f207-i002-suites on 2026-12-28, before the iteration's first review round, so that neither lane comes near its limit in a review's preflight. In a neighbour run of that day with other runs beside it these six suites took 277 s; the limit is twice that, rounded up, 570 s. review-stop-here-after-major (002 T005, E219, FR-063): the line a review stop offers for ending the review, typed at the stop of the round that spent the budget with one major finding open and relayed by the review command, ends the review; the stop record carries no count of findings, and the landing compares a count only for a record that carries one; a blocking finding, and a stored record whose count is not the round's, are still refused. About 50 s on Windows, measured on 2026-12-27; with the five other suites about 350 s of the 480 s limit. signoff-after-typed-deferrals (002 T006, E216, FR-064): after the human's typed deferral of every open finding of the last round and the review-record commit, the sign-off sync passes and offers the review sign-off with no partial sign-off line; the preflight-only run reaches the sign-off gate, says what the sync will and writes nothing; a finding still open, one answered with fix, and code changed after the deferral still hold the sign-off. About 120 s on Windows, measured on 2026-12-27; with the six other suites about 470 s, so the limit is 720 s from this suite on. T022 (FR-073), init-preflight-optional-gh, is in this lane too: it loads the init dependency check's helper file and asks which results stop init, without running init - a missing GitHub command-line tool alone does not stop and is printed as optional, a missing or outdated required tool stops. A few seconds. workshop-candidates-name-the-created-feature (002 T023, FR-074): the features that may own an open workshop question are the ones whose spec is still the scaffold and the one the project's feature record names when it has a workshop file, each once; a record that is absent, not JSON or names a folder with no workshop file adds nothing. scaffold-names-no-person (002 T024, FR-075): no file the iteration scaffold writes holds a word of the module author's name. review-launch-conversation-file-absent (002 T026, FR-076): on both paths of the launch check, a before-implement approval whose turn has its ledger row and whose conversation file is not at its path pays for its review rounds and is journaled as unverified; a file at its path that does not hold the message, a turn with no row and a row that names no file stay refused, and so does the shared sender check."
+    },
+    {
+      "command_id": "f207-i002-suites-c",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/integration/signoff-applies-typed-lines.tests.ps1','tests/integration/retro-gap-deferral.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 suite (third lane) FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 370,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002, the suites of the beta45 blockers, third lane: one suite, added on 2026-12-28 with T028 so that f207-i002-suites-b keeps its distance from its limit. signoff-applies-typed-lines (002 T028, FR-078): the review sign-off sync applies the human's stored typed stop lines itself, by the landing the review command uses. A question the crew asked with the review command's --ask, a typed deferral for each of three major findings, no answer in the human's own words and no review command in between: the sync says of each line that it was recorded and offers the review sign-off, with no partial sign-off line; the preflight-only run names each line the sync will apply, gives the answer as things stand, says that the sync's answer can differ and writes nothing. The same with the question also answered in the human's own words. Held: a stop the engine raised because the reviewer changed its frozen copy, with every finding deferred; the crew's question with one finding still open, the refusal naming it. Not applied: a line stored for another review, a stored line that no typed message stands behind, and lines typed at a stop that has since been closed. retro-gap-deferral (002 T029, FR-079; 002 T030, FR-080), added the same day: a Gap Ledger line that names a requirement and a finding accepts the human's typed deferral of either, the finding's only by an entry that names that finding; the typed requirement deferral is accepted when every task that traces the requirement is done, its decision says so, and with the tasks done only in an earlier iteration it is for the active one. Pinned: a line that names one of the two keeps its rule and its message, open work in an earlier iteration is deferred there, a done task is still refused. Measured on 2026-12-28 outside the review layout, on Windows: signoff-applies-typed-lines 178 to 182 s in two runs, one with another suite running beside it, and the limit was set to twice that, rounded up, 370 s; retro-gap-deferral 24 to 25 s in three runs, so the lane stands near 205 of 370 s."
+    },
+    {
+      "command_id": "f207-i002-walk",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/integration/lifecycle-walk-layer1.tests.ps1','tests/integration/lifecycle-walk-stored-times.tests.ps1','tests/unit/time-parse-outside-readers.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 walk FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 1500,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002 T012 (FR-048, SC-003), the lifecycle walk's first layer, in a lane of its own. One tiny feature is taken through the whole lifecycle in a temporary project with a private home: specrew start without a launch, the real hook deployer, then each turn in the hosts' real order (the deployed prompt hook with the host's recorded payload, the host's record of the message, the agent's steps with the project's deployed scripts, the turn end), on Claude Code and on Codex record shapes, one process per host, side by side. No real host or reviewer program can start: the driver writes a stand-in for both, gives the walk a PATH with no other reviewer on it, and proves it with the review runtime's own resolver. Approvals are typed as the product offers them and read back from stored records only (the session record and the pending-verdict artifact); a sync's printed success and a preflight-only run are never the evidence. On Linux and macOS the Codex walk's process is started with the zone forced to UTC+2 and the Claude Code walk's with the zone forced to UTC-5 (T019, FR-070: east and west); on Windows each walk prints the machine's offset. Reached on Windows: all nine boundaries (specify, clarify, plan, tasks, before-implement, review-signoff with a review round by the product's review command and the stand-in reviewer, retro, iteration-closeout, feature-closeout). Reached on a Linux with no cgroup the review runtime may use (an ordinary CI runner, WSL): five boundaries, the build, and the sign-off's refusal; the product refuses the round before a reviewer starts, the walk asserts that refusal from stored records, and its last line names the four boundaries it did not reach. Measured on 2026-12-27 outside the review layout: on Windows at UTC+2, 434 s with the two walks side by side, 82 assertions on each host, 29% of the 1500 s limit before the layout's own overhead, each walk running 32 hooks, a prompt hook at 4.6 s and a turn-end hook at 9.4 s on average through the deployed command; on Linux in WSL, 157 s, 60 and 61 assertions, 24 hooks a walk. T017 (FR-070), the stored-times suite, is in this lane too: through the same driver it holds the hook journal during one message, frees it for the next, and reads the health record's two lines as text; the time the recovered line carries forward must be the same instant, stored as UTC. On Linux and macOS it runs east of UTC, west of UTC and at UTC, side by side; on Windows in the machine's zone. About 75 s on Windows. T019 (FR-070), time-parse-outside-readers, is in this lane too: it reads the scripts of the authority and hook path as syntax trees and fails when a place outside the reading functions turns something into a date and is not in its reviewed list of 14 lines; a new place fails the suite and the message says what to do. A few seconds."
+    },
+    {
+      "command_id": "f207-i002-walk-older",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/integration/lifecycle-walk-older-beta.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 walk on a stored older project FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 1500,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002 T015 (FR-048), the lifecycle walk on a stored project of an older release, in a lane of its own (the walk lane is not raised). tests/fixtures/beta44 holds a project as the released 0.40.0-beta44 left it after one whole feature, as plain files; the suite lays it down in a temporary folder with the git state made there, puts this tree's scripts over it, and the walk's first layer takes a second feature through the lifecycle on Claude Code's record shape, with the workshop settled at intake. The project carries a step record left at the older feature's last approval, a closed iteration on a branch that was never merged, and, added by hand, an older iteration that was accepted and never closed; an installed module older than the project is made at test time, first on the module path, and must not be loaded. Private home; no real host or reviewer program can start. Measured on Windows: about 660 s with other runs beside it. Split on 2026-12-28, before the iteration's first review round: the walk with the conversation file moved is in the lane f207-i002-walk-moved. Run alone in the review's layout on a quiet machine, the two walks took 1306 s of this lane's 1500 s together, and a lane that passes its limit in a review's preflight ends the round before a reviewer starts. The limit is unchanged."
+    },
+    {
+      "command_id": "f207-i002-walk-moved",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; foreach ($s in @('tests/integration/lifecycle-walk-moved-conversation.tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f207 i002 walk with the conversation file moved FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
+      ],
+      "timeout_seconds": 1320,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 002 T026 (FR-076), the lifecycle walk with the conversation file moved away, in a lane of its own: split from f207-i002-walk-older on 2026-12-28, before the iteration's first review round. On the stored project of the older release (tests/fixtures/beta44) a second feature is walked to the end of its build, the conversation file is moved away and a new conversation starts; the review round still starts, the before-implement approval it cannot check is journaled as unverified, and on Windows the round and the four crossings to the feature closeout go through in the new conversation; on a Linux with no cgroup the walk ends where the review runtime refuses, after the approval was accepted. Measured on Windows: about 500 s alone outside the review's layout; in the layout the two walks of the undivided lane took 1306 s together, half of that is 653 s, and the limit is twice that, rounded up, 1320 s. Private home; no real host or reviewer program can start."
     }
   ]
 }

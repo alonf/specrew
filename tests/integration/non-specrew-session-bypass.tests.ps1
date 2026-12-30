@@ -217,8 +217,10 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# Feature 207 iteration 002 T004 (FR-062): a closed iteration is judged only with -IncludeClosed. The fixture iteration
+# is complete, and the warnings asserted below come from judging it.
 $validatorOutput = @(
-    pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $projectRoot -IterationPath $iterationPath -NoParallel -NoCacheRead 2>&1
+    pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $projectRoot -IterationPath $iterationPath -IncludeClosed -NoParallel -NoCacheRead 2>&1
 )
 $validatorText = ($validatorOutput | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
 if ($LASTEXITCODE -ne 0) {

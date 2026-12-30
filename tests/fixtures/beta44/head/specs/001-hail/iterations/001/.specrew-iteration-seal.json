@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "feature": "001-hail",
+  "iteration": "001",
+  "sealed_at": "2026-12-27T20:01:06.0913311+00:00",
+  "sealed_files": [
+    {
+      "path": "code-map.md",
+      "sha256": "5e56e63241ff23fa64741859cdeb27edfcc1e86457eee532040f8eec2ad39aa0"
+    },
+    {
+      "path": "coverage-evidence.md",
+      "sha256": "9ad650d80a5618e233737ade4dd8a4f4fc0e2291bcd77ff1783e04d90097b352"
+    },
+    {
+      "path": "dashboard.md",
+      "sha256": "2838390d502bc63e283ca2405bba1238c26aa6e76aa7b33be9a8f1a7946893c2"
+    },
+    {
+      "path": "dependency-report.md",
+      "sha256": "16d32b277be6464dff15f5f8118fc149b55900791b48f2c5dd455a814e31eac5"
+    },
+    {
+      "path": "design-analysis.md",
+      "sha256": "485800543d8ca5b869181799fd6cf040e37c983edefbfaf7ae71017b499f5202"
+    },
+    {
+      "path": "drift-log.md",
+      "sha256": "c71316cb66002771a80af413bb6a081a67c42c549c9fd66442b5e92c8eebe98e"
+    },
+    {
+      "path": "plan.md",
+      "sha256": "6a35b0531b3098bf9a4f07b53c0eed6ff6dbb7a0171b17bc49765aa525c0352a"
+    },
+    {
+      "path": "quality/hardening-gate.md",
+      "sha256": "3962e8547165264a0fea7051cf01eba4cd59a9ece83ec6246efc10d6f8ddf848"
+    },
+    {
+      "path": "quality/mechanical-findings.json",
+      "sha256": "9b39b91d2bcf0c092b93c3eefa9795db61ae19e1515bca2aaa8c9f9035d844b5"
+    },
+    {
+      "path": "quality/quality-evidence.md",
+      "sha256": "a45499bc2141e1d7fd7764077c37c57747258b2cd4837b42c164fd9fc712ed0b"
+    },
+    {
+      "path": "retro.md",
+      "sha256": "529859b265c238aaaa8db294284d3e44bdcf9b0319f8b7333171ceb1a2c52d42"
+    },
+    {
+      "path": "review-diagrams.md",
+      "sha256": "ed9feb30c443c42f249e0d54315c54bb6b48ca80fde3f9c2aeb574c3786f62f9"
+    },
+    {
+      "path": "review-signoff-listing.json",
+      "sha256": "be2e773bb418e914ed886e69f2d2b0519128407cbca82890e8d4fe7d50238007"
+    },
+    {
+      "path": "review.md",
+      "sha256": "c31db29544b2540e6d4274ffd691d47b39b13b07bf9e720502cab56ca6c1b891"
+    },
+    {
+      "path": "reviewer-index.md",
+      "sha256": "05b491ad4e755394e66298e5fbcf3ca3a7feb2e1d3f41506fac13df975b92dc8"
+    },
+    {
+      "path": "state.md",
+      "sha256": "ac377f352fa3b272709ae9b532ec2fbea9d5f9972638e6ef3df59999dedb7413"
+    }
+  ],
+  "source": "iteration-closeout-authorization"
+}

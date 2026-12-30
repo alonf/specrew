@@ -108,3 +108,72 @@ Describe 'DRIFT-006 a run does not divert the files it just created' {
         finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+
+Describe 'Feature 207 iteration 002 T010: the retro scaffold writes no draft beside an accepted reviewer artifact (FR-068)' {
+    # D-6, and the lifecycle walk's finding (d): the review stage writes the five reviewer artifacts, the review is accepted,
+    # and the retro stage's scaffold then runs the reviewer scaffold again. The project has moved on since the review (the
+    # review record alone is a new commit), so what the generator would write now differs from what was accepted, and it
+    # left five .pending drafts beside the retrospective. The staleness check then counted the drafts as changed source.
+    It 'leaves the accepted reviewer artifacts as they are and writes no .pending file' {
+        $f = New-AcceptedIteration
+        try {
+            $names = @('code-map.md', 'coverage-evidence.md', 'dependency-report.md', 'review-diagrams.md', 'reviewer-index.md')
+            # The review stage's own run writes the five.
+            & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1') `
+                -IterationDirectory $f.Iteration *> $null
+            $LASTEXITCODE | Should -Be 0
+            # What the review accepted is no longer what the generator would write.
+            $accepted = @{}
+            foreach ($name in $names) {
+                $path = Join-Path $f.Iteration $name
+                $accepted[$name] = (Get-Content -LiteralPath $path -Raw -Encoding UTF8) + "`nAccepted at the review.`n"
+                [IO.File]::WriteAllText($path, $accepted[$name], [Text.UTF8Encoding]::new($false))
+            }
+            # The retrospective is absent when the retro stage begins.
+            [IO.File]::Delete((Join-Path $f.Iteration 'retro.md'))
+            $said = @(& pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/scaffold-retro-artifact.ps1') `
+                    -IterationDirectory $f.Iteration 2>&1 | ForEach-Object { [string]$_ })
+            $LASTEXITCODE | Should -Be 0 -Because ($said -join "`n")
+            (Test-Path -LiteralPath (Join-Path $f.Iteration 'retro.md') -PathType Leaf) | Should -BeTrue -Because 'the retrospective itself is scaffolded'
+            @(Get-Pending -IterationDirectory $f.Iteration) | Should -BeNullOrEmpty -Because 'the retro stage has nothing to say about the review''s accepted evidence'
+            foreach ($name in $names) {
+                (Get-Content -LiteralPath (Join-Path $f.Iteration $name) -Raw -Encoding UTF8) | Should -BeExactly $accepted[$name] -Because "$name is accepted evidence"
+            }
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'run twice in a row, leaves no reviewer draft either time' {
+        $f = New-AcceptedIteration
+        try {
+            $retroScaffold = Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/scaffold-retro-artifact.ps1'
+            & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/scaffold-reviewer-artifacts.ps1') `
+                -IterationDirectory $f.Iteration *> $null
+            foreach ($name in @('code-map.md', 'coverage-evidence.md', 'dependency-report.md', 'review-diagrams.md', 'reviewer-index.md')) {
+                [IO.File]::AppendAllText((Join-Path $f.Iteration $name), "`nAccepted at the review.`n", [Text.UTF8Encoding]::new($false))
+            }
+            [IO.File]::Delete((Join-Path $f.Iteration 'retro.md'))
+            foreach ($run in 1, 2) {
+                & pwsh -NoProfile -NonInteractive -File $retroScaffold -IterationDirectory $f.Iteration *> $null
+                $LASTEXITCODE | Should -Be 0 -Because "run $run"
+                # The second run finds the retrospective of the first and leaves its own draft of that one file beside it
+                # (the writer that never overwrites); that is not a reviewer artifact and FR-068 does not name it.
+                @(Get-Pending -IterationDirectory $f.Iteration | Where-Object { $_ -ne 'retro.md.pending' }) | Should -BeNullOrEmpty -Because "run $run"
+            }
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'still writes a reviewer artifact that is missing when the retro stage begins (pinned)' {
+        $f = New-AcceptedIteration
+        try {
+            [IO.File]::Delete((Join-Path $f.Iteration 'retro.md'))
+            & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/scaffold-retro-artifact.ps1') `
+                -IterationDirectory $f.Iteration *> $null
+            $LASTEXITCODE | Should -Be 0
+            (Test-Path -LiteralPath (Join-Path $f.Iteration 'code-map.md') -PathType Leaf) | Should -BeTrue
+            @(Get-Pending -IterationDirectory $f.Iteration) | Should -BeNullOrEmpty
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}

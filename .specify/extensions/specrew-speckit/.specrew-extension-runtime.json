@@ -212,7 +212,7 @@
     },
     {
       "path": "refocus/iteration-closeout.md",
-      "sha256": "ca307c418130ec518d412e94ce4e2dc765796c76bdbcb845565d8080659b7f5e"
+      "sha256": "77e74a94eb5066051a54c2d793f6207b4595745e038e34461344f6c073d6b0cf"
     },
     {
       "path": "refocus/plan.md",
@@ -400,7 +400,7 @@
     },
     {
       "path": "scripts/scaffold-iteration-artifacts.ps1",
-      "sha256": "ec7cc3af742e185a3e85a8be973acdadd3277ef74d58c44c22e0a7b06c1c53db"
+      "sha256": "229d0b889a024f7adf358540049d6793d3a9fa9dc8be523488e6cd6d146c59fd"
     },
     {
       "path": "scripts/scaffold-iteration-plan.ps1",
@@ -408,7 +408,7 @@
     },
     {
       "path": "scripts/scaffold-retro-artifact.ps1",
-      "sha256": "5732d6d276f1a407661a50592908a26ff3fd067c84603d976b6abce5c71650b1"
+      "sha256": "8f486561353d4b983cd52380fab7438dff0c4a12c94503fbfba45acf2b08076e"
     },
     {
       "path": "scripts/scaffold-review-artifact.ps1",
@@ -416,11 +416,11 @@
     },
     {
       "path": "scripts/scaffold-reviewer-artifacts.ps1",
-      "sha256": "ee56dff84b45109c04f825e11cb4524ab8c1a70523bd1f7a9dca3e9421bc5827"
+      "sha256": "ceb744fe4ea0534bc54f7fc412b96b6b7e254a28f489ff3a1646f3d8f6128e6c"
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "36d66b3a523500146415fc32f17b99019e6f05bb5f822520b4b5128795a8faad"
+      "sha256": "ff30bdb4ab742d7499fa6545616801cbb676212cfd0fb59b584ee73dcc668136"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -432,7 +432,7 @@
     },
     {
       "path": "scripts/specrew-conformance-provider.ps1",
-      "sha256": "234adebf21b416a763e3a805132e2bfc9fc2f3c14f48ab74f1aeb68e6c4e18c9"
+      "sha256": "92feafc70e120344e5ee14a321618df037995a7af1d5f4e4c623b6846f6a7558"
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
@@ -440,7 +440,7 @@
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "46d72ff2f2abe06bcf63597a6ee040ed0125cd75c07d607c9674e1ead57885b0"
+      "sha256": "84bb9bb1a406e0883c45ed4583e54ecf14f8a39b83b842583bb4b6c0c83852ef"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
@@ -468,7 +468,7 @@
     },
     {
       "path": "scripts/validate-governance.ps1",
-      "sha256": "6ecdbff1462566c59879034bb95ea59758a67167f97763bd128f32110088adb7"
+      "sha256": "6d0194f6983b56d1933636d16b7259ec08f70a9e13b7be84a9ce0b814a3dfe2c"
     },
     {
       "path": "scripts/validate-versions.ps1",

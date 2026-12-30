@@ -4161,6 +4161,54 @@ function Add-SpecrewLegacyAuthorizationAcceptance {
     return $row
 }
 
+function Get-SpecrewAuthorizationAbsentConversationRow {
+    # Feature 207 iteration 002 T026 (FR-076; drift log DRIFT-036 and DRIFT-043): the ledger row of a typed turn whose
+    # conversation file is NOT AT ITS PATH, or $null. The row is the one Resolve-SpecrewAuthorizationSender reads the sender
+    # through: the turn's last row that names a conversation file. Not at its path means exactly that. A file that is there
+    # and does not hold the message is not this case, and neither is a turn with no row or a row that names no file: each
+    # of those is still answered by the full check. Only the review launch asks this (review-campaign-orchestrator.ps1,
+    # Test-ReviewCampaignAbsentConversationBudgetSource); the boundary matcher and the stop lines never do. A ledger that
+    # cannot be read answers $null, so the full check decides.
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][AllowEmptyString()][string]$TurnIdentity)
+    if ([string]::IsNullOrWhiteSpace($TurnIdentity)) { return $null }
+    $row = $null
+    try {
+        $ledger = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot ([IO.Path]::GetFullPath($ProjectRoot))
+        if (-not [IO.File]::Exists($ledger)) { return $null }
+        foreach ($line in [IO.File]::ReadAllLines($ledger)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            $entry = $null
+            try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
+            if ($null -eq $entry -or -not $entry.PSObject.Properties['turn_id'] -or [string]$entry.turn_id -cne $TurnIdentity.Trim()) { continue }
+            if ($entry.PSObject.Properties['transcript_path'] -and -not [string]::IsNullOrWhiteSpace([string]$entry.transcript_path)) { $row = $entry }
+        }
+        if ($null -eq $row) { return $null }
+        $path = [string]$row.transcript_path
+        if ([IO.File]::Exists($path) -or [IO.Directory]::Exists($path)) { return $null }
+    }
+    catch { return $null }
+    return $row
+}
+
+function Add-SpecrewAbsentConversationAcceptance {
+    # Feature 207 iteration 002 T026 (FR-076): the review launch went on with a before-implement approval it could not
+    # check, because the conversation file its turn's ledger row names is not at its path. That is an unprotected path:
+    # journaled with the unverified approvals (.specrew/runtime/authorization-sender-unverified.jsonl), which the status
+    # health line counts, under the turn, the authorization and the host the row names. A write that fails throws, and the
+    # caller then does not accept.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$TurnIdentity, [AllowNull()][AllowEmptyString()][string]$AuthorizationId,
+        [AllowNull()][AllowEmptyString()][string]$Purpose, [AllowNull()][AllowEmptyString()][string]$HostKind, [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')))
+    $root = [IO.Path]::GetFullPath($ProjectRoot)
+    $row = [pscustomobject][ordered]@{ turn_identity = $TurnIdentity.Trim(); sender = 'unverified'; accepted = $true; reason = 'conversation-file-absent'
+        authorization_id = [string]$AuthorizationId; peer_name = ''; peer_address = ''; record_uuid = ''; purpose = [string]$Purpose
+        host_kind = ([string]$HostKind).Trim().ToLowerInvariant(); checked_at = $NowUtc }
+    $runtime = Join-Path $root '.specrew/runtime'
+    [IO.Directory]::CreateDirectory($runtime) | Out-Null
+    Add-Content -LiteralPath (Join-Path $runtime 'authorization-sender-unverified.jsonl') -Value ($row | ConvertTo-Json -Compress) -Encoding UTF8 -ErrorAction Stop
+    return $row
+}
+
 function Test-SpecrewAuthorizationRecordSender {
     # Feature 203 T013 (B5F-066; maintainer ruling 2026-11-12): the check every store reader runs before it hands an
     # authorization to the place that uses it, so no place can skip it and a new reader gets it by calling this. $true when
@@ -4695,7 +4743,9 @@ function Get-SpecrewStopAnswerAuthorizations {
     # its recorded hash, or that is not the human's, is not authority and is skipped. Given -CampaignId (iteration review
     # round B finding 4), a line bound to another campaign's stop on the same run ID is not returned.
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$RunId, [AllowEmptyString()][string]$CampaignId = '')
+    # -ReadOnly (feature 207 iteration 002 T028): the same lines, by the same checks, for a reader that only looks (the
+    # preflight-only sign-off sync): the sender check stores nothing and prints nothing.
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$RunId, [AllowEmptyString()][string]$CampaignId = '', [switch]$ReadOnly)
     $directory = Join-Path (Get-SpecrewStopAnswerRoot -ProjectRoot $ProjectRoot) $RunId
     if (-not [IO.Directory]::Exists($directory)) { return @() }
     $answers = foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json')) {
@@ -4708,7 +4758,7 @@ function Get-SpecrewStopAnswerAuthorizations {
         if (-not [string]::IsNullOrWhiteSpace($CampaignId) -and [string]$fact.campaign_id -cne $CampaignId) { continue }
         if (-not [string]::IsNullOrWhiteSpace([string]$fact.spent_at)) { continue }
         # Feature 203 T013 (B5F-066): used only when the human typed it.
-        if (-not (Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $fact -Purpose 'stop answer')) { continue }
+        if (-not (Test-SpecrewAuthorizationRecordSender -ProjectRoot $ProjectRoot -Record $fact -Purpose 'stop answer' -ReadOnly:$ReadOnly)) { continue }
         $fact | Add-Member -NotePropertyName path -NotePropertyValue $file -Force
         $fact
     }
@@ -4781,7 +4831,10 @@ function Invoke-SpecrewItemDeferralLanding {
             $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $root -TurnIdentity (& $field 'turn_identity') -Purpose 'item deferral' -HostKind (& $field 'host_kind') -NoRecord
             if (-not [bool]$sender.accepted -and [string]$sender.reason -ceq 'turn-not-found') {
                 $observed = $null
-                try { $observed = [DateTimeOffset]::Parse((& $field 'observed_at'), [Globalization.CultureInfo]::InvariantCulture) } catch { $observed = $null }
+                # Feature 207 E221: the capture's time is read as an instant. ConvertFrom-Json hands a "Z" time back as a date
+                # object; cast to text it has no zone, and parsed again it was read as local time, so east of UTC a capture
+                # written this second looked hours old and was refused instead of waiting for the host's record.
+                try { $observed = if ($null -ne $fact -and $fact.PSObject.Properties['observed_at']) { ConvertTo-SpecrewAuthorityInstant -Value $fact.observed_at } else { $null } } catch { $observed = $null }
                 if ($null -ne $observed -and ($now - $observed).TotalMinutes -lt 30) { $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the message is not recorded yet' }) | Out-Null; continue }
             }
             $outcome = 'landed'; $why = ''; $result = $null
@@ -4951,6 +5004,11 @@ function Write-SpecrewDeferDecisionEntry {
         $authorizationRef = 'typed-item-deferral:' + $hash.Substring(0, 32)
         $title = 'Deferred {0} {1} to {2} (typed by the human)' -f $itemKind, $item, $destination
         $rationale = 'the human typed this deferral; Specrew wrote this entry from the captured line.'
+        # Feature 207 iteration 002 T030 (FR-080): a requirement deferred with its tasks done. The entry says so, so that it
+        # and the plan's done tasks read together: what is deferred is a gap, not open work.
+        if ($itemKind -ceq 'requirement' -and (& $field 'item_state') -ceq 'tasks-done') {
+            $rationale = ('the human typed this deferral when every task that traces {0} was done, so what is deferred is a gap in the requirement and not open work; Specrew wrote this entry from the captured line.' -f $item)
+        }
     }
     # Feature 207 E210 (reopened after round 12): no value with a character a reader may not see, as every ledger writer refuses.
     if ((Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $item) -or (Test-SpecrewDeferLedgerTextHasIgnorableCharacter -Text $destination) -or

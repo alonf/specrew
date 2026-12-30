@@ -1,0 +1,6 @@
+claims:
+  - feature_id: "001-hail"
+    claimed_by: "owner@machine"
+    claim_start_time: "2026-12-27T19:56:14Z"
+    last_refresh_time: "2026-12-27T20:00:42Z"
+    branch_name: "001-hail"

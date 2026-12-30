@@ -53,6 +53,71 @@ effort_unit: "story_points"
 # was closed (2026-07-02) so it is grandfathered at 20; iterations 001-009 validate against their own
 # plan capacity. CLOSED 2026-07-26 at F-198 iteration 009 closeout: the
 # f197-i010-cap-revert-obligation restored the global default.
+#
+# OVERRIDE 5 (2026-12-26, F-207 iteration 002): raised 20 -> 21 on the maintainer's decision. Asked
+# how large iteration 002 may be, they chose "21 points" over "Stay at 20" and "24 points, everything"
+# (the reviewer session's question dialog, answer read at 14:20 local on 2026-12-26, relayed; the words
+# are in specs/207-show-stopper-fixes/spec.md, Amendment 3). The plan is 20.5: the blockers 0.40.0-beta44
+# met on real projects, the automated walk, and the UTC rule on the authority path. The validator
+# refuses a plan of 20.5 under a default of 20, and refuses a plan capacity that differs from this
+# value, so the decision is recorded here. It covers F-207 iteration 002 only. Closed iterations
+# validate against their own plan capacity. OBLIGATION f207-i002-cap-revert-obligation: restore 20
+# when F-207 iteration 002 closes.
+#
+# OVERRIDE 6 (2026-12-27, F-207 iteration 002): raised 21 -> 21.25 on the maintainer's decision, typed
+# in the crew's window at about 00:40 local on 2026-12-27: the fix for iteration 002's DRIFT-013 joins
+# at 0.5 points, "raising the iteration cap to 21.25" (the words are in
+# specs/207-show-stopper-fixes/spec.md, the seventh decision). The plan is 21.25. It covers F-207
+# iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002 closes.
+#
+# OVERRIDE 7 (2026-12-27, F-207 iteration 002): raised 21.25 -> 21.75 on the maintainer's decision, typed
+# in the reviewer session's window at 21:50:43 local on 2026-12-27 and relayed with that time: the fix
+# for init stopping without the GitHub command-line tool joins at 0.5 points (the question and the
+# words are in specs/207-show-stopper-fixes/spec.md, the ninth decision). The plan is 21.75. It covers
+# F-207 iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002
+# closes.
+#
+# OVERRIDE 8 (2026-12-27, F-207 iteration 002): raised 21.75 -> 22.25 on the maintainer's decision, typed
+# in the reviewer session's window at 23:34:47 local on 2026-12-27 and relayed with that time: the fix
+# for the specify refusal's line doing nothing on a second feature joins at 0.5 points (the question
+# and the words are in specs/207-show-stopper-fixes/spec.md, the tenth decision). The plan is 22.25. It
+# covers F-207 iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration
+# 002 closes.
+#
+# OVERRIDE 9 (2026-12-28, F-207 iteration 002): raised 22.25 -> 22.75 on the maintainer's decision, typed
+# in the reviewer session's window at 03:16:49 local on 2026-12-28 and relayed with that time: two items
+# join at 0.25 points each, the scaffolded drift log that names a person and the case file of the
+# upgrade walk (the question and the word are in specs/207-show-stopper-fixes/spec.md, the twelfth
+# decision). The plan is 22.75. It covers F-207 iteration 002 only. The obligation above is unchanged:
+# restore 20 when F-207 iteration 002 closes.
+#
+# OVERRIDE 10 (2026-12-28, F-207 iteration 002): raised 22.75 -> 23.25 on the maintainer's decision, typed
+# in the reviewer session's window at 03:50:28 local on 2026-12-28 and relayed with that time: of the
+# lighter fix for the records that depend on the conversation file, the review part joins at 0.5 points
+# (the question, the word, its condition and how the condition came out are in
+# specs/207-show-stopper-fixes/spec.md, the thirteenth decision; the workshop part is not built and goes
+# back to the maintainer). The plan is 23.25. It covers F-207 iteration 002 only. The obligation above is
+# unchanged: restore 20 when F-207 iteration 002 closes.
+#
+# OVERRIDE 11 (2026-12-28, F-207 iteration 002): raised 23.25 -> 24.5 on the maintainer's decision, typed
+# in the reviewer session's window at 16:14:49 local on 2026-12-28 and relayed with that time: after the
+# first review round two items join, the text fix at 0.25 points (the review stop says what applies a typed
+# line) and the behaviour fix at 1.0 (the review sign-off sync applies the stored typed stop lines itself);
+# the questions and the word are in specs/207-show-stopper-fixes/spec.md, the fourteenth decision. The plan
+# is 24.5. It covers F-207 iteration 002 only. The obligation above is unchanged: restore 20 when F-207
+# iteration 002 closes.
+#
+# OVERRIDE 12 (2026-12-28, F-207 iteration 002): raised 24.5 -> 25.5 on the maintainer's decision, typed
+# in the reviewer session's window at 17:03:36 local on 2026-12-28 and relayed with that time: two items
+# join at 0.5 points each, so that a gap the review found in a requirement whose tasks are done can be
+# deferred (the governance check accepts the finding's deferral for a line that names both; the typed
+# requirement deferral is accepted when the tasks are done); the question and the word are in
+# specs/207-show-stopper-fixes/spec.md, the fifteenth decision. The plan is 25.5. It covers F-207
+# iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002 closes.
+#
+# CLOSED 2026-12-30 at F-207 iteration 002 closeout: the f207-i002-cap-revert-obligation restored the
+# global default. Iteration 002 keeps its own plan capacity of 25.5 in its plan; the next iteration plans
+# against 20 (its retrospective proposes to plan it at 16 of 20).
 capacity_per_iteration: 20
 
 # Iteration bounding strategy

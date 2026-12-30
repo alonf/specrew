@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "boundary_type": "review-signoff",
+  "recorded_at": "2026-12-27T19:59:44Z",
+  "decision": {
+    "schema_version": "1.0",
+    "decision": "allow",
+    "reason": "records-only-delta-does-not-stale",
+    "message": "Only governance and records files changed since your review, so it still covers your project.",
+    "current_tree_id": "aa0ab7d0eea6236a0ca8a370bcf38da740dbdc9b",
+    "matched_run_id": "run-20261227-195835858-2c1adc96",
+    "anchor_ref": "",
+    "override": null,
+    "evidence_labels": null,
+    "acknowledgement": null,
+    "route": "review-current",
+    "campaign_id": "cmp-001-hail-i001",
+    "render_boundary_packet": false,
+    "render_verdict_marker": false,
+    "gate_allows": true,
+    "ask_narrow_question": false,
+    "implementer_action": "proceed",
+    "reviewed_digest": "",
+    "reviewed_commit": "",
+    "finalization_commit": "",
+    "finding_items": [],
+    "feature_id": "001-hail",
+    "iteration_number": "001"
+  }
+}

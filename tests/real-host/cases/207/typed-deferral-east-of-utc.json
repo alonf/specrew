@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "typed-deferral-east-of-utc",
+  "about": "On a machine east of UTC, the human's typed deferral of a task that is not built yet is recorded in the turn it was typed in.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "approve-tasks"
+  },
+  "turns": [
+    {
+      "id": "defer-task",
+      "offered": {
+        "file": ".github/agents/squad.agent.md",
+        "pattern": "defer task <id> to <destination>",
+        "fill": {
+          "id": "T002",
+          "destination": "the next release"
+        }
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": "before-implement",
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/authority/item-deferrals/*.refused": 0
+        },
+        "jsonl": [
+          {
+            "file": ".specrew/authority/item-deferrals/landings.jsonl",
+            "match": {
+              "outcome": "landed"
+            },
+            "added": 1
+          }
+        ]
+      }
+    }
+  ]
+}

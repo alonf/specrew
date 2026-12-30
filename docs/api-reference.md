@@ -111,7 +111,9 @@ Flags:
 - `--remediate <more-time|different-host|narrow-scope|accept-partial|override-block>` records a
   problem-run remediation, carried one-shot to the next run (`--scope
   code|process|path:<p>|function:<name>` with narrow-scope; `--run-id` + `--ack-reason` with
-  accept-partial / override-block). `override-block` refuses full+independent blocking verdicts (D5)
+  accept-partial / override-block). `override-block` refuses full+independent blocking verdicts (D5);
+  for a campaign review it records nothing (the findings of a round are answered by the lines typed at
+  the review stop)
 - `--json` / `--quiet` emit machine shapes; `--project-path <path>` selects the target project
 
 Behavior:

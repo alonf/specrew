@@ -1,0 +1,38 @@
+{
+  "host_history": {
+    "schema_version": 1,
+    "last_selected_host": "claude",
+    "hosts": {
+      "claude": {
+        "first_used_at": "2026-12-27T19:55:13.9429272Z",
+        "last_used_at": "2026-12-27T19:55:13.9429272Z",
+        "crew_runtime_installed": false,
+        "crew_runtime_path": ""
+      },
+      "cursor": {
+        "first_used_at": null,
+        "last_used_at": null,
+        "crew_runtime_installed": false,
+        "crew_runtime_path": null
+      },
+      "codex": {
+        "first_used_at": null,
+        "last_used_at": null,
+        "crew_runtime_installed": false,
+        "crew_runtime_path": null
+      },
+      "copilot": {
+        "first_used_at": null,
+        "last_used_at": null,
+        "crew_runtime_installed": false,
+        "crew_runtime_path": null
+      },
+      "antigravity": {
+        "first_used_at": null,
+        "last_used_at": null,
+        "crew_runtime_installed": false,
+        "crew_runtime_path": null
+      }
+    }
+  }
+}

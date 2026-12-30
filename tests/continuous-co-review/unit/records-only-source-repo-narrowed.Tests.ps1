@@ -573,4 +573,26 @@ Describe 'records by kind and by named place (round 2 finding, finding-7a5e1b6f0
         ($fromShared -join ',') | Should -BeExactly 'True,False' -Because 'the shared body: the iteration seal is a record, a feature-level file of that name is not'
         ($fromGate -join ',') | Should -BeExactly 'True,False' -Because 'the gate''s fallback body answers the same'
     }
+
+    It 'a scaffold''s .pending draft is read as the file it stands beside, in both bodies (207 iteration 002 T010, FR-068)' {
+        # D-6: a scaffold that finds an accepted record writes its own version beside it as <name>.pending. The draft of a
+        # record counted as source, so five drafts beside a retrospective made an accepted review read as out of date.
+        $drafts = [ordered]@{
+            'code-map.md.pending' = $true; 'coverage-evidence.md.pending' = $true; 'dependency-report.md.pending' = $true; 'review-diagrams.md.pending' = $true
+            'reviewer-index.md.pending' = $true; 'dashboard.md.pending' = $true; 'review.md.pending' = $true; 'retro.md.pending' = $true
+            'quality/hardening-gate.md.pending' = $true
+            # A draft of something that is not a record is not a record, and the name alone is nothing.
+            'plan.md.pending' = $false; 'tool.ps1.pending' = $false; 'quality/check.ps1.pending' = $false; 'custom.pending' = $false; '.pending' = $false
+        }
+        $paths = @($drafts.Keys | ForEach-Object { "specs/001-fixture/iterations/001/$_" })
+        $expected = (@($drafts.Values | ForEach-Object { [string][bool]$_ }) -join ',')
+        $probeFile = Join-Path $script:Temp 'draft-probes.txt'
+        [IO.File]::WriteAllLines($probeFile, [string[]]$paths)
+        $gateOnly = "Set-StrictMode -Version Latest; . '$script:GatePath'; foreach (`$p in [IO.File]::ReadAllLines('$probeFile')) { [string][bool](Test-ReviewCampaignPathIsFeatureProcessRecord -Path `$p -FeatureId '001-fixture' -Comparison ([StringComparison]::OrdinalIgnoreCase)) }"
+        $shared = "Set-StrictMode -Version Latest; . '$script:SharedGovernance'; foreach (`$p in [IO.File]::ReadAllLines('$probeFile')) { [string][bool](Test-SpecrewLifecycleExecutionRecordPath -Path `$p -FeatureId '001-fixture') }"
+        $fromGate = @(& pwsh -NoProfile -NonInteractive -Command $gateOnly 2>&1 | ForEach-Object { [string]$_ })
+        $fromShared = @(& pwsh -NoProfile -NonInteractive -Command $shared 2>&1 | ForEach-Object { [string]$_ })
+        ($fromShared -join ',') | Should -BeExactly $expected -Because ('the shared body, for ' + ($paths -join ', '))
+        ($fromGate -join ',') | Should -BeExactly $expected -Because 'the gate''s fallback body answers the same'
+    }
 }
