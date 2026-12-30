@@ -1,0 +1,217 @@
+# Iteration Plan: 003
+
+**Schema**: v1
+**Spec**: [../../spec.md](../../spec.md)
+**Status**: planning
+**Capacity**: 15.25/20 story_points
+**Started**: 2026-12-31
+**Completed**:
+
+## Scope Summary
+
+Beta46: a review that ends (proposal 224, `proposals/224-a-review-that-ends.md`), and the small items iteration 2
+left (spec.md, Amendment 4, with the maintainer's words and the three decisions of 2026-12-30 and 2026-12-31).
+
+**This iteration is before a release.** Beta46 is cut from it. So its own review runs as reviews run today: a
+product change after its last round asks for another round. What it builds for an iteration that is not before a
+release (fix forward) is proved by suite cases and by three real-host walk cases, not by this iteration's own
+sign-off.
+
+**One new refusal, and no other.** FR-088 refuses the feature closeout, and the sign-off of an iteration marked
+before a release, while a fix is still unreviewed. The maintainer accepted it at 17:55:25 local on 2026-12-30, in
+the reviewer session's window, relayed. Nothing else in this plan adds a refusal, a form or a typed line. If a task
+turns out to need one, the crew stops and brings it to the reviewer session before building anything.
+
+**The three real-host walk cases of FR-098 are built by the CI speed crew**, as the reviewer session arranges. They
+are a dependency of this plan, not this crew's code (T018).
+
+Every fix task follows the two-commit rule: a commit with the failing test and its red count, then the fix. Every
+commit that touches `extensions/specrew-speckit` updates the `.specify` copy and its hash record in the same commit.
+
+| Requirement | Summary | Stories |
+| ----------- | ------- | ------- |
+| FR-081 | A review record's derived block passes the governance check in the project and in a clean checkout of the same commit (B5F-049) | US3 |
+| FR-082 | A plan states once whether its iteration is before a release; a plan that does not say is before a release | US3 |
+| FR-083 | Not before a release: the sign-off opens over a changed tree when every open gating finding is deferred, dropped or has a recorded fix | US3 |
+| FR-084 | A fix is a stored crew fact naming its commit, recorded through the review command and checked by the engine | US3 |
+| FR-085 | "Fixed by the crew, not reviewed" is a third state, named wherever the sign-off is shown; it stays out of the derived block | US3 |
+| FR-086 | Before a release nothing changes: a product change after the last round asks for a round | US3 |
+| FR-087 | A gating finding with no deferral, drop or recorded fix holds the sign-off, as today | US3 |
+| FR-088 | While a fix is unreviewed, the feature closeout and a before-release sign-off are refused, naming the fixes and the one way out | US3 |
+| FR-089 | In the middle of an iteration, a fixed, not reviewed finding stays in the list the next round answers | US3 |
+| FR-090 | The next iteration's review is given the unreviewed fixes first and the findings deferred to it, by path name | US3 |
+| FR-091 | The reviewer is given what the human closed, with the instruction not to report it again unless the code there got worse | US5 |
+| FR-092 | A finding may name an earlier finding's id; an unknown id is refused; nothing is matched by text | US5 |
+| FR-093 | A finding that names a closed earlier id stays closed while the paths at that place are unchanged | US5 |
+| FR-094 | Such a finding is shown as "reported again; decided earlier", never as new | US5 |
+| FR-095 | A last round with no new gating finding opens the ordinary sign-off once each earlier finding still open is deferred or dropped | US3 |
+| FR-096, FR-032 | The packet, the listing and the retro name every finding the sign-off leaves behind, by state | US7 |
+| FR-097 | No new typed line and no new form; every line that works on beta45 keeps working | US5 |
+| FR-098 | Eleven suite cases; three of them also real-host walk cases, green before the release | US8 |
+| FR-099 | The session start does not call the bare verdict word stale state while the sign-off is still to be recorded | US3 |
+| FR-100 | The review command ends with exit code 0 when it applied typed lines, the review has ended and no round was to start | US3 |
+| FR-101 | The lane of fourteen suites under one limit is split into lanes with measured limits | US8 |
+| FR-060 | A refused sync undoes only the writes its own writer reported (the finding deferred at iteration 2's sign-off) | US3 |
+| FR-062 | Tests that stopped judging closed fixtures judge them again | US8 |
+
+## Tasks
+
+| Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
+| ---- | ----- | ----------- | ----- | ------ | ----- | ---------------- | ------ | ----- | ------ | ------- |
+| T001 | The release-check tests judge their closed fixtures again: the validator helper of the hardening test and the four validator calls of the boundary-discipline test pass `-IncludeClosed`. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; each file is timed with the switch against the release check's limit for one file | FR-062 | US8 | 0.25 | Implementer | tests/integration/validator-hardening-iteration2.ps1, tests/integration/substantive-interaction-model-boundary-discipline-test.ps1 | planned | Claude | | |
+| T002 | The lane `f203-i001-t008-suites` is split; each new lane is measured once in the review layout and its limit comes from that measurement. Done before this iteration's first review round | FR-101 | US8 | 0.5 | Implementer | .specrew/verification-plan*.json | planned | Claude | | |
+| T003 | The derived block's check: where the checkout holds no review store that can speak for the record, a block in the record is not compared and is reported as not recomputed here, a warning; with a store nothing changes. One record with the block then passes in the project and in a clean clone (B5F-049). The prerequisite of fix forward | FR-081 | US3 | 0.5 | Implementer | extensions/specrew-speckit/scripts/validate-governance.ps1, .specify/extensions/specrew-speckit/**, tests/continuous-co-review/unit/review-derived-independence.Tests.ps1, tests/integration/review-record-survives-its-own-commit.tests.ps1, tests/** | planned | Claude | | |
+| T004 | The four prepared commits for `finding-c29032ccadd66368` are brought in as they are: the red test, the fix (a refused sync undoes the writes its writer reported, and no longer compares before and after), the pins for the two line writers, and the pin for a free answer at the sign-off. Then their neighbour suites and the structural set | FR-060 | US3 | 0.5 | Implementer | extensions/specrew-speckit/scripts/shared-governance.ps1, .specify/extensions/specrew-speckit/**, scripts/internal/sync-boundary-state.ps1, tests/** | planned | Claude | | |
+| T005 | The sign-off after a round with nothing new: a last round that answered the earlier findings and lists no new gating finding authorizes the ordinary sign-off once each finding still open is deferred or dropped, on the reviewed tree and after the record is committed; an empty list with no answers stays refused. Its first commit is a short design note for the gate lines it shares with T008 | FR-095, FR-097 | US3 | 0.5 | Implementer | scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1, tests/continuous-co-review/**, tests/unit/**, tests/integration/** | planned | Claude | | |
+| T006 | The reviewer is told what the human closed in this campaign: id, title, place, what was decided and, for a deferral, where to, with the instruction not to report it again unless the code there got worse, and to name the earlier id if it does | FR-091 | US5 | 1.0 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/reviewer-candidate-prompt.md, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T007 | A candidate finding may carry `earlier_finding_id`: the contract, the intake that refuses an unknown id, and the stored finding that keeps it. Nothing is matched by text; `lineage_id` stays for display | FR-092 | US5 | 1.0 | Implementer | scripts/internal/continuous-co-review/**, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T008 | A decision keeps while the place is unchanged: one shared reader gives the paths at a finding's place; a finding that names a closed earlier id does not open while each of those paths is the same in the tree the earlier finding was reported on and the tree now reviewed; if one differs it opens with the note that it was decided earlier | FR-093 | US5 | 1.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1, scripts/internal/continuous-co-review/review-authority-core.ps1, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T009 | Reports, the packet and the listing say "reported again; decided earlier" for such a finding and never show it as new; the round report counts re-reports kept closed against re-reports reopened | FR-094 | US5 | 0.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/signoff-gate-wiring.ps1, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T010 | What the sign-off leaves behind is named: the packet, the listing and the retro name each deferred finding with its destination and each dropped finding; the partial-line path fills the listing and its packet says the sign-off is partial; the retro no longer says the review left nothing behind when it did. An older deployed retro scaffold must still read the listing | FR-096, FR-032 | US7 | 0.75 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/signoff-gate-wiring.ps1, scripts/internal/sync-boundary-state.ps1, extensions/specrew-speckit/scripts/scaffold-retro-artifact.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T011 | A plan says whether its iteration is before a release: the plan scaffold and the plan template carry the statement, the planning step fills it in, the plan approval shows it, and one reader gives it to the gate; a plan that does not say is before a release | FR-082 | US3 | 0.75 | Implementer | extensions/specrew-speckit/scripts/scaffold-iteration-plan.ps1, extensions/specrew-speckit/scripts/shared-governance.ps1, .specify/extensions/specrew-speckit/**, templates/specify/templates/plan-template.md, .specify/templates/plan-template.md, scripts/internal/sync-boundary-state.ps1, tests/** | planned | Claude | | |
+| T012 | Fix forward at the gate: when the iteration is not before a release, the last result is complete, valid and contained, and every open gating finding is deferred, dropped or has a recorded fix, the sign-off opens over the changed tree, also for a blocking finding; before a release it asks for a round as today; a gating finding with none of the three holds the sign-off | FR-083, FR-086, FR-087 | US3 | 1.5 | Implementer | scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1, scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/continuous-co-review/**, tests/unit/**, tests/integration/** | planned | Claude | | |
+| T013 | The recorded fix: a stored crew fact for each finding that names the fixing commit, written through a switch of the review command; the engine takes it only when the commit is an ancestor of the head and its tree differs from the reviewed tree in a path at the finding's place; a place with no tracked path is shown as claimed by the crew, place not checkable | FR-084 | US3 | 0.5 | Implementer | scripts/specrew-review.ps1, scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/review-authority-core.ps1, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T014 | The third state is shown: the round report, the sign-off packet, the listing, the review record (as plain text) and the retro name each finding fixed by the crew and not reviewed, and the product paths changed since the round; none of it enters the derived block | FR-085 | US3 | 1.0 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/signoff-gate-wiring.ps1, scripts/internal/sync-boundary-state.ps1, extensions/specrew-speckit/scripts/scaffold-retro-artifact.ps1, extensions/specrew-speckit/scripts/scaffold-review-artifact.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T015 | The one new refusal: while a fix is unreviewed, the feature closeout and the sign-off of an iteration marked before a release are refused; the refusal names the fixes and the one way to clear it, a review round, and that round does clear it | FR-088 | US3 | 0.75 | Implementer | scripts/internal/sync-boundary-state.ps1, scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1, tests/** | planned | Claude | | |
+| T016 | A review in the middle of an iteration: a fixed, not reviewed finding stays in the list the same campaign's next round answers resolved or still open. Its first step confirms by run that a review launched during implementation is a campaign round | FR-089 | US3 | 0.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T017 | The next iteration's review knows: the next campaign of the same feature is given the unreviewed fixes first and the findings deferred to it, the carried paths by name; the reviewer answers resolved or not on the files as they are; a fix found wrong becomes an open finding there; the carried findings join what T006 tells the reviewer | FR-090, FR-091 | US3 | 1.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/review-authority-core.ps1, scripts/internal/continuous-co-review/reviewer-candidate-prompt.md, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
+| T018 | Three real-host walk cases, green before the release: a fix after the round opens the sign-off and is listed; a carried fix is resolved in the next campaign; a last round with nothing new opens the ordinary sign-off. The CI speed crew builds them; this crew writes the human's lines and what each case expects, and runs every line that works on beta45 through them unchanged | FR-098, FR-097 | US8 | 0.5 | Implementer | tests/walk/**, tools/** | planned | CI speed crew (the cases), Claude | | |
+| T019 | The two rules about the verdict line agree: the session start stays quiet about a review record whose verdict is the bare word while the review sign-off is the step still to be recorded | FR-099 | US3 | 0.5 | Implementer | scripts/internal/session-recovery.ps1, tests/** | planned | Claude | | |
+| T020 | The review command ends with exit code 0 when it applied the typed lines, the review has ended and there was no round to start | FR-100 | US3 | 0.25 | Implementer | scripts/specrew-review.ps1, scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/** | planned | Claude | | |
+| T021 | The cases that pass without judging anything get the switch and are run to see they stay green: test 11 of the parallelization suite, the three cases of the closed-check suite, and the two calls of the dashboard test that expect exit code 0. Tests only | FR-062 | US8 | 0.5 | Implementer | tests/integration/validator-parallelization.tests.ps1, tests/unit/closed-check-since-and-ruling.tests.ps1, tests/integration/feature-017-dashboard-core.ps1 | planned | Claude | | |
+
+**Totals.** The small items T001 to T004 and T019 to T021: 3.0. Proposal 224, T005 to T018: 12.25. Together 15.25 of
+20. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
+and a decision keeps 4.0 (T006 to T009); what is left behind is named 0.75 (T010); fix forward 4.5 (T011, T012, T014
+to T016); the recorded fix 0.5 (T013); the slice into the next iteration's review 1.5 (T017); the walk cases 0.5
+(T018).
+
+**The eleven suite cases of FR-098, each written beside its task.**
+
+- T005: a last round with nothing new and a deferred earlier finding opens the ordinary sign-off; an empty list
+  with no answers is refused.
+- T008: a closed finding reported again with its earlier id and an unchanged place stays closed; the same after a
+  change at the place opens.
+- T012: a fix after the round, not before a release, opens the sign-off (T014 adds that it is listed); the same
+  before a release asks for a round; a gating finding with no recorded fix stays open.
+- T013: a recorded fix that touches no path at the finding's place is not taken.
+- T015: a feature closeout and a before-release sign-off are refused with a carried fix.
+- T017: a carried fix is given to the next campaign and resolved there; a carried fix found wrong reopens there.
+
+**Order and dependencies.**
+
+- T001 and T002 first. T001 makes the release check's two files honest on this branch; T002 is owed before the
+  first review round and changes no product file.
+- T003 before any task of proposal 224: after a fix the derived block says that no run covers the current source,
+  so without T003 no fix-forward case can pass both in the project and in a clean clone.
+- T004 next. Its four commits are prepared and apply as they are: the six files they touch are unchanged since
+  they were written.
+- T005, then T006 and T007, then T008 and T009. The proposal places the sign-off rule (its FR-014) and the
+  unchanged-place rule (its FR-012) together, because they change the same lines of the gate. They are designed
+  together in T005's first commit. T008 is built after T007, because its cases need the field T007 adds.
+- T010 after T009 (the same listing and packet).
+- Fix forward after that: T011, T012, T013, T014, T015, T016. T012 needs T011's reader and T003. T013's check uses
+  the reader of T008. T014 extends what T010 made.
+- T017 after T014 and T006. T018 depends on the CI speed crew and on T005, T012, T014 and T017.
+- T019, T020 and T021 last; none depends on the others. They are the first to leave if the maintainer wants room:
+  T019 first, then T021.
+
+## Effort Model
+
+| Setting | Value | Notes |
+| ------- | ----- | ----- |
+| Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
+| Capacity per Iteration | 20 | The cap in .specrew/iteration-config.yml. |
+| Iteration Bounding | scope | Scope fixed by the plan verdict. |
+| Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
+| Overcommit Threshold | 1.0 | 15.25 planned against the cap of 20; the plan's own target is 16 (iteration 002's retro, action 1). |
+| Defer Strategy | manual | Any deferral is the maintainer's decision. |
+| Calibration Enabled | true | Iteration 002: 16 tasks at 20.0 in the plan, 27 tasks at 24.95 actual after eleven joined while it ran, and 2 review rounds of 4. |
+
+## Concurrency Rationale
+
+- **Roster:** Spec Steward, Planner, Implementer, Reviewer (codex, then copilot), Retro Facilitator; the CI speed
+  crew for the three real-host walk cases.
+- **Conflict risk:** high inside proposal 224. T005, T008, T012 and T015 change the sign-off gate; T006, T008 to
+  T010, T012 to T014, T016 and T017 change the campaign orchestrator; T010 and T014 change the listing and the retro
+  scaffold. T003, T004 and T011 change the deployed extension and its hash record.
+- **Recommendation:** serial, in the order above.
+
+## Phase Baseline
+
+| Phase | Estimated Effort | Notes |
+| ----- | ---------------- | ----- |
+| Planning | done | Amendment 4 to the spec; no workshop lens is reopened and no design analysis is written (Notes) |
+| Discovery/Spikes | outside this plan | The proposal was read against the code on 2026-12-30; nothing was run |
+| Implementation | 15.25 | T001 to T021 |
+| Review | budget | 4 rounds, codex then copilot (feature plan, Review budget) |
+| Rework | outside the cap | About 2 points per round, as feature 203's retro measured |
+
+## Traceability Summary
+
+- **Requirement scope:** FR-081 to FR-101 (Amendment 4; FR-082 to FR-098 are proposal 224's FR-001 to FR-017), and
+  from the earlier text FR-060, FR-062 and FR-032.
+- **User stories represented:** US3, US5, US7, US8.
+- **Every requirement in scope has a task:** FR-081 T003; FR-082 T011; FR-083, FR-086 and FR-087 T012; FR-084 T013;
+  FR-085 T014; FR-088 T015; FR-089 T016; FR-090 T017; FR-091 T006 and T017; FR-092 T007; FR-093 T008; FR-094 T009;
+  FR-095 T005; FR-096 and FR-032 T010; FR-097 T005 and T018; FR-098 T018 with the eleven cases above; FR-099 T019;
+  FR-100 T020; FR-101 T002; FR-060 T004; FR-062 T001 and T021.
+- **Every task traces to a requirement and a story.**
+- **After this iteration:** the second proposal (one free-form message for several decisions, and the group
+  deferral) with the two major findings of round 17; the two minor findings of iteration 2's first round; the
+  journal concurrency flake; the CI suite that reads this repository's own governance files; the pinned engine's
+  missing switch; the refusal text that is stricter than the gate; FR-065, FR-067, FR-018, FR-021, and FR-070 for
+  the rest of the code; E136, E132, E137 and E135.
+
+## Notes
+
+- **The condition that goes with the review budget**: an item that arrives after the first review round goes to the
+  following iteration unless the maintainer says it blocks the release (iteration 002's retro, action 1).
+- **The answers to proposal 224's open questions that this plan assumes**, each the maintainer's to confirm or
+  change at the plan approval. Question 1, the new refusal, is answered.
+  - Question 2, how strong the engine's check of a recorded fix is: the commit is an ancestor of the head and
+    changes a path at the finding's place; a place that names no tracked path rests on the crew's claim and is
+    labelled so (T013).
+  - Question 3: a plan that does not say is before a release, so a project behaves after an upgrade as it does
+    today (T011).
+  - Question 4: a finding reported again at a higher severity than when it was decided opens (T008).
+  - Question 5: the earlier tree compared is the one the finding was reported on, which every stored finding
+    already carries. A decision made before the upgrade then works, and no field is added to a decision. The
+    price: an edit at the place between the report and the decision reopens the finding once (T008). The fact's
+    contract is still to be read; if it does not allow this, it is reported before T008 is built.
+  - Question 6: the comparison is per path. An unrelated edit in the same file reopens the finding; the round
+    report's two counts show how often (T009).
+  - Question 7, a new listing read by an older deployed retro scaffold: the listing keeps its present field with
+    the kinds an older scaffold knows, and the new states go in a field it does not read. So an older scaffold
+    reads the listing as it does today, and no version is needed. This is the crew's suggestion; the proposal
+    leaves the question open (T010).
+- **Design**: no workshop lens is reopened and no design analysis is written. Proposal 224 is the design input, and
+  its open questions are answered above. The one place where two requirements meet in the same lines of the gate
+  gets a short design note as T005's first commit. If the plan boundary asks for a design analysis, that is
+  reported, not worked around.
+- **The sizes** come from reading the code at `e4738acce` on 2026-12-29 and 2026-12-30. Nothing was run. The least
+  certain: whether the governance check accepts the new text in the review record (T014); the store change behind
+  T008; and the suites that count the store's writers and readers, which the new fact of T013 will meet.
+- **The list was 14.75 when the maintainer said yes to it** (17:55:25 local on 2026-12-30). The recorded fix (T013,
+  0.5) was found the same evening as not counted, so the plan is 15.25. This plan's approval is where they see it.
+- **Task ids** start at T001 again, as iteration 002's did by the ruling in its DRIFT-009. In commits and records a
+  task of this iteration is written with its iteration ("003 T001"). The entries in `tasks.md` carry no checkbox.
+- **T001**: on this machine the hardening test's nine validator calls took 83 seconds as they are and 764 seconds
+  with the switch, and the release check's limit for one file is 420 seconds. On the release branch the CI speed
+  crew split that file in two for this reason. T001 takes the same split unless a measurement shows it is not
+  needed; no limit is changed without the maintainer's word.
+- **Two files near the release check's limit, noted and not changed**: in the release run
+  `tests/unit/crossing-presentation.tests.ps1` took 327 of 420 seconds and `tests/unit/presented-check.tests.ps1`
+  321 of 420. A change of that limit needs the maintainer's word.
+- **T003's limit, stated**: after it, a block edited by hand is refused only where a review store exists.
+- **T004** closes the finding the maintainer deferred to "the release after beta45" at 21:07:41 local on
+  2026-12-29. It changes two writers that every boundary crossing uses, so the review will trace it widely.
+- **T018**: if the CI speed crew builds the three cases wholly, this crew's share is the human's lines, the
+  expectations and the run on the release candidate, and the half point may be less.
+- **Before any route is reported as walked** (iteration 002's retro, action 2): a copy has walked it to its last
+  gate with a last round shaped like the real one, and a clean clone of every commit on the route has passed the
+  governance check and the stale-state check.
+- **Host programs**: this crew runs no suite that starts a real host program on this machine, and no Codex test
+  run of any kind (standing rules). Such suites are named as not run in each report.
+- **Live hooks**: this worktree's hooks run the pinned engine. A fix of this iteration reaches them only when the
+  maintainer advances the pin after a full sweep.
