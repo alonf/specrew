@@ -30675,3 +30675,23 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: 51458ad271b3ff29dd688269312f0df8bb89eba4
 - **Recorded At**: 2026-12-29T22:55:43Z
+
+## 2026-12-30T01:20:13Z — Constraint change detected: capacity_per_iteration
+
+- **Change Key**: constraint-77b0390688d76e86edfd
+- **Boundary Attempt**: iteration-closeout
+- **Artifact**: .specrew/iteration-config.yml
+- **Previous Value**: 25.5
+- **Current Value**: 20
+- **Previous Auth Commit**: 51458ad271b3ff29dd688269312f0df8bb89eba4
+- **Current Auth Commit**: 2ceea795ae5a5b24d77ecf8d38372d178d3ec982
+- **Authority**: This record makes the edit visible; it does not authorize the change.
+
+## 2026-12-30T01:20:19Z — Boundary sync: iteration-closeout
+
+- **Boundary Type**: iteration-closeout
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 002
+- **Task ID**: (none)
+- **Auth Commit Hash**: 2ceea795ae5a5b24d77ecf8d38372d178d3ec982
+- **Recorded At**: 2026-12-30T01:20:13Z

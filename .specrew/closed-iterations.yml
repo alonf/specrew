@@ -441,3 +441,7 @@ closed:
     iteration: 001
     closed_at: 2026-12-25T16:46:15Z
     closed_at_source: closeout
+  - feature: 207-show-stopper-fixes
+    iteration: 002
+    closed_at: 2026-12-30T01:48:59Z
+    closed_at_source: closeout
