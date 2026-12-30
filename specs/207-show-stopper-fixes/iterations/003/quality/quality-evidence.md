@@ -18,8 +18,8 @@
 
 ## Measurements Owed by This Iteration
 
-- **T001**: each of the two repaired test files timed with the switch, against the release check's limit of 420
-  seconds for one file.
+- **T001**: the two files of the split hardening test and the boundary-discipline test timed with the switch,
+  each against its own limit in the release check.
 - **T002**: each new lane measured once in the review layout, and its limit sized from that run.
 
 They are recorded here when measured; none is recorded yet.

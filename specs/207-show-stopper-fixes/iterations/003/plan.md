@@ -59,7 +59,7 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 
 | Task | Title | Requirement | Story | Effort | Owner | Owner File Globs | Status | Agent | Actual | Verdict |
 | ---- | ----- | ----------- | ----- | ------ | ----- | ---------------- | ------ | ----- | ------ | ------- |
-| T001 | The release-check tests judge their closed fixtures again: the validator helper of the hardening test and the four validator calls of the boundary-discipline test pass `-IncludeClosed`. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; each file is timed with the switch against the release check's limit for one file | FR-062 | US8 | 0.25 | Implementer | tests/integration/validator-hardening-iteration2.ps1, tests/integration/substantive-interaction-model-boundary-discipline-test.ps1 | planned | Claude | | |
+| T001 | The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files | FR-062 | US8 | 0.25 | Implementer | tests/integration/validator-hardening-iteration2*.ps1, tests/support/validator-hardening-iteration2.ps1, tests/integration/substantive-interaction-model-boundary-discipline-test.ps1, tests/full-powershell-test-sweep.ps1, .specrew/release-gate-suites.txt, tests/unit/every-suite-is-named-by-a-lane.tests.ps1, tests/unit/overclaim-dirty-check-separator.tests.ps1 | planned | Claude | | |
 | T002 | The lane `f203-i001-t008-suites` is split; each new lane is measured once in the review layout and its limit comes from that measurement. Done before this iteration's first review round | FR-101 | US8 | 0.5 | Implementer | .specrew/verification-plan*.json | planned | Claude | | |
 | T003 | The derived block's check: where the checkout holds no review store that can speak for the record, a block in the record is not compared and is reported as not recomputed here, a warning; with a store nothing changes. One record with the block then passes in the project and in a clean clone (B5F-049). The prerequisite of fix forward | FR-081 | US3 | 0.5 | Implementer | extensions/specrew-speckit/scripts/validate-governance.ps1, .specify/extensions/specrew-speckit/**, tests/continuous-co-review/unit/review-derived-independence.Tests.ps1, tests/integration/review-record-survives-its-own-commit.tests.ps1, tests/** | planned | Claude | | |
 | T004 | The four prepared commits for `finding-c29032ccadd66368` are brought in as they are: the red test, the fix (a refused sync undoes the writes its writer reported, and no longer compares before and after), the pins for the two line writers, and the pin for a free answer at the sign-off. Then their neighbour suites and the structural set | FR-060 | US3 | 0.5 | Implementer | extensions/specrew-speckit/scripts/shared-governance.ps1, .specify/extensions/specrew-speckit/**, scripts/internal/sync-boundary-state.ps1, tests/** | planned | Claude | | |
@@ -197,10 +197,15 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
   0.5) was found the same evening as not counted, so the plan is 15.25. This plan's approval is where they see it.
 - **Task ids** start at T001 again, as iteration 002's did by the ruling in its DRIFT-009. In commits and records a
   task of this iteration is written with its iteration ("003 T001"). The entries in `tasks.md` carry no checkbox.
-- **T001**: on this machine the hardening test's nine validator calls took 83 seconds as they are and 764 seconds
-  with the switch, and the release check's limit for one file is 420 seconds. On the release branch the CI speed
-  crew split that file in two for this reason. T001 takes the same split unless a measurement shows it is not
-  needed; no limit is changed without the maintainer's word.
+- **T001**, as the reviewer session ruled on 2026-12-31: the hardening test is taken in the shape the CI speed
+  crew gave it on the release branch (read at `e026e6a4d`: split in two with a support file on 2026-12-16, and
+  given the switch on 2026-12-30), with the same file names and the same content, so that a later merge meets no
+  conflict in these files. With the two files travel their places in the release check's list, in the test that
+  checks every suite is named by a lane, and in the limit table: there this branch gives the one file 1800
+  seconds, and the release branch gives each of the two 2400 by the maintainer's word of 15:33:48 local on
+  2026-12-30 ("yes", typed in the reviewer session's window, relayed). Exactly those two entries are taken and
+  nothing else from that table; any other limit stays the maintainer's. On this machine the nine validator calls
+  of the one file took 83 seconds as they are and 764 seconds with the switch.
 - **Two files near the release check's limit, noted and not changed**: in the release run
   `tests/unit/crossing-presentation.tests.ps1` took 327 of 420 seconds and `tests/unit/presented-check.tests.ps1`
   321 of 420. A change of that limit needs the maintainer's word.
