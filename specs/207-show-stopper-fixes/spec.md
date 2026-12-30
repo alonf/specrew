@@ -363,7 +363,7 @@ maintainer at the plan boundary of iteration 2 and approved with that plan.
 ## Amendment 4 — 2026-12-31: Beta46 Is Iteration 3, and Its First Work Is a Review That Ends
 
 Iteration 2 closed on 2026-12-30. Ending its review took the maintainer a deferral line, the partial sign-off line
-and the approval, and two downstream projects were held in review loops on beta44 and beta45 (proposal 224, "A
+and the approval, and two downstream projects were held in review loops on beta44 (proposal 224, "A
 Review That Ends", in `proposals/224-a-review-that-ends.md`; iteration 002's retro, What Didn't Go Well).
 
 **The direction.** The maintainer's words of 2026-12-29, as proposal 224 quotes them: "Push forward, after a review

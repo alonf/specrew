@@ -22,8 +22,9 @@ before a release, while a fix is still unreviewed. The maintainer accepted it at
 the reviewer session's window, relayed. Nothing else in this plan adds a refusal, a form or a typed line. If a task
 turns out to need one, the crew stops and brings it to the reviewer session before building anything.
 
-**The three real-host walk cases of FR-098 are built by the CI speed crew**, as the reviewer session arranges. They
-are a dependency of this plan, not this crew's code (T018).
+**The three real-host walk cases of FR-098 are built and walked by the CI speed crew**, as the reviewer session
+arranged. The driver is theirs and is not on this branch. This crew writes the three case files: the human's lines
+and what each case expects (T018).
 
 Every fix task follows the two-commit rule: a commit with the failing test and its red count, then the fix. Every
 commit that touches `extensions/specrew-speckit` updates the `.specify` copy and its hash record in the same commit.
@@ -75,7 +76,7 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 | T015 | The one new refusal: while a fix is unreviewed, the feature closeout and the sign-off of an iteration marked before a release are refused; the refusal names the fixes and the one way to clear it, a review round, and that round does clear it | FR-088 | US3 | 0.75 | Implementer | scripts/internal/sync-boundary-state.ps1, scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1, tests/** | planned | Claude | | |
 | T016 | A review in the middle of an iteration: a fixed, not reviewed finding stays in the list the same campaign's next round answers resolved or still open. Its first step confirms by run that a review launched during implementation is a campaign round | FR-089 | US3 | 0.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
 | T017 | The next iteration's review knows: the next campaign of the same feature is given the unreviewed fixes first and the findings deferred to it, the carried paths by name; the reviewer answers resolved or not on the files as they are; a fix found wrong becomes an open finding there; the carried findings join what T006 tells the reviewer | FR-090, FR-091 | US3 | 1.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/review-authority-core.ps1, scripts/internal/continuous-co-review/reviewer-candidate-prompt.md, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
-| T018 | Three real-host walk cases, green before the release: a fix after the round opens the sign-off and is listed; a carried fix is resolved in the next campaign; a last round with nothing new opens the ordinary sign-off. The CI speed crew builds them; this crew writes the human's lines and what each case expects, and runs every line that works on beta45 through them unchanged | FR-098, FR-097 | US8 | 0.5 | Implementer | tests/walk/**, tools/** | planned | CI speed crew (the cases), Claude | | |
+| T018 | Three real-host walk cases, green before the release: a fix after the round opens the sign-off and is listed; a carried fix is resolved in the next campaign; a last round with nothing new opens the ordinary sign-off. The CI speed crew builds and walks them on its own driver; this crew writes the three case files, with the human's lines as they work on beta45 and what each case expects | FR-098, FR-097 | US8 | 0.5 | Implementer | tests/real-host/cases/207/** | planned | CI speed crew (the cases), Claude | | |
 | T019 | The two rules about the verdict line agree: the session start stays quiet about a review record whose verdict is the bare word while the review sign-off is the step still to be recorded | FR-099 | US3 | 0.5 | Implementer | scripts/internal/session-recovery.ps1, tests/** | planned | Claude | | |
 | T020 | The review command ends with exit code 0 when it applied the typed lines, the review has ended and there was no round to start | FR-100 | US3 | 0.25 | Implementer | scripts/specrew-review.ps1, scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/** | planned | Claude | | |
 | T021 | The cases that pass without judging anything get the switch and are run to see they stay green: test 11 of the parallelization suite, the three cases of the closed-check suite, and the two calls of the dashboard test that expect exit code 0. Tests only | FR-062 | US8 | 0.5 | Implementer | tests/integration/validator-parallelization.tests.ps1, tests/unit/closed-check-since-and-ruling.tests.ps1, tests/integration/feature-017-dashboard-core.ps1 | planned | Claude | | |
@@ -206,8 +207,12 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
 - **T003's limit, stated**: after it, a block edited by hand is refused only where a review store exists.
 - **T004** closes the finding the maintainer deferred to "the release after beta45" at 21:07:41 local on
   2026-12-29. It changes two writers that every boundary crossing uses, so the review will trace it widely.
-- **T018**: if the CI speed crew builds the three cases wholly, this crew's share is the human's lines, the
-  expectations and the run on the release candidate, and the half point may be less.
+- **T018**, as the reviewer session ruled on 2026-12-31: the CI speed crew builds and walks the cases in its own
+  work, outside this iteration's cap. This crew commits the three case files under `tests/real-host/cases/207/`,
+  where the earlier cases of this feature are, and stays at 0.5. As T010, T011, T013, T014 and T017 land, this crew
+  sends the CI speed crew the exact statement in the plan and its file, the switch and its arguments, how carried
+  fixes appear in the reviewer's scope, and the listing's field names with the packet and retro wording. A name
+  or a wording that changes after it was sent costs a walk, so each is settled before it is sent.
 - **Before any route is reported as walked** (iteration 002's retro, action 2): a copy has walked it to its last
   gate with a last round shaped like the real one, and a clean clone of every commit on the route has passed the
   governance check and the stale-state check.
