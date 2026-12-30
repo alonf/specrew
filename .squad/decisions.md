@@ -30695,3 +30695,19 @@ Recorded in: spec.md Amendment A8 (FR-041/SC-028 converged); iteration-012 revie
 - **Task ID**: (none)
 - **Auth Commit Hash**: 2ceea795ae5a5b24d77ecf8d38372d178d3ec982
 - **Recorded At**: 2026-12-30T01:20:13Z
+
+## 2026-12-30T23:38:44Z — Boundary sync warning: plan
+
+- **Boundary Type**: plan
+- **Latest Recorded Boundary**: iteration-closeout
+- **Recorded At**: 2026-12-30T23:38:44Z
+- **Warning**: Expected next boundary 'feature-closeout' but received 'plan'.
+
+## 2026-12-30T23:38:49Z — Boundary sync: plan
+
+- **Boundary Type**: plan
+- **Feature Ref**: 207-show-stopper-fixes
+- **Iteration Number**: 003
+- **Task ID**: (none)
+- **Auth Commit Hash**: 496c09b7e26afa5d1ab3a094c09c5e149c328e9f
+- **Recorded At**: 2026-12-30T23:38:44Z
