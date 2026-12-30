@@ -207,7 +207,11 @@ New in this list:
   round"). And when the last round reported a blocking finding it is refused, also after you deferred or dropped that
   finding by its typed line, because the line counts what the round reported. In both states, answer each open
   finding by its own line; the review sign-off is then offered with the ordinary approval or, when it refuses, with
-  the partial sign-off line it prints.
+  the partial sign-off line it prints. There is a shorter way out, walked on a real host in three states: run the
+  review sign-off step directly. It names every finding still open and prints the partial sign-off line; type that
+  line, then the ordinary approval, and no line per finding is asked for up to the retrospective. On this release's
+  own sign-off, where the one open finding already had its line, the step printed the partial line, and that line
+  and the ordinary approval were accepted.
 - **Between writing the review record and the review sign-off, `specrew start` reports stale state when the record's
   `Overall Verdict` line is the bare word `accepted`** ("Late boundary sync mismatch: review.md is accepted ... but
   the recorded boundary is ... instead of review-signoff or later"). After the sign-off, the retrospective scaffold

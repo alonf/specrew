@@ -114,7 +114,11 @@ effort_unit: "story_points"
 # requirement deferral is accepted when the tasks are done); the question and the word are in
 # specs/207-show-stopper-fixes/spec.md, the fifteenth decision. The plan is 25.5. It covers F-207
 # iteration 002 only. The obligation above is unchanged: restore 20 when F-207 iteration 002 closes.
-capacity_per_iteration: 25.5
+#
+# CLOSED 2026-12-30 at F-207 iteration 002 closeout: the f207-i002-cap-revert-obligation restored the
+# global default. Iteration 002 keeps its own plan capacity of 25.5 in its plan; the next iteration plans
+# against 20 (its retrospective proposes to plan it at 16 of 20).
+capacity_per_iteration: 20
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)
