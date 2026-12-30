@@ -1,4 +1,4 @@
-# Tasks: show-stopper fixes (iterations 001 and 002)
+# Tasks: show-stopper fixes (iterations 001, 002 and 003)
 
 **Feature**: 207-show-stopper-fixes
 **Plan**: [plan.md](plan.md)
@@ -455,6 +455,266 @@ T029 and T030 follow them, with one test file for both.
 ```powershell
 # The iteration's own folder:
 pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -IterationPath specs/207-show-stopper-fixes/iterations/002
+# One suite:
+Invoke-Pester -Path tests/unit/<suite>.Tests.ps1 -Output Detailed
+```
+
+## Iteration 003: beta46, a review that ends (plan verdict, 2026-12-31)
+
+**Iteration plan**: [iterations/003/plan.md](iterations/003/plan.md), approved on 2026-12-31 at 01:54 local.
+**Effort**: 21 tasks, 15.25 story points against the cap of 20. Review is governed by the review budget (four
+rounds), not by points. An item that arrives after the first review round goes to the following iteration unless
+the maintainer says it blocks the release.
+
+**The task ids start again at T001**, as iteration 002's did (its DRIFT-009). The entries below are not checkbox
+lines, for the reason given at the head of the iteration 002 section. The state of iteration 003's tasks is in the
+plan's task table and, once implementation starts, in `iterations/003/tasks-progress.yml`. In commit subjects and
+records a task of this iteration is written with its iteration, as "003 T001".
+
+**This iteration is before a release.** Beta46 is cut from it, so its own review runs as reviews run today: a
+product change after its last round asks for another round. What it builds for an iteration that is not before a
+release is proved by suite cases and by three real-host walk cases, not by this iteration's own sign-off.
+
+**One new refusal, and no other** (FR-088, 003 T015). No other task adds a refusal, a form or a typed line. A task
+that turns out to need one stops, and goes to the reviewer session before anything is built.
+
+**Every fix task lands red first**: the failing test with its red count, then the fix, one bug for each fix commit.
+A defect that does not reproduce is reported and its task dropped, not fixed blind. T001, T002 and T021 change
+tests or the verification plan only, so they have no product fix to pair; each records the run before and the run
+after. On every commit that touches `extensions/specrew-speckit`, the `.specify` mirror and its hash record change
+in the same commit. Every new test file is named in a lane in the commit that creates it. Every fix commit's
+neighbours include the structural set. No suite that starts a real host program is run on this machine, and no
+Codex run of any kind; such suites are named as not run in each report. The home hook files are hashed before and
+after anything that could reach them.
+
+### Execution order (iteration 003)
+
+003 T001; T002; T003; T004; T005; T020; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017;
+T018; T019; T021.
+
+- T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
+  first review round and changes no product file.
+- T003 before any task of proposal 224: after a fix the derived block says that no run covers the current source,
+  so without T003 no fix-forward case can pass both in the project and in a clean clone.
+- T005 before T008 (the same lines of the gate, designed together in T005's first commit). T008 after T007 (its
+  cases need the field T007 adds). T020 directly after T005, so that the first real-host walk case can turn green.
+- T010 after T009 (the same listing and packet). T012 needs T011's reader and T003. T013's check uses T008's
+  reader. T014 extends what T010 made. T017 after T014 and T006.
+- T018 depends on the CI speed crew and on T005, T012, T014 and T017.
+- T019 and T021 last. They are the first to leave if the maintainer wants room: T019 first, then T021.
+
+### The small items first
+
+- **003 T001** [US8] [Owner: Implementer] [Capacity: 0.25] **The release-check tests judge their closed fixtures
+  again.** The hardening test is taken as the release branch has it, with the same names and the same content, so
+  that a later merge meets no conflict: `tests/integration/validator-hardening-iteration2-approval-reuse.ps1`,
+  `tests/integration/validator-hardening-iteration2-over-claim.ps1` and
+  `tests/support/validator-hardening-iteration2.ps1`, the one old file removed, and the support file's validator
+  helper passing `-IncludeClosed`. The four validator calls of
+  `tests/integration/substantive-interaction-model-boundary-discipline-test.ps1` pass it too. With the two files
+  travel their places in `.specrew/release-gate-suites.txt`, in
+  `tests/unit/every-suite-is-named-by-a-lane.tests.ps1`, in `tests/unit/overclaim-dirty-check-separator.tests.ps1`
+  and in the limit table of `tests/full-powershell-test-sweep.ps1`: exactly the two entries of 2400 seconds, and
+  nothing else from that table. Before the commit, both lane files, the CI registry, the workflow files and the
+  census are read for the old file's name. Tests only. Verify: the two files and the boundary-discipline test, run
+  and judged, with their measured times written in the quality evidence; the lane-naming suite; the structural
+  set. (Trace: FR-062; SC-010)
+- **003 T002** [US8] [Owner: Implementer] [Capacity: 0.5] **The slow lane is split.** The lane
+  `f203-i001-t008-suites` holds fourteen suites under one limit of 1500 seconds, and its recorded times are 1152
+  to 1268 seconds. It is split in `.specrew/verification-plan.json`. Each new lane is measured once in the review
+  layout with the real environment, and its limit comes from that measurement and is stated. No product file
+  changes. Done before this iteration's first review round. Verify: each new lane green in the review layout; no
+  suite lost and none named twice; the lane-naming suite. (Trace: FR-101)
+- **003 T003** [US3] [Owner: Implementer] [Capacity: 0.5] **A review record's derived block passes in the project
+  and in a clean checkout (B5F-049).** Failing test first: one review record with its derived block is judged by
+  the governance check in a project that holds the review store and in a clean clone of the same commit that holds
+  none; today it cannot pass in both. Fix, in `extensions/specrew-speckit/scripts/validate-governance.ps1`: where
+  the checkout holds no review store that can speak for the record, a block in the record is not compared and is
+  reported as not recomputed here, a warning; with a store nothing changes. The limit, stated: after this a block
+  edited by hand is refused only where a review store exists. Verify:
+  `tests/continuous-co-review/unit/review-derived-independence.Tests.ps1`,
+  `tests/integration/review-record-survives-its-own-commit.tests.ps1`, one whole-repository run of the check with
+  `-IncludeClosed` (the check's scope changes), the structural set. (Trace: FR-081; B5F-049)
+- **003 T004** [US3] [Owner: Implementer] [Capacity: 0.5] **A refused sync undoes only the writes its own writer
+  reported.** The four prepared commits are brought in as they are and in their order: the red test; the fix (a
+  refused sync undoes the writes its writer reported, and no longer compares before and after); the pins for the
+  two line writers; the pin for a free answer at the sign-off. The six files they touch are unchanged since the
+  commits were written; if one has changed by then, the task stops and reports. Verify: the first commit's red
+  count on this branch, then green; the neighbour suites of `shared-governance.ps1` and
+  `scripts/internal/sync-boundary-state.ps1`; the structural set. Closes `finding-c29032ccadd66368`, which the
+  maintainer deferred to the release after beta45 at 21:07:41 local on 2026-12-29. (Trace: FR-060)
+
+### A review that ends, and a decision that keeps
+
+- **003 T005** [US3] [Owner: Implementer] [Capacity: 0.5] **The sign-off after a round with nothing new.** First
+  commit: a short design note in the iteration folder for the gate lines this task shares with 003 T008. Failing
+  test first, two of the eleven cases: a last round that answered the earlier findings and lists no new gating
+  finding, with an earlier finding deferred, is refused the ordinary sign-off today; and an empty list with no
+  answers, which must stay refused. Fix, in
+  `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1`: such a round authorizes the ordinary
+  sign-off once each finding still open is deferred or dropped, on the reviewed tree and after the record is
+  committed. No new typed line and no new form: every line that works on beta45 keeps working. Verify: the two
+  cases, the sign-off gate's suites, the structural set. (Trace: FR-095, FR-097; SC-003)
+- **003 T020** [US3] [Owner: Implementer] [Capacity: 0.25] **The review command's exit code.** Failing test first:
+  the review command, run when typed lines are waiting, the review has ended and no round is to start, applies the
+  lines and ends with exit code 1, as the CI speed crew's walk on beta45 showed. Fix, in
+  `scripts/specrew-review.ps1` and the orchestrator: exit code 0 in that case, and every other exit code as it is.
+  Verify: the new case, the review command's suites, the structural set. (Trace: FR-100)
+- **003 T006** [US5] [Owner: Implementer] [Capacity: 1.0] **The reviewer is told what the human closed.** Failing
+  test first: a campaign with one finding the human deferred and one they dropped; the next round's scope names
+  neither. Fix, in the campaign orchestrator and `reviewer-candidate-prompt.md`: under a heading of their own the
+  scope gives each closed finding's id, title, place, what was decided and, for a deferral, where to, with the
+  instruction not to report it again unless the code there got worse, and to name the earlier id if it does. The
+  heading "Open findings from earlier rounds." and its lines stay exactly as they are. Verify: the new cases, the
+  orchestrator's suites, the structural set. (Trace: FR-091)
+- **003 T007** [US5] [Owner: Implementer] [Capacity: 1.0] **A finding may name an earlier finding.** Failing test
+  first: a candidate finding that carries `earlier_finding_id`; today the contract has no such field. Fix: the
+  contract takes the field, the intake refuses an id that no finding of the feature carries and says which, and
+  the stored finding keeps it. A finding without the field behaves as today. Nothing is matched by text;
+  `lineage_id` stays for display. Verify: the three cases (a known id, an unknown id, no id), the intake's and the
+  contract's suites, the structural set. (Trace: FR-092; SC-005)
+- **003 T008** [US5] [Owner: Implementer] [Capacity: 1.5] **A decision keeps while the place is unchanged.** First
+  step: the stored fact's contract is read; if it does not allow the comparison against the tree the earlier
+  finding was reported on, that is reported before anything is built. Failing test first, two of the eleven cases:
+  a closed finding reported again with its earlier id and an unchanged place opens today; the same after a change
+  at the place must open, with the note that it was decided earlier. Fix: one shared reader gives the paths at a
+  finding's place; a finding that names a closed earlier id does not open while each of those paths is the same in
+  the tree the earlier finding was reported on and in the tree now reviewed. The comparison is per path. A finding
+  reported again at a higher severity than when it was decided opens. Verify: the two cases, the gate's, the
+  orchestrator's and the core's suites, the structural set. (Trace: FR-093)
+- **003 T009** [US5] [Owner: Implementer] [Capacity: 0.5] **"Reported again; decided earlier".** Failing test
+  first: the round report, the packet and the listing show such a finding as new. Fix: they say "reported again;
+  decided earlier" and never show it as new; the round report counts re-reports kept closed against re-reports
+  reopened. Verify: the message cases, the report's and the packet's suites, the structural set. (Trace: FR-094)
+- **003 T010** [US7] [Owner: Implementer] [Capacity: 0.75] **What the sign-off leaves behind is named.** Failing
+  test first: after a sign-off with one finding deferred and one dropped, the packet only counts them, the
+  partial-line path leaves the listing empty, and the retro says the review left nothing behind. Fix: the packet,
+  the listing and the retro name each deferred finding with its destination and each dropped finding; the
+  partial-line path fills the listing, and its packet says the sign-off is partial. The listing keeps its present
+  field with the kinds an older deployed retro scaffold knows, and the new states go in a field that scaffold does
+  not read; one case reads the new listing with the older scaffold. When it lands, the listing's field names and
+  the packet and retro wording go to the CI speed crew, with a copy to the reviewer session. Verify: the cases,
+  the retro scaffold's suites, the mirror and its hash record, the structural set. (Trace: FR-096, FR-032)
+
+### Fix forward
+
+- **003 T011** [US3] [Owner: Implementer] [Capacity: 0.75] **A plan says whether its iteration is before a
+  release.** Failing test first: a plan that states it is not before a release; today nothing reads the statement.
+  Fix: the plan scaffold and the plan template carry the statement, the planning step fills it in, the plan
+  approval shows it, and one reader in `shared-governance.ps1` gives it to the gate. A plan that does not say is
+  before a release, so a project behaves after an upgrade as it does today. When it lands, the exact statement and
+  its file go to the CI speed crew. Verify: the reader's cases (says yes, says no, does not say), the scaffold's
+  and the template's suites, the mirror and its hash record, the structural set. (Trace: FR-082)
+- **003 T012** [US3] [Owner: Implementer] [Capacity: 1.5] **Fix forward at the gate.** Failing test first, three of
+  the eleven cases: a fix after the round in an iteration that is not before a release is refused the sign-off
+  today; the same before a release must ask for a round, as today; a gating finding with no deferral, drop or
+  recorded fix must hold the sign-off, as today. Fix, in the sign-off gate: when the iteration is not before a
+  release, the last result is complete, valid and contained, and every open gating finding is deferred, dropped or
+  has a recorded fix, the sign-off opens over the changed tree, also for a blocking finding. Verify: the three
+  cases in the project and in a clean clone, the gate's suites, the structural set. (Trace: FR-083, FR-086,
+  FR-087; SC-003)
+- **003 T013** [US3] [Owner: Implementer] [Capacity: 0.5] **The recorded fix.** Failing test first, one of the
+  eleven cases: a recorded fix whose commit touches no path at the finding's place must not be taken; today there
+  is no such record. Fix: a stored crew fact for each finding that names the fixing commit, written through a
+  switch of the review command. The engine takes it only when the commit is an ancestor of the head and its tree
+  differs from the reviewed tree in a path at the finding's place. A place with no tracked path is shown as
+  claimed by the crew, place not checkable. A recorded fix written twice leaves one fact. When it lands, the
+  switch and its arguments go to the CI speed crew. Verify: the cases, the suites that count the store's writers
+  and readers, the structural set. (Trace: FR-084)
+- **003 T014** [US3] [Owner: Implementer] [Capacity: 1.0] **The third state is shown.** Failing test first: after
+  a fix-forward sign-off, the round report, the packet, the listing, the review record and the retro do not name
+  the finding as fixed by the crew and not reviewed. Fix: each of them names every such finding and the product
+  paths changed since the round; in the review record as plain text. None of it enters the derived block. This
+  adds "it is listed" to 003 T012's first case. Verify: the cases; the governance check on a record with the new
+  text, in the project and in a clean clone; the scaffolds' suites; the mirror and its hash record; the structural
+  set. (Trace: FR-085)
+- **003 T015** [US3] [Owner: Implementer] [Capacity: 0.75] **The one new refusal.** Failing test first, one of the
+  eleven cases: with a fix still unreviewed, the feature closeout and the sign-off of an iteration marked before a
+  release must be refused; today no step knows of such a fix. Fix: both are refused; the refusal names the fixes and the one way to clear it, a
+  review round, and a case shows that the round does clear it. The message is tested from the refused state to the
+  next step. Verify: the cases, the closeout's and the gate's suites, the structural set. (Trace: FR-088; SC-005)
+- **003 T016** [US3] [Owner: Implementer] [Capacity: 0.5] **A review in the middle of an iteration.** First step:
+  a run confirms that a review launched during implementation is a campaign round. Failing test first: a finding
+  with a recorded fix must be in the list the same campaign's next round answers. Fix: it stays in that list, to
+  be answered resolved or still open. Verify: the case, the orchestrator's suites, the structural set.
+  (Trace: FR-089)
+- **003 T017** [US3] [Owner: Implementer] [Capacity: 1.5] **The next iteration's review knows.** Failing test
+  first, two of the eleven cases: a carried fix is not given to the next campaign of the same feature today; and a
+  carried fix found wrong must become an open finding there. Fix: the next campaign is given the unreviewed fixes
+  first and the findings deferred to it, the carried paths by name; the reviewer answers resolved or not on the
+  files as they are; the carried findings join what 003 T006 tells the reviewer. A carried finding is given to the
+  next campaign once. When it lands, how carried fixes appear in the reviewer's scope, and whether they are
+  answered with the same ids, goes to the CI speed crew. Verify: the two cases, the orchestrator's and the core's
+  suites, the structural set. (Trace: FR-090, FR-091)
+
+### The walk cases and the last two
+
+- **003 T018** [US8] [Owner: Implementer, with the CI speed crew] [Capacity: 0.5] **Three real-host walk cases,
+  green before the release.** A fix after the round opens the sign-off and is listed; a carried fix is resolved in
+  the next campaign; a last round with nothing new opens the ordinary sign-off. The CI speed crew builds and walks
+  them on its own driver, outside this iteration's cap. This crew writes the three case files, with the human's
+  lines as they work on beta45 and what each case expects, and commits each walked file unchanged under
+  `tests/real-host/cases/207/` with its row in that folder's README. Each case is red on beta45 first. Before a
+  case is reported as walked, a copy has walked it to its last gate, and a clean clone of every commit on the
+  route has passed the governance check and the stale-state check. (Trace: FR-098, FR-097; SC-003)
+- **003 T019** [US3] [Owner: Implementer] [Capacity: 0.5] **The two rules about the verdict line agree.** Failing
+  test first: a session start, while the review sign-off is the step still to be recorded, calls a review record
+  whose verdict is the bare word stale state. Fix, in `scripts/internal/session-recovery.ps1`: the session start
+  stays quiet about it in that state, and in no other. Verify: the case, the session start's suites, the
+  structural set. First to leave if the maintainer wants room. (Trace: FR-099)
+- **003 T021** [US8] [Owner: Implementer] [Capacity: 0.5] **The tests that pass without judging anything.** Test
+  11 of `tests/integration/validator-parallelization.tests.ps1`, the three cases of
+  `tests/unit/closed-check-since-and-ruling.tests.ps1` and the two calls of
+  `tests/integration/feature-017-dashboard-core.ps1` that expect exit code 0 get the switch, and are run to see
+  that they judge and stay green. Tests only. A case that turns red with the switch is reported with its output,
+  not adjusted. Second to leave if the maintainer wants room. (Trace: FR-062)
+
+### Traceability, iteration 003 (both ways)
+
+| Requirement | Tasks (iteration 003) |
+| --- | --- |
+| FR-081 | T003 |
+| FR-082 | T011 |
+| FR-083 | T012 |
+| FR-084 | T013 |
+| FR-085 | T014 |
+| FR-086 | T012 |
+| FR-087 | T012 |
+| FR-088 | T015 |
+| FR-089 | T016 |
+| FR-090 | T017 |
+| FR-091 | T006, T017 |
+| FR-092 | T007 |
+| FR-093 | T008 |
+| FR-094 | T009 |
+| FR-095 | T005 |
+| FR-096 | T010 |
+| FR-032 | T010 |
+| FR-097 | T005, T018 |
+| FR-098 | T018, with the eleven suite cases in T005, T008, T012, T013, T015 and T017 |
+| FR-099 | T019 |
+| FR-100 | T020 |
+| FR-101 | T002 |
+| FR-060 | T004 |
+| FR-062 | T001, T021 |
+
+| Success criterion | Tasks (iteration 003) |
+| --- | --- |
+| SC-003 (the replay of a sign-off with a deferred finding needs no hand edit, no internal script and no reading of engine source) | T005, T012, T018 |
+| SC-005 (each changed refusal names what it found and one next step, shown by a message test) | T007, T015 |
+| SC-009 (the home hook files are unchanged) | every task, by the rule above |
+| SC-010 (the full sweep and the three CI workflows green on the closing head) | T001, and the iteration's closing head |
+
+- Every task of iteration 003 traces to at least one requirement and one user story (US3, US5, US7 or US8); every
+  requirement in iteration 003's scope has at least one task. No orphan either way.
+- The eleven suite cases of FR-098: T005 two, T008 two, T012 three, T013 one, T015 one, T017 two.
+- SC-001, SC-002, SC-004 and SC-006 to SC-008 belong to requirements outside iteration 003.
+
+### Verification commands, iteration 003
+
+```powershell
+# The iteration's own folder:
+pwsh -NoProfile -File .specify/extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -IterationPath specs/207-show-stopper-fixes/iterations/003
 # One suite:
 Invoke-Pester -Path tests/unit/<suite>.Tests.ps1 -Output Detailed
 ```

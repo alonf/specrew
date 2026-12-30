@@ -22,9 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 4
-**Resolution rate**: 50% (2/4 resolved; DRIFT-001 and DRIFT-003, records; DRIFT-002 open until the plan approval shows the
-maintainer the figure of 15.25; DRIFT-004 open until the maintainer types their word to push in the crew's window)
+**Total drift events**: 5
+**Resolution rate**: 80% (4/5 resolved; DRIFT-001 and DRIFT-003, records; DRIFT-002 by the plan approval, which
+showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window; DRIFT-005 open,
+an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -61,6 +62,8 @@ maintainer the figure of 15.25; DRIFT-004 open until the maintainer types their 
 - **What was done**: reported to the reviewer session the same evening; the committed proposal carries 12.25 and
   the plan carries 15.25. The plan approval is where the maintainer sees the figure.
 - **If they want the room back**: T019 leaves first, then T021 (the plan's order of leaving out).
+- **Resolved**: the plan packet showed 15.25 against 14.75, with the order of leaving out. The maintainer approved
+  the plan as it stands at 01:54:00 local on 2026-12-31 (crossing `33549be2`, bound to `496c09b7e`).
 - **Class closure**: NONE — a size given by reading before the mechanism was chosen. The plan's Notes name the
   three places where the remaining sizes are least certain.
 - **Effort**: 0.5, in the plan as T013.
@@ -98,7 +101,32 @@ maintainer the figure of 15.25; DRIFT-004 open until the maintainer types their 
   server stayed at `e4738acce`.
 - **Open until**: the maintainer types their word to push in the crew's window. Until then no boundary sync that
   needs the commits on the server is run.
+- **Resolved**: the maintainer typed the word in the crew's window at about 01:26 local on 2026-12-31: this
+  iteration's commits may be pushed to the 207 branch under the conditions of iteration 002 (the previous push
+  green, markdownlint and governance first, CI followed, never main, no pull request). The previous push was green;
+  the six commits were pushed (`e4738acce..496c09b7e`); Test 52862110443, Cross-Platform Validation 52862110481
+  and Specrew CI 52862110464 ended green, with no rerun. The plan sync ran after that. This entry was closed after
+  the plan verdict, so that nothing was committed between the recorded stop and the answer to it.
 - **Class closure**: NONE — the standing rule held; nothing to change.
+- **Effort**: records; none.
+
+### DRIFT-005 — The tasks stage, and what the plan stop of a new iteration showed about the last one (records and one observation, iteration 3)
+
+- **The tasks stage**: the iteration 003 section of `tasks.md` was written after the plan verdict: 21 entries
+  without checkbox lines, 15.25 points, the order, and the traceability both ways. The file's title now names
+  three iterations. Two entries say more than the plan's row: T003 names one whole-repository run of the check
+  with the switch for closed iterations, because the check's scope changes; T001 names the reading of both lane
+  files, the CI registry, the workflow files and the census before its commit. Both are standing practice of this
+  crew, not new scope.
+- **The observation**: the plan stop of iteration 003 carried a coverage line about iteration 002's review ("2
+  source file(s) and the iteration's plan.md changed since; 2 of 4 rounds remaining in campaign
+  cmp-207-show-stopper-fixes-i002"), followed by the true statement that iteration 003 has no campaign yet. The
+  line was shown to the maintainer word for word, as the stop asks. At the plan stop of a new iteration, the
+  closed iteration's remaining rounds and changed files decide nothing. It is not a defect of this iteration's
+  scope and nothing was changed; it is reported to the reviewer session for the list after beta46.
+- **Also seen again**: the plan sync warned that it expected the feature closeout next and received a plan, as at
+  iteration 002's plan stop. The feature is open and a later iteration's plan is the ordinary next step.
+- **Class closure**: NONE — records, and an observation outside this iteration's scope.
 - **Effort**: records; none.
 
 <!--
