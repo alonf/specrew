@@ -376,3 +376,28 @@ at the median and 1.38 times at the most, which gives about 295 s and 363 s. The
 ### Rollback of change 15
 
 Revert its commit. The limit is 420 s again.
+
+## Change 16: the census exception renewed for beta45, and four limits
+
+The maintainer answered two questions at 13:04 on 30 December with "OK for both", relayed by the reviewer session.
+
+1. The exception of the two start test files is renewed for beta45 alone. Neither E67 nor E105 is fixed, so taking the
+   exception out would make beta45's release check red. Only the comment in `release-census.yml` changes; the list of
+   files stays as it is.
+2. Four census limits rise. The three lifecycle walks that 207 added for beta45 (`lifecycle-walk-layer1`,
+   `lifecycle-walk-older-beta` and `lifecycle-walk-moved-conversation`) get 1,800 s: on a Windows laptop they took 435
+   to about 670 s, 559 s and 546 s against the default 420 s. `review-loop-stops` goes from 600 to 900 s: it took 495 s
+   in the beta44 release run. The walks are priced at the default 45 s, so every shard keeps its files.
+
+### Risks and blast radius of change 16
+
+- **The exception outlives beta45.** The comment says to remove it after beta45.
+- **A hung walk holds a slot for 30 minutes instead of 7.** The job limit of 120 minutes still bounds it.
+- **The new limits are estimates.** No census has timed the walks yet. The dry run for beta45 is the first.
+- **Blast radius.** The release and the nightly census, which share the sweep script. The registry keeps its own limits.
+  No product code, and no suite taken out.
+
+### Rollback of change 16
+
+Revert its commit. The comment then names beta44 again, the census runs the same files either way, and the four files
+get their old limits back.

@@ -118,7 +118,8 @@ $fileTimeoutOverrides = @{
     # The maintainer's "Yes, 900 s for this file (Recommended)" of about 00:10 on 20 Dec 2026.
     'tests\integration\workshop-question-marker.tests.ps1' = 900
     'tests\integration\codex-capture-line-agrees-with-record.tests.ps1' = 600
-    'tests\unit\review-loop-stops.Tests.ps1' = 600
+    # devops/ci-speed: 495 of 600 s in the beta44 release run. The maintainer's "OK for both" of 13:04 on 30 Dec 2026: 900 s.
+    'tests\unit\review-loop-stops.Tests.ps1' = 900
     'tests\unit\review-budget-loop.Tests.ps1' = 600
     # devops/ci-speed: 207 grew it from 8 to 47 tests for beta44. About 295 s on a runner and 363 s at the most, by
     # estimate from laptop times of up to 263 s. The maintainer's "Raise to 600 s (Recommended)" of 22:47 on 24 Dec 2026.
@@ -155,6 +156,12 @@ $fileTimeoutOverrides = @{
     'tests\unit\host-binding-match.tests.ps1' = 600
     # 340 of 420 s in dry run 49761161505, on the slowest runner seen. The same decision of 16 Dec 2026, 19:17: 600 s.
     'tests\integration\stale-state-detection.tests.ps1' = 600
+    # devops/ci-speed: three whole-lifecycle walks that 207 added for beta45. On a Windows laptop they took 435 to about
+    # 670 s, 559 s and 546 s against the default 420 s; not yet timed in a census. The same decision of 30 Dec 2026,
+    # 13:04 ("OK for both"): 1,800 s each.
+    'tests\integration\lifecycle-walk-layer1.tests.ps1' = 1800
+    'tests\integration\lifecycle-walk-older-beta.tests.ps1' = 1800
+    'tests\integration\lifecycle-walk-moved-conversation.tests.ps1' = 1800
 }
 
 # These suites launch enough nested repositories/processes that overlapping them with three other
@@ -217,6 +224,9 @@ $shardPriceSeconds = @{
     'tests\unit\host-binding-match.tests.ps1' = 45
     'tests\unit\message-identity.tests.ps1' = 300
     'tests\integration\stale-state-detection.tests.ps1' = 45
+    'tests\integration\lifecycle-walk-layer1.tests.ps1' = 45
+    'tests\integration\lifecycle-walk-older-beta.tests.ps1' = 45
+    'tests\integration\lifecycle-walk-moved-conversation.tests.ps1' = 45
 }
 $shardTotals = [double[]]::new($ShardCount)
 $shardByRelativePath = @{}
