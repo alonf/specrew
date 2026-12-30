@@ -195,7 +195,7 @@ function Invoke-Validator {
     $escapedValidatorScriptPath = $validatorScriptPath.Replace("'", "''")
     $escapedProjectPath = $ProjectPath.Replace("'", "''")
     $iterationArrayLiteral = ($IterationPaths | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ', '
-    $command = "& '$escapedValidatorScriptPath' -ProjectPath '$escapedProjectPath' -IterationPath @($iterationArrayLiteral)"
+    $command = "& '$escapedValidatorScriptPath' -ProjectPath '$escapedProjectPath' -IterationPath @($iterationArrayLiteral) -IncludeClosed"
     $workspaceName = Split-Path -Leaf $ProjectPath
     Write-Step "validator starts on $workspaceName"
     $output = @(& pwsh -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1)
