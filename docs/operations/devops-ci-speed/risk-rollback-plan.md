@@ -401,3 +401,19 @@ The maintainer answered two questions at 13:04 on 30 December with "OK for both"
 
 Revert its commit. The comment then names beta44 again, the census runs the same files either way, and the four files
 get their old limits back.
+
+## Change 17: a limit for git-path-reads-sweep
+
+The maintainer's "yes", at about 14:27 on 30 December, to raising the census limit of `git-path-reads-sweep` from 800
+to 1,200 s. In the first beta45 dry run (52741708189) it passed at 728 s, 91 % of its limit, after 382 s in the beta44
+dry run. The runner looked slower, and change 16 starts `lifecycle-walk-layer1` in the same moment on the same runner;
+the two causes were not separated. 728 s is 61 % of the new limit. The price stays 45 s, so every shard keeps its files.
+
+### Risks and blast radius of change 17
+
+- **A hung run holds a slot for 20 minutes instead of 13.** The job limit of 120 minutes still bounds it.
+- **Blast radius.** The release and the nightly census. No product code, and no suite taken out.
+
+### Rollback of change 17
+
+Revert its commit. The limit is 800 s again.

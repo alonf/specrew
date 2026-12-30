@@ -151,8 +151,10 @@ $fileTimeoutOverrides = @{
     'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 1200
     # devops/ci-speed: in dry runs 1 to 4 these two files reached 90 and 84 % of their limits (378.3 and 350.9 of
     # 420 s). The maintainer chose 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)". git-path-reads-sweep then
-    # got 800 s, with the eight above.
-    'tests\unit\git-path-reads-sweep.tests.ps1' = 800
+    # got 800 s, with the eight above. It took 728 of them in the first beta45 dry run (52741708189), beside
+    # lifecycle-walk-layer1 on a slow runner, after 382 s for beta44. The maintainer's "yes" of about 14:27 on 30 Dec 2026
+    # to raising it from 800 to 1,200 s.
+    'tests\unit\git-path-reads-sweep.tests.ps1' = 1200
     'tests\unit\host-binding-match.tests.ps1' = 600
     # 340 of 420 s in dry run 49761161505, on the slowest runner seen. The same decision of 16 Dec 2026, 19:17: 600 s.
     'tests\integration\stale-state-detection.tests.ps1' = 600
