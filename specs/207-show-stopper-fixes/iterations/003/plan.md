@@ -110,11 +110,13 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
 - T005, then T006 and T007, then T008 and T009. The proposal places the sign-off rule (its FR-014) and the
   unchanged-place rule (its FR-012) together, because they change the same lines of the gate. They are designed
   together in T005's first commit. T008 is built after T007, because its cases need the field T007 adds.
+- T020 directly after T005. It depends on nothing, and the first real-host walk case (a last round with nothing
+  new) expects its exit code on the turn that applies the deferral; with both built, that case can turn green.
 - T010 after T009 (the same listing and packet).
 - Fix forward after that: T011, T012, T013, T014, T015, T016. T012 needs T011's reader and T003. T013's check uses
   the reader of T008. T014 extends what T010 made.
 - T017 after T014 and T006. T018 depends on the CI speed crew and on T005, T012, T014 and T017.
-- T019, T020 and T021 last; none depends on the others. They are the first to leave if the maintainer wants room:
+- T019 and T021 last; neither depends on the other. They are the first to leave if the maintainer wants room:
   T019 first, then T021.
 
 ## Effort Model
