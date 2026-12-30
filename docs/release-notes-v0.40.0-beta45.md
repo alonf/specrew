@@ -337,8 +337,16 @@ The 207 branch with iteration 2's fixes and this release's documentation on top.
   - Init without `gh`, by the walk driver's own test: green on `1b34100eb` on 28 Dec, and red on the published beta44
     in the earlier runs, where init stopped with "Missing required dependencies: gh". On Windows, started for Claude
     Code only; it shows that init ends well and that `.specrew` exists, not that a later stage works without `gh`.
-  - Before the tag, all of these are walked once more on the final commit.
-    Its result is added here when it has run.
+  - Walked once more on the night of 28 to 29 Dec 2026, on the commit the second review round judged (`aa12c458f`):
+    the candidate packed as the publisher packs it, Claude Code on Windows, a scripted model and a scripted reviewer.
+    Green: one feature through all nine stages, init without `gh`, the upgrade from the published beta44, and eight
+    cases (the seven above and `upgrade-from-beta44`).
+  - Not green in that walk: the two remaining cases, `signoff-after-deferral-without-commit` and
+    `signoff-applies-typed-deferrals`. Each held every turn and ended red at the governance check, by the case's own
+    order of steps: it writes the review record before the later round. The same steps with the record brought up to
+    date after the approval ended green as trials. The corrected cases are prepared for the release after this one.
+  - No script that was walked changed afterwards: the pack of the commit that closes the iteration (`05d32bf16`) and
+    the walked pack, 417 files each, differ in `CHANGELOG.md` and the build stamp only.
 - **Codex and Copilot CLI are not walked on a real host in this release.** In the real-host walk their programs are
   stand-ins that refuse. What covers them is the lifecycle walk in CI, which runs Specrew's hook program in each host's
   order with records in that host's shape.

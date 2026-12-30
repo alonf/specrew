@@ -4,7 +4,7 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
-## [0.40.0-beta45] - Unreleased
+## [0.40.0-beta45] - 2026-12-30
 
 Feature 207, the show-stopper fixes, iteration 2, after beta44: what beta44 met on real projects. **BETA** - this
 prerelease is not a stable promotion. The full notes, including what to do if beta44 stopped you and the known open
