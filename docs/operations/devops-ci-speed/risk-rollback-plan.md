@@ -417,3 +417,24 @@ the two causes were not separated. 728 s is 61 % of the new limit. The price sta
 ### Rollback of change 17
 
 Revert its commit. The limit is 800 s again.
+
+## Change 18: a limit for the two validator-hardening files
+
+The maintainer's "yes", at 15:33 on 30 December, relayed by the reviewer session, to raising the census limits of
+`validator-hardening-iteration2-over-claim` and `validator-hardening-iteration2-approval-reuse` from 1,700 to 2,400 s.
+207 made the governance check leave closed iterations out, so both files now pass `-IncludeClosed` and judge their
+closed fixtures as they did for beta44. In the beta44 dry run they took 1,254 and 1,080 s. One local pair of runs each,
+beta44 against now, gave ratios of 1.09 and 1.01, so about 1,360 and 1,090 s on a runner, and about 1,310 s for
+approval-reuse on the slowest runner seen. That is at most 57 % of the new limit. The prices stay at 537 s, so every
+shard keeps its files.
+
+### Risks and blast radius of change 18
+
+- **The times are estimates.** The first dry run for beta45 ran both files without judging anything. The second is the
+  first measurement.
+- **A hung run holds a slot for 40 minutes instead of 28.** The job limit of 120 minutes still bounds it.
+- **Blast radius.** The release and the nightly census. No product code, and no suite taken out.
+
+### Rollback of change 18
+
+Revert its commit. Both limits are 1,700 s again.

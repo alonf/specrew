@@ -146,8 +146,10 @@ $fileTimeoutOverrides = @{
     # devops/ci-speed: dry run 49865979968 stopped validator-hardening-iteration2 at 1,800 s in its sixth of nine validator
     # cases, so on that runner the whole file needed about 2,370 to 2,700 s. It is two files of equal length now, the
     # maintainer's "yes to all" of 16 Dec 2026. At that speed each needs at most about 1,350 s, 80 % of 1,700 s.
-    'tests\integration\validator-hardening-iteration2-approval-reuse.ps1' = 1700
-    'tests\integration\validator-hardening-iteration2-over-claim.ps1' = 1700
+    # For beta45 they judge their closed fixtures again (-IncludeClosed). By estimate over-claim needs about 1,360 s on a
+    # runner, 80 %, and approval-reuse up to about 1,310 s, 77 %. The maintainer's "yes" of 15:33 on 30 Dec 2026: 2,400 s.
+    'tests\integration\validator-hardening-iteration2-approval-reuse.ps1' = 2400
+    'tests\integration\validator-hardening-iteration2-over-claim.ps1' = 2400
     'tests\unit\overclaim-dirty-check-separator.tests.ps1' = 1200
     # devops/ci-speed: in dry runs 1 to 4 these two files reached 90 and 84 % of their limits (378.3 and 350.9 of
     # 420 s). The maintainer chose 600 s on 16 Dec 2026: "Yes, raise the three (Recommended)". git-path-reads-sweep then
