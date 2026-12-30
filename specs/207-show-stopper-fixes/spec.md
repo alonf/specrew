@@ -360,6 +360,66 @@ This amendment changes the approved specification after its specify and clarify 
 2, a later iteration has no specify or clarify crossing of its own (entry E40); the amendment is shown to the
 maintainer at the plan boundary of iteration 2 and approved with that plan.
 
+## Amendment 4 — 2026-12-31: Beta46 Is Iteration 3, and Its First Work Is a Review That Ends
+
+Iteration 2 closed on 2026-12-30. Ending its review took the maintainer a deferral line, the partial sign-off line
+and the approval, and two downstream projects were held in review loops on beta44 and beta45 (proposal 224, "A
+Review That Ends", in `proposals/224-a-review-that-ends.md`; iteration 002's retro, What Didn't Go Well).
+
+**The direction.** The maintainer's words of 2026-12-29, as proposal 224 quotes them: "Push forward, after a review
+if it is not before a release, do a fix, but do not review them, postpond the review to the next iteration or next
+code update (if the review is in mid iteration)", and the same night: "A fix of a blocking issue can be checked in
+the next round, but only if it is not before relese." Their two other rules of that day (always suggest deferring
+what is rare or not blocking; one free-form message for several decisions) are a second proposal, for the release
+after this one.
+
+**The three decisions.** Each was typed in the reviewer session's window and relayed to the crew with its time.
+
+1. About 17:40 local on 2026-12-30: "Agree with splitting". The review changes are split over two releases:
+   proposal 224 first, the free-form decision message and the group deferral after it.
+2. 17:55:25 local on 2026-12-30: "yes", to the list of work for the release after beta45 and to the one new refusal
+   in it (FR-088 below). The list stood at about 14.75 points when they answered. The same evening the crew found
+   half a point it had not counted, the way a fix is recorded (FR-084), so the list is 15.25. The plan approval of
+   iteration 3 shows that figure.
+3. 00:31:33 local on 2026-12-31: "Start beta46 as iteration 003 of feature 207. Commit proposal 224 [...] with its
+   index row, then plan the iteration with the list the reviewer relayed on 30 Dec." (The draft's place on the
+   reviewer session's side is left out, and a last sentence, about pushing, is not quoted here.)
+
+**The freeze of 2026-12-26 continues.** No new gate, form or typed line is added. FR-088 is the one new refusal, and
+the maintainer accepted it in the second decision. If a task turns out to need another, the crew stops and brings it
+to the reviewer session before building anything.
+
+**Iteration 3 is before a release.** Beta46 is cut from it. So its own review runs as reviews run today, and fix
+forward is proved by suite cases and by three real-host walk cases (FR-098), not by this iteration's own sign-off.
+
+**What changes in this specification.**
+
+- **New**: FR-081 to FR-101, under "Amendment 4" in the requirements below. FR-082 to FR-098 are proposal 224's
+  FR-001 to FR-017 in the same order: add 81 to the proposal's number.
+- **Iteration 3 is**: FR-081 to FR-101; and from the earlier text FR-060 (the fix for the finding the maintainer
+  deferred at iteration 2's sign-off, `finding-c29032ccadd66368`), FR-062 (tests that stopped judging closed
+  fixtures when that requirement was built) and FR-032 (moved out of iteration 2; FR-096 now carries it). 15.25
+  points of 20. Iteration 002's retro asked for a plan of 16 of the 20, so that what the maintainer adds while the
+  iteration runs fits under the cap.
+- **The open questions of proposal 224** are answered in iteration 003's plan as the proposal suggests, and are
+  the maintainer's to confirm or change at the plan approval: the strength of the engine's check of a recorded fix
+  (question 2); a plan that does not say is before a release (3); a finding reported again at a higher severity
+  opens (4); the earlier tree compared is the one the finding was reported on (5); the comparison is per path (6);
+  and the listing keeps its present field for an older deployed retro scaffold (7).
+- **The three real-host walk cases** of FR-098 are built by the CI speed crew, as the reviewer session arranges.
+  This feature's crew writes the human's lines and what each case expects.
+- **Not in iteration 3**: the two minor findings of iteration 2's first review round; the journal concurrency
+  flake; the CI suite that reads this repository's own governance files; the pinned engine's missing switch; the
+  refusal text that is stricter than the gate; the two major findings of review round 17 (iteration 002,
+  DRIFT-002), which wait for the second proposal; FR-065, FR-067, FR-018, FR-021 and FR-070 for the rest of the
+  code; and E136, E132, E137 and E135, still before 0.40.0 stable.
+- **A condition on the iteration**, from iteration 002's retro: an item that arrives after the first review round
+  goes to the following iteration unless the maintainer says it blocks the release.
+
+This amendment changes the approved specification after its specify and clarify verdicts. As for Amendments 1 to 3,
+a later iteration has no specify or clarify crossing of its own (entry E40); the amendment is shown to the
+maintainer at the plan boundary of iteration 3 and approved with that plan.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -972,6 +1032,80 @@ skill literally.
   gap; open tasks in an earlier iteration are deferred there, as before. A task that is done and a hardening
   concern that is addressed MUST still be refused. The fix removes a rule; no gate, form or typed line is added.
 
+**Amendment 4 (2026-12-31)**
+
+FR-082 to FR-098 are the requirements of proposal 224 in its order (its FR-001 to FR-017); the proposal's own text
+is the fuller statement, and where the two differ the difference is an error of this amendment.
+
+- **FR-081** (the known issue B5F-049; iteration 002's DRIFT-052): A review record's derived independent-review
+  block MUST pass the governance check both in the project that holds the review store and in a clean checkout of
+  the same commit. Where the checkout holds no review store that can speak for the record, a block in the record
+  MUST NOT be compared with what that checkout derives; it is reported as not recomputed here, a warning. Where a
+  store exists the check is unchanged. The fix loosens a rule; no gate, form or typed line is added.
+- **FR-082** (proposal 224, FR-001): A plan MUST state once whether its iteration is before a release. The planning
+  step fills it in and the plan approval shows it; nobody types anything for it later. A plan that does not say
+  MUST be treated as before a release, which is today's behaviour.
+- **FR-083** (224, FR-002): When the iteration is not before a release, the last result is complete, valid and
+  contained, and every open gating finding is either deferred or dropped by the human or has a fix recorded after
+  the round, the sign-off MUST open over the changed tree. This includes a fix for a blocking finding.
+- **FR-084** (224, FR-003): A fix MUST be recorded by the crew as a stored fact, one for each finding, naming the
+  fixing commit, through the review command. It is a crew fact and not a typed line. The engine MUST check what it
+  can: the named commit is an ancestor of the current head, and its tree differs from the round's reviewed tree in
+  at least one path at the finding's place. A finding whose place names no tracked path MUST be shown as "claimed
+  by the crew, place not checkable".
+- **FR-085** (224, FR-004): A finding closed this way MUST have a third state beside open and closed: fixed by the
+  crew, not reviewed. The round report, the sign-off packet, `review-signoff-listing.json`, the review record (as
+  plain text) and the retro MUST name each such finding and the product paths changed since the round. These facts
+  MUST stay out of the review record's derived block.
+- **FR-086** (224, FR-005): When the iteration is before a release, nothing changes: a product change after the
+  last round MUST ask for a new round, as today.
+- **FR-087** (224, FR-006): A gating finding with no deferral, no drop and no recorded fix MUST stay open and hold
+  the sign-off, as today.
+- **FR-088** (224, FR-007): While a fix is still unreviewed, two steps MUST be refused: the feature closeout, and
+  the review sign-off of an iteration marked before a release. The refusal MUST name the fixes and the one way to
+  clear it, a review round. This is the one new refusal of the amendment; the maintainer accepted it on 2026-12-30.
+- **FR-089** (224, FR-008): For a review in the middle of an iteration, a fixed, not reviewed finding MUST stay in
+  the list that the same campaign's next round answers resolved or still open.
+- **FR-090** (224, FR-009): The next campaign of the same feature MUST be given the unreviewed fixes first, and the
+  findings deferred to it. The carried paths are given by name, and the reviewer answers on the files as they are,
+  resolved or not, the way it answers open findings today. A fix found wrong MUST become an open finding of that
+  campaign.
+- **FR-091** (224, FR-010): The reviewer MUST be given the findings the human closed in this campaign and those
+  carried into it: id, title, place, what was decided and, for a deferral, where to. Its instruction: do not report
+  these again unless the code at that place changed and made it worse; if you do, name the earlier id.
+- **FR-092** (224, FR-011): A candidate finding MAY carry one optional field, `earlier_finding_id`. An unknown id
+  MUST be refused when the result is taken in. The engine MUST NOT match findings by text; only the reviewer's
+  explicit id matches. `lineage_id` stays for display and never closes a finding.
+- **FR-093** (224, FR-012): A finding that names a closed earlier id MUST NOT open while every path at the earlier
+  finding's place is the same in the two trees compared. If a path differs, it opens as new with the note "reported
+  again after a change; decided earlier as <id>". One shared reader MUST give "the paths at a finding's place" to
+  this rule and to FR-084.
+- **FR-094** (224, FR-013): Reports, the packet and the listing MUST say "reported again; decided earlier" for such
+  a finding and MUST NOT show it as new. The round report counts re-reports kept closed against re-reports reopened.
+- **FR-095** (224, FR-014): A last round that reports no new gating finding MUST authorize the ordinary sign-off
+  when it answered the earlier findings and each one still open is deferred or dropped by the human, with no second
+  line. Both refusals this state meets today change (`findings-verdict-without-findings` on the reviewed tree, and
+  `records-only-delta-over-non-authorizing-result` once the review record is committed). A verdict of findings with
+  an empty list and no answers MUST stay refused as an inconsistent review.
+- **FR-096** (224, FR-015; carries FR-032): The sign-off packet, the listing and the retro MUST name every finding
+  the sign-off leaves behind, by state: deferred (with its destination), dropped, fixed and not reviewed. The
+  partial-line path MUST fill the listing too, and its packet MUST say the sign-off is partial. The retro MUST NOT
+  say the review left nothing behind when it did.
+- **FR-097** (224, FR-016): No new typed line and no new form. Every line that works on beta45 MUST keep working.
+- **FR-098** (224, FR-017): Each of the proposal's eleven cases MUST be a suite case. Three MUST also be real-host
+  walk cases, green before the release: a fix after the round opens the sign-off and is listed; a carried fix is
+  resolved in the next campaign; a last round with nothing new opens the ordinary sign-off.
+- **FR-099** (iteration 002's DRIFT-052, the two rules about the verdict line): The session start MUST NOT report
+  stale state for a review record whose overall verdict is the bare word the retro scaffold accepts, while the
+  review sign-off is the step still to be recorded. The two rules then agree on one spelling. The fix loosens a
+  rule; no gate, form or typed line is added.
+- **FR-100** (iteration 002's review, the last night): The review command MUST end with exit code 0 when it has
+  applied the human's typed lines, the review has ended and there was no round to start. Today that run ends with
+  exit code 1, through the refusal to launch on unmoved files.
+- **FR-101** (iteration 002's retro, action 5): The verification lane `f203-i001-t008-suites`, one command of
+  fourteen suites under one time limit, MUST be split into lanes whose limits each come from a measured run in the
+  review layout. It is done before this iteration's first review round.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -1007,6 +1141,15 @@ skill literally.
 Amendment 3 replaces the iteration column above for iterations 2 to 5: FR-022 and FR-048 are in iteration 2 with the
 two rows it adds; FR-031 is retired; every other requirement listed for iterations 2 to 5 comes after iteration 2
 (FR-016, FR-019, FR-020 and FR-054 to FR-056 earlier, if the walk meets them).
+
+Amendment 4 adds four rows, all in iteration 3:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US3 (Amendment 4) | proposal 224 (fix forward; the sign-off after a round with nothing new), B5F-049, the two rules about the verdict line, the review command's exit code, the finding deferred at iteration 2's sign-off | FR-081 to FR-090, FR-095, FR-099, FR-100; FR-060 again | Implementer; Reviewer | 3 |
+| US5 (Amendment 4) | proposal 224 (the reviewer is told what the human decided; no new typed line) | FR-091 to FR-094, FR-097 | Implementer; Reviewer | 3 |
+| US7 (Amendment 4) | proposal 224 (the sign-off names what it leaves behind), E33 | FR-096, FR-032 | Implementer; Reviewer | 3 |
+| US8 (Amendment 4) | the lane owed before the first review round, the tests that stopped judging closed fixtures, proposal 224's cases | FR-101, FR-062 again, FR-098 | Implementer; Reviewer; the CI speed crew for the real-host cases | 3 |
 
 ### Key Entities
 

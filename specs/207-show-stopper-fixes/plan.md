@@ -147,6 +147,33 @@ Amendment 3), beta45 is a short release and iteration 2 is no longer the list ab
 The condition that goes with iteration 2's review budget: after its plan verdict nothing joins the iteration except
 a stop the walk itself meets, each by the maintainer's decision.
 
+### Amendment 4 (2026-12-31): Iteration 3 Is Beta46
+
+Iteration 2 closed on 2026-12-30 at 24.95 actual task points of a cap of 25.5; the cap is back at 20. By the
+maintainer's decisions of 2026-12-30 and 2026-12-31 (spec.md, Amendment 4), the release after beta45 is iteration 3
+of this feature, and it is no longer the list in the table above. It is:
+
+- **Iteration 3, 15.25 of 20 — a review that ends, and the small items iteration 2 left.** Proposal 224 at 12.25:
+  the sign-off after a round with nothing new 0.5; the reviewer told what the human decided, and a decision that
+  keeps while the place is unchanged 4.0; what the sign-off leaves behind named in the packet, the listing and the
+  retro 0.75; fix forward 4.5 with the recorded fix 0.5; the slice that carries fixes and deferrals into the next
+  iteration's review 1.5; three real-host walk cases 0.5. Around it: the release-check test repair 0.25, the lane
+  split 0.5, the derived block's check (B5F-049) 0.5, the fix for the finding deferred at iteration 2's sign-off
+  0.5, the two rules about the verdict line 0.5, the review command's exit code 0.25, and the tests that pass
+  without judging anything 0.5. The tasks are in `iterations/003/plan.md`.
+- **Planned under the cap on purpose**: iteration 002's retro asked for 16 of the 20, so that what the maintainer
+  adds while the iteration runs fits. 0.75 of that 16 is free.
+- **Before a release**: yes. Beta46 is cut from this iteration, so its own review runs as reviews run today.
+- **The three real-host walk cases** are built by the CI speed crew; this feature writes the human's lines and what
+  each case expects.
+- **After iteration 3**: the second proposal (one free-form message for several decisions, and the group
+  deferral, about 10 points by reading), with the two major findings of round 17; the two minor findings of
+  iteration 2's first round; the journal concurrency flake; and the other entries Amendment 3 placed after
+  iteration 2. This plan gives no point total for them.
+
+The condition that goes with iteration 3's review budget: an item that arrives after the first review round goes to
+the following iteration unless the maintainer says it blocks the release.
+
 ## Review budget
 
 ```yaml
@@ -187,6 +214,10 @@ iteration-005:
   17 rounds against 3 planned, most of them after entries taken in while it ran; iteration 2 takes nothing in after
   its plan verdict except a stop the walk itself meets. The entries for iterations 3 to 5 above stand until the work
   after iteration 2 is planned.
+- **Iteration 3 after Amendment 4: four rounds, as configured.** It changes the sign-off gate, what counts as an
+  open finding and what the reviewer is told. Iteration 2 used two rounds of its four and ended with the partial
+  sign-off line. Iteration 3 is before a release, so the rules it builds do not shorten its own review: a product
+  change after its last round still asks for a round. The entries for iterations 4 and 5 are not planned work.
 
 ## When 207's Changes Reach the Live Hooks
 
