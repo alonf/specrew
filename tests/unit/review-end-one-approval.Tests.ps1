@@ -556,3 +556,162 @@ Describe 'Feature 207 iteration 002, review round 1 (finding-26d63f117f511726): 
         [string]$signoff.reason | Should -BeExactly 'human-pause-decision-outstanding'
     }
 }
+
+Describe 'Feature 207 iteration 003 T005: a last round with nothing new opens the ordinary sign-off once every finding is decided (FR-095)' {
+    # Met on feature 207 iteration 002 (2026-12-29): the last round of the budget reported nothing new and answered the one
+    # earlier finding still-open; the human deferred that finding by its typed line. The sign-off then refused twice over,
+    # "the latest review said it found problems but listed none" on the reviewed files and, once the review record was
+    # committed, "that review did not finish with a result that can sign anything off", and it cost a partial sign-off line.
+    # A verdict of findings with an empty list is explained when the round's stored answers say which earlier finding is
+    # still open, and each finding so named is one the campaign's ledger knows: open, or closed by the human's typed line.
+    # The ledger then decides, as it does for every other result. Anything else stays the inconsistent review it was.
+    BeforeAll {
+        # A later round on the files as they are now: verdict findings, no finding listed, and the given answers to earlier
+        # findings (none: the result carries no finding_resolutions). Returns the ids that were open before it, which is
+        # what the round's report compares its answers with.
+        function script:Add-EndNothingNewRound([pscustomobject]$Project, [object[]]$Answers = @(), [string]$Run = 'run-end-2', [string]$At = '2026-11-17T20:30:00Z') {
+            $openBefore = [string[]]@(Get-ReviewCampaignOpenFindings -StoreRoot $Project.store -CampaignId $script:Campaign | ForEach-Object { [string]$_.finding_id })
+            $digest = [string](Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $Project.root).tree_id
+            $ended = [DateTimeOffset]::Parse($At, [Globalization.CultureInfo]::InvariantCulture).AddMinutes(1).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+            $result = [pscustomobject][ordered]@{
+                schema_version = '1.0'; campaign_id = $script:Campaign; run_id = $Run; target_digest = $digest; harness_id = 'fixture'
+                completion = 'complete'; verdict = 'findings'; runtime_outcome = 'completed'; termination_verified = $true; containment = 'verified'
+                currentness = 'current'; validation = 'valid'; can_approve_current = $false; summary = 'fixture'; findings = @()
+                started_at = $At; ended_at = $ended; duration_ms = 60000; examined_paths = @('src/app.ps1'); review_collected = $true
+            }
+            if (@($Answers).Count -gt 0) { $result | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue @($Answers) }
+            Request-ReviewAuthorityClaim -StoreRoot $Project.store -CampaignId $script:Campaign -RunId $Run -TargetLineage 'lin-demo' -ObservedAt $At | Out-Null
+            Publish-ReviewRunResultFact -StoreRoot $Project.store -CampaignId $script:Campaign -RunId $Run -Fact $result | Out-Null
+            Complete-ReviewAuthorityClaim -StoreRoot $Project.store -CampaignId $script:Campaign -RunId $Run -TargetLineage 'lin-demo' -Disposition released -ObservedAt $ended | Out-Null
+            # The intake renders the round's report from its own object, which always carries failure_reason; a stored result
+            # of a completed review has none.
+            $result | Add-Member -NotePropertyName failure_reason -NotePropertyValue ''
+            return [pscustomobject]@{ open_before = $openBefore; result = $result }
+        }
+
+        function script:New-EndAnswer([string]$FindingId, [string]$Status = 'still-open') {
+            return [pscustomobject][ordered]@{ finding_id = $FindingId; status = $Status }
+        }
+
+        $script:EndKnown = 'finding-00000000000000a1'
+        $script:EndUnknown = 'finding-00000000000000ff'
+    }
+
+    Context 'the round answered the earlier finding still-open, and the human then deferred or dropped it' {
+        It 'on the reviewed files, the ordinary sign-off opens' {
+            $project = script:New-EndProject -Name 'nothing-new-at-digest'
+            $null = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown))
+            script:Add-EndFindingAnswer -Project $project
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0 -Because 'the one finding still open is deferred by the typed line'
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'allow' -Because ('the round said which finding is still open, and the human decided it: ' + [string]$signoff.reason)
+            [string]$signoff.reason | Should -Not -Be 'human-authorized-partial-override'
+        }
+
+        It 'after the review record is committed, it stays open, with no second line' {
+            $project = script:New-EndProject -Name 'nothing-new-records'
+            $null = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown))
+            script:Add-EndFindingAnswer -Project $project
+            script:Add-RecordsCommit -Project $project
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'allow' -Because ('the record the sign-off sync demands takes nothing away: ' + [string]$signoff.reason)
+            [string]$signoff.reason | Should -BeExactly 'records-only-delta-does-not-stale'
+        }
+
+        It 'a dropped finding counts the same' {
+            $project = script:New-EndProject -Name 'nothing-new-drop'
+            $null = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown))
+            script:Add-EndFindingAnswer -Project $project -Answer 'drop'
+            [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+            script:Add-RecordsCommit -Project $project
+            [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'allow'
+        }
+    }
+
+    Context 'the finding the round named is still open' {
+        It 'the sign-off is refused for the open finding, and no longer as an inconsistent review' {
+            $project = script:New-EndProject -Name 'nothing-new-still-open'
+            $null = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown))
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 1
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'block'
+            [string]$signoff.reason | Should -Not -Be 'findings-verdict-without-findings' -Because 'the round is consistent: it says which finding is still open, and that finding holds the sign-off'
+        }
+
+        It 'a finding answered with fix holds it the same way, on the reviewed files and after the review record (pinned)' {
+            $project = script:New-EndProject -Name 'nothing-new-fix'
+            $null = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown))
+            script:Add-EndFindingAnswer -Project $project -Answer 'fix'
+            [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'block'
+            script:Add-RecordsCommit -Project $project
+            [string](script:Get-EndSignoff -Project $project).decision | Should -BeExactly 'block'
+        }
+    }
+
+    Context 'what stays refused as an inconsistent review, with every finding decided (pinned)' {
+        It 'an empty list with no answers, on the reviewed files and after the review record' {
+            $project = script:New-EndProject -Name 'empty-no-answers'
+            script:Add-EndFindingAnswer -Project $project
+            $null = script:Add-EndNothingNewRound -Project $project
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'block'
+            [string]$signoff.reason | Should -BeExactly 'findings-verdict-without-findings'
+            script:Add-RecordsCommit -Project $project
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'block'
+            [string]$signoff.reason | Should -BeExactly 'records-only-delta-over-non-authorizing-result'
+        }
+
+        It 'an empty list whose only answer is resolved' {
+            $project = script:New-EndProject -Name 'empty-resolved-only'
+            $null = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown 'resolved'))
+            script:Add-EndFindingAnswer -Project $project
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'block'
+            [string]$signoff.reason | Should -BeExactly 'findings-verdict-without-findings'
+        }
+
+        It 'a still-open answer that names no finding of the review' {
+            $project = script:New-EndProject -Name 'empty-unknown-id'
+            $round = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndUnknown))
+            script:Add-EndFindingAnswer -Project $project
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'block' -Because 'the reviewer says something is open that no list holds'
+            [string]$signoff.reason | Should -BeExactly 'findings-verdict-without-findings'
+            script:Add-RecordsCommit -Project $project
+            [string](script:Get-EndSignoff -Project $project).reason | Should -BeExactly 'records-only-delta-over-non-authorizing-result'
+            # The human can see which answer it was: the round's report names it as matching no open finding.
+            $report = ConvertTo-ReviewRunReportMarkdown -Result $round.result -OpenFindingIds $round.open_before
+            $report | Should -Match ([regex]::Escape('`' + $script:EndUnknown + '` | still-open | unmatched'))
+        }
+
+        It 'one answer on a finding the human deferred and one that names no finding, together' {
+            $project = script:New-EndProject -Name 'empty-known-and-unknown'
+            $round = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown), (script:New-EndAnswer $script:EndUnknown))
+            script:Add-EndFindingAnswer -Project $project
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'block' -Because 'one answer the ledger cannot place is enough'
+            [string]$signoff.reason | Should -BeExactly 'findings-verdict-without-findings'
+            script:Add-RecordsCommit -Project $project
+            [string](script:Get-EndSignoff -Project $project).reason | Should -BeExactly 'records-only-delta-over-non-authorizing-result'
+            $report = ConvertTo-ReviewRunReportMarkdown -Result $round.result -OpenFindingIds $round.open_before
+            $report | Should -Match ([regex]::Escape('`' + $script:EndKnown + '` | still-open | open finding'))
+            $report | Should -Match ([regex]::Escape('`' + $script:EndUnknown + '` | still-open | unmatched'))
+        }
+
+        It 'a still-open answer on a finding an earlier round closed as resolved: the ledger holds nothing for it' {
+            $project = script:New-EndProject -Name 'empty-closed-by-reviewer'
+            script:Add-CodeCommit -Project $project
+            script:Add-FixRound -Project $project -Status 'resolved'
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign).Count | Should -Be 0 -Because 'the second round closed it on moved files'
+            @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:Campaign -ClosedByTypedLine).Count | Should -Be 0
+            $round = script:Add-EndNothingNewRound -Project $project -Answers @((script:New-EndAnswer $script:EndKnown)) -Run 'run-end-3' -At '2026-11-17T21:00:00Z'
+            $signoff = script:Get-EndSignoff -Project $project
+            [string]$signoff.decision | Should -BeExactly 'block'
+            [string]$signoff.reason | Should -BeExactly 'findings-verdict-without-findings'
+            $report = ConvertTo-ReviewRunReportMarkdown -Result $round.result -OpenFindingIds $round.open_before
+            $report | Should -Match ([regex]::Escape('`' + $script:EndKnown + '` | still-open | unmatched'))
+        }
+    }
+}
