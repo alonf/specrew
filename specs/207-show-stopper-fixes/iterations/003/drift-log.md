@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 13
-**Resolution rate**: 92% (12/13 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-013, records; DRIFT-002 by the plan
+**Total drift events**: 14
+**Resolution rate**: 93% (13/14 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-014, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -480,6 +480,49 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: CLOSED for the scope change, which is recorded in the four places above. The three tasks
   close their own classes when they are done.
 - **Effort**: none for the records. The three tasks carry their own.
+
+### DRIFT-014 — 003 T022: every hook run records how long each part took (records, iteration 3)
+
+- **Red, then green**: `tests/integration/skipped-provider-marker.tests.ps1` gained a third part with sixteen
+  assertions, through the real dispatcher with stub providers of known duration. On the test commit (`04b960f8a`)
+  12 pass and 15 fail: no record is written. The one new assertion that passed holds what must stay as it is, the
+  record of a skipped provider. On the fix (`dc0cebe66`) 27 of 27.
+- **The fix**, in the hook dispatcher, its copy in the extension and the deployed copy, with the hash record: each
+  hook run that reaches its providers appends one line to `.specrew/runtime/hook-timings.jsonl`. The line holds
+  the time, the event, the host, the session id, the whole run's milliseconds counted from the start of the
+  process, the milliseconds before the first provider (process start, script load, state, the git snapshot and
+  the transcript tail), each provider with its milliseconds and how it ended, the budget, and whether the budget
+  was used up.
+- **How a provider's end is written**: `completed`, `timed-out`, `budget-exhausted`, `launch-failed`,
+  `exited-<code>`. These are the words the record of a skipped provider already uses, so the two records can be
+  read together. The crew's sizing note had said "skipped for the budget"; the existing word was kept instead.
+- **Ids, event names and numbers only**, as the reviewer session asked: no path and no text from the
+  conversation. A value that is not shaped like an id is written as `other`. Two assertions hold it: the line
+  has the named fields and no other, and holds neither a path separator nor the typed text.
+- **Every event the dispatcher handles**, as the reviewer session asked: the prompt step writes its line as the
+  turn end does (a case holds the prompt step). A run that stands down before its providers (another host's
+  payload, a sub-agent's stop, a folder that is not a Specrew project) writes nothing, as it writes nothing else.
+- **Bounded and fail-open**: the file keeps its last 300 lines. A record that cannot be written is one warning
+  on standard error, and the hook ends with exit code 0 as before; a case with a folder in the file's place holds
+  it.
+- **Verified at `dc0cebe66`**: the suite; twenty-six neighbouring suites that drive the dispatcher (the stop
+  block, the turn end, the hand-off of the transcript tail and the git snapshot, the output journal, the session
+  start policy, the large event and large output cases) and the structural set, 42 green of 42, on the committed
+  tree. In the review layout with a redirected home, each lane alone: the lane that holds the suite, 719
+  seconds of 1260; the three lanes that hold the suites running the hook deployer, 267, 301 and 922
+  seconds; all exit 0. The home hook files were hashed before and after: unchanged.
+- **Not run locally**: the five suites that start real host programs (two of them drive the dispatcher:
+  `tests/bootstrap/HookCommandCwdResolution.Tests.ps1` and
+  `tests/continuous-co-review/unit/reviewer-hook-suppression.Tests.ps1`), where CI is the evidence; any Codex
+  run. No Linux subset: the file is written with the calls the hand-off record beside it already uses, and no
+  path, launch or line ending handling changed.
+- **A fixture mistake, corrected before the red count was taken**: two helper lines of the new part read an empty
+  list where the record is missing, which stopped the script after six assertions. The test commit was amended
+  locally, before any push, and the count of 15 is from the amended commit.
+- **Left behind by the crew, nothing removed**: the layout clone and lane home of this run in the temp folder.
+- **Class closure**: CLOSED for FR-103. The first use of the record is the CI speed crew's measurement and
+  003 T024's third part.
+- **Effort**: 0.5, as planned.
 
 <!--
   Every new ### DRIFT-... event includes:

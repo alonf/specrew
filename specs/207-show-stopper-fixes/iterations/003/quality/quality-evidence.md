@@ -62,3 +62,10 @@ They are recorded here when measured.
   seconds of 870; `f207-i002-suites` 498 of 720; `f207-i002-suites-b` 352 of 570; `f207-i002-suites-c`
   227 of 370; `f207-i002-walk` 877 of 1500; `f207-i002-walk-older` 781 of 1500;
   `f207-i002-walk-moved` 652 of 1320.
+- **T022, run on 2026-12-31**: `tests/integration/skipped-provider-marker.tests.ps1` on the test commit
+  (`04b960f8a`), 12 assertions pass and 15 fail, of the 16 the task added (the sixteenth holds what must not
+  change, and passed); on the fix (`dc0cebe66`) 27 of 27, with twenty-six neighbouring suites that drive the hook
+  dispatcher and the structural set, 42 green of 42. In the review layout at the fix, each lane alone, one after
+  the other, with a redirected home: `f207-i001-turns`, which holds the suite, exit 0 in 719 seconds of 1260;
+  `f203-i001-carried` 267 of 570; `f203-i001-t008-suites-c` 301 of 480; `f203-i001-suites` 922 of
+  1620. The last three hold the suites that run the hook deployer, which are not run outside a redirected home.
