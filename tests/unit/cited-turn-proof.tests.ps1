@@ -213,16 +213,18 @@ function Add-ShapeAttachment($Cited, [string]$Uuid, [string]$Parent, [switch]$Ho
     if ($HoldsAssistantLiteral) { $record['relay'] = [ordered]@{ type = 'assistant'; uuid = 'x' } }
     Add-Line $Cited.Transcript (ConvertTo-Line $record)
 }
-function New-ShapeScenario([scriptblock]$Build, [string]$RowSession = 's') {
+function New-ShapeScenario([scriptblock]$Build, [string]$RowSession = 's', [switch]$RowUnderAnotherKey) {
     # One typed message whose hook chain has the shape Build writes, between two ordinary turns; its ledger row is the one
-    # the prompt step would have written (the first row for its prompt event, under the id-and-text key).
+    # the prompt step would have written (the first row for its prompt event, under the id-and-text key). With
+    # -RowUnderAnotherKey the row is under a key of its own, as the prompt step keys a second message with the same text
+    # under one prompt ID, and that key is the citation.
     $root = New-Root
     $transcript = Join-Path $root 'session-a.jsonl'
     [IO.File]::WriteAllText($transcript, '', $utf8)
     $null = Add-TypedTurn -Root $root -Transcript $transcript -Text 'start the workshop'
     $cited = [pscustomobject]@{ Root = $root; Transcript = $transcript; Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved, the agenda is right' }
     & $Build $cited
-    $citation = Get-BaseIdentity $cited.PromptId $cited.Text
+    $citation = if ($RowUnderAnotherKey) { 'key-' + (New-Id) } else { Get-BaseIdentity $cited.PromptId $cited.Text }
     Register-Row -Root $root -TurnId $citation -Text $cited.Text -Transcript $transcript -PromptId $cited.PromptId -PromptEvent $cited.PromptEvent -Session $RowSession
     $null = Add-TypedTurn -Root $root -Transcript $transcript -Text 'continue'
     return [pscustomobject]@{ Root = $root; Transcript = $transcript; Uuid = $cited.Uuid; Citation = $citation }
@@ -910,9 +912,14 @@ try {
     # beside the full reader; each is one generated fixture here, cited by the message's act identity and by its record
     # ('entry:<uuid>'), with a proof row written by hand against the bytes. Where the proof took MORE than the full reader
     # (D1 to D4) it must refuse. Where it takes LESS (D5, D6) the ordinary fixture is refused already; the second fixture
-    # of each, whose ledger row names another session, shows what is left. None of the shapes was found in three real
-    # conversation files (counted on 2027-01-01). D7's reference is the whole file: the look-up's own tail window reads
-    # that shape differently from the whole file with or without a proof, so the look-up is not compared there. ---
+    # of each, whose ledger row names another session, is refused too. The third, whose ledger row is also under a key
+    # that is not the record's own, is where the proof answered 'not recorded by the hook' for a record the full reader
+    # binds: built to see whether "takes less" could ever be a different answer, and it could, so D5 and D6 refuse as
+    # well (the reviewer session's second ruling of that day). None of the shapes was found in three real conversation
+    # files (counted on 2027-01-01). D7's reference is the whole file: the look-up's own tail window reads that shape
+    # differently from the whole file with or without a proof, so the look-up is not compared there. The last two
+    # fixtures are no difference in reading: a prompt event that is also an id the proof pins wherever its bytes occur
+    # (a chain uuid, the message ID) is pinned by the line rule only where a hook output holds it, so it gets no proof. ---
     $shapes = @(
         @{ Name = 'D1 the hook record''s line holds the text of an assistant record'; Build = {
                 param($c) Add-ShapeTyped $c
@@ -965,6 +972,21 @@ try {
                 $hook = New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent; $hook['ref'] = $c.Uuid
                 Add-Line $c.Transcript (ConvertTo-Line $hook)
                 Add-ShapeAttachment $c $mid $c.Uuid } }
+        @{ Name = 'D5 the hook record has no uuid, and the ledger row is under another key and names another session'; RowSession = 's2'; OtherKey = $true; Build = {
+                param($c) Add-ShapeTyped $c
+                $hook = New-HookRecord -Uuid 'x' -Parent $c.Uuid -PromptEvent $c.PromptEvent; $hook.Remove('uuid')
+                Add-Line $c.Transcript (ConvertTo-Line $hook) } }
+        @{ Name = 'D6 the hook record is written before its parent attachment, and the ledger row is under another key and names another session'; RowSession = 's2'; OtherKey = $true; Build = {
+                param($c) Add-ShapeTyped $c; $mid = New-Id
+                $hook = New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent; $hook['ref'] = $c.Uuid
+                Add-Line $c.Transcript (ConvertTo-Line $hook)
+                Add-ShapeAttachment $c $mid $c.Uuid } }
+        @{ Name = 'a prompt event that is also the uuid of its own hook record'; MustRefuse = $true; Build = {
+                param($c) Add-ShapeTyped $c
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid $c.PromptEvent -Parent $c.Uuid -PromptEvent $c.PromptEvent)) } }
+        @{ Name = 'a prompt event that is also the message ID'; MustRefuse = $true; Build = {
+                param($c) $c.PromptId = $c.PromptEvent; Add-ShapeTyped $c
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $c.Uuid -PromptEvent $c.PromptEvent)) } }
         @{ Name = 'D7 the hook record lies more than the tail window before its message'; WholeFileOnly = $true; Build = {
                 param($c) Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $c.Uuid -PromptEvent $c.PromptEvent))
                 $filler = [Text.StringBuilder]::new()
@@ -974,7 +996,7 @@ try {
     )
     foreach ($shape in $shapes) {
         $rowSession = if ($shape.ContainsKey('RowSession')) { [string]$shape.RowSession } else { 's' }
-        $s = New-ShapeScenario -Build $shape.Build -RowSession $rowSession
+        $s = New-ShapeScenario -Build $shape.Build -RowSession $rowSession -RowUnderAnotherKey:($shape.ContainsKey('OtherKey'))
         $byIdentity = Test-ProofAgainstWholeFile -Scenario $s -Citation $s.Citation
         Check ($byIdentity.Refused -or $byIdentity.Proof -ceq $byIdentity.Full) ('30 {0}, cited by its act identity: the proof is refused or answers as the whole-file reader (proof {1}: {2}; reader: {3})' -f $shape.Name, $byIdentity.How, $byIdentity.Proof, $byIdentity.Full)
         if (-not $shape.ContainsKey('WholeFileOnly')) {
@@ -983,6 +1005,9 @@ try {
         }
         $byRecord = Test-ProofAgainstWholeFile -Scenario $s -Citation ('entry:' + $s.Uuid)
         Check ($byRecord.Refused -or $byRecord.Proof -ceq $byRecord.Full) ('30 {0}, cited by its record: the proof is refused or answers as the whole-file reader (proof {1}: {2}; reader: {3})' -f $shape.Name, $byRecord.How, $byRecord.Proof, $byRecord.Full)
+        if ($shape.ContainsKey('MustRefuse')) {
+            Check ($byIdentity.Refused -and $byRecord.Refused) ('30 {0}: no proof is made for it under either citation (by its act identity {1}; by its record {2})' -f $shape.Name, $byIdentity.How, $byRecord.How)
+        }
     }
 }
 finally {
