@@ -508,6 +508,9 @@ try {
     Check ($c24u.Reads -eq 0) ("24 honest: an untouched transcript is still proved without a transcript read (read {0})" -f $c24u.Reads)
 
     # --- 25. 003 T027 (FR-108): a miss in the tail and the whole file. ---
+    # THE PROPERTY THESE CASES HOLD: the look-up's answer is the answer of the look-up before T027, or "not found"; never
+    # another record. 25g holds the first half; 25h the second. The rule that spares the whole file applies only to a first
+    # ledger row that the message's own prompt step wrote (25i to 25k), and case 29 holds that no other code writes such a row.
     function Add-Filler([string]$Transcript, [int]$Bytes = 2621440) {
         # More than the tail's 2 MiB of assistant records: the look-up never parses them, and these carry no time.
         $line = ConvertTo-Line (New-AssistantRecord -Parent '' -Text ('x' * 65000))
@@ -656,6 +659,41 @@ try {
     Check (-not [bool]$c25h.Result.accepted -and [string]$c25h.Result.reason -ceq 'turn-not-found' -and $null -eq $c25h.Result.turn) ("25h: with nothing under its prompt ID in the tail the message is not found, and nothing is taken for it (accepted {0}, reason '{1}')" -f $c25h.Result.accepted, $c25h.Result.reason)
     Check ($c25h.Whole -eq 0) ("25h: the whole file is not read (whole-file reads: {0})" -f $c25h.Whole)
 
+    # 25i to 25k. THE RULE APPLIES ONLY TO A ROW THE MESSAGE'S OWN PROMPT STEP WROTE: one of the prompt-step event names AND
+    # a prompt event id on the row. The id is made in the hook run of the message being submitted, so only a row that
+    # carries it is known to have been written in the message's own step. In each case the approval lies before the tail
+    # and its first row carries a time after the tail's first record, as in 25h; here the whole file must be read.
+    function New-LateRowScenario([string]$SourceEvent, [switch]$NoPromptEvent) {
+        $s = New-LongScenario
+        $m = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved for tasks' }
+        $citation = Get-BaseIdentity $m.PromptId $m.Text
+        $text0 = [IO.File]::ReadAllText($s.Transcript, $utf8)
+        $record = New-TypedRecord -Uuid $m.Uuid -PromptId $m.PromptId -Text $m.Text
+        $record['timestamp'] = '2026-12-12T08:00:00.000Z'
+        $head = (ConvertTo-Line $record) + "`n"
+        if (-not $NoPromptEvent) {
+            $hook = New-HookRecord -Uuid (New-Id) -Parent $m.Uuid -PromptEvent $m.PromptEvent
+            $hook['timestamp'] = '2026-12-12T08:00:01.000Z'
+            $head += (ConvertTo-Line $hook) + "`n"
+        }
+        [IO.File]::WriteAllText($s.Transcript, ($head + $text0), $utf8)
+        $rowPromptEvent = if ($NoPromptEvent) { '' } else { $m.PromptEvent }
+        Register-TimedRow $s.Root $citation $m.Text $s.Transcript $m.PromptId $rowPromptEvent '2026-12-12T12:30:00.0000000Z' $SourceEvent
+        $check = Invoke-TimedCheck -Root $s.Root -Citation $citation
+        return [pscustomobject]@{ Check = $check; Message = $m
+            Found = ([bool]$check.Result.accepted -and [string]$check.Result.record_uuid -ceq $m.Uuid) }
+    }
+    # 25i. A first row with an event name nobody knows: not on the list, so the whole file is read.
+    $c25i = New-LateRowScenario -SourceEvent 'SomeLaterEvent'
+    Check ($c25i.Found -and $c25i.Check.Whole -ge 1) ("25i: a first row with an unknown event reads the whole file and the approval is found (accepted {0}, reason '{1}', whole-file reads: {2})" -f $c25i.Check.Result.accepted, $c25i.Check.Result.reason, $c25i.Check.Whole)
+    # 25j. A row written later for an older message: a prompt-step event and no prompt event id (the boundary verdict capture
+    # registers a verdict it read from a transcript entry under the event of the hook run that read it).
+    $c25j = New-LateRowScenario -SourceEvent 'UserPromptSubmit' -NoPromptEvent
+    Check ($c25j.Found -and $c25j.Check.Whole -ge 1) ("25j: a first row with a prompt-step event and no prompt event id reads the whole file and the approval is found (accepted {0}, reason '{1}', whole-file reads: {2})" -f $c25j.Check.Result.accepted, $c25j.Check.Result.reason, $c25j.Check.Whole)
+    # 25k. A first row that carries the id and a turn-end event: not a prompt step's row, so the whole file is read.
+    $c25k = New-LateRowScenario -SourceEvent 'Stop'
+    Check ($c25k.Found -and $c25k.Check.Whole -ge 1) ("25k: a first row with the id and a turn-end event reads the whole file and the approval is found (accepted {0}, reason '{1}', whole-file reads: {2})" -f $c25k.Check.Result.accepted, $c25k.Check.Result.reason, $c25k.Check.Whole)
+
     # --- 26. 003 T027, the addition ruled on 2026-12-31: the landing does not look up the capture made in this same message
     # step. The host has not written that message yet, so the look-up can only cost. Another capture is looked up as before. ---
     $script:senderCalls = [System.Collections.Generic.List[string]]::new()
@@ -716,6 +754,53 @@ try {
         Check ($version1 -cne $version0) ("28: a change to {0} moves the stored proof's resolver version" -f $name)
     }
     Check ((Get-FreshResolverVersion) -ceq $version0) '28: with the functions put back the version is the first one again'
+
+    # --- 29. 003 T027, THE GUARD THE RULE RESTS ON: a prompt event id reaches the turn ledger only from the prompt step's own
+    # reservation of the message being submitted. Read from the product's code, not run: if someone copies the id into a
+    # row written at another time, the rule of case 25 would trust that row's time, and this case must go red first. ---
+    $ledgerWords = 'Register-SpecrewExhaustedTurn', 'Invoke-SpecrewTypedAuthorityCapture', 'exhausted-turns.jsonl', 'Get-SpecrewExhaustedTurnLedgerPath'
+    $productFiles = @(Get-ChildItem -Path (Join-Path $ModuleRoot 'scripts'), (Join-Path $ModuleRoot 'extensions'), (Join-Path $ModuleRoot 'hosts') -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in '.ps1', '.psm1' }) + @(Get-Item -LiteralPath (Join-Path $ModuleRoot 'Specrew.psm1') -ErrorAction SilentlyContinue)
+    $registerCalls = [System.Collections.Generic.List[object]]::new()
+    $captureCalls = [System.Collections.Generic.List[object]]::new()
+    $ledgerWriters = [System.Collections.Generic.List[string]]::new()
+    $idWriters = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in $productFiles) {
+        $text = [IO.File]::ReadAllText($file.FullName)
+        if (-not @($ledgerWords | Where-Object { $text.Contains($_) }).Count) { continue }
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
+        foreach ($fn in @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))) {
+            $body = $fn.Extent.Text
+            if ($body -notmatch 'Get-SpecrewExhaustedTurnLedgerPath|exhausted-turns\.jsonl') { continue }
+            if ($body -match 'Add-Content|AppendAllText|WriteAllText|WriteAllLines|Set-Content|Out-File') { $ledgerWriters.Add($fn.Name) }
+            if ($body -match 'NotePropertyName\s+prompt_event|prompt_event\s*=') { $idWriters.Add($fn.Name) }
+        }
+        foreach ($cmd in @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))) {
+            $name = $cmd.GetCommandName()
+            if ($name -cnotin 'Register-SpecrewExhaustedTurn', 'Invoke-SpecrewTypedAuthorityCapture') { continue }
+            $owner = $cmd.Parent
+            while ($null -ne $owner -and $owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $owner = $owner.Parent }
+            $elements = @($cmd.CommandElements)
+            $arguments = @{}
+            for ($e = 0; $e -lt $elements.Count; $e++) {
+                if ($elements[$e] -is [System.Management.Automation.Language.CommandParameterAst]) {
+                    $arguments[[string]$elements[$e].ParameterName] = if ($e + 1 -lt $elements.Count) { [string]$elements[$e + 1].Extent.Text } else { '' }
+                }
+            }
+            $call = [pscustomobject]@{ Function = $(if ($null -ne $owner) { [string]$owner.Name } else { '' }); Arguments = $arguments
+                Splatted = [bool](@($elements | Where-Object { $_ -is [System.Management.Automation.Language.VariableExpressionAst] -and $_.Splatted }).Count) }
+            if ($name -ceq 'Register-SpecrewExhaustedTurn') { $registerCalls.Add($call) } else { $captureCalls.Add($call) }
+        }
+    }
+    $knownWriters = 'Add-SpecrewLegacyAuthorizationAcceptance', 'Register-SpecrewExhaustedTurn', 'Resolve-SpecrewAuthorizationSender', 'Write-SpecrewAuthorityLedgerDamageObservation', 'Write-SpecrewCrossChannelMintObservation'
+    Check ($registerCalls.Count -ge 5 -and $captureCalls.Count -ge 2) ("29: the product's calls were read (the ledger writer {0}, the capture {1})" -f $registerCalls.Count, $captureCalls.Count)
+    Check ((@($ledgerWriters | Sort-Object -Unique) -join ',') -ceq ($knownWriters -join ',')) ("29: the functions that name the turn ledger and write a file are the known ones; a new one is read before it joins this list (found: {0})" -f (@($ledgerWriters | Sort-Object -Unique) -join ', '))
+    Check ((@($idWriters | Sort-Object -Unique) -join ',') -ceq 'Register-SpecrewExhaustedTurn') ("29: of the functions that name the turn ledger only its one row writer writes a prompt_event field (found: {0})" -f (@($idWriters | Sort-Object -Unique) -join ', '))
+    Check (@(@($registerCalls) + @($captureCalls) | Where-Object { $_.Splatted }).Count -eq 0) '29: no product call of the ledger writer or of the capture passes its arguments in a way this case cannot read'
+    $withId = @($registerCalls | Where-Object { $_.Arguments.ContainsKey('PromptEvent') })
+    Check ($withId.Count -eq 2 -and @($withId | Where-Object { $_.Function -cne 'Invoke-SpecrewTypedAuthorityCapture' -or $_.Arguments['PromptEvent'] -cne '$PromptEvent' }).Count -eq 0) ("29: the ledger writer is handed a prompt event id only by the typed-authority capture, its reservation and its row of what minted, and only the id the capture was itself given (calls with the id: {0}, in: {1})" -f $withId.Count, (@($withId | ForEach-Object { $_.Function } | Sort-Object -Unique) -join ', '))
+    $captureWithId = @($captureCalls | Where-Object { $_.Arguments.ContainsKey('PromptEvent') })
+    Check ($captureWithId.Count -eq 1 -and $captureWithId[0].Arguments['TurnPosition'] -ceq "'prompt-entry'" -and $captureWithId[0].Arguments['PromptEvent'] -ceq '$PromptEvent') ("29: the capture is handed a prompt event id by one call only, the prompt step's (calls with the id: {0})" -f $captureWithId.Count)
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
