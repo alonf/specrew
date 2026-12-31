@@ -4023,8 +4023,16 @@ function Test-SpecrewCitedMessageMayPrecedeTail {
     # second from the record's own timestamp; equal times count as older. A message reserved after the tail's first record
     # was written is in the tail or is not written yet.
     #
+    # THE RULE APPLIES ONLY TO A FIRST ROW THAT THE MESSAGE'S OWN PROMPT STEP WROTE: one of the prompt-step event names AND a
+    # prompt event id on the row. The id is made in the hook run of the message being submitted, so only a row that carries
+    # it is known to have been written in the message's own step; a clock cannot say that, a field written only there can.
+    # Every other first row, known or not, reads the whole file as before: a row a turn's end wrote, a row written later for
+    # an older message (the boundary verdict capture registers a verdict it read from a transcript entry under the event of
+    # the hook run that read it), a row from before the id existed, a row of a host whose hook is given no such id.
+    # tests/unit/cited-turn-proof.tests.ps1 case 29 holds that nothing else writes the id into the ledger.
+    #
     # Returns $true (read the whole file, as before this rule) whenever the rule cannot be applied: no ledger row; a row
-    # written at a turn's end, whose time is the turn end's and not the message's; no time on the row; no record in the tail
+    # that is not the prompt step's own; no time on the row; no record in the tail
     # that a time can be read from. The tail's first time is taken from the first record that is not an attachment: an
     # attachment carries the time of what it reports, which can be earlier than the records written before it (a queued
     # message is delivered later than it was typed), and an earlier time here would wrongly spare the whole file.
@@ -4032,8 +4040,10 @@ function Test-SpecrewCitedMessageMayPrecedeTail {
     param([AllowNull()]$FirstRow, [AllowNull()][AllowEmptyString()][string]$TranscriptPath, [int]$TailBytes = 2097152)
     try {
         if ($null -eq $FirstRow -or [string]::IsNullOrWhiteSpace($TranscriptPath)) { return $true }
-        $rowEvent = if ($FirstRow.PSObject.Properties['source_event']) { ([string]$FirstRow.source_event).Trim().ToLowerInvariant() } else { '' }
-        if ($rowEvent -cin @('', 'stop', 'stop-transcript', 'agentstop')) { return $true }
+        $rowEvent = if ($FirstRow.PSObject.Properties['source_event']) { ([string]$FirstRow.source_event).Trim() } else { '' }
+        $rowPromptEvent = if ($FirstRow.PSObject.Properties['prompt_event']) { ([string]$FirstRow.prompt_event).Trim() } else { '' }
+        if ($rowEvent -cnotin @('UserPromptSubmit', 'userPromptSubmit', 'user-prompt-submit', 'PreInvocation', 'preInvocation', 'pre-invocation') -or
+            [string]::IsNullOrWhiteSpace($rowPromptEvent)) { return $true }
         $reserved = if ($FirstRow.PSObject.Properties['observed_at']) { ConvertTo-SpecrewAuthorityInstant -Value $FirstRow.observed_at } else { $null }
         if ($null -eq $reserved) { return $true }
         # The tail as the look-up has just read it: the same window, so this is its parsed copy and no second read.
