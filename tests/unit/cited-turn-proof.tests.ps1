@@ -757,7 +757,9 @@ try {
 
     # --- 29. 003 T027, THE GUARD THE RULE RESTS ON: a prompt event id reaches the turn ledger only from the prompt step's own
     # reservation of the message being submitted. Read from the product's code, not run: if someone copies the id into a
-    # row written at another time, the rule of case 25 would trust that row's time, and this case must go red first. ---
+    # row written at another time, the rule of case 25 would trust that row's time, and this case must go red first.
+    # WHAT IT CANNOT SEE: a row appended to the ledger by code that names neither the ledger's path function nor the
+    # file. Such code is outside every list below and would pass unnoticed. ---
     $ledgerWords = 'Register-SpecrewExhaustedTurn', 'Invoke-SpecrewTypedAuthorityCapture', 'exhausted-turns.jsonl', 'Get-SpecrewExhaustedTurnLedgerPath'
     $productFiles = @(Get-ChildItem -Path (Join-Path $ModuleRoot 'scripts'), (Join-Path $ModuleRoot 'extensions'), (Join-Path $ModuleRoot 'hosts') -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Extension -in '.ps1', '.psm1' }) + @(Get-Item -LiteralPath (Join-Path $ModuleRoot 'Specrew.psm1') -ErrorAction SilentlyContinue)
