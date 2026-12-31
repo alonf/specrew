@@ -18,6 +18,16 @@
 # is invisible to a byte scan, so a file escaping a character of those ids is never proved. Case 22 (added with the fix, the
 # reviewer session's ruling 18:12 12 Dec): nor one escaping a character of the literal patterns and fields the scans and
 # the decision read (a key name with an escaped letter); the escape guard, not the competitor check, is what refuses it.
+#
+# Case 25 (feature 207 iteration 003 T027, FR-108): A MISS IN THE TAIL READS THE WHOLE FILE ONLY WHEN THE MESSAGE COULD LIE
+# BEFORE THE TAIL. The prompt hook runs before the host writes the message, so a look-up at the message's own step always
+# misses the tail, and it then read the whole conversation file: on a 525 MB file about a minute per read, past the hook's
+# time, for a message that could not be there. The rule: the whole file is read after a miss only when the time the
+# message was reserved at is not later than the time of the first record in the tail (UTC, from the records' own
+# timestamps; equal counts as older). The whole file is read as before when no time can be read from the tail, when the
+# ledger row was written at a turn's end (its time is not the message's), and when the tail does hold the message but
+# cannot accept it from a part of the file. Case 27: a message typed while a turn runs, with the hook's output under its
+# record, is found as typed by the human.
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -35,10 +45,13 @@ $ErrorActionPreference = 'Stop'
 
 # Every transcript window the lookup reads is counted.
 $script:windowReads = 0
+$script:wholeReads = 0
 $script:readWindow = ${function:Get-SpecrewCitedTurnParsedWindow}
 function Get-SpecrewCitedTurnParsedWindow {
     param([Parameter(Mandatory)][string]$TranscriptPath, [int]$MaxLines, [int]$MaxBytes)
     $script:windowReads++
+    # 003 T027: a read of more than the tail is a read of the whole file.
+    if ($MaxBytes -gt 2097152) { $script:wholeReads++ }
     & $script:readWindow -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes
 }
 
@@ -492,6 +505,134 @@ try {
     $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
     $c24u = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '24 honest: an untouched transcript after the table'
     Check ($c24u.Reads -eq 0) ("24 honest: an untouched transcript is still proved without a transcript read (read {0})" -f $c24u.Reads)
+
+    # --- 25. 003 T027 (FR-108): a miss in the tail and the whole file. ---
+    function Add-Filler([string]$Transcript, [int]$Bytes = 2621440) {
+        # More than the tail's 2 MiB of assistant records: the look-up never parses them, and these carry no time.
+        $line = ConvertTo-Line (New-AssistantRecord -Parent '' -Text ('x' * 65000))
+        $sb = [Text.StringBuilder]::new()
+        for ($written = 0; $written -lt $Bytes; $written += ($line.Length + 1)) { [void]$sb.Append($line).Append("`n") }
+        [IO.File]::AppendAllText($Transcript, $sb.ToString(), $utf8)
+    }
+    function Add-TimedRecord([string]$Transcript, [string]$Uuid, [string]$PromptId, [string]$Text, [string]$At) {
+        $record = New-TypedRecord -Uuid $Uuid -PromptId $PromptId -Text $Text
+        $record['timestamp'] = $At
+        Add-Line $Transcript (ConvertTo-Line $record)
+    }
+    function Add-TimedHook([string]$Transcript, [string]$Parent, [string]$PromptEvent, [string]$At) {
+        $record = New-HookRecord -Uuid (New-Id) -Parent $Parent -PromptEvent $PromptEvent
+        $record['timestamp'] = $At
+        Add-Line $Transcript (ConvertTo-Line $record)
+    }
+    function Register-TimedRow([string]$Root, [string]$TurnId, [string]$Text, [string]$Transcript, [string]$PromptId, [string]$PromptEvent, [string]$At, [string]$SourceEvent = 'UserPromptSubmit') {
+        $null = Register-SpecrewExhaustedTurn -ProjectRoot $Root -TurnId $TurnId -HostKind 'claude' -SourceEvent $SourceEvent -MintedWriters '' `
+            -ContentHash (Get-SpecrewHumanAuthorityHash -Text $Text) -SessionId 's' -Identity 'typed-act' -TurnOrigin 'typed-user' -PromptEvent $PromptEvent `
+            -TranscriptPath $Transcript -MessageId $PromptId -NowUtc $At
+    }
+    function Invoke-TimedCheck([string]$Root, [string]$Citation) {
+        $wholeBefore = $script:wholeReads
+        $check = Invoke-SenderCheck -Root $Root -Citation $Citation
+        $turn = $check.Result.turn
+        return [pscustomobject]@{ Result = $check.Result; Whole = ($script:wholeReads - $wholeBefore)
+            Source = $(if ($null -ne $turn -and $turn.PSObject.Properties['act_identity_source']) { [string]$turn.act_identity_source } else { '' }) }
+    }
+    function New-LongScenario([switch]$NoTailRecord) {
+        # An old bound turn at 09:00, then more than the tail's size of records nothing reads, then (unless -NoTailRecord) one
+        # bound turn at 12:00: its record is the first one in the tail that a time can be read from.
+        $root = New-Root
+        $transcript = Join-Path $root 'session-long.jsonl'
+        [IO.File]::WriteAllText($transcript, '', $utf8)
+        $old = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved, the agenda is right' }
+        Add-TimedRecord $transcript $old.Uuid $old.PromptId $old.Text '2026-12-12T09:00:00.000Z'
+        Add-TimedHook $transcript $old.Uuid $old.PromptEvent '2026-12-12T09:00:01.000Z'
+        $oldCitation = Get-BaseIdentity $old.PromptId $old.Text
+        Register-TimedRow $root $oldCitation $old.Text $transcript $old.PromptId $old.PromptEvent '2026-12-12T09:00:02.0000000Z'
+        Add-Filler $transcript
+        if (-not $NoTailRecord) {
+            $first = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'continue' }
+            Add-TimedRecord $transcript $first.Uuid $first.PromptId $first.Text '2026-12-12T12:00:00.000Z'
+            Add-TimedHook $transcript $first.Uuid $first.PromptEvent '2026-12-12T12:00:01.000Z'
+            Register-TimedRow $root (Get-BaseIdentity $first.PromptId $first.Text) $first.Text $transcript $first.PromptId $first.PromptEvent '2026-12-12T12:00:02.0000000Z'
+        }
+        return [pscustomobject]@{ Root = $root; Transcript = $transcript; Old = $old; OldCitation = $oldCitation }
+    }
+
+    # 25a. An approval from before the tail is still found: its reservation is older than the tail's first record.
+    $s = New-LongScenario
+    Check (([IO.FileInfo]::new($s.Transcript)).Length -gt 2097152) '25: the fixture conversation file is longer than the tail'
+    $c25a = Invoke-TimedCheck -Root $s.Root -Citation $s.OldCitation
+    Check ([bool]$c25a.Result.accepted -and $c25a.Source -ceq 'bound') ("25a: an approval that lies before the tail is still found (accepted {0}, reason '{1}', source '{2}')" -f $c25a.Result.accepted, $c25a.Result.reason, $c25a.Source)
+    Check ($c25a.Whole -ge 1) ("25a: the whole file was read for it (whole-file reads: {0})" -f $c25a.Whole)
+
+    # 25b. A line just typed: reserved at 12:30:02, the host has not written its record. It cannot lie before a tail whose
+    # first record is from 12:00, so the whole file is not read. One run later the record is there and is found in the tail.
+    $new = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'defer task T002 to beta47' }
+    $newCitation = Get-BaseIdentity $new.PromptId $new.Text
+    Register-TimedRow $s.Root $newCitation $new.Text $s.Transcript $new.PromptId $new.PromptEvent '2026-12-12T12:30:02.0000000Z'
+    $c25b = Invoke-TimedCheck -Root $s.Root -Citation $newCitation
+    Check (-not [bool]$c25b.Result.accepted -and [string]$c25b.Result.reason -ceq 'turn-not-found') ("25b: a line whose record the host has not written yet is not found (accepted {0}, reason '{1}')" -f $c25b.Result.accepted, $c25b.Result.reason)
+    Check ($c25b.Whole -eq 0) ("25b: the whole file is not read for a line reserved after the tail's first record (whole-file reads: {0})" -f $c25b.Whole)
+    Add-TimedRecord $s.Transcript $new.Uuid $new.PromptId $new.Text '2026-12-12T12:30:00.000Z'
+    Add-TimedHook $s.Transcript $new.Uuid $new.PromptEvent '2026-12-12T12:30:03.000Z'
+    $c25b2 = Invoke-TimedCheck -Root $s.Root -Citation $newCitation
+    Check ([bool]$c25b2.Result.accepted -and $c25b2.Source -ceq 'bound') ("25b: one run later its record is there and it is found (accepted {0}, reason '{1}', source '{2}')" -f $c25b2.Result.accepted, $c25b2.Result.reason, $c25b2.Source)
+    Check ($c25b2.Whole -eq 0) ("25b: it is found in the tail; the whole file was not read (whole-file reads: {0})" -f $c25b2.Whole)
+
+    # 25c. Equal times count as older: a reservation at the very time of the tail's first record still reads the whole file.
+    $s = New-LongScenario
+    $absent = [pscustomobject]@{ PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved for plan' }
+    $absentCitation = Get-BaseIdentity $absent.PromptId $absent.Text
+    Register-TimedRow $s.Root $absentCitation $absent.Text $s.Transcript $absent.PromptId $absent.PromptEvent '2026-12-12T12:00:00.0000000Z'
+    $c25c = Invoke-TimedCheck -Root $s.Root -Citation $absentCitation
+    Check ($c25c.Whole -ge 1) ("25c: a reservation at the same time as the tail's first record counts as older, and the whole file is read (whole-file reads: {0})" -f $c25c.Whole)
+
+    # 25d. No time can be read from the tail: the whole file is read, as before.
+    $s = New-LongScenario -NoTailRecord
+    $absent = [pscustomobject]@{ PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved for plan' }
+    $absentCitation = Get-BaseIdentity $absent.PromptId $absent.Text
+    Register-TimedRow $s.Root $absentCitation $absent.Text $s.Transcript $absent.PromptId $absent.PromptEvent '2026-12-12T12:30:02.0000000Z'
+    $c25d = Invoke-TimedCheck -Root $s.Root -Citation $absentCitation
+    Check ($c25d.Whole -ge 1) ("25d: with no time readable in the tail the whole file is read as before (whole-file reads: {0})" -f $c25d.Whole)
+
+    # 25e. A ledger row written at a turn's end carries the turn end's time, not the message's: a message from before the
+    # tail, recorded by a turn end after the tail began, is still found.
+    $s = New-LongScenario
+    $missed = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); Text = 'architecture: one service' }
+    $text0 = [IO.File]::ReadAllText($s.Transcript, $utf8)
+    $record = New-TypedRecord -Uuid $missed.Uuid -PromptId $missed.PromptId -Text $missed.Text
+    $record['timestamp'] = '2026-12-12T08:00:00.000Z'
+    [IO.File]::WriteAllText($s.Transcript, ((ConvertTo-Line $record) + "`n" + $text0), $utf8)
+    $missedCitation = Get-MissedIdentity $missed.PromptId $missed.Text $missed.Uuid
+    Register-TimedRow $s.Root $missedCitation $missed.Text $s.Transcript $missed.PromptId '' '2026-12-12T12:45:00.0000000Z' 'stop-transcript'
+    $c25e = Invoke-TimedCheck -Root $s.Root -Citation $missedCitation
+    Check ([bool]$c25e.Result.accepted -and $c25e.Source -ceq 'missed') ("25e: a message from before the tail whose row a turn end wrote later is still found (accepted {0}, reason '{1}', source '{2}')" -f $c25e.Result.accepted, $c25e.Result.reason, $c25e.Source)
+    Check ($c25e.Whole -ge 1) ("25e: the whole file was read for it (whole-file reads: {0})" -f $c25e.Whole)
+
+    # 25f. The tail holds the message but only through its reservation (the hook's output was lost): a part of the file
+    # cannot accept that, so the whole file is read as before, and accepts it.
+    $s = New-LongScenario
+    $lost = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'defer task T002 to beta47' }
+    $lostCitation = Get-BaseIdentity $lost.PromptId $lost.Text
+    Register-TimedRow $s.Root $lostCitation $lost.Text $s.Transcript $lost.PromptId $lost.PromptEvent '2026-12-12T12:30:02.0000000Z'
+    Add-TimedRecord $s.Transcript $lost.Uuid $lost.PromptId $lost.Text '2026-12-12T12:30:00.000Z'
+    $c25f = Invoke-TimedCheck -Root $s.Root -Citation $lostCitation
+    Check ([bool]$c25f.Result.accepted -and $c25f.Source -ceq 'pending') ("25f: a message in the tail whose hook output was lost is still accepted (accepted {0}, reason '{1}', source '{2}')" -f $c25f.Result.accepted, $c25f.Result.reason, $c25f.Source)
+    Check ($c25f.Whole -ge 1) ("25f: from the whole file, as before (whole-file reads: {0})" -f $c25f.Whole)
+
+    # --- 27. A message typed while a turn runs has no user record: its record is a queued_command attachment, and the hook's
+    # output sits under that. With the output there it is found, in the tail, as typed by the human. (When the output was
+    # lost it is not: found on 2026-12-31 in a 525 MB session, listed as a bug of its own.) ---
+    $s = New-LongScenario
+    $queued = [pscustomobject]@{ Uuid = (New-Id); RunningPromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'defer task T002 to beta47' }
+    $queuedCitation = Get-BaseIdentity $queued.RunningPromptId $queued.Text
+    Register-TimedRow $s.Root $queuedCitation $queued.Text $s.Transcript $queued.RunningPromptId $queued.PromptEvent '2026-12-12T12:40:03.0000000Z'
+    Add-Line $s.Transcript (ConvertTo-Line ([ordered]@{ type = 'attachment'; uuid = $queued.Uuid; parentUuid = (New-Id); sessionId = 's'; timestamp = '2026-12-12T12:40:00.000Z'
+                attachment = [ordered]@{ type = 'queued_command'; prompt = $queued.Text; commandMode = 'prompt'; origin = [ordered]@{ kind = 'human' }; humanTurn = $true; timestamp = '2026-12-12T12:40:00.000Z' } }))
+    Add-TimedHook $s.Transcript $queued.Uuid $queued.PromptEvent '2026-12-12T12:40:04.000Z'
+    $c27 = Invoke-TimedCheck -Root $s.Root -Citation $queuedCitation
+    Check ([bool]$c27.Result.accepted -and [string]$c27.Result.reason -ceq 'typed-by-human' -and $c27.Source -ceq 'bound') ("27: a message typed while a turn runs, with the hook's output under its record, is found as typed by the human (accepted {0}, reason '{1}', source '{2}')" -f $c27.Result.accepted, $c27.Result.reason, $c27.Source)
+    Check ([string]$c27.Result.record_uuid -ceq $queued.Uuid) '27: the record it is found by is the queued message''s own'
+    Check ($c27.Whole -eq 0) ("27: in the tail; the whole file was not read (whole-file reads: {0})" -f $c27.Whole)
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
