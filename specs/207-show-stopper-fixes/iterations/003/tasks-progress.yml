@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2026-12-31T09:17:00.4239744Z"
+updated_at: "2026-12-31T10:26:33.5260078Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -23,9 +23,9 @@ tasks:
     blocked_reason: ""
   T004:
     title: "The four prepared commits for `finding-c29032ccadd66368` are brought in as they are: the red test, the fix (a refused sync undoes the writes its writer reported, and no longer compares before and after), the pins for the two line writers, and the pin for a free answer at the sign-off. Then their neighbour suites and the structural set"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T10:26:33.3550798Z"
+    completed_at: "2026-12-31T10:26:33.5248336Z"
     blocked_reason: ""
   T005:
     title: "The sign-off after a round with nothing new: a last round that answered the earlier findings and lists no new gating finding authorizes the ordinary sign-off once each finding still open is deferred or dropped, on the reviewed tree and after the record is committed; an empty list with no answers stays refused. Its first commit is a short design note for the gate lines it shares with T008"

@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 9
-**Resolution rate**: 89% (8/9 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-009, records; DRIFT-002 by the plan
+**Total drift events**: 10
+**Resolution rate**: 90% (9/10 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-010, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -299,6 +299,59 @@ DRIFT-005 open, an observation for the reviewer session)
   already stands down without a store folder; the campaign-result check gave no message in the clone's 150
   iterations; the block comparison was the one that judged a record against a store that was not there.
 - **Effort**: 0.5, as planned. The four hours of the probe are waiting time, not work.
+
+### DRIFT-010 — 003 T004: the four prepared commits for `finding-c29032ccadd66368` are on the branch, and the reviewer session's rulings on T003 (records, iteration 3)
+
+- **The reviewer session's rulings on T003**, received 2026-12-31 after its report:
+  - The narrow reading of DRIFT-009 stands. A store on another machine that holds other runs, and not the run
+    the record names, goes on the reviewer session's bug list as its own candidate. T003 is not widened.
+  - The 139 records named in the project's whole-repository run are on that list too, as an observation outside
+    this iteration. One thing is owed when T006 or T017 passes that code: two lines on which function resolves
+    "the active campaign" for a record of another iteration. It is not looked for separately.
+  - A cost rule to the end of this iteration, because T003 took six hours of wall time: no whole-repository run
+    with `-IncludeClosed` in the project again, the clean-clone run being the one that counts for a push; no run
+    expected to take more than 30 minutes beyond the standing set (the per-task suites, the structural set where
+    product files change, the clean-clone run, the Linux subset, the lifecycle lanes where the lifecycle is
+    touched) without two lines to the reviewer session first; an argument from the code with a targeted test is
+    enough where it shows a change cannot alter a verdict; long runs are not put on top of each other, because
+    a time taken under load is not a measurement.
+- **The four commits**, brought in with `git cherry-pick` in their order, each message kept and one line added
+  that names the prepared commit it came from:
+  - `090f7672d`, the red test (prepared as `6d9c8dc96`): an edit saved while a sync writes the copies forward
+    must survive its refusal.
+  - `5e8fa08d1`, the fix (`4b95278a7`): a refused sync undoes the writes its own writer reported, and no longer
+    compares before and after. `scripts/internal/sync-boundary-state.ps1`,
+    `extensions/specrew-speckit/scripts/shared-governance.ps1`, its deployed copy and that copy's hash record.
+  - `223ad3166`, pins for the two line writers (`054e09445`).
+  - `fdefcd0f7`, a pin for a free answer at the sign-off (`6988db841`).
+- **Whether the files had changed since the commits were written** (the task's condition): the six source and
+  test files had not; each is now the same blob as at the prepared tip. The seventh file the fix touches, the
+  hash record of the deployed copies, had changed in one other entry (T003's, for `validate-governance.ps1`);
+  git merged the two entries, and the record now holds T003's hash for that file and the prepared hash for
+  `shared-governance.ps1`. The deployed-extension-integrity suite passes on it.
+- **Red, then green, on this branch**: `tests/integration/review-launch-stale-step-record.tests.ps1` on
+  `090f7672d`: 48 pass, 5 fail (a file the sync did not write keeps the edit; the put-back does not touch that
+  file; a file the sync wrote keeps an edit saved right after; it is left exactly as it is; the put-back says
+  which file it kept). At the tip: 56 of 56, with the three cases for two writes to one file, which is the
+  control DRIFT-006 named for this task. `signoff-applies-typed-lines` 34; `crossing-mirrors` 37.
+- **Verified at `fdefcd0f7`**: the structural set, sixteen suites, on the committed tree with a redirected home.
+  In the review layout, each lane alone: the three lanes of iteration 2's suites, which hold the sync's and the
+  sign-off's neighbours (448, 313 and 197 seconds), and the three lifecycle walk lanes (767, 577 and 601
+  seconds); all exit 0. The home hook files were hashed before and after: unchanged. Not run: the five suites
+  that start real host programs; any Codex run.
+- **On Linux in WSL**, a copy of the tip's tree: `signoff-applies-typed-lines` 34 of 34 and `crossing-mirrors` 37
+  of 37. `review-launch-stale-step-record` does not run there: its line 170, written on 2026-12-27, uses
+  `ConvertFrom-Json -DateKind`, which the PowerShell 7.4.6 of that WSL does not have. CI is the Linux evidence
+  for that suite, as it was for iteration 2.
+- **The finding**: `finding-c29032ccadd66368`, which the maintainer deferred to the release after beta45 at
+  21:07:41 local on 2026-12-29, has its fix on the branch. It is closed in the review store by the review, not
+  by this record.
+- **Left behind by the crew, nothing removed**: the layout clone and lane home of this run in the temp folder;
+  two lines added to the scratch clone's own exclude file so that its two old probe files do not stop a run.
+- **Class closure**: CLOSED by the fix's own approach — the put-back acts only on what the writer reported, so a
+  file the sync did not write is out of its reach by construction; the red test's five cases and the three
+  cases for two writes to one file hold it.
+- **Effort**: 0.5, as planned.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -44,3 +44,8 @@ They are recorded here when measured.
   and 26 fail, the same iterations with the same messages before the fix (1282 seconds) and after it (1275). The
   same run in the project, where the review store is: 4902 seconds, 9 pass and 141 fail, 139 of them with the
   message that the active campaign has no completed result; DRIFT-009 says why that is not this fix.
+- **T004, run on 2026-12-31**: the first of the four commits (`090f7672d`) on its own commit, 48 checks pass and
+  5 fail, the five it was written to show; at the tip (`fdefcd0f7`) the three test files pass with 56, 34 and 37
+  checks, and the structural set passes. In the review layout at the tip, each lane alone, one after the other:
+  `f207-i002-suites` exit 0 in 448 seconds of 720; `f207-i002-suites-b` 313 of 570; `f207-i002-suites-c` 197 of
+  370; `f207-i002-walk` 767 of 1500; `f207-i002-walk-older` 577 of 1500; `f207-i002-walk-moved` 601 of 1320.
