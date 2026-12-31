@@ -462,7 +462,9 @@ Invoke-Pester -Path tests/unit/<suite>.Tests.ps1 -Output Detailed
 ## Iteration 003: beta46, a review that ends (plan verdict, 2026-12-31)
 
 **Iteration plan**: [iterations/003/plan.md](iterations/003/plan.md), approved on 2026-12-31 at 01:54 local.
-**Effort**: 21 tasks, 15.25 story points against the cap of 20. Review is governed by the review budget (four
+**Effort**: 24 tasks, 18.0 story points against the cap of 20: 21 tasks at 15.25 at the plan verdict, and T022 to
+T024 at 2.75, joined on 2026-12-31 by the maintainer's decision (spec.md, Amendment 5; iteration 003's DRIFT-013).
+T024 was sized the same day, from the CI speed crew's first table. Review is governed by the review budget (four
 rounds), not by points. An item that arrives after the first review round goes to the following iteration unless
 the maintainer says it blocks the release.
 
@@ -489,8 +491,9 @@ after anything that could reach them.
 
 ### Execution order (iteration 003)
 
-003 T001; T002; T003; T004; T005; T020; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017;
-T018; T019; T021.
+003 T001; T002; T003; T004; T005; T020; T022; T023; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015;
+T016; T017; T018; T019; T021. T024's first two parts directly after T023, its third when T022's record from a real
+turn exists.
 
 - T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
   first review round and changes no product file.
@@ -502,6 +505,10 @@ T018; T019; T021.
   reader. T014 extends what T010 made. T017 after T014 and T006.
 - T018 depends on the CI speed crew and on T005, T012, T014 and T017.
 - T019 and T021 last. They are the first to leave if the maintainer wants room: T019 first, then T021.
+- T022 and T023 directly after T020 and ahead of T006, as the reviewer session set the order on 2026-12-31: T022
+  first, because it is the smallest and every later turn on a real machine then shows its times. They work in the
+  hook dispatcher, the hook deployer and the two bootstrap stores; proposal 224's tasks work in the review
+  orchestrator, the sign-off gate, the intake and the reviewer's prompt, so the chain from T006 is not disturbed.
 
 ### The small items first
 
@@ -669,6 +676,47 @@ T018; T019; T021.
   that they judge and stay green. Tests only. A case that turns red with the switch is reported with its output,
   not adjusted. Second to leave if the maintainer wants room. (Trace: FR-062)
 
+### The cost of a turn (joined on 2026-12-31)
+
+- **003 T022** [US5] [Owner: Implementer] [Capacity: 0.5] **The hook records how long each part took.** Failing
+  test first, with two fixture providers of known duration: a hook run leaves no record of its times. Fix, in the
+  hook dispatcher (its three copies and the hash record): one line appended per hook run, for every event the
+  dispatcher handles, to `.specrew/runtime/hook-timings.jsonl`: the event, the host, the session id, the whole
+  run's time, the time before the providers, each provider's id with its time and how it ended (completed, timed
+  out, exited with a code, skipped for the budget), the budget, and whether it was used up. Ids, event names and
+  numbers only: no path and no text from the conversation. The file keeps its last lines only. A write that fails
+  is one warning and never fails the hook. The record of a skipped provider stays as it is. Verify: the new
+  cases, the dispatcher's suites, the structural set. (Trace: FR-103)
+- **003 T023** [US5] [Owner: Implementer] [Capacity: 1.25] **A typed line is acknowledged at the prompt and shown
+  without a forced reply.** Three parts, each red first. (1) The deployed hook command carries the host's visible
+  field: the failing test goes through the deployed command with its packed settings, where today the field is
+  missing; the fix adds it to the deployer's packed list, and a census test then holds every setting the
+  dispatcher reads to be either packed or on a short named list of settings meant to stay out. Any other setting
+  the census finds missing is named to the reviewer session with what it costs the human. (2) When a deferral of
+  a task, a requirement or a hardening concern, or a defer or drop line for a finding, is captured, the prompt
+  step tells the agent in one sentence that the line was captured, when it is written, and that there is nothing
+  to look for or check in the store; the test reads the wording, not only that a sentence is there. Nothing is
+  applied in the prompt step, and the check of who sent the message stays where it is. (3) A line that was
+  written does not stop the turn's end: shown in the visible field where the host has one, carried to the next
+  message's context where it has none. A line that could not be written still stops it. No gate, form, typed line
+  or refusal is added. The report names every notice this changes on Claude, and says whether approval lines take
+  the same late route; they are not changed here. Projects receive the corrected command when they update,
+  because an update deploys the hooks again. Accepted when one typed deferral on Claude costs one prompt step,
+  one short reply and one turn-end run, the agent is given no reason to search, and the human sees the recorded
+  sentence without the agent repeating it. Verify: the new cases, the handover, authority and dispatcher suites,
+  the item-deferral suite in the real order, the structural set. (Trace: FR-102)
+- **003 T024** [US5] [Owner: Implementer] [Capacity: 1.0] **The slow parts of the turn-end hook that need no rule
+  change.** Three parts, as the reviewer session accepted them on 2026-12-31 from the CI speed crew's first table,
+  each red first. (1) The turn ledger is read and parsed once per process, 0.25: today it is read whole for every
+  typed answer checked, so the cost is answers times ledger lines. (2) The review coverage check builds the
+  reviewed tree once per hook run, 0.5: the second call, made when the stop blocks, takes the first call's result
+  when that result was built in this process and not read from the cache, so a packet's line never comes from a
+  cached tree. (3) The floor, at most 0.25, when T022's record from a real turn exists: a script loaded twice in
+  one process, a provider started with nothing to do; no restructuring of the providers. Not in this task: the
+  stored proof of an already checked typed answer (1.0 by the crew's reading), which waits for the maintainer's
+  answer; and skipping old workshop answers at a turn end, dropped for this iteration. Verify: the new cases, the
+  authority, conformance and coverage suites, the structural set. (Trace: FR-104)
+
 ### Traceability, iteration 003 (both ways)
 
 | Requirement | Tasks (iteration 003) |
@@ -697,6 +745,9 @@ T018; T019; T021.
 | FR-101 | T002 |
 | FR-060 | T004 |
 | FR-062 | T001, T021 |
+| FR-102 | T023 |
+| FR-103 | T022 |
+| FR-104 | T024 |
 
 | Success criterion | Tasks (iteration 003) |
 | --- | --- |

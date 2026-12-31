@@ -420,6 +420,49 @@ This amendment changes the approved specification after its specify and clarify 
 a later iteration has no specify or clarify crossing of its own (entry E40); the amendment is shown to the
 maintainer at the plan boundary of iteration 3 and approved with that plan.
 
+## Amendment 5 — 2026-12-31: Two Fixes for the Cost of a Turn Join Iteration 3
+
+While iteration 3 was being built, the reviewer session read what one typed line costs in a downstream project on
+beta45. One typed deferral of a requirement took 4 minutes and 4 seconds from the human's line to the end of the
+turn: 39 seconds in the prompt step, which said nothing about the captured line; 105 seconds in which the agent
+searched the store for it; 49 seconds in the turn-end hook, which wrote the decision and then stopped the turn with
+a line the agent had to repeat word for word; 2 seconds for that reply; and 46 seconds for a second run of the
+turn-end hook. The turn-end hook took 46 to 50 seconds on most turns there. In two other downstream projects the
+last provider in the hook's line was stopped at the shared limit of 45 seconds.
+
+**The decision.** The maintainer's words, typed in the reviewer session's window at 15:01:51 local on 2026-12-31
+and relayed: "I'd like to fix both. I think we are now have no blockers on our projects, so we can have a better beta
+release. ANything that improve productivity has a priority". "Both" is the two fixes below.
+
+**What the two fixes are, as the reviewer session ruled after the crew's reading of the code the same day.**
+
+- **A typed line is acknowledged in the prompt step, written at the turn's end, and shown without a forced reply**
+  (FR-102). The line is not applied in the prompt step: the check of who sent the message reads the host's own
+  record of it, and the host writes that record after the prompt step returns. That check stays where it is.
+- **The hook records how long each part took** (FR-103), **and its slow part is fixed** (FR-104). The CI speed
+  crew measured a turn end on beta45 the same day. Its first table names three causes: the check of who typed
+  each old workshop answer, paid in full on every turn end; the review coverage check, run twice in one hook run;
+  and a floor of process starts and script load.
+
+**A defect found while sizing, fixed with FR-102.** The deployed hook command has never carried the host's visible
+field, so on a host that has one (Claude) every line meant for the human stopped the turn's end and cost a second
+hook run. The test of that field reads the host's description directly and so stayed green.
+
+**What changes in this specification.**
+
+- **New**: FR-102 to FR-104, under "Amendment 5" in the requirements below, all in iteration 3 and all under User
+  Story 5.
+- **Iteration 3 is now** 24 tasks at 18.0 points of 20: the 15.25 of Amendment 4, FR-103 at 0.5, FR-102 at 1.25,
+  and FR-104 at 1.0. One further part, at 1.0 by the crew's reading, would let real Claude sessions write the
+  stored proof of a checked typed answer again. It changes a rule about the proof of a typed line, so the
+  reviewer session asks the maintainer for it; it is in no task until they answer.
+- **The freeze continues.** Neither fix adds a gate, a form, a typed line or a refusal. FR-102 adds one sentence
+  to what the prompt step tells the agent, and moves where a written line is shown.
+
+This amendment changes the specification after iteration 3's plan, tasks and before-implement verdicts. It is
+recorded here and in iteration 003's drift log with the maintainer's words and their time. No verdict is asked for
+it: the total stays under the cap, and no boundary is crossed again.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -1106,6 +1149,30 @@ is the fuller statement, and where the two differ the difference is an error of 
   fourteen suites under one time limit, MUST be split into lanes whose limits each come from a measured run in the
   review layout. It is done before this iteration's first review round.
 
+**Amendment 5 (2026-12-31)**
+
+- **FR-102** (the maintainer's decision of 2026-12-31, the first fix): When the human types a deferral of a task, a
+  requirement or a hardening concern, or a defer or drop line for a finding, the prompt step MUST tell the agent
+  in one sentence that the line was captured, when it is written, and that the agent need not look for it or
+  check the store. The line is written where it is written today, after the check of who sent the message;
+  nothing is applied in the prompt step. A line that was written MUST NOT stop the turn's end: on a host with a
+  field that is shown to the human it is shown there, and on a host without one it is carried to the context of
+  the next message. A line that could not be written still stops the turn's end, so that the human learns that
+  nothing was deferred. The deployed hook command MUST carry the host's visible field. No gate, form, typed line
+  or refusal is added.
+- **FR-103** (the same decision, the second fix, its record): Every hook run MUST append one line to a runtime
+  file in the project: the event, the host, the session id, the whole run's time, the time before the providers,
+  each provider's id with its time and how it ended, the budget, and whether the budget was used up. The line
+  holds ids, event names and numbers only: no path and no text from the conversation. The file is bounded. A
+  write that fails is one warning and never fails the hook.
+- **FR-104** (the same decision, the second fix, the slow part): Within one process the turn ledger MUST be read
+  and parsed once, however many typed answers are checked against it. Within one hook run the review coverage
+  check MUST build the project's reviewed tree at most once, and the line shown in a packet MUST NOT come from a
+  cached tree. What FR-103's record then shows as the floor of a real turn end is reduced where that is cheap: a
+  script loaded twice in one process, a provider started with nothing to do. The providers are not restructured.
+  The stored proof of an already checked typed answer, which real Claude sessions no longer write, is not part of
+  this requirement: changing its rule is the maintainer's decision and is asked of them separately.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -1150,6 +1217,12 @@ Amendment 4 adds four rows, all in iteration 3:
 | US5 (Amendment 4) | proposal 224 (the reviewer is told what the human decided; no new typed line) | FR-091 to FR-094, FR-097 | Implementer; Reviewer | 3 |
 | US7 (Amendment 4) | proposal 224 (the sign-off names what it leaves behind), E33 | FR-096, FR-032 | Implementer; Reviewer | 3 |
 | US8 (Amendment 4) | the lane owed before the first review round, the tests that stopped judging closed fixtures, proposal 224's cases | FR-101, FR-062 again, FR-098 | Implementer; Reviewer; the CI speed crew for the real-host cases | 3 |
+
+Amendment 5 adds one row, in iteration 3:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US5 (Amendment 5) | the maintainer's decision of 2026-12-31 (what a typed line costs; the time of the turn-end hook) | FR-102 to FR-104 | Implementer; Reviewer; the CI speed crew for the measurement | 3 |
 
 ### Key Entities
 

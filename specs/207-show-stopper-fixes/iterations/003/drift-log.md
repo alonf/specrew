@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 12
-**Resolution rate**: 92% (11/12 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-012, records; DRIFT-002 by the plan
+**Total drift events**: 13
+**Resolution rate**: 92% (12/13 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-013, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -430,6 +430,56 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: CLOSED for FR-100. The walk on a real host (the deferral turn of case 3) is the CI speed
   crew's, on the commit that holds this fix and 003 T005.
 - **Effort**: 0.25, as planned.
+
+### DRIFT-013 — Two fixes for the cost of a turn join the iteration after its plan verdict, by the maintainer's decision (scope change, iteration 3)
+
+- **The decision.** The maintainer's words, typed in the reviewer session's window at 15:01:51 local on 2026-12-31
+  and relayed to this crew with the words and the time: "I'd like to fix both. I think we are now have no blockers on our projects, so we can have a better beta
+  release. ANything that improve productivity has a priority".
+  "Both" is: a typed line confirmed in the prompt step, and the slow part of the turn-end hook found and fixed,
+  with the hook recording how long each part took.
+- **What the reviewer session had read**, in a downstream project on beta45: one typed deferral of a requirement
+  took 4 minutes and 4 seconds to the end of the turn (prompt step 39 seconds; the agent searching the store 105;
+  the turn-end hook 49, ending in a line the agent had to repeat word for word; that reply 2; a second turn-end
+  run 46). The turn-end hook took 46 to 50 seconds on most turns. In two other downstream projects the last
+  provider in line was stopped at the shared limit of 45 seconds.
+- **The crew's sizing**, from reading the code only, in about 25 minutes, with nothing built and nothing run, and
+  the reviewer session's answer the same day:
+  - 003 T022, the hook's record of its times, 0.5. The record covers every event, and each line carries the
+    budget and whether it was used up; ids, event names and numbers only.
+  - 003 T023, the typed line, 1.25. The line cannot be applied in the prompt step: the check of who sent the
+    message reads the host's own record of it, which the host writes after the prompt step returns. The reviewer
+    session ruled that the check stays where it is, so "confirmed in the prompt step" becomes "acknowledged in
+    the prompt step, written at the turn's end, shown without a forced reply". One new sentence in the prompt
+    step is allowed: it is a message, not a gate, form, typed line or refusal.
+  - 003 T024, the slow part: 1.0 was reserved before any measurement. The CI speed crew's first table came the
+    same day (a turn end of 18 seconds in a small project, 31 to 35 with a large transcript or a long ledger and
+    several workshop answers). From it the crew named five parts at 2.75. The reviewer session accepted three
+    inside the 1.0: the turn ledger read once per process 0.25, the coverage check once per hook run 0.5, the
+    floor at most 0.25. It dropped one for this iteration (old workshop answers not checked at a turn end). The
+    fifth, the stored proof written again (1.0), changes a rule that two review rounds shaped (E152), about the
+    proof of a typed line; neither the crew nor the reviewer session finds a weakening in it, and it is still
+    the maintainer's word. The reviewer session asks them; nothing of it is built before their answer.
+  - The plan: 15.25 + 0.5 + 1.25 + 1.0 = 18.0 of 20. Order: T020, T022, T023, then T006 onward.
+- **A defect found while sizing**, and placed inside 003 T023 by the reviewer session: the hook deployer packs a
+  fixed list of the host's settings into the hook command, and the host's visible field is not in that list
+  (`scripts/internal/deploy-refocus-hooks.ps1`, `Get-HostRuntimeBindingEncoded`). The dispatcher uses the packed
+  settings whenever the command carries them and then does not read the host's description. So in every deployed
+  project the field is empty, and on Claude every line meant for the human stopped the turn's end and cost a
+  second hook run, since the field was added. The existing test starts the dispatcher without the packed
+  settings, so it read the host's description and passed. The reviewer session's ruling: pack the field, with no
+  fallback read in the dispatcher; projects receive it when they update. A census test over the packed settings
+  is part of T023.
+- **No verdict was asked for the change.** The total stays under the cap of 20 and no boundary is crossed again;
+  the reviewer session said so and the crew agrees. Recorded in spec.md (Amendment 5, FR-102 to FR-104), tasks.md
+  (the three entries, the order, the traceability rows), this iteration's plan (three rows, the totals) and the
+  feature plan.
+- **For the CI speed crew**, through the reviewer session: the hook's words on the deferral turn change with
+  T023, so a walk case that quotes them is walked again after it; and after an update from beta45 the deployed
+  hook command carries the field, and a written deferral on Claude ends the turn with no stop.
+- **Class closure**: CLOSED for the scope change, which is recorded in the four places above. The three tasks
+  close their own classes when they are done.
+- **Effort**: none for the records. The three tasks carry their own.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -161,6 +161,9 @@ of this feature, and it is no longer the list in the table above. It is:
   split 0.5, the derived block's check (B5F-049) 0.5, the fix for the finding deferred at iteration 2's sign-off
   0.5, the two rules about the verdict line 0.5, the review command's exit code 0.25, and the tests that pass
   without judging anything 0.5. The tasks are in `iterations/003/plan.md`.
+- **18.0 of 20 since 2026-12-31**: the maintainer added two fixes for the cost of a turn (spec.md, Amendment 5):
+  the hook's record of its times 0.5, a typed line acknowledged at the prompt and shown without a forced reply
+  1.25, and the slow parts of the turn-end hook that need no rule change 1.0.
 - **Planned under the cap on purpose**: iteration 002's retro asked for 16 of the 20, so that what the maintainer
   adds while the iteration runs fits. 0.75 of that 16 is free.
 - **Before a release**: yes. Beta46 is cut from this iteration, so its own review runs as reviews run today.

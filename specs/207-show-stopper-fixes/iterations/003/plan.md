@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 15.25/20 story_points
+**Capacity**: 18.0/20 story_points
 **Started**: 2026-12-31
 **Completed**:
 
@@ -54,6 +54,9 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 | FR-101 | The lane of fourteen suites under one limit is split into lanes with measured limits | US8 |
 | FR-060 | A refused sync undoes only the writes its own writer reported (the finding deferred at iteration 2's sign-off) | US3 |
 | FR-062 | Tests that stopped judging closed fixtures judge them again | US8 |
+| FR-102 | A typed line is acknowledged in the prompt step, written at the turn's end, and shown without a forced reply; the deployed hook command carries the host's visible field (Amendment 5) | US5 |
+| FR-103 | Every hook run records how long each part took (Amendment 5) | US5 |
+| FR-104 | The slow part of the turn-end hook is fixed, sized after a measurement (Amendment 5) | US5 |
 
 ## Tasks
 
@@ -80,9 +83,13 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 | T019 | The two rules about the verdict line agree: the session start stays quiet about a review record whose verdict is the bare word while the review sign-off is the step still to be recorded | FR-099 | US3 | 0.5 | Implementer | scripts/internal/session-recovery.ps1, tests/** | planned | Claude | | |
 | T020 | The review command ends with exit code 0 when it applied the typed lines, the review has ended and there was no round to start | FR-100 | US3 | 0.25 | Implementer | scripts/specrew-review.ps1, scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/** | done | Claude | 0.25 | |
 | T021 | The cases that pass without judging anything get the switch and are run to see they stay green: test 11 of the parallelization suite, the three cases of the closed-check suite, and the two calls of the dashboard test that expect exit code 0. Tests only | FR-062 | US8 | 0.5 | Implementer | tests/integration/validator-parallelization.tests.ps1, tests/unit/closed-check-since-and-ruling.tests.ps1, tests/integration/feature-017-dashboard-core.ps1 | planned | Claude | | |
+| T022 | The hook dispatcher appends one line per hook run, for every event, to a runtime file: the event, the host, the session id, the whole run's time, the time before the providers, each provider's id with its time and how it ended, the budget and whether it was used up. Ids, event names and numbers only. Bounded; a failed write is a warning. Joined on 2026-12-31 (DRIFT-013) | FR-103 | US5 | 0.5 | Implementer | scripts/internal/specrew-hook-dispatcher.ps1, extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T023 | A typed deferral, or a defer or drop line for a finding, is acknowledged in the prompt step in one sentence (captured, when it is written, nothing to look for); a line that was written does not stop the turn's end; a line that could not be written still does. The deployed hook command carries the host's visible field, with a census test over the packed settings. No gate, form, typed line or refusal. Joined on 2026-12-31 (DRIFT-013) | FR-102 | US5 | 1.25 | Implementer | scripts/internal/deploy-refocus-hooks.ps1, scripts/internal/specrew-hook-dispatcher.ps1, scripts/internal/bootstrap/HandoverStore.ps1, scripts/internal/bootstrap/HumanAuthorityStore.ps1, extensions/specrew-speckit/scripts/**, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T024 | The slow parts of the turn-end hook that need no rule change: the turn ledger read once per process (0.25); the review coverage check building the reviewed tree once per hook run, a packet's line never from a cached tree (0.5); the floor, where cheap, after T022's record from a real turn (at most 0.25). Not here: the stored proof of a checked typed answer, which waits for the maintainer's answer. Joined on 2026-12-31 (DRIFT-013) | FR-104 | US5 | 1.0 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, extensions/specrew-speckit/scripts/shared-governance.ps1, extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1, scripts/internal/**, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
 
 **Totals.** The small items T001 to T004 and T019 to T021: 3.0. Proposal 224, T005 to T018: 12.25. Together 15.25 of
-20. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
+20 at the plan verdict. Joined on 2026-12-31 by the maintainer's decision: T022 at 0.5, T023 at 1.25 and T024 at
+1.0, 2.75. The plan is now 18.0 of 20. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
 and a decision keeps 4.0 (T006 to T009); what is left behind is named 0.75 (T010); fix forward 4.5 (T011, T012, T014
 to T016); the recorded fix 0.5 (T013); the slice into the next iteration's review 1.5 (T017); the walk cases 0.5
 (T018).
@@ -127,7 +134,7 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
 | Capacity per Iteration | 20 | The cap in .specrew/iteration-config.yml. |
 | Iteration Bounding | scope | Scope fixed by the plan verdict. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
-| Overcommit Threshold | 1.0 | 15.25 planned against the cap of 20; the plan's own target is 16 (iteration 002's retro, action 1). |
+| Overcommit Threshold | 1.0 | 15.25 planned against the cap of 20 at the plan verdict; the plan's own target was 16 (iteration 002's retro, action 1). 18.0 since 2026-12-31, with the three tasks the maintainer's decision added. |
 | Defer Strategy | manual | Any deferral is the maintainer's decision. |
 | Calibration Enabled | true | Iteration 002: 16 tasks at 20.0 in the plan, 27 tasks at 24.95 actual after eleven joined while it ran, and 2 review rounds of 4. |
 
@@ -146,7 +153,7 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
 | ----- | ---------------- | ----- |
 | Planning | done | Amendment 4 to the spec; no workshop lens is reopened and no design analysis is written (Notes) |
 | Discovery/Spikes | outside this plan | The proposal was read against the code on 2026-12-30; nothing was run |
-| Implementation | 15.25 | T001 to T021 |
+| Implementation | 18.0 | T001 to T024; 15.25 at the plan verdict, 2.75 joined on 2026-12-31 |
 | Review | budget | 4 rounds, codex then copilot (feature plan, Review budget) |
 | Rework | outside the cap | About 2 points per round, as feature 203's retro measured |
 
@@ -197,6 +204,12 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
   T008; and the suites that count the store's writers and readers, which the new fact of T013 will meet.
 - **The list was 14.75 when the maintainer said yes to it** (17:55:25 local on 2026-12-30). The recorded fix (T013,
   0.5) was found the same evening as not counted, so the plan is 15.25. This plan's approval is where they see it.
+- **Three tasks joined after the plan verdict**, T022 to T024, by the maintainer's decision of 15:01:51 local on
+  2026-12-31, typed in the reviewer session's window and relayed with the words (spec.md, Amendment 5; DRIFT-013
+  in this folder's drift log). The reviewer session accepted the crew's sizes the same day and set the order:
+  T020, T022, T023, T024's first two parts, then T006 onward. The plan is 18.0 of 20. One more part, the stored
+  proof of a checked typed answer (1.0), is asked of the maintainer by the reviewer session and is in no row here.
+  No verdict is asked for the change: the total stays under the cap and no boundary is crossed again.
 - **Task ids** start at T001 again, as iteration 002's did by the ruling in its DRIFT-009. In commits and records a
   task of this iteration is written with its iteration ("003 T001"). The entries in `tasks.md` carry no checkbox.
 - **T001**, as the reviewer session ruled on 2026-12-31: the hardening test is taken in the shape the CI speed
