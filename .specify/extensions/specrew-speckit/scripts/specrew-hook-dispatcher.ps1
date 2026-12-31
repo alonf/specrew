@@ -178,6 +178,84 @@ function Write-DispatcherHandoffFallbackRecord {
     catch { Write-DispatcherWarn -Code 'HANDOFF_RECORD' -Message ("the record that provider '{0}' did not use this hook run's hand-off could not be written: {1}" -f $ProviderId, $_.Exception.Message) }
 }
 
+# Feature 207 iteration 003 T022 (FR-103; the maintainer's decision of 2026-12-31, relayed): EVERY HOOK RUN RECORDS HOW LONG
+# EACH PART TOOK. Until now only a provider that was stopped or skipped left a trace, so a turn end that took 46 seconds and
+# finished said nothing about where the time went. Each run that reaches its providers appends one line to
+# .specrew/runtime/hook-timings.jsonl: the time, the event, the host, the session, the whole run's milliseconds (from the
+# start of this process), the milliseconds before the first provider (process start, script load, state, the git snapshot and
+# the transcript tail), each provider that reached the budget check with its milliseconds and how it ended (completed,
+# timed-out, budget-exhausted, launch-failed, exited-<code>: the skipped-provider record's words), the budget, and whether
+# it was used up. IDS, EVENT NAMES AND NUMBERS ONLY: no path and no text from the conversation, and a value that is not
+# shaped like an id is written as 'other'. The file keeps its last 300 lines. A write that fails is one warning and the
+# run goes on. A run that stands down before its providers (another host's payload, a sub-agent's stop) writes nothing, as
+# it writes nothing else.
+$script:DispatcherHookTiming = $null
+$script:DispatcherHookTimingRows = 300
+
+function Start-DispatcherHookTiming {
+    param([int]$BudgetMs)
+    $beforeMs = 0
+    try { $beforeMs = [int][Math]::Max(0, ([DateTime]::Now - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalMilliseconds) } catch { $beforeMs = 0 }
+    $script:DispatcherHookTiming = [pscustomobject]@{
+        Run = [Diagnostics.Stopwatch]::StartNew(); BeforeMs = $beforeMs; BudgetMs = $BudgetMs
+        Providers = (New-Object System.Collections.Generic.List[object]); Written = $false
+    }
+}
+
+function Add-DispatcherHookTimingProvider {
+    # Outcome: what Invoke-ProviderProcess returned, or the literal 'budget-exhausted' for a provider never started.
+    param([string]$ProviderId, [long]$ElapsedMs, $Result, [string]$Outcome)
+    if ($null -eq $script:DispatcherHookTiming) { return }
+    try {
+        if ([string]::IsNullOrWhiteSpace($Outcome)) {
+            $Outcome = if ($null -eq $Result) { 'other' }
+            elseif ([bool]$Result.TimedOut) { 'timed-out' }
+            elseif ([bool]$Result.LaunchFailed) { 'launch-failed' }
+            elseif ([int]$Result.ExitCode -ne 0) { 'exited-' + [string][int]$Result.ExitCode }
+            else { 'completed' }
+        }
+        $id = if ([string]$ProviderId -cmatch '^[a-z0-9][a-z0-9-]{0,63}$') { [string]$ProviderId } else { 'other' }
+        $script:DispatcherHookTiming.Providers.Add([ordered]@{ id = $id; ms = [long][Math]::Max(0, $ElapsedMs); outcome = $Outcome }) | Out-Null
+    }
+    catch { $null = $_ }
+}
+
+function Write-DispatcherHookTimingRecord {
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$EventName, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId)
+    $timing = $script:DispatcherHookTiming
+    if ($null -eq $timing -or [bool]$timing.Written -or [string]::IsNullOrWhiteSpace($ProjectRoot)) { return }
+    $timing.Written = $true
+    $temp = $null
+    try {
+        $providersMs = [long]0
+        foreach ($entry in $timing.Providers) { $providersMs += [long]$entry.ms }
+        $exhausted = (@($timing.Providers | Where-Object { [string]$_.outcome -cin @('timed-out', 'budget-exhausted') }).Count -gt 0)
+        $row = [ordered]@{
+            time                = [DateTimeOffset]::UtcNow.ToString('o')
+            event               = $(if ([string]$EventName -cmatch '^[A-Za-z]{1,40}$') { [string]$EventName } else { 'other' })
+            host                = $(if ([string]$HostKind -cmatch '^[A-Za-z0-9_.-]{1,40}$') { [string]$HostKind } else { 'other' })
+            session_id          = $(if ([string]$SessionId -cmatch '^[A-Za-z0-9_.-]{1,128}$') { [string]$SessionId } else { '' })
+            total_ms            = [long]([long]$timing.BeforeMs + [long]$timing.Run.ElapsedMilliseconds)
+            before_providers_ms = [long]$timing.BeforeMs
+            budget_ms           = [int]$timing.BudgetMs
+            budget_exhausted    = [bool]$exhausted
+            providers           = @($timing.Providers.ToArray())
+        }
+        $path = Join-Path $ProjectRoot '.specrew/runtime/hook-timings.jsonl'
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+        $rows = New-Object System.Collections.Generic.List[string]
+        if ([IO.File]::Exists($path)) { foreach ($line in [IO.File]::ReadAllLines($path)) { if (-not [string]::IsNullOrWhiteSpace($line)) { $rows.Add($line) } } }
+        $rows.Add(($row | ConvertTo-Json -Compress -Depth 4))
+        $limit = [int]$script:DispatcherHookTimingRows
+        $keep = if ($rows.Count -gt $limit) { $rows.GetRange($rows.Count - $limit, $limit) } else { $rows }
+        $temp = $path + '.tmp-' + [guid]::NewGuid().ToString('N')
+        [IO.File]::WriteAllLines($temp, [string[]]$keep, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temp, $path, $true)
+    }
+    catch { Write-DispatcherWarn -Code 'HOOK_TIMING' -Message ("this hook run's record of its times could not be written: {0}" -f $_.Exception.GetType().Name) }
+    finally { if ($null -ne $temp -and [IO.File]::Exists($temp)) { try { [IO.File]::Delete($temp) } catch { $null = $_ } } }
+}
+
 function ConvertTo-DispatcherInstant {    # A STORED TIME IS AN INSTANT, NOT A RENDERED STRING (202 iteration 002, after review sign-off). ConvertFrom-Json
     # hands an ISO time back as a [datetime]; casting that to [string] drops the fraction and, for a `+00:00` row,
     # prints LOCAL time, which a UTC re-parse then shifts by this machine's zone. An object keeps its own instant, and
@@ -2313,6 +2391,8 @@ try {
             }
         }
     }
+    # Feature 207 iteration 003 T022 (FR-103): everything up to here is "before the providers" in this run's record of its times.
+    Start-DispatcherHookTiming -BudgetMs $providerBudgetMs
     foreach ($provider in $providers) {
         $kind = if ($provider.PSObject.Properties['kind']) { [string]$provider.kind } else { 'inject' }
         $providerId = [string]$provider.id
@@ -2335,12 +2415,15 @@ try {
             $remainingMs = $providerBudgetMs - [int]$providerBudget.ElapsedMilliseconds
             if ($remainingMs -le 0) {
                 Write-DispatcherWarn -Code 'PROVIDER_BUDGET' -Message ("provider budget exhausted before '{0}'; skipped" -f $providerId)
+                Add-DispatcherHookTimingProvider -ProviderId $providerId -ElapsedMs 0 -Outcome 'budget-exhausted'
                 @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'allow'; permissionDecisionReason = "specrew gate provider '$providerId' skipped after dispatcher budget exhausted" } } | ConvertTo-Json -Depth 4 -Compress | Write-Output
                 continue
             }
             $providerTimeoutForCall = [Math]::Max(1, [int][Math]::Ceiling($remainingMs / 1000.0))
             $providerTimeoutForCall = [Math]::Min($ProviderTimeoutSeconds, $providerTimeoutForCall)
+            $providerWatch = [Diagnostics.Stopwatch]::StartNew()
             $result = Invoke-ProviderProcess -CommandPath $commandPath -CommandArgs @('--gate') -WorkingDirectory $projectRoot -TimeoutSeconds $providerTimeoutForCall
+            Add-DispatcherHookTimingProvider -ProviderId $providerId -ElapsedMs $providerWatch.ElapsedMilliseconds -Result $result
             if ($result.TimedOut -or $result.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($result.StdOut)) {
                 # Gates fail OPEN to allow — a broken gate never blocks a session.
                 Write-DispatcherWarn -Code 'PROVIDER_FAILED' -Message ("gate provider '{0}' failed; failing OPEN to allow" -f $providerId)
@@ -2481,12 +2564,15 @@ try {
         $remainingMs = $providerBudgetMs - [int]$providerBudget.ElapsedMilliseconds
         if ($remainingMs -le 0) {
             Write-DispatcherWarn -Code 'PROVIDER_BUDGET' -Message ("provider budget exhausted before '{0}'; skipped" -f $providerId)
+            Add-DispatcherHookTimingProvider -ProviderId $providerId -ElapsedMs 0 -Outcome 'budget-exhausted'
             Write-DispatcherSkippedProviderMarker -ProjectRoot $projectRoot -ProviderId $providerId -EventName $Event -SessionId $sessionId -Reason 'budget-exhausted' -BudgetMs $providerBudgetMs -ElapsedMs ([int]$providerBudget.ElapsedMilliseconds)
             continue
         }
         $providerTimeoutForCall = [Math]::Max(1, [int][Math]::Ceiling($remainingMs / 1000.0))
         $providerTimeoutForCall = [Math]::Min($ProviderTimeoutSeconds, $providerTimeoutForCall)
+        $providerWatch = [Diagnostics.Stopwatch]::StartNew()
         $result = Invoke-ProviderProcess -CommandPath $commandPath -CommandArgs $commandArgs -WorkingDirectory $projectRoot -TimeoutSeconds $providerTimeoutForCall
+        Add-DispatcherHookTimingProvider -ProviderId $providerId -ElapsedMs $providerWatch.ElapsedMilliseconds -Result $result
         if ($null -ne $hookTranscriptTail -or -not [string]::IsNullOrWhiteSpace($hookGitSnapshotPath)) {
             Write-DispatcherHandoffFallbackRecord -ProjectRoot $projectRoot -ProviderId $providerId -EventName $Event -SessionId $sessionId -StdErr ([string]$result.StdErr)
         }
@@ -2612,6 +2698,7 @@ try {
             if ($Event -eq 'UserPromptSubmit' -or $isStopEvent) {
                 Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $projectRoot -SessionId $sessionId -DeliveredPayload ($mergedStopBlockReason + "`n" + ($visibleLines -join "`n"))
             }
+            Write-DispatcherHookTimingRecord -ProjectRoot $projectRoot -EventName $Event -HostKind $HostKind -SessionId $sessionId
             exit 0
         }
         # else: host already continuing OR cannot block -> fall through to the normal path (cooperative degrade).
@@ -2637,6 +2724,7 @@ try {
     if ($Event -eq 'UserPromptSubmit' -or $isStopEvent) {
         Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $projectRoot -SessionId $sessionId -DeliveredPayload $deliveredPayload
     }
+    Write-DispatcherHookTimingRecord -ProjectRoot $projectRoot -EventName $Event -HostKind $HostKind -SessionId $sessionId
     exit 0
 }
 catch {
@@ -2654,6 +2742,9 @@ catch {
         Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot ([string](Get-Variable -Name projectRoot -ValueOnly -ErrorAction SilentlyContinue)) `
             -SessionId ([string](Get-Variable -Name sessionId -ValueOnly -ErrorAction SilentlyContinue)) -DeliveredPayload $script:DispatcherDeliveredPayload
     }
+    # A run that failed after its providers started still says what it measured (T022); one that failed earlier has nothing to say.
+    Write-DispatcherHookTimingRecord -ProjectRoot ([string](Get-Variable -Name projectRoot -ValueOnly -ErrorAction SilentlyContinue)) -EventName $Event -HostKind $HostKind `
+        -SessionId ([string](Get-Variable -Name sessionId -ValueOnly -ErrorAction SilentlyContinue))
     exit 0
 }
 # specrew-self-provenance-ok: F-165,F-171,F-174,F-197; implementation history is recorded for maintainers and is never emitted as consumer instruction
