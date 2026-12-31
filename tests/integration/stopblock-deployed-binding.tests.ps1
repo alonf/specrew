@@ -8,6 +8,13 @@ $ErrorActionPreference = 'Stop'
 # StopBlockShape, and (b) feeding that exact baked binding to the REAL dispatcher STILL fires the block envelope.
 
 function Assert-True { param([bool]$Condition, [string]$Message) if (-not $Condition) { throw "FAIL: $Message" } ; Write-Host "PASS: $Message" -ForegroundColor Green }
+# Feature 207 iteration 003 T023: the cases below count their failures and let the rest of the suite run; the suite
+# fails at its end when any of them failed.
+$script:CaseFailures = 0
+function Assert-Case {
+    param([bool]$Condition, [string]$Message)
+    if ($Condition) { Write-Host "PASS: $Message" -ForegroundColor Green } else { $script:CaseFailures++; Write-Host "FAIL: $Message" -ForegroundColor Red }
+}
 function Expand-HookCommandText {
     param([Parameter(Mandatory)][string]$Command)
     $encoded = [regex]::Match($Command, '-EncodedCommand\s+(\S+)')
@@ -68,6 +75,118 @@ try {
     $out = (Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue) -replace '\s', ''
     Assert-True ($out -match '"decision":"block"') 'the DEPLOYED baked binding STILL fires the decision:block envelope (145 F1/TI-1 regression guard) - not inert'
 
+    # Feature 207 iteration 003 T023 (FR-102): THE FIELD A HOST SHOWS TO THE HUMAN RIDES THE DEPLOYED COMMAND TOO. The
+    # dispatcher takes its settings from the baked binding when the command carries one and never reads the host's
+    # description then, so a setting the deployer leaves out does not exist in a deployed project. VisibleLineField was
+    # left out: on Claude every line for the human (a typed deferral that was recorded, a typed line that was not)
+    # became a block at the turn's end telling the agent to repeat it, while the tests that start the dispatcher
+    # without a baked binding stayed green.
+    Assert-Case ($null -ne $decoded.PSObject.Properties['VisibleLineField'] -and [string]$decoded.VisibleLineField -ceq 'systemMessage') "the baked claude binding carries VisibleLineField 'systemMessage'"
+
+    # THE UPDATE PATH, which every existing project takes: a project whose hooks were deployed before this field was
+    # packed gets it when its hooks are deployed again, and nothing else in what was deployed changes.
+    $launcherFile = Join-Path $proj '.claude/specrew-hook-launch.ps1'
+    $deployedFiles = @($cfgPath, $launcherFile | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    $freshText = @{}
+    foreach ($file in $deployedFiles) { $freshText[$file] = [IO.File]::ReadAllText($file) }
+    $bindingJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded))
+    $olderJson = $bindingJson.Replace(',"VisibleLineField":"systemMessage"', '')
+    $olderEncoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($olderJson))
+    $holders = 0
+    foreach ($file in $deployedFiles) {
+        if ($freshText[$file].Contains($encoded)) { $holders++; [IO.File]::WriteAllText($file, $freshText[$file].Replace($encoded, $olderEncoded)) }
+    }
+    Assert-Case ($holders -ge 1 -and -not $olderJson.Contains('VisibleLineField')) 'the project is put back to hooks deployed without the field'
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File $deployer -ProjectPath $proj -HostKind claude -UserHomeOverride $home2 *> (Join-Path $proj 'deploy-again.log')
+    Assert-Case ($LASTEXITCODE -eq 0) 'the hooks deploy again over the older form'
+    $againText = (@($deployedFiles | ForEach-Object { [IO.File]::ReadAllText($_) }) -join "`n")
+    $againMatch = [regex]::Match($againText, '\$HostBinding = ''([^'']+)''|-HostBinding\s+([A-Za-z0-9+/=]+)')
+    $againDecoded = $null
+    if ($againMatch.Success) {
+        $againEncoded = [string](@(@($againMatch.Groups[1].Value, $againMatch.Groups[2].Value) | Where-Object { $_ })[0]).Trim('"', "'")
+        try { $againDecoded = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($againEncoded)) | ConvertFrom-Json -ErrorAction Stop } catch { $againDecoded = $null }
+    }
+    Assert-Case ($null -ne $againDecoded -and $null -ne $againDecoded.PSObject.Properties['VisibleLineField'] -and [string]$againDecoded.VisibleLineField -ceq 'systemMessage') 'hooks deployed again over the older form carry the field'
+    $changedElsewhere = @($deployedFiles | Where-Object { [IO.File]::ReadAllText($_) -cne $freshText[$_] } | ForEach-Object { Split-Path -Leaf $_ })
+    Assert-Case ($changedElsewhere.Count -eq 0) ("after deploying again, what is deployed is what a fresh deployment writes, byte for byte (differs: {0})" -f ($changedElsewhere -join ', '))
+
+    $visibleLine = "Specrew: your 'defer task T001 to the next release' is recorded: task T001 is deferred to the next release."
+    $runVisible = {
+        param([string]$Body, [string]$Label)
+        Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-block.ps1') -Value $Body -Encoding UTF8
+        $visibleOut = Join-Path $proj ("visible-{0}.out" -f $Label)
+        $pv = Start-Process -FilePath 'pwsh' `
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dispatcher, '-Event', 'Stop', '-HostKind', 'claude', '-HostBinding', $encoded) `
+            -WorkingDirectory $proj -NoNewWindow -PassThru -Wait `
+            -RedirectStandardInput $eventFile -RedirectStandardOutput $visibleOut -RedirectStandardError (Join-Path $proj ("visible-{0}.err" -f $Label))
+        $raw = [string](Get-Content -LiteralPath $visibleOut -Raw -ErrorAction SilentlyContinue)
+        $json = $null
+        if (-not [string]::IsNullOrWhiteSpace($raw)) { try { $json = $raw | ConvertFrom-Json -ErrorAction Stop } catch { $json = $null } }
+        return [pscustomobject]@{ Exit = $pv.ExitCode; Raw = $raw; Json = $json }
+    }
+    $has = { param($o, $n) ($null -ne $o -and $null -ne $o.PSObject.Properties[$n]) }
+
+    # A line for the human and nothing that stops the turn: the human sees it, and the turn ends.
+    $shown = & $runVisible ("Write-Output '<<<SPECREW-VISIBLE-LINE>>>{0}'; exit 0" -f $visibleLine.Replace("'", "''")) 'line'
+    Assert-Case ($shown.Exit -eq 0) 'a turn end with a line for the human exits 0 on the deployed-binding path'
+    Assert-Case ((& $has $shown.Json 'systemMessage') -and [string]$shown.Json.systemMessage -ceq $visibleLine) 'the deployed Claude command shows a line for the human in the field the human sees, word for word'
+    Assert-Case (-not (& $has $shown.Json 'decision')) 'a line for the human raises no block at the turn end on the deployed Claude command'
+    Assert-Case (-not $shown.Raw.Contains('cannot show it to them directly')) 'the agent is not told to repeat the line on a host that shows it'
+
+    # A refusal keeps its block, and the line is shown beside it. One provider asks for the stop and another marks the
+    # line, as in a real run: one provider's output is either a stop or text, never both.
+    $catalogPath = Join-Path $proj '.specify/extensions/specrew-speckit/refocus-scopes.json'
+    $twoProviders = @{ schema_version = '1'; providers = @(
+            @{ id = 'stub-block'; kind = 'inject'; events = @('Stop'); order = 40; budget_share = 0.5; command = 'stub-block.ps1' },
+            @{ id = 'stub-line'; kind = 'inject'; events = @('Stop'); order = 50; budget_share = 0.5; command = 'stub-line.ps1' }) } | ConvertTo-Json -Depth 6
+    Set-Content -LiteralPath $catalogPath -Value $twoProviders -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-line.ps1') -Value ("Write-Output '<<<SPECREW-VISIBLE-LINE>>>{0}'; exit 0" -f $visibleLine.Replace("'", "''")) -Encoding UTF8
+    $refused = & $runVisible "Write-Output `"<<<SPECREW-STOP-BLOCK>>>`nSTOP HERE`"; exit 0" 'block'
+    Set-Content -LiteralPath $catalogPath -Value $catalog -Encoding UTF8
+    Assert-Case ((& $has $refused.Json 'decision') -and [string]$refused.Json.decision -ceq 'block') 'a stop that a provider asks for still blocks beside a line for the human'
+    Assert-Case ((& $has $refused.Json 'systemMessage') -and [string]$refused.Json.systemMessage -ceq $visibleLine) 'the line for the human is shown beside the block'
+    Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-block.ps1') -Value "Write-Output `"<<<SPECREW-STOP-BLOCK>>>`nRENDER THE PACKET NOW`"; exit 0" -Encoding UTF8
+
+    # THE CENSUS: every setting the dispatcher reads is one the deployer packs, or is named here with the reason it
+    # stays out. A setting added to the reader and not to the packer fails here, not in a deployed project.
+    $staysOut = @{}
+    $parseFile = { param([string]$Path) $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors) }
+    $functionOf = { param($Ast, [string]$Name) $Ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $Name }.GetNewClosure(), $true) }
+    $dispatcherText = Get-Content -LiteralPath $dispatcher -Raw
+    $reader = & $functionOf (& $parseFile $dispatcher) 'ConvertFrom-DispatcherRuntimeBinding'
+    $readKeys = @(if ($null -ne $reader) { [regex]::Matches($reader.Extent.Text, "-Key\s+'([A-Za-z0-9]+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique })
+    $packer = & $functionOf (& $parseFile $deployer) 'Get-HostRuntimeBindingEncoded'
+    $packedKeys = [System.Collections.Generic.List[string]]::new()
+    if ($null -ne $packer) {
+        foreach ($assign in $packer.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+            $left = $assign.Left
+            if ($left -is [System.Management.Automation.Language.VariableExpressionAst] -and $left.VariablePath.UserPath -ceq 'stableRuntime') {
+                $table = $assign.Right.Find({ param($x) $x -is [System.Management.Automation.Language.HashtableAst] }, $true)
+                if ($null -ne $table) { foreach ($pair in $table.KeyValuePairs) { $packedKeys.Add($pair.Item1.Extent.Text.Trim("'", '"')) } }
+            }
+            elseif ($left -is [System.Management.Automation.Language.IndexExpressionAst] -and $left.Target.Extent.Text -ceq '$stableRuntime') {
+                $packedKeys.Add($left.Index.Extent.Text.Trim("'", '"'))
+            }
+        }
+    }
+    Assert-Case ($readKeys.Count -ge 14 -and $packedKeys.Count -ge 13) ("the census finds the reader's settings and the packer's ({0} read, {1} packed)" -f $readKeys.Count, $packedKeys.Count)
+    $unpacked = @($readKeys | Where-Object { $_ -cnotin $packedKeys -and -not $staysOut.ContainsKey($_) })
+    Assert-Case ($unpacked.Count -eq 0) ("every setting the dispatcher reads is packed into the deployed command or named as staying out (missing: {0})" -f ($unpacked -join ', '))
+    $askedElsewhere = @([regex]::Matches($dispatcherText, "-Map\s+\$[A-Za-z]*[Bb]inding\s+-Key\s+'([A-Za-z0-9]+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $unread = @($askedElsewhere | Where-Object { $_ -cnotin $readKeys })
+    Assert-Case ($askedElsewhere.Count -ge 5 -and $unread.Count -eq 0) ("every setting the dispatcher asks its binding for is one its reader provides (missing: {0})" -f ($unread -join ', '))
+    $declaredUnpacked = [System.Collections.Generic.List[string]]::new()
+    foreach ($hostDir in @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'hosts') -Directory)) {
+        $manifestPath = Join-Path $hostDir.FullName 'host.psd1'
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
+        $manifest = Import-PowerShellDataFile -LiteralPath $manifestPath
+        if (-not $manifest.ContainsKey('RefocusHookBindings') -or -not $manifest.RefocusHookBindings.ContainsKey('DispatcherRuntime')) { continue }
+        foreach ($key in @($manifest.RefocusHookBindings.DispatcherRuntime.Keys)) {
+            if ([string]$key -cnotin $packedKeys -and -not $staysOut.ContainsKey([string]$key)) { $declaredUnpacked.Add(('{0}: {1}' -f $hostDir.Name, $key)) }
+        }
+    }
+    Assert-Case ($declaredUnpacked.Count -eq 0) ("every setting a host's description declares for the dispatcher is packed (missing: {0})" -f ($declaredUnpacked -join '; '))
+
     # Codex regression: the deployed -HostBinding must also carry Stop as a decision-only event. Otherwise an
     # ordinary non-blocking Stop nudge is shaped as hookSpecificOutput.additionalContext and Codex rejects it as
     # invalid Stop-hook JSON.
@@ -82,6 +201,8 @@ try {
     $codexEncoded = $codexMatch.Groups[1].Value.Trim('"', "'")
     $codexDecoded = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($codexEncoded)) | ConvertFrom-Json
     Assert-True (@($codexDecoded.DecisionOnlyEvents) -contains 'Stop') 'the baked codex -HostBinding marks Stop as decision-only'
+    # T023: a host that declares no such field gets no such key, so its deployed command stays as it was.
+    Assert-Case ($null -eq $codexDecoded.PSObject.Properties['VisibleLineField']) 'the baked codex binding carries no VisibleLineField: a host that declares none is packed as before'
 
     Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-block.ps1') -Value "Write-Output `"RAW SPEC KIT invocation detected`"; exit 0" -Encoding UTF8
     $pCodex = Start-Process -FilePath 'pwsh' `
@@ -185,6 +306,7 @@ try {
     $outsideJson = (Get-Content -LiteralPath $outsideOut -Raw -ErrorAction SilentlyContinue) | ConvertFrom-Json -ErrorAction Stop
     Assert-True (-not ($outsideJson.PSObject.Properties.Name -contains 'decision')) 'codex launcher no-project fail-open emits valid no-op JSON'
 
+    if ($script:CaseFailures -gt 0) { throw ("FAIL: {0} case(s) of the visible-line and census part failed" -f $script:CaseFailures) }
     Write-Host "`n=== stopblock-deployed-binding.tests.ps1: all assertions passed ===" -ForegroundColor Green
 }
 finally {
