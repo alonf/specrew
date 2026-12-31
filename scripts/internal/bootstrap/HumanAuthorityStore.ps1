@@ -4135,16 +4135,29 @@ function Resolve-SpecrewAuthorizationSender {
             # could lie before the tail (Test-SpecrewCitedMessageMayPrecedeTail, asked once per look-up). A tail that does hold
             # a candidate but cannot accept it from a part of the file (the two rules below) still sends the look-up to the
             # whole file, as before: that is not a miss.
+            #
+            # FEATURE 203 T020 STAYS WHOLE: the exact cited message is looked for in the whole file before a record reached
+            # through the message ID is taken. So when the rule spared the whole file for the exact citation and the message
+            # ID then reached any record, the whole file is read for the exact citation after all, and its answer comes
+            # first. The whole file stays unread only when the tail holds nothing under either citation: a message of this
+            # turn's own step, which the host has not written yet.
             $mayPrecedeTail = $null
+            $exactCitation = $TurnIdentity.Trim()
+            $exactWholeSpared = $false
+            $messageIdReachedRecord = $false
             try {
                 foreach ($citation in $citations) {
                     $tailHeldCandidate = $false
                     foreach ($window in $windows) {
                         if ($windows.Count -gt 1 -and ([long]$window -ge $transcriptLength) -and -not $tailHeldCandidate) {
                             if ($null -eq $mayPrecedeTail) { $mayPrecedeTail = [bool](Test-SpecrewCitedMessageMayPrecedeTail -FirstRow $firstRow -TranscriptPath ([string]$row.transcript_path)) }
-                            if (-not $mayPrecedeTail) { continue }
+                            if (-not $mayPrecedeTail) {
+                                if ($citation -ceq $exactCitation) { $exactWholeSpared = $true }
+                                continue
+                            }
                         }
                         $read = Read-SpecrewCitedTypedTurn -ProjectRoot $root -HostKind $HostKind -TurnIdentity $citation -TranscriptPath ([string]$row.transcript_path) -MaxLines 100000000 -MaxBytes $window
+                        if ($citation -cne $exactCitation -and $null -ne $read -and $null -ne $read.Turn) { $messageIdReachedRecord = $true }
                         # Round 1 of 203 iteration 002's review (finding-80a86c770ffb9e76): in a window that does not hold the
                         # whole transcript, a turn matched only through a pending reservation is not proven to be the cited
                         # message (the cited message's hook output may lie outside the window), so the whole transcript is read.
@@ -4160,6 +4173,10 @@ function Resolve-SpecrewAuthorizationSender {
                         if ($null -ne $read -and $null -ne $read.Turn) { $turn = $read.Turn; $hitCitation = $citation; break }
                     }
                     if ($null -ne $turn) { break }
+                }
+                if ($exactWholeSpared -and $messageIdReachedRecord) {
+                    $exact = Read-SpecrewCitedTypedTurn -ProjectRoot $root -HostKind $HostKind -TurnIdentity $exactCitation -TranscriptPath ([string]$row.transcript_path) -MaxLines 100000000 -MaxBytes $windows[$windows.Count - 1]
+                    if ($null -ne $exact -and $null -ne $exact.Turn) { $turn = $exact.Turn; $hitCitation = $exactCitation }
                 }
             }
             catch { $turn = $null; $lookupFailed = $true }
