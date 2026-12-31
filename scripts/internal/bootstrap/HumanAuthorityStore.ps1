@@ -3590,7 +3590,9 @@ function Get-SpecrewCitedTurnProofResolverVersion {
         'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath', 'Read-SpecrewCitedTypedTurnThroughProof',
         # Feature 207 iteration 003 T027 (FR-108): what decides whether a miss in the tail reads the whole file, and the time
         # reader it compares instants with.
-        'Test-SpecrewCitedMessageMayPrecedeTail', 'ConvertTo-SpecrewAuthorityInstant')
+        'Test-SpecrewCitedMessageMayPrecedeTail', 'ConvertTo-SpecrewAuthorityInstant',
+        # Feature 207 iteration 003 T025 (FR-105): the rule for which lines count for a stored proof.
+        'Get-SpecrewCitedTurnProofHookLine')
     $parts = foreach ($name in $names) {
         $item = Get-Item -LiteralPath ('function:' + $name) -ErrorAction SilentlyContinue
         $name + [char]10 + $(if ($null -ne $item) { $item.ScriptBlock.ToString() } else { '<absent>' })
@@ -3646,6 +3648,37 @@ function Get-SpecrewCitedTurnProofLine {
     return [pscustomobject]@{ Start = [long]$start; Length = [long]$length; Raw = $raw; Record = $record }
 }
 
+function Get-SpecrewCitedTurnProofHookLine {
+    # THE LINE RULE of the stored proof (feature 207 iteration 003 T025, FR-105): whether the full reader could take a hook's
+    # output, and with it a prompt event, from one line of a conversation file. It is stated by what the full reader does,
+    # never as a list of the kinds of line a host writes. Get-SpecrewCitedTurnParsedWindow drops a blank line and a line
+    # holding the text of an assistant record before parsing, and skips a line that does not parse;
+    # Read-SpecrewCitedTypedTurn then takes a prompt event only from a parsed attachment record of type
+    # hook_additional_context whose hookEvent is UserPromptSubmit, by the marker in its content.
+    #   Kind 'hook'        - such a line; Events holds its prompt events in the order the content has them;
+    #   Kind 'none'        - any other line that parses: nothing can be taken from it;
+    #   Kind 'unparseable' - a line that does not parse. The full reader skips it too, but nothing says what it holds, so
+    #                        every caller treats it as a line that counts.
+    # The proof's chain scan, its scan for a prompt event on another line and the positions it pins for a prompt event all
+    # ask this one function. Every other reader of a conversation file in Specrew was read on 2027-01-01 (the iteration's
+    # drift log): none takes a hook's output or a prompt event from the file.
+    param([Parameter(Mandatory)]$Line)
+    $none = [pscustomobject]@{ Kind = 'none'; Events = [string[]]@() }
+    $raw = [string]$Line.Raw
+    if ([string]::IsNullOrWhiteSpace($raw)) { return $none }
+    $record = $Line.Record
+    if ($null -eq $record) { return [pscustomobject]@{ Kind = 'unparseable'; Events = [string[]]@() } }
+    if ($raw.Contains($script:SpecrewCitedTurnAssistantRecordLiteral)) { return $none }
+    $prop = { param($o, $n) if ($null -ne $o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
+    if ([string](& $prop $record 'type') -cne 'attachment') { return $none }
+    $attachment = & $prop $record 'attachment'
+    if ([string](& $prop $attachment 'type') -cne 'hook_additional_context' -or [string](& $prop $attachment 'hookEvent') -cne 'UserPromptSubmit') { return $none }
+    $content = (@(& $prop $attachment 'content') | ForEach-Object { [string]$_ }) -join "`n"
+    $events = [string[]]@([regex]::Matches($content, 'specrew-prompt-event:\s*([0-9a-f]{32})') | ForEach-Object { $_.Groups[1].Value })
+    if ($events.Count -eq 0) { return $none }
+    return [pscustomobject]@{ Kind = 'hook'; Events = $events }
+}
+
 function Get-SpecrewCitedTurnProofContext {
     # What the full path would decide about ONE record, re-derived from the bytes: the record at the line starting at
     # ChosenOffset, its hook chain and prompt events, every occurrence of the ids that could make another record compete,
@@ -3668,6 +3701,8 @@ function Get-SpecrewCitedTurnProofContext {
     #     queued_command attachment) with the uuid after it ('competitor', E152 in round 9). An exact duplicate is refused by the
     #     message-ID scan as well, so a duplicated line is never proved (it costs a transcript read, never a wrong answer);
     #   - a key written with a \u escape, which a byte scan cannot see: the escape guards refuse ('escaped').
+    # Iteration 003 T025 (FR-105) narrowed the first route: the prompt event counts only on a line the full reader could
+    # take a hook's output from (Get-SpecrewCitedTurnProofHookLine), or on a line that cannot be parsed; case 24b.
     # tests/unit/cited-turn-proof.tests.ps1 case 24 holds one row per route; a route found later is one more row there.
     param(
         [Parameter(Mandatory)][string]$ProjectRoot,
@@ -3712,6 +3747,7 @@ function Get-SpecrewCitedTurnProofContext {
     $hookEvents = [System.Collections.Generic.List[object]]::new()
     $seenLines = [System.Collections.Generic.HashSet[long]]::new()
     $chainLines = [System.Collections.Generic.HashSet[long]]::new()
+    $chainHookLines = [System.Collections.Generic.HashSet[long]]::new()
     for ($n = 0; $n -lt $chain.Count; $n++) {
         if ($chain.Count -gt 64) { return (& $refuse 'chain') }
         foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $chain[$n])) {
@@ -3729,15 +3765,19 @@ function Get-SpecrewCitedTurnProofContext {
             # lookup takes it, exactly as it takes a newer user line with the uuid above.
             if ($attachmentType -ceq 'queued_command' -and $line.Start -gt $chosen.Start -and $childUuid -ceq $RecordUuid) { return (& $refuse 'competitor') }
             if ($attachmentType -ceq 'queued_command' -or [string]::IsNullOrWhiteSpace($childUuid)) { continue }
+            # 003 T025 (FR-105), the line rule: the full reader drops a line holding the text of an assistant record before it
+            # is parsed, so such a line is no part of the chain here either, as a hook output or as a link (case 30, D1).
+            if ($line.Raw.Contains($script:SpecrewCitedTurnAssistantRecordLiteral)) { continue }
             $parent = [string](& $prop $r 'parentUuid')
             if (-not $inChain.Contains($parent)) { continue }
             if (-not (& $isAscii $childUuid)) { return (& $refuse 'chain') }
             [void]$chainLines.Add($line.Start)
             if ($inChain.Add($childUuid)) { $chain.Add($childUuid) }
-            if ($attachmentType -ceq 'hook_additional_context' -and [string](& $prop $attachment 'hookEvent') -ceq 'UserPromptSubmit') {
-                $content = (@(& $prop $attachment 'content') | ForEach-Object { [string]$_ }) -join "`n"
+            $hookLine = Get-SpecrewCitedTurnProofHookLine -Line $line
+            if ($hookLine.Kind -ceq 'hook') {
+                [void]$chainHookLines.Add($line.Start)
                 $k = 0
-                foreach ($m in [regex]::Matches($content, 'specrew-prompt-event:\s*([0-9a-f]{32})')) { $hookEvents.Add([pscustomobject]@{ At = $line.Start; Order = $k; PromptEvent = $m.Groups[1].Value }); $k++ }
+                foreach ($promptEvent in $hookLine.Events) { $hookEvents.Add([pscustomobject]@{ At = $line.Start; Order = $k; PromptEvent = [string]$promptEvent }); $k++ }
             }
         }
     }
@@ -3762,11 +3802,30 @@ function Get-SpecrewCitedTurnProofContext {
     # this record's prompt events, whatever its message ID, and the first ledger row for that event gives it this record's
     # identity; the lookup then takes the newer of the two. So one of these prompt events on any line outside this record's
     # own line and hook chain means no proof, and the full path decides. (The events are hex, so the escape guard covers them.)
+    #
+    # Feature 207 iteration 003 T025 (FR-105): THE LINE RULE. "Any line" was too wide. Claude Code writes lines that repeat
+    # a message's hook text (the request it sends, a reply or a tool result that quotes it); no reader in Specrew takes a
+    # hook's output from them, and every proof was refused for them. So a line outside the chain counts only when the
+    # full reader could take a hook's output from it, or when it cannot be parsed (Get-SpecrewCitedTurnProofHookLine).
+    # The same rule gives the positions the proof pins for a prompt event ($eventPins, used where the occurrences are
+    # listed): the event's bytes on the hook outputs of the chain, which is every line that counts once this scan has
+    # passed. A line that comes to count later is found by this scan at the next check, whatever the pins say.
+    $eventPins = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($pe in $promptEvents) {
+        if ($eventPins.ContainsKey($pe)) { continue }
+        # A prompt event that is also an id pinned wherever its bytes occur (a chain uuid, the message ID) would lose those
+        # pins to the rule: no proof (case 30, its last two fixtures).
+        if ($inChain.Contains($pe) -or $pe -ceq $messageId) { return (& $refuse 'chain') }
+        $pinned = [System.Collections.Generic.List[long]]::new()
         foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $pe)) {
+            $lineStart = if ($at -le 0) { [long]0 } else { [long]($Text.LastIndexOf([char]10, [int]($at - 1)) + 1) }
+            if ($chainHookLines.Contains($lineStart)) { $pinned.Add([long]$at); continue }
+            # The record's own line and the other lines of its chain parsed, and are no hook output.
+            if ($lineStart -eq $chosen.Start -or $chainLines.Contains($lineStart)) { continue }
             $line = Get-SpecrewCitedTurnProofLine -Bytes $Bytes -Text $Text -Offset $at
-            if ($line.Start -ne $chosen.Start -and -not $chainLines.Contains($line.Start)) { return (& $refuse 'competitor') }
+            if ((Get-SpecrewCitedTurnProofHookLine -Line $line).Kind -cne 'none') { return (& $refuse 'competitor') }
         }
+        $eventPins[$pe] = $pinned.ToArray()
     }
 
     # The ledger, as Resolve-SpecrewTranscriptEntryActIdentity reads it: every row that can bear on this record is parsed (it
@@ -3869,7 +3928,10 @@ function Get-SpecrewCitedTurnProofContext {
     if (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $idCharacters) { return (& $refuse 'escaped') }
     if ($ledgerLines.Count -gt 0 -and (Test-SpecrewCitedTurnProofEscapedAscii -Text ($ledgerLines -join "`n") -Characters $idCharacters)) { return (& $refuse 'escaped') }
     $occurrences = foreach ($key in @($keys | Sort-Object -CaseSensitive)) {
-        $key + '=' + ((Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $key) -join ',')
+        # 003 T025: a prompt event is pinned where the line rule says it counts; every other id wherever its bytes occur.
+        $positions = $null
+        if (-not $eventPins.TryGetValue($key, [ref]$positions)) { $positions = Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $key }
+        $key + '=' + (@($positions) -join ',')
     }
     $turn = [pscustomobject]$template.Props
     $turn | Add-Member -NotePropertyName act_identity -NotePropertyValue $resolved -Force
