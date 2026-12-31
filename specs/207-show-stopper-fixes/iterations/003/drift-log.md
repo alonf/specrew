@@ -180,6 +180,12 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Left as it is, and reported**: `tools/maintenance/sweep/t008iii-list.txt`, the default list of a maintenance
   sweep tool, still names the removed file at its line 119, on this branch and on the release branch alike. It is
   outside this task's files, and changing it here and not there would make the two branches differ.
+- **Fixed after all, by the reviewer session's ruling of 2026-12-31** (about 04:20 local): the line is T001's own
+  leftover, since T001 removed the file it names, and with it the maintenance sweep would leave both halves out.
+  The one line became the two new paths, in the list's own order, in a follow-up commit of T001; no points, no new
+  task. Checked first: only `tools/maintenance/sweep/sweep-full.ps1` reads the list, as its default; it counts the
+  lines for its report and compares the count with nothing; no test, lane or workflow reads the list. The release
+  branch receives the line at the merge, and the reviewer session tells the CI speed crew.
 - **After, on the committed tree at `9b819d616`, one suite at a time**: the approval-reuse half green in 409.9
   seconds; the over-claim half green in 400.3; the boundary-discipline test green in 17.9; the lane-naming suite
   green; `tests/unit/overclaim-dirty-check-separator.tests.ps1` 6 of 6. The structural set, all green:
