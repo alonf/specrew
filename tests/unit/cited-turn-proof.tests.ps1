@@ -700,6 +700,22 @@ try {
     Check ([bool]$c27.Result.accepted -and [string]$c27.Result.reason -ceq 'typed-by-human' -and $c27.Source -ceq 'bound') ("27: a message typed while a turn runs, with the hook's output under its record, is found as typed by the human (accepted {0}, reason '{1}', source '{2}')" -f $c27.Result.accepted, $c27.Result.reason, $c27.Source)
     Check ([string]$c27.Result.record_uuid -ceq $queued.Uuid) '27: the record it is found by is the queued message''s own'
     Check ($c27.Whole -eq 0) ("27: in the tail; the whole file was not read (whole-file reads: {0})" -f $c27.Whole)
+
+    # --- 28. 003 T027: the stored proof's resolver version covers the code that decides whether the whole file is read. A
+    # proof made by other code is never used, so a later change to that code must move the version. ---
+    function Get-FreshResolverVersion {
+        Remove-Variable -Name SpecrewCitedTurnProofResolverVersion -Scope Script -ErrorAction SilentlyContinue
+        return [string](Get-SpecrewCitedTurnProofResolverVersion)
+    }
+    $version0 = Get-FreshResolverVersion
+    foreach ($name in 'Test-SpecrewCitedMessageMayPrecedeTail', 'ConvertTo-SpecrewAuthorityInstant') {
+        $kept = (Get-Item -LiteralPath ('function:' + $name)).ScriptBlock
+        Set-Item -Path ('function:' + $name) -Value ([scriptblock]::Create($kept.ToString() + "`n# changed"))
+        $version1 = Get-FreshResolverVersion
+        Set-Item -Path ('function:' + $name) -Value $kept
+        Check ($version1 -cne $version0) ("28: a change to {0} moves the stored proof's resolver version" -f $name)
+    }
+    Check ((Get-FreshResolverVersion) -ceq $version0) '28: with the functions put back the version is the first one again'
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
