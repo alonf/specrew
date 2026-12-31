@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2026-12-31T12:31:49.5956288Z"
+updated_at: "2026-12-31T14:05:42.9548544Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -119,9 +119,9 @@ tasks:
     blocked_reason: ""
   T020:
     title: "The review command ends with exit code 0 when it applied the typed lines, the review has ended and there was no round to start"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T14:05:42.7711188Z"
+    completed_at: "2026-12-31T14:05:42.9531519Z"
     blocked_reason: ""
   T021:
     title: "The cases that pass without judging anything get the switch and are run to see they stay green: test 11 of the parallelization suite, the three cases of the closed-check suite, and the two calls of the dashboard test that expect exit code 0. Tests only"

@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 11
-**Resolution rate**: 91% (10/11 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-011, records; DRIFT-002 by the plan
+**Total drift events**: 12
+**Resolution rate**: 92% (11/12 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-012, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -398,6 +398,38 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: CLOSED for the two places FR-095 names, by one function asked in both, so they cannot differ.
   The walk case on a real host is 003 T018's.
 - **Effort**: 0.5, as planned.
+
+### DRIFT-012 — 003 T020: the review command's exit code on the turn that ends the review, and one file fewer than the plan row names (records, iteration 3)
+
+- **Red, then green**: `tests/unit/review-stop-answers-launcher.Tests.ps1` gained four cases. On the test commit
+  (`4b37bf943`) 12 pass and 1 fails: the human's typed deferral of the last open finding is applied, the review
+  has ended and no round starts, and the command ended with exit code 1. On the fix (`a11e1c032`) 13 of 13.
+- **The fix**, in `scripts/specrew-review.ps1` only: the command counts the typed lines it applied in this run,
+  and ends with exit code 0 when it applied at least one, no round started because the reviewed files have not
+  moved, and the review has ended clean. It did what it was run for.
+- **What still ends with exit code 1**, each a case in the suite: the same command run again, when there is no
+  line left to apply; a command on an ended review with no typed line waiting; a command that applied a line
+  while another finding is still open, which stops at the review stop as before.
+- **One file fewer than the plan row names**: the row lists
+  `scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1`. It was not changed. What the command
+  needs to decide (not started, the files have not moved, ended clean) is already in what the orchestrator
+  returns, so the decision sits where the exit code is set.
+- **Verified at `a11e1c032`**: the suite, twelve neighbouring suites (the stops, the budget loop, the pinned
+  launch, the flag list, the stop-here integration suite) and the structural set, on the committed tree with a
+  redirected home. In the review layout, each lane alone: the lane that holds the suite, 559 seconds of 870;
+  the three lanes of iteration 2's suites (498, 352 and 227 seconds); the three lifecycle walk lanes
+  (877, 781 and 652 seconds); all exit 0. The home hook files were hashed before and after: unchanged.
+- **Not run locally**: `tests/continuous-co-review/unit/review-public-campaign-command.Tests.ps1`, where CI is the
+  evidence; the five suites that start real host programs; any Codex run. No Linux subset: the change decides an
+  exit code and handles no path, launch or line ending.
+- **A fixture mistake, corrected before the red count was taken**: the first form of the new cases granted a
+  budget of one round, which the store refuses as out of range, so all four failed on the fixture. The fixture now
+  has two rounds of a budget of two. The test commit was amended locally, before any push, and the count of 1 is
+  from the amended commit.
+- **Left behind by the crew, nothing removed**: the layout clone and lane home of this run in the temp folder.
+- **Class closure**: CLOSED for FR-100. The walk on a real host (the deferral turn of case 3) is the CI speed
+  crew's, on the commit that holds this fix and 003 T005.
+- **Effort**: 0.25, as planned.
 
 <!--
   Every new ### DRIFT-... event includes:

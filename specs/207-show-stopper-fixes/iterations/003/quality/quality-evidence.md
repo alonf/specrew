@@ -55,3 +55,10 @@ They are recorded here when measured.
   other: `f203-i001-suites`, which holds the suite and its ten new cases, exit 0 in 868 seconds of 1620;
   `f207-i002-suites-b` 311 of 570; `f207-i002-suites-c` 195 of 370; `f207-i002-walk` 765 of 1500;
   `f207-i002-walk-older` 579 of 1500; `f207-i002-walk-moved` 597 of 1320.
+- **T020, run on 2026-12-31**: `tests/unit/review-stop-answers-launcher.Tests.ps1` on the test commit
+  (`4b37bf943`), 12 cases pass and 1 fails, the one it was written to show; on the fix (`a11e1c032`) 13 of 13,
+  with twelve neighbouring suites and the structural set. In the review layout at the fix, each lane alone, one
+  after the other: `f203-i001-t008-suites-b`, which holds the suite and its four new cases, exit 0 in 559
+  seconds of 870; `f207-i002-suites` 498 of 720; `f207-i002-suites-b` 352 of 570; `f207-i002-suites-c`
+  227 of 370; `f207-i002-walk` 877 of 1500; `f207-i002-walk-older` 781 of 1500;
+  `f207-i002-walk-moved` 652 of 1320.
