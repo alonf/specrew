@@ -2061,7 +2061,11 @@ function Update-SpecrewRollingHandover {
         # prompt hook runs before the host records the message, so the turn end and the next message both run this).
         $landingOutcomes = @()
         if (Get-Command Invoke-SpecrewItemDeferralLanding -ErrorAction SilentlyContinue) {
-            try { $landingOutcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc) } catch { $landingOutcomes = @() }
+            # Feature 207 iteration 003 T027 (FR-108): the capture this same step has just made is not looked up here. The host
+            # has not written its message yet; the turn end lands it.
+            $justCaptured = if ($null -ne $promptCapture -and $promptCapture.PSObject.Properties['fact_type'] -and [string]$promptCapture.fact_type -ceq 'item-deferral' -and
+                $promptCapture.PSObject.Properties['turn_identity']) { [string]$promptCapture.turn_identity } else { '' }
+            try { $landingOutcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc -JustCapturedTurnIdentity $justCaptured) } catch { $landingOutcomes = @() }
         }
         # Feature 207 iteration 003 T023 (FR-102): a line captured here and written later is said to the agent in one
         # sentence, so that it does not go looking for it. For the agent only: the human is told when the line is written.

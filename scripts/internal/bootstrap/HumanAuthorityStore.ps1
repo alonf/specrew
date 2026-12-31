@@ -4908,8 +4908,16 @@ function Invoke-SpecrewItemDeferralLanding {
     # record not found yet - left for the next run, for up to 30 minutes; otherwise the guarded writer writes the entry or
     # refuses it. A refused capture is set aside (renamed .refused), so no reader can take it for the human's deferral. The
     # human is told either way at their next message. Returns the outcomes; never throws.
+    #
+    # Feature 207 iteration 003 T027 (FR-108; the reviewer session's ruling of 2026-12-31): THE MESSAGE'S OWN STEP DOES NOT
+    # TRY TO LAND THE CAPTURE IT HAS JUST MADE. The host has not written that message, so no record in the conversation file
+    # can be it, and the look-up could only cost; worse, in a conversation longer than the tail an older message with the
+    # same words could stand in for it, and the line was written before the host had recorded it. -JustCapturedTurnIdentity
+    # is the turn identity of that capture (the prompt step gives it; a turn end gives none): it is left waiting here
+    # without a look-up, and the turn end lands it. Every other capture is handled as before.
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')))
+    param([Parameter(Mandatory)][string]$ProjectRoot, [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')),
+        [AllowNull()][AllowEmptyString()][string]$JustCapturedTurnIdentity = '')
     $outcomes = [System.Collections.Generic.List[object]]::new()
     try {
         $root = [IO.Path]::GetFullPath($ProjectRoot)
@@ -4929,6 +4937,10 @@ function Invoke-SpecrewItemDeferralLanding {
             $fact = $null
             try { $fact = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop } catch { $fact = $null }
             $field = { param([string]$Name) if ($null -ne $fact -and $fact.PSObject.Properties[$Name]) { [string]$fact.$Name } else { '' } }
+            if (-not [string]::IsNullOrWhiteSpace($JustCapturedTurnIdentity) -and (& $field 'turn_identity') -ceq $JustCapturedTurnIdentity.Trim()) {
+                $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the message is not recorded yet' }) | Out-Null
+                continue
+            }
             $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $root -TurnIdentity (& $field 'turn_identity') -Purpose 'item deferral' -HostKind (& $field 'host_kind') -NoRecord
             if (-not [bool]$sender.accepted -and [string]$sender.reason -ceq 'turn-not-found') {
                 $observed = $null
