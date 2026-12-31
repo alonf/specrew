@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 8
-**Resolution rate**: 88% (7/8 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-008, records; DRIFT-002 by the plan
+**Total drift events**: 9
+**Resolution rate**: 89% (8/9 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-009, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -231,6 +231,74 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: NONE — a limit is a measured figure with a margin; the lane's label states the figure and the
   rule, so the next reader can redo it.
 - **Effort**: 0.5, as planned.
+
+### DRIFT-009 — 003 T003: a review record's derived block is compared only where a review store exists (B5F-049; records, iteration 3)
+
+- **The defect**: the review store (`.specrew/review/authority/`) is never committed. In a clean checkout of the
+  commit that holds a review record, the block check derived a block from no store, compared it with the
+  record's and refused. A record with its block failed in CI; a record without it failed in the project, where
+  its authorship was observed. No record passed both.
+- **The red test** (`54a7fad2b`, tests only): eight new cases, four red before the fix. In
+  `tests/integration/review-record-survives-its-own-commit.tests.ps1` six cases over a real sequence (the store
+  ignored by git, the record committed, the commit cloned, both checkouts judge the same record); three red:
+  the record passes in the project and in the clean clone; in the clone the block is reported as not recomputed
+  here, one warning that names the store; without a store a block edited by hand is reported and not refused.
+  Three green before and after: with a store an edited block is still refused; a store folder with no run in it
+  is still a store; a record without a block warns as before in the clone. In
+  `tests/continuous-co-review/unit/review-derived-independence.Tests.ps1` two cases, one red. On the committed
+  tree before the fix: 13 passed and 3 failed; 22 passed and 1 failed.
+- **The fix** (`dcd616086`): `extensions/specrew-speckit/scripts/validate-governance.ps1`, 19 lines added in one
+  place in `Test-ReviewDerivedIndependenceBlock`; its deployed copy under `.specify`; that copy's hash record.
+  Where the checkout holds no review store folder (`.specrew/review/authority/campaigns`), a block in the record
+  is not compared, and one warning says it was not recomputed here and why. No gate, form or typed line is added.
+- **The reading taken, the narrow one**: "no review store" is "no store folder in the checkout", the test the
+  cited-run check already makes before it reads a run. A store folder that holds no run still compares. So a
+  store on another machine that holds other runs still compares, and still refuses a record whose run it does
+  not hold. The finding's first proposal (compare only when the store holds the run the block names) would cover
+  that machine too; the requirement says "with a store nothing changes", so it was not taken. Named to the
+  reviewer session with the report of this task.
+- **The limit, stated**: a block edited by hand is refused only where a review store exists. A test pins it.
+- **Verified at `dcd616086`**:
+  - The two suites: 16 of 16 and 23 of 23. On Linux in WSL (a copy of the commit's tree, PowerShell 7.4.6,
+    Pester 6.0.0): 16 of 16 and 23 of 23.
+  - 33 more suites one at a time on the committed tree, with a redirected home, all green, nothing written to
+    that home: the three other suites that hold a derived block or judge review authorship; the four unit suites
+    of the check; its changed-only, closed-iteration, scope, index, memoization and parallel suites; the reviewer
+    closeout suite; the three hardening suites of the check; and the structural set, sixteen suites.
+  - The three lifecycle walk lanes in the review layout (a walk derives the block and the check judges the
+    record): exit 0 in 1066, 882 and 965 seconds, of 1500, 1500 and 1320, while other runs loaded the machine.
+  - The home hook files were hashed before and after the suite run and the lane run: unchanged.
+  - Not run: the five suites that start real host programs; any Codex run.
+- **The whole-repository run of the check with `-IncludeClosed`**:
+  - In a clean clone (no store): 150 iterations, 124 pass, 26 fail, exit 1, at `0feab79c0` (before, 1282 s) and
+    at `dcd616086` (after, 1275 s). The pass and fail lines are the same per iteration, and so are the messages.
+    The 26 are old closed iterations with old gaps in their records; no line names the derived block.
+  - In the project (store present), at `dcd616086`: 4902 s, 9 pass, 141 fail, exit 1. 139 of the 141 carry
+    "review.md says the review was accepted, but the active review campaign has no completed, valid campaign
+    result": this iteration's campaign folder exists since the before-implement boundary and has no round yet,
+    so with the switch every accepted record in the repository meets that message. 115 carry only that message;
+    24 carry it beside their old gaps; all 26 of the clone's failing iterations fail here too. The two without
+    it are feature 198 iteration 009 (old gaps) and feature 207 iteration 002: its record has no block (the
+    known local half of this finding) and its cited run reviewed a tree that 14 source files have left since.
+    The changed-only run of the push checks names twelve iterations with the same campaign message; this run
+    has the whole repository in scope, so it names 139. An observation for the reviewer session, outside this
+    fix: the number, and the 82 minutes.
+  - **That the fix changes no verdict here**, shown directly: the new function is the old one with one run of
+    19 lines added after the return of the arm for a record without a block. Of the 164 review records under
+    `specs/*/iterations/*`, none carries a derived block. The old and the new function, each called on every
+    record, give the same errors, warnings and text on all 164, in the clone (no store) and in the project
+    (store present; one record with an error before and after, iteration 002's). The run in the project took
+    four hours, because each call derives the block from the whole store: a cost of the crew's own probe, not of
+    the check, and a reason to bound such a probe next time.
+- **What follows from the fix**: a review record can carry its derived block from here on and pass in the project
+  and in CI. This feature's earlier records have none and are not changed.
+- **Left behind by the crew, nothing removed**: a copy of the commit's tree in WSL
+  (`/var/tmp/specrew-207-i003-t003`); the layout clone and lane home of the walk run in the temp folder; the
+  scratch clone, now at the fix commit.
+- **Class closure**: CLOSED for the three checks that read the review store for a record. The cited-run check
+  already stands down without a store folder; the campaign-result check gave no message in the clone's 150
+  iterations; the block comparison was the one that judged a record against a store that was not there.
+- **Effort**: 0.5, as planned. The four hours of the probe are waiting time, not work.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -36,3 +36,11 @@ They are recorded here when measured.
   870; `f203-i001-t008-suites-c` exit 0 in 226 seconds, limit 480. Each limit is twice the measured time, rounded up
   to the next 30 seconds. The three together took 1044 seconds; the one lane they replace took 1152 to 1268 seconds
   in its four recorded runs under a limit of 1500.
+- **T003, run on 2026-12-31 at the fix commit `dcd616086`** (the red test is `54a7fad2b`): the two suites with the
+  new cases, 16 of 16 and 23 of 23 (before the fix 13 and 3, 22 and 1); the same two on Linux in WSL, 16 of 16 and
+  23 of 23; 33 more neighbour and structural suites one at a time on the committed tree, all green; the three
+  lifecycle walk lanes in the review layout, exit 0 in 1066, 882 and 965 seconds while other runs loaded the
+  machine. The whole-repository run of the check with `-IncludeClosed` in a clean clone: 150 iterations, 124 pass
+  and 26 fail, the same iterations with the same messages before the fix (1282 seconds) and after it (1275). The
+  same run in the project, where the review store is: 4902 seconds, 9 pass and 141 fail, 139 of them with the
+  message that the active campaign has no completed result; DRIFT-009 says why that is not this fix.
