@@ -354,3 +354,169 @@ Describe 'W39 scoping: the preflight exemption belongs to ONE project (DRIFT-199
         finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+
+Describe 'B5F-049 one review record passes in the project and in a clean clone of the same commit' {
+    # Feature 207 iteration 003. The review store (.specrew/review/authority/) is never committed, so a clean
+    # checkout of the commit that holds the record - CI, a fresh clone - has none. The block check derived a
+    # block from that empty place ("No run ... qualifies"), compared it with the record's and refused. So a
+    # record WITH its block failed in CI, and a record WITHOUT it failed in the project, where the record's
+    # authorship was observed. No record passed both.
+    #
+    # These cases run the sequence a project follows: the store is ignored by git, the record is committed, the
+    # commit is cloned, and both checkouts judge the same record.
+    BeforeAll {
+        $t = $null; $e = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $script:RepoRoot 'extensions\specrew-speckit\scripts\validate-governance.ps1'), [ref]$t, [ref]$e)
+        $fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $n.Name -eq 'Test-ReviewDerivedIndependenceBlock' }, $true) | Select-Object -First 1
+        if (-not $fn) { throw 'Test-ReviewDerivedIndependenceBlock not found in the shipped validator' }
+        . ([scriptblock]::Create($fn.Extent.Text))
+
+        $script:RecordPath = 'specs/001-fixture/iterations/001/review.md'
+
+        function script:New-RecordedProject {
+            # The reviewed project with its store ignored by git, a real result in the store, and the record
+            # with its derived block committed.
+            $root = New-ReviewedProject
+            Set-Content -LiteralPath (Join-Path $root '.gitignore') -Value '.specrew/review/authority/' -Encoding UTF8
+            Invoke-Git -Root $root -GitArgs @('add', '-A') | Out-Null
+            Invoke-Git -Root $root -GitArgs @('commit', '--quiet', '-m', 'the review store is not committed') | Out-Null
+            $null = Write-StoreResult -Root $root -TargetDigest (Get-CurrentTree -Root $root)
+            $null = Write-ReviewRecord -Root $root
+            Invoke-Git -Root $root -GitArgs @('add', '-A') | Out-Null
+            Invoke-Git -Root $root -GitArgs @('commit', '--quiet', '-m', 'record the review') | Out-Null
+            return $root
+        }
+
+        function script:New-CleanClone {
+            param([Parameter(Mandatory)][string]$Root)
+            $clone = Join-Path ([IO.Path]::GetTempPath()) ('b5f049-clone-' + [guid]::NewGuid().ToString('N'))
+            $out = & git clone --quiet $Root $clone 2>&1
+            if ($LASTEXITCODE -ne 0) { throw ("git clone failed: {0}" -f ($out -join '; ')) }
+            return $clone
+        }
+
+        function script:Get-BlockOutcome {
+            # The block check on the record as the checkout holds it, or on the lines given.
+            param([Parameter(Mandatory)][string]$Root, [string[]]$Lines)
+            if (-not $Lines) { $Lines = @(Get-Content -LiteralPath (Join-Path $Root $script:RecordPath) -Encoding UTF8) }
+            $errors = [System.Collections.Generic.List[string]]::new()
+            $script:ValidatorSoftWarnings = 0
+            $shown = @(& {
+                    Test-ReviewDerivedIndependenceBlock -ReviewLines $Lines -ProjectRoot $Root `
+                        -IterationDirectory (Join-Path $Root 'specs/001-fixture/iterations/001') -Errors $errors
+                } 6>&1 | ForEach-Object { [string]$_ })
+            return [pscustomobject]@{ errors = @($errors); warnings = [int]$script:ValidatorSoftWarnings; shown = ($shown -join "`n") }
+        }
+
+        function script:Get-EditedRecordLines {
+            # The record with its block edited by hand: it names a run nobody ran.
+            param([Parameter(Mandatory)][string]$Root)
+            $text = [IO.File]::ReadAllText((Join-Path $Root $script:RecordPath))
+            $edited = $text.Replace('run-20260822-101500000-abcdef01', 'run-20260822-235959000-0badc0de')
+            if ($edited -ceq $text) { throw 'the fixture record does not name the fixture run' }
+            return @($edited.Replace("`r`n", "`n") -split "`n")
+        }
+    }
+
+    It 'ACCEPTANCE: the record with its block passes in the project and in a clean clone of the same commit' {
+        $root = New-RecordedProject
+        $clone = New-CleanClone -Root $root
+        try {
+            (Invoke-Git -Root $clone -GitArgs @('rev-parse', 'HEAD')) | Should -Be (Invoke-Git -Root $root -GitArgs @('rev-parse', 'HEAD'))
+            (Test-Path -LiteralPath (Join-Path $root '.specrew/review/authority/campaigns') -PathType Container) | Should -BeTrue
+            (Test-Path -LiteralPath (Join-Path $clone '.specrew/review/authority')) | Should -BeFalse -Because 'the store is never committed; that is the premise, not the bug'
+            (Get-SpecrewEmbeddedIndependenceBlock -ReviewLines @(Get-Content -LiteralPath (Join-Path $clone $script:RecordPath) -Encoding UTF8)) |
+                Should -Match 'run-20260822-101500000-abcdef01' -Because 'the clone holds the same record, block included'
+
+            $inProject = Get-BlockOutcome -Root $root
+            @($inProject.errors) | Should -BeNullOrEmpty -Because 'the project holds the store the block was derived from'
+            $inProject.warnings | Should -Be 0
+            @(Get-StaleErrors -Root $root) | Should -BeNullOrEmpty
+
+            $inClone = Get-BlockOutcome -Root $clone
+            @($inClone.errors) | Should -BeNullOrEmpty -Because 'a checkout with no review store has nothing to compare the block with'
+            @(Get-StaleErrors -Root $clone) | Should -BeNullOrEmpty
+        }
+        finally {
+            Remove-Item -LiteralPath $clone -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'in the clean clone the block is reported as not recomputed here: one warning, which names the missing store' {
+        $root = New-RecordedProject
+        $clone = New-CleanClone -Root $root
+        try {
+            $inClone = Get-BlockOutcome -Root $clone
+            $inClone.warnings | Should -Be 1
+            $inClone.shown | Should -Match '^WARN '
+            $inClone.shown | Should -Match 'not recomputed here'
+            $inClone.shown | Should -Match '\.specrew/review/authority'
+            $inClone.shown | Should -Not -Match '(?i)paste' -Because 'nothing is refused, so no remedy is offered'
+        }
+        finally {
+            Remove-Item -LiteralPath $clone -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'with a store nothing changes: a block edited by hand is still refused in the project' {
+        $root = New-RecordedProject
+        try {
+            $outcome = Get-BlockOutcome -Root $root -Lines (Get-EditedRecordLines -Root $root)
+            @($outcome.errors).Count | Should -Be 1
+            $outcome.errors[0] | Should -Match 'does not match what this project'
+        }
+        finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'THE LIMIT, stated: without a store a block edited by hand is not refused, only reported as not recomputed' {
+        # What the loosening costs. A block edited by hand is refused only where a review store exists.
+        $root = New-RecordedProject
+        $clone = New-CleanClone -Root $root
+        try {
+            $outcome = Get-BlockOutcome -Root $clone -Lines (Get-EditedRecordLines -Root $clone)
+            @($outcome.errors) | Should -BeNullOrEmpty
+            $outcome.warnings | Should -Be 1
+            $outcome.shown | Should -Match 'not recomputed here'
+        }
+        finally {
+            Remove-Item -LiteralPath $clone -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'a store folder with no run in it is still a store: the block is compared as before' {
+        # The narrow reading, pinned: only a checkout with no store folder at all is left uncompared.
+        $root = New-RecordedProject
+        $clone = New-CleanClone -Root $root
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $clone '.specrew/review/authority/campaigns') -Force | Out-Null
+            $outcome = Get-BlockOutcome -Root $clone
+            @($outcome.errors).Count | Should -Be 1
+            $outcome.errors[0] | Should -Match 'does not match what this project'
+        }
+        finally {
+            Remove-Item -LiteralPath $clone -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'the rule for a record WITHOUT a block is unchanged in the clean clone: it warns that the block is absent' {
+        $root = New-RecordedProject
+        $clone = New-CleanClone -Root $root
+        try {
+            $outcome = Get-BlockOutcome -Root $clone -Lines @('# Review: Iteration 001', '', '**Overall Verdict**: accepted')
+            @($outcome.errors) | Should -BeNullOrEmpty
+            $outcome.warnings | Should -Be 1
+            $outcome.shown | Should -Match 'carries no derived independent-review block'
+            $outcome.shown | Should -Not -Match 'not recomputed here'
+        }
+        finally {
+            Remove-Item -LiteralPath $clone -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

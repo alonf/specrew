@@ -436,3 +436,44 @@ Describe 'W67 the block derives currentness the way the validator does, not from
         $shared | Should -Match 'Get-SpecrewReviewedTreeSourceDrift'
     }
 }
+
+Describe 'B5F-049 the block is compared only where a review store exists' {
+    # Feature 207 iteration 003. The store is never committed, so a clean checkout has none; comparing the
+    # record's block with what an absent store derives refused every record that carried its block. The real
+    # sequence (commit, clone, judge in both) is in review-record-survives-its-own-commit; these are the arms.
+    BeforeAll {
+        $script:NamedBlock = @(
+            '<!-- SPECREW-DERIVED-INDEPENDENT-REVIEW v1 -->',
+            '<!-- Derived from the review authority store. Do not hand-edit: the validator recomputes it. -->',
+            '- Run: run-20260819-211204294-86de8c6e (harness copilot-cli-file-primary)',
+            '- Outcome: pass, complete, current, valid - 0 finding(s)',
+            '- Reviewed tree: b8585be9fc94b608be2dc32d19871c010632e6be',
+            '<!-- /SPECREW-DERIVED-INDEPENDENT-REVIEW -->')
+    }
+
+    It 'does not compare a block where the checkout holds no review store, and says so in one warning' {
+        $root = New-StoreProject -NoRun
+        try {
+            (Test-Path -LiteralPath (Join-Path $root '.specrew')) | Should -BeFalse
+            $errors = [System.Collections.Generic.List[string]]::new()
+            $before = $script:ValidatorSoftWarnings
+            $shown = @(& { Test-ReviewDerivedIndependenceBlock -ReviewLines $script:NamedBlock -ProjectRoot $root -Errors $errors } 6>&1 |
+                    ForEach-Object { [string]$_ }) -join "`n"
+            @($errors).Count | Should -Be 0
+            ($script:ValidatorSoftWarnings - $before) | Should -Be 1
+            $shown | Should -Match 'not recomputed here'
+        }
+        finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'still compares where the store folder exists and holds no run' {
+        $root = New-StoreProject -NoRun
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $root '.specrew/review/authority/campaigns') -Force | Out-Null
+            $found = @(CheckBlock -Root $root -Block ($script:NamedBlock -join "`n"))
+            $found.Count | Should -Be 1
+            $found[0] | Should -Match 'does not match what this project'
+        }
+        finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
