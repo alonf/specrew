@@ -2709,6 +2709,25 @@ try {
         }
         $visibleLines.Clear()
     }
+    elseif ($isStopEvent) {
+        # Feature 207 iteration 003 T023 (FR-102; the reviewer session's ruling of 31 Dec 2026): ON A HOST THAT SHOWS THE LINE,
+        # THE TURN'S END IS STILL STOPPED FOR A LINE THE AGENT HAS NOT BEEN GIVEN. The rule is by what each side already has.
+        # A line said at a message is in the field for the human and in the model's context in that one output, so it is
+        # never kept for the turn's end. A line that FIRST ARISES at the turn's end (a landing that was refused, an approval
+        # the turn end found unrecorded) is shown in the field, but a turn end's hook output reaches the model only as a
+        # block: without the stop the human alone would know, and the agent would go on as if the typed line counted. So
+        # it stops once, in words that claim nothing false about the host. A note (a line that was written) never stops.
+        # A turn end already continuing from a stop keeps the line for the next one, as on a host with no field.
+        $unwrittenNow = @($visibleLines.ToArray() | Where-Object { -not $noteLines.Contains($_) })
+        $owed = @(@(Pop-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId) + @($unwrittenNow) | Select-Object -Unique)
+        if ($owed.Count -gt 0) {
+            $owedShape = [string](Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'StopBlockShape' -Default 'none')
+            if ($owedShape -in $script:SpecrewStopBlockShapes -and -not [bool]$turnRecord.stop_hook_active) {
+                $stopBlockReasons.Add(("Specrew: the human must see the following, and this host has shown it to them. It recorded nothing, so do not go on as if it had:`n`n{0}" -f ($owed -join "`n"))) | Out-Null
+            }
+            elseif ($owedShape -in $script:SpecrewStopBlockShapes) { Save-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Lines $owed }
+        }
+    }
 
     # STOP-BLOCK short-circuit (FR-004/FR-005/FR-015): a Stop-class consumer asked to force-continue the turn so
     # the 6-section re-entry packet renders AT the stop (not as a too-late next-turn nudge). Honor it via the

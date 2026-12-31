@@ -440,7 +440,7 @@
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "b91c3e5ac3b983e5591d61c39fb9e0eeccc233ef6e49f2e4b2e0de4d21a21551"
+      "sha256": "c19fa3b06baed55565324f27c224eea5d81476bb30b4d38b9f8e4b30dff7f9e9"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",
