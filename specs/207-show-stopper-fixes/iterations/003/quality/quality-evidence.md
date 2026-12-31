@@ -22,4 +22,12 @@
   each against its own limit in the release check.
 - **T002**: each new lane measured once in the review layout, and its limit sized from that run.
 
-They are recorded here when measured; none is recorded yet.
+They are recorded here when measured.
+
+- **T001, measured on 2026-12-31 on the crew's machine, on the committed tree at `9b819d616`, one suite at a time**:
+  `tests/integration/validator-hardening-iteration2-approval-reuse.ps1` 409.9 seconds against its limit of 2400;
+  `tests/integration/validator-hardening-iteration2-over-claim.ps1` 400.3 seconds against its limit of 2400;
+  `tests/integration/substantive-interaction-model-boundary-discipline-test.ps1` 17.9 seconds against the release
+  check's general limit. All three green. A CI runner is slower than this machine, and the release check runs four
+  files at once, so these figures are not what the release check will see; the two limits were sized for that by
+  the CI speed crew's estimate.

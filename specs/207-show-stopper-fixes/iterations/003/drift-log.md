@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 6
-**Resolution rate**: 83% (5/6 resolved; DRIFT-001, DRIFT-003 and DRIFT-006, records; DRIFT-002 by the plan approval,
-which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window; DRIFT-005
-open, an observation for the reviewer session)
+**Total drift events**: 7
+**Resolution rate**: 86% (6/7 resolved; DRIFT-001, DRIFT-003, DRIFT-006 and DRIFT-007, records; DRIFT-002 by the plan
+approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
+DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -158,6 +158,41 @@ open, an observation for the reviewer session)
   maintainer's typed line. That is the expected state at this stop.
 - **Class closure**: NONE — records of the before-implement stage.
 - **Effort**: records; none.
+
+### DRIFT-007 — 003 T001: the release-check tests judge their closed fixtures again (records, iteration 3)
+
+- **Before, on `7819ebe5d`**: `tests/integration/validator-hardening-iteration2.ps1` ended with exit code 1 and 13
+  failed checks in 101 seconds, and `tests/integration/substantive-interaction-model-boundary-discipline-test.ps1`
+  with exit code 1 and 1 failed check. Together the fourteen the plan names. The cause is iteration 2's change to
+  the governance check: a closed iteration is not judged unless the caller passes the switch for closed iterations,
+  so a case that expects a refusal on a closed fixture gets a pass.
+- **The change, `9b819d616`, tests only**: five files are byte for byte those of the release branch (read at
+  `e026e6a4d`): the two halves of the hardening test, their support file, the boundary-discipline test, and the
+  unit test whose one comment names the new file. The old file is removed. Three files were edited by hand: the
+  release check's list, the test that checks every suite is named by a lane, and the limit table of the sweep
+  script, where the one entry of 1800 seconds became two of 2400.
+- **Not taken from the release branch**, because they belong to that branch's own work: in the lane-naming test,
+  the fixture sweep's own runner folder and the two census workflows in its list of workflows; in the release
+  check's list, two census suites that do not exist here; in the sweep script, every limit other than the two.
+- **The places read for the old file's name before the commit**: both lane files
+  (`.specrew/verification-plan.json` and `.specrew/verification-plan.signoff-lanes.json`), the workflow files,
+  the support folder and the release check's list. Only the three hand-edited files named it as a suite.
+- **Left as it is, and reported**: `tools/maintenance/sweep/t008iii-list.txt`, the default list of a maintenance
+  sweep tool, still names the removed file at its line 119, on this branch and on the release branch alike. It is
+  outside this task's files, and changing it here and not there would make the two branches differ.
+- **After, on the committed tree at `9b819d616`, one suite at a time**: the approval-reuse half green in 409.9
+  seconds; the over-claim half green in 400.3; the boundary-discipline test green in 17.9; the lane-naming suite
+  green; `tests/unit/overclaim-dirty-check-separator.tests.ps1` 6 of 6. The structural set, all green:
+  path-identity (17 passed, 1 skipped), twin-copy-parity, ProviderMirrorParity, deployed-extension-integrity (7 of
+  7), no-automatic-variable-collisions (4 of 4), no-internal-ids-in-emitted-strings (5 of 5), test-home-isolation
+  (5 of 5), host-coupling-firewall. In the entries that follow, "the structural set" means these eight.
+- **The over-claim half runs the start script** inside a temporary project it builds, with the user profile path
+  pointed at a temporary file. The home hook files were hashed before and after both runs and are unchanged.
+- **Not run**: no suite that starts a real host program, and no Codex run.
+- **The task record**: written through the product's task writer; the plan's row is done at 0.25.
+- **Class closure**: the cases themselves. Each now passes the switch, so it judges the closed fixture it was
+  written for, and a later change that stops closed iterations from being judged turns it red.
+- **Effort**: 0.25, as planned.
 
 <!--
   Every new ### DRIFT-... event includes:
