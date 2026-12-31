@@ -1444,10 +1444,13 @@ if ($Live) {
             # Feature 203 T008 step (iii) (FR-006, FR-011): the next launch reads the answer. Any typed stop line the hook
             # captured for the open stop lands first as the campaign's own fact, so a stop the human answered does not
             # refuse this launch. Fail-soft: a line that cannot land stays unspent and the stop says so again.
+            # Feature 207 iteration 003 T020 (FR-100): how many typed lines this run applied; the exit code below reads it.
+            $stopLinesApplied = 0
             try {
                 $landingIdentity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $resolvedProjectPath -FeatureId ([string]$FeatureId) -IterationNumber ([string]$IterationNumber) -RunId 'run-stop-answer-landing'
                 $stopLanding = Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $resolvedProjectPath -StoreRoot (Join-Path $resolvedProjectPath '.specrew/review/authority') -CampaignId ([string]$landingIdentity.campaign_id)
                 foreach ($landedAnswer in @($stopLanding.landed)) {
+                    if ($null -ne $landedAnswer) { $stopLinesApplied++ }
                     if (-not $Json -and -not $Quiet) { Write-Host ("Your answer to the review stop was recorded: {0}" -f [string]$landedAnswer.verdict_text) -ForegroundColor Cyan }
                 }
                 foreach ($skippedAnswer in @($stopLanding.skipped)) {
@@ -1623,7 +1626,19 @@ if ($Live) {
                 else { 'unavailable (run ended before authority-store creation)' }
                 Write-Host ("Authority store: {0}" -f $authorityStoreText)
             }
-            if ([string]$campaignRun.status -cne 'terminal') { exit 1 }
+            # Feature 207 iteration 003 T020 (FR-100): THE RUN THAT APPLIED THE LINES ENDING THE REVIEW DID WHAT IT WAS RUN FOR.
+            # The human defers or drops the last open finding by a typed line, and the crew runs this command so that the
+            # line is applied. It is applied, the review has then ended clean on the same files, and there is no round to
+            # start: that is the refusal to launch on files that did not move, and it ended this run with exit code 1. A
+            # crew that reads the exit code read a failure where nothing failed (met on feature 207 iteration 002 and in a
+            # real-host walk on 0.40.0-beta45). Exit code 0, for exactly that case: at least one typed line applied by this
+            # run, the refusal is the one for unchanged files, and it says the review ended clean. Every other run that
+            # starts no round keeps exit code 1: the same command run again (it applies nothing), an ended review with no
+            # line waiting, a line applied while a finding stays open, and every other refusal.
+            $endedByAppliedLines = ($stopLinesApplied -gt 0 -and [string]$campaignRun.status -ceq 'not-started' -and
+                [string](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'reason') -ceq 'review-tree-unchanged' -and
+                [bool](Get-ReviewAuthorityProperty -Object $campaignRun -Name 'ended_clean'))
+            if ([string]$campaignRun.status -cne 'terminal' -and -not $endedByAppliedLines) { exit 1 }
             exit 0
         }
         catch { Write-Error $_.Exception.Message; exit 1 }
