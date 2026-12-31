@@ -4008,6 +4008,45 @@ function Test-SpecrewCitedTurnProof {
     catch { return $null }
 }
 
+function Test-SpecrewCitedMessageMayPrecedeTail {
+    # Feature 207 iteration 003 T027 (FR-108): AFTER A MISS IN THE TAIL, COULD THE MESSAGE LIE BEFORE THE TAIL? The prompt
+    # hook runs before the host writes the message, so a look-up made at the message's own step always misses the tail, and
+    # it then read the whole conversation file for a message that could not be in it (measured on 2026-12-31: about a
+    # minute for each read of a 525 MB file, past the hook's time; the host cancelled the hook, the hook's output for the
+    # message was lost with it, and from then on the line could be proven only from the whole file, at every hook run).
+    #
+    # The rule: the whole file is read only when the time the message was reserved at (the first ledger row of the turn,
+    # written by the prompt hook) is not later than the time of the first record in the tail. Both are instants in UTC, the
+    # second from the record's own timestamp; equal times count as older. A message reserved after the tail's first record
+    # was written is in the tail or is not written yet.
+    #
+    # Returns $true (read the whole file, as before this rule) whenever the rule cannot be applied: no ledger row; a row
+    # written at a turn's end, whose time is the turn end's and not the message's; no time on the row; no record in the tail
+    # that a time can be read from. The tail's first time is taken from the first record that is not an attachment: an
+    # attachment carries the time of what it reports, which can be earlier than the records written before it (a queued
+    # message is delivered later than it was typed), and an earlier time here would wrongly spare the whole file.
+    [OutputType([bool])]
+    param([AllowNull()]$FirstRow, [AllowNull()][AllowEmptyString()][string]$TranscriptPath, [int]$TailBytes = 2097152)
+    try {
+        if ($null -eq $FirstRow -or [string]::IsNullOrWhiteSpace($TranscriptPath)) { return $true }
+        $rowEvent = if ($FirstRow.PSObject.Properties['source_event']) { ([string]$FirstRow.source_event).Trim().ToLowerInvariant() } else { '' }
+        if ($rowEvent -cin @('', 'stop', 'stop-transcript', 'agentstop')) { return $true }
+        $reserved = if ($FirstRow.PSObject.Properties['observed_at']) { ConvertTo-SpecrewAuthorityInstant -Value $FirstRow.observed_at } else { $null }
+        if ($null -eq $reserved) { return $true }
+        # The tail as the look-up has just read it: the same window, so this is its parsed copy and no second read.
+        $tail = Get-SpecrewCitedTurnParsedWindow -TranscriptPath $TranscriptPath -MaxLines 100000000 -MaxBytes $TailBytes
+        foreach ($record in @($tail.Records)) {
+            if ($null -eq $record -or -not $record.PSObject.Properties['timestamp']) { continue }
+            if ($record.PSObject.Properties['type'] -and [string]$record.type -ceq 'attachment') { continue }
+            $tailStartsAt = ConvertTo-SpecrewAuthorityInstant -Value $record.timestamp
+            if ($null -eq $tailStartsAt) { continue }
+            return ([DateTimeOffset]$reserved -le [DateTimeOffset]$tailStartsAt)
+        }
+        return $true
+    }
+    catch { return $true }
+}
+
 function Resolve-SpecrewAuthorizationSender {
     # Feature 203 T013 (B5F-066; maintainer rulings 2026-11-12): THE CHECK WHEN AN AUTHORIZATION IS USED. The prompt hook runs
     # before the host writes the message's transcript record, so who sent it is read here, from the record the turn's ledger
@@ -4028,6 +4067,7 @@ function Resolve-SpecrewAuthorizationSender {
     $root = [IO.Path]::GetFullPath($ProjectRoot)
     $turn = $null
     $anyRow = $null
+    $firstRow = $null
     if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) {
         $row = $null
         $ledger = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $root
@@ -4043,6 +4083,7 @@ function Resolve-SpecrewAuthorizationSender {
             if ($script:SpecrewSenderLookupMemo.ContainsKey('ledger|' + $ledgerKey)) {
                 $remembered = $script:SpecrewSenderLookupMemo['ledger|' + $ledgerKey]
                 $anyRow = $remembered.AnyRow; $row = $remembered.Row
+                $firstRow = if ($remembered.PSObject.Properties['FirstRow']) { $remembered.FirstRow } else { $null }
             }
             else {
                 foreach ($line in [IO.File]::ReadAllLines($ledger)) {
@@ -4050,10 +4091,12 @@ function Resolve-SpecrewAuthorizationSender {
                     $entry = $null
                     try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
                     if ($null -eq $entry -or -not $entry.PSObject.Properties['turn_id'] -or [string]$entry.turn_id -cne $TurnIdentity.Trim()) { continue }
+                    # 003 T027: the turn's first row is the one the prompt hook wrote when it reserved the message.
+                    if ($null -eq $anyRow) { $firstRow = $entry }
                     $anyRow = $entry
                     if ($entry.PSObject.Properties['transcript_path'] -and -not [string]::IsNullOrWhiteSpace([string]$entry.transcript_path)) { $row = $entry }
                 }
-                Add-SpecrewSenderLookupMemo -Key ('ledger|' + $ledgerKey) -Value ([pscustomobject]@{ AnyRow = $anyRow; Row = $row })
+                Add-SpecrewSenderLookupMemo -Key ('ledger|' + $ledgerKey) -Value ([pscustomobject]@{ AnyRow = $anyRow; Row = $row; FirstRow = $firstRow })
             }
         }
         # Feature 207 E93 fix 3 (the reviewer session's ruling, 13 Dec): a caller that names no host (a verdict entry written
@@ -4088,22 +4131,32 @@ function Resolve-SpecrewAuthorizationSender {
             $proved = Test-SpecrewCitedTurnProof -ProjectRoot $root -HostKind $HostKind -Citation $TurnIdentity.Trim() -TranscriptPath ([string]$row.transcript_path)
             if ($null -ne $proved) { $turn = $proved; $citations = @() }
             $hitCitation = $null
+            # Feature 207 iteration 003 T027 (FR-108): after a miss in the tail the whole file is read only when the message
+            # could lie before the tail (Test-SpecrewCitedMessageMayPrecedeTail, asked once per look-up). A tail that does hold
+            # a candidate but cannot accept it from a part of the file (the two rules below) still sends the look-up to the
+            # whole file, as before: that is not a miss.
+            $mayPrecedeTail = $null
             try {
                 foreach ($citation in $citations) {
+                    $tailHeldCandidate = $false
                     foreach ($window in $windows) {
+                        if ($windows.Count -gt 1 -and ([long]$window -ge $transcriptLength) -and -not $tailHeldCandidate) {
+                            if ($null -eq $mayPrecedeTail) { $mayPrecedeTail = [bool](Test-SpecrewCitedMessageMayPrecedeTail -FirstRow $firstRow -TranscriptPath ([string]$row.transcript_path)) }
+                            if (-not $mayPrecedeTail) { continue }
+                        }
                         $read = Read-SpecrewCitedTypedTurn -ProjectRoot $root -HostKind $HostKind -TurnIdentity $citation -TranscriptPath ([string]$row.transcript_path) -MaxLines 100000000 -MaxBytes $window
                         # Round 1 of 203 iteration 002's review (finding-80a86c770ffb9e76): in a window that does not hold the
                         # whole transcript, a turn matched only through a pending reservation is not proven to be the cited
                         # message (the cited message's hook output may lie outside the window), so the whole transcript is read.
                         $partialWindow = ([long]$window -lt $transcriptLength)
                         if ($partialWindow -and $null -ne $read -and $null -ne $read.Turn -and $read.Turn.PSObject.Properties['act_identity_source'] -and
-                            [string]$read.Turn.act_identity_source -ceq 'pending') { continue }
+                            [string]$read.Turn.act_identity_source -ceq 'pending') { $tailHeldCandidate = $true; continue }
                         # Round 3 (finding-be18f96e95952c83): nor is a record a person could not have typed, which the lookup
                         # returns only when nothing a person could have typed matched in this window. Round 4
                         # (finding-d4b2f612fa8ffcf1): any such record, not only a meta-flagged or sidechain one
                         # (Get-SpecrewTranscriptTurnAuthor): an sdk program's record in the tail sent the lookup no further.
                         if ($partialWindow -and $null -ne $read -and $null -ne $read.Turn -and
-                            -not [bool](Get-SpecrewTranscriptTurnAuthor -Turn $read.Turn).could_be_typed) { continue }
+                            -not [bool](Get-SpecrewTranscriptTurnAuthor -Turn $read.Turn).could_be_typed) { $tailHeldCandidate = $true; continue }
                         if ($null -ne $read -and $null -ne $read.Turn) { $turn = $read.Turn; $hitCitation = $citation; break }
                     }
                     if ($null -ne $turn) { break }
