@@ -2535,6 +2535,12 @@ try {
                     $commandArgs += @('--message-id', [string]$turnRecord.message_id)
                 }
                 $commandArgs += @('--message-identity', [string]$turnRecord.message_identity)
+                # Feature 207 iteration 003 T023 (FR-102): at a prompt event the provider also learns whether this host shows
+                # Specrew's lines to the human (its binding names a visible field) or not, so that what it tells the agent
+                # about a captured line is true of this host.
+                if ($Event -in @('UserPromptSubmit', 'PreInvocation')) {
+                    $commandArgs += @('--human-line', $(if ([string]::IsNullOrWhiteSpace([string](Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'VisibleLineField' -Default ''))) { 'carried' } else { 'shown' }))
+                }
             }
             # Feature 207 E154: the conformance provider issues the turn token on the prompt event, and tells a second
             # delivery of one prompt from a new prompt with the same words by the same identity.

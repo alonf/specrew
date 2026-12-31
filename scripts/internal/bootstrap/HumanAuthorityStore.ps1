@@ -3280,6 +3280,45 @@ function Test-SpecrewNotRecordedReportSettled {
     return $false
 }
 
+function Get-SpecrewTypedLineCapturedSentence {
+    # Feature 207 iteration 003 T023 (FR-102): THE ONE SENTENCE THE PROMPT STEP GIVES THE AGENT FOR A CAPTURED LINE THAT IS
+    # WRITTEN LATER. A typed deferral of a task, a requirement or a hardening concern is written at the turn's end, after the
+    # check of who typed it; a defer or drop line for a finding is written by the next review launch or by the sign-off step.
+    # The prompt step said nothing about either, so the agent could not tell a captured line from a lost one: it searched the
+    # store, found nothing yet, and searched again. This is a message. Nothing is applied here, nothing is refused, and the
+    # check of who sent the message stays where it is. Returns '' for any other capture, and for an item deferral that no
+    # landing left waiting (this same prompt step landed or refused it, and its own line says so).
+    #
+    # THE SENTENCE FOLLOWS THE HOST (the reviewer session's ruling, 31 Dec): the agent is never told something about the host
+    # that is not so. -HumanLine is what the dispatcher says of the host's binding: 'shown' when the host shows Specrew's
+    # lines to the human, so Specrew tells them the outcome itself; 'carried' when it does not, so the outcome is given to
+    # the agent (at the turn's end when the line could not be written, with the next message when it was) and the agent
+    # tells them. A caller that does not say which gets a sentence that claims neither.
+    [OutputType([string])]
+    param([AllowNull()]$Fact, [AllowNull()][object[]]$LandingOutcomes = @(), [AllowNull()][AllowEmptyString()][string]$HumanLine = '')
+    if ($null -eq $Fact) { return '' }
+    $value = { param([string]$Name) if ($Fact.PSObject.Properties[$Name]) { [string]$Fact.$Name } else { '' } }
+    $typed = (((& $value 'verdict_text')) -split '\r?\n')[0].Trim()
+    if ([string]::IsNullOrWhiteSpace($typed)) { return '' }
+    $when = ''; $then = ''
+    $factType = & $value 'fact_type'
+    if ($factType -ceq 'item-deferral') {
+        if (@(@($LandingOutcomes) | Where-Object { $null -ne $_ -and $_.PSObject.Properties['outcome'] -and [string]$_.outcome -ceq 'pending' }).Count -gt 0) {
+            $when = 'to .squad/decisions.md at the end of this turn, after the check of who typed it'
+            $shows = ([string]$HumanLine).Trim()
+            $then = if ($shows -ceq 'shown') { ', and Specrew then tells the human the outcome itself.' }
+            elseif ($shows -ceq 'carried') { ". This host does not show Specrew's lines to the human, so the outcome is given to you: at this turn's end if the line could not be written, with the next message if it was. Tell the human then." }
+            else { ', and Specrew reports the outcome when it is written.' }
+        }
+    }
+    elseif ($factType -ceq 'review-stop-answer' -and (& $value 'answer') -cin @('defer', 'drop')) {
+        $when = 'when the review command next runs or at the review sign-off step'
+        $then = ', and that step says so.'
+    }
+    if ([string]::IsNullOrWhiteSpace($when)) { return '' }
+    return ("Specrew: the human's line '{0}' was captured. It is written {1}{2} You do not need to look for it or check the store." -f $typed, $when, $then)
+}
+
 function Get-SpecrewAuthorityNotRecordedDisclosure {
     # The one visible line for a not-recorded approval, said once, at the human's next message on that host.
     # Co-review round 1 (iteration 002): in THE SESSION THAT MISSED IT. Another session on the same project never

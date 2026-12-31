@@ -1559,6 +1559,8 @@ function Invoke-SpecrewTypedAuthorityCapture {
     )
     # The key this message was reserved under, for the prompt path's verdict capture to cite (one key per message).
     $script:SpecrewTypedAuthorityLastKey = ''
+    # Feature 207 iteration 003 T023 (FR-102): what this message's one writer recorded, for the prompt step's sentence.
+    $script:SpecrewTypedAuthorityLastCapture = $null
     if ([string]::IsNullOrWhiteSpace($Response)) { return }
     # Co-review round 9 (T004, finding 1): THE MESSAGE IN THE FORM THE TRANSCRIPT READER GIVES IT. The turn end reads the
     # text with the host's and the redaction's wrappers removed and trimmed, and this path keyed it as received, so a
@@ -1784,7 +1786,7 @@ function Invoke-SpecrewTypedAuthorityCapture {
             if ([string]$act.Kind -cnotin @('none', 'boundary-verdict', 'workshop-reply')) {
                 $writerName = Get-SpecrewTypedActWriterName -Act $act
                 $written = Invoke-SpecrewTypedActSink -ProjectRoot $ProjectRoot -Act $act -Text $Response -HostKind $HostKind -SourceEvent $SourceEvent -NowUtc $NowUtc
-                if ($null -ne $written) { [void]$mintedBy.Add($writerName) }
+                if ($null -ne $written) { [void]$mintedBy.Add($writerName); $script:SpecrewTypedAuthorityLastCapture = $written }
             }
         }
         catch { $writerFailed = $true }
@@ -1944,7 +1946,10 @@ function Update-SpecrewRollingHandover {
         [Parameter()][AllowNull()][string] $MessageId = $null,
         [Parameter()][AllowNull()][string] $MessageIdentity = $null,
         # Co-review round 8 (T004): this prompt event's own id, printed in the hook's output (prompt events only).
-        [Parameter()][AllowNull()][string] $PromptEvent = $null
+        [Parameter()][AllowNull()][string] $PromptEvent = $null,
+        # Feature 207 iteration 003 T023 (FR-102): what the dispatcher says of the host's binding at a prompt event - 'shown'
+        # when the host shows Specrew's lines to the human, 'carried' when it does not. Empty from any other caller.
+        [Parameter()][AllowNull()][string] $HumanLine = $null
     )
 
     $getProp = {
@@ -2051,10 +2056,18 @@ function Update-SpecrewRollingHandover {
             -HostKind $fromHost -SourceEvent $Source -NowUtc $NowUtc `
             -TurnPosition 'prompt-entry' -TurnArrival $NowUtc -MessageId $MessageId -SessionId $SessionId -TurnOrigin $TurnOrigin -MessageIdentity $MessageIdentity -PromptEvent $PromptEvent -TranscriptPath $TranscriptPath
         $promptActKey = [string]$script:SpecrewTypedAuthorityLastKey
+        $promptCapture = $script:SpecrewTypedAuthorityLastCapture
         # Feature 207 E187c: a typed item deferral captured earlier is written to the ledger once its message can be checked (the
         # prompt hook runs before the host records the message, so the turn end and the next message both run this).
+        $landingOutcomes = @()
         if (Get-Command Invoke-SpecrewItemDeferralLanding -ErrorAction SilentlyContinue) {
-            try { $null = Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc } catch { $null = $_ }
+            try { $landingOutcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $ProjectRoot -NowUtc $NowUtc) } catch { $landingOutcomes = @() }
+        }
+        # Feature 207 iteration 003 T023 (FR-102): a line captured here and written later is said to the agent in one
+        # sentence, so that it does not go looking for it. For the agent only: the human is told when the line is written.
+        $capturedSentence = ''
+        if ($null -ne $promptCapture -and (Get-Command Get-SpecrewTypedLineCapturedSentence -ErrorAction SilentlyContinue)) {
+            try { $capturedSentence = [string](Get-SpecrewTypedLineCapturedSentence -Fact $promptCapture -LandingOutcomes $landingOutcomes -HumanLine $HumanLine) } catch { $capturedSentence = '' }
         }
         # T017 (DA-2 condition 2): an approval an earlier turn end found not recorded on this host is said here,
         # once, in the turn the human reads.
@@ -2178,6 +2191,9 @@ function Update-SpecrewRollingHandover {
         }
         if (-not [string]::IsNullOrWhiteSpace([string]$notRecordedDisclosure)) {
             $disclosure = if ([string]::IsNullOrWhiteSpace([string]$disclosure)) { $notRecordedDisclosure } else { ([string]$disclosure + "`n" + $notRecordedDisclosure) }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($capturedSentence)) {
+            $disclosure = if ([string]::IsNullOrWhiteSpace([string]$disclosure)) { $capturedSentence } else { ([string]$disclosure + "`n" + $capturedSentence) }
         }
         $visible = @(@([string]$verdictNotCaptured, [string]$typedDisclosure, [string]$notRecordedDisclosure) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) -join "`n"
         return [pscustomobject]@{ wrote = $false; reason = 'prompt-submit-verdict-capture'; source = $Source; feature = $feature; boundary = $boundary; disclosure = $disclosure; visible = $visible }

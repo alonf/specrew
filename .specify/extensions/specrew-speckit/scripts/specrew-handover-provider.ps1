@@ -53,6 +53,7 @@ try {
     $sessionIdArg = $null
     $messageIdArg = $null
     $messageIdentityArg = $null
+    $humanLineArg = $null
     for ($i = 0; $i -lt $args.Count; $i++) {
         if ($args[$i] -eq '--event-json' -and ($i + 1) -lt $args.Count) { $eventJson = [string]$args[$i + 1] }
         elseif ($args[$i] -eq '--project-root' -and ($i + 1) -lt $args.Count) { $rootOverride = [string]$args[$i + 1] }
@@ -72,6 +73,9 @@ try {
         # binding declares one ('declared' or 'none'), so both recording paths key one message the same way.
         elseif ($args[$i] -eq '--message-id' -and ($i + 1) -lt $args.Count) { $messageIdArg = [string]$args[$i + 1] }
         elseif ($args[$i] -eq '--message-identity' -and ($i + 1) -lt $args.Count) { $messageIdentityArg = [string]$args[$i + 1] }
+        # Feature 207 iteration 003 T023 (FR-102): whether the host shows Specrew's lines to the human ('shown') or not
+        # ('carried'), from the host's binding, which only the dispatcher holds. The prompt step's sentence follows it.
+        elseif ($args[$i] -eq '--human-line' -and ($i + 1) -lt $args.Count) { $humanLineArg = [string]$args[$i + 1] }
     }
 
     $root = if ($rootOverride) { [System.IO.Path]::GetFullPath($rootOverride) } else { Get-HandoverProjectRoot }
@@ -210,7 +214,7 @@ try {
     }
     $handoverResult = Update-SpecrewRollingHandover -ProjectRoot $root -HostKind $hostKindArg -Source $source `
         -TranscriptPath $transcriptPath -LastAssistantMessage $lastAssistant -LastUserMessage $lastUser -TurnOrigin $turnOriginArg -SessionId $sessionIdArg `
-        -MessageId $messageIdArg -MessageIdentity $messageIdentityArg -PromptEvent $promptEvent
+        -MessageId $messageIdArg -MessageIdentity $messageIdentityArg -PromptEvent $promptEvent -HumanLine $humanLineArg
     # FR-010 (T024): this provider is registered as an INJECT provider, so its stdout reaches the turn.
     # The one thing it has to say is when a verdict-shaped reply was NOT captured - said at prompt entry,
     # in the same turn the human typed it, instead of in a recap after two retries.
