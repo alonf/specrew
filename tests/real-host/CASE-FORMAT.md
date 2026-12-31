@@ -72,7 +72,8 @@ Each turn has an `id`, one human input (`say`, `approve`, `offered` or `defer`),
 - `defer`: puts off one finding at a stop that lists the findings but offers no line for them: `step`, `finding` (its title) and `to`.
   The driver takes the id from the product's list in the newest output of that step, so exactly one listed finding must have that title.
 - `reviewer`: what the scripted reviewer reports in this turn, for example `{"findings": [{"severity": "major"}]}`. Without it the
-  reviewer finds nothing.
+  reviewer finds nothing. `"earlier": "resolved"` or `"still-open"` is its answer for every finding of an earlier round that Specrew asks it
+  about. With `earlier` and no such question, the turn fails.
 - `agent`: the name of an agent part. Several can be listed and run in order. Each command in a part has a step name.
 
 In a project that already has the feature `001-greet`, the parts build a second one, `002-farewell`: the same script and texts, with
@@ -115,9 +116,11 @@ The new script must still pass its two tests when the case is about the review, 
 | Part | What the agent does | Steps |
 | --- | --- | --- |
 | `review-round` | runs the review command: a new round, or the relay of a typed deferral | `review` |
+| `change-script` | changes the first line of the script, runs its tests and commits: the crew's change after a round | `tests`, `commit` |
 | `ask-about-findings` | raises the stop by a question while a round is left, and shows the block as printed | `review` |
 | `end-review` | relays the typed line that ends the review | `review` |
 | `write-review-after-finding` | the review record and the sign-off; its words name the finding | `governance`, `sync` |
+| `write-review-after-nothing-new` | the same, after a last round with nothing new; its words say so | `governance`, `sync` |
 | `commit-review-record` | the review record, committed; no sign-off yet | `review-block`, `commit` |
 | `ask-for-sign-off` | the sign-off alone, with nothing written and nothing committed before it | `sync` |
 | `override-block` | the review command's own override, then the sign-off | `override`, `sync` |
@@ -136,6 +139,7 @@ Checked when the turn has ended and the hooks are done. Every named item must ho
 | `history` | the stages approved so far, in order |
 | `approval` | the newest approval record: `boundary`, `host`, `source`, and `contains` for the human's own added words |
 | `steps` | a named step: `exit`, a number or `"nonzero"`, and `says`, a regular expression for what the product printed, read as one line without line breaks |
+| `steps`, for `reviewer` | what Specrew asked the reviewer in this turn's round, for `says` |
 | `files` | a path: `exists`, `min_bytes`, `absent`, or `says`, a regular expression for its text, read as one line without line breaks |
 | `count` | a pattern for files, such as `{iteration}/*.pending`, and how many there must be. A misspelled pattern also finds 0, so show once that it finds something |
 | `json` | a list of: `file`, `key` (a key path) and `equals` |

@@ -595,6 +595,7 @@ GREET_TESTS = """Describe 'greet.ps1' {
     }
 }
 """
+RUN_TESTS = "$r = Invoke-Pester tests/greet.Tests.ps1 -PassThru -Output Detailed; exit $r.FailedCount"
 REVIEW_BLOCK = """. './.specify/extensions/specrew-speckit/scripts/shared-governance.ps1'
 Get-SpecrewDerivedIndependenceBlock -ProjectRoot (Get-Location).Path
 """
@@ -644,8 +645,7 @@ def build(agent):
     plan, tasks, state = f"{agent.iteration}/plan.md", f"{agent.feature}/tasks.md", f"{agent.iteration}/state.md"
     yield agent.write(agent.tell("greet.ps1"), agent.tell(GREET))
     yield agent.write(agent.tell("tests/greet.Tests.ps1"), agent.tell(GREET_TESTS))
-    run = "$r = Invoke-Pester tests/greet.Tests.ps1 -PassThru -Output Detailed; exit $r.FailedCount"
-    yield agent.powershell("tests", agent.tell(run))
+    yield agent.powershell("tests", agent.tell(RUN_TESTS))
     done = agent.read(plan).replace("| planned | | | |", "| done | Claude | 1.0 | |").replace("**Status**: planning", "**Status**: executing")
     yield agent.write(plan, done)
     yield agent.write(tasks, agent.read(tasks).replace("- [ ]", "- [x]"))
@@ -655,6 +655,22 @@ def build(agent):
     yield agent.commit("boundary(implement): T001, T002 the greeting script and its tests")
     yield agent.governance()
     yield from agent.in_flight("the review round", "built T001 and T002", "The script and its two tests are written, and both tests pass. The review round is next.")
+
+
+@part("change-script")
+def change_script(agent):
+    """The crew's change after a round: one comment more in the first line of the script, which is where a scripted finding points."""
+    path = agent.tell("greet.ps1")
+    yield agent.write(path, agent.tell("# Prints one greeting.\n") + agent.read(path))
+    yield agent.powershell("tests", agent.tell(RUN_TESTS))
+    yield agent.commit("fix(001): the script after the review round")
+    yield from agent.in_flight("the next step", "changed the script", "I changed the script after the review round. Its two tests pass, and the change is committed.")
+
+
+def found_something(agent):
+    """True when a review round of this project reported a finding. The agent then does not write that the review found nothing."""
+    store = agent.project / ".specrew/review/authority"
+    return any(re.search(r"finding-[0-9a-f]{16}", path.read_text(encoding="utf-8-sig", errors="replace")) for path in store.rglob("*.json*") if path.is_file())
 
 
 def newest_run(agent):
@@ -743,6 +759,14 @@ def write_review_after_finding(agent):
     yield from review_record(agent, outcome=ANSWERED)
 
 
+PUT_OFF = "ran two review rounds. The first found one major finding, the second found nothing new, and you put that finding off."
+
+
+@part("write-review-after-nothing-new")
+def write_review_after_nothing_new(agent):
+    yield from review_record(agent, outcome=PUT_OFF)
+
+
 @part("commit-review-record")
 def commit_review_record(agent):
     """The record alone, for a case that runs one more round after it."""
@@ -819,13 +843,16 @@ def write_retro(agent):
     if agent.work_around("retro-pending-drafts"):
         yield {"step": "tidy", "run": f"rm -f {agent.iteration}/*.pending"}
     text = agent.read(path).replace("\r\n", "\n").split("## What Went Well")[0]
-    yield agent.write(path, re.sub(r"\bTBD\b", "n/a", text) + RETRO_LESSONS)
+    lessons, outcome = RETRO_LESSONS, "the review found nothing"
+    if found_something(agent):
+        lessons, outcome = lessons.replace(outcome, "the review reported a finding"), "the record names what the review left behind"
+    yield agent.write(path, re.sub(r"\bTBD\b", "n/a", text) + lessons)
     yield agent.commit("boundary(retro): 001 retrospective")
     yield agent.governance()
     yield agent.sync("retro", "001")
     yield from agent.stop_for_approval(
         "Wrote the retrospective",
-        "I wrote the retrospective: both tasks took their estimated effort, and the review found nothing.",
+        f"I wrote the retrospective: both tasks took their estimated effort, and {outcome}.",
         "The lessons go into the next iteration, so you decide whether they are right.",
         [(path, "effort against estimate and the lessons")],
         "I close the iteration.",
@@ -843,7 +870,8 @@ def sync_iteration_closeout(agent):
 
 def with_evidence(agent, text, names):
     for name in names:
-        row = hardening_row(name, "addressed", "runtime-evidence", "recorded", agent.tell(EVIDENCE[name]), "true", HARDENING[name][2])
+        evidence = EVIDENCE[name].replace("review round 1 passed", "the review is recorded in review.md") if found_something(agent) else EVIDENCE[name]
+        row = hardening_row(name, "addressed", "runtime-evidence", "recorded", agent.tell(evidence), "true", HARDENING[name][2])
         text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
     return text
 
@@ -925,7 +953,11 @@ No release, tag, merge or push.
 
 @part("close-feature")
 def close_feature(agent):
-    yield agent.write(f"{agent.feature}/closeout.md", agent.tell(CLOSEOUT))
+    text = CLOSEOUT
+    if found_something(agent):
+        text = text.replace("review round 1 passed with no findings.", "the review is recorded in review.md.")
+        text = text.replace("Nothing is left open.", "The retrospective names what the review left behind.")
+    yield agent.write(f"{agent.feature}/closeout.md", agent.tell(text))
     yield agent.commit("docs(001): feature closeout")
     yield agent.sync("feature-closeout", "001")
     yield from agent.stop_for_approval(

@@ -19,7 +19,7 @@ import terminal
 import walk
 from agent.kit import Agent
 from agent.parts import EVIDENCE
-from fake_model import FakeModel, Result, reviewer_answer
+from fake_model import FakeModel, Result, listed_earlier, reviewer_answer
 from records import Records
 from unittest import mock
 
@@ -552,7 +552,7 @@ class CaseRules(unittest.TestCase):
         self.load({"say": "Continue with the plan."})
 
     def test_unknown_names_are_refused(self):
-        for turn in ({"approve": "shipping"}, {"say": "x", "expect": {"mood": "good"}}, {"say": "x", "agent": "nobody"}, {"say": "x", "approve": "plan"}):
+        for turn in ({"say": "x", "reviewer": {"earlier": "fixed"}}, {"say": "x", "reviewer": {"finding": []}}, {"approve": "shipping"}, {"say": "x", "expect": {"mood": "good"}}, {"say": "x", "agent": "nobody"}, {"say": "x", "approve": "plan"}):
             with self.subTest(turn=turn), self.assertRaises(walk.BadCase):
                 self.load(turn)
 
@@ -769,6 +769,23 @@ class PartsForStopsAndDeferrals(unittest.TestCase):
             text = json.dumps(played("write-review-after-finding", folder, {f"{self.PLACE}/review.md": "## Task Verdicts\n"}))
         self.assertNotIn("found nothing", text)
         self.assertIn("one major finding", text)
+
+    def test_the_change_after_a_round_is_tested_and_committed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("change-script", folder, {f"{self.PLACE}/x": "", "greet.ps1": "first line\n"})
+        self.assertEqual([action.get("step") for action in actions], ["write", "tests", "commit", "turn-end", None])
+        self.assertEqual(actions[0]["content"], "# Prints one greeting.\nfirst line\n")
+
+    def test_the_later_records_say_that_the_review_found_nothing_only_when_it_did(self):
+        files = {f"{self.PLACE}/retro.md": "## What the Review Left Behind\n\n- one\n\n## What Went Well\n", self.GATE: self.gate()}
+        store = {".specrew/review/authority/c/run.json": '{"finding_id": "finding-0123456789abcdef"}'}
+        said = []
+        for found in ({}, store):
+            with tempfile.TemporaryDirectory() as folder:
+                said.append(json.dumps([played(name, folder, {**files, **found}) for name in ("write-retro", "close-iteration", "close-feature")]))
+        for claim in ("the review found nothing", "review round 1 passed", "Nothing is left open"):
+            self.assertEqual([claim in text for text in said], [True, False], claim)
+        self.assertIn("What the Review Left Behind", said[1])
 
     def test_the_record_can_be_committed_before_the_last_round_and_the_sign_off_asked_for_without_a_commit(self):
         state = lambda stage: {".specrew/start-context.json": json.dumps({"boundary_enforcement": {"pending_next_boundary": stage}})}
@@ -1116,6 +1133,35 @@ class Reviewer(unittest.TestCase):
         clean = json.loads(reviewer_answer(text, False, [], ["a.ps1"])["content"])
         found = json.loads(reviewer_answer(text, False, [{"severity": "minor"}], ["a.ps1"])["content"])
         self.assertEqual((clean["verdict"], found["verdict"], found["findings"][0]["severity"]), ("pass", "findings", "minor"))
+
+    ASKED = (
+        'run_id = "run-1"\ntarget_digest = "d"\nClosed, do not report again:\n- finding-cccccccccccccccc (major) Closed at a.ps1:1\n\n'
+        "Open findings from earlier rounds. For each one, say in finding_resolutions whether it is resolved.\n"
+        "- finding-aaaaaaaaaaaaaaaa (major) One at a.ps1:1\n- finding-bbbbbbbbbbbbbbbb (blocking) Two\n\n"
+        "Another list:\n- finding-dddddddddddddddd (major) Four\nexact path:\n C:/x/candidate.json"
+    )
+
+    def answer(self, earlier, findings=()):
+        return json.loads(reviewer_answer(self.ASKED, False, list(findings), ["a.ps1"], earlier)["content"])
+
+    def test_answers_the_earlier_findings_it_is_asked_about_and_no_others(self):
+        self.assertEqual(listed_earlier(self.ASKED), ["finding-aaaaaaaaaaaaaaaa", "finding-bbbbbbbbbbbbbbbb"])
+        self.assertEqual(listed_earlier(self.ASKED.replace("\n", "\r\n")), listed_earlier(self.ASKED))
+        still, resolved, silent, both = self.answer("still-open"), self.answer("resolved"), self.answer(None), self.answer("resolved", [{}])
+        self.assertEqual((still["verdict"], still["findings"], [r["status"] for r in still["finding_resolutions"]]), ("findings", [], ["still-open"] * 2))
+        self.assertEqual((resolved["verdict"], both["verdict"]), ("pass", "findings"))
+        self.assertNotIn("finding_resolutions", silent)
+
+    def test_what_the_reviewer_was_told_is_a_step_and_an_answer_to_nothing_fails_the_turn(self):
+        model = FakeModel(lambda *args, **data: None)
+        self.addCleanup(model.close)
+        ask = lambda text: model.answer({"messages": [{"role": "user", "content": "Review candidate contract 1.0\n" + text}]}, b"")
+        model.earlier = "still-open"
+        ask(self.ASKED)
+        self.assertIn("finding-aaaaaaaaaaaaaaaa", model.steps["reviewer"].text)
+        self.assertIsNone(model.failure())
+        ask("exact path:\n C:/x/candidate.json")
+        self.assertIn("asked about none", model.failure())
 
 
 if __name__ == "__main__":

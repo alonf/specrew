@@ -140,7 +140,7 @@ def load_case(name):
         need("\n" not in turn.get("say", "") + turn.get("with", ""), f"{label}: one line only")
         for part in parts_of(turn):
             need(part in PARTS, f"{label}: no agent part {part}")
-        fault = expectation_fault(turn.get("expect", {}))
+        fault = reviewer_fault(turn.get("reviewer", {})) or expectation_fault(turn.get("expect", {}))
         need(not fault, f"{label}: {fault}")
     fault = expectation_fault(case.get("end", {}))
     need(not fault, f"end: {fault}")
@@ -149,6 +149,15 @@ def load_case(name):
 
 def content_of(case):
     return hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def reviewer_fault(reviewer):
+    """What is misspelled in what the scripted reviewer reports, or None."""
+    if set(reviewer) - {"findings", "earlier"} or not isinstance(reviewer.get("findings", []), list):
+        return "reviewer: knows only findings, a list, and earlier"
+    if reviewer.get("earlier", "resolved") not in ("resolved", "still-open"):
+        return "reviewer: earlier is resolved or still-open"
+    return None
 
 
 def parts_of(turn):
@@ -517,6 +526,7 @@ class Walk:
         before = self.records.before(expect)
         model.begin_turn([PARTS[name](agent) for name in parts_of(turn)])
         model.findings = turn.get("reviewer", {}).get("findings", [])
+        model.earlier = turn.get("reviewer", {}).get("earlier")
         line = line_of(turn, self.records, model.outputs)
         self.event("line", turn=turn["id"], line=line)
         began = time.time()

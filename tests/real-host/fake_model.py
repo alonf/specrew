@@ -31,8 +31,15 @@ def flat(content):
     return str(content)
 
 
-def reviewer_answer(text, tool_done, findings, examined):
-    """The reviewer host asks the same server. The scripted reviewer reports what the case sets, by default nothing."""
+def listed_earlier(text):
+    """The ids of the findings that Specrew asks this reviewer to answer. Ids named anywhere else in the text are not asked about."""
+    asked = re.search(r"(?m)^\s*Open findings from earlier rounds\..*\n((?:\s*- finding-[0-9a-f]{16} .*(?:\n|$))+)", text)
+    return re.findall(r"(?m)^\s*- (finding-[0-9a-f]{16}) ", asked.group(1)) if asked else []
+
+
+def reviewer_answer(text, tool_done, findings, examined, earlier=None):
+    """The reviewer host asks the same server. The scripted reviewer reports what the case sets, by default nothing.
+    `earlier` is its answer for each finding of an earlier round that it is asked about."""
     if tool_done:
         return {"say": "The review is written."}
     find = lambda pattern: (re.search(pattern, text) or [None, ""])[1].strip()
@@ -41,16 +48,19 @@ def reviewer_answer(text, tool_done, findings, examined):
         scenario = "Failure scenario: a scripted input -> a scripted wrong output."
         defaults = {"local_id": f"F{number}", "severity": "major", "title": f"Scripted finding {number}"}
         listed.append({**defaults, "description": scenario, "location": f"{examined[0]}:1", **finding})
+    answers = [{"finding_id": known, "status": earlier} for known in listed_earlier(text)] if earlier else []
     candidate = {
         "schema_version": "1.0",
         "run_id": find(r'run_id = "([^"]+)"'),
         "target_digest": find(r'target_digest = "([^"]+)"'),
         "completion": "complete",
-        "verdict": "findings" if listed else "pass",
+        "verdict": "findings" if listed or (answers and earlier == "still-open") else "pass",
         "summary": f"Scripted reviewer: {len(listed)} finding(s).",
         "findings": listed,
         "examined_paths": examined,
     }
+    if answers:
+        candidate["finding_resolutions"] = answers
     return {"write": find(r"exact path:\s+([^\r\n]+candidate\.json)"), "content": json.dumps(candidate), "step": "candidate"}
 
 
@@ -59,6 +69,7 @@ class FakeModel:
         self.on_event = on_event
         self.lock = threading.RLock()
         self.findings = []  # what the scripted reviewer reports
+        self.earlier = None  # and its answer for the findings of earlier rounds
         self.examined = []  # and the files it says it read
         self.outputs = {}  # the newest output of each step, over all turns
         self.token = None  # the newest turn-end token Specrew gave the agent
@@ -145,7 +156,10 @@ class FakeModel:
         messages = request.get("messages", [])
         everything = "\n".join(flat(m["content"]) for m in messages)
         if "Review candidate contract 1.0" in everything and "exact path:" in everything:
-            action = reviewer_answer(everything, b'"tool_result"' in body, self.findings, self.examined)
+            done = b'"tool_result"' in body
+            action = reviewer_answer(everything, done, self.findings, self.examined, self.earlier)
+            if not done:
+                self._asked_reviewer(everything)
             self.on_event("reviewer", bytes=len(body), step=action.get("step"))
         elif len(request.get("tools", [])) <= 5:  # a title or a summary, not the conversation
             action = {"say": "walk"}
@@ -153,6 +167,14 @@ class FakeModel:
             with self.lock:
                 action = self._main(messages, body)
         return self._stream_of(action, request.get("model"), len(body))
+
+    def _asked_reviewer(self, text):
+        """What Specrew asked the reviewer is a step, so a case can check what the reviewer was told."""
+        with self.lock:
+            self.steps["reviewer"] = self.outputs["reviewer"] = Result(text, False)
+            if self.earlier and not listed_earlier(text):
+                self._failed = "the case answers findings of an earlier round, but the reviewer was asked about none"
+        self.on_event("reviewer-asked", text=text)
 
     def _main(self, messages, body):
         self.requests += 1
