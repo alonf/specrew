@@ -164,6 +164,10 @@ of this feature, and it is no longer the list in the table above. It is:
 - **18.0 of 20 since 2026-12-31**: the maintainer added two fixes for the cost of a turn (spec.md, Amendment 5):
   the hook's record of its times 0.5, a typed line acknowledged at the prompt and shown without a forced reply
   1.25, and the slow parts of the turn-end hook that need no rule change 1.0.
+- **19.5 of 20 since later on 2026-12-31**: the maintainer added the rest of the slow turn end (spec.md, Amendment
+  6): the stored proof of a checked typed answer holding again, with its check in one pass, 1.5; the first proof
+  sooner 0.5; the prompt step's look-up 0.5. The two rules about the verdict line (0.5) and the tests that pass
+  without judging anything (0.5) moved to the next beta by the same decision.
 - **Planned under the cap on purpose**: iteration 002's retro asked for 16 of the 20, so that what the maintainer
   adds while the iteration runs fits. 0.75 of that 16 is free.
 - **Before a release**: yes. Beta46 is cut from this iteration, so its own review runs as reviews run today.

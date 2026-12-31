@@ -464,7 +464,9 @@ Invoke-Pester -Path tests/unit/<suite>.Tests.ps1 -Output Detailed
 **Iteration plan**: [iterations/003/plan.md](iterations/003/plan.md), approved on 2026-12-31 at 01:54 local.
 **Effort**: 24 tasks, 18.0 story points against the cap of 20: 21 tasks at 15.25 at the plan verdict, and T022 to
 T024 at 2.75, joined on 2026-12-31 by the maintainer's decision (spec.md, Amendment 5; iteration 003's DRIFT-013).
-T024 was sized the same day, from the CI speed crew's first table. Review is governed by the review budget (four
+T024 was sized the same day, from the CI speed crew's first table. Later the same day the maintainer added the
+rest of the slow turn end, T025 to T027 at 2.5, and moved T019 and T021 (1.0) to the next beta (spec.md, Amendment
+6; DRIFT-016): 27 tasks, of which 25 are built here, at 19.5 of 20. Review is governed by the review budget (four
 rounds), not by points. An item that arrives after the first review round goes to the following iteration unless
 the maintainer says it blocks the release.
 
@@ -491,9 +493,9 @@ after anything that could reach them.
 
 ### Execution order (iteration 003)
 
-003 T001; T002; T003; T004; T005; T020; T022; T023; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015;
-T016; T017; T018; T019; T021. T024's first two parts directly after T023, its third when T022's record from a real
-turn exists.
+003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first two parts; T006; T007; T008;
+T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part when T022's record from a real turn
+exists. T019 and T021 are not built in this iteration.
 
 - T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
   first review round and changes no product file.
@@ -509,6 +511,10 @@ turn exists.
   first, because it is the smallest and every later turn on a real machine then shows its times. They work in the
   hook dispatcher, the hook deployer and the two bootstrap stores; proposal 224's tasks work in the review
   orchestrator, the sign-off gate, the intake and the reviewer's prompt, so the chain from T006 is not disturbed.
+- T025, T026 and T027 after T023 and ahead of T024, as the reviewer session set the order on 2026-12-31. T025's
+  first step is the reading of the other readers of a conversation file, with the list sent to the reviewer
+  session before any fix. T025 and T026 are built together and measured together: the proof written again does not
+  reach the acceptance without the cheaper check and the sooner first proof.
 
 ### The small items first
 
@@ -668,13 +674,17 @@ turn exists.
   test first: a session start, while the review sign-off is the step still to be recorded, calls a review record
   whose verdict is the bare word stale state. Fix, in `scripts/internal/session-recovery.ps1`: the session start
   stays quiet about it in that state, and in no other. Verify: the case, the session start's suites, the
-  structural set. First to leave if the maintainer wants room. (Trace: FR-099)
+  structural set. First to leave if the maintainer wants room. (Trace: FR-099) **Moved to the next beta** by the
+  maintainer's decision of 2026-12-31 (spec.md, Amendment 6; DRIFT-016): deferred, not dropped, and not built in
+  this iteration.
 - **003 T021** [US8] [Owner: Implementer] [Capacity: 0.5] **The tests that pass without judging anything.** Test
   11 of `tests/integration/validator-parallelization.tests.ps1`, the three cases of
   `tests/unit/closed-check-since-and-ruling.tests.ps1` and the two calls of
   `tests/integration/feature-017-dashboard-core.ps1` that expect exit code 0 get the switch, and are run to see
   that they judge and stay green. Tests only. A case that turns red with the switch is reported with its output,
-  not adjusted. Second to leave if the maintainer wants room. (Trace: FR-062)
+  not adjusted. Second to leave if the maintainer wants room. (Trace: FR-062) **Moved to the next beta** by the
+  maintainer's decision of 2026-12-31 (spec.md, Amendment 6; DRIFT-016): deferred, not dropped, and not built in
+  this iteration. FR-062 stays delivered by T001.
 
 ### The cost of a turn (joined on 2026-12-31)
 
@@ -716,6 +726,37 @@ turn exists.
   stored proof of an already checked typed answer (1.0 by the crew's reading), which waits for the maintainer's
   answer; and skipping old workshop answers at a turn end, dropped for this iteration. Verify: the new cases, the
   authority, conformance and coverage suites, the structural set. (Trace: FR-104)
+- **003 T025** [US5] [Owner: Implementer] [Capacity: 1.5] **The stored proof holds again, and an accepted proof
+  is checked with one pass.** First step, before any fix: every other reader of a conversation file in Specrew is
+  read and listed with the lines it takes a hook's record or a prompt event from; the list goes to the reviewer
+  session; if a reader takes one from a line the full reader does not, the task stops there. Then, each red
+  first. (1) The proof, 1.0: one rule for which lines count, stated by what the full reader can take a hook's
+  record from, used by both the scan for a competing record and the proof's pinned positions; a line that cannot
+  be parsed still cancels the proof; the resolver version goes up. The failing tests are four rows of case 24 in
+  `tests/unit/cited-turn-proof.tests.ps1` and, over all rows of that suite, the property that the proof's answer
+  equals the full reader's answer or the proof is refused. (2) The check, 0.5: the conversation file is read,
+  turned to text and scanned for escaped characters once per process, and the three are kept as one object keyed
+  by the file's length and write time; nothing on disk; no form that believes a proof about the bytes before it.
+  Verify: the new cases, the proof and authority suites, the workshop sender-check suite, the structural set.
+  (Trace: FR-105, FR-106)
+- **003 T026** [US5] [Owner: Implementer] [Capacity: 0.5] **The first proof comes sooner.** Three pieces of
+  bookkeeping, each red first where a count can show it: the blank-line check by the line's own methods; no memo
+  keyed by a whole line for a window larger than the memo's limit; the entries of a parsed window kept once per
+  window, host and identity kind, with each read still making its own turn objects. What makes an entry is not
+  touched. Verify: the answers of the cited-turn and proof suites unchanged, one case each that the whole-file
+  window is walked with no whole-line key, the structural set. (Trace: FR-107)
+- **003 T027** [US5] [Owner: Implementer] [Capacity: 0.5] **The prompt step does not read the whole conversation
+  file for a line just typed.** Failing tests first: an old approval that lies before the tail is still found;
+  a capture whose record arrives one run later is then found in the tail, and the whole file was not read for
+  it. Fix, in the sender look-up: a miss in the tail goes to the whole file only when the capture's own time is
+  not later than the time of the first record in the tail, in UTC from the records' own timestamps, equal times
+  counted as older; where no time can be read from the tail, the whole file is read as today. The report says
+  whether a landed deferral's later checks are cheap after this, or whether the landing should write a proof once
+  the line has landed; that is not changed without the reviewer session. Verify: the new cases, the authority and
+  handover suites, the item-deferral suite in the real order, the structural set. (Trace: FR-108)
+
+T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
+This crew does not run that measurement.
 
 ### Traceability, iteration 003 (both ways)
 
@@ -748,6 +789,10 @@ turn exists.
 | FR-102 | T023 |
 | FR-103 | T022 |
 | FR-104 | T024 |
+| FR-105 | T025 |
+| FR-106 | T025 |
+| FR-107 | T026 |
+| FR-108 | T027 |
 
 | Success criterion | Tasks (iteration 003) |
 | --- | --- |

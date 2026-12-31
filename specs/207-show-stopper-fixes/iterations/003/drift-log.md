@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 15
-**Resolution rate**: 93% (14/15 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-015, records; DRIFT-002 by the plan
+**Total drift events**: 16
+**Resolution rate**: 94% (15/16 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-016, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -540,7 +540,8 @@ DRIFT-005 open, an observation for the reviewer session)
   walked green only. The reviewer session ruled on 2026-12-31 that one red control was enough. The README gives
   both hashes and says which version was walked where.
 - **Departure 3, the driver**: the walk needs a driver commit that was on the walking machine only when this was
-  written. The README says so, and is corrected when the commit can be fetched.
+  written. The README says so, and is corrected when the commit can be fetched. Corrected on 31 Dec 2026: the
+  commit is on the remote, on the branch `devops/real-host-walk`.
 - **Checked by this crew**: the file's hash against the one the walking crew sent; that it differs from the
   earlier version by that one line; that it holds no person's name, machine name or local path. Not checked by
   this crew: the walk itself, which is that crew's evidence.
@@ -550,6 +551,47 @@ DRIFT-005 open, an observation for the reviewer session)
   the README beside the file. Nothing checks a case file against the driver or against the release it was red on;
   the walk for the record before the tag is where every file is walked again as committed.
 - **Effort**: none booked; it is part of T018's 0.5.
+
+### DRIFT-016 — The rest of the slow turn end joins, and T019 and T021 move to the next beta (scope, iteration 3)
+
+- **The decision**: the maintainer's words, typed in the reviewer session's window at 17:41:17 local on
+  2026-12-31 and relayed: "OK, lets do as you say, postpond these two and fix the rest". Just before, at 17:39:20, they had asked: "What is T19 and T021 that you want
+  to move?", and the reviewer session described both and what waiting costs. "As you say" answers the reviewer
+  session's recommendation: all four parts of the slow turn end join, and T019 and T021 move to the next beta,
+  19.5 of 20. The relayed words give no push word and no approval line.
+- **What joined**: T025 (the stored proof holding again 1.0, with an accepted proof checked in one pass 0.5),
+  T026 (the first proof sooner, 0.5) and T027 (the prompt step's look-up, 0.5). Requirements FR-105 to FR-108,
+  spec.md Amendment 6.
+- **What moved**: T019 (FR-099) and T021 (further tests for FR-062, which T001 delivered). Deferred to the next
+  beta, not dropped. Their rows in the plan stay, with the status deferred.
+- **What the maintainer was told about the proof**, as the reviewer session relayed it: a line cancels the proof
+  only if Specrew could ever read a hook's record from it, and lines that no part of Specrew can read that way
+  are ignored; a forged message line or a forged hook record still cancels the proof, as does any line that cannot
+  be parsed; who typed a line is still read again from the line itself on every check; and one assumption was
+  open, that no other reader in Specrew takes hook records from other kinds of lines. Checking it is T025's first
+  step. If it fails, the change stops and the reviewer session goes back to the maintainer.
+- **Where the sizes came from**: the crew's reading of the proof code on 2026-12-31, and one read-only timing of
+  the product's own readers on an 80 MB conversation file in the crew's scratch area (about three minutes). In
+  that timing the JSON parse was about a tenth of the time before the first answer; the rest was bookkeeping
+  around it and the building of entries. The CI speed crew's measurements on the published beta45 are in spec.md,
+  Amendment 6.
+- **The reviewer session's conditions**, unchanged from its earlier messages: for the proof, one rule in both the
+  scan and the pin, stated by what the full reader can take a hook's record from; an unparseable line stays a
+  refusal; the resolver version goes up; four rows of case 24 and the property over all rows; the reading of the
+  other readers first. For the check, once per process only, and no form that reads only the bytes added since
+  the proof was written. For the look-up, UTC from the records' own timestamps, equal times as older, the whole
+  file where no time can be read, and two named tests. For the first proof, the three pieces of bookkeeping only.
+- **Accepted by** the CI speed crew's measurement at the real budget, idle and under its load of six loops
+  (spec.md, Amendment 6). This crew does not run it.
+- **Typed lines still to come**: the review record needs a deferred row for T019 and for T021, and each such row
+  must name a decision that only the maintainer's typed deferral writes; the gap ledger will name FR-099, which
+  needs its own. Three lines, typed by the maintainer in the crew's window at a moment the reviewer session
+  arranges. Nothing is recorded for them until they are typed.
+- **No verdict is asked** for this change: the total stays under the cap and no boundary is crossed again.
+- **Class closure**: NONE — a scope decision by the maintainer, recorded in the specification, the tasks, the two
+  plans and here. That a decision given in plain words still needs one typed line per moved item is noted by the
+  reviewer session for the next beta's proposal.
+- **Effort**: none for the records. The three tasks carry their own.
 
 <!--
   Every new ### DRIFT-... event includes:

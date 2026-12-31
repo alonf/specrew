@@ -463,6 +463,63 @@ This amendment changes the specification after iteration 3's plan, tasks and bef
 recorded here and in iteration 003's drift log with the maintainer's words and their time. No verdict is asked for
 it: the total stays under the cap, and no boundary is crossed again.
 
+## Amendment 6 — 2026-12-31: The Rest of the Slow Turn End Joins Iteration 3, and Two Small Tasks Move Out
+
+Amendment 5 left one part open: letting real Claude sessions write the stored proof of a checked typed answer
+again. The CI speed crew then measured a turn end on an 80 MB conversation file with ten workshop lenses, on the
+published beta45, the same day:
+
+- An ordinary turn end took 70.5 seconds, of which 53.8 were the check of who typed each old workshop answer.
+  The hook's whole budget is 45 seconds, so the last provider in the line never ran.
+- With the proofs written, the same turn end still took about 39 seconds: each accepted proof was checked by
+  reading the whole file and scanning it three times.
+- At the real budget, on an idle machine, four turn ends were stopped before one completed. The first proof was
+  written about 18 seconds after its provider started.
+- A typed deferral cost 21.1 seconds in the prompt step, 17 of them one look-up that read the whole conversation
+  file for a message the host had not written yet, repeated at every prompt and turn end until the line landed.
+
+**The decision.** The maintainer's words, typed in the reviewer session's window at 17:41:17 local on 2026-12-31
+and relayed: "OK, lets do as you say, postpond these two and fix the rest". They answer the reviewer session's recommendation: all four parts below join iteration 3,
+and T019 and T021 move to the next beta. Just before, at 17:39:20, the maintainer had asked what those two tasks
+are, and was told.
+
+**The four parts, as the reviewer session ruled them after the crew's reading and one timing.**
+
+- **The stored proof holds again in real sessions** (FR-105). Today a proof is refused when one of the message's
+  hook records appears anywhere else in the conversation file. Claude Code now writes lines that repeat hook text,
+  so every proof is refused. A line cancels the proof only if a reader in Specrew could ever take a hook's record
+  from it; lines that no reader can take one from are ignored. A forged message line or a forged hook record still
+  cancels the proof, and so does any line that cannot be parsed. Who typed a line is still read again from the
+  line itself on every check. One assumption was open when the maintainer answered: that no other reader in
+  Specrew takes hook records from other kinds of lines. Checking it is the first step; if it fails, the change
+  stops and the reviewer session goes back to the maintainer.
+- **An accepted proof is checked with one pass over the file per process** (FR-106), not three passes per answer.
+- **The first proof comes sooner** (FR-107): three pieces of bookkeeping around the parse of the conversation file
+  go. The crew timed the parse on an 80 MB file: the JSON parse itself was about a tenth of the time before the
+  first answer.
+- **The prompt step does not read the whole conversation file for a line just typed** (FR-108).
+
+**What moves out.** T019 (FR-099, the session start staying quiet about a bare verdict word) and T021 (the six
+cases that pass without judging anything) move to the next beta by the same decision. They are deferred, not
+dropped. FR-062 stays delivered: T001 delivered it, and T021 was further tests for it.
+
+**What changes in this specification.**
+
+- **New**: FR-105 to FR-108, under "Amendment 6" in the requirements below, all in iteration 3 and under User
+  Story 5.
+- **Iteration 3 is now** 19.5 points of 20: the 18.0 of Amendment 5, plus 2.5 for the four parts, less 1.0 for the
+  two tasks that move.
+- **Accepted when**, on the CI speed crew's measuring kit at the real budget of 45 seconds, idle and under its
+  load of six loops: the first run writes at least one proof; the proofs are complete within three turn ends; and
+  a completed turn end takes under 30 seconds on the idle machine. The first proof's time and the completed run's
+  time are put on record. The budget itself is not changed; if the loaded case stays close to it, the reviewer
+  session brings the numbers to the maintainer.
+- **The freeze continues.** No gate, form, typed line or refusal is added.
+
+This amendment changes the specification after iteration 3's plan, tasks and before-implement verdicts. It is
+recorded here and in iteration 003's drift log with the maintainer's words and their time. No verdict is asked for
+it: the total stays under the cap, and no boundary is crossed again.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -1141,7 +1198,8 @@ is the fuller statement, and where the two differ the difference is an error of 
 - **FR-099** (iteration 002's DRIFT-052, the two rules about the verdict line): The session start MUST NOT report
   stale state for a review record whose overall verdict is the bare word the retro scaffold accepts, while the
   review sign-off is the step still to be recorded. The two rules then agree on one spelling. The fix loosens a
-  rule; no gate, form or typed line is added.
+  rule; no gate, form or typed line is added. **Moved to the next beta** by the maintainer's decision of
+  2026-12-31 (Amendment 6): not delivered in iteration 3.
 - **FR-100** (iteration 002's review, the last night): The review command MUST end with exit code 0 when it has
   applied the human's typed lines, the review has ended and there was no round to start. Today that run ends with
   exit code 1, through the refusal to launch on unmoved files.
@@ -1172,6 +1230,32 @@ is the fuller statement, and where the two differ the difference is an error of 
   script loaded twice in one process, a provider started with nothing to do. The providers are not restructured.
   The stored proof of an already checked typed answer, which real Claude sessions no longer write, is not part of
   this requirement: changing its rule is the maintainer's decision and is asked of them separately.
+
+**Amendment 6 (2026-12-31)**
+
+- **FR-105** (the maintainer's decision of 17:41:17 local on 2026-12-31): The stored proof of a checked typed
+  answer MUST hold when the conversation file gains lines from which no reader in Specrew can take a hook's
+  record, whatever those lines repeat. One rule decides which lines count, and the scan for a competing record and
+  the pinned positions of the proof MUST both use it. The rule is stated by what the full reader can take a
+  hook's record from, never as a list of the host's line kinds. A line that cannot be parsed MUST still cancel
+  the proof. The proof's resolver version MUST go up, so that no proof written under the old rule is used. For
+  every case, the proof's answer MUST equal the full reader's answer, or the proof is refused. Before the change,
+  every other reader of a conversation file in Specrew is read and listed with the lines it takes a hook's record
+  or a prompt event from; if one takes it from a line the full reader does not, the change stops.
+- **FR-106** (the same decision): Within one process, the conversation file MUST be read, turned to text and
+  scanned for escaped characters once, however many proofs are checked or made, and the three results MUST be kept
+  as one object that is used only while the file's length and write time are unchanged. Nothing is kept on disk,
+  and no proof is believed about the bytes before it.
+- **FR-107** (the same decision): The walk over the lines of a whole conversation file MUST NOT pay for bookkeeping
+  that no decision reads: the blank-line check is made by the line's own methods, no memo is keyed by a whole
+  line for a window larger than that memo's limit, and the entries built from a parsed window are kept once per
+  window, host and identity kind. What makes an entry is not changed, and every answer of the readers stays as it
+  is.
+- **FR-108** (the same decision): When a typed line's record is not in the tail of the conversation file, the
+  look-up MUST read the whole file only when the message could be older than the tail: when the capture's own
+  time is not later than the time of the first record in the tail, compared in UTC from the records' own
+  timestamps, with equal times counted as older. Where no time can be read from the tail, the whole file is read
+  as today. The only error this can make is a miss that waits for the next run, never an acceptance.
 
 ### Traceability & Governance Requirements *(mandatory)*
 
@@ -1223,6 +1307,12 @@ Amendment 5 adds one row, in iteration 3:
 | Story | Sources | Requirements | Owner roles | Iteration |
 |---|---|---|---|---|
 | US5 (Amendment 5) | the maintainer's decision of 2026-12-31 (what a typed line costs; the time of the turn-end hook) | FR-102 to FR-104 | Implementer; Reviewer; the CI speed crew for the measurement | 3 |
+
+Amendment 6 adds one row, in iteration 3, and moves FR-099 (US3, Amendment 4) to the next beta:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US5 (Amendment 6) | the maintainer's decision of 2026-12-31 (the stored proof, its check, the first proof, the prompt step's look-up), after the CI speed crew's measurements | FR-105 to FR-108 | Implementer; Reviewer; the CI speed crew for the acceptance measurement | 3 |
 
 ### Key Entities
 

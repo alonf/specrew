@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 18.0/20 story_points
+**Capacity**: 19.5/20 story_points
 **Started**: 2026-12-31
 **Completed**:
 
@@ -57,6 +57,10 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 | FR-102 | A typed line is acknowledged in the prompt step, written at the turn's end, and shown without a forced reply; the deployed hook command carries the host's visible field (Amendment 5) | US5 |
 | FR-103 | Every hook run records how long each part took (Amendment 5) | US5 |
 | FR-104 | The slow part of the turn-end hook is fixed, sized after a measurement (Amendment 5) | US5 |
+| FR-105 | The stored proof of a checked typed answer holds when lines appear from which no reader can take a hook's record; one rule in the scan and the pin; a line that cannot be parsed still cancels it (Amendment 6) | US5 |
+| FR-106 | An accepted proof is checked with one pass over the conversation file per process (Amendment 6) | US5 |
+| FR-107 | The first proof comes sooner: no bookkeeping that no decision reads (Amendment 6) | US5 |
+| FR-108 | The prompt step does not read the whole conversation file for a line just typed (Amendment 6) | US5 |
 
 ## Tasks
 
@@ -80,16 +84,20 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 | T016 | A review in the middle of an iteration: a fixed, not reviewed finding stays in the list the same campaign's next round answers resolved or still open. Its first step confirms by run that a review launched during implementation is a campaign round | FR-089 | US3 | 0.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
 | T017 | The next iteration's review knows: the next campaign of the same feature is given the unreviewed fixes first and the findings deferred to it, the carried paths by name; the reviewer answers resolved or not on the files as they are; a fix found wrong becomes an open finding there; the carried findings join what T006 tells the reviewer | FR-090, FR-091 | US3 | 1.5 | Implementer | scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, scripts/internal/continuous-co-review/review-authority-core.ps1, scripts/internal/continuous-co-review/reviewer-candidate-prompt.md, tests/continuous-co-review/**, tests/unit/** | planned | Claude | | |
 | T018 | Three real-host walk cases, green before the release: a fix after the round opens the sign-off and is listed; a carried fix is resolved in the next campaign; a last round with nothing new opens the ordinary sign-off. The CI speed crew builds and walks them on its own driver; this crew writes the three case files, with the human's lines as they work on beta45 and what each case expects | FR-098, FR-097 | US8 | 0.5 | Implementer | tests/real-host/cases/207/** | planned | CI speed crew (the cases), Claude | | |
-| T019 | The two rules about the verdict line agree: the session start stays quiet about a review record whose verdict is the bare word while the review sign-off is the step still to be recorded | FR-099 | US3 | 0.5 | Implementer | scripts/internal/session-recovery.ps1, tests/** | planned | Claude | | |
+| T019 | The two rules about the verdict line agree: the session start stays quiet about a review record whose verdict is the bare word while the review sign-off is the step still to be recorded | FR-099 | US3 | 0.5 | Implementer | scripts/internal/session-recovery.ps1, tests/** | deferred | Claude | | Moved to the next beta by the maintainer's decision of 2026-12-31 (DRIFT-016); not built here |
 | T020 | The review command ends with exit code 0 when it applied the typed lines, the review has ended and there was no round to start | FR-100 | US3 | 0.25 | Implementer | scripts/specrew-review.ps1, scripts/internal/continuous-co-review/review-campaign-orchestrator.ps1, tests/** | done | Claude | 0.25 | |
-| T021 | The cases that pass without judging anything get the switch and are run to see they stay green: test 11 of the parallelization suite, the three cases of the closed-check suite, and the two calls of the dashboard test that expect exit code 0. Tests only | FR-062 | US8 | 0.5 | Implementer | tests/integration/validator-parallelization.tests.ps1, tests/unit/closed-check-since-and-ruling.tests.ps1, tests/integration/feature-017-dashboard-core.ps1 | planned | Claude | | |
+| T021 | The cases that pass without judging anything get the switch and are run to see they stay green: test 11 of the parallelization suite, the three cases of the closed-check suite, and the two calls of the dashboard test that expect exit code 0. Tests only | FR-062 | US8 | 0.5 | Implementer | tests/integration/validator-parallelization.tests.ps1, tests/unit/closed-check-since-and-ruling.tests.ps1, tests/integration/feature-017-dashboard-core.ps1 | deferred | Claude | | Moved to the next beta by the maintainer's decision of 2026-12-31 (DRIFT-016); not built here |
 | T022 | The hook dispatcher appends one line per hook run, for every event, to a runtime file: the event, the host, the session id, the whole run's time, the time before the providers, each provider's id with its time and how it ended, the budget and whether it was used up. Ids, event names and numbers only. Bounded; a failed write is a warning. Joined on 2026-12-31 (DRIFT-013) | FR-103 | US5 | 0.5 | Implementer | scripts/internal/specrew-hook-dispatcher.ps1, extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1, .specify/extensions/specrew-speckit/**, tests/** | done | Claude | 0.5 | |
 | T023 | A typed deferral, or a defer or drop line for a finding, is acknowledged in the prompt step in one sentence (captured, when it is written, nothing to look for); a line that was written does not stop the turn's end; a line that could not be written still does. The deployed hook command carries the host's visible field, with a census test over the packed settings. No gate, form, typed line or refusal. Joined on 2026-12-31 (DRIFT-013) | FR-102 | US5 | 1.25 | Implementer | scripts/internal/deploy-refocus-hooks.ps1, scripts/internal/specrew-hook-dispatcher.ps1, scripts/internal/bootstrap/HandoverStore.ps1, scripts/internal/bootstrap/HumanAuthorityStore.ps1, extensions/specrew-speckit/scripts/**, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
 | T024 | The slow parts of the turn-end hook that need no rule change: the turn ledger read once per process (0.25); the review coverage check building the reviewed tree once per hook run, a packet's line never from a cached tree (0.5); the floor, where cheap, after T022's record from a real turn (at most 0.25). Not here: the stored proof of a checked typed answer, which waits for the maintainer's answer. Joined on 2026-12-31 (DRIFT-013) | FR-104 | US5 | 1.0 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, extensions/specrew-speckit/scripts/shared-governance.ps1, extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1, scripts/internal/**, .specify/extensions/specrew-speckit/**, tests/** | planned | Claude | | |
+| T025 | The stored proof holds again and an accepted proof is checked with one pass. First the other readers of a conversation file are read and listed for the reviewer session. Then one rule for which lines count, in both the scan and the pin, stated by what the full reader can take a hook's record from; a line that cannot be parsed still cancels the proof; the resolver version goes up (1.0). The conversation file read, turned to text and scanned once per process, kept as one object keyed by length and write time (0.5). Joined on 2026-12-31 (DRIFT-016) | FR-105, FR-106 | US5 | 1.5 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, tests/** | planned | Claude | | |
+| T026 | The first proof comes sooner: the blank-line check by the line's own methods; no memo keyed by a whole line for a window larger than the memo's limit; the entries of a parsed window kept once per window, host and identity kind. What makes an entry is not touched. Joined on 2026-12-31 (DRIFT-016) | FR-107 | US5 | 0.5 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, tests/** | planned | Claude | | |
+| T027 | The prompt step does not read the whole conversation file for a line just typed: a miss in the tail goes to the whole file only when the message could be older than the tail, by the records' own UTC timestamps, equal times counted as older; no time readable, the whole file as today. Joined on 2026-12-31 (DRIFT-016) | FR-108 | US5 | 0.5 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, tests/** | planned | Claude | | |
 
 **Totals.** The small items T001 to T004 and T019 to T021: 3.0. Proposal 224, T005 to T018: 12.25. Together 15.25 of
 20 at the plan verdict. Joined on 2026-12-31 by the maintainer's decision: T022 at 0.5, T023 at 1.25 and T024 at
-1.0, 2.75. The plan is now 18.0 of 20. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
+1.0, 2.75, which made 18.0. Later the same day, by the maintainer's decision: T025 at 1.5, T026 at 0.5 and T027
+at 0.5 joined, 2.5, and T019 and T021 moved to the next beta, 1.0. The plan is now 19.5 of 20. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
 and a decision keeps 4.0 (T006 to T009); what is left behind is named 0.75 (T010); fix forward 4.5 (T011, T012, T014
 to T016); the recorded fix 0.5 (T013); the slice into the next iteration's review 1.5 (T017); the walk cases 0.5
 (T018).
@@ -210,6 +218,13 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
   T020, T022, T023, T024's first two parts, then T006 onward. The plan is 18.0 of 20. One more part, the stored
   proof of a checked typed answer (1.0), is asked of the maintainer by the reviewer session and is in no row here.
   No verdict is asked for the change: the total stays under the cap and no boundary is crossed again.
+- **The rest of the slow turn end joined, and two tasks moved out**, by the maintainer's decision of 17:41:17
+  local on 2026-12-31, typed in the reviewer session's window and relayed with the words (spec.md, Amendment 6;
+  DRIFT-016). T025 to T027 are the stored proof with its cheaper check, the first proof sooner, and the prompt
+  step's look-up. T019 and T021 are deferred to the next beta, not dropped; their rows stay, with the status
+  deferred. The order is T023, T025, T026, T027, T024's first two parts, then T006 onward. The plan is 19.5 of 20.
+  The review record will need the maintainer's typed deferral of task T019, task T021 and requirement FR-099;
+  the reviewer session arranges with the maintainer when those are typed.
 - **Task ids** start at T001 again, as iteration 002's did by the ruling in its DRIFT-009. In commits and records a
   task of this iteration is written with its iteration ("003 T001"). The entries in `tasks.md` carry no checkbox.
 - **T001**, as the reviewer session ruled on 2026-12-31: the hardening test is taken in the shape the CI speed

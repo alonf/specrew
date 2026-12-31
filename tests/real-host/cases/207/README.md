@@ -125,8 +125,8 @@ The first of the three cases of iteration 003 (T018, FR-098). It was walked by t
   the turn of the deferral. Nothing else differs.
 - **The committed version was not walked on beta45.** The reviewer session ruled on 31 Dec 2026 that one red
   control was enough. So "red first" holds for the case through its earlier version, not for the committed bytes.
-- **The driver commit is `321e3e590`.** When this note was written it was on the driver's branch on the walking
-  machine only, not on the remote. This note is corrected when it can be fetched.
+- **The driver commit is `321e3e590`**, on the branch `devops/real-host-walk` of this repository. It was on the
+  walking machine only when the case was committed, and has been on the remote since 31 Dec 2026.
 - **To be walked again**: once more after 003 T023, which changes what the hook says on the turn of a typed
   deferral. If the file changes then, the new version gets its own row and hash.
 - The two steps of the scripted agent named under Limits below apply to this walk as well.
