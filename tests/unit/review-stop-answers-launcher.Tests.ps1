@@ -263,3 +263,94 @@ Describe 'R4: a typed `stop the review here` with no stop open halts the review 
         (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).stopped_here | Should -BeTrue
     }
 }
+
+Describe 'Feature 207 iteration 003 T020: the review command''s exit code when the typed lines it applied end the review (FR-100)' {
+    # Met on feature 207 iteration 002 and in a real-host walk on 0.40.0-beta45: the last round of the budget left one
+    # finding open, the human deferred it by its typed line, and the crew ran the review command so that the line would be
+    # applied. The command applied it, found the review ended on the same files with no round to start, and ended with exit
+    # code 1, through the refusal to launch on files that did not move. The run did what it was run for; a crew that reads
+    # the exit code reads a failure.
+    BeforeAll {
+        # A project whose budget of two rounds is spent: both rounds reviewed the files exactly as they are now and returned
+        # the given major findings (none: clean rounds). With findings, the engine's stop (a) is open on the last round.
+        function script:New-LauncherRoundProject([string]$Name, [string[]]$FindingIds = @()) {
+            $root = Join-Path $TestDrive $Name
+            New-Item -ItemType Directory -Path (Join-Path $root '.specrew'), (Join-Path $root 'specs/001-fixture/iterations/001'), (Join-Path $root 'src') -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $root 'specs/001-fixture/spec.md'), '# Fixture design context', $script:Utf8)
+            [IO.File]::WriteAllText((Join-Path $root 'src/app.ps1'), "function Get-Answer { 42 }`n", $script:Utf8)
+            [IO.File]::WriteAllText((Join-Path $root '.gitignore'), ".specrew/review/`n", $script:Utf8)
+            Set-Content -LiteralPath (Join-Path $root '.specrew/config.yml') -Value "specrew_version: `"0.40.0`"`nbootstrap_mode: `"fixture`"" -Encoding UTF8
+            $context = [ordered]@{
+                session_state = [ordered]@{ active = $true; boundary_type = 'before-implement'; feature_ref = '001-fixture'; iteration_number = '001' }
+                boundary_enforcement = [ordered]@{ verdict_history = @([ordered]@{ from_boundary = 'tasks'; to_boundary = 'before-implement'; verdict_text = 'approved for before-implement'; feature_ref = '001-fixture'; recorded_at = '2026-11-01T10:00:00Z'; authorization_id = 'auth-0123456789abcdef' }) }
+            }
+            [IO.File]::WriteAllText((Join-Path $root '.specrew/start-context.json'), ($context | ConvertTo-Json -Depth 8), $script:Utf8)
+            script:Invoke-LauncherGit $root @('init', '-q', '-b', '001-fixture')
+            script:Invoke-LauncherGit $root @('add', '-A')
+            script:Invoke-LauncherGit $root @('commit', '-qm', 'initial')
+            $store = Join-Path $root '.specrew/review/authority'
+            $resolution = [pscustomobject]@{ budget_total = 2; host_order = @(); host_order_stated = $false; infra_failure_cap = 2; budget_source = 'plan'; ceiling = 10; plan_path = 'specs/001-fixture/plan.md'; plan_hash = ('a' * 64) }
+            $null = Add-ReviewCampaignBudgetGrantFact -StoreRoot $store -Fact (New-ReviewBudgetGrantFact -CampaignId $script:CampaignId -Resolution $resolution -VerdictEntry 'auth-0123456789abcdef' -ObservedAt '2026-11-08T08:00:00.0000000+00:00')
+            $digest = [string](Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $root).tree_id
+            $findings = @($FindingIds | ForEach-Object { script:New-LauncherFinding -Id $_ -Title ('Finding ' + $_.Substring(8, 4)) })
+            foreach ($hour in @('08', '09')) {
+                $runId = 'run-launcher-round-' + $hour
+                $round = [pscustomobject][ordered]@{
+                    schema_version = '1.0'; campaign_id = $script:CampaignId; run_id = $runId; target_digest = $digest; harness_id = 'fixture'
+                    completion = 'complete'; verdict = $(if ($findings.Count -gt 0) { 'findings' } else { 'pass' }); runtime_outcome = 'completed'; termination_verified = $true; containment = 'verified'
+                    currentness = 'current'; validation = 'valid'; can_approve_current = ($findings.Count -eq 0); summary = 'fixture'; findings = @($findings)
+                    started_at = ('2026-11-09T{0}:00:00Z' -f $hour); ended_at = ('2026-11-09T{0}:01:00Z' -f $hour); duration_ms = 60000; examined_paths = @('src/app.ps1'); review_collected = $true
+                }
+                Request-ReviewAuthorityClaim -StoreRoot $store -CampaignId $script:CampaignId -RunId $runId -TargetLineage 'lin-001-fixture' -ObservedAt ('2026-11-09T{0}:00:00Z' -f $hour) | Out-Null
+                Publish-ReviewRunResultFact -StoreRoot $store -CampaignId $script:CampaignId -RunId $runId -Fact $round | Out-Null
+                Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $script:CampaignId -RunId $runId -TargetLineage 'lin-001-fixture' -Disposition released -ObservedAt ('2026-11-09T{0}:01:00Z' -f $hour) | Out-Null
+            }
+            if ($findings.Count -gt 0) {
+                $decision = Resolve-ReviewCampaignPauseDecision -Findings @() -RoundsUsed 2 -BudgetTotal 2
+                $stopA = New-ReviewCampaignPendingPauseFact -CampaignId $script:CampaignId -RunId 'run-launcher-round-09' -TargetDigest $digest -Decision $decision `
+                    -ObservedAt ([DateTimeOffset]::UtcNow.AddSeconds(-10).ToString('o')) -StopKind 'a-budget-spent' -StopReason 'budget-spent'
+                $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $store -Fact $stopA
+            }
+            return [pscustomobject]@{ root = $root; store = $store }
+        }
+    }
+
+    It 'the typed deferral of the last open finding is applied, the review has ended, no round starts: exit code 0' {
+        $project = script:New-LauncherRoundProject -Name 't020-ends' -FindingIds @($script:FindingA)
+        script:Invoke-LauncherTyped -Project $project -Text ('defer finding ' + $script:FindingA + ' to the next release')
+        @(script:Get-LauncherCaptures -Project $project).Count | Should -Be 1 -Because 'the hook captured the line bound to the open stop'
+        $run = script:Invoke-LauncherCli -Project $project
+        $run.Out | Should -Match ([regex]::Escape('Your answer to the review stop was recorded: defer finding ' + $script:FindingA + ' to the next release'))
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 0
+        (Get-ReviewCampaignLoopState -StoreRoot $project.store -CampaignId $script:CampaignId).ended_clean | Should -BeTrue
+        $run.Text | Should -Match 'the review of these files has ended clean' -Because 'the command says why no round started'
+        $run.ExitCode | Should -Be 0 -Because ('the command applied the line it was run for, and nothing failed: ' + $run.Text)
+    }
+
+    It 'the same command run again applies nothing and keeps its exit code 1 (pinned)' {
+        $project = script:New-LauncherRoundProject -Name 't020-again' -FindingIds @($script:FindingA)
+        script:Invoke-LauncherTyped -Project $project -Text ('defer finding ' + $script:FindingA + ' to the next release')
+        $null = script:Invoke-LauncherCli -Project $project
+        $run = script:Invoke-LauncherCli -Project $project
+        $run.Out | Should -Not -Match 'Your answer to the review stop was recorded'
+        $run.Text | Should -Match 'the review of these files has ended clean'
+        $run.ExitCode | Should -Be 1 -Because 'no line was applied by this run; a round asked for and not started is told by the exit code as before'
+    }
+
+    It 'with no typed line waiting, an ended review on the same files keeps exit code 1 (pinned)' {
+        $project = script:New-LauncherRoundProject -Name 't020-no-line'
+        $run = script:Invoke-LauncherCli -Project $project
+        $run.Text | Should -Match 'the review of these files has ended clean'
+        $run.ExitCode | Should -Be 1
+    }
+
+    It 'a line applied while another finding stays open keeps exit code 1: the review has not ended (pinned)' {
+        $project = script:New-LauncherRoundProject -Name 't020-one-left' -FindingIds @($script:FindingA, $script:FindingB)
+        script:Invoke-LauncherTyped -Project $project -Text ('defer finding ' + $script:FindingA + ' to the next release')
+        $run = script:Invoke-LauncherCli -Project $project
+        $run.Out | Should -Match 'Your answer to the review stop was recorded'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 1
+        $run.Text | Should -Match 'review-stop-open:a-budget-spent'
+        $run.ExitCode | Should -Be 1
+    }
+}
