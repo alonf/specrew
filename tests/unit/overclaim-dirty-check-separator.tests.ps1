@@ -2,7 +2,7 @@
 # closed iteration's canonical artifact. It compared git's forward-slash paths, turned into backslashes, with a
 # canonical list in forward slashes, so nothing ever matched and the check was inert on every platform.
 #
-# This suite exercises the same fixture as assertions 1 and 2 of tests/integration/validator-hardening-iteration2.ps1
+# This suite exercises the same fixture as assertions 1 and 2 of tests/integration/validator-hardening-iteration2-over-claim.ps1
 # through validate-governance.ps1 only: no specrew start, no update, no hooks. Each workspace is a temp-folder copy
 # of the files git does not ignore under the repository's .specrew, .squad and .github, and the feature-013 specs; the validator runs against it in a
 # child pwsh. Nothing outside the temp folder is written.

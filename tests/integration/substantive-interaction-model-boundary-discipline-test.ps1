@@ -91,7 +91,7 @@ try {
     $implementationCommitHash = (git -C $scratchRoot rev-parse HEAD)
 
     $failOutput = @(
-        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration 2>&1
+        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration -IncludeClosed 2>&1
     )
     if ($LASTEXITCODE -eq 0) {
         Write-Fail 'Expected bundled-boundary-advance failure when no implementation authorization exists.'
@@ -122,7 +122,7 @@ try {
 "@ | Add-Content -LiteralPath (Join-Path $scratchRoot '.squad\decisions.md') -Encoding UTF8
 
     $passOutput = @(
-        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration 2>&1
+        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration -IncludeClosed 2>&1
     )
     if ($LASTEXITCODE -ne 0) {
         Write-Fail 'Did not expect bundled-boundary-advance failure after adding the implementation authorization with populated Commit Reference.'
@@ -156,7 +156,7 @@ try {
 "@ | Add-Content -LiteralPath (Join-Path $scratchRoot '.squad\decisions.md') -Encoding UTF8
 
     $soloAuthPassOutput = @(
-        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration 2>&1
+        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration -IncludeClosed 2>&1
     )
     if ($LASTEXITCODE -ne 0) {
         Write-Fail 'Did not expect bundled-boundary-advance failure after adding solo review-boundary authorization.'
@@ -168,7 +168,7 @@ try {
     Invoke-GitCommit -RepoPath $scratchRoot -Message 'Feature 016 substantive-interaction-model iteration 001 retrospective boundary' -When '2026-05-14T01:04:00Z'
 
     $missingAuthFailOutput = @(
-        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration 2>&1
+        pwsh -NoProfile -ExecutionPolicy Bypass -File $validatorScript -ProjectPath $scratchRoot -IterationPath $fixtureIteration -IncludeClosed 2>&1
     )
     if ($LASTEXITCODE -eq 0) {
         Write-Fail 'Expected bundled-boundary-advance failure for retro boundary commit with missing Commit Reference authorization.'
