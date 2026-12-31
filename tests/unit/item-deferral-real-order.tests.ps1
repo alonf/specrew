@@ -20,6 +20,15 @@
 # a child did not take its zone. On Windows the zone is the machine's; the suite prints the machine's offset, and when the
 # machine is not 30 minutes or more east of UTC it says that this run does not show the east-of-UTC behaviour. The
 # assertions are the same in every zone.
+#
+# Feature 207 iteration 003 T023 (FR-102). On the published 0.40.0-beta45 the prompt hook said nothing about a line it had
+# captured, so the agent could not tell a captured line from a lost one and went to look for it in the store; the line is
+# written only at the turn's end, so the search found nothing and the agent searched again. The prompt hook now tells the
+# agent in one sentence that the line was captured, when it is written, and that there is nothing to look for. The cases
+# read that sentence by its words. It is for the agent, so it is not marked as a line the human must be shown, and it
+# does not say the line is recorded, because at the prompt it is not. It follows the host: where the host shows Specrew's
+# lines to the human, Specrew tells them the outcome itself; where it does not, the outcome is given to the agent, who
+# tells them. The dispatcher says which (--human-line shown | carried), from the host's binding.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
@@ -120,8 +129,10 @@ function Invoke-Hook {
     # The product's hook program with the arguments the dispatcher gives it; returns its lines without colour codes.
     param([string]$Root, $Conversation, [string]$Kind, [string]$MessageId = '', [string]$Text = '')
     $out = if ($Kind -eq 'prompt') {
+        # 003 T023: as the dispatcher gives it from each host's binding - Claude Code's names a field shown to the human, Codex's none.
+        $humanLine = if ($Conversation.HostKind -eq 'claude') { 'shown' } else { 'carried' }
         & pwsh -NoProfile -NonInteractive -File $provider --project-root $Root --host-kind $Conversation.HostKind --source-event UserPromptSubmit --transcript-path $Conversation.Transcript `
-            --last-user-message $Text --turn-origin typed-user --message-identity declared --message-id $MessageId --session-id $Conversation.Session 2>&1
+            --last-user-message $Text --turn-origin typed-user --message-identity declared --message-id $MessageId --session-id $Conversation.Session --human-line $humanLine 2>&1
     }
     else {
         & pwsh -NoProfile -NonInteractive -File $provider --event-json '{"hook_event_name":"Stop"}' --project-root $Root --host-kind $Conversation.HostKind --transcript-path $Conversation.Transcript `
@@ -185,6 +196,22 @@ try {
             $saidNotRecorded = @($promptOut | Where-Object { $_ -match 'WAS NOT RECORDED|was not recorded' })
             Assert-True ($refusedRows.Count -eq 0 -and $saidNotRecorded.Count -eq 0) ("$label the prompt hook refuses nothing and tells the human nothing was refused (refused rows: {0}; said: {1})" -f $refusedRows.Count, (($saidNotRecorded | Select-Object -First 1) -replace '^(.{0,160}).*$', '$1'))
 
+            # 003 T023 (FR-102): the one sentence for the agent, read by its words.
+            $captured = @($promptOut | Where-Object { $_ -match 'was captured' })
+            $sentence = if ($captured.Count -eq 1) { [string]$captured[0] } else { '' }
+            Assert-True ($captured.Count -eq 1) ("$label the prompt hook tells the agent once that the line was captured (lines that say so: {0})" -f $captured.Count)
+            Assert-True ($sentence.Contains("'$line'")) "$label the sentence names the line as the human typed it"
+            Assert-True ($sentence -match 'at the end of this turn') "$label the sentence says when the line is written: at the end of this turn"
+            Assert-True ($sentence -match 'do not need to look for it' -and $sentence -match 'check the store') "$label the sentence tells the agent that it need not look for the line or check the store"
+            Assert-True ($captured.Count -eq 1 -and -not $sentence.StartsWith('<<<SPECREW-VISIBLE-LINE>>>')) "$label the sentence is for the agent: it is not marked as a line the human must be shown"
+            Assert-True ($captured.Count -eq 1 -and $sentence -notmatch 'is recorded') "$label the sentence does not say the line is recorded, because at the prompt it is not"
+            if ($hostKind -eq 'claude') {
+                Assert-True ($sentence -match 'tells the human the outcome itself' -and $sentence -notmatch 'given to you') "$label on a host that shows Specrew's lines, the sentence says Specrew tells the human the outcome itself"
+            }
+            else {
+                Assert-True ($sentence -match 'given to you' -and $sentence -match 'Tell the human then' -and $sentence -notmatch 'tells the human the outcome itself') "$label on a host that does not show Specrew's lines, the sentence says the outcome is given to the agent, who tells the human"
+            }
+
             Add-HostRecord $conversation $messageId 'user' $line
             Add-HostRecord $conversation '' 'assistant' 'Noted.'
             $stopOut = Invoke-Hook -Root $root -Conversation $conversation -Kind stop
@@ -194,6 +221,10 @@ try {
             Assert-True ($afterStop.DeferEntries -eq 1) ("$label the decisions ledger holds one defer entry (found: {0})" -f $afterStop.DeferEntries)
             $saidRecorded = @($stopOut | Where-Object { $_ -match [regex]::Escape("your '$line' is recorded") })
             Assert-True ($saidRecorded.Count -ge 1) "$label the turn end tells the human the line is recorded"
+            Assert-True (@($stopOut | Where-Object { $_ -match 'was captured' }).Count -eq 0) "$label the turn end does not say again that the line was captured"
+            # Control: a later message that is no such line gets no such sentence.
+            $laterOut = Invoke-Hook -Root $root -Conversation $conversation -Kind prompt -MessageId ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 12)) -Text 'thank you'
+            Assert-True (@($laterOut | Where-Object { $_ -match 'was captured' }).Count -eq 0) "$label a later message that is no such line gets no such sentence"
         }
     }
 }

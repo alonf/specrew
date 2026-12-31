@@ -174,6 +174,37 @@ try {
     Assert-True ($s9a -match '"decision"\s*:\s*"block"' -and $s9a.Contains('drop finding F1')) "the turn end stops with the line (got '$s9a')"
     Assert-True ($s9b -notmatch '"decision"\s*:\s*"block"') "and only once (got '$s9b')"
 
+    Write-Host 'Case 9a (003 T023): the dispatcher tells the handover provider, at a message, whether the host shows Specrew''s lines to the human'
+    # The sentence the prompt step gives the agent for a captured line follows the host, and only the dispatcher holds the
+    # host's binding. A stub in the handover provider's place prints the arguments it was given.
+    $argsOf = { param([string]$HostKind, [string]$Payload)
+        $r = New-DispatcherProject
+        $scriptsDir = Join-Path $r '.specify\extensions\specrew-speckit\scripts'
+        [IO.File]::WriteAllText((Join-Path $scriptsDir 'stub-args.ps1'), "Write-Output ('ARGS ' + (`$args -join ' '))`nexit 0", [Text.UTF8Encoding]::new($false))
+        $only = [ordered]@{ schema_version = '1'; providers = @([ordered]@{ id = 'handover'; kind = 'inject'; events = @('UserPromptSubmit'); order = 40; budget_share = 1.0; command = 'stub-args.ps1' }) }
+        [IO.File]::WriteAllText((Join-Path $r '.specify\extensions\specrew-speckit\refocus-scopes.json'), ($only | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+        return (Invoke-Dispatcher -Root $r -Event 'UserPromptSubmit' -HostKind $HostKind -Payload $Payload)
+    }
+    $a9claude = & $argsOf 'claude' '{"session_id":"nrd-s","prompt":"carry on","prompt_id":"p9a","hook_event_name":"UserPromptSubmit"}'
+    $a9codex = & $argsOf 'codex' '{"session_id":"nrd-s","turn_id":"t9a","prompt":"carry on","hook_event_name":"UserPromptSubmit","permission_mode":"default","cwd":"x","model":"m","transcript_path":null}'
+    Assert-True ($a9claude -match 'ARGS .*--human-line shown') "on Claude, whose binding names a field shown to the human: shown (got '$a9claude')"
+    Assert-True ($a9codex -match 'ARGS .*--human-line carried') "on Codex, whose binding names none: carried (got '$a9codex')"
+
+    Write-Host 'Case 9a2 (003 T023): the sentence for a captured line says nothing about the host that is not so'
+    $fact9 = [pscustomobject]@{ fact_type = 'item-deferral'; verdict_text = 'defer task T002 to beta45' }
+    $waiting9 = @([pscustomobject]@{ fact = 'a.json'; outcome = 'pending'; reason = 'the message is not recorded yet' })
+    $say9 = { param([string]$HumanLine, $Outcomes = $waiting9, $Fact = $fact9)
+        try { return [string](Get-SpecrewTypedLineCapturedSentence -Fact $Fact -LandingOutcomes $Outcomes -HumanLine $HumanLine) } catch { return 'THREW: ' + $_.Exception.Message } }
+    $shown9 = & $say9 'shown'; $carried9 = & $say9 'carried'; $unknown9 = & $say9 ''
+    Assert-True ($shown9 -match 'was captured' -and $shown9 -match 'tells the human the outcome itself' -and $shown9 -notmatch 'given to you') "shown: Specrew tells the human itself (got '$shown9')"
+    Assert-True ($carried9 -match 'was captured' -and $carried9 -match 'given to you' -and $carried9 -match 'Tell the human then' -and $carried9 -notmatch 'tells the human the outcome itself') "carried: the outcome is given to the agent, who tells the human (got '$carried9')"
+    Assert-True ($unknown9 -match 'was captured' -and $unknown9 -notmatch 'tells the human the outcome itself' -and $unknown9 -notmatch 'given to you') "not told which: neither is claimed (got '$unknown9')"
+    Assert-True (@($shown9, $carried9, $unknown9 | Where-Object { $_ -match 'do not need to look for it' -and $_ -match 'check the store' -and $_ -match 'at the end of this turn' }).Count -eq 3) 'all three say when the line is written and that there is nothing to look for'
+    Assert-True ((& $say9 'shown' @([pscustomobject]@{ fact = 'a.json'; outcome = 'landed'; reason = '' })) -ceq '') 'a line the same prompt step already landed gets no such sentence: its own line speaks'
+    Assert-True ((& $say9 'shown' $waiting9 ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'fix'; verdict_text = 'fix finding F1' })) -ceq '') 'a fix line for a finding gets none'
+    $drop9 = & $say9 'carried' @() ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'drop'; verdict_text = 'drop finding F1' })
+    Assert-True ($drop9 -match "'drop finding F1' was captured" -and $drop9 -match 'when the review command next runs' -and $drop9 -match 'do not need to look for it') "a drop line for a finding gets it, with its own time (got '$drop9')"
+
     Write-Host 'Case 10 (DRIFT-039 a): a phrase for the boundary already approved is told so, never to send it again later'
     $r10 = New-ReportFixture
     $v10 = Get-Visible (Send-Prompt -Root $r10 -Text 'approved for tasks')

@@ -89,6 +89,19 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
             -MessageId $record.MessageId -SessionId 's1' -TurnOrigin 'typed-user' -TranscriptPath $record.TranscriptPath 2>&1
     }
 
+    # Feature 207 iteration 003 T023 (FR-102): the typed line through the product's own hook program at the prompt, in the
+    # hosts' real order (the prompt hook runs before the host writes the message's record); returns what the hook printed.
+    function script:Invoke-PromptHook([pscustomobject]$Project, [string]$Text) {
+        $earlier = Add-SpecrewTestTypedTranscriptRecord -Text 'hello'
+        $messageId = 'msg-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+        $out = & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'scripts/internal/specrew-handover-provider.ps1') --project-root $Project.root --host-kind claude `
+            --source-event UserPromptSubmit --transcript-path $earlier.TranscriptPath --last-user-message $Text --turn-origin typed-user --message-identity declared `
+            --message-id $messageId --session-id 's1' --human-line shown 2>&1
+        # The host writes the message's record after the prompt hook has run; the landing checks who typed the line from it.
+        $null = Add-SpecrewTestTypedTranscriptRecord -Text $Text -TranscriptPath $earlier.TranscriptPath -MessageId $messageId
+        return @($out | ForEach-Object { ([string]$_) -replace '\x1b\[[0-9;]*m', '' })
+    }
+
     # What the review command does before a launch: land the typed lines bound to the open stop.
     function script:Invoke-Landing([pscustomobject]$Project) {
         return Invoke-ReviewCampaignStopAnswerLanding -ProjectRoot $Project.root -StoreRoot $Project.store -CampaignId $script:CampaignId
@@ -124,6 +137,49 @@ Describe 'the typed stop lines reach the fact writers (FR-006, FR-011)' {
         [string]$disposition.answer | Should -BeExactly 'defer'
         [string]$disposition.argument | Should -BeExactly 'B5F-099'
         @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 0
+    }
+
+    # Feature 207 iteration 003 T023 (FR-102): a defer or drop line for a finding is acknowledged at the prompt. On the
+    # published 0.40.0-beta45 the prompt hook said nothing, and the agent searched the store for the line. The sentence is
+    # read by its words: the line as typed, when it is written, and that there is nothing to look for.
+    It 'a <Name> line for a finding is acknowledged at the prompt in one sentence: captured, written when the review command next runs, nothing to look for' -ForEach @(
+        @{ Name = 'defer'; Line = 'defer finding finding-0123456789abcdef to B5F-099' }
+        @{ Name = 'drop'; Line = 'drop finding finding-0123456789abcdef' }
+    ) {
+        $project = script:New-AnswerProject -Name ('ack-' + $Name) -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        $said = script:Invoke-PromptHook -Project $project -Text $Line
+        $captured = @($said | Where-Object { $_ -match 'was captured' })
+        $captured.Count | Should -Be 1 -Because ("the prompt hook tells the agent once that the line was captured (it printed: {0})" -f ($said -join ' / '))
+        $sentence = [string]$captured[0]
+        $sentence.Contains("'$Line'") | Should -BeTrue -Because 'the sentence names the line as the human typed it'
+        $sentence | Should -Match 'when the review command next runs' -Because 'the sentence says when the line is written'
+        $sentence | Should -Match 'do not need to look for it'
+        $sentence | Should -Match 'check the store'
+        $sentence.StartsWith('<<<SPECREW-VISIBLE-LINE>>>') | Should -BeFalse -Because 'the sentence is for the agent, not a line the human must be shown'
+        $sentence | Should -Not -Match 'is recorded' -Because 'at the prompt the line is not recorded yet'
+        # The capture is as before: bound to the open stop, and the next launch lands it.
+        $null = script:Invoke-Landing -Project $project
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $project.store -CampaignId $script:CampaignId).Count | Should -Be 0 -Because 'the line still lands at the next launch'
+    }
+
+    It 'a line that is no deferral and no drop gets no such sentence: <Name>' -ForEach @(
+        @{ Name = 'a fix line for a finding'; Line = 'fix finding finding-0123456789abcdef' }
+        @{ Name = 'an ordinary message'; Line = 'please carry on' }
+    ) {
+        $project = script:New-AnswerProject -Name ('noack-' + ($Name -replace '[^a-z]', '')) -Kind 'a-budget-spent' -Reason 'budget-spent'
+        script:Add-AnswerOpenFinding -Project $project
+        $said = script:Invoke-PromptHook -Project $project -Text $Line
+        @($said | Where-Object { $_ -match 'was captured' }).Count | Should -Be 0
+    }
+
+    It 'a defer line for a finding typed with no review stop waiting is not said to be captured' {
+        $root = Join-Path $TestDrive 'ack-no-stop'
+        New-Item -ItemType Directory -Path (Join-Path $root '.specrew'), (Join-Path $root 'specs/001-fixture/iterations/001') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $root '.specrew/config.yml') -Value "specrew_version: `"0.40.0`"`nbootstrap_mode: `"fixture`"" -Encoding UTF8
+        $null = & git init -q -b 001-fixture $root 2>&1
+        $said = script:Invoke-PromptHook -Project ([pscustomobject]@{ root = $root; store = (Join-Path $root '.specrew/review/authority') }) -Text 'defer finding finding-0123456789abcdef to B5F-099'
+        @($said | Where-Object { $_ -match 'was captured' }).Count | Should -Be 0 -Because 'nothing was captured, so nothing is said to be'
     }
 
     It 'free text at stop (c) is its answer: the stop closes' {
