@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 17
-**Resolution rate**: 94% (16/17 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-017, records; DRIFT-002 by the plan
+**Total drift events**: 18
+**Resolution rate**: 94% (17/18 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-018, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -679,6 +679,146 @@ DRIFT-005 open, an observation for the reviewer session)
   the crew's miss is the lifecycle lanes before any push that touches the dispatcher, the deployer or the
   handover provider.
 - **Effort**: 1.25, as planned; the fourth part and the walk correction are inside it.
+
+### DRIFT-018 — 003 T027: a line just typed no longer sends the look-up to the whole conversation file; three typed deferrals that did not land, and what the crew's own neighbour suites caught before a push (records, iteration 3)
+
+- **What happened first**: on 2026-12-31 the maintainer typed three deferral lines in the crew's window, for task
+  T019 (18:50 UTC, while a turn was running), task T021 (19:09 UTC) and requirement FR-099 (20:04 UTC). Each was
+  captured and none was written to the decisions ledger. From the first one on, every hook run in this project
+  ran into its time limit: the landing looked for the message in the whole conversation file, 525 MB, at about a
+  minute for each read. The maintainer moved the three captures out of the project himself at about 20:15 UTC and
+  the hooks came back. He typed the first line again at 20:18 UTC at an idle moment, on the crew's word that it
+  would then be written at the turn's end. It was captured, it was not written, and the hooks stalled again.
+  That capture was still in the store when this entry was written. The crew changed nothing in the store. The three lines wait for this fix and for
+  an advance of the pinned engine, which is the maintainer's, and are needed before the review record. While a
+  capture waits in the store the crew launches no review round and crosses no boundary.
+- **A finding about the host, not a slip** (the reviewer session's ruling): Claude Code stops a prompt hook after
+  30 seconds where the hook's settings name no limit, and throws its output away. The session's own file shows
+  it, as cancelled-hook records with a limit of 30000 milliseconds. With the output goes the line that ties the
+  message to its prompt event, and from then on the message can be proven only from the whole file. The crew had
+  told the reviewer session that a deferral typed at an idle moment would cost one stopped step and be written at
+  the turn's end from the tail. That was said from reading and was wrong; the reviewer session had accepted it
+  from reading too.
+- **This worktree's hook settings are old**: written on 2 Dec, they name no limit, so the host's 30 seconds
+  apply. The product has named 90 seconds for all four events since `1eddaaf7b` (13 Dec), and the module installed
+  for this worktree is 0.40.0-beta41, from before that. Bringing the settings up to date is the maintainer's
+  item, in one step with the pin advance; the reviewer session carries it.
+- **The pinned engine cannot write a typed deferral east of UTC**: the pin is at `41b99bfc5` (24 Dec) and lacks
+  `eebc63752` (27 Dec), which reads the capture's time as an instant. On the pin a fresh capture looks two hours
+  old at UTC+2, in any session. So a new, short session would not have helped either.
+- **A read-only probe of the four lines**: one process, the pinned engine's look-up with nothing stored, on a copy
+  of the authority folder in the crew's scratch area. The copy was unchanged afterwards, and so were the home
+  hook files. The line typed again: found in the tail in 1.3 seconds, but only through its reservation, which a
+  part of the file may not accept; from the whole file it is accepted as typed by the human in 62.2 seconds. The
+  lines for T021 and FR-099: not in the tail; accepted from the whole file in 65.6 and 59.4 seconds, matched by
+  the message id alone. The first line, typed while a turn was running: not found at all, after 130.3 seconds and
+  two whole reads. One whole read of that file is about 0.12 seconds for each megabyte on this machine.
+- **The queued line, a finding of its own for the bug list**: a message typed while a turn runs has no user record
+  in Claude Code's file. Its record is an attachment of the type `queued_command`, with no prompt id. The pinned
+  engine does not find such a message, in the tail or in the whole file. On this tip, case 27 of
+  `tests/unit/cited-turn-proof.tests.ps1` finds one in the tail when the hook's output is recorded under it. Not
+  shown: one whose hook output was lost, and one that lies before the tail.
+- **What was built**, in five parts, each red first; the counts are in this folder's quality evidence.
+  (1) After a miss in the tail the look-up reads the whole file only when the message could lie before the tail:
+  the time its first ledger row reserved it at is not later than the time of the tail's first record, in UTC,
+  equal counted as older (`a7e2a6ba9`, `990637ce7`). (2) The message's own step does not try to land the capture
+  it has just made; the turn's end lands it (`04466d163`, `9f7747e40`). (3) Where the rule spared the whole file
+  for the cited message and the message ID then reaches any record, the whole file is read for the cited message
+  after all and its answer comes first (`d78498ad0`, `55b08a9bc`). (4) The stored proof's version covers the new
+  deciding function and the time reader it uses (`5e89b770b`, `e8c333617`). (5) The rule applies only to a first
+  ledger row that the message's own prompt step wrote, with a census case that holds who may write such a row
+  (`4b0dca8b8`, `7c5bd3d9c`, the guard's comment in `684aca539`).
+- **Two choices in part 1**, accepted by the reviewer session: the tail's first time is taken from the first
+  record that is not an attachment, because an attachment carries the time of what it reports; and a tail that
+  holds a candidate it may not accept from a part of the file is not a miss, so the whole file is still read for
+  it. A line whose hook output was lost is therefore still looked for in the whole file, as before T027.
+- **The crew's miss, caught by its own neighbour suites before a push**: after the first four commits
+  `tests/unit/authorization-consumers.Tests.ps1` was red in 3 of 65, in the cases of feature 203 T020 (the exact
+  cited message is looked for in the whole file before a record found through the message ID is taken). The rule
+  as first built went on to the message ID where it had spared the whole file, and a later message typed under
+  the same prompt ID in the tail was taken for the cited one. The crew had called the rule's limit "on the safe
+  side" to the reviewer session from reading, and the reviewer session had accepted it from reading. From here
+  on, for the sender check, "safe side" is accepted only with the case that holds it. Part 3 closes the hole;
+  cases 25g and 25h hold the property as the reviewer session worded it: the look-up's answer is the answer of
+  the look-up before T027, or "not found", never another record.
+- **Who writes a turn's ledger row**, read from the code for the reviewer session. One function appends every
+  row that carries a turn. Its callers: the typed-authority capture, which reserves a message before anything is
+  recorded for it and then adds a row for what was recorded, at a prompt step with the prompt event's id and at
+  a turn's end without it; the turn end's recovery of a typed act; and the boundary verdict capture, which
+  registers a verdict it read from a transcript entry under the event of the hook run that read it. One
+  observation writer adds a row with the turn and no transcript path.
+- **A row written later for an older message, a finding of its own**: the boundary verdict capture also runs at a
+  prompt step. There it reads the transcript, where the message being submitted is not written yet, so an entry
+  it finds is an older message, and its row carries a prompt-step event and a time later than that message's.
+  The rule as first built would have trusted that time. Part 5 excludes the row by a field, not by a clock. Not
+  checked: whether that row's turn identity always equals the key the message's own prompt step reserved, in
+  which case the row is a turn's first row only for a message whose own step reserved nothing.
+- **The rule's form now** (the reviewer session's ruling of 2026-12-31): it applies only to a first row that has
+  one of the six prompt-step event names and carries a prompt event id. The id is made in the hook run of the
+  message being submitted, so only a row that carries it is known to have been written in the message's own
+  step. Every other first row, known or not, reads the whole file as before. No test fixture was changed: the
+  three red cases of the consumers suite are green as they stand, which shows that rows of the older shape keep
+  the old behaviour. FR-108 in spec.md has one sentence more that says so; it narrows what the requirement saves
+  and widens nothing.
+- **Where T027 saves, and where it does not**: it saves where the hook is given a prompt event id, which today is
+  Claude Code. It does not save on a host whose hook is given no such id, nor for rows written before the id
+  existed; both read the whole file as before. It also does not save a line whose hook output was lost.
+- **The limit that stands**, held by case 25h: the message lies before the tail, its own row was written after
+  the tail's first record, and nothing under its prompt ID is in the tail. In a real conversation that needs the
+  tail to begin in the seconds between the host's stamp on the message and the hook's reservation of it. The
+  message is then not found and nothing else is taken for it. What the human sees: the line waits, and after 30
+  minutes it is refused with the words that ask them to type it again. The crew made no guess at how long the
+  hook's delay is.
+- **The guard and what it cannot see**: case 29 reads the product's code and holds that the ledger's one row
+  writer is handed a prompt event id only by the typed-authority capture, and that the capture is handed one only
+  by the prompt step's call. With the id added to a third call on a scratch branch the case went red. It does
+  not see a row appended by code that names neither the ledger's path function nor the file.
+- **An older message with the same words, found by the real-order suite**: before part 2, in a conversation
+  longer than the tail, with an older message of the same words before the tail and no time readable in the
+  tail, the message's own step wrote the new line on the strength of the older record, before the host had
+  recorded the new message. Part 2 closes that at the message step. What stands open, from the crew's reading of
+  the code and not run: at a turn's end or a later run the newest reservation is claimed first, so the new
+  message's own record takes it when that record exists; an older record with the same words can take it only
+  when the host never wrote the new message and the look-up reads the whole file. The reviewer session has it;
+  the crew does not fix it on its own.
+- **No stored proof is written by the landing**: it looks the message up with nothing stored. The reviewer
+  session accepted that and nothing was changed.
+- **Seen in the look-up's row filter, at rest**: it takes any line with the turn, whatever the line's kind. The
+  observation row carries no transcript path, so it is never the row the message is read from; it can be the
+  turn's last row, which is used only for the host when a caller names none, and it names the same host.
+- **An approval typed while a capture waits** (read from the code for the reviewer session, not run): it is
+  stored at the message, before the step that stalls. It is checked where it is used. A message with a ledger
+  row and no hook output is looked for in the whole file, so its use is delayed where a script uses it, and it is
+  not usable from inside a hook at that size. T027 does not change this case.
+- **Four additions wait for the maintainer's word, and none is built**: a time bound on the look-up; a way out,
+  without the human's hand in the store, for a capture that can never be checked; the prompt step printing its
+  event line first, so that a stopped step still ties the message; and a line at session start when a project's
+  deployed hook limit is under the engine's own budget. The CI speed crew's run on `434bb9a95`, with a 400 MB
+  conversation and the 90-second limit, showed the engine's own 45-second budget cutting every step, with
+  nothing visible to the human in eight hook runs.
+- **Two real-host cases for T023** were offered by the crew that owns the driver and are committed unchanged with
+  their rows in `tests/real-host/cases/207/README.md`. They are not among T018's three cases; the reviewer
+  session rules what they count as.
+- **A wrong row in the pushed plan, corrected here**: T023's row in the plan table carried its "done" in the
+  agent column and its 1.25 in the verdict column since `434bb9a95`. The row now reads done, by Claude, at 1.25.
+- **Checks**: on the committed tree at `7c5bd3d9c`, 24 neighbour suites and the 16 of the structural set, 40 green of
+  40; on `684aca539`, a comment-only commit, the proof suite and the structural set again, 17 green of 17; in the
+  review layout at `684aca539` the three lifecycle lanes, each alone and one after the other, all exit 0. The
+  home hook files were hashed before and after every run and were unchanged. The counts for each part are in
+  this folder's quality evidence.
+- **Not run locally**: the five suites that start real host programs, the public review command's suite, and any
+  Codex run. No Linux subset: no path, launch or line ending handling changed.
+- **Left behind by the crew, nothing removed**: the temporary homes and the layout clone of these runs in the
+  temp folder, the probe's copy of the authority folder in the scratch area, and the scratch commits in the
+  crew's scratch clone.
+- **Class closure**: CLOSED for a line typed in a conversation longer than the tail whose prompt step was given a
+  prompt event id: cases 25b and 26 fail if that step reads the whole file again, case 29 fails if another
+  writer copies the id into a row written at another time, and cases 25g to 25k fail if the rule answers with
+  another record or trusts a row that is not the prompt step's own. NOT closed, and named above: a line whose
+  hook output was lost, the queued line, and a capture that can never be checked; the four additions cover
+  those and wait for the maintainer.
+- **Effort**: 1.0 against 0.5 planned. The planned half point is left as it is in the plan row. The second half
+  is part 3, part 5 and the guard, which the plan did not foresee.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -755,7 +755,11 @@ exists. T019 and T021 are not built in this iteration.
   counted as older; where no time can be read from the tail, the whole file is read as today. The report says
   whether a landed deferral's later checks are cheap after this, or whether the landing should write a proof once
   the line has landed; that is not changed without the reviewer session. Verify: the new cases, the authority and
-  handover suites, the item-deferral suite in the real order, the structural set. (Trace: FR-108)
+  handover suites, the item-deferral suite in the real order, the structural set. (Trace: FR-108) **As built**
+  (DRIFT-018, the reviewer session's rulings of 2026-12-31): the message's own step does not try to land the
+  capture it has just made; where the rule spared the whole file and the message ID then reaches a record, the
+  whole file is read for the cited message first; and the rule applies only to a first ledger row that the
+  message's own prompt step wrote, every other row reading the whole file as before.
 
 T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
 This crew does not run that measurement.

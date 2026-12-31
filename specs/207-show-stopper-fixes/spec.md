@@ -1260,7 +1260,11 @@ is the fuller statement, and where the two differ the difference is an error of 
   look-up MUST read the whole file only when the message could be older than the tail: when the capture's own
   time is not later than the time of the first record in the tail, compared in UTC from the records' own
   timestamps, with equal times counted as older. Where no time can be read from the tail, the whole file is read
-  as today. The only error this can make is a miss that waits for the next run, never an acceptance.
+  as today. The only error this can make is a miss that waits for the next run, never an acceptance. The whole
+  file is also read, as before this requirement, for every first ledger row that is not the prompt step's own
+  row for that message, which is a row with a prompt-step event that carries the prompt event's id (the reviewer
+  session's ruling of 2026-12-31, DRIFT-018 of iteration 3); this narrows what the requirement saves and widens
+  nothing it allows.
 
 ### Traceability & Governance Requirements *(mandatory)*
 

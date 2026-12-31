@@ -88,3 +88,25 @@ They are recorded here when measured.
   `f203-i001-t008-suites-b` 540 of 870, `f207-i002-suites` 470 of 720 and `f203-i002-capture-line` 178 of 600.
   The home hook files were hashed before and after every run: unchanged. Not run locally: the five suites that
   start real host programs, the public review command's suite, and any Codex run.
+- **T027, run on 2026-12-31 and in the first hour of 2027-01-01**, five parts, each red first, every run with a
+  temporary home. Parts 1 and 2 were counted in the crew's scratch clone on the same changes as commits, parts 3
+  to 5 on the commits themselves. Part 1, the look-up rule: `tests/unit/cited-turn-proof.tests.ps1` 1 red of 73
+  on `a7e2a6ba9`; 73 of 73 on `990637ce7`, with `tests/unit/item-deferral-real-order.tests.ps1` 90 of 90. Part
+  2, the message's own step does not land the capture it has just made: 4 red of 78 and 4 red of 97 in those two
+  suites on `04466d163`; 78 of 78 and 97 of 97 on `9f7747e40`. The neighbour run on `9f7747e40` was red in one
+  suite, `tests/unit/authorization-consumers.Tests.ps1`, 3 of 65; the other 19 neighbours and the structural
+  set were green. Part 3, the cited message before a record found through the message ID: the proof suite 2 red
+  of 82 on `d78498ad0`; 82 of 82 on `55b08a9bc`, with the consumers suite still red in 2 of 65. Part 4, the
+  stored proof's version: 2 red of 85 on `5e89b770b`; 85 of 85 on `e8c333617`, with
+  `tests/unit/cited-typed-act-proof.tests.ps1` 73 of 73. Part 5, the rule applies only to the prompt step's own
+  row, with the guard: 2 red of 94 on `4b0dca8b8`; 94 of 94 on `7c5bd3d9c`, and the consumers suite 65 of 65
+  with no change to it. The guard was tried on a scratch branch with the id added to a third call: 1 red of 94.
+  On the committed tree at `7c5bd3d9c`: the 20 neighbours, four more suites whose conversations are longer than
+  the tail (`tests/unit/review-launch-verdict-sender.Tests.ps1`,
+  `tests/integration/workshop-typed-turn-authority.tests.ps1`, `tests/unit/review-launch-legacy-grant.tests.ps1`
+  and `tests/unit/hook-transcript-tail.tests.ps1`) and the structural set, 40 green of 40. On `684aca539`, a
+  comment-only commit: the proof suite and the structural set, 17 green of 17. In the review layout at
+  `684aca539`, each lane alone, one after the other, with a redirected home, all exit 0: `f207-i002-walk` 507
+  seconds of 1500, `f207-i002-walk-older` 477 of 1500 and `f207-i002-walk-moved` 511 of 1320. The home hook
+  files were hashed before and after every run: unchanged. Not run locally: the five suites that start real
+  host programs, the public review command's suite, and any Codex run.
