@@ -708,8 +708,10 @@ exists. T019 and T021 are not built in this iteration.
   to look for or check in the store; the test reads the wording, not only that a sentence is there. Nothing is
   applied in the prompt step, and the check of who sent the message stays where it is. (3) A line that was
   written does not stop the turn's end: shown in the visible field where the host has one, carried to the next
-  message's context where it has none. A line that could not be written still stops it. No gate, form, typed line
-  or refusal is added. The report names every notice this changes on Claude, and says whether approval lines take
+  message's context where it has none. A line that could not be written still stops it where the agent has not
+  been given it. (Corrected on 2026-12-31, iteration 3 DRIFT-017: on a host that shows the line, one said at a
+  message stops nothing, and one that first arises at the turn's end is shown and stops once. This became a
+  fourth part, red first, inside the task's size.) No gate, form, typed line or refusal is added. The report names every notice this changes on Claude, and says whether approval lines take
   the same late route; they are not changed here. Projects receive the corrected command when they update,
   because an update deploys the hooks again. Accepted when one typed deferral on Claude costs one prompt step,
   one short reply and one turn-end run, the agent is given no reason to search, and the human sees the recorded

@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 16
-**Resolution rate**: 94% (15/16 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-016, records; DRIFT-002 by the plan
+**Total drift events**: 17
+**Resolution rate**: 94% (16/17 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-017, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -592,6 +592,93 @@ DRIFT-005 open, an observation for the reviewer session)
   plans and here. That a decision given in plain words still needs one typed line per moved item is noted by the
   reviewer session for the next beta's proposal.
 - **Effort**: none for the records. The three tasks carry their own.
+
+### DRIFT-017 — 003 T023: a typed line is acknowledged at the message and shown without a forced reply; a red push on the way, and a ruling that changed (records, iteration 3)
+
+- **What was built**, in four parts, each red first. (1) The deployed hook command carries the field a host shows
+  to the human (`ebaac32de`, `40b4ca68d`). (2) When a deferral, or a defer or drop line for a finding, is
+  captured, the agent is told at the message in one sentence that it was captured, when it is written, and that
+  there is nothing to look for or check in the store (`8ceada80a`, `0cdf62a3d`). (3) A line that reports
+  something written no longer stops the turn's end (`9105de2ec`, `9aa5fc1d9`). (4) On a host that shows
+  Specrew's lines, a line that recorded nothing and first arises at the turn's end is shown and still stops it
+  once (`9fdc6a1f4`, `a58212464`). The counts are in this folder's quality evidence.
+- **The red push**: part 1 was pushed at `40b4ca68d` and Specrew CI was red on it (run 52998809205; Test and
+  Cross-Platform Validation were green). Two lifecycle walks failed on Claude Code's record shape at the plan
+  stage, with "the turn-end hook has the agent tell the human that the choice's words approved nothing, and that
+  nothing is lost (blocked 0 time(s))". Both run `tests/integration/lifecycle-walk-layer1.tests.ps1`. The walk
+  held one stop there on every host. That stop existed on Claude only because the deployed command lacked the
+  field: the line waited for the turn's end and the agent repeated it. With the field packed, the same line is
+  shown at the message.
+- **The crew's miss**: three lanes were run before that push and the lifecycle lanes were judged untouched. They
+  run the deployed command, so they were touched. From here on a change to the hook dispatcher, the hook deployer
+  or the handover provider runs the three lifecycle lanes before a push. The reviewer session adopted the same
+  rule for its own reading.
+- **The ruling, and how it changed**: the reviewer session had ruled for T023 that a refusal keeps its stop, and
+  after the red run it first ruled that a line that recorded nothing is shown and still stops the turn's end
+  once, on every host. The crew then named one fact: on a host with the field, a line said at a message is
+  shown to the human and is in the model's context in the same output (case 8 of
+  `tests/unit/not-recorded-report.Tests.ps1` held it). A stop at that turn's end would carry no news and would
+  cost a forced reply and a second turn-end run. The reviewer session changed its ruling on that fact, on
+  2026-12-31: **the turn's end is stopped for a line that recorded nothing only when the agent has not been given
+  it.** A line said at a message on a host with the field stops nothing. A line that first arises at the turn's
+  end stops once on any host, and on a host with the field it is also shown. A host with no field is unchanged. A
+  line that was written never stops. FR-102's sentence in spec.md is corrected to this.
+- **Tests that held the old behaviour, with the old and the new expectation**. The walk's Claude leg at the plan
+  stage: before, one stop whose words say that no crossing is pending and nothing is lost; now, that line in the
+  field at the choice's message, the same line word for word in the context the model gets, and no stop. The
+  Codex leg keeps its one stop. The number of stops is read from the host's own file, never from its name. No
+  other suite held a stop for a line refused at a message. Part 1's own case, "a line for the human raises no
+  block at the turn end", split in two: a line that was written ends the turn with no stop; a line that was not
+  written stops it, with the line in the field.
+- **A case the ruling rests on**, added at the reviewer session's request: through the deployed command with
+  its packed settings, a line refused at a message is the field's text and is in the model's context, in one
+  output, and that turn's end is neither stopped for it nor shows it again.
+- **Which notices change on Claude Code**, from the published 0.40.0-beta45 to this tip. Every notice that a
+  typed line recorded nothing, said at a message: before, held for the turn's end, where the agent was stopped
+  and repeated it; now, shown to the human at the message and given to the agent there, with no stop. The
+  sentence that a deferral is recorded: before, a stop at the turn's end; now, shown at the turn's end with no
+  stop. A deferral refused at the turn's end: before, a stop that said the host cannot show the line and asked
+  the agent to repeat it word for word; now, shown to the human, and one stop that tells the agent the human has
+  been shown it and that it recorded nothing. New at the message: the one sentence to the agent for a captured
+  line. On a host with no field, one thing changes: the recorded sentence no longer stops the turn's end and is
+  given with the next message.
+- **The sentence follows the host** (the reviewer session's correction): where the host shows Specrew's lines it
+  says Specrew tells the human the outcome; where it shows none it says the outcome is given to the agent, who
+  tells the human. The dispatcher tells the handover provider which it is, from the host's binding. The agent is
+  never told something about the host that is not so.
+- **Where a waiting note is kept, and when it is cleared**: in the project's runtime folder, in a file keyed by
+  the host alone, not by the session. A session that ends or is compacted before the next message does not lose
+  it; the next message of that host in the project gets it once, in whichever session it comes, under a lead line
+  that asks the agent to tell the human, and the file is removed then. The decision itself is in the decisions
+  ledger either way. The list of lines that count as written starts with one sentence, the landed deferral; the
+  code's comment says that each addition is a decision of its own.
+- **A named weakness, covered**: on a tree before part 3 the new "turn end is not stopped" assertions for a
+  written line pass, because that tree does not know the new marker. The old behaviour is shown by the real-order
+  suite together with the existing case 9. The test file's comment says so.
+- **Approval lines do not take the late route** (read from the code, nothing changed): a boundary approval, a
+  partial sign-off, an allowance reset and a decision to stop are stored at the message, and who typed them is
+  checked where they are used, inside the agent's own command, never at the turn's end with a forced reply. A
+  boundary approval is acknowledged at the message; the other three are stored without a word there. The reviewer
+  session keeps that for the next beta's proposal.
+- **The push on top of the red one**: the maintainer's words, typed in the crew's window at about 19:14 local on
+  2026-12-31: "You may push the correction of T023 on top of the red push 40b4ca68d, once the lifecycle lanes are
+  green locally". The reviewer session had asked for one push that brings the branch back to green, holding the
+  walk correction, parts 2 to 4, the scope-change records and these records. The word covers that push and
+  nothing after it.
+- **Not yet shown on a real host**: the task is accepted when one typed deferral on Claude Code costs one
+  message step, one short reply and one turn-end run, and the human sees the recorded sentence without the agent
+  repeating it. The suites hold each piece through the dispatcher and the deployed command. The whole on a real
+  host is the CI speed crew's walk, which gets this tip.
+- **Not run locally**: the five suites that start real host programs, the public review command's suite, and any
+  Codex run. No Linux subset: no path, launch or line ending handling changed.
+- **Left behind by the crew, nothing removed**: the temporary homes and the layout clone of these runs in the
+  temp folder, and the scratch commits in the crew's scratch clone.
+- **Class closure**: CLOSED for FR-102 as corrected. The walk now reads what a host shows from the host's own
+  file, so a host that gains or loses a visible field changes the walk's expectation with it, and the
+  deployed-command case fails if a line refused at a message stops reaching the model. The practice that closes
+  the crew's miss is the lifecycle lanes before any push that touches the dispatcher, the deployer or the
+  handover provider.
+- **Effort**: 1.25, as planned; the fourth part and the walk correction are inside it.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -1215,9 +1215,14 @@ is the fuller statement, and where the two differ the difference is an error of 
   check the store. The line is written where it is written today, after the check of who sent the message;
   nothing is applied in the prompt step. A line that was written MUST NOT stop the turn's end: on a host with a
   field that is shown to the human it is shown there, and on a host without one it is carried to the context of
-  the next message. A line that could not be written still stops the turn's end, so that the human learns that
-  nothing was deferred. The deployed hook command MUST carry the host's visible field. No gate, form, typed line
-  or refusal is added.
+  the next message. A line that could not be written, and that the agent has not been given, still stops the
+  turn's end, so that the agent does not go on as if the line counted. On a host that shows the line to the
+  human, a line said at a message is in that field and in the agent's context in one output and stops nothing,
+  and a line that first arises at the turn's end is shown and stops it once. On a host that shows none, every
+  such line stops the turn's end as before, and the human learns from the agent that nothing was deferred. (This
+  sentence was corrected on 2026-12-31 by the reviewer session's ruling, iteration 3 DRIFT-017. It had read: a
+  line that could not be written still stops the turn's end.) The deployed hook command MUST carry the host's
+  visible field. No gate, form, typed line or refusal is added.
 - **FR-103** (the same decision, the second fix, its record): Every hook run MUST append one line to a runtime
   file in the project: the event, the host, the session id, the whole run's time, the time before the providers,
   each provider's id with its time and how it ended, the budget, and whether the budget was used up. The line

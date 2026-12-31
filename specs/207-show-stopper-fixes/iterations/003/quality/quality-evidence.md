@@ -69,3 +69,22 @@ They are recorded here when measured.
   the other, with a redirected home: `f207-i001-turns`, which holds the suite, exit 0 in 719 seconds of 1260;
   `f203-i001-carried` 267 of 570; `f203-i001-t008-suites-c` 301 of 480; `f203-i001-suites` 922 of
   1620. The last three hold the suites that run the hook deployer, which are not run outside a redirected home.
+- **T023, run on 2026-12-31**, four parts, each red first, the counts taken on the same changes as commits in the
+  crew's scratch clone with a temporary home. Part 1, the deployed command carries the visible field:
+  `tests/integration/stopblock-deployed-binding.tests.ps1` 8 red of 42 on `ebaac32de`, 42 of 42 on
+  `40b4ca68d`. Part 2, the sentence at the message: 53 red of 259 on `8ceada80a`
+  (`tests/unit/item-deferral-real-order.tests.ps1` 42 of 84, `tests/unit/not-recorded-report.Tests.ps1` 9 of 30,
+  `tests/unit/review-stop-answers.Tests.ps1` 2 of 145); all green on `0cdf62a3d`. Part 3, a line that was
+  written does not stop the turn's end: 15 red of 139 on `9105de2ec` (9 of 49 and 6 of 90); 49 of 49 and 90 of
+  90 on `9aa5fc1d9`. Part 4, a line that recorded nothing and first arises at the turn's end still stops it on a
+  host that shows it: 5 red of 110 on `9fdc6a1f4` (2 of 52 and 3 of 58); 52 of 52 and 58 of 58 on
+  `a58212464`, with the stop-answers suite 145 of 145. A test-only commit (`4d5f50c02`) corrects the lifecycle
+  walk's plan stop and adds the deployed-command case for a line refused at a message; the walk passed 172 of 172
+  with it. On the committed tree at `a58212464`: the structural set 16 of 16 and six suites that drive the
+  dispatcher, 22 green of 22. In the review layout at that commit, each lane alone,
+  one after the other, with a redirected home, all exit 0: the three lifecycle lanes `f207-i002-walk` 777 seconds
+  of 1500, `f207-i002-walk-older` 592 of 1500 and `f207-i002-walk-moved` 609 of 1320; then `f203-i001-suites`
+  936 of 1620, `f203-i001-carried` 257 of 570, `f207-i001-turns` 652 of 1260, `f207-i001-suites` 416 of 1200,
+  `f203-i001-t008-suites-b` 540 of 870, `f207-i002-suites` 470 of 720 and `f203-i002-capture-line` 178 of 600.
+  The home hook files were hashed before and after every run: unchanged. Not run locally: the five suites that
+  start real host programs, the public review command's suite, and any Codex run.
