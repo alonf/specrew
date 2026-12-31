@@ -221,6 +221,9 @@ try {
             Assert-True ($afterStop.DeferEntries -eq 1) ("$label the decisions ledger holds one defer entry (found: {0})" -f $afterStop.DeferEntries)
             $saidRecorded = @($stopOut | Where-Object { $_ -match [regex]::Escape("your '$line' is recorded") })
             Assert-True ($saidRecorded.Count -ge 1) "$label the turn end tells the human the line is recorded"
+            # 003 T023 (FR-102): the recorded line is marked as a note, which never stops a turn's end, and not as a line
+            # that reports something lost.
+            Assert-True ($saidRecorded.Count -ge 1 -and ([string]$saidRecorded[0]).StartsWith('<<<SPECREW-VISIBLE-NOTE>>>')) ("$label the recorded line is marked as a note (it starts: {0})" -f $(if ($saidRecorded.Count -ge 1) { ([string]$saidRecorded[0]).Substring(0, [Math]::Min(30, ([string]$saidRecorded[0]).Length)) } else { 'nothing' }))
             Assert-True (@($stopOut | Where-Object { $_ -match 'was captured' }).Count -eq 0) "$label the turn end does not say again that the line was captured"
             # Control: a later message that is no such line gets no such sentence.
             $laterOut = Invoke-Hook -Root $root -Conversation $conversation -Kind prompt -MessageId ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 12)) -Text 'thank you'

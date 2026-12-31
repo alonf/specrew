@@ -15,7 +15,8 @@
 # Mutations that turn this file red: drop the router's report (cases 1 to 4); drop a reason's own words (cases 1 to 4);
 # drop the store check (case 5); report `already-recorded` (case 6); stop marking the visible lines (case 7); drop the
 # dispatcher's visible field (case 8); keep the line as context only on a host with no visible field (case 9); block more
-# than once for one line (case 9); tell a boundary already approved to send it again (case 10); write the old confirmation or
+# than once for one line (case 9); stop the turn's end for a line that was written, or lose it (cases 9b to 9g); let a line
+# that was not written pass without a stop (case 9c); tell a boundary already approved to send it again (case 10); write the old confirmation or
 # accept the new one without its turn (case 11); say "the reason you gave" (case 11); throw a launcher refusal (case 12).
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -132,7 +133,8 @@ try {
         New-Item -ItemType Directory -Force -Path (Join-Path $root '.specrew\runtime'), $scripts | Out-Null
         Copy-Item -LiteralPath $dispatcherSource -Destination (Join-Path $scripts 'specrew-hook-dispatcher.ps1')
         [IO.File]::WriteAllText((Join-Path $scripts 'stub-inject.ps1'), "if (`$env:NRD_LINE) { Write-Output ('<<<SPECREW-VISIBLE-LINE>>>' + `$env:NRD_LINE) }`nWrite-Output 'context for the model'`nexit 0", [Text.UTF8Encoding]::new($false))
-        [IO.File]::WriteAllText((Join-Path $scripts 'stub-quiet.ps1'), "exit 0", [Text.UTF8Encoding]::new($false))
+        # Feature 207 iteration 003 T023: the turn end's stub says a note (a line that was written) and a line (one that was not) when asked.
+        [IO.File]::WriteAllText((Join-Path $scripts 'stub-quiet.ps1'), "if (`$env:NRD_NOTE) { Write-Output ('<<<SPECREW-VISIBLE-NOTE>>>' + `$env:NRD_NOTE) }`nif (`$env:NRD_STOP_LINE) { Write-Output ('<<<SPECREW-VISIBLE-LINE>>>' + `$env:NRD_STOP_LINE) }`nexit 0", [Text.UTF8Encoding]::new($false))
         $catalog = [ordered]@{ schema_version = '1'; providers = @(
                 [ordered]@{ id = 'stub-inject'; kind = 'inject'; events = @('UserPromptSubmit'); order = 40; budget_share = 1.0; command = 'stub-inject.ps1' },
                 [ordered]@{ id = 'stub-quiet'; kind = 'inject'; events = @('Stop', 'agentStop'); order = 40; budget_share = 1.0; command = 'stub-quiet.ps1' }) }
@@ -140,13 +142,15 @@ try {
         return $root
     }
     function Invoke-Dispatcher {
-        param([string]$Root, [string]$Event, [string]$HostKind, [string]$Payload, [string]$Line = '')
+        param([string]$Root, [string]$Event, [string]$HostKind, [string]$Payload, [string]$Line = '', [string]$Note = '', [string]$StopLine = '')
         $psi = [Diagnostics.ProcessStartInfo]::new('pwsh')
         foreach ($a in '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root '.specify\extensions\specrew-speckit\scripts\specrew-hook-dispatcher.ps1'), '-Event', $Event, '-HostKind', $HostKind) { $psi.ArgumentList.Add($a) }
         $psi.WorkingDirectory = $Root; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
         $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
         $psi.Environment['SPECREW_MODULE_PATH'] = $repoRoot
         if ($Line) { $psi.Environment['NRD_LINE'] = $Line } else { $psi.Environment.Remove('NRD_LINE') | Out-Null }
+        if ($Note) { $psi.Environment['NRD_NOTE'] = $Note } else { $psi.Environment.Remove('NRD_NOTE') | Out-Null }
+        if ($StopLine) { $psi.Environment['NRD_STOP_LINE'] = $StopLine } else { $psi.Environment.Remove('NRD_STOP_LINE') | Out-Null }
         foreach ($var in 'CLAUDE_PROJECT_DIR', 'COPILOT_PROJECT_DIR', 'CURSOR_PROJECT_DIR') { $psi.Environment[$var] = $Root }
         $p = [Diagnostics.Process]::Start($psi)
         $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
@@ -204,6 +208,83 @@ try {
     Assert-True ((& $say9 'shown' $waiting9 ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'fix'; verdict_text = 'fix finding F1' })) -ceq '') 'a fix line for a finding gets none'
     $drop9 = & $say9 'carried' @() ([pscustomobject]@{ fact_type = 'review-stop-answer'; answer = 'drop'; verdict_text = 'drop finding F1' })
     Assert-True ($drop9 -match "'drop finding F1' was captured" -and $drop9 -match 'when the review command next runs' -and $drop9 -match 'do not need to look for it') "a drop line for a finding gets it, with its own time (got '$drop9')"
+
+    # Feature 207 iteration 003 T023 (FR-102). On the published 0.40.0-beta45 every line for the human, the good news with the
+    # bad, became the turn end's stop on a host with no visible field: the agent was stopped to repeat "your line is recorded".
+    # READ THIS BEFORE TRUSTING A GREEN RUN ON AN OLDER TREE: before this fix the "turn end is not stopped" assertions of
+    # cases 9b and 9d pass, because that tree does not know the note marker and treats the line as plain text. What shows
+    # the old behaviour is tests/unit/item-deferral-real-order.tests.ps1 (there the recorded line carries the marker that
+    # stops) together with case 9 above (that marker stops the turn end).
+    $note = "Specrew: your 'defer task T002 to beta45' is recorded: task T002 of iteration 003 is deferred to beta45, by decision D-1 in .squad/decisions.md."
+    $codexStop = { param([string]$Turn) '{"session_id":"nrd-s","turn_id":"' + $Turn + '","hook_event_name":"Stop","stop_hook_active":false,"permission_mode":"default","cwd":"x","model":"m","transcript_path":null,"last_assistant_message":"done"}' }
+    $codexPrompt = { param([string]$Turn) '{"session_id":"nrd-s","turn_id":"' + $Turn + '","prompt":"carry on","hook_event_name":"UserPromptSubmit","permission_mode":"default","cwd":"x","model":"m","transcript_path":null}' }
+
+    Write-Host 'Case 9b (003 T023): on a host with no visible field a line that was written does not stop the turn''s end; the next message carries it, once'
+    $r9b = New-DispatcherProject
+    $s9b1 = Invoke-Dispatcher -Root $r9b -Event 'Stop' -HostKind 'codex' -Note $note -Payload (& $codexStop 'n1')
+    Assert-True ($s9b1 -notmatch '"decision"\s*:\s*"block"' -and -not $s9b1.Contains('cannot show it to them directly')) "the turn end is not stopped for a line that was written (got '$s9b1')"
+    Assert-True (-not $s9b1.Contains('<<<SPECREW-VISIBLE-NOTE>>>')) "and the marker reaches nobody (got '$s9b1')"
+    $p9b1 = Invoke-Dispatcher -Root $r9b -Event 'UserPromptSubmit' -HostKind 'codex' -Payload (& $codexPrompt 'n2')
+    Assert-True ($p9b1.Contains("your 'defer task T002 to beta45' is recorded") -and -not $p9b1.Contains('<<<SPECREW-VISIBLE-NOTE>>>')) "the next message's context carries the line, without the marker (got '$p9b1')"
+    Assert-True ($p9b1.Contains('Tell them in your reply')) "and asks the agent to tell the human, since this host cannot (got '$p9b1')"
+    $p9b2 = Invoke-Dispatcher -Root $r9b -Event 'UserPromptSubmit' -HostKind 'codex' -Payload (& $codexPrompt 'n3')
+    Assert-True (-not $p9b2.Contains('is recorded')) "and only once (got '$p9b2')"
+    $s9b2 = Invoke-Dispatcher -Root $r9b -Event 'Stop' -HostKind 'codex' -Payload (& $codexStop 'n3')
+    Assert-True ($s9b2 -notmatch '"decision"\s*:\s*"block"') "and no later turn end is stopped for it (got '$s9b2')"
+
+    Write-Host 'Case 9g (003 T023): a line that was written is not lost when the next message comes in a new session of that host'
+    $r9g = New-DispatcherProject
+    $null = Invoke-Dispatcher -Root $r9g -Event 'Stop' -HostKind 'codex' -Note $note -Payload (& $codexStop 'g1')
+    $p9g1 = Invoke-Dispatcher -Root $r9g -Event 'UserPromptSubmit' -HostKind 'codex' -Payload ((& $codexPrompt 'g2') -replace '"session_id":"nrd-s"', '"session_id":"nrd-new-session"')
+    Assert-True ($p9g1.Contains("your 'defer task T002 to beta45' is recorded")) "the new session's first message carries it (got '$p9g1')"
+    $p9g2 = Invoke-Dispatcher -Root $r9g -Event 'UserPromptSubmit' -HostKind 'codex' -Payload (& $codexPrompt 'g3')
+    Assert-True (-not $p9g2.Contains('is recorded')) "and the old session does not get it a second time (got '$p9g2')"
+    $p9g3 = Invoke-Dispatcher -Root $r9g -Event 'UserPromptSubmit' -HostKind 'claude' -Payload '{"session_id":"nrd-s","prompt":"carry on","prompt_id":"p9g","hook_event_name":"UserPromptSubmit"}'
+    $r9g2 = New-DispatcherProject
+    $null = Invoke-Dispatcher -Root $r9g2 -Event 'Stop' -HostKind 'codex' -Note $note -Payload (& $codexStop 'g4')
+    $p9g4 = Invoke-Dispatcher -Root $r9g2 -Event 'UserPromptSubmit' -HostKind 'claude' -Payload '{"session_id":"nrd-s","prompt":"carry on","prompt_id":"p9g4","hook_event_name":"UserPromptSubmit"}'
+    Assert-True (-not $p9g3.Contains('is recorded') -and -not $p9g4.Contains('is recorded')) "another host's message never takes it (got '$p9g4')"
+
+    Write-Host 'Case 9c (003 T023): a line that was not written still stops the turn''s end, alone or beside one that was written'
+    $refused = "Specrew: your 'defer task T009 to beta45' was not recorded - Specrew could not confirm the line, so nothing was deferred."
+    $r9c = New-DispatcherProject
+    $s9c1 = Invoke-Dispatcher -Root $r9c -Event 'Stop' -HostKind 'codex' -StopLine $refused -Payload (& $codexStop 'c1')
+    Assert-True ($s9c1 -match '"decision"\s*:\s*"block"' -and $s9c1.Contains('defer task T009 to beta45') -and $s9c1.Contains('cannot show it to them directly')) "a line that was not written stops the turn end (got '$s9c1')"
+    $r9c2 = New-DispatcherProject
+    $s9c2 = Invoke-Dispatcher -Root $r9c2 -Event 'Stop' -HostKind 'codex' -StopLine $refused -Note $note -Payload (& $codexStop 'c2')
+    $reason9c2 = ''; try { $reason9c2 = [string](($s9c2 | ConvertFrom-Json).reason) } catch { $reason9c2 = '' }
+    Assert-True ($s9c2 -match '"decision"\s*:\s*"block"' -and $reason9c2.Contains('defer task T009 to beta45')) "beside a line that was written, the one that was not still stops the turn end (got '$s9c2')"
+    Assert-True ($reason9c2.Length -gt 0 -and -not $reason9c2.Contains('defer task T002 to beta45')) "and the agent is not told to repeat the line that was written (reason: '$reason9c2')"
+    $p9c2 = Invoke-Dispatcher -Root $r9c2 -Event 'UserPromptSubmit' -HostKind 'codex' -Payload (& $codexPrompt 'c3')
+    Assert-True ($p9c2.Contains("your 'defer task T002 to beta45' is recorded")) "which the next message's context carries (got '$p9c2')"
+
+    Write-Host 'Case 9d (003 T023): a line that was written, said at a message, is context there and owes the turn end nothing'
+    $r9d = New-DispatcherProject
+    [IO.File]::WriteAllText((Join-Path $r9d '.specify\extensions\specrew-speckit\scripts\stub-inject.ps1'), "if (`$env:NRD_NOTE) { Write-Output ('<<<SPECREW-VISIBLE-NOTE>>>' + `$env:NRD_NOTE) }`nWrite-Output 'context for the model'`nexit 0", [Text.UTF8Encoding]::new($false))
+    $p9d = Invoke-Dispatcher -Root $r9d -Event 'UserPromptSubmit' -HostKind 'codex' -Note $note -Payload (& $codexPrompt 'd1')
+    Assert-True ($p9d.Contains("your 'defer task T002 to beta45' is recorded") -and -not $p9d.Contains('<<<SPECREW-VISIBLE-NOTE>>>')) "the message's context carries the line, without the marker (got '$p9d')"
+    $s9d = Invoke-Dispatcher -Root $r9d -Event 'Stop' -HostKind 'codex' -Payload (& $codexStop 'd1')
+    Assert-True ($s9d -notmatch '"decision"\s*:\s*"block"') "and the turn end is not stopped for it (got '$s9d')"
+
+    Write-Host 'Case 9e (003 T023): on Claude a line that was written is the systemMessage at the turn end, with no stop'
+    $r9e = New-DispatcherProject
+    $s9e = Invoke-Dispatcher -Root $r9e -Event 'Stop' -HostKind 'claude' -Note $note -Payload '{"session_id":"nrd-s","hook_event_name":"Stop","stop_hook_active":false}'
+    $j9e = $null; try { $j9e = $s9e | ConvertFrom-Json } catch { $j9e = $null }
+    $sys9e = if ($null -ne $j9e -and $j9e.PSObject.Properties['systemMessage']) { [string]$j9e.systemMessage } else { '' }
+    Assert-True ($sys9e -ceq $note) "systemMessage is the line, word for word (got '$s9e')"
+    Assert-True ($null -ne $j9e -and -not $j9e.PSObject.Properties['decision']) "and the turn end is not stopped (got '$s9e')"
+
+    Write-Host 'Case 9f (003 T023): the store names which of its lines report something written'
+    $r9f = New-ReportFixture
+    $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $r9f -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = 'defer task T002 to beta45' }) -EntryKey 'item-deferral:a.json' -HostKind claude -SessionId 'nrr-session' `
+        -Reason 'item-deferral-recorded' -Typed 'defer task T002 to beta45' -Detail 'task T002 of iteration 003 is deferred to beta45, by decision D-1 in .squad/decisions.md.'
+    $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $r9f -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = 'defer task T009 to beta45' }) -EntryKey 'item-deferral:b.json' -HostKind claude -SessionId 'nrr-session' `
+        -Reason 'item-deferral-refused' -Typed 'defer task T009 to beta45' -Detail 'Specrew could not confirm the line (x), so nothing was deferred.'
+    $written9f = [System.Collections.Generic.List[string]]::new()
+    $d9f = ''
+    try { $d9f = [string](Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $r9f -HostKind claude -SessionId 'nrr-session' -RecordedLines $written9f) } catch { $d9f = 'THREW: ' + $_.Exception.Message }
+    Assert-True ($d9f.Contains("your 'defer task T002 to beta45' is recorded") -and $d9f.Contains("your 'defer task T009 to beta45' was not recorded")) "both lines are said (got '$d9f')"
+    Assert-True ($written9f.Count -eq 1 -and $written9f[0].Contains("'defer task T002 to beta45' is recorded")) ("and only the recorded one is named as written (named: {0})" -f ($written9f -join ' / '))
 
     Write-Host 'Case 10 (DRIFT-039 a): a phrase for the boundary already approved is told so, never to send it again later'
     $r10 = New-ReportFixture
