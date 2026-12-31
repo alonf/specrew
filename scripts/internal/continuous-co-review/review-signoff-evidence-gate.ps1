@@ -998,6 +998,40 @@ function Test-ReviewCampaignResultHasGatingFindingOpen {
     return $false
 }
 
+function Test-ReviewCampaignEmptyFindingsListIsExplained {
+    # Feature 207 iteration 003 T005 (FR-095): ONE definition of "this verdict of findings with an empty list is explained",
+    # for the review of the files exactly as they are and for the records-only rule. A last round that reports nothing new
+    # and answers an earlier finding still-open returns the verdict findings with no finding listed; the sign-off read that
+    # as the inconsistent review of the 2026-11-09 ruling in both places, after the human had deferred the finding by
+    # its typed line, and it cost a partial sign-off line (met on feature 207 iteration 002).
+    #
+    # Explained means: the round's stored answers (finding_resolutions) hold at least one still-open answer, and every
+    # still-open answer names a finding the campaign's ledger knows, open or closed by the human's typed line. It is the
+    # rule the intake applies to a candidate, read again here against the ledger. This function releases nothing: an
+    # explained list goes on to the same lines as a list of follow-ups, and a finding still open holds the sign-off there.
+    #
+    # THE EDGE, ON PURPOSE (the reviewer session's ruling, 2026-12-31): one still-open answer on an id the ledger does not
+    # know is enough to refuse. That is the reviewer saying something is open that no list holds; the round's report keeps
+    # such an answer and names it as unmatched, which is harmless only because this still refuses. No answers, or answers
+    # that are all resolved, explain nothing. Either set $null means the ledger was not read: not explained (fail closed).
+    #
+    # The known set grows with what the reviewer is shown: a campaign that is given findings carried into it counts their
+    # ids here, so that an answer on a finding the reviewer was shown is never the cause of this refusal.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Result, [AllowNull()]$LedgerOpenFindingKeys = $null, [AllowNull()]$LedgerDecidedFindingKeys = $null)
+    if ($null -eq $LedgerOpenFindingKeys -or $null -eq $LedgerDecidedFindingKeys) { return $false }
+    # The property reader returns an array unenumerated: assigned first, then piped, so each answer is its own item.
+    $answers = Get-ReviewAuthorityProperty -Object $Result -Name 'finding_resolutions'
+    $named = 0
+    foreach ($answer in @($answers | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and $_ -isnot [string] })) {
+        if (-not [string]::Equals([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status'), 'still-open', [StringComparison]::Ordinal)) { continue }
+        $answeredId = [string](Get-ReviewAuthorityProperty -Object $answer -Name 'finding_id')
+        if (-not ($LedgerOpenFindingKeys.Contains($answeredId) -or $LedgerDecidedFindingKeys.Contains($answeredId))) { return $false }
+        $named++
+    }
+    return ($named -gt 0)
+}
+
 function Test-ReviewCampaignDispositionAcceptsResult {
     # ONE definition of "the human has explicitly accepted this exact result", consumed by the pause guard and
     # by the boundary-human-disposition return, so the two cannot disagree about whether a decision was made.
@@ -1064,6 +1098,9 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         # Feature 207 iteration 002 T006 (FR-064, E216): the keys of the findings the campaign's ledger still holds open
         # (a set), or $null when the ledger was not read. See Test-ReviewCampaignResultHasGatingFindingOpen.
         [AllowNull()]$LedgerOpenFindingKeys = $null,
+        # Feature 207 iteration 003 T005 (FR-095): the keys of the findings the human's typed defer or drop line closed (a
+        # set), or $null when the ledger was not read. See Test-ReviewCampaignEmptyFindingsListIsExplained.
+        [AllowNull()]$LedgerDecidedFindingKeys = $null,
         # Feature 207 iteration 002 T028 (FR-078): the pending stop is a question the crew asked, and the human deferred
         # or dropped at least one finding by a typed line since it was raised (Test-ReviewCampaignAskStopAnsweredByLines).
         [bool]$AskStopAnsweredByLines = $false
@@ -1260,7 +1297,9 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
             if ($recordsOnlyAuthorizes -and [string](Get-ReviewAuthorityProperty -Object $latest -Name 'verdict') -ceq 'findings') {
                 # A findings verdict that lists none is an inconsistent review (maintainer, 2026-11-09), never one that authorizes.
                 $listed = @(@(Get-ReviewAuthorityProperty -Object $latest -Name 'findings') | ForEach-Object { $_ } | Where-Object { $null -ne $_ })
-                $emptyList = ($listed.Count -eq 0)
+                # Feature 207 iteration 003 T005 (FR-095): unless the round's stored answers explain the empty list.
+                $emptyList = ($listed.Count -eq 0 -and
+                    -not (Test-ReviewCampaignEmptyFindingsListIsExplained -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys -LedgerDecidedFindingKeys $LedgerDecidedFindingKeys))
                 # Feature 207 iteration 002 T006 (FR-064, E216): open by the campaign's ledger, not by the result's own list.
                 $gatingOpen = Test-ReviewCampaignResultHasGatingFindingOpen -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys
                 $correctionRequired = @($HumanDispositions | Where-Object {
@@ -1344,7 +1383,10 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         # Maintainer correction 2026-11-09: a reviewer that says "findings" and lists none is an INCONSISTENT review - most
         # likely its findings were lost or could not be read - never a clean one. The candidate contract refuses that shape at
         # intake; a stored result carrying it refuses here, before any release, including the non-gating one below.
-        if (@(@($latest.findings) | ForEach-Object { $_ } | Where-Object { $null -ne $_ }).Count -eq 0) {
+        # Feature 207 iteration 003 T005 (FR-095): unless the round's stored answers explain the empty list; the same
+        # definition as the records-only rule above.
+        if (@(@($latest.findings) | ForEach-Object { $_ } | Where-Object { $null -ne $_ }).Count -eq 0 -and
+            -not (Test-ReviewCampaignEmptyFindingsListIsExplained -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys -LedgerDecidedFindingKeys $LedgerDecidedFindingKeys)) {
             return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'findings-verdict-without-findings' -Message 'The latest review said it found problems but listed none, so its result is inconsistent - most likely its findings were lost or could not be read. It cannot sign anything off; the next round runs within the review budget approved with the implementation.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'rerun-within-budget'
         }
         $matchingDispositions = @($HumanDispositions | Where-Object {
@@ -1519,6 +1561,14 @@ function Get-ReviewCampaignVerdictPacketDecision {
         $ledgerOpenFindingKeys = $openKeys
     }
     catch { $ledgerOpenFindingKeys = $null }
+    # Feature 207 iteration 003 T005 (FR-095): and which the human's typed defer or drop line closed. $null on any failure.
+    $ledgerDecidedFindingKeys = $null
+    try {
+        $decidedKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($decidedFinding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine)) { $null = $decidedKeys.Add([string]$decidedFinding.finding_key) }
+        $ledgerDecidedFindingKeys = $decidedKeys
+    }
+    catch { $ledgerDecidedFindingKeys = $null }
 
     # Feature 207 iteration 002 T028 (FR-078): $false on any failure, the value that holds the stop.
     $askStopAnsweredByLines = $false
@@ -1529,7 +1579,7 @@ function Get-ReviewCampaignVerdictPacketDecision {
         -RepoRoot $root -OrderedRunIds $orderedRunIds -Results $results -ActiveRun $activeRun `
         -FeatureId $FeatureId -HumanDispositions $dispositions -PendingPause $pendingPause `
         -SignoffGateDecision $recordedGateDecision -ChangedPathsSinceResult $changedSinceResult `
-        -ChangedPathsSinceActiveRun $changedSinceActiveRun -LedgerOpenFindingKeys $ledgerOpenFindingKeys `
+        -ChangedPathsSinceActiveRun $changedSinceActiveRun -LedgerOpenFindingKeys $ledgerOpenFindingKeys -LedgerDecidedFindingKeys $ledgerDecidedFindingKeys `
         -AskStopAnsweredByLines $askStopAnsweredByLines
     # Feature 203 T008 step (iii) (DRIFT-052 item 3; FR-013): a finding still open - from a round, or from a run that
     # brought back only part of a review - keeps the review from counting as clean, so it cannot release the sign-off,
