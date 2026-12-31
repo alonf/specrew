@@ -620,6 +620,42 @@ try {
     Check ([bool]$c25f.Result.accepted -and $c25f.Source -ceq 'pending') ("25f: a message in the tail whose hook output was lost is still accepted (accepted {0}, reason '{1}', source '{2}')" -f $c25f.Result.accepted, $c25f.Result.reason, $c25f.Source)
     Check ($c25f.Whole -ge 1) ("25f: from the whole file, as before (whole-file reads: {0})" -f $c25f.Whole)
 
+    # 25g. The rule never lets a record found through the message ID stand in for the cited message (feature 203 T020: the
+    # exact cited message is looked for in the whole file first). Here the two times disagree, as no real conversation has
+    # them: the approval lies before the tail and its row carries a time after the tail's first record. A later message
+    # typed under the same prompt ID is in the tail. The whole file is read, and the approval is the turn.
+    $s = New-LongScenario
+    $late = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved for tasks' }
+    $lateCitation = Get-BaseIdentity $late.PromptId $late.Text
+    $text0 = [IO.File]::ReadAllText($s.Transcript, $utf8)
+    $record = New-TypedRecord -Uuid $late.Uuid -PromptId $late.PromptId -Text $late.Text
+    $record['timestamp'] = '2026-12-12T08:00:00.000Z'
+    $hook = New-HookRecord -Uuid (New-Id) -Parent $late.Uuid -PromptEvent $late.PromptEvent
+    $hook['timestamp'] = '2026-12-12T08:00:01.000Z'
+    [IO.File]::WriteAllText($s.Transcript, ((ConvertTo-Line $record) + "`n" + (ConvertTo-Line $hook) + "`n" + $text0), $utf8)
+    Register-TimedRow $s.Root $lateCitation $late.Text $s.Transcript $late.PromptId $late.PromptEvent '2026-12-12T12:30:00.0000000Z'
+    Add-TimedRecord $s.Transcript (New-Id) $late.PromptId 'and please keep the notes short' '2026-12-12T12:10:00.000Z'
+    $c25g = Invoke-TimedCheck -Root $s.Root -Citation $lateCitation
+    $text25g = if ($null -ne $c25g.Result.turn) { [string]$c25g.Result.turn.text } else { '' }
+    Check ($text25g -ceq $late.Text -and [string]$c25g.Result.record_uuid -ceq $late.Uuid) ("25g: a later message under the same prompt ID in the tail does not stand in for the cited message (the turn's text: '{0}')" -f $text25g)
+    Check ($c25g.Whole -ge 1) ("25g: the whole file was read for the cited message before a record found through the message ID was taken (whole-file reads: {0})" -f $c25g.Whole)
+
+    # 25h. The limit of the rule, on the safe side: the same disagreeing times with nothing under the message's prompt ID in
+    # the tail. The whole file is not read and the message is not found; nothing else is taken for it. In a real
+    # conversation this needs the tail to begin in the seconds between the host's stamp on the message and the hook's
+    # reservation of it; the line then waits, and is refused with the words that ask the human to type it again.
+    $s = New-LongScenario
+    $late = [pscustomobject]@{ Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved for tasks' }
+    $lateCitation = Get-BaseIdentity $late.PromptId $late.Text
+    $text0 = [IO.File]::ReadAllText($s.Transcript, $utf8)
+    $record = New-TypedRecord -Uuid $late.Uuid -PromptId $late.PromptId -Text $late.Text
+    $record['timestamp'] = '2026-12-12T08:00:00.000Z'
+    [IO.File]::WriteAllText($s.Transcript, ((ConvertTo-Line $record) + "`n" + $text0), $utf8)
+    Register-TimedRow $s.Root $lateCitation $late.Text $s.Transcript $late.PromptId $late.PromptEvent '2026-12-12T12:30:00.0000000Z'
+    $c25h = Invoke-TimedCheck -Root $s.Root -Citation $lateCitation
+    Check (-not [bool]$c25h.Result.accepted -and [string]$c25h.Result.reason -ceq 'turn-not-found' -and $null -eq $c25h.Result.turn) ("25h: with nothing under its prompt ID in the tail the message is not found, and nothing is taken for it (accepted {0}, reason '{1}')" -f $c25h.Result.accepted, $c25h.Result.reason)
+    Check ($c25h.Whole -eq 0) ("25h: the whole file is not read (whole-file reads: {0})" -f $c25h.Whole)
+
     # --- 26. 003 T027, the addition ruled on 2026-12-31: the landing does not look up the capture made in this same message
     # step. The host has not written that message yet, so the look-up can only cost. Another capture is looked up as before. ---
     $script:senderCalls = [System.Collections.Generic.List[string]]::new()
