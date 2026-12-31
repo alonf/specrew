@@ -29,6 +29,13 @@
 # does not say the line is recorded, because at the prompt it is not. It follows the host: where the host shows Specrew's
 # lines to the human, Specrew tells them the outcome itself; where it does not, the outcome is given to the agent, who
 # tells them. The dispatcher says which (--human-line shown | carried), from the host's binding.
+#
+# Feature 207 iteration 003 T027 (FR-108), the addition ruled on 2026-12-31. The message's own step does not try to land the
+# capture it has just made: the host has not written that message, so nothing in the conversation file can be it. Found on a
+# 525 MB conversation file: the attempt read the whole file, the host cancelled the hook, the hook's output for the message
+# was lost with it, and from then on the line could be proven only from the whole file again, at every hook run. The last
+# case shows the attempt by what it could do: in a conversation longer than the tail, an older message with the same words
+# stood in for the new one, and the line was written to the ledger at its own message, before the host had recorded it.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
@@ -230,6 +237,41 @@ try {
             Assert-True (@($laterOut | Where-Object { $_ -match 'was captured' }).Count -eq 0) "$label a later message that is no such line gets no such sentence"
         }
     }
+
+    # 003 T027, the addition: the same words typed again in a conversation longer than the tail.
+    $label = '[claude, the same words again in a long conversation]'
+    $line = 'defer task T002 to beta45'
+    Write-Host "Case $label '$line': an older message with the same words lies before the tail"
+    $root = New-FixtureProject -Name 'claude-again'
+    $conversation = [pscustomobject]@{ HostKind = 'claude'; Transcript = (Join-Path $work 'tx-claude-again.jsonl'); Session = 'session-claude-again' }
+    [IO.File]::WriteAllText($conversation.Transcript, '', $utf8)
+    # The older message: the human typed these words once before, and that message's hook left no output (its turn recorded nothing).
+    Add-HostRecord $conversation ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 12)) 'user' $line
+    Add-HostRecord $conversation '' 'assistant' 'Noted.'
+    # More than the tail's 2 MiB of the agent's own records, which the look-up does not read.
+    $fillerLine = ([ordered]@{ type = 'assistant'; uuid = [guid]::NewGuid().ToString(); sessionId = $conversation.Session
+            message = [ordered]@{ role = 'assistant'; content = @([ordered]@{ type = 'text'; text = ('x' * 65000) }) } } | ConvertTo-Json -Compress -Depth 10)
+    $filler = [Text.StringBuilder]::new()
+    for ($written = 0; $written -lt 2621440; $written += ($fillerLine.Length + 1)) { [void]$filler.Append($fillerLine).Append("`n") }
+    [IO.File]::AppendAllText($conversation.Transcript, $filler.ToString(), $utf8)
+    Assert-True (([IO.FileInfo]::new($conversation.Transcript)).Length -gt 2097152) "$label the conversation file is longer than the tail"
+
+    $messageId = 'msg-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    $promptOut = Invoke-Hook -Root $root -Conversation $conversation -Kind prompt -MessageId $messageId -Text $line
+    $afterPrompt = Get-DeferralStore -Root $root
+    Assert-True (@($afterPrompt.Rows).Count -eq 0 -and $afterPrompt.DeferEntries -eq 0) ("$label the message's own step writes nothing to the ledger: the host has not recorded the message yet (landing rows: {0}; defer entries: {1})" -f @($afterPrompt.Rows).Count, $afterPrompt.DeferEntries)
+    Assert-True ($afterPrompt.Captures.Count -eq 1 -and $afterPrompt.Refused.Count -eq 0) ("$label the capture waits for the host's record (captures: {0}; refused: {1})" -f $afterPrompt.Captures.Count, $afterPrompt.Refused.Count)
+    $captured = @($promptOut | Where-Object { $_ -match 'was captured' })
+    Assert-True ($captured.Count -eq 1 -and ([string]$captured[0]) -match 'at the end of this turn') ("$label the agent is told the line is written at the end of this turn (lines that say so: {0})" -f $captured.Count)
+    Assert-True (@($promptOut | Where-Object { $_ -match 'is recorded' }).Count -eq 0) "$label the message's own step does not say the line is recorded"
+
+    Add-HostRecord $conversation $messageId 'user' $line
+    Add-HostRecord $conversation '' 'assistant' 'Noted.'
+    $stopOut = Invoke-Hook -Root $root -Conversation $conversation -Kind stop
+    $afterStop = Get-DeferralStore -Root $root
+    $landedRows = @($afterStop.Rows | Where-Object { [string]$_.outcome -ceq 'landed' -and -not [string]::IsNullOrWhiteSpace([string]$_.decision_id) })
+    Assert-True ($landedRows.Count -eq 1 -and @($afterStop.Rows).Count -eq 1 -and $afterStop.DeferEntries -eq 1) ("$label the turn end lands the deferral once (landed rows: {0} of {1}; defer entries: {2})" -f $landedRows.Count, @($afterStop.Rows).Count, $afterStop.DeferEntries)
+    Assert-True (@($stopOut | Where-Object { $_ -match [regex]::Escape("your '$line' is recorded") }).Count -ge 1) "$label the turn end tells the human the line is recorded"
 }
 finally {
     Exit-SpecrewPrivateTestHome $privateHome

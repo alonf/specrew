@@ -27,7 +27,8 @@
 # timestamps; equal counts as older). The whole file is read as before when no time can be read from the tail, when the
 # ledger row was written at a turn's end (its time is not the message's), and when the tail does hold the message but
 # cannot accept it from a part of the file. Case 27: a message typed while a turn runs, with the hook's output under its
-# record, is found as typed by the human.
+# record, is found as typed by the human. Case 26 (the addition ruled on 2026-12-31): the landing of a typed item deferral
+# does not look up the capture made in the same message step.
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -618,6 +619,36 @@ try {
     $c25f = Invoke-TimedCheck -Root $s.Root -Citation $lostCitation
     Check ([bool]$c25f.Result.accepted -and $c25f.Source -ceq 'pending') ("25f: a message in the tail whose hook output was lost is still accepted (accepted {0}, reason '{1}', source '{2}')" -f $c25f.Result.accepted, $c25f.Result.reason, $c25f.Source)
     Check ($c25f.Whole -ge 1) ("25f: from the whole file, as before (whole-file reads: {0})" -f $c25f.Whole)
+
+    # --- 26. 003 T027, the addition ruled on 2026-12-31: the landing does not look up the capture made in this same message
+    # step. The host has not written that message yet, so the look-up can only cost. Another capture is looked up as before. ---
+    $script:senderCalls = [System.Collections.Generic.List[string]]::new()
+    $script:resolveSender = ${function:Resolve-SpecrewAuthorizationSender}
+    function Resolve-SpecrewAuthorizationSender {
+        param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()][AllowEmptyString()][string]$TurnIdentity, [AllowNull()][AllowEmptyString()][string]$Purpose,
+            [AllowNull()][AllowEmptyString()][string]$HostKind = 'claude', [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')), [switch]$NoRecord)
+        $script:senderCalls.Add([string]$TurnIdentity)
+        & $script:resolveSender @PSBoundParameters
+    }
+    $root26 = New-Root
+    $store26 = Join-Path $root26 '.specrew/authority/item-deferrals'
+    [IO.Directory]::CreateDirectory($store26) | Out-Null
+    $now26 = [DateTimeOffset]::UtcNow.ToString('o')
+    $own = 'a' * 64; $other = 'b' * 64
+    foreach ($capture in @(@{ Name = '1111111111111111.json'; Turn = $own }, @{ Name = '2222222222222222.json'; Turn = $other })) {
+        $fact = [ordered]@{ schema_version = '1.0'; fact_type = 'item-deferral'; feature = '001-fixture'; iteration = '003'; item_kind = 'task'; item = 'T002'; destination = 'beta47'
+            verdict_text = 'defer task T002 to beta47'; turn_identity = $capture.Turn; host_kind = 'claude'; session_id = 's'; observed_at = $now26 }
+        [IO.File]::WriteAllText((Join-Path $store26 $capture.Name), ($fact | ConvertTo-Json -Compress), $utf8)
+    }
+    $outcomes26 = $null; $threw26 = ''
+    try { $outcomes26 = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $root26 -NowUtc $now26 -JustCapturedTurnIdentity $own) } catch { $threw26 = $_.Exception.Message }
+    Check ([string]::IsNullOrEmpty($threw26)) ("26: the landing takes the turn identity of the capture made in this step (it threw: {0})" -f $threw26)
+    $ownOutcome = @(@($outcomes26) | Where-Object { $null -ne $_ -and [string]$_.fact -ceq '1111111111111111.json' })
+    Check ($ownOutcome.Count -eq 1 -and [string]$ownOutcome[0].outcome -ceq 'pending') ("26: the capture made in this step is left waiting (outcome: {0})" -f $(if ($ownOutcome.Count -eq 1) { [string]$ownOutcome[0].outcome } else { 'none' }))
+    Check (@($script:senderCalls | Where-Object { $_ -ceq $own }).Count -eq 0 -and [string]::IsNullOrEmpty($threw26)) ("26: it is not looked up in this step (look-ups for it: {0})" -f @($script:senderCalls | Where-Object { $_ -ceq $own }).Count)
+    Check (@($script:senderCalls | Where-Object { $_ -ceq $other }).Count -eq 1) ("26: a capture of an earlier message is looked up as before (look-ups for it: {0})" -f @($script:senderCalls | Where-Object { $_ -ceq $other }).Count)
+    Check ([IO.File]::Exists((Join-Path $store26 '1111111111111111.json')) -and -not [IO.File]::Exists((Join-Path $store26 'landings.jsonl'))) '26: nothing is landed or refused for either in this step (both waited: no record of theirs is in a conversation file)'
+    Set-Item -Path function:Resolve-SpecrewAuthorizationSender -Value $script:resolveSender
 
     # --- 27. A message typed while a turn runs has no user record: its record is a queued_command attachment, and the hook's
     # output sits under that. With the output there it is found, in the tail, as typed by the human. (When the output was
