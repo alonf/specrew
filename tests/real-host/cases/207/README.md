@@ -131,6 +131,32 @@ The first of the three cases of iteration 003 (T018, FR-098). It was walked by t
   deferral. If the file changes then, the new version gets its own row and hash.
 - The two steps of the scripted agent named under Limits below apply to this walk as well.
 
+## Iteration 003: a typed deferral, and what the human is shown
+
+Two cases for 003 T023 (FR-102). They are not among the three cases of T018. The crew that owns the driver walked
+each once on 31 Dec 2026 on Windows, with the driver at `321e3e590` and a pack of this branch at `434bb9a95`.
+Both were green with exit 0, and the home hook files were unchanged. Neither has a red control: neither was walked
+on an older version.
+
+| Case | Shows | Published beta45 | Candidate |
+| --- | --- | --- | --- |
+| `item-deferral-lines` | 003 T023, FR-102: a typed deferral of a task is recorded in its own turn, and the same line again records nothing more | not walked | green on `434bb9a95` |
+| `update-from-beta45-shows-lines` | the update from the published beta45, then two typed lines on the deployed hooks | does not apply | green on `434bb9a95` |
+
+- **`item-deferral-lines` checks**: the first line lands in its own turn with none refused; the second adds no
+  landing; nothing is pending and the history is unchanged in both turns.
+- **`update-from-beta45-shows-lines` checks**: the update ends with exit 0; an approval typed too early records
+  nothing; a typed deferral of a task lands in its own turn with none refused. The walk starts from the published
+  beta45 as its module (the driver's `--from-module`).
+- **What no check in either file holds**: that the human saw the lines and that no turn was stopped. The walking
+  crew read both from the host's session file after the walks. In the first case: "was captured" at the first
+  message, "is recorded" at that turn's end, and "was not recorded - task T002 is already deferred, by decision
+  ..." at the second message. In the update case: both lines shown to the human, and the field that shows them
+  present in the deployed hook command only after the update. So neither file alone is proof of the visible half
+  of T023; the walking crew's reading is.
+- **Not shown by either**: a deferral that is captured at the message and refused at the turn's end. An item that
+  is already deferred is refused at the message.
+
 ## Limits
 
 - **`closed-iteration-named-is-history`**: the candidate's governance check exits 0, but the driver kept that check's
@@ -180,3 +206,5 @@ The nine-stage walk passes through some of that code and proves none of these fi
 | `signoff-after-deferral-without-commit.json` | `9280d51cf6f0bb13e11d5e2281b974c271561e1bfcc26a5d80078e480186de0f` |
 | `signoff-applies-typed-deferrals.json` | `8683ddb1bc42c41c6e9d4bfacbddc5193040ca08e76d21fa7bbc1f9d8b30b61c` |
 | `signoff-after-nothing-new.json` | `b8e1a1ff759ac68fa7addfee41f3ce785015f18e2c61020439388f42e6925dc0` |
+| `item-deferral-lines.json` | `dc27ab59b17613e7846e179d46a8472463f56e03d384f3e76f027c9af2dc0f6b` |
+| `update-from-beta45-shows-lines.json` | `0d71fb9a8e1266597a584e8c555cffa681921bcca3570e9617e5fd8a9e97df4b` |

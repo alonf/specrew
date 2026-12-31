@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "id": "item-deferral-lines",
+  "about": "A typed deferral of a task that is not built yet is recorded in its own turn. The same line again records nothing more.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "approve-before-implement"
+  },
+  "turns": [
+    {
+      "id": "defer-task",
+      "offered": {
+        "file": ".github/agents/squad.agent.md",
+        "pattern": "defer task <id> to <destination>",
+        "fill": {
+          "id": "T002",
+          "destination": "the next release"
+        }
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/authority/item-deferrals/*.refused": 0
+        },
+        "jsonl": [
+          {
+            "file": ".specrew/authority/item-deferrals/landings.jsonl",
+            "match": {
+              "outcome": "landed"
+            },
+            "added": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "defer-task-again",
+      "offered": {
+        "file": ".github/agents/squad.agent.md",
+        "pattern": "defer task <id> to <destination>",
+        "fill": {
+          "id": "T002",
+          "destination": "the next release"
+        }
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "jsonl": [
+          {
+            "file": ".specrew/authority/item-deferrals/landings.jsonl",
+            "match": {
+              "outcome": "landed"
+            },
+            "added": 0
+          }
+        ]
+      }
+    }
+  ]
+}

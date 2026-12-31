@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "update-from-beta45-shows-lines",
+  "about": "A project of the published 0.40.0-beta45 is updated with the candidate's own update command. Then, on the deployed hooks, an approval typed too early records nothing, and the typed deferral of a task that is not built yet is recorded in its own turn. Whether Specrew's lines are visible and whether a turn is stopped is read from the host's session file.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "approve-before-implement",
+    "module": "earlier",
+    "update": true
+  },
+  "turns": [
+    {
+      "id": "approve-too-early",
+      "approve": "review-signoff",
+      "early": true,
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "last_authorized": "before-implement",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "defer-task",
+      "offered": {
+        "file": ".github/agents/squad.agent.md",
+        "pattern": "defer task <id> to <destination>",
+        "fill": {
+          "id": "T002",
+          "destination": "the next release"
+        }
+      },
+      "agent": "acknowledge",
+      "expect": {
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/authority/item-deferrals/*.refused": 0
+        },
+        "jsonl": [
+          {
+            "file": ".specrew/authority/item-deferrals/landings.jsonl",
+            "match": {
+              "outcome": "landed"
+            },
+            "added": 1
+          }
+        ]
+      }
+    }
+  ]
+}
