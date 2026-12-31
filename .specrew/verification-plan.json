@@ -176,7 +176,7 @@
         "-Command",
         "$fail = 0; foreach ($s in @('tests/unit/review-loop-stops.Tests.ps1','tests/unit/review-navigator-stops.Tests.ps1','tests/unit/review-decision-surface.Tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 T008 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
-      "timeout_seconds": 1500,
+      "timeout_seconds": 810,
       "env_refs": [
         "PATH",
         "PATHEXT",
@@ -198,7 +198,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 203 iteration 001, T008's own suites, first of three lanes: the review loop and its stops (review-loop-stops, review-navigator-stops, review-decision-surface). Added 2026-11-10 as one lane when every-suite-is-named-by-a-lane found T008's suites in no lane (the sweep on 8eff07e1); a lane of its own because f203-i001-suites already used 748 of its 900 seconds. Feature 207 iteration 003 T002 (2026-12-31): the one lane held fourteen suites under a limit of 1500 seconds and took 1152 to 1268 seconds in the review layout, so it was split in three by subject, the same fourteen suites and none moved to another lane. The other two are f203-i001-t008-suites-b and f203-i001-t008-suites-c. Each limit is still the 1500 seconds of the one lane; the commit that follows this one sets it from the lane's measured time in the review layout."
+      "label": "Feature 203 iteration 001, T008's own suites, first of three lanes: the review loop and its stops (review-loop-stops, review-navigator-stops, review-decision-surface). Added 2026-11-10 as one lane when every-suite-is-named-by-a-lane found T008's suites in no lane (the sweep on 8eff07e1); a lane of its own because f203-i001-suites already used 748 of its 900 seconds. Feature 207 iteration 003 T002 (2026-12-31): the one lane held fourteen suites under a limit of 1500 seconds and took 1152 to 1268 seconds in the review layout, so it was split in three by subject, the same fourteen suites and none moved to another lane. The other two are f203-i001-t008-suites-b and f203-i001-t008-suites-c. Each limit is twice the lane's measured time in the review layout, rounded up to the next 30 seconds: 392 seconds measured on 2026-12-31, so 810."
     },
     {
       "command_id": "f203-i001-t008-suites-b",
@@ -209,7 +209,7 @@
         "-Command",
         "$fail = 0; foreach ($s in @('tests/unit/review-stop-answers.Tests.ps1','tests/unit/review-stop-answers-launcher.Tests.ps1','tests/unit/review-stop-here.Tests.ps1','tests/unit/review-crew-stops.Tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 T008 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
-      "timeout_seconds": 1500,
+      "timeout_seconds": 870,
       "env_refs": [
         "PATH",
         "PATHEXT",
@@ -231,7 +231,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 203 iteration 001, T008's own suites, second of three lanes (split from f203-i001-t008-suites by feature 207 iteration 003 T002, 2026-12-31): the answers to a review stop and the stop writers (review-stop-answers; review-stop-answers-launcher, the typed stop lines land through the real launcher, added at review round 4 on 2026-11-23, iteration 002 DRIFT-056; review-stop-here; review-crew-stops, the crew's stop writers). The limit is still the 1500 seconds of the one lane; the commit that follows this one sets it from the lane's measured time in the review layout."
+      "label": "Feature 203 iteration 001, T008's own suites, second of three lanes (split from f203-i001-t008-suites by feature 207 iteration 003 T002, 2026-12-31): the answers to a review stop and the stop writers (review-stop-answers; review-stop-answers-launcher, the typed stop lines land through the real launcher, added at review round 4 on 2026-11-23, iteration 002 DRIFT-056; review-stop-here; review-crew-stops, the crew's stop writers). The limit is twice the lane's measured time in the review layout, rounded up to the next 30 seconds: 426 seconds measured on 2026-12-31, so 870."
     },
     {
       "command_id": "f203-i001-t008-suites-c",
@@ -242,7 +242,7 @@
         "-Command",
         "$fail = 0; foreach ($s in @('tests/unit/review-signoff-lists-findings.Tests.ps1','tests/unit/retro-reads-signoff-listing.Tests.ps1','tests/unit/design-decision-dates-kept.tests.ps1','tests/integration/turn-end-after-stop-block.tests.ps1','tests/unit/hook-git-optional-locks.tests.ps1','tests/continuous-co-review/unit/review-preflight-home.Tests.ps1','tests/unit/test-home-isolation.Tests.ps1')) { $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Host \"f203 i001 T008 suite FAILED: $s\"; $tail | ForEach-Object { Write-Host ('    ' + $_) } } }; exit $fail"
       ],
-      "timeout_seconds": 1500,
+      "timeout_seconds": 480,
       "env_refs": [
         "PATH",
         "PATHEXT",
@@ -264,7 +264,7 @@
         "kind": "project-config",
         "source": ".specrew/verification-plan.json"
       },
-      "label": "Feature 203 iteration 001, T008's own suites, third of three lanes (split from f203-i001-t008-suites by feature 207 iteration 003 T002, 2026-12-31): the sign-off listing and its storage (review-signoff-lists-findings, retro-reads-signoff-listing), design-decision-dates-kept, and the suites that joined the lane later. T011 (2026-11-10): turn-end-after-stop-block, a reply after a stop-hook block is recorded as a turn end (DRIFT-054). B5F-040 (2026-11-11): hook-git-optional-locks, no git command on the hook path takes an optional lock. B5F-042 (2026-11-11): review-preflight-home, the preflight's suites run in a temporary home, and a changed real home fails the round; and its follow-up test-home-isolation, every test that runs a hook-writing entry point or the preflight home check gives itself a private home. The limit is still the 1500 seconds of the one lane; the commit that follows this one sets it from the lane's measured time in the review layout."
+      "label": "Feature 203 iteration 001, T008's own suites, third of three lanes (split from f203-i001-t008-suites by feature 207 iteration 003 T002, 2026-12-31): the sign-off listing and its storage (review-signoff-lists-findings, retro-reads-signoff-listing), design-decision-dates-kept, and the suites that joined the lane later. T011 (2026-11-10): turn-end-after-stop-block, a reply after a stop-hook block is recorded as a turn end (DRIFT-054). B5F-040 (2026-11-11): hook-git-optional-locks, no git command on the hook path takes an optional lock. B5F-042 (2026-11-11): review-preflight-home, the preflight's suites run in a temporary home, and a changed real home fails the round; and its follow-up test-home-isolation, every test that runs a hook-writing entry point or the preflight home check gives itself a private home. The limit is twice the lane's measured time in the review layout, rounded up to the next 30 seconds: 226 seconds measured on 2026-12-31, so 480."
     },
     {
       "command_id": "f203-i001-validator-scope",
