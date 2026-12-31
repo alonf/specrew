@@ -38,6 +38,11 @@ check at line 1584, unchanged). A finding leaves that list by a `finding-disposi
 `defer` or `drop`, and only when that fact is the one a stored, applied typed line became. The gate is handed one
 more set beside `LedgerOpenFindingKeys`: the keys the same reader returns with `-ClosedByTypedLine`.
 
+**The known set grows with what the reviewer is shown** (the reviewer session's condition, 2026-12-31). When 003
+T017 gives a campaign the findings carried into it (the fixes not yet reviewed and the findings deferred to it),
+their ids belong to that campaign's known set. A reviewer that answers still-open on a finding it was shown must
+never be the cause of this refusal.
+
 ## 3. What stays refused
 
 - An empty list with no answers, or with answers that are all `resolved`: refused as an inconsistent review, with
