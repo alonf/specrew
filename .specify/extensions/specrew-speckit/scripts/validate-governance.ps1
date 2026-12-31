@@ -1087,6 +1087,25 @@ function Test-ReviewDerivedIndependenceBlock {
         }
         return
     }
+    # THE BLOCK IS COMPARED ONLY WHERE A REVIEW STORE EXISTS (feature 207 iteration 003; B5F-049).
+    #
+    # The store is never committed, so a clean checkout of the commit that holds this record - CI, a
+    # fresh clone - has none. Deriving from that empty place gives "No run ... qualifies", which never
+    # equals a block that names the run the project really ran: the record was refused in CI WITH its
+    # block and refused in the project WITHOUT it (the absence arm above), so no record passed both.
+    #
+    # NARROW ON PURPOSE: only a checkout with no store folder at all is left uncompared, the same test
+    # Test-ReviewCitedRunEvidence makes before it reads a cited run. A store folder that holds no run
+    # is still a store and still compares. Where a store exists nothing here changes.
+    #
+    # THE LIMIT: a block edited by hand is refused only where a review store exists. The project that
+    # ran the review, and the sign-off made there, still recompute it.
+    $reviewStoreRoot = Join-Path $ProjectRoot '.specrew/review/authority/campaigns'
+    if (-not (Test-Path -LiteralPath $reviewStoreRoot -PathType Container)) {
+        Write-TrustHardeningWarning -Category 'review-independence-block-not-recomputed' -Detail (
+            "review.md carries a derived independent-review block, and it was not recomputed here: this checkout holds no review store (.specrew/review/authority/campaigns), which is never committed. The block is compared with the store in the project that ran the review; nothing in this checkout can confirm it or contradict it.")
+        return
+    }
     $derived = Get-SpecrewDerivedIndependenceBlock -ProjectRoot $ProjectRoot
     if ([string]$embedded -cne [string]$derived) {
         $Errors.Add(("review.md carries a derived independent-review block that does not match what this project's review store derives. The block states the machine-checkable part of the independence claim and is recomputed at validation, so a copy that differs from the derived one is refused. To replace it, paste the derived block below exactly as printed - pasting it unchanged is the intended remedy - or remove it and state plainly what the record's independence rests on. Derived:{0}{1}" -f [Environment]::NewLine, $derived))
