@@ -47,5 +47,9 @@
 
 - Filled at planning time from the iteration plan (T001 to T021 as planned), as iteration 002's was (its DRIFT-004).
   The rows are checked again against the approved tasks at before-implement.
+- Checked against the approved tasks on 2026-12-31, before the before-implement stop: every task a row names
+  exists in the task list. Three controls go past the task entries and bind them all the same (the drift log's
+  DRIFT-006): for T013 a fixing commit outside the branch and a second fact for the same finding; for T017 a
+  repeated first launch; for T004 two writes to one file.
 - Runtime evidence (lens execution, test counts, mechanical-findings results) is collected after implementation lands;
   the gate is a planning-time artifact and that deferral is intentional.

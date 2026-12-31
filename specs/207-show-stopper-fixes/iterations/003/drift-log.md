@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 5
-**Resolution rate**: 80% (4/5 resolved; DRIFT-001 and DRIFT-003, records; DRIFT-002 by the plan approval, which
-showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window; DRIFT-005 open,
-an observation for the reviewer session)
+**Total drift events**: 6
+**Resolution rate**: 83% (5/6 resolved; DRIFT-001, DRIFT-003 and DRIFT-006, records; DRIFT-002 by the plan approval,
+which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window; DRIFT-005
+open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -127,6 +127,26 @@ an observation for the reviewer session)
 - **Also seen again**: the plan sync warned that it expected the feature closeout next and received a plan, as at
   iteration 002's plan stop. The feature is open and a later iteration's plan is the ordinary next step.
 - **Class closure**: NONE — records, and an observation outside this iteration's scope.
+- **Effort**: records; none.
+
+### DRIFT-006 — Before implementation: the hardening gate's rows against the tasks as approved (records, iteration 3)
+
+- **The tasks verdict**: the maintainer approved the tasks as they stand at 03:03:34 local on 2026-12-31 (crossing
+  `cb22c970`, bound to `73b10f968`). CI on that commit was green: Test 52866788165, Cross-Platform Validation
+  52866788139, Specrew CI 52866788177.
+- **The check DRIFT-003 owed**: every task the gate names exists in the approved task list (T001 to T005, T007,
+  T008, T010 to T013, T015, T017, T018, T020 and T021). The five concerns are all `addressed`, none carries a
+  placeholder, and the verdict is `ready`.
+- **Three controls in the gate that the task entries do not spell out**, and that bind the tasks all the same:
+  for 003 T013, a negative case for a fixing commit outside the branch, and a second fact for the same finding
+  with another commit shown beside the first with the newer one checked; for 003 T017, a carried finding given to
+  the next campaign once also when that campaign's first launch is repeated after an interrupted run; for 003
+  T004, two writes to one file by one sync undone together or not at all. Each is built as a case of its task.
+  The task list is not edited after its approval; this entry and the gate carry them.
+- **The readiness line before the approval**, as the readiness check printed it: blocked for implementation,
+  because this iteration's cycle is authorized through the tasks step and the before-implement approval is the
+  maintainer's typed line. That is the expected state at this stop.
+- **Class closure**: NONE — records of the before-implement stage.
 - **Effort**: records; none.
 
 <!--
