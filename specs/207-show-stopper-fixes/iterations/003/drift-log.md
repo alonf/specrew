@@ -143,6 +143,16 @@ open, an observation for the reviewer session)
   the next campaign once also when that campaign's first launch is repeated after an interrupted run; for 003
   T004, two writes to one file by one sync undone together or not at all. Each is built as a case of its task.
   The task list is not edited after its approval; this entry and the gate carry them.
+- **The reviewer session's ruling**, sent at about 03:10 local on 2026-12-31 after it read `258cb0e6d` and
+  `9a55d8cd2`: the three controls stay as cases inside T013, T017 and T004, with no scope change and no points.
+  Its three notes for the build: the fixing commit outside the branch is the ancestor check the plan already
+  states for the recorded fix, shown by a negative case, and not a second refusal; if building it turns out to
+  need a refusal with a name of its own, the crew stops and brings it to the reviewer session first. For a second
+  fact for the same finding, the newer one is checked and the older one is shown beside it; nothing is deleted or
+  rewritten in the store. For the repeated first launch, a carried finding appears once in the scope the reviewer
+  receives, and the repeat must not lose it either. The maintainer saw the three controls and the ruling in the
+  before-implement packet and approved implementation at 03:43:39 local on 2026-12-31 (crossing `3cf6dd9c`,
+  bound to `9a55d8cd2`).
 - **The readiness line before the approval**, as the readiness check printed it: blocked for implementation,
   because this iteration's cycle is authorized through the tasks step and the before-implement approval is the
   maintainer's typed line. That is the expected state at this stop.
