@@ -3587,7 +3587,10 @@ function Get-SpecrewCitedTurnProofResolverVersion {
         'Get-SpecrewTypedActIdentity', 'ConvertTo-SpecrewTypedActText', 'Get-SpecrewConversationTurnRolePartsFromObject', 'Get-SpecrewConversationContentText',
         'Test-SpecrewConversationMetaFlag', 'Format-SpecrewConversationTurnText', 'Resolve-SpecrewApprovalForm', 'Resolve-SpecrewApprovalFormReading',
         'Get-SpecrewHumanAuthorityHash', 'Get-SpecrewCitedTurnProofContext', 'Find-SpecrewCitedTurnProofOccurrences', 'Get-SpecrewCitedTurnProofLine',
-        'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath', 'Read-SpecrewCitedTypedTurnThroughProof')
+        'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath', 'Read-SpecrewCitedTypedTurnThroughProof',
+        # Feature 207 iteration 003 T027 (FR-108): what decides whether a miss in the tail reads the whole file, and the time
+        # reader it compares instants with.
+        'Test-SpecrewCitedMessageMayPrecedeTail', 'ConvertTo-SpecrewAuthorityInstant')
     $parts = foreach ($name in $names) {
         $item = Get-Item -LiteralPath ('function:' + $name) -ErrorAction SilentlyContinue
         $name + [char]10 + $(if ($null -ne $item) { $item.ScriptBlock.ToString() } else { '<absent>' })
