@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 7
-**Resolution rate**: 86% (6/7 resolved; DRIFT-001, DRIFT-003, DRIFT-006 and DRIFT-007, records; DRIFT-002 by the plan
+**Total drift events**: 8
+**Resolution rate**: 88% (7/8 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-008, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -199,6 +199,38 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: the cases themselves. Each now passes the switch, so it judges the closed fixture it was
   written for, and a later change that stops closed iterations from being judged turns it red.
 - **Effort**: 0.25, as planned.
+
+### DRIFT-008 — 003 T002: the lane of fourteen suites is three lanes, each with a limit from its measured run (records, iteration 3)
+
+- **The lane before**: `f203-i001-t008-suites` ran fourteen suites one after the other under one limit of 1500
+  seconds. Its recorded runs in the review layout took 1152, 1241, 1248 and 1268 seconds, up to 85 % of the limit.
+- **The suites timed one by one**, on the committed tree at `6df96533b` with a redirected home, all green, 1046
+  seconds together: review-loop-stops 353.9; review-stop-answers 200.5; review-stop-here 104.9;
+  review-preflight-home 84.5; review-stop-answers-launcher 69.3; review-crew-stops 66.3;
+  review-signoff-lists-findings 65.8; turn-end-after-stop-block 35.8; review-navigator-stops 30.2;
+  hook-git-optional-locks 12.2; retro-reads-signoff-listing 9.5; design-decision-dates-kept 5.4;
+  review-decision-surface 4.7; test-home-isolation 3.3. Nothing was written to the redirected home.
+- **The split, by subject** (`87c7ea34a`, `.specrew/verification-plan.json` only): the review loop and its stops,
+  three suites, keeps the lane's name; the answers to a review stop and the stop writers, four suites, is
+  `f203-i001-t008-suites-b`; the sign-off listing with the suites that joined the lane later, seven suites, is
+  `f203-i001-t008-suites-c`. The same fourteen suites: none added, none dropped, none moved to another lane. Each
+  lane keeps the command, the environment and the failure text of the one lane. The plan has 25 lanes.
+- **The measurement**, once, in the review layout on `87c7ea34a`: the tree the review's digest would hold (906
+  paths stripped from 6723, as the reference round's digest did), the engine's support restore, the repository's
+  own lane runner, each lane with a fresh redirected home. Exit 0 in 392, 426 and 226 seconds; 1044 together.
+- **The limits** (`2793af87d`): 810, 870 and 480 seconds, each twice the measured time rounded up to the next 30
+  seconds, the margin iteration 2 used for its second lane. None is above the 1500 seconds of the lane they
+  replace, which is the bound the reviewer session set on 2026-12-31; no other lane's limit is touched.
+- **Checked on the committed tree, before and after the limits**: the suite that checks every suite is named by a
+  lane, and the two suites that read this plan (`verification-plan-failure-text`, 154 checks;
+  `verification-plan-active-iteration`, 26). All green. No product file changed, so the rest of the structural set
+  was not run for this task.
+- **The home hook files** were hashed before and after the timing run and the layout run: unchanged.
+- **Left behind by the crew**: a first run of the layout script that built the layout and ran no lane left a second
+  clone in the temp folder beside the one the lanes ran in. Nothing was removed; removal is the maintainer's.
+- **Class closure**: NONE — a limit is a measured figure with a margin; the lane's label states the figure and the
+  rule, so the next reader can redo it.
+- **Effort**: 0.5, as planned.
 
 <!--
   Every new ### DRIFT-... event includes:

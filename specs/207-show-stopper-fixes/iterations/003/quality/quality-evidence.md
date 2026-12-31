@@ -31,3 +31,8 @@ They are recorded here when measured.
   check's general limit. All three green. A CI runner is slower than this machine, and the release check runs four
   files at once, so these figures are not what the release check will see; the two limits were sized for that by
   the CI speed crew's estimate.
+- **T002, measured on 2026-12-31 in the review layout on `87c7ea34a`, each lane once, one after the other**:
+  `f203-i001-t008-suites` exit 0 in 392 seconds, limit 810; `f203-i001-t008-suites-b` exit 0 in 426 seconds, limit
+  870; `f203-i001-t008-suites-c` exit 0 in 226 seconds, limit 480. Each limit is twice the measured time, rounded up
+  to the next 30 seconds. The three together took 1044 seconds; the one lane they replace took 1152 to 1268 seconds
+  in its four recorded runs under a limit of 1500.

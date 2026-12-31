@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2026-12-31T02:11:18.1067589Z"
+updated_at: "2026-12-31T02:58:23.6499776Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -11,9 +11,9 @@ tasks:
     blocked_reason: ""
   T002:
     title: "The lane `f203-i001-t008-suites` is split; each new lane is measured once in the review layout and its limit comes from that measurement. Done before this iteration's first review round"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2026-12-31T02:58:23.5031311Z"
+    completed_at: "2026-12-31T02:58:23.6485611Z"
     blocked_reason: ""
   T003:
     title: "The derived block's check: where the checkout holds no review store that can speak for the record, a block in the record is not compared and is reported as not recomputed here, a warning; with a store nothing changes. One record with the block then passes in the project and in a clean clone (B5F-049). The prerequisite of fix forward"
