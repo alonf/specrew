@@ -102,6 +102,35 @@ is owed on the final head, and so is the governance check at each case's end.
    was recorded. Since that walk only the case's "about" text changed: it says that the preflight-only run of the
    sign-off sync is not walked, because the driver has no part that asks for it.
 
+## Iteration 003: a last round with nothing new
+
+The first of the three cases of iteration 003 (T018, FR-098). It was walked by the crew that owns the driver, on
+31 Dec 2026 on Windows, with Claude Code 2.1.358.
+
+| Case | Shows | Published beta45 | Candidate |
+| --- | --- | --- | --- |
+| `signoff-after-nothing-new` | 003 T005 and T020, FR-095 and FR-100: the ordinary sign-off after a last round with nothing new and every finding deferred | red, in its earlier version | green on `77e7097ba` |
+
+- **What the case walks**: round 1 finds one major finding, the script changes, and round 2, the last in the
+  budget, says the finding is still open and reports nothing new. The human defers it by the line the stop offers.
+  The review record is written and committed, and the ordinary sign-off opens, with no second line.
+- **Red on the published beta45**, as the walking crew reports it: the review command ended with exit code 1 after
+  it had applied the deferral, and the sign-off sync refused with
+  `records-only-delta-over-non-authorizing-result`. That walk used the case's earlier version, SHA-256
+  `a950d136baedd08d1be6caf88a4ebcb183807d65daac0a92c7aacffc3f7867fa`, which is not in this folder.
+- **Green on a pack of this branch at `77e7097ba`**, label 0.40.0-beta46: all 21 turns of the walk held, the
+  walk of the nine stages up to the build included, and the governance check at the end is 0. That walk used the
+  committed version.
+- **How the two versions differ**: the committed one adds one expectation, exit code 0 for the review command on
+  the turn of the deferral. Nothing else differs.
+- **The committed version was not walked on beta45.** The reviewer session ruled on 31 Dec 2026 that one red
+  control was enough. So "red first" holds for the case through its earlier version, not for the committed bytes.
+- **The driver commit is `321e3e590`.** When this note was written it was on the driver's branch on the walking
+  machine only, not on the remote. This note is corrected when it can be fetched.
+- **To be walked again**: once more after 003 T023, which changes what the hook says on the turn of a typed
+  deferral. If the file changes then, the new version gets its own row and hash.
+- The two steps of the scripted agent named under Limits below apply to this walk as well.
+
 ## Limits
 
 - **`closed-iteration-named-is-history`**: the candidate's governance check exits 0, but the driver kept that check's
@@ -150,3 +179,4 @@ The nine-stage walk passes through some of that code and proves none of these fi
 | `upgrade-from-beta44.json` | `af06223cdcf52070d17972367b9b1f5811d50acf20b2f6d299a31afeaa7387aa` |
 | `signoff-after-deferral-without-commit.json` | `9280d51cf6f0bb13e11d5e2281b974c271561e1bfcc26a5d80078e480186de0f` |
 | `signoff-applies-typed-deferrals.json` | `8683ddb1bc42c41c6e9d4bfacbddc5193040ca08e76d21fa7bbc1f9d8b30b61c` |
+| `signoff-after-nothing-new.json` | `b8e1a1ff759ac68fa7addfee41f3ce785015f18e2c61020439388f42e6925dc0` |

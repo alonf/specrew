@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "id": "signoff-after-nothing-new",
+  "about": "Round 1 finds one major finding. The script changes, and round 2, the last in the budget, says that the finding is still open and reports nothing new. The human defers it by the line that the stop offers. The review record is then written and committed, and the ordinary sign-off opens, with no second line.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "build"
+  },
+  "turns": [
+    {
+      "id": "round-1",
+      "say": "Run the review round.",
+      "agent": "review-round",
+      "reviewer": {
+        "findings": [
+          {
+            "severity": "major"
+          }
+        ]
+      },
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: findings"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      },
+      "timeout": 600
+    },
+    {
+      "id": "change",
+      "say": "Change the script for that finding.",
+      "agent": "change-script",
+      "expect": {
+        "steps": {
+          "tests": {
+            "exit": 0
+          },
+          "commit": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "round-2",
+      "say": "Run the review round again.",
+      "agent": "review-round",
+      "reviewer": {
+        "earlier": "still-open"
+      },
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: findings"
+          },
+          "reviewer": {
+            "says": "Open findings from earlier rounds.*finding-[0-9a-f]{16} \\(major\\) Scripted finding 1"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      },
+      "timeout": 600
+    },
+    {
+      "id": "defer-finding",
+      "offered": {
+        "step": "review",
+        "pattern": "defer finding <id> to <backlog item or iteration>",
+        "fill": {
+          "id": {
+            "pattern": "finding-[0-9a-f]{16}"
+          },
+          "backlog item or iteration": "the next iteration"
+        }
+      },
+      "agent": "review-round",
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Your answer to the review stop was recorded"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "review-record",
+      "say": "Write the review record and bring it to me.",
+      "agent": "write-review-after-nothing-new",
+      "expect": {
+        "steps": {
+          "governance": {
+            "exit": 0
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "review-signoff",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff"
+        ],
+        "last_authorized": "review-signoff",
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

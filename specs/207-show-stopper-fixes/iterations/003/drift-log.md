@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 14
-**Resolution rate**: 93% (13/14 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-014, records; DRIFT-002 by the plan
+**Total drift events**: 15
+**Resolution rate**: 93% (14/15 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-015, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -523,6 +523,33 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: CLOSED for FR-103. The first use of the record is the CI speed crew's measurement and
   003 T024's third part.
 - **Effort**: 0.5, as planned.
+
+### DRIFT-015 — 003 T018: the first real-host case is committed early, and in a version that was not the red one (records, iteration 3)
+
+- **What happened**: the crew that owns the real-host driver walked the first of T018's three cases, a last round
+  with nothing new, on a pack of this branch at `77e7097ba`: all 21 turns held, with exit code 0 on the turn of
+  the deferral and the ordinary sign-off opening after it. That is 003 T005 and T020 seen on a real host. The
+  walked file is committed unchanged as `tests/real-host/cases/207/signoff-after-nothing-new.json`, with its
+  section and its hash in that folder's README.
+- **Departure 1, the order**: T018 comes late in the plan's order. The reviewer session ruled on 2026-12-31 that
+  this file is committed now, in its own records commit. T018 stays open: two cases are still to come, and its
+  row in the plan is not changed by this commit.
+- **Departure 2, "red on beta45 first"**: the task says each case is red on beta45 first and each walked file is
+  committed unchanged. The case was walked red on the published beta45 in an earlier version of the file. The
+  committed version adds one expectation, exit code 0 for the review command on the turn of the deferral, and was
+  walked green only. The reviewer session ruled on 2026-12-31 that one red control was enough. The README gives
+  both hashes and says which version was walked where.
+- **Departure 3, the driver**: the walk needs a driver commit that was on the walking machine only when this was
+  written. The README says so, and is corrected when the commit can be fetched.
+- **Checked by this crew**: the file's hash against the one the walking crew sent; that it differs from the
+  earlier version by that one line; that it holds no person's name, machine name or local path. Not checked by
+  this crew: the walk itself, which is that crew's evidence.
+- **Still owed for this case**: one more walk after 003 T023, which changes what the hook says on the turn of a
+  typed deferral.
+- **Class closure**: NONE — these are three stated departures of one case file, each by a ruling and each written in
+  the README beside the file. Nothing checks a case file against the driver or against the release it was red on;
+  the walk for the record before the tag is where every file is walked again as committed.
+- **Effort**: none booked; it is part of T018's 0.5.
 
 <!--
   Every new ### DRIFT-... event includes:
