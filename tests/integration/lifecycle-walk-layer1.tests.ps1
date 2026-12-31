@@ -235,11 +235,37 @@ foreach ($kind in $HostKind) {
                 Assert-True ($plan.DesignGateExit -eq 0) "$label [plan] the recorded choice passes the design gate (exit $($plan.DesignGateExit); $(if ($plan.DesignGateExit -ne 0) { Get-Shortened $plan.DesignGateText 600 }))"
                 Assert-True ($plan.QualityProfileExit -eq 0 -and $plan.ScaffoldExit -eq 0) "$label [plan] the quality profile resolves and the iteration is scaffolded by the project's scripts (exits $($plan.QualityProfileExit), $($plan.ScaffoldExit); $(if ($plan.ScaffoldExit -ne 0) { Get-Shortened $plan.ScaffoldText 400 }))"
                 # The choice was typed in an approval's words while no approval waited. The human must be told that it approved
-                # nothing; this turn ends at the plan stop, so the turn-end hook asks for the words there, once.
+                # nothing, and the agent must know it too. Feature 207 iteration 003 T023 (FR-102): the turn's end is stopped
+                # for a line only when the agent has not been given it.
+                # - A host whose binding names a field shown to the human: the message's own hook output carries the line in
+                #   that field AND in the context the model gets, so both have it there, and the plan stop is not stopped
+                #   for it again (before T023 the deployed command lacked the field and the turn's end blocked once).
+                # - A host that names no such field: the turn ends at the plan stop, and the turn-end hook asks the agent
+                #   for the words there, once.
+                $hostManifest = Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot ("hosts/{0}/host.psd1" -f $kind))
+                $hostRuntime = if ($hostManifest.Contains('RefocusHookBindings') -and $hostManifest['RefocusHookBindings'].Contains('DispatcherRuntime')) { $hostManifest['RefocusHookBindings']['DispatcherRuntime'] } else { @{} }
+                $shownField = if ($hostRuntime.Contains('VisibleLineField')) { [string]$hostRuntime['VisibleLineField'] } else { '' }
                 $told = @($plan.Crossing.StopBlocks)
-                Assert-True ($told.Count -eq 1 -and $told[0] -match 'NO crossing is pending' -and $told[0] -match 'Nothing you wrote is lost') (
-                    "$label [plan] the turn-end hook has the agent tell the human that the choice's words approved nothing, and that nothing is lost (blocked $($told.Count) time(s): $(Get-Shortened ($told -join ' | ') 400))")
-                $go = Assert-WalkCrossing -Label $label -Crossing $plan.Crossing -Boundary plan -Earlier $walked -HostKind $kind -ExpectedBlocks 1
+                if ($shownField) {
+                    $choiceOut = $null
+                    $choiceText = [string]$plan.ChoicePromptText
+                    $from = $choiceText.IndexOf('{'); $to = $choiceText.LastIndexOf('}')
+                    if ($from -ge 0 -and $to -gt $from) { try { $choiceOut = $choiceText.Substring($from, $to - $from + 1) | ConvertFrom-Json -ErrorAction Stop } catch { $choiceOut = $null } }
+                    $inField = if ($null -ne $choiceOut -and $choiceOut.PSObject.Properties[$shownField]) { [string]$choiceOut.$shownField } else { '' }
+                    $inContext = if ($null -ne $choiceOut -and $choiceOut.PSObject.Properties['hookSpecificOutput']) { [string]$choiceOut.hookSpecificOutput.additionalContext } else { '' }
+                    $refusal = @($inField -split "`r?`n" | Where-Object { $_ -match 'NO crossing is pending' -and $_ -match 'Nothing you wrote is lost' })
+                    Assert-True ($refusal.Count -eq 1) (
+                        "$label [plan] at the choice's message the human is shown, in the field this host shows ($shownField), that the choice's words approved nothing and that nothing is lost (field: $(Get-Shortened $inField 400))")
+                    Assert-True ($refusal.Count -eq 1 -and $inContext.Contains([string]$refusal[0])) (
+                        "$label [plan] and the same output gives the agent that line word for word, in the context the model gets (context: $(Get-Shortened $inContext 500))")
+                    Assert-True ($told.Count -eq 0) (
+                        "$label [plan] so the turn's end is not stopped to have the agent repeat it (blocked $($told.Count) time(s): $(Get-Shortened ($told -join ' | ') 400))")
+                }
+                else {
+                    Assert-True ($told.Count -eq 1 -and $told[0] -match 'NO crossing is pending' -and $told[0] -match 'Nothing you wrote is lost') (
+                        "$label [plan] the turn-end hook has the agent tell the human that the choice's words approved nothing, and that nothing is lost (blocked $($told.Count) time(s): $(Get-Shortened ($told -join ' | ') 400))")
+                }
+                $go = Assert-WalkCrossing -Label $label -Crossing $plan.Crossing -Boundary plan -Earlier $walked -HostKind $kind -ExpectedBlocks $(if ($shownField) { 0 } else { 1 })
                 if ($go) { $walked.Add('plan') }
             }
         }

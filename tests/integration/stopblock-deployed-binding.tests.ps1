@@ -147,6 +147,42 @@ try {
     Assert-Case ((& $has $refused.Json 'systemMessage') -and [string]$refused.Json.systemMessage -ceq $visibleLine) 'the line for the human is shown beside the block'
     Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-block.ps1') -Value "Write-Output `"<<<SPECREW-STOP-BLOCK>>>`nRENDER THE PACKET NOW`"; exit 0" -Encoding UTF8
 
+    # A LINE REFUSED AT A MESSAGE IS IN BOTH PLACES IN ONE OUTPUT (the reviewer session's ruling of 31 Dec rests on this):
+    # through the deployed command, the line that tells the human their typed line recorded nothing is in the field the
+    # human sees and, word for word, in the context the model gets. Both then have it, so that turn's end is not stopped
+    # for it again. tests/unit/not-recorded-report.Tests.ps1 case 8 holds the same for a dispatcher started without the
+    # packed settings; the deployed command is the one a project runs.
+    $refusedLine = "Specrew: your 'approved for plan' was typed while NO crossing is pending, so it approved nothing. Nothing you wrote is lost."
+    $promptCatalog = @{ schema_version = '1'; providers = @(
+            @{ id = 'stub-line'; kind = 'inject'; events = @('UserPromptSubmit'); order = 40; budget_share = 0.5; command = 'stub-line.ps1' },
+            @{ id = 'stub-quiet'; kind = 'inject'; events = @('Stop'); order = 40; budget_share = 0.5; command = 'stub-quiet.ps1' }) } | ConvertTo-Json -Depth 6
+    Set-Content -LiteralPath $catalogPath -Value $promptCatalog -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-line.ps1') -Value ("Write-Output '<<<SPECREW-VISIBLE-LINE>>>{0}'; Write-Output 'context for the model'; exit 0" -f $refusedLine.Replace("'", "''")) -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-quiet.ps1') -Value 'exit 0' -Encoding UTF8
+    $runEvent = {
+        param([string]$EventName, [string]$Payload, [string]$Label)
+        $inFile = Join-Path $proj ("event-{0}.json" -f $Label)
+        Set-Content -LiteralPath $inFile -Value $Payload -Encoding UTF8 -NoNewline
+        $outPath = Join-Path $proj ("event-{0}.out" -f $Label)
+        $pe = Start-Process -FilePath 'pwsh' `
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dispatcher, '-Event', $EventName, '-HostKind', 'claude', '-HostBinding', $encoded) `
+            -WorkingDirectory $proj -NoNewWindow -PassThru -Wait `
+            -RedirectStandardInput $inFile -RedirectStandardOutput $outPath -RedirectStandardError (Join-Path $proj ("event-{0}.err" -f $Label))
+        # An output file with nothing in it reads as no value at all, so it is made the empty text here.
+        $raw = "$(Get-Content -LiteralPath $outPath -Raw -ErrorAction SilentlyContinue)"
+        $json = $null
+        if (-not [string]::IsNullOrWhiteSpace($raw)) { try { $json = $raw | ConvertFrom-Json -ErrorAction Stop } catch { $json = $null } }
+        return [pscustomobject]@{ Exit = $pe.ExitCode; Raw = $raw; Json = $json }
+    }
+    $atMessage = & $runEvent 'UserPromptSubmit' '{"session_id":"sbd-p","prompt":"approved for plan","prompt_id":"sbd-p1","hook_event_name":"UserPromptSubmit"}' 'prompt'
+    $messageContext = if (& $has $atMessage.Json 'hookSpecificOutput') { [string]$atMessage.Json.hookSpecificOutput.additionalContext } else { '' }
+    Assert-Case ($atMessage.Exit -eq 0 -and (& $has $atMessage.Json 'systemMessage') -and [string]$atMessage.Json.systemMessage -ceq $refusedLine) "at a message, the deployed Claude command shows a refused line in the field the human sees, word for word (got '$($atMessage.Raw)')"
+    Assert-Case ($messageContext.Contains($refusedLine) -and $messageContext.Contains('context for the model') -and -not $messageContext.Contains('<<<SPECREW-VISIBLE-LINE>>>')) "and the same output gives the model that line word for word, without the marker (got '$messageContext')"
+    Assert-Case (-not (& $has $atMessage.Json 'decision')) 'and the message is not refused for it'
+    $atItsEnd = & $runEvent 'Stop' '{"session_id":"sbd-p","hook_event_name":"Stop","stop_hook_active":false}' 'prompt-end'
+    Assert-Case ($atItsEnd.Exit -eq 0 -and -not (& $has $atItsEnd.Json 'decision') -and -not $atItsEnd.Raw.Contains('NO crossing is pending')) "and that turn's end is not stopped for a line both already have, nor shown it a second time (got '$($atItsEnd.Raw)')"
+    Set-Content -LiteralPath $catalogPath -Value $catalog -Encoding UTF8
+
     # THE CENSUS: every setting the dispatcher reads is one the deployer packs, or is named here with the reason it
     # stays out. A setting added to the reader and not to the packer fails here, not in a deployed project.
     $staysOut = @{}
