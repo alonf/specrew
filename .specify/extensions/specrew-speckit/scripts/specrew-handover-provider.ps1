@@ -225,14 +225,22 @@ try {
     if ($null -ne $handoverResult -and ($handoverResult.PSObject.Properties.Name -contains 'visible') -and -not [string]::IsNullOrWhiteSpace([string]$handoverResult.visible)) {
         $visibleLines = @(([string]$handoverResult.visible) -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
+    # Feature 207 iteration 003 T023 (FR-102): a line that reports something WRITTEN (the human's typed line is recorded) is
+    # marked as a note. The dispatcher shows it like any other line where the host has a visible field; where it has none, a
+    # note never stops the turn's end and is carried to the next message's context instead.
+    $noteMarker = '<<<SPECREW-VISIBLE-NOTE>>>'
+    $notedLines = @()
+    if ($null -ne $handoverResult -and ($handoverResult.PSObject.Properties.Name -contains 'noted') -and -not [string]::IsNullOrWhiteSpace([string]$handoverResult.noted)) {
+        $notedLines = @(([string]$handoverResult.noted) -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    }
     $disclosureLines = @()
     if ($null -ne $handoverResult -and ($handoverResult.PSObject.Properties.Name -contains 'disclosure') -and
         -not [string]::IsNullOrWhiteSpace([string]$handoverResult.disclosure)) {
         $disclosureLines = @(([string]$handoverResult.disclosure) -split '\r?\n')
-        Write-Output ((@($disclosureLines | ForEach-Object { if ($visibleLines -ccontains $_.Trim()) { $marker + $_.Trim() } else { $_ } })) -join "`n")
+        Write-Output ((@($disclosureLines | ForEach-Object { if ($visibleLines -ccontains $_.Trim()) { $(if ($notedLines -ccontains $_.Trim()) { $noteMarker } else { $marker }) + $_.Trim() } else { $_ } })) -join "`n")
     }
     $unsaid = @($visibleLines | Where-Object { @($disclosureLines | ForEach-Object { $_.Trim() }) -cnotcontains $_ })
-    if ($unsaid.Count -gt 0) { Write-Output ((@($unsaid | ForEach-Object { $marker + $_ })) -join "`n") }
+    if ($unsaid.Count -gt 0) { Write-Output ((@($unsaid | ForEach-Object { $(if ($notedLines -ccontains $_) { $noteMarker } else { $marker }) + $_ })) -join "`n") }
     if (-not [string]::IsNullOrWhiteSpace($promptEvent)) { Write-Output ('<!-- specrew-prompt-event: {0} -->' -f $promptEvent) }
     exit 0
 }

@@ -2072,8 +2072,10 @@ function Update-SpecrewRollingHandover {
         # T017 (DA-2 condition 2): an approval an earlier turn end found not recorded on this host is said here,
         # once, in the turn the human reads.
         $notRecordedDisclosure = $null
+        # Feature 207 iteration 003 T023 (FR-102): the lines among them that report something written, for the provider to mark as notes.
+        $writtenLines = [System.Collections.Generic.List[string]]::new()
         if (Get-Command Get-SpecrewAuthorityNotRecordedDisclosure -ErrorAction SilentlyContinue) {
-            try { $notRecordedDisclosure = Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $ProjectRoot -HostKind $fromHost -SessionId $SessionId -NowUtc $NowUtc } catch { $notRecordedDisclosure = $null }
+            try { $notRecordedDisclosure = Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $ProjectRoot -HostKind $fromHost -SessionId $SessionId -NowUtc $NowUtc -RecordedLines $writtenLines } catch { $notRecordedDisclosure = $null }
         }
         # The workshop RECEIPT is not one of them: it records that a phrase was seen, which is
         # evidence rather than authority, and it belongs only to the branch the human types into.
@@ -2196,7 +2198,7 @@ function Update-SpecrewRollingHandover {
             $disclosure = if ([string]::IsNullOrWhiteSpace([string]$disclosure)) { $capturedSentence } else { ([string]$disclosure + "`n" + $capturedSentence) }
         }
         $visible = @(@([string]$verdictNotCaptured, [string]$typedDisclosure, [string]$notRecordedDisclosure) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) -join "`n"
-        return [pscustomobject]@{ wrote = $false; reason = 'prompt-submit-verdict-capture'; source = $Source; feature = $feature; boundary = $boundary; disclosure = $disclosure; visible = $visible }
+        return [pscustomobject]@{ wrote = $false; reason = 'prompt-submit-verdict-capture'; source = $Source; feature = $feature; boundary = $boundary; disclosure = $disclosure; visible = $visible; noted = (@($writtenLines) -join "`n") }
     }
 
     # T003: the workshop phase, surfaced ONLY while in-flight (the pre-specify intake window); quiet otherwise.
@@ -2575,8 +2577,10 @@ function Update-SpecrewRollingHandover {
 
     # Feature 203 T006 (FR-026, FR-027): what this turn end found not recorded is said in this turn, not at the next message.
     $visibleAtEnd = $null
+    # Feature 207 iteration 003 T023 (FR-102): the lines among them that report something written (see the prompt path).
+    $writtenAtEnd = [System.Collections.Generic.List[string]]::new()
     if ($isEndOfTurn -and (Get-Command Get-SpecrewAuthorityNotRecordedDisclosure -ErrorAction SilentlyContinue)) {
-        try { $visibleAtEnd = Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $ProjectRoot -HostKind $fromHost -SessionId $SessionId -NowUtc $NowUtc } catch { $visibleAtEnd = $null }
+        try { $visibleAtEnd = Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $ProjectRoot -HostKind $fromHost -SessionId $SessionId -NowUtc $NowUtc -RecordedLines $writtenAtEnd } catch { $visibleAtEnd = $null }
     }
-    return [pscustomobject]@{ wrote = $true; reason = $mc.reason; source = $Source; feature = $feature; boundary = $boundary; from_host = $fromHost; hollow = $hollow; visible = $visibleAtEnd }
+    return [pscustomobject]@{ wrote = $true; reason = $mc.reason; source = $Source; feature = $feature; boundary = $boundary; from_host = $fromHost; hollow = $hollow; visible = $visibleAtEnd; noted = (@($writtenAtEnd) -join "`n") }
 }

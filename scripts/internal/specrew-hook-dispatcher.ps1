@@ -2055,19 +2055,28 @@ function Restore-DispatcherUndeliveredNotRecordedLine {
 # a host whose binding names a VisibleLineField also shows it to the human there (Claude: systemMessage, research.md R3).
 # A host with none verified gets it as the turn end's stop, once: the model is told to say it (FR-027, a keep in B5F-004).
 $script:SpecrewVisibleLineMarker = '<<<SPECREW-VISIBLE-LINE>>>'
+# Feature 207 iteration 003 T023 (FR-102): a line that reports something WRITTEN (the human's typed line is recorded) is
+# marked as a note. Where the host has a visible field a note is shown there like any other line. Where it has none, a
+# note never stops the turn's end: it is kept and given to the model with the next message. A line that reports something
+# NOT written keeps the marker above and still stops the turn's end, so that the human learns that nothing was recorded.
+$script:SpecrewVisibleNoteMarker = '<<<SPECREW-VISIBLE-NOTE>>>'
 
 function Split-DispatcherVisibleLines {
     param([AllowEmptyString()][string]$Text)
     $visible = [System.Collections.Generic.List[string]]::new()
+    $notes = [System.Collections.Generic.List[string]]::new()
     $kept = foreach ($line in ([string]$Text -split '\r?\n')) {
-        if ($line.StartsWith($script:SpecrewVisibleLineMarker)) {
-            $said = $line.Substring($script:SpecrewVisibleLineMarker.Length).Trim()
+        $isNote = $line.StartsWith($script:SpecrewVisibleNoteMarker)
+        if ($isNote -or $line.StartsWith($script:SpecrewVisibleLineMarker)) {
+            $said = $line.Substring($(if ($isNote) { $script:SpecrewVisibleNoteMarker.Length } else { $script:SpecrewVisibleLineMarker.Length })).Trim()
             if (-not [string]::IsNullOrWhiteSpace($said) -and -not $visible.Contains($said)) { $visible.Add($said) }
+            if ($isNote -and -not [string]::IsNullOrWhiteSpace($said) -and -not $notes.Contains($said)) { $notes.Add($said) }
             $said
         }
         else { $line }
     }
-    return [pscustomobject]@{ Text = ((@($kept) -join "`n").Trim()); Visible = [string[]]$visible.ToArray() }
+    # Visible holds every line for the human; Notes names those among them that report something written.
+    return [pscustomobject]@{ Text = ((@($kept) -join "`n").Trim()); Visible = [string[]]$visible.ToArray(); Notes = [string[]]$notes.ToArray() }
 }
 
 function Add-DispatcherVisibleLineField {
@@ -2084,16 +2093,21 @@ function Add-DispatcherVisibleLineField {
 }
 
 function Get-DispatcherVisiblePendingPath {
-    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId)
+    # -Notes: the file of the lines that report something written, kept for the next message (T023). It is keyed by the host
+    # alone, not by the session: a note must not be lost when the session ends before the next message, and the next
+    # message of that host in this project gets it, in whichever session it comes. It is cleared when it is given (Pop).
+    # The decision a note reports is in the decisions ledger either way; only the telling waits here.
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId, [switch]$Notes)
+    if ($Notes) { $SessionId = '' }
     if ([string]::IsNullOrWhiteSpace($ProjectRoot)) { return $null }
     $key = -join ([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(('{0}|{1}' -f ([string]$HostKind).ToLowerInvariant(), [string]$SessionId))) | Select-Object -First 8 | ForEach-Object { $_.ToString('x2') })
-    return (Join-Path $ProjectRoot (".specrew/runtime/visible-line-pending/{0}.txt" -f $key))
+    return (Join-Path $ProjectRoot (".specrew/runtime/visible-line-pending/{0}{1}.txt" -f $key, $(if ($Notes) { '.notes' } else { '' })))
 }
 
 function Save-DispatcherVisiblePending {
     # A host with no visible field: the lines the prompt event gave the model are owed to the human at this turn's end.
-    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId, [string[]]$Lines = @())
-    $path = Get-DispatcherVisiblePendingPath -ProjectRoot $ProjectRoot -HostKind $HostKind -SessionId $SessionId
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId, [string[]]$Lines = @(), [switch]$Notes)
+    $path = Get-DispatcherVisiblePendingPath -ProjectRoot $ProjectRoot -HostKind $HostKind -SessionId $SessionId -Notes:$Notes
     if ($null -eq $path -or @($Lines).Count -eq 0) { return }
     try {
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path)) | Out-Null
@@ -2103,8 +2117,8 @@ function Save-DispatcherVisiblePending {
 }
 
 function Pop-DispatcherVisiblePending {
-    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId)
-    $path = Get-DispatcherVisiblePendingPath -ProjectRoot $ProjectRoot -HostKind $HostKind -SessionId $SessionId
+    param([AllowNull()][string]$ProjectRoot, [AllowNull()][string]$HostKind, [AllowNull()][string]$SessionId, [switch]$Notes)
+    $path = Get-DispatcherVisiblePendingPath -ProjectRoot $ProjectRoot -HostKind $HostKind -SessionId $SessionId -Notes:$Notes
     if ($null -eq $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
     try {
         $lines = @([IO.File]::ReadAllLines($path) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
@@ -2370,6 +2384,8 @@ try {
     $stopBlockProviders = New-Object System.Collections.Generic.List[string]
     # Feature 203 T006: the lines providers marked for the human (Split-DispatcherVisibleLines).
     $visibleLines = New-Object System.Collections.Generic.List[string]
+    # Feature 207 iteration 003 T023: those among them that report something written (Split-DispatcherVisibleLines' Notes).
+    $noteLines = New-Object System.Collections.Generic.List[string]
     # Feature 203 T025: one git snapshot for this hook run, for the providers that read git state; inherited by each
     # provider process through the environment and removed when the providers are done.
     $hookGitSnapshotPath = $null
@@ -2617,6 +2633,7 @@ try {
             else {
                 $split = Split-DispatcherVisibleLines -Text $stdoutTrim
                 foreach ($said in $split.Visible) { if (-not $visibleLines.Contains($said)) { $visibleLines.Add($said) | Out-Null } }
+                foreach ($said in $split.Notes) { if (-not $noteLines.Contains($said)) { $noteLines.Add($said) | Out-Null } }
                 if (-not [string]::IsNullOrWhiteSpace($split.Text)) { $fragments.Add((New-DispatcherFragment -ProviderId $providerId -Text $split.Text -Order $providerOrder)) | Out-Null }
                 if ($providerId -eq 'refocus' -and $null -ne $sessionState -and -not $stateCorrupt) {
                     $facts = Get-BannerFacts -Payload $result.StdOut
@@ -2660,8 +2677,15 @@ try {
     $visibleField = [string](Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'VisibleLineField' -Default '')
     $isStopEvent = $Event -in @('Stop', 'agentStop', 'stop')
     if ([string]::IsNullOrWhiteSpace($visibleField)) {
+        # Feature 207 iteration 003 T023 (FR-102): A LINE THAT WAS WRITTEN DOES NOT STOP THE TURN'S END. Every line for the human
+        # used to be owed to the turn end alike, so the agent was stopped to repeat "your line is recorded": one forced reply
+        # and one more turn-end run for good news. A note is kept instead and given to the model with the next message. A
+        # line that reports something not written is owed as before.
+        $notesNow = @($visibleLines.ToArray() | Where-Object { $noteLines.Contains($_) })
+        $linesNow = @($visibleLines.ToArray() | Where-Object { -not $noteLines.Contains($_) })
         if ($isStopEvent) {
-            $owed = @(@(Pop-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId) + @($visibleLines.ToArray()) | Select-Object -Unique)
+            if ($notesNow.Count -gt 0) { Save-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Lines $notesNow -Notes }
+            $owed = @(@(Pop-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId) + @($linesNow) | Select-Object -Unique)
             if ($owed.Count -gt 0) {
                 $owedShape = [string](Get-DispatcherMapValue -Map $hostRuntimeBinding -Key 'StopBlockShape' -Default 'none')
                 if ($owedShape -in $script:SpecrewStopBlockShapes -and -not [bool]$turnRecord.stop_hook_active) {
@@ -2674,7 +2698,15 @@ try {
                 }
             }
         }
-        elseif ($visibleLines.Count -gt 0) { Save-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Lines $visibleLines.ToArray() }
+        else {
+            if ($linesNow.Count -gt 0) { Save-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Lines $linesNow }
+            if ($Event -in @('UserPromptSubmit', 'PreInvocation')) {
+                $carriedNotes = @(Pop-DispatcherVisiblePending -ProjectRoot $projectRoot -HostKind $HostKind -SessionId $sessionId -Notes)
+                if ($carriedNotes.Count -gt 0) {
+                    $fragments.Add((New-DispatcherFragment -ProviderId 'visible-note' -Text ("Specrew: this was recorded after an earlier message of the human, and this host cannot show it to them. Tell them in your reply:`n{0}" -f ($carriedNotes -join "`n")) -Order 1000)) | Out-Null
+                }
+            }
+        }
         $visibleLines.Clear()
     }
 

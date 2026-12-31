@@ -3328,7 +3328,14 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
         [Parameter(Mandatory)][string]$ProjectRoot,
         [AllowNull()][string]$HostKind,
         [AllowNull()][string]$SessionId,
-        [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o'))
+        [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')),
+        # Feature 207 iteration 003 T023 (FR-102): filled with each returned line that reports something WRITTEN (the typed
+        # line is recorded). The caller marks those as notes, which never stop a turn's end; every other line reports
+        # something that was not recorded and keeps stopping it on a host that cannot show it to the human.
+        # THE LIST STARTS WITH ONE SENTENCE: "your '<line>' is recorded", the landed item deferral. Adding another line to it
+        # takes away a stop the human relies on to learn of that line, so each addition is a decision of its own (the
+        # reviewer session's ruling, 31 Dec), never a tidy-up.
+        [AllowNull()][System.Collections.Generic.List[string]]$RecordedLines
     )
     $session = ([string]$SessionId).Trim()
     $journal = Get-SpecrewAuthorityNotRecordedJournalPath -ProjectRoot $ProjectRoot
@@ -3367,7 +3374,9 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
             $readsAs = if ([string]$row.phrase -ceq 'allowance-reset') { 'a reset of a spent review allowance, and no review is paused waiting for one' } else { 'an answer to a review stop, and no review stop is waiting for one' }
             $detail = if ($row.PSObject.Properties['detail']) { ([string]$row.detail).Trim() } else { '' }
             if ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-recorded') {
-                ("Specrew: your '{0}' is recorded: {1}" -f $typed, $detail)
+                $recordedLine = ("Specrew: your '{0}' is recorded: {1}" -f $typed, $detail)
+                if ($null -ne $RecordedLines) { $RecordedLines.Add($recordedLine) }
+                $recordedLine
             }
             elseif ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'missing-destination') {
                 $itemShape = Get-SpecrewItemDeferralShape -Text $typed
