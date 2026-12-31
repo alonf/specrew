@@ -3701,6 +3701,8 @@ function Get-SpecrewCitedTurnProofContext {
     #     queued_command attachment) with the uuid after it ('competitor', E152 in round 9). An exact duplicate is refused by the
     #     message-ID scan as well, so a duplicated line is never proved (it costs a transcript read, never a wrong answer);
     #   - a key written with a \u escape, which a byte scan cannot see: the escape guards refuse ('escaped').
+    #   - the hook chain itself read differently from the full reader (iteration 003 T025): the chain scan below reads it
+    #     as the full reader does or refuses ('chain'); case 30 of the suite holds one fixture per shape.
     # Iteration 003 T025 (FR-105) narrowed the first route: the prompt event counts only on a line the full reader could
     # take a hook's output from (Get-SpecrewCitedTurnProofHookLine), or on a line that cannot be parsed; case 24b.
     # tests/unit/cited-turn-proof.tests.ps1 case 24 holds one row per route; a route found later is one more row there.
@@ -3748,31 +3750,73 @@ function Get-SpecrewCitedTurnProofContext {
     $seenLines = [System.Collections.Generic.HashSet[long]]::new()
     $chainLines = [System.Collections.Generic.HashSet[long]]::new()
     $chainHookLines = [System.Collections.Generic.HashSet[long]]::new()
+    # Feature 207 iteration 003 T025 (FR-105; the reviewer session's rulings of 2027-01-01, after every reader of a
+    # conversation file was read). THE CHAIN IS READ AS THE FULL READER READS IT, OR THE PROOF IS REFUSED. Six ways in
+    # which this scan read a message's hook chain differently from the full reader, each closed here:
+    #   - a line holding the text of an assistant record is dropped by the full reader before it is parsed
+    #     (Get-SpecrewCitedTurnParsedWindow), so it is no part of the chain here either, as a hook output or as a link;
+    #   - the full reader climbs at most 32 parents from a hook output to its message
+    #     (Resolve-SpecrewTranscriptEntryActIdentity): a link whose parent lies deeper than that refuses ('chain');
+    #   - the full reader keeps one parent for an attachment uuid, the last one written: an attachment uuid of the chain
+    #     written under two different parents refuses ('chain');
+    #   - the full reader's climb stops at the first uuid that is a message's own (a user record or a queued message):
+    #     an attachment uuid of the chain that is also such a uuid refuses ('chain');
+    #   - the full reader takes a hook output that has no uuid of its own; this scan cannot link one, so a hook output
+    #     with no uuid under a uuid of the chain refuses ('chain');
+    #   - the full reader collects every parent before it climbs; this scan reads a line once, so a line read before
+    #     its parent joined the chain was never linked: such a line refuses ('chain').
+    # All but the first two are decided after the scan, from every line it read: a line that carries a chain uuid is read
+    # once, whichever uuid led to it, and what it says is kept before the line is passed over, so the order of the lines
+    # in the file changes nothing. In the first four the proof took a hook output the full reader does not take for the
+    # record; in the last two it took less, and with a ledger row keyed otherwise it answered 'not recorded by the hook'
+    # for a record the full reader binds. tests/unit/cited-turn-proof.tests.ps1 case 30 holds one fixture per shape; a
+    # shape found later is one more there.
+    $depthOf = [System.Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal); $depthOf[$RecordUuid] = 0
+    $parentSeen = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    $twoParents = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $messageUuids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $notLinkedUnder = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     for ($n = 0; $n -lt $chain.Count; $n++) {
         if ($chain.Count -gt 64) { return (& $refuse 'chain') }
         foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $Text -Key $chain[$n])) {
             $line = Get-SpecrewCitedTurnProofLine -Bytes $Bytes -Text $Text -Offset $at
             if (-not $seenLines.Add($line.Start)) { continue }
             $r = $line.Record
-            # E167: a newer user line with this record's uuid is bound through the same hook output, and the lookup takes it.
-            if ($null -ne $r -and $line.Start -gt $chosen.Start -and [string](& $prop $r 'type') -ceq 'user' -and [string](& $prop $r 'uuid') -ceq $RecordUuid) { return (& $refuse 'competitor') }
-            if ($null -eq $r -or [string](& $prop $r 'type') -cne 'attachment') { continue }
+            if ($null -eq $r) { continue }
+            $recordType = [string](& $prop $r 'type')
+            $childUuid = [string](& $prop $r 'uuid')
+            if ($recordType -ceq 'user') {
+                # E167: a newer user line with this record's uuid is bound through the same hook output, and the lookup takes it.
+                if ($line.Start -gt $chosen.Start -and $childUuid -ceq $RecordUuid) { return (& $refuse 'competitor') }
+                if (-not [string]::IsNullOrWhiteSpace($childUuid)) { [void]$messageUuids.Add($childUuid) }
+                continue
+            }
+            if ($recordType -cne 'attachment') { continue }
             $attachment = & $prop $r 'attachment'
             $attachmentType = [string](& $prop $attachment 'type')
-            $childUuid = [string](& $prop $r 'uuid')
-            # E152, round 9 (finding-cb095654c75dc451): a queued message is a candidate of the full reader under its own uuid,
-            # whatever its sender fields say. A newer one with this record's uuid is bound through the same hook output, and the
-            # lookup takes it, exactly as it takes a newer user line with the uuid above.
-            if ($attachmentType -ceq 'queued_command' -and $line.Start -gt $chosen.Start -and $childUuid -ceq $RecordUuid) { return (& $refuse 'competitor') }
-            if ($attachmentType -ceq 'queued_command' -or [string]::IsNullOrWhiteSpace($childUuid)) { continue }
-            # 003 T025 (FR-105), the line rule: the full reader drops a line holding the text of an assistant record before it
-            # is parsed, so such a line is no part of the chain here either, as a hook output or as a link (case 30, D1).
+            if ($attachmentType -ceq 'queued_command') {
+                # E152, round 9 (finding-cb095654c75dc451): a queued message is a candidate of the full reader under its own uuid,
+                # whatever its sender fields say. A newer one with this record's uuid is bound through the same hook output, and the
+                # lookup takes it, exactly as it takes a newer user line with the uuid above.
+                if ($line.Start -gt $chosen.Start -and $childUuid -ceq $RecordUuid) { return (& $refuse 'competitor') }
+                if (-not [string]::IsNullOrWhiteSpace($childUuid)) { [void]$messageUuids.Add($childUuid) }
+                continue
+            }
+            # The line rule: the full reader drops this line before it is parsed (case 30, D1).
             if ($line.Raw.Contains($script:SpecrewCitedTurnAssistantRecordLiteral)) { continue }
             $parent = [string](& $prop $r 'parentUuid')
-            if (-not $inChain.Contains($parent)) { continue }
+            if ([string]::IsNullOrWhiteSpace($childUuid)) {
+                if ((Get-SpecrewCitedTurnProofHookLine -Line $line).Kind -ceq 'hook') { [void]$notLinkedUnder.Add($parent) }
+                continue
+            }
+            $knownParent = ''
+            if (-not $parentSeen.TryGetValue($childUuid, [ref]$knownParent)) { $parentSeen[$childUuid] = $parent }
+            elseif ($knownParent -cne $parent) { [void]$twoParents.Add($childUuid) }
+            if (-not $inChain.Contains($parent)) { [void]$notLinkedUnder.Add($parent); continue }
             if (-not (& $isAscii $childUuid)) { return (& $refuse 'chain') }
+            if ($depthOf[$parent] -gt 32) { return (& $refuse 'chain') }
             [void]$chainLines.Add($line.Start)
-            if ($inChain.Add($childUuid)) { $chain.Add($childUuid) }
+            if ($inChain.Add($childUuid)) { $chain.Add($childUuid); $depthOf[$childUuid] = $depthOf[$parent] + 1 }
             $hookLine = Get-SpecrewCitedTurnProofHookLine -Line $line
             if ($hookLine.Kind -ceq 'hook') {
                 [void]$chainHookLines.Add($line.Start)
@@ -3780,6 +3824,12 @@ function Get-SpecrewCitedTurnProofContext {
                 foreach ($promptEvent in $hookLine.Events) { $hookEvents.Add([pscustomobject]@{ At = $line.Start; Order = $k; PromptEvent = [string]$promptEvent }); $k++ }
             }
         }
+    }
+    foreach ($link in $chain) {
+        if ($link -cne $RecordUuid -and ($twoParents.Contains($link) -or $messageUuids.Contains($link))) { return (& $refuse 'chain') }
+    }
+    foreach ($parent in $notLinkedUnder) {
+        if ($inChain.Contains($parent)) { return (& $refuse 'chain') }
     }
     $promptEvents = @($hookEvents | Sort-Object At, Order | ForEach-Object { [string]$_.PromptEvent })
 
