@@ -16,6 +16,11 @@
 #     (ask the question again), asked before it is taken; no internal noun reaches the human;
 #   - a marker from another session, one older than the question's record, or another provider's marker changes nothing: the
 #     answer is recorded.
+# Part 3 (feature 207 iteration 003 T022, FR-103), through the real dispatcher with stub providers of known duration:
+#   - every hook run appends one line to .specrew/runtime/hook-timings.jsonl: the event, the host, the session, the whole
+#     run's time, the time before the providers, each provider's id with its time and how it ended, the budget and whether
+#     it was used up; ids, event names and numbers only; the file keeps its last 300 lines; a write that fails is one
+#     warning and never fails the hook.
 $ErrorActionPreference = 'Stop'
 $script:Failures = 0
 function Assert-True { param([bool]$Condition, [string]$Message) if ($Condition) { Write-Host ('  PASS: ' + $Message) } else { Write-Host ('  FAIL: ' + $Message); $script:Failures++ } }
@@ -161,6 +166,99 @@ try {
     Set-Marker -Root $r4 -Provider 'handover' -Session 's-one' -Time $asked.AddMinutes(5)
     $null = Invoke-Handover -Root $r4 -Reply $reply -Session 's-one'
     Assert-True ((Get-ReceiptCount $r2) -eq 1 -and (Get-ReceiptCount $r3) -eq 1 -and (Get-ReceiptCount $r4) -eq 1) ("a marker from another session, one older than the question, or another check's marker changes nothing: the answer is recorded (receipts: $(Get-ReceiptCount $r2), $(Get-ReceiptCount $r3), $(Get-ReceiptCount $r4))")
+    Write-Host '  --- part 3 (iteration 003 T022, FR-103): every hook run records how long each part took ---'
+    # Stub providers with a known duration or exit code, on Stop and UserPromptSubmit, in the order given.
+    function Set-TimedProviders {
+        param([string]$Project, [object[]]$Rows)
+        $order = 30
+        $catalogRows = foreach ($row in $Rows) {
+            $command = "stub-$($row.id).ps1"
+            [IO.File]::WriteAllText((Join-Path $Project ".specify/extensions/specrew-speckit/scripts/$command"), [string]$row.body, $script:utf8)
+            @{ id = $row.id; kind = 'inject'; events = @('Stop', 'UserPromptSubmit'); order = $order; budget_share = 1.0; command = $command }
+            $order += 10
+        }
+        [IO.File]::WriteAllText((Join-Path $Project '.specify/extensions/specrew-speckit/refocus-scopes.json'), (@{ schema_version = '1'; providers = @($catalogRows) } | ConvertTo-Json -Depth 6), $script:utf8)
+    }
+    function Get-TimingLines {
+        param([string]$Project)
+        $path = Join-Path $Project '.specrew/runtime/hook-timings.jsonl'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+        return @([IO.File]::ReadAllLines($path) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    }
+    function Get-LastTiming {
+        param([string]$Project)
+        $lines = @(Get-TimingLines $Project)
+        if ($lines.Count -eq 0) { return $null }
+        try { return ($lines[-1] | ConvertFrom-Json -ErrorAction Stop) } catch { return $null }
+    }
+    function Get-TimingProvider { param($Record, [string]$Id) if ($null -eq $Record) { return $null }; return (@($Record.providers) | Where-Object { [string]$_.id -ceq $Id } | Select-Object -First 1) }
+
+    # 1. A turn end with two providers of known duration: one line, with each provider's time and how it ended.
+    $t1 = New-DispatchProject
+    Set-TimedProviders -Project $t1 -Rows @(@{ id = 'handover'; body = 'exit 0' }, @{ id = 'conformance'; body = 'Start-Sleep -Seconds 2; exit 0' })
+    $exit1 = Invoke-Dispatch -Project $t1 -Event 'Stop'
+    $rec1 = Get-LastTiming $t1
+    $h1 = Get-TimingProvider $rec1 'handover'; $c1 = Get-TimingProvider $rec1 'conformance'
+    Assert-True ($exit1 -eq 0 -and @(Get-TimingLines $t1).Count -eq 1 -and $null -ne $rec1) ("a turn end leaves one line in the hook's record of its times (lines $(@(Get-TimingLines $t1).Count))")
+    Assert-True ($null -ne $rec1 -and [string]$rec1.event -ceq 'Stop' -and [string]$rec1.host -ceq 'claude' -and [string]$rec1.session_id -ceq 'spm-session-1' -and
+        [int]$rec1.budget_ms -eq 45000 -and $rec1.budget_exhausted -is [bool] -and -not [bool]$rec1.budget_exhausted) 'the line names the event, the host, the session and the budget, and says the budget was not used up'
+    Assert-True ($null -ne $h1 -and $null -ne $c1 -and @($rec1.providers).Count -eq 2 -and [string]@($rec1.providers)[0].id -ceq 'handover' -and
+        [string]$h1.outcome -ceq 'completed' -and [string]$c1.outcome -ceq 'completed') 'it lists each provider in the order it ran, with how it ended'
+    Assert-True ($null -ne $c1 -and $null -ne $h1 -and [int]$c1.ms -ge 2000 -and [int]$c1.ms -lt 30000 -and [int]$h1.ms -ge 0 -and [int]$h1.ms -lt [int]$c1.ms) ("the provider that takes two seconds is recorded with at least two seconds, and the quick one with less ($(if ($h1) { $h1.ms }) and $(if ($c1) { $c1.ms }) ms)")
+    Assert-True ($null -ne $rec1 -and $null -ne $h1 -and $null -ne $c1 -and [int]$rec1.before_providers_ms -ge 0 -and
+        [int]$rec1.total_ms -ge ([int]$rec1.before_providers_ms + [int]$h1.ms + [int]$c1.ms)) ("the whole run's time is at least the time before the providers plus the providers' times ($(if ($rec1) { $rec1.total_ms }) ms)")
+    $when1 = [DateTimeOffset]::MinValue
+    Assert-True ($null -ne $rec1 -and (($rec1.time -is [datetime]) -or [DateTimeOffset]::TryParse([string]$rec1.time, [ref]$when1))) 'the line carries the time of the run'
+
+    # 2. Ids, event names and numbers only: no path and no text from the conversation.
+    $raw1 = if (@(Get-TimingLines $t1).Count -gt 0) { [string]@(Get-TimingLines $t1)[-1] } else { '' }
+    $allowedKeys = @('time', 'event', 'host', 'session_id', 'total_ms', 'before_providers_ms', 'budget_ms', 'budget_exhausted', 'providers')
+    $keys1 = @(if ($null -ne $rec1) { $rec1.PSObject.Properties | ForEach-Object { [string]$_.Name } })
+    $providerKeys1 = @(if ($null -ne $c1) { $c1.PSObject.Properties | ForEach-Object { [string]$_.Name } })
+    Assert-True ($keys1.Count -eq $allowedKeys.Count -and @($keys1 | Where-Object { $_ -cnotin $allowedKeys }).Count -eq 0 -and
+        (($providerKeys1 | Sort-Object) -join ',') -ceq 'id,ms,outcome') ("the line holds the named fields and no other ($($keys1 -join ','))")
+    Assert-True ($raw1.Length -gt 0 -and -not $raw1.Contains((Split-Path -Leaf $t1)) -and $raw1 -notmatch '[\\/]') 'the line holds no path'
+
+    # 3. Every event: the prompt step writes its line too, and the typed text is not in it.
+    $exit3 = Invoke-Dispatch -Project $t1 -Event 'UserPromptSubmit'
+    $lines3 = @(Get-TimingLines $t1); $rec3 = Get-LastTiming $t1
+    Assert-True ($exit3 -eq 0 -and $lines3.Count -eq 2 -and $null -ne $rec3 -and [string]$rec3.event -ceq 'UserPromptSubmit' -and @($rec3.providers).Count -eq 2) ("the prompt step adds its own line (lines $($lines3.Count))")
+    Assert-True ($lines3.Count -eq 2 -and -not ([string]$lines3[-1]).Contains('a typed line')) 'the line holds no text from the conversation'
+
+    # 4. A provider stopped at the budget and one skipped for it: both are named, and the line says the budget was used up.
+    $t4 = New-DispatchProject
+    Set-TimedProviders -Project $t4 -Rows @(@{ id = 'handover'; body = 'Start-Sleep -Seconds 30; exit 0' }, @{ id = 'conformance'; body = 'exit 0' })
+    $exit4 = Invoke-Dispatch -Project $t4 -Event 'Stop' -TimeoutSeconds 1
+    $rec4 = Get-LastTiming $t4
+    $h4 = Get-TimingProvider $rec4 'handover'; $c4 = Get-TimingProvider $rec4 'conformance'
+    Assert-True ($exit4 -eq 0 -and $null -ne $h4 -and $null -ne $c4 -and [string]$h4.outcome -ceq 'timed-out' -and [int]$h4.ms -ge 900 -and
+        [string]$c4.outcome -ceq 'budget-exhausted' -and [int]$c4.ms -eq 0) ("a provider stopped at the budget is recorded as timed out, and the one after it as skipped for the budget ($(if ($h4) { $h4.outcome }), $(if ($c4) { $c4.outcome }))")
+    Assert-True ($null -ne $rec4 -and [int]$rec4.budget_ms -eq 1000 -and $rec4.budget_exhausted -is [bool] -and [bool]$rec4.budget_exhausted) 'the line carries the budget of that run and says it was used up'
+    Assert-True ($null -ne (Get-Marker $t4 'handover') -and $null -ne (Get-Marker $t4 'conformance')) 'the record of a skipped provider is written as before'
+
+    # 5. A provider that ends with an exit code is recorded with it.
+    $t5 = New-DispatchProject
+    Set-TimedProviders -Project $t5 -Rows @(@{ id = 'conformance'; body = 'exit 3' })
+    $null = Invoke-Dispatch -Project $t5 -Event 'Stop'
+    $c5 = Get-TimingProvider (Get-LastTiming $t5) 'conformance'
+    Assert-True ($null -ne $c5 -and [string]$c5.outcome -ceq 'exited-3') ("a provider that ends with exit code 3 is recorded as such ($(if ($c5) { $c5.outcome }))")
+
+    # 6. The file is bounded: it keeps its last 300 lines.
+    $t6 = New-DispatchProject
+    Set-TimedProviders -Project $t6 -Rows @(@{ id = 'conformance'; body = 'exit 0' })
+    $old = 1..400 | ForEach-Object { '{"time":"2026-01-01T00:00:00.0000000+00:00","event":"Stop","host":"claude","session_id":"old-' + $_ + '","total_ms":1,"before_providers_ms":1,"budget_ms":45000,"budget_exhausted":false,"providers":[]}' }
+    [IO.File]::WriteAllLines((Join-Path $t6 '.specrew/runtime/hook-timings.jsonl'), [string[]]$old, $utf8)
+    $null = Invoke-Dispatch -Project $t6 -Event 'Stop'
+    $lines6 = @(Get-TimingLines $t6); $rec6 = Get-LastTiming $t6
+    Assert-True ($lines6.Count -eq 300 -and $null -ne $rec6 -and [string]$rec6.session_id -ceq 'spm-session-1' -and ([string]$lines6[0]).Contains('"old-102"')) ("the file keeps its last 300 lines, the new one last (lines $($lines6.Count))")
+
+    # 7. A write that fails is one warning and never fails the hook.
+    $t7 = New-DispatchProject
+    Set-TimedProviders -Project $t7 -Rows @(@{ id = 'conformance'; body = 'exit 0' })
+    New-Item -ItemType Directory -Path (Join-Path $t7 '.specrew/runtime/hook-timings.jsonl') -Force | Out-Null
+    $exit7 = Invoke-Dispatch -Project $t7 -Event 'Stop'
+    $err7 = if (Test-Path -LiteralPath (Join-Path $t7 'd.err') -PathType Leaf) { [string](Get-Content -LiteralPath (Join-Path $t7 'd.err') -Raw -Encoding UTF8) } else { '' }
+    Assert-True ($exit7 -eq 0 -and @([regex]::Matches($err7, 'HOOK_TIMING')).Count -eq 1) ("a record that cannot be written is one warning, and the hook still ends with exit code 0 (exit $exit7, warnings $(@([regex]::Matches($err7, 'HOOK_TIMING')).Count))")
 }
 finally {
     foreach ($r in $roots) {
