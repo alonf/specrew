@@ -29,6 +29,13 @@
 # cannot accept it from a part of the file. Case 27: a message typed while a turn runs, with the hook's output under its
 # record, is found as typed by the human. Case 26 (the addition ruled on 2026-12-31): the landing of a typed item deferral
 # does not look up the capture made in the same message step.
+#
+# Cases 24b and 30 (feature 207 iteration 003 T025, FR-105): A LINE CANCELS A PROOF ONLY WHEN THE FULL READER COULD TAKE A
+# HOOK'S RECORD FROM IT. Claude Code writes lines that repeat a message's hook text, and the proof was refused for each of
+# them, so no proof held in a real session. Case 24b: the lines that must no longer cancel a proof, and the two that still
+# must (a line that cannot be parsed; a hook record). Case 30: the seven shapes in which the proof and the full reader read
+# a message's hook chain differently, each as a generated fixture, under the property that the proof's answer equals the
+# whole-file full reader's answer or the proof is refused.
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -195,6 +202,60 @@ function Find-ByteOffset([string]$Path, [string]$Ascii) {
     return [long]$text.IndexOf($Ascii, [StringComparison]::Ordinal)
 }
 
+function Format-ProofTurn($Turn) {
+    if ($null -eq $Turn) { return 'none' }
+    $get = { param($n) if ($Turn.PSObject.Properties[$n]) { [string]$Turn.$n } else { '' } }
+    return ('{0}|{1}|{2}|{3}' -f (& $get 'record_uuid'), (& $get 'act_identity'), (& $get 'act_identity_source'), (& $get 'text'))
+}
+function Add-ShapeTyped($Cited) { Add-Line $Cited.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $Cited.Uuid -PromptId $Cited.PromptId -Text $Cited.Text)) }
+function Add-ShapeAttachment($Cited, [string]$Uuid, [string]$Parent, [switch]$HoldsAssistantLiteral) {
+    $record = [ordered]@{ type = 'attachment'; uuid = $Uuid; parentUuid = $Parent; sessionId = 's'; timestamp = '2026-12-12T10:00:00.050Z'; attachment = [ordered]@{ type = 'skill_listing'; content = 'x' } }
+    if ($HoldsAssistantLiteral) { $record['relay'] = [ordered]@{ type = 'assistant'; uuid = 'x' } }
+    Add-Line $Cited.Transcript (ConvertTo-Line $record)
+}
+function New-ShapeScenario([scriptblock]$Build, [string]$RowSession = 's') {
+    # One typed message whose hook chain has the shape Build writes, between two ordinary turns; its ledger row is the one
+    # the prompt step would have written (the first row for its prompt event, under the id-and-text key).
+    $root = New-Root
+    $transcript = Join-Path $root 'session-a.jsonl'
+    [IO.File]::WriteAllText($transcript, '', $utf8)
+    $null = Add-TypedTurn -Root $root -Transcript $transcript -Text 'start the workshop'
+    $cited = [pscustomobject]@{ Root = $root; Transcript = $transcript; Uuid = (New-Id); PromptId = (New-PromptId); PromptEvent = (New-PromptEvent); Text = 'approved, the agenda is right' }
+    & $Build $cited
+    $citation = Get-BaseIdentity $cited.PromptId $cited.Text
+    Register-Row -Root $root -TurnId $citation -Text $cited.Text -Transcript $transcript -PromptId $cited.PromptId -PromptEvent $cited.PromptEvent -Session $RowSession
+    $null = Add-TypedTurn -Root $root -Transcript $transcript -Text 'continue'
+    return [pscustomobject]@{ Root = $root; Transcript = $transcript; Uuid = $cited.Uuid; Citation = $citation }
+}
+function Test-ProofAgainstWholeFile($Scenario, [string]$Citation) {
+    # The whole-file full reader's answer for Citation, and the answer of a proof row for the cited record written by hand
+    # against the current bytes, as anyone could write one (every value re-derived by the proof's own context function).
+    Reset-ProcessMemo
+    $length = [long]([IO.FileInfo]::new($Scenario.Transcript)).Length
+    $full = Read-SpecrewCitedTypedTurn -ProjectRoot $Scenario.Root -HostKind 'claude' -TurnIdentity $Citation -TranscriptPath $Scenario.Transcript -MaxLines 100000000 -MaxBytes ([int][Math]::Max([long]2097152, $length))
+    $fullTurn = if ($null -ne $full) { $full.Turn } else { $null }
+    $bytes = [IO.File]::ReadAllBytes($Scenario.Transcript)
+    $text = [Text.Encoding]::Latin1.GetString($bytes)
+    $at = $text.IndexOf(('"type":"user","uuid":"' + $Scenario.Uuid + '"'), [StringComparison]::Ordinal)
+    $start = if ($at -le 0) { 0 } else { $text.LastIndexOf([char]10, $at) + 1 }
+    $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $Scenario.Root -HostKey 'claude' -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset ([long]$start) -RecordUuid $Scenario.Uuid
+    $proofPath = Get-ProofPath $Scenario.Root
+    if ([IO.File]::Exists($proofPath)) { [IO.File]::Delete($proofPath) }
+    $proofTurn = $null
+    $how = ''
+    if ([bool]$context.Ok) {
+        $row = [ordered]@{ schema_version = '1'; fact_type = 'cited-turn-proof'; resolver = (Get-SpecrewCitedTurnProofResolverVersion); host = 'claude'; citation = $Citation
+            transcript_path = [IO.Path]::GetFullPath($Scenario.Transcript); record_uuid = $Scenario.Uuid; message_id = $context.MessageId; source = $context.Source; act_identity = $context.Identity
+            match = $context.Match; chosen_offset = $context.ChosenOffset; chosen_length = $context.ChosenLength; chosen_sha256 = $context.ChosenSha
+            occurrences = [string[]]$context.Occurrences; ledger_rows = [string[]]$context.LedgerRows; written_at = [DateTimeOffset]::UtcNow.ToString('o') }
+        Add-Line $proofPath ($row | ConvertTo-Json -Depth 6 -Compress)
+        Reset-ProcessMemo
+        $proofTurn = Test-SpecrewCitedTurnProof -ProjectRoot $Scenario.Root -HostKind 'claude' -Citation $Citation -TranscriptPath $Scenario.Transcript
+        $how = if ($null -eq $proofTurn) { 'the hand-written row was refused at the check' } else { 'answered' }
+    }
+    else { $how = "refused ('" + [string]$context.Reason + "')" }
+    return [pscustomobject]@{ Full = (Format-ProofTurn $fullTurn); Proof = (Format-ProofTurn $proofTurn); Refused = ($null -eq $proofTurn); How = $how }
+}
 try {
     # --- 1. The cost: an unchanged transcript is not read again, for a bound turn and for a missed one. ---
     $s1 = New-BoundScenario
@@ -803,6 +864,126 @@ try {
     Check ($withId.Count -eq 2 -and @($withId | Where-Object { $_.Function -cne 'Invoke-SpecrewTypedAuthorityCapture' -or $_.Arguments['PromptEvent'] -cne '$PromptEvent' }).Count -eq 0) ("29: the ledger writer is handed a prompt event id only by the typed-authority capture, its reservation and its row of what minted, and only the id the capture was itself given (calls with the id: {0}, in: {1})" -f $withId.Count, (@($withId | ForEach-Object { $_.Function } | Sort-Object -Unique) -join ', '))
     $captureWithId = @($captureCalls | Where-Object { $_.Arguments.ContainsKey('PromptEvent') })
     Check ($captureWithId.Count -eq 1 -and $captureWithId[0].Arguments['TurnPosition'] -ceq "'prompt-entry'" -and $captureWithId[0].Arguments['PromptEvent'] -ceq '$PromptEvent') ("29: the capture is handed a prompt event id by one call only, the prompt step's (calls with the id: {0})" -f $captureWithId.Count)
+    # --- 24b. 003 T025 (FR-105): THE LINE RULE. A line cancels a proof only when the full reader could take a hook's record
+    # from it. Claude Code writes lines that repeat a message's hook text (the request it sends, a reply or a tool result
+    # that quotes it), and the proof was refused for every one of them, so no proof held in a real session. Four rows that
+    # must hold (the proof is used, the conversation file is not read), and two that must go on cancelling it. ---
+    $citedMarker = { param($s) '<!-- specrew-prompt-event: ' + [string]$s.Cited.PromptEvent + ' -->' }
+    $requestLine = { param($s) ConvertTo-Line ([ordered]@{ type = 'api-request-blob'; sessionId = 's'; hash = (New-Id); message = [ordered]@{ role = 'user'; content = @([ordered]@{ type = 'text'; text = (& $citedMarker $s) }) } }) }
+    $heldRows = @(
+        @{ Name = 'a later line of a kind no reader takes a hook record from repeats the hook text'; Add = { param($s) Add-Line $s.Transcript (& $requestLine $s) } }
+        @{ Name = 'a later assistant record quotes the hook text'; Add = { param($s) Add-Line $s.Transcript (ConvertTo-Line (New-AssistantRecord -Parent (New-Id) -Text ('the hook printed ' + (& $citedMarker $s)))) } }
+        @{ Name = 'a later tool result quotes the hook text'; Add = {
+                param($s) Add-Line $s.Transcript (ConvertTo-Line ([ordered]@{ type = 'user'; uuid = (New-Id); parentUuid = (New-Id); sessionId = 's'; timestamp = '2026-12-12T10:00:02.000Z'
+                            message = [ordered]@{ role = 'user'; content = @([ordered]@{ type = 'tool_result'; tool_use_id = 'toolu_1'; content = ('the file holds ' + (& $citedMarker $s)) }) } })) } }
+    )
+    foreach ($heldRow in $heldRows) {
+        $s = New-BoundScenario -Text 'approved, the agenda is right'
+        $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+        Check (@(Get-ProofRows -Root $s.Root -Citation $s.Citation).Count -ge 1) ('24b {0}: a proof row was kept before the line was added' -f $heldRow.Name)
+        & $heldRow.Add $s
+        $c24b = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label ('24b ' + $heldRow.Name)
+        Check ($c24b.Reads -eq 0) ('24b {0}: the proof still holds and no transcript window is read (read {1})' -f $heldRow.Name, $c24b.Reads)
+    }
+    # The order a real session has: the host writes the request, with the hook text in it, before any check runs.
+    $s = New-BoundScenario -Text 'approved, the agenda is right'
+    Add-Line $s.Transcript (& $requestLine $s)
+    $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+    Check (@(Get-ProofRows -Root $s.Root -Citation $s.Citation).Count -ge 1) '24b the request line is there before the first check: a proof row is kept all the same'
+    $c24b = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label '24b the request line is there before the first check'
+    Check ($c24b.Reads -eq 0) ('24b the request line is there before the first check: the next check reads no transcript window (read {0})' -f $c24b.Reads)
+    $cancelRows = @(
+        @{ Name = 'a line that cannot be parsed holds the prompt event'; Add = { param($s) Add-Line $s.Transcript ('{"type":"attachment","attachment":{"type":"hook_additional_context","content":["' + (& $citedMarker $s) + '"') } }
+        @{ Name = 'a hook record that sits under no record of the message carries the prompt event'; Add = { param($s) Add-Line $s.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent (New-Id) -PromptEvent $s.Cited.PromptEvent)) } }
+    )
+    foreach ($cancelRow in $cancelRows) {
+        $s = New-BoundScenario -Text 'approved, the agenda is right'
+        $null = Invoke-SenderCheck -Root $s.Root -Citation $s.Citation
+        & $cancelRow.Add $s
+        $c24b = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label ('24b ' + $cancelRow.Name)
+        Check ($c24b.Reads -gt 0) ('24b {0}: the proof is cancelled and the conversation file is read (read {1})' -f $cancelRow.Name, $c24b.Reads)
+    }
+
+    # --- 30. 003 T025, THE PROPERTY ON THE SHAPES THE PROOF AND THE FULL READER READ DIFFERENTLY (the reviewer session's
+    # ruling of 2027-01-01, after the reading of every reader of a conversation file). The property: a proof's answer equals
+    # the whole-file full reader's answer, or the proof is refused. Seven shapes were found by reading the proof's chain scan
+    # beside the full reader; each is one generated fixture here, cited by the message's act identity and by its record
+    # ('entry:<uuid>'), with a proof row written by hand against the bytes. Where the proof took MORE than the full reader
+    # (D1 to D4) it must refuse. Where it takes LESS (D5, D6) the ordinary fixture is refused already; the second fixture
+    # of each, whose ledger row names another session, shows what is left. None of the shapes was found in three real
+    # conversation files (counted on 2027-01-01). D7's reference is the whole file: the look-up's own tail window reads
+    # that shape differently from the whole file with or without a proof, so the look-up is not compared there. ---
+    $shapes = @(
+        @{ Name = 'D1 the hook record''s line holds the text of an assistant record'; Build = {
+                param($c) Add-ShapeTyped $c
+                $hook = New-HookRecord -Uuid (New-Id) -Parent $c.Uuid -PromptEvent $c.PromptEvent; $hook['relay'] = [ordered]@{ type = 'assistant'; uuid = 'x' }
+                Add-Line $c.Transcript (ConvertTo-Line $hook) } }
+        @{ Name = 'D1 a middle attachment''s line holds the text of an assistant record'; Build = {
+                param($c) Add-ShapeTyped $c; $mid = New-Id
+                Add-ShapeAttachment $c $mid $c.Uuid -HoldsAssistantLiteral
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent)) } }
+        @{ Name = 'D2 the hook record lies 33 attachments below the message'; Build = {
+                param($c) Add-ShapeTyped $c; $parent = $c.Uuid
+                foreach ($n in 1..33) { $next = New-Id; Add-ShapeAttachment $c $next $parent; $parent = $next }
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $parent -PromptEvent $c.PromptEvent)) } }
+        @{ Name = 'D2 the hook record lies 32 attachments below the message (the full reader''s limit)'; Build = {
+                param($c) Add-ShapeTyped $c; $parent = $c.Uuid
+                foreach ($n in 1..32) { $next = New-Id; Add-ShapeAttachment $c $next $parent; $parent = $next }
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $parent -PromptEvent $c.PromptEvent)) } }
+        @{ Name = 'D3 an attachment uuid is written twice, under the message and under a later one'; Build = {
+                param($c) Add-ShapeTyped $c; $mid = New-Id; $later = New-Id
+                Add-ShapeAttachment $c $mid $c.Uuid
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent))
+                Add-Line $c.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $later -PromptId (New-PromptId) -Text 'no, change the agenda'))
+                Add-ShapeAttachment $c $mid $later } }
+        @{ Name = 'D4 an attachment uuid is also the uuid of a later typed record'; Build = {
+                param($c) Add-ShapeTyped $c; $mid = New-Id
+                Add-ShapeAttachment $c $mid $c.Uuid
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent))
+                Add-Line $c.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $mid -PromptId (New-PromptId) -Text 'no, change the agenda')) } }
+        @{ Name = 'D4 an attachment uuid is also the uuid of a later queued message'; Build = {
+                param($c) Add-ShapeTyped $c; $mid = New-Id
+                Add-ShapeAttachment $c $mid $c.Uuid
+                Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent))
+                Add-Line $c.Transcript (ConvertTo-Line ([ordered]@{ type = 'attachment'; uuid = $mid; parentUuid = ''; sessionId = 's'; timestamp = '2026-12-12T11:00:00.000Z'
+                            attachment = [ordered]@{ type = 'queued_command'; prompt = 'no, change the agenda'; commandMode = 'prompt'; humanTurn = $true; origin = [ordered]@{ kind = 'human' } } })) } }
+        @{ Name = 'D5 the hook record has no uuid'; Build = {
+                param($c) Add-ShapeTyped $c
+                $hook = New-HookRecord -Uuid 'x' -Parent $c.Uuid -PromptEvent $c.PromptEvent; $hook.Remove('uuid')
+                Add-Line $c.Transcript (ConvertTo-Line $hook) } }
+        @{ Name = 'D5 the hook record has no uuid, and the ledger row names another session'; RowSession = 's2'; Build = {
+                param($c) Add-ShapeTyped $c
+                $hook = New-HookRecord -Uuid 'x' -Parent $c.Uuid -PromptEvent $c.PromptEvent; $hook.Remove('uuid')
+                Add-Line $c.Transcript (ConvertTo-Line $hook) } }
+        @{ Name = 'D6 the hook record is written before its parent attachment and names the message in another field'; Build = {
+                param($c) Add-ShapeTyped $c; $mid = New-Id
+                $hook = New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent; $hook['ref'] = $c.Uuid
+                Add-Line $c.Transcript (ConvertTo-Line $hook)
+                Add-ShapeAttachment $c $mid $c.Uuid } }
+        @{ Name = 'D6 the same, and the ledger row names another session'; RowSession = 's2'; Build = {
+                param($c) Add-ShapeTyped $c; $mid = New-Id
+                $hook = New-HookRecord -Uuid (New-Id) -Parent $mid -PromptEvent $c.PromptEvent; $hook['ref'] = $c.Uuid
+                Add-Line $c.Transcript (ConvertTo-Line $hook)
+                Add-ShapeAttachment $c $mid $c.Uuid } }
+        @{ Name = 'D7 the hook record lies more than the tail window before its message'; WholeFileOnly = $true; Build = {
+                param($c) Add-Line $c.Transcript (ConvertTo-Line (New-HookRecord -Uuid (New-Id) -Parent $c.Uuid -PromptEvent $c.PromptEvent))
+                $filler = [Text.StringBuilder]::new()
+                foreach ($n in 1..2300) { [void]$filler.Append((ConvertTo-Line (New-AssistantRecord -Parent (New-Id) -Text ('x' * 900)))).Append("`n") }
+                [IO.File]::AppendAllText($c.Transcript, $filler.ToString(), $utf8)
+                Add-ShapeTyped $c } }
+    )
+    foreach ($shape in $shapes) {
+        $rowSession = if ($shape.ContainsKey('RowSession')) { [string]$shape.RowSession } else { 's' }
+        $s = New-ShapeScenario -Build $shape.Build -RowSession $rowSession
+        $byIdentity = Test-ProofAgainstWholeFile -Scenario $s -Citation $s.Citation
+        Check ($byIdentity.Refused -or $byIdentity.Proof -ceq $byIdentity.Full) ('30 {0}, cited by its act identity: the proof is refused or answers as the whole-file reader (proof {1}: {2}; reader: {3})' -f $shape.Name, $byIdentity.How, $byIdentity.Proof, $byIdentity.Full)
+        if (-not $shape.ContainsKey('WholeFileOnly')) {
+            # The hand-written row for the act identity is still in place: what the look-up's callers get with it and without.
+            $null = Compare-WithToday -Root $s.Root -Citation $s.Citation -Label ('30 ' + $shape.Name + ', through the sender look-up')
+        }
+        $byRecord = Test-ProofAgainstWholeFile -Scenario $s -Citation ('entry:' + $s.Uuid)
+        Check ($byRecord.Refused -or $byRecord.Proof -ceq $byRecord.Full) ('30 {0}, cited by its record: the proof is refused or answers as the whole-file reader (proof {1}: {2}; reader: {3})' -f $shape.Name, $byRecord.How, $byRecord.Proof, $byRecord.Full)
+    }
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
