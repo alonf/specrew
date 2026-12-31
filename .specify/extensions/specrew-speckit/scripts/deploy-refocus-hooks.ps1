@@ -226,6 +226,15 @@ function Get-HostRuntimeBindingEncoded {
     if (Test-ManifestKey -Map $runtime -Key 'InputTransform') {
         $stableRuntime['InputTransform'] = [string](Get-ManifestValue -Map $runtime -Key 'InputTransform')
     }
+    # Feature 207 iteration 003 T023 (FR-102): the field a host shows to the human rides the baked binding too, for the
+    # same reason as StopBlockShape. Left out, a deployed Claude project resolved it to '' and every line for the human
+    # (a typed deferral that was recorded, a typed line that was not) became a block at the turn's end telling the agent
+    # to repeat it, while the tests that start the dispatcher without a baked binding stayed green. Only a host that
+    # declares the field gets the key, so every other host's deployed command stays byte for byte as it was. The census in
+    # tests/integration/stopblock-deployed-binding.tests.ps1 holds every setting the dispatcher reads against this list.
+    if (Test-ManifestKey -Map $runtime -Key 'VisibleLineField') {
+        $stableRuntime['VisibleLineField'] = [string](Get-ManifestValue -Map $runtime -Key 'VisibleLineField')
+    }
     # Feature 202 iteration 002, T016 (FR-028, DA-1): this host's payload signature, and every OTHER host's, ride the
     # baked binding. A host can read another host's hook settings (Copilot runs Claude's), so the hook has to be able
     # to recognise a payload that positively belongs to another host - and only then stand down. Sorted, so a
