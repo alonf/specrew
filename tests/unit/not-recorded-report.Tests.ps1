@@ -286,6 +286,33 @@ try {
     Assert-True ($d9f.Contains("your 'defer task T002 to beta45' is recorded") -and $d9f.Contains("your 'defer task T009 to beta45' was not recorded")) "both lines are said (got '$d9f')"
     Assert-True ($written9f.Count -eq 1 -and $written9f[0].Contains("'defer task T002 to beta45' is recorded")) ("and only the recorded one is named as written (named: {0})" -f ($written9f -join ' / '))
 
+    Write-Host 'Case 9h (003 T023): on Claude a line that was not written and first arises at the turn end is shown and stops it once'
+    $claudeStop = { param([bool]$Continuing) '{"session_id":"nrd-s","hook_event_name":"Stop","stop_hook_active":' + $(if ($Continuing) { 'true' } else { 'false' }) + '}' }
+    $refused9h = "Specrew: your 'defer task T009 to beta45' was not recorded - task T009 is done, so there is nothing to defer."
+    $r9h = New-DispatcherProject
+    $s9h = Invoke-Dispatcher -Root $r9h -Event 'Stop' -HostKind 'claude' -StopLine $refused9h -Payload (& $claudeStop $false)
+    $j9h = $null; try { $j9h = $s9h | ConvertFrom-Json } catch { $j9h = $null }
+    $reason9h = if ($null -ne $j9h -and $j9h.PSObject.Properties['reason']) { [string]$j9h.reason } else { '' }
+    Assert-True ($null -ne $j9h -and $j9h.PSObject.Properties['decision'] -and [string]$j9h.decision -ceq 'block') "the turn end is stopped (got '$s9h')"
+    Assert-True ($reason9h.Contains($refused9h) -and $reason9h.Contains('this host has shown it to them') -and $reason9h.Contains('It recorded nothing') -and -not $reason9h.Contains('cannot show it to them directly')) "the stop gives the agent the line and claims nothing false about the host (reason: '$reason9h')"
+    Assert-True ($null -ne $j9h -and $j9h.PSObject.Properties['systemMessage'] -and [string]$j9h.systemMessage -ceq $refused9h) "and the human is shown the line in the same output (got '$s9h')"
+    $s9h2 = Invoke-Dispatcher -Root $r9h -Event 'Stop' -HostKind 'claude' -Payload (& $claudeStop $true)
+    Assert-True ($s9h2 -notmatch '"decision"\s*:\s*"block"' -and -not $s9h2.Contains('was not recorded')) "once: the turn end that follows the stop is not stopped again (got '$s9h2')"
+
+    Write-Host 'Case 9i (003 T023): on Claude a line said at a message owes the turn end nothing; one that arises while the turn end already continues is kept for the next'
+    $r9i = New-DispatcherProject
+    $p9i = Invoke-Dispatcher -Root $r9i -Event 'UserPromptSubmit' -HostKind 'claude' -Line $refused9h -Payload '{"session_id":"nrd-s","prompt":"defer task T009 to beta45","prompt_id":"p9i","hook_event_name":"UserPromptSubmit"}'
+    Assert-True ($p9i.Contains('systemMessage') -and $p9i.Contains('additionalContext')) "at the message the line is in the field and in the model's context (got '$p9i')"
+    $s9i = Invoke-Dispatcher -Root $r9i -Event 'Stop' -HostKind 'claude' -Payload (& $claudeStop $false)
+    Assert-True ($s9i -notmatch '"decision"\s*:\s*"block"') "so that turn's end is not stopped for it (got '$s9i')"
+    $r9i2 = New-DispatcherProject
+    $s9i2 = Invoke-Dispatcher -Root $r9i2 -Event 'Stop' -HostKind 'claude' -StopLine $refused9h -Payload (& $claudeStop $true)
+    Assert-True ($s9i2 -notmatch '"decision"\s*:\s*"block"' -and $s9i2.Contains('systemMessage') -and $s9i2.Contains('was not recorded')) "a turn end that already continues from a stop is not stopped again; the human is shown the line (got '$s9i2')"
+    $s9i3 = Invoke-Dispatcher -Root $r9i2 -Event 'Stop' -HostKind 'claude' -Payload (& $claudeStop $false)
+    Assert-True ($s9i3 -match '"decision"\s*:\s*"block"' -and $s9i3.Contains('was not recorded') -and $s9i3.Contains('this host has shown it to them')) "and the next turn end gives it to the agent (got '$s9i3')"
+    $s9i4 = Invoke-Dispatcher -Root $r9i2 -Event 'Stop' -HostKind 'claude' -Payload (& $claudeStop $false)
+    Assert-True ($s9i4 -notmatch '"decision"\s*:\s*"block"') "once (got '$s9i4')"
+
     Write-Host 'Case 10 (DRIFT-039 a): a phrase for the boundary already approved is told so, never to send it again later'
     $r10 = New-ReportFixture
     $v10 = Get-Visible (Send-Prompt -Root $r10 -Text 'approved for tasks')

@@ -126,12 +126,26 @@ try {
     }
     $has = { param($o, $n) ($null -ne $o -and $null -ne $o.PSObject.Properties[$n]) }
 
-    # A line for the human and nothing that stops the turn: the human sees it, and the turn ends.
-    $shown = & $runVisible ("Write-Output '<<<SPECREW-VISIBLE-LINE>>>{0}'; exit 0" -f $visibleLine.Replace("'", "''")) 'line'
+    # A line that reports something WRITTEN, and nothing that stops the turn: the human sees it, and the turn ends.
+    $shown = & $runVisible ("Write-Output '<<<SPECREW-VISIBLE-NOTE>>>{0}'; exit 0" -f $visibleLine.Replace("'", "''")) 'line'
     Assert-Case ($shown.Exit -eq 0) 'a turn end with a line for the human exits 0 on the deployed-binding path'
-    Assert-Case ((& $has $shown.Json 'systemMessage') -and [string]$shown.Json.systemMessage -ceq $visibleLine) 'the deployed Claude command shows a line for the human in the field the human sees, word for word'
-    Assert-Case (-not (& $has $shown.Json 'decision')) 'a line for the human raises no block at the turn end on the deployed Claude command'
+    Assert-Case ((& $has $shown.Json 'systemMessage') -and [string]$shown.Json.systemMessage -ceq $visibleLine) 'the deployed Claude command shows a line that was written in the field the human sees, word for word'
+    Assert-Case (-not (& $has $shown.Json 'decision')) 'a line that was written raises no block at the turn end on the deployed Claude command'
     Assert-Case (-not $shown.Raw.Contains('cannot show it to them directly')) 'the agent is not told to repeat the line on a host that shows it'
+
+    # A line that reports something NOT written and FIRST ARISES AT THE TURN'S END (a landing that was refused, an approval the
+    # turn end found unrecorded): the human is shown it, and the turn's end is stopped once so that the agent learns it too.
+    # A turn end's hook output reaches the model only as a block, so without the stop the human alone would know, and the
+    # agent would go on as if the typed line counted (the reviewer session's ruling of 31 Dec).
+    $unwrittenLine = "Specrew: your 'defer task T001 to the next release' was not recorded - task T001 is done, so there is nothing to defer."
+    $unwritten = & $runVisible ("Write-Output '<<<SPECREW-VISIBLE-LINE>>>{0}'; exit 0" -f $unwrittenLine.Replace("'", "''")) 'unwritten'
+    $unwrittenReason = if (& $has $unwritten.Json 'reason') { [string]$unwritten.Json.reason } else { '' }
+    Assert-Case ($unwritten.Exit -eq 0 -and (& $has $unwritten.Json 'decision') -and [string]$unwritten.Json.decision -ceq 'block') "a line that was not written, arising at the turn's end, stops it on the deployed Claude command (got '$($unwritten.Raw)')"
+    Assert-Case ($unwrittenReason.Contains($unwrittenLine) -and $unwrittenReason.Contains('this host has shown it to them') -and $unwrittenReason.Contains('It recorded nothing')) "the stop gives the agent the line and says that it recorded nothing (reason: '$unwrittenReason')"
+    Assert-Case (-not $unwrittenReason.Contains('cannot show it to them directly') -and -not $unwrittenReason.Contains('word for word')) 'and it says nothing about the host that is not so: the human has the line already, the agent is not asked to repeat it'
+    Assert-Case ((& $has $unwritten.Json 'systemMessage') -and [string]$unwritten.Json.systemMessage -ceq $unwrittenLine) 'the same output shows the human the line in the field, word for word'
+    $unwrittenAfter = & $runVisible 'exit 0' 'unwritten-after'
+    Assert-Case ($unwrittenAfter.Exit -eq 0 -and -not (& $has $unwrittenAfter.Json 'decision') -and -not "$($unwrittenAfter.Raw)".Contains('was not recorded')) "and it stops once: the next turn end is not stopped for it (got '$($unwrittenAfter.Raw)')"
 
     # A refusal keeps its block, and the line is shown beside it. One provider asks for the stop and another marks the
     # line, as in a real run: one provider's output is either a stop or text, never both.
@@ -140,11 +154,12 @@ try {
             @{ id = 'stub-block'; kind = 'inject'; events = @('Stop'); order = 40; budget_share = 0.5; command = 'stub-block.ps1' },
             @{ id = 'stub-line'; kind = 'inject'; events = @('Stop'); order = 50; budget_share = 0.5; command = 'stub-line.ps1' }) } | ConvertTo-Json -Depth 6
     Set-Content -LiteralPath $catalogPath -Value $twoProviders -Encoding UTF8
-    Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-line.ps1') -Value ("Write-Output '<<<SPECREW-VISIBLE-LINE>>>{0}'; exit 0" -f $visibleLine.Replace("'", "''")) -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-line.ps1') -Value ("Write-Output '<<<SPECREW-VISIBLE-NOTE>>>{0}'; exit 0" -f $visibleLine.Replace("'", "''")) -Encoding UTF8
     $refused = & $runVisible "Write-Output `"<<<SPECREW-STOP-BLOCK>>>`nSTOP HERE`"; exit 0" 'block'
     Set-Content -LiteralPath $catalogPath -Value $catalog -Encoding UTF8
     Assert-Case ((& $has $refused.Json 'decision') -and [string]$refused.Json.decision -ceq 'block') 'a stop that a provider asks for still blocks beside a line for the human'
     Assert-Case ((& $has $refused.Json 'systemMessage') -and [string]$refused.Json.systemMessage -ceq $visibleLine) 'the line for the human is shown beside the block'
+    Assert-Case ((& $has $refused.Json 'reason') -and [string]$refused.Json.reason -notmatch 'It recorded nothing|is recorded') "and a line that was written adds nothing to that block's words (reason: '$([string]$refused.Json.reason)')"
     Set-Content -LiteralPath (Join-Path $scriptsDir 'stub-block.ps1') -Value "Write-Output `"<<<SPECREW-STOP-BLOCK>>>`nRENDER THE PACKET NOW`"; exit 0" -Encoding UTF8
 
     # A LINE REFUSED AT A MESSAGE IS IN BOTH PLACES IN ONE OUTPUT (the reviewer session's ruling of 31 Dec rests on this):
