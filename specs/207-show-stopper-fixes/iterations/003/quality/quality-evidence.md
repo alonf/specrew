@@ -49,3 +49,9 @@ They are recorded here when measured.
   checks, and the structural set passes. In the review layout at the tip, each lane alone, one after the other:
   `f207-i002-suites` exit 0 in 448 seconds of 720; `f207-i002-suites-b` 313 of 570; `f207-i002-suites-c` 197 of
   370; `f207-i002-walk` 767 of 1500; `f207-i002-walk-older` 577 of 1500; `f207-i002-walk-moved` 601 of 1320.
+- **T005, run on 2026-12-31**: `tests/unit/review-end-one-approval.Tests.ps1` on the test commit (`366925a01`), 48
+  cases pass and 4 fail, the four it was written to show; on the fix (`6e89edda3`) 52 of 52, with fourteen
+  neighbouring suites and the structural set. In the review layout at the fix, each lane alone, one after the
+  other: `f203-i001-suites`, which holds the suite and its ten new cases, exit 0 in 868 seconds of 1620;
+  `f207-i002-suites-b` 311 of 570; `f207-i002-suites-c` 195 of 370; `f207-i002-walk` 765 of 1500;
+  `f207-i002-walk-older` 579 of 1500; `f207-i002-walk-moved` 597 of 1320.

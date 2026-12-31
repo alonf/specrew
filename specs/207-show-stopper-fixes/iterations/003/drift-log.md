@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 10
-**Resolution rate**: 90% (9/10 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-010, records; DRIFT-002 by the plan
+**Total drift events**: 11
+**Resolution rate**: 91% (10/11 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-011, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -351,6 +351,52 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: CLOSED by the fix's own approach — the put-back acts only on what the writer reported, so a
   file the sync did not write is out of its reach by construction; the red test's five cases and the three
   cases for two writes to one file hold it.
+- **Effort**: 0.5, as planned.
+
+### DRIFT-011 — 003 T005: the sign-off after a round with nothing new, its design note, and the reviewer session's conditions (records, iteration 3)
+
+- **The design note** (`design-note-signoff-gate.md` in this folder, `08f38ad9e`), written before any code, as the
+  task's first commit: how the two refusals change, what "a round with nothing new" is in stored terms, what stays
+  refused, and where 003 T008 and 003 T006 read the human's decisions. It departs from proposal 224 in nothing; in
+  one place it is narrower than 224's words.
+- **The reviewer session's answer**, received 2026-12-31: the note is accepted as written, and the strict side
+  stands (a still-open answer on an id the campaign's ledger does not know is enough to refuse). Three conditions:
+  - The known set grows with what the reviewer is shown: when 003 T017 gives a campaign its carried findings, their
+    ids are known there. The sentence is in the note (`aa4b3e9d6`) and in the new function's comment.
+  - Cases for the edge beside the unknown id: a still-open answer on a finding the human deferred opens the
+    sign-off; one known and one unknown answer together are refused; a still-open answer on a finding an earlier
+    round closed as resolved is refused. All three are suite cases.
+  - No new sentence, and the human must be able to see which answer caused the refusal. Checked: the round's
+    report lists such an answer as "unmatched: names no open finding exactly, so it closes nothing", for the
+    unknown id and for the finding an earlier round closed. Three of the new cases assert that line.
+  - For 003 T008's first step: where two trees cannot be compared path by path, the finding opens; what is found
+    there is reported before the rest of T008 is built.
+- **Red, then green**: `tests/unit/review-end-one-approval.Tests.ps1` gained ten cases. On the test commit
+  (`366925a01`) 48 pass and 4 fail: the sign-off opens on the reviewed files; it stays open after the review
+  record is committed; a dropped finding counts the same; a round whose named finding is still open is refused
+  for that finding and no longer as an inconsistent review. On the fix (`6e89edda3`) 52 of 52.
+- **The fix**, in `scripts/internal/continuous-co-review/review-signoff-evidence-gate.ps1` only: one new function,
+  `Test-ReviewCampaignEmptyFindingsListIsExplained`, asked in both places that refused; the gate is handed the
+  keys the human's typed lines closed, beside the open keys. No reason, route or sentence is added, and no typed
+  line or form (FR-097).
+- **One refusal reads differently, by the same rule**: a last round with nothing new whose named finding is still
+  open was refused as an inconsistent review; it is now refused by the existing sentence for a finding still
+  open, which names the finding and the two ways to close it.
+- **Verified at `6e89edda3`**: the suite, fourteen neighbouring suites (the gate's, the records-only rule's, the
+  stop's, the two sign-off integration suites) and the structural set, on the committed tree with a redirected
+  home. In the review layout, each lane alone: the lane that holds the suite, 868 seconds of 1620; two lanes of
+  iteration 2's suites (311 and 195 seconds); the three lifecycle walk lanes (765, 579 and 597 seconds); all exit
+  0. The home hook files were hashed before and after: unchanged.
+- **Not run locally**: `tests/continuous-co-review/unit/review-public-campaign-command.Tests.ps1`, which calls the
+  changed resolver and builds a path under the real user profile, so CI is its evidence; the five suites that
+  start real host programs; any Codex run. No Linux subset: the change handles no path, launch or line ending.
+- **A fixture mistake, corrected before the red count was taken**: the first form of the new cases gave the round's
+  report a stored result, which has no failure reason, where the intake gives it its own object; three cases
+  failed on the fixture. The test commit was amended locally, before any push, and the count of 4 is from the
+  amended commit.
+- **Left behind by the crew, nothing removed**: the layout clone and lane home of this run in the temp folder.
+- **Class closure**: CLOSED for the two places FR-095 names, by one function asked in both, so they cannot differ.
+  The walk case on a real host is 003 T018's.
 - **Effort**: 0.5, as planned.
 
 <!--
