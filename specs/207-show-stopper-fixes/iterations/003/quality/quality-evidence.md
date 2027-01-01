@@ -124,5 +124,9 @@ They are recorded here when measured.
   the proof suite and the 16 suites of the structural set, 17 green of 17 each time. In the scratch clone one
   structural suite was red in 1 of 97 for two old probe files on that clone's disk (DRIFT-019). The timings
   are in DRIFT-019; they were taken in the scratch area on a built file, one run each. The home hook files
-  were hashed before and after every run: unchanged. Not run locally: the five suites that start real host
-  programs, the public review command's suite, and any Codex run.
+  were hashed before and after every run: unchanged. On the project's committed tree at `c9450df85`, the commit
+  of these records with all of the code above: the 24 neighbours and the structural set, 40 green of 40. In the
+  review layout at `c9450df85`, one lane after the other, with a redirected home, all exit 0: `f207-i002-walk`
+  518 seconds of 1500, `f207-i002-walk-older` 486 of 1500 and `f207-i002-walk-moved` 498 of 1320; the home hook
+  files unchanged. Not run locally: the five suites that start real host programs, the public review command's
+  suite, and any Codex run.
