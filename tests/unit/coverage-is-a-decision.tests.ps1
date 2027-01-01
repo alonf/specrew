@@ -417,3 +417,109 @@ Describe 'E157 a plan written after the last round: still counted, named as what
         finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+
+# Feature 207 iteration 003 T024, second part (FR-104): in one hook run the turn-end check asks the coverage question
+# twice, for the decision and for the packet's line, and each asking built the whole reviewed tree. The line now takes the
+# first answer when its tree was built in this process. An answer read from the cache is for the decision only: the cache
+# is keyed by metadata, so the line in a packet still builds its own tree.
+Describe 'T024 the reviewed tree is built once in a hook run, and a packet line never comes from a cached tree' {
+    BeforeAll {
+        $script:RealGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+        # One 'git write-tree' is one build of the reviewed tree, whoever asks for it.
+        function script:Start-BuildCount { $global:T024Builds = 0; $global:T024Git = $script:RealGit; function global:git { if ($args -contains 'write-tree') { $global:T024Builds++ }; & $global:T024Git @args } }
+        function script:Stop-BuildCount { Remove-Item Function:\global:git -ErrorAction SilentlyContinue; Remove-Item Function:\git -ErrorAction SilentlyContinue; return $global:T024Builds }
+        # The hook run as the provider does it: the decision's state with the cache allowed, then the stop's own text.
+        function script:Invoke-T024Run {
+            param([Parameter(Mandatory)][string]$Root)
+            $projectRoot = $Root
+            $sb = [System.Text.StringBuilder]::new()
+            Start-BuildCount
+            try {
+                $coverageDecisionState = Get-SpecrewReviewCoverageState -ProjectRoot $Root -AllowCache
+                . ([scriptblock]::Create($script:E157Branches['stop']))
+            }
+            finally { $builds = Stop-BuildCount }
+            return [pscustomobject]@{ Builds = $builds; Text = $sb.ToString(); State = $coverageDecisionState }
+        }
+        function script:New-T024Project {
+            $f = New-CoveredProject
+            Set-Content -LiteralPath (Join-Path $f.Root 'src/new.ts') -Value 'export const b = 2;' -Encoding UTF8
+            Save-E157Commit -Root $f.Root -Message drift
+            return $f
+        }
+    }
+
+    It 'the counter sees each build: two direct questions are two builds' {
+        $f = New-T024Project
+        try {
+            Start-BuildCount
+            try { $null = Get-SpecrewReviewCoverageState -ProjectRoot $f.Root; $null = Get-SpecrewReviewCoverageState -ProjectRoot $f.Root } finally { $n = Stop-BuildCount }
+            $n | Should -Be 2
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'nothing in the cache: the decision and the packet line share one build, and the line is the one a direct question gives' {
+        $f = New-T024Project
+        try {
+            $run = Invoke-T024Run -Root $f.Root
+            $run.State.source_drift_count | Should -Be 1
+            $run.Builds | Should -Be 1 -Because 'the second question is answered by the tree this process has just built'
+            $run.Text.Contains((Get-SpecrewReviewCoverageLine -ProjectRoot $f.Root)) | Should -BeTrue
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'a cached tree answers the decision only: the packet line builds its own and tells the truth the cache cannot see' {
+        $f = New-T024Project
+        try {
+            # The cache's key holds a changed file's size and time, so the same length with the time put back is the one
+            # change it cannot see.
+            $late = Join-Path $f.Root 'src/app.ts'
+            $reviewed = [IO.File]::ReadAllText($late); $when = [IO.File]::GetLastWriteTimeUtc($late)
+            [IO.File]::WriteAllText($late, $reviewed.Replace('a = 1', 'a = 7')); [IO.File]::SetLastWriteTimeUtc($late, $when.AddSeconds(5))
+            (Get-SpecrewReviewCoverageState -ProjectRoot $f.Root -AllowCache).source_drift_count | Should -Be 2
+            [IO.File]::WriteAllText($late, $reviewed.Replace('a = 1', 'a = 9')); [IO.File]::SetLastWriteTimeUtc($late, $when.AddSeconds(5))
+            $run = Invoke-T024Run -Root $f.Root
+            $direct = Get-SpecrewReviewCoverageState -ProjectRoot $f.Root
+            $run.State.current_tree | Should -Not -BeExactly $direct.current_tree -Because 'the decision was answered by the cache, which is what this case is about'
+            $run.Builds | Should -Be 1 -Because 'the line does not take a cached answer'
+            $run.Text.Contains((Get-SpecrewReviewCoverageLine -ProjectRoot $f.Root)) | Should -BeTrue
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'the line takes an answer only on proof that its tree was built here' {
+        $f = New-T024Project
+        try {
+            $built = Get-SpecrewReviewCoverageState -ProjectRoot $f.Root
+            $line = Get-SpecrewReviewCoverageLine -ProjectRoot $f.Root
+            $ask = { param($State) Start-BuildCount; try { $said = Get-SpecrewReviewCoverageLine -ProjectRoot $f.Root -CoverageState $State } finally { $n = Stop-BuildCount }; [pscustomobject]@{ Said = $said; Builds = $n } }
+            $taken = & $ask $built
+            $taken.Said | Should -BeExactly $line
+            $taken.Builds | Should -Be 0
+            # Each copy carries a wrong count, which the line may never repeat. 'no mark' is an engine older than the mark.
+            foreach ($case in 'no mark', 'marked as not built here', 'the mark is a text', 'not available', 'nothing') {
+                $copy = $built.PSObject.Copy(); $copy.source_drift_count = 99; $copy.source_drift = @('src/wrong.ts', 'src/wrong2.ts')
+                switch ($case) {
+                    'no mark' { $copy.PSObject.Properties.Remove('current_tree_built') }
+                    'marked as not built here' { $copy.current_tree_built = $false }
+                    'the mark is a text' { $copy.current_tree_built = 'false' }
+                    'not available' { $copy.available = $false }
+                    'nothing' { $copy = $null }
+                }
+                $r = & $ask $copy
+                $r.Said | Should -BeExactly $line -Because $case
+                $r.Builds | Should -Be 1 -Because $case
+            }
+        }
+        finally { Remove-Item -LiteralPath $f.Root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'every packet line of the turn-end check is given the state the decision read' {
+        $provider = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1') -Raw -Encoding UTF8
+        $calls = @([regex]::Matches($provider, 'Get-SpecrewReviewCoverageLine -ProjectRoot \$projectRoot[^)]*') | ForEach-Object Value)
+        $calls.Count | Should -Be 2
+        foreach ($call in $calls) { $call | Should -Match ([regex]::Escape('-CoverageState $coverageDecisionState')) }
+    }
+}
