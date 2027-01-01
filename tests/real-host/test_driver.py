@@ -743,6 +743,7 @@ def played(name, folder, files, printed={}):
         except StopIteration:
             return out
         if "write" in out[-1]:
+            pathlib.Path(out[-1]["write"]).parent.mkdir(parents=True, exist_ok=True)
             pathlib.Path(out[-1]["write"]).write_text(out[-1]["content"], encoding="utf-8")
         result = Result(printed.get(out[-1].get("step"), ""), False)
 
@@ -829,6 +830,90 @@ class PartsForStopsAndDeferrals(unittest.TestCase):
         self.assertIn("security-surface", opened)
         for actions in (first, before, after):
             self.assertTrue(any("-BoundaryType iteration-closeout" in action.get("run", "") for action in actions))
+
+
+class NextIteration(unittest.TestCase):
+    """The second iteration of one feature: its own number and tasks, and nothing of the first one lost."""
+
+    def chain(self, folder, names, files):
+        out = {}
+        for name in names:
+            out[name] = played(name, folder, files if name == names[0] else {})
+        return out
+
+    def test_the_second_iteration_has_its_own_number_and_keeps_the_first(self):
+        from agent import parts
+        fill = lambda text: text.format(today="2027-01-01", spec="spec")
+        feature = "specs/001-greet"
+        files = {
+            f"{feature}/iterations/001/plan.md": "first", f"{feature}/plan.md": fill(parts.PLAN), f"{feature}/tasks.md": parts.TASKS,
+            f"{feature}/iterations/002/quality/x": "", f"{feature}/iterations/002/state.md": "**Last Completed Task**: (none)",
+            "greet.ps1": "# Prints one greeting.\n" + parts.GREET, "tests/greet.Tests.ps1": parts.GREET_TESTS,
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            out = self.chain(folder, ["write-next-plan", "write-next-tasks", "build-next"], files)
+            read = lambda path: (pathlib.Path(folder) / "project" / path).read_text(encoding="utf-8")
+            plan, tasks, first, second, state = (read(f"{feature}/{p}") for p in ("plan.md", "tasks.md", "iterations/001/plan.md", "iterations/002/plan.md", "iterations/002/state.md"))
+            script, tests = read("greet.ps1"), read("tests/greet.Tests.ps1")
+        self.assertEqual((plan.count("iteration-001:"), plan.count("iteration-002:"), plan.count("```yaml"), first), (1, 1, 1, "first"))
+        self.assertTrue(all(f"] {task} " in tasks for task in ("T001", "T002", "T003", "T004")))
+        self.assertIn("# Iteration Plan: 002", second)
+        self.assertNotRegex(second, r"T00[12]|FR-002|greeting and the empty")
+        self.assertEqual(second.count("| done | Claude |"), 2)
+        self.assertIn("**Last Completed Task**: T004", state)
+        self.assertIn("$Name.Trim()", script)
+        self.assertEqual((tests.count("It '"), tests.count("{") - tests.count("}")), (3, 0))
+        said = json.dumps(out)
+        self.assertNotIn("-IterationNumber 001", said)
+        self.assertNotIn("iterations/001", said)
+
+    def test_the_next_iteration_starts_before_its_folder_exists(self):
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("offer-next-options", folder, {"specs/001-greet/iterations/001/x": ""})
+        self.assertEqual([action.get("step") for action in actions], ["setup-plan", "write", "commit", "turn-end", None])
+        self.assertTrue(actions[1]["write"].endswith("001-greet/iterations/002/design-analysis.md"))
+        self.assertIn("**Iteration**: 002", actions[1]["content"])
+
+    def test_a_name_that_is_not_settled_stops_the_part(self):
+        files = {"specs/001-greet/iterations/001/x": ""}
+        for name, gap in (("record-fix", "record-fix"), ("write-plan-not-before-release", "plan-statement")):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.dict("agent.kit.GAPS", {gap: None}), self.assertRaisesRegex(NotImplementedError, "has not settled"):
+                played(name, folder, files)
+
+    def test_only_the_plan_that_says_so_is_not_before_a_release(self):
+        for name, expected in (("write-plan", 0), ("write-plan-not-before-release", 1)):
+            with tempfile.TemporaryDirectory() as folder:
+                played(name, folder, {"specs/001-greet/iterations/001/x": ""})
+                plan = (pathlib.Path(folder) / "project/specs/001-greet/iterations/001/plan.md").read_text(encoding="utf-8")
+            self.assertEqual(len(re.findall(r"(?m)^\*\*Before a Release\*\*: no$", plan)), expected)
+
+    def test_the_fix_names_the_one_finding_of_the_round_and_the_newest_commit_of_the_script(self):
+        known = "finding-0123456789abcdef"
+        for printed, names in ((f"[major] {known} Scripted finding 1", 1), ("[major] Scripted finding 1", 0)):
+            model = types.SimpleNamespace(token="t", outputs={"review": Result(printed, False)})
+            with tempfile.TemporaryDirectory() as folder:
+                root = pathlib.Path(folder) / "project"
+                (root / "specs/001-greet/iterations/001").mkdir(parents=True)
+                part = walk.PARTS["record-fix"](Agent(root, pathlib.Path("module"), pathlib.Path(folder) / "scripts", Records(root), model))
+                if not names:  # a round that prints no id gives the agent nothing to name
+                    self.assertRaisesRegex(ValueError, "named 0 findings", next, part)
+                    continue
+                self.assertIn("-- greet.ps1", next(part)["run"])  # the review record was committed after the fix
+                self.assertTrue(part.send(Result("abc123\n", False))["run"].endswith(f"review --record-fix {known} --commit abc123"))
+
+    def test_the_plan_packet_has_the_sentence_about_a_release_only_when_specrew_asks_for_it(self):
+        sentence = "Iteration 001 is not before a release: its review can be signed off with fixes that no review round has seen, each one named."
+        asked = f"# Stop\nBefore a release line (include it verbatim in the packet's What Needs Your Review): {sentence}\n"
+        for text, expected in ((asked, True), ("# Stop\n", False)):
+            files = {"specs/001-greet/iterations/001/x": "", ".specrew/runtime/pending-verdict-stop.md": text}
+            with tempfile.TemporaryDirectory() as folder:
+                packet = played("write-plan-not-before-release", folder, files)[-1]["say"]
+            self.assertEqual(sentence in packet.split("## What Needs Your Review")[1].split("## What Happens Next")[0], expected)
+
+    def test_what_the_sign_off_wrote_is_committed_without_words(self):
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("commit-sign-off-writes", folder, {"specs/001-greet/iterations/001/x": ""})
+        self.assertEqual([action.get("step") for action in actions], ["commit"])
 
 
 class Workarounds(unittest.TestCase):

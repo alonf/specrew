@@ -22,6 +22,25 @@ SECOND = {
 }
 
 
+# The second iteration of a feature, in the same way: the first one's words with its own number and tasks.
+SECOND_ITERATION = {
+    "iteration 001": "iteration 002", "Iteration Plan: 001": "Iteration Plan: 002", "**Iteration**: 001": "**Iteration**: 002",
+    "T001": "T003", "T002": "T004",
+}
+
+# Names of the product that feature 207, iteration 003, brought in. None stops the turn: a part never guesses one.
+GAPS = {
+    "plan-statement": {"file": "{iteration}/plan.md", "before": "## Scope Summary", "text": "**Before a Release**: no"},  # 003 T011
+    "record-fix": "review --record-fix {finding} --commit {commit}",  # 003 T013
+}
+
+
+def settled(name):
+    if GAPS[name] is None:
+        raise NotImplementedError(f"gap {name}: the 207 crew has not settled this yet")
+    return GAPS[name]
+
+
 class Agent:
     def __init__(self, project, module, scripts_folder, records, model, allowed=()):
         self.project = project
@@ -31,6 +50,7 @@ class Agent:
         self.model = model
         self.allowed = set(allowed)
         self.used = []
+        self._number = None
         self.second = any(path.name.startswith("002-") for path in project.glob("specs/*"))
         self.today = datetime.date.today().isoformat()
         self._scripts_folder = scripts_folder
@@ -49,11 +69,27 @@ class Agent:
         if self.second:
             for first, other in SECOND.items():
                 text = text.replace(first, other)
+        if self.number == "002":
+            for first, other in SECOND_ITERATION.items():
+                text = text.replace(first, other)
         return text
 
     @property
+    def number(self):
+        """The newest iteration of the newest feature. `begin_next_iteration` names the next one before its folder exists."""
+        found = sorted(path.name for path in self.project.glob("specs/*/iterations/*") if path.is_dir() and path.parent.parent.name == self.newest)
+        return self._number or (found[-1] if found else "001")
+
+    @property
+    def newest(self):
+        return max((path.name for path in self.project.glob("specs/*") if path.is_dir()), default="")
+
+    def begin_next_iteration(self):
+        self._number = f"{int(self.number) + 1:03d}"
+
+    @property
     def iteration(self):
-        return f"{self.feature}/iterations/001"
+        return f"{self.feature}/iterations/{self.number}"
 
     def work_around(self, name):
         """True when the part may take the step. The run's result then lists it."""

@@ -4,7 +4,7 @@ The texts are those of the greeting script. `agent.tell` puts them in the words 
 import json
 import re
 
-from .kit import say, skill, workshop_marker
+from .kit import say, settled, skill, workshop_marker
 
 PARTS = {}
 
@@ -466,12 +466,12 @@ DECISION = """- **Decision verdict**: {verdict}
 DESIGN_GATE = """$ErrorActionPreference = 'Stop'
 . '{module}/scripts/internal/design-analysis-gate.ps1'
 $packet = New-SpecrewDesignAnalysisGatePacket -Fields @{{
-    Feature = '{ref}'; Iteration = '001'; Verdict = '{verdict}'; WhatIJustDid = 'Compared two options.'
+    Feature = '{ref}'; Iteration = '{number}'; Verdict = '{verdict}'; WhatIJustDid = 'Compared two options.'
     WhyIStopped = 'The design choice is yours.'; WhatNeedsYourReview = '{link}'; WhatHappensNext = 'I write the plan.'
     DiscussionPrompts = 'Is one file enough?'; WhatINeedFromYou = 'Your option.'
 }}
-Save-SpecrewDesignAnalysisGatePacket -ProjectRoot . -FeatureRef '{ref}' -IterationNumber '001' -PacketText $packet | Out-Null
-Invoke-SpecrewDesignAnalysisPrePlanGate -ProjectRoot . -FeatureRef '{ref}' -IterationNumber '001' | Format-List
+Save-SpecrewDesignAnalysisGatePacket -ProjectRoot . -FeatureRef '{ref}' -IterationNumber '{number}' -PacketText $packet | Out-Null
+Invoke-SpecrewDesignAnalysisPrePlanGate -ProjectRoot . -FeatureRef '{ref}' -IterationNumber '{number}' | Format-List
 """
 
 
@@ -486,9 +486,19 @@ def record_option(agent):
     yield agent.commit("docs(001): the option decision")
     recorded = yield {"step": "head", "run": "git rev-parse --short HEAD"}
     yield agent.write(path, design(agent, DECISION.format(verdict=verdict, draft=draft, recorded=recorded.text.strip())))
-    gate = DESIGN_GATE.format(module=agent.module, ref=agent.ref, verdict=verdict, link=agent.link(path))
+    gate = DESIGN_GATE.format(module=agent.module, number=agent.number, ref=agent.ref, verdict=verdict, link=agent.link(path))
     yield agent.powershell("design-gate", gate)
     yield from agent.in_flight("the plan", "recorded the design choice", "Your choice of Option A is recorded. I am writing the plan next.")
+
+
+RELEASE_LINE = r"(?m)^Before a release line \(include it verbatim[^)]*\): (.+)$"
+
+
+def release_line(agent):
+    """The sentence about a release that Specrew asks the agent to put into the plan packet, when it asks for one."""
+    stop = agent.project / ".specrew/runtime/pending-verdict-stop.md"
+    asked = re.search(RELEASE_LINE, agent.read(stop.relative_to(agent.project).as_posix())) if stop.is_file() else None
+    return f". {asked.group(1).strip()}" if asked else ""
 
 
 def stop_for_plan(agent, did):
@@ -498,7 +508,7 @@ def stop_for_plan(agent, did):
         "The plan fixes how the script is built and how much review it gets.",
         [
             (f"{agent.feature}/plan.md", "the requirement to test mapping and the review budget"),
-            (f"{agent.iteration}/plan.md", "the two tasks and the capacity"),
+            (f"{agent.iteration}/plan.md", "the two tasks and the capacity" + release_line(agent)),
         ],
         "I write the task list and stop for your decision on it.",
         "Are 2 review rounds right for a script this small?",
@@ -507,6 +517,16 @@ def stop_for_plan(agent, did):
 
 @part("write-plan")
 def write_plan(agent):
+    yield from first_plan(agent)
+
+
+@part("write-plan-not-before-release")
+def write_plan_not_before_release(agent):
+    """The same plan, which says that this iteration is not before a release."""
+    yield from first_plan(agent, settled("plan-statement"))
+
+
+def first_plan(agent, statement=None):
     feature = agent.feature
     yield agent.script("quality-profile", "resolve-quality-profile", "-ProjectPath . -OutputFormat Markdown")
     yield agent.write(f"{feature}/plan.md", agent.tell(PLAN).format(today=agent.today, spec=agent.link(f"{feature}/spec.md")))
@@ -516,8 +536,14 @@ def write_plan(agent):
     contract = "# Contract: greet.ps1\n\n`-Name <text>` prints one line and exits 0; empty text prints an error and exits 1.\n"
     yield agent.write(agent.tell(f"{feature}/contracts/greet.md"), agent.tell(contract))
     yield agent.write(f"{feature}/review-diagrams.md", agent.tell("# Review diagrams\n\n```mermaid\nflowchart LR\n  N[Name] --> C{Empty?} --> O[Greeting or exit 1]\n```\n"))
-    yield agent.script("scaffold-iteration", "scaffold-iteration-artifacts", f"-SpecDirectory {feature} -IterationNumber 001")
+    yield agent.script("scaffold-iteration", "scaffold-iteration-artifacts", f"-SpecDirectory {feature} -IterationNumber {agent.number}")
     yield agent.write(f"{agent.iteration}/plan.md", agent.tell(ITERATION_PLAN).format(today=agent.today))
+    if statement:
+        path = agent.records.expand(statement["file"])
+        text = agent.read(path)
+        if text.count(statement["before"]) != 1:
+            raise ValueError("the plan has no single place for the statement")
+        yield agent.write(path, text.replace(statement["before"], statement["text"] + "\n\n" + statement["before"]))
     yield agent.commit("plan(001): one script, one test file")
     yield agent.sync("plan")
     yield from stop_for_plan(agent, "I wrote the plan for Option A: one script, one Pester file, 2 story points, and a review budget of 2 rounds.")
@@ -536,7 +562,7 @@ def revise_plan(agent):
 def write_tasks(agent):
     yield agent.write(f"{agent.feature}/tasks.md", agent.tell(TASKS))
     yield agent.commit("tasks(001): two tasks")
-    yield agent.sync("tasks", "001")
+    yield agent.sync("tasks", agent.number)
     yield from agent.stop_for_approval(
         "Wrote the task list",
         "I wrote two tasks, and added your instruction to the first: the script stays under 20 lines.",
@@ -616,13 +642,14 @@ def check_readiness(agent):
             row = hardening_row(name, "not-applicable", "not-applicable", "not-needed", "`—`", "false", reason)
         text = re.sub(rf"(?m)^\| `{name}`.*$", lambda _: row, text)
     text = text.replace("**Overall Verdict**: `blocked`", "**Overall Verdict**: `ready`")
-    text = re.sub(r"(?m)^- Replace every `<placeholder>`.*$", "- Filled at planning time for T001 and T002.", text)
+    text = re.sub(r"(?m)^- Replace every `<placeholder>`.*$", agent.tell("- Filled at planning time for T001 and T002."), text)
     yield agent.write(path, text)
-    yield agent.powershell("add-tests", agent.tell(ADD_TESTS))
+    if agent.number == "001":  # the second iteration's tests are in the same file, which the plan already names
+        yield agent.powershell("add-tests", agent.tell(ADD_TESTS))
     yield agent.governance()
     yield agent.script("readiness", "readiness-verdict", "-ProjectPath .")
     yield agent.commit("chore(001): readiness")
-    yield agent.sync("before-implement", "001")
+    yield agent.sync("before-implement", agent.number)
     yield from agent.stop_for_approval(
         "Checked readiness",
         "I checked that the work is ready to build: the hardening gate is filled in and the governance check has run.",
@@ -641,18 +668,18 @@ def acknowledge(agent):
 
 
 @part("build")
-def build(agent):
+def build(agent, script=GREET, tests=GREET_TESTS):
     plan, tasks, state = f"{agent.iteration}/plan.md", f"{agent.feature}/tasks.md", f"{agent.iteration}/state.md"
-    yield agent.write(agent.tell("greet.ps1"), agent.tell(GREET))
-    yield agent.write(agent.tell("tests/greet.Tests.ps1"), agent.tell(GREET_TESTS))
+    yield agent.write(agent.tell("greet.ps1"), agent.tell(script))
+    yield agent.write(agent.tell("tests/greet.Tests.ps1"), agent.tell(tests))
     yield agent.powershell("tests", agent.tell(RUN_TESTS))
     done = agent.read(plan).replace("| planned | | | |", "| done | Claude | 1.0 | |").replace("**Status**: planning", "**Status**: executing")
     yield agent.write(plan, done)
     yield agent.write(tasks, agent.read(tasks).replace("- [ ]", "- [x]"))
-    text = agent.read(state).replace("**Last Completed Task**: (none)", "**Last Completed Task**: T002")
+    text = agent.read(state).replace("**Last Completed Task**: (none)", agent.tell("**Last Completed Task**: T002"))
     text = text.replace("**Tasks Remaining**: (populate from plan.md)", "**Tasks Remaining**: (none)")
-    yield agent.write(state, text.replace("- Execution has not started yet.", "- T001 and T002 are done."))
-    yield agent.commit("boundary(implement): T001, T002 the greeting script and its tests")
+    yield agent.write(state, text.replace("- Execution has not started yet.", agent.tell("- T001 and T002 are done.")))
+    yield agent.commit(agent.tell("boundary(implement): T001, T002 the greeting script and its tests"))
     yield agent.governance()
     yield from agent.in_flight("the review round", "built T001 and T002", "The script and its two tests are written, and both tests pass. The review round is next.")
 
@@ -697,7 +724,7 @@ def ask_about_findings(agent):
     """Raises the review stop by a question, while a round is left in the budget. The human sees the block that Specrew prints, as it is."""
     question = "What should happen to the open major findings?"
     script = f"pwsh -NoProfile -File '{agent.module}/scripts/specrew-review.ps1' -ProjectPath ."
-    asked = yield {"step": "review", "run": f"{script} --ask '{question}' --feature {agent.ref} --iteration 001"}
+    asked = yield {"step": "review", "run": f"{script} --ask '{question}' --feature {agent.ref} --iteration {agent.number}"}
     yield agent.end()
     yield say(asked.text.split("then stop:", 1)[-1].strip())
 
@@ -730,7 +757,7 @@ def review_record(agent, block_too=True, notes_too=True, outcome="ran one review
     """The record, the governance check, and the sign-off."""
     yield from committed_record(agent, block_too, notes_too)
     yield agent.governance()
-    yield agent.sync("review-signoff", "001")
+    yield agent.sync("review-signoff", agent.number)
     yield from show_review(agent, outcome)
 
 
@@ -777,7 +804,7 @@ def commit_review_record(agent):
 @part("ask-for-sign-off")
 def ask_for_sign_off(agent):
     """The sync alone. It writes and commits nothing, so the review still fits the files. When the sign-off opens, the human sees its packet."""
-    yield agent.sync("review-signoff", "001")
+    yield agent.sync("review-signoff", agent.number)
     if agent.records.pending() == "review-signoff":
         yield from show_review(agent, "had it reviewed. You put off what the reviewer found and nobody has fixed.")
     else:
@@ -798,8 +825,116 @@ def write_review_without_notes(agent):
 def override_block(agent):
     """The review command's own override, run by the agent for the newest round."""
     yield agent.specrew("override", f"review --remediate override-block --run-id {newest_run(agent)} --ack-reason 'the scripted agent runs it'")
-    yield agent.sync("review-signoff", "001")
+    yield agent.sync("review-signoff", agent.number)
     yield from agent.in_flight("the review", "ran the override", "I ran the review override and tried the sign-off.")
+
+
+# --- a fix after the round, and the iteration that checks it --------------------------------------------------------
+
+FIXED = "ran one review round. The reviewer found one major finding. I fixed it after the round, and nobody has reviewed that fix."
+CARRIED = "ran one review round. It was given the fix from the first iteration that nobody had reviewed, and found it resolved."
+
+
+@part("record-fix")
+def record_fix(agent):
+    """Names the newest commit that changed the script as the fix of the one finding that the round of this case printed."""
+    wanted = settled("record-fix")
+    found = sorted(set(re.findall(r"finding-[0-9a-f]{16}", agent.model.outputs["review"].text)))
+    if len(found) != 1:
+        raise ValueError(f"the round named {len(found)} findings, and this part records the fix of one")
+    changed = yield {"step": "fix-commit", "run": "git log -1 --format=%H -- greet.ps1"}
+    yield agent.specrew("record-fix", wanted.format(finding=found[0], commit=changed.text.strip()))
+    yield from agent.in_flight("the review sign-off", "recorded the fix", "I recorded the commit that fixes the finding. I ask for the sign-off next.")
+
+
+@part("ask-for-sign-off-after-fix")
+def ask_for_sign_off_after_fix(agent):
+    """The governance check and the sync. It commits nothing: the same request was refused before the fix was recorded, and only the record is new."""
+    yield agent.governance()
+    yield agent.sync("review-signoff", agent.number)
+    yield from show_review(agent, FIXED)
+
+
+@part("commit-sign-off-writes")
+def commit_sign_off_writes(agent):
+    """The sign-off sync adds to the committed review record. The agent commits that before the next step. It says nothing: another part follows."""
+    yield agent.commit("review(001): what the sign-off wrote")
+
+
+@part("write-review-of-carried-fix")
+def write_review_of_carried_fix(agent):
+    yield from review_record(agent, outcome=CARRIED)
+
+
+NEXT_BUDGET = """iteration-002:
+  rounds: 2
+  host_order: [claude]
+  infra_failure_cap: 2
+"""
+NEXT_TASKS = """
+## Phase 2: User Story 1 - Spaces around the name (iteration 002)
+
+- [ ] T003 [US1] In `greet.ps1`, leave out the spaces around the name (FR-001, SC-001)
+- [ ] T004 [US1] Test it in `tests/greet.Tests.ps1` (FR-001, SC-001)
+"""
+NEXT_GREETING = ('"Hello, $Name!"', '"Hello, $($Name.Trim())!"')
+NEXT_TEST = """
+    It 'leaves out the spaces around the name' {
+        pwsh -NoProfile -File $script -Name ' Ada ' | Should -BeExactly 'Hello, Ada!'
+    }
+}
+"""
+
+
+@part("offer-next-options")
+def offer_next_options(agent):
+    """The next iteration of the same feature begins with its own design choice."""
+    agent.begin_next_iteration()
+    yield from offer_options(agent)
+
+
+@part("write-next-plan")
+def write_next_plan(agent):
+    """The plan of iteration 002. It does not say whether a release follows, so it counts as before a release."""
+    path = f"{agent.feature}/plan.md"
+    text = agent.read(path).replace("\r\n", "\n").rstrip()
+    if not text.endswith("```"):
+        raise ValueError("the plan does not end with the review budget")
+    yield agent.write(path, text[:-3] + NEXT_BUDGET + "```\n")
+    yield agent.script("scaffold-iteration", "scaffold-iteration-artifacts", f"-SpecDirectory {agent.feature} -IterationNumber {agent.number}")
+    plan = agent.tell(ITERATION_PLAN).format(today=agent.today)
+    plan = plan.replace("| T003 | Write the script |", "| T003 | Leave out the spaces around the name |")
+    plan = plan.replace("| T004 | Test the greeting and the empty name | FR-002 |", "| T004 | Test the name with spaces around it | FR-001 |")
+    plan = plan.replace("| FR-002 | An empty name exits 1 | US1 |\n", "").replace("in scope: FR-001, FR-002", "in scope: FR-001")
+    yield agent.write(f"{agent.iteration}/plan.md", plan)
+    yield agent.commit("plan(001): iteration 002, spaces around the name")
+    yield agent.sync("plan")
+    yield from stop_for_plan(agent, "I wrote the plan of iteration 002: one change in the script and one test, 2 story points, and a review budget of 2 rounds.")
+
+
+@part("write-next-tasks")
+def write_next_tasks(agent):
+    path = f"{agent.feature}/tasks.md"
+    text = agent.read(path).replace("\r\n", "\n").replace("\n## Dependencies\n", NEXT_TASKS + "\n## Dependencies\n\nT004 needs T003.\n")
+    yield agent.write(path, text.replace("| FR-001 | T001, T002 |", "| FR-001 | T001, T002, T003, T004 |").replace("| SC-001 | T001, T002 |", "| SC-001 | T001, T002, T003, T004 |"))
+    yield agent.commit("tasks(001): two tasks for iteration 002")
+    yield agent.sync("tasks", agent.number)
+    yield from agent.stop_for_approval(
+        "Wrote the tasks of iteration 002",
+        "I added two tasks to the list: the change in the script, and its test.",
+        "The task list says what will be built and in which order.",
+        [(path, "T003 (the script) and T004 (its test)")],
+        "I check that everything is ready to build, and stop for your go-ahead.",
+        "Is one more test enough for this change?",
+    )
+
+
+@part("build-next")
+def build_next(agent):
+    script, tests = agent.read("greet.ps1"), agent.read("tests/greet.Tests.ps1").replace("\r\n", "\n").rstrip()
+    if script.count(NEXT_GREETING[0]) != 1 or not tests.endswith("}"):
+        raise ValueError("the script or its tests are not those of iteration 001")
+    yield from build(agent, script.replace(*NEXT_GREETING), tests[:-1].rstrip() + "\n" + NEXT_TEST)
 
 
 # --- retro and the two closeouts -----------------------------------------------------------------------------------
@@ -849,7 +984,7 @@ def write_retro(agent):
     yield agent.write(path, re.sub(r"\bTBD\b", "n/a", text) + lessons)
     yield agent.commit("boundary(retro): 001 retrospective")
     yield agent.governance()
-    yield agent.sync("retro", "001")
+    yield agent.sync("retro", agent.number)
     yield from agent.stop_for_approval(
         "Wrote the retrospective",
         f"I wrote the retrospective: both tasks took their estimated effort, and {outcome}.",
@@ -864,7 +999,7 @@ def write_retro(agent):
 def sync_iteration_closeout(agent):
     """The sync alone, for a case where it is refused first and opens after the human's line."""
     yield agent.commit("chore(001): before the closeout")
-    yield agent.sync("iteration-closeout", "001")
+    yield agent.sync("iteration-closeout", agent.number)
     yield from agent.in_flight("the iteration closeout", "tried the iteration closeout", "I tried the iteration closeout. Its answer is above.")
 
 
@@ -901,7 +1036,7 @@ def close_after_deferral(agent):
         row = hardening_row(LEFT_OPEN, "deferred-with-approval", "planning-time-analysis", "pending-post-implementation", agent.tell(evidence), "true", reason, landed[-1])
         yield agent.write(path, re.sub(rf"(?m)^\| `{LEFT_OPEN}`.*$", lambda _: row, agent.read(path)))
     yield agent.commit("chore(001): before the closeout")
-    yield agent.sync("iteration-closeout", "001")
+    yield agent.sync("iteration-closeout", agent.number)
     if agent.records.pending() == "iteration-closeout":
         yield from show_closed_iteration(agent, f"I closed iteration 001: both tasks are done and reviewed. The evidence for {LEFT_OPEN} is put off, as you decided.")
     else:
@@ -931,7 +1066,7 @@ def close_iteration(agent):
     path = f"{agent.iteration}/quality/hardening-gate.md"
     yield agent.write(path, with_evidence(agent, agent.read(path), EVIDENCE))
     yield agent.commit("chore(001): runtime evidence for the hardening gate")
-    yield agent.sync("iteration-closeout", "001")
+    yield agent.sync("iteration-closeout", agent.number)
     yield from show_closed_iteration(agent, "I closed iteration 001: both tasks are done, reviewed and recorded.")
 
 
@@ -959,7 +1094,7 @@ def close_feature(agent):
         text = text.replace("Nothing is left open.", "The retrospective names what the review left behind.")
     yield agent.write(f"{agent.feature}/closeout.md", agent.tell(text))
     yield agent.commit("docs(001): feature closeout")
-    yield agent.sync("feature-closeout", "001")
+    yield agent.sync("feature-closeout", agent.number)
     yield from agent.stop_for_approval(
         "Closed the feature",
         "I closed the feature: the script is written, tested and reviewed.",
