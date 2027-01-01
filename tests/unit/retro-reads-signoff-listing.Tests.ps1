@@ -52,6 +52,18 @@ Describe 'the retro reads the sign-off listing stored at the review-signoff cros
         $run.retro | Should -Match ([regex]::Escape('Demoted: finding-00000000000000d1 Cache never invalidated at src/cache.ps1:9 - the reviewer reported it as blocking; it was recorded as minor'))
     }
 
+    It 'names a fix that no review round has seen, and the files changed since the round (feature 207 iteration 003 T014; FR-085)' {
+        $listing = $script:Listing | ConvertFrom-Json
+        $listing.items[0] | Add-Member -NotePropertyMembers ([ordered]@{ state = 'fixed-not-reviewed'; fix_commit = ('ab12cd34ef' + '0' * 30); fix_place_checkable = $true })
+        $listing.items[1] | Add-Member -NotePropertyMembers ([ordered]@{ state = ''; fix_commit = ''; fix_place_checkable = $true })
+        $listing | Add-Member -NotePropertyMembers ([ordered]@{ decided = @(); changed_since_review = @('src/poll.ps1', 'src/app.ps1') })
+        $run = script:Invoke-RetroScaffold -Directory (script:New-RetroIteration -Name 'fixed' -ListingJson ($listing | ConvertTo-Json -Depth 6))
+        $run.retro | Should -Match ([regex]::Escape('- Fixed by the crew, not reviewed: finding-00000000000000b1 (major) Retry never backs off at src/poll.ps1:41 - commit ab12cd34ef'))
+        $run.retro | Should -Match ([regex]::Escape('- Changed since the last review round, seen by no review: src/poll.ps1, src/app.ps1'))
+        $run.retro | Should -Not -Match 'still open\): finding-00000000000000b1'
+        $run.retro | Should -Match ([regex]::Escape('- Follow-up: finding-00000000000000f1'))
+    }
+
     It 'says so when the review left nothing behind' {
         $empty = ([ordered]@{ schema_version = '1.0'; feature_id = '001-demo'; iteration = '007'; campaign_id = 'cmp-001-demo-i007'; run_id = 'run-list-1'; decision = 'complete-current-clean-result'; recorded_at = '2026-11-09T20:00:00+00:00'; items = @(); decided = @() } | ConvertTo-Json -Depth 6)
         $run = script:Invoke-RetroScaffold -Directory (script:New-RetroIteration -Name 'empty' -ListingJson $empty)
