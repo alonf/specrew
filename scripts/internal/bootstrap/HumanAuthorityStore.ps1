@@ -1948,6 +1948,73 @@ function Test-SpecrewPromptEventKeyTaken {
     return $false
 }
 
+function Get-SpecrewExhaustedTurnLedgerFile {
+    # Feature 207 iteration 003 T024 part 1 (FR-104): THE TURN LEDGER IS READ AND PARSED ONCE IN A PROCESS. A turn end
+    # checks every typed answer that binds the workshop state, and each check read the whole ledger and parsed its rows
+    # again: the sender look-up, the identity resolver of the full reader (twice for an answer with no proof yet) and the
+    # proof's own context. The ledger's text, its lines and its parsed rows are one object here, held for the process,
+    # one ledger at a time, and used only while the file's full path, length and write time are what they were when it
+    # was read; it is kept only when the bytes read have the length the key names. Nothing is kept on disk. The readers
+    # only read it: a row object is shared between them, so none of them may change one.
+    #   Text        the file as [IO.File]::ReadAllText gives it
+    #   Lines       its lines as [IO.File]::ReadAllLines gives them
+    #   Entries     beside each line its parse (ConvertFrom-Json -Depth 6), or $null for a blank or unparseable line
+    #   ByTurnId    the parsed rows that have a turn_id, by that id, in file order
+    #   Rows        the identity resolver's view of every row that has a turn_id, in file order
+    #   SplitLines  the text split as the proof's context splits it (on a line feed with or without a carriage return
+    #               before it), and SplitStarts, where each of those lines starts in Text
+    # Returns $null when there is no ledger.
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $path = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $ProjectRoot
+    if (-not [IO.File]::Exists($path)) { return $null }
+    if (-not (Get-Variable -Name SpecrewExhaustedTurnLedgerMemo -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:SpecrewExhaustedTurnLedgerMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    }
+    $info = [IO.FileInfo]::new($path)
+    $key = '{0}|{1}|{2}' -f $info.FullName, $info.Length, $info.LastWriteTimeUtc.Ticks
+    $held = $null
+    if ($script:SpecrewExhaustedTurnLedgerMemo.TryGetValue($key, [ref]$held)) { return $held }
+    $script:SpecrewExhaustedTurnLedgerMemo.Clear()
+    $bytes = [IO.File]::ReadAllBytes($path)
+    $reader = [IO.StreamReader]::new([IO.MemoryStream]::new($bytes, $false), [Text.Encoding]::UTF8, $true)
+    try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lineReader = [IO.StringReader]::new($text)
+    while ($true) { $line = $lineReader.ReadLine(); if ($null -eq $line) { break }; $lines.Add($line) }
+    $entries = [object[]]::new($lines.Count)
+    $byTurnId = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    $rows = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line.Length -eq 0 -or $line.Trim().Length -eq 0) { continue }
+        $row = $null
+        try { $row = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { $row = $null }
+        $entries[$i] = $row
+        if ($null -eq $row -or -not $row.PSObject.Properties['turn_id']) { continue }
+        $turnId = [string]$row.turn_id
+        $sameId = $null
+        if (-not $byTurnId.TryGetValue($turnId, [ref]$sameId)) { $sameId = [System.Collections.Generic.List[object]]::new(); $byTurnId[$turnId] = $sameId }
+        $sameId.Add($row)
+        $get = { param($n) if ($row.PSObject.Properties[$n]) { [string]$row.$n } else { '' } }
+        $rows.Add([pscustomobject]@{ Index = ($i + 1); TurnId = $turnId; PromptEvent = (& $get 'prompt_event'); ContentHash = (& $get 'content_hash')
+                Session = (& $get 'session_id'); Event = (& $get 'source_event').Trim().ToLowerInvariant() }) | Out-Null
+    }
+    $splitLines = [string[]]@($text -split "`r?`n")
+    $splitStarts = [int[]]::new($splitLines.Count)
+    $at = 0
+    for ($i = 0; $i -lt $splitLines.Count; $i++) {
+        $splitStarts[$i] = $at
+        $at += $splitLines[$i].Length
+        if ($at -lt $text.Length -and $text[$at] -eq [char]13) { $at++ }
+        $at++
+    }
+    $file = [pscustomobject]@{ Path = $path; Text = $text; Lines = $lines.ToArray(); Entries = $entries; ByTurnId = $byTurnId; Rows = $rows
+        SplitLines = $splitLines; SplitStarts = $splitStarts }
+    if ([long]$bytes.Length -eq [long]$info.Length) { $script:SpecrewExhaustedTurnLedgerMemo[$key] = $file }
+    return $file
+}
+
 function Resolve-SpecrewTranscriptEntryActIdentity {
     # Co-review round 8 (T004): each transcript entry's act identity, set on its turn as act_identity, from the host's own
     # record of that message. Entries: { Turn (record_uuid, text); Base (the id-and-text key); Session }, oldest first.
@@ -1976,21 +2043,11 @@ function Resolve-SpecrewTranscriptEntryActIdentity {
         $boundTo[$node].Add([string]$hookEvent.PromptEvent) | Out-Null
         [void]$boundEvents.Add([string]$hookEvent.PromptEvent)
     }
+    # 003 T024 part 1 (FR-104): the ledger's rows as this function always read them (each row that has a turn_id, with its
+    # line number), read and parsed once in a process (Get-SpecrewExhaustedTurnLedgerFile). They are only read here.
     $rows = [System.Collections.Generic.List[object]]::new()
-    $path = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $ProjectRoot
-    if ([IO.File]::Exists($path)) {
-        $index = 0
-        foreach ($line in [IO.File]::ReadAllLines($path)) {
-            $index++
-            if ([string]::IsNullOrWhiteSpace($line)) { continue }
-            $row = $null
-            try { $row = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
-            if ($null -eq $row -or -not $row.PSObject.Properties['turn_id']) { continue }
-            $get = { param($n) if ($row.PSObject.Properties[$n]) { [string]$row.$n } else { '' } }
-            $rows.Add([pscustomobject]@{ Index = $index; TurnId = [string]$row.turn_id; PromptEvent = (& $get 'prompt_event'); ContentHash = (& $get 'content_hash')
-                    Session = (& $get 'session_id'); Event = (& $get 'source_event').Trim().ToLowerInvariant() }) | Out-Null
-        }
-    }
+    $ledgerFile = Get-SpecrewExhaustedTurnLedgerFile -ProjectRoot $ProjectRoot
+    if ($null -ne $ledgerFile) { $rows = $ledgerFile.Rows }
     $byEvent = @{}
     foreach ($row in $rows) { if (-not [string]::IsNullOrWhiteSpace($row.PromptEvent) -and -not $byEvent.ContainsKey($row.PromptEvent)) { $byEvent[$row.PromptEvent] = $row } }
     $lastBound = 0
@@ -2269,11 +2326,12 @@ function Read-SpecrewCitedTypedTurn {
         $path = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $ProjectRoot
         $reservation = $null
         $reservationAt = ''
-        if ([IO.File]::Exists($path)) {
-            foreach ($line in [IO.File]::ReadAllLines($path)) {
-                if ([string]::IsNullOrWhiteSpace($line)) { continue }
-                $entry = $null
-                try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
+        # 003 T024 part 1 (FR-104): the ledger's lines and their parses, read once in a process.
+        $ledgerFile = Get-SpecrewExhaustedTurnLedgerFile -ProjectRoot $ProjectRoot
+        if ($null -ne $ledgerFile) {
+            for ($ledgerIndex = 0; $ledgerIndex -lt $ledgerFile.Lines.Count; $ledgerIndex++) {
+                $line = [string]$ledgerFile.Lines[$ledgerIndex]
+                $entry = $ledgerFile.Entries[$ledgerIndex]
                 if ($null -eq $entry -or -not $entry.PSObject.Properties['turn_id'] -or $reservationKeys -cnotcontains [string]$entry.turn_id) { continue }
                 if (-not $entry.PSObject.Properties['content_hash'] -or [string]$entry.content_hash -cne $contentHash) { continue }
                 $event = if ($entry.PSObject.Properties['source_event']) { ([string]$entry.source_event).Trim().ToLowerInvariant() } else { '' }
@@ -3635,7 +3693,7 @@ function Get-SpecrewCitedTurnProofResolverVersion {
         'Get-SpecrewTypedActIdentity', 'ConvertTo-SpecrewTypedActText', 'Get-SpecrewConversationTurnRolePartsFromObject', 'Get-SpecrewConversationContentText',
         'Test-SpecrewConversationMetaFlag', 'Format-SpecrewConversationTurnText', 'Resolve-SpecrewApprovalForm', 'Resolve-SpecrewApprovalFormReading',
         'Get-SpecrewHumanAuthorityHash', 'Get-SpecrewCitedTurnProofContext', 'Find-SpecrewCitedTurnProofOccurrences', 'Get-SpecrewCitedTurnProofLine',
-        'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath', 'Read-SpecrewCitedTypedTurnThroughProof',
+        'New-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProof', 'Test-SpecrewCitedTurnProofEscapedAscii', 'Get-SpecrewExhaustedTurnLedgerPath', 'Get-SpecrewExhaustedTurnLedgerFile', 'Read-SpecrewCitedTypedTurnThroughProof',
         # Feature 207 iteration 003 T027 (FR-108): what decides whether a miss in the tail reads the whole file, and the time
         # reader it compares instants with.
         'Test-SpecrewCitedMessageMayPrecedeTail', 'ConvertTo-SpecrewAuthorityInstant',
@@ -3992,23 +4050,40 @@ function Get-SpecrewCitedTurnProofContext {
         if ($null -ne $form -and -not [string]::IsNullOrWhiteSpace([string]$form.Text)) { $hashes += Get-SpecrewHumanAuthorityHash -Text ([string]$form.Text).Trim() }
     }
     catch { $null = $_ }
+    # 003 T024 part 1 (FR-104): the ledger's text and lines come read once in a process (Get-SpecrewExhaustedTurnLedgerFile),
+    # and the rows that hold one of the needles are found by searching the text for each needle instead of asking every
+    # line for every needle: a hit counts for the line it lies wholly inside, which is what a line's own Contains answers.
     $ledgerLines = @()
-    $ledger = Get-SpecrewExhaustedTurnLedgerPath -ProjectRoot $ProjectRoot
-    if ([IO.File]::Exists($ledger)) {
-        $ledgerRaw = [IO.File]::ReadAllText($ledger)
-        $ledgerLines = @($ledgerRaw -split "`r?`n")
+    $ledgerRaw = ''
+    $ledgerStarts = [int[]]@()
+    $ledgerFile = Get-SpecrewExhaustedTurnLedgerFile -ProjectRoot $ProjectRoot
+    if ($null -ne $ledgerFile) {
+        $ledgerRaw = [string]$ledgerFile.Text
+        $ledgerLines = $ledgerFile.SplitLines
+        $ledgerStarts = $ledgerFile.SplitStarts
     }
     $parsedRows = @{}
     $parseRows = {
         param([string[]]$Needles)
-        for ($i = 0; $i -lt $ledgerLines.Count; $i++) {
+        $hitLines = [System.Collections.Generic.SortedSet[int]]::new()
+        foreach ($needle in $Needles) {
+            if ([string]::IsNullOrEmpty($needle) -or $ledgerLines.Count -eq 0) { continue }
+            $at = $ledgerRaw.IndexOf($needle, [StringComparison]::Ordinal)
+            while ($at -ge 0) {
+                $lineIndex = [Array]::BinarySearch($ledgerStarts, $at)
+                if ($lineIndex -lt 0) { $lineIndex = (-bnot $lineIndex) - 1 }
+                if ($lineIndex -ge 0 -and ($at + $needle.Length) -le ($ledgerStarts[$lineIndex] + $ledgerLines[$lineIndex].Length)) { [void]$hitLines.Add($lineIndex) }
+                if ($at + 1 -ge $ledgerRaw.Length) { break }
+                $at = $ledgerRaw.IndexOf($needle, $at + 1, [StringComparison]::Ordinal)
+            }
+        }
+        foreach ($i in $hitLines) {
             $rawRow = [string]$ledgerLines[$i]
             if ($parsedRows.ContainsKey($i) -or [string]::IsNullOrWhiteSpace($rawRow)) { continue }
-            $hit = $false
-            foreach ($needle in $Needles) { if (-not [string]::IsNullOrEmpty($needle) -and $rawRow.Contains($needle)) { $hit = $true; break } }
-            if (-not $hit) { continue }
             $row = $null
-            try { $row = $rawRow | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { $parsedRows[$i] = $null; continue }
+            # The parse the process already has, where this line is also a line of the file as ReadAllLines gives it.
+            if ($i -lt $ledgerFile.Lines.Count -and [string]$ledgerFile.Lines[$i] -ceq $rawRow) { $row = $ledgerFile.Entries[$i] }
+            else { try { $row = $rawRow | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { $row = $null } }
             if ($null -eq $row -or -not $row.PSObject.Properties['turn_id']) { $parsedRows[$i] = $null; continue }
             $get = { param($f) if ($row.PSObject.Properties[$f]) { [string]$row.$f } else { '' } }
             $parsedRows[$i] = [pscustomobject]@{ Index = ($i + 1); Raw = $rawRow; TurnId = [string]$row.turn_id; PromptEvent = (& $get 'prompt_event'); ContentHash = (& $get 'content_hash')
@@ -4318,11 +4393,12 @@ function Resolve-SpecrewAuthorizationSender {
                 $firstRow = if ($remembered.PSObject.Properties['FirstRow']) { $remembered.FirstRow } else { $null }
             }
             else {
-                foreach ($line in [IO.File]::ReadAllLines($ledger)) {
-                    if ([string]::IsNullOrWhiteSpace($line)) { continue }
-                    $entry = $null
-                    try { $entry = $line | ConvertFrom-Json -Depth 6 -ErrorAction Stop } catch { continue }
-                    if ($null -eq $entry -or -not $entry.PSObject.Properties['turn_id'] -or [string]$entry.turn_id -cne $TurnIdentity.Trim()) { continue }
+                # 003 T024 part 1 (FR-104): the rows with this turn ID, in file order, from the ledger as this process read
+                # and parsed it once (Get-SpecrewExhaustedTurnLedgerFile).
+                $ledgerFile = Get-SpecrewExhaustedTurnLedgerFile -ProjectRoot $root
+                $sameTurn = $null
+                if ($null -eq $ledgerFile -or -not $ledgerFile.ByTurnId.TryGetValue($TurnIdentity.Trim(), [ref]$sameTurn)) { $sameTurn = @() }
+                foreach ($entry in $sameTurn) {
                     # 003 T027: the turn's first row is the one the prompt hook wrote when it reserved the message.
                     if ($null -eq $anyRow) { $firstRow = $entry }
                     $anyRow = $entry
