@@ -9099,6 +9099,9 @@ function Get-SpecrewReviewCoverageState {
         last_delivered_run = $null
         covered_tree = $null
         current_tree = $null
+        # Feature 207 iteration 003 T024 (FR-104): true only when this call built current_tree itself, never when the
+        # advisory cache answered. Get-SpecrewReviewCoverageLine takes a state it is handed only with this mark.
+        current_tree_built = $false
         source_drift = @()
         source_drift_count = 0
         rounds_used = $null
@@ -9172,7 +9175,11 @@ function Get-SpecrewReviewCoverageState {
     if (Get-Command -Name 'Get-ContinuousCoReviewReviewedStateDigest' -ErrorAction SilentlyContinue) {
         try {
             $digest = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $ProjectRoot -AllowCache:$AllowCache
-            if ($null -ne $digest -and [bool]$digest.ok) { $state.current_tree = [string]$digest.tree_id }
+            if ($null -ne $digest -and [bool]$digest.ok) {
+                $state.current_tree = [string]$digest.tree_id
+                $builtMark = $digest.PSObject.Properties['built_by_this_call']
+                $state.current_tree_built = ($null -ne $builtMark -and $builtMark.Value -is [bool] -and $builtMark.Value)
+            }
             if ($null -ne $digest -and [bool]$digest.ok -and -not [string]::IsNullOrWhiteSpace([string]$state.covered_tree)) {
                 $drift = Get-SpecrewReviewedTreeSourceDrift -ProjectRoot $ProjectRoot -CitedTreeId $state.covered_tree -CurrentTreeId ([string]$digest.tree_id)
                 if ([bool]$drift.comparable) {
@@ -9240,9 +9247,21 @@ function Get-SpecrewReviewCoverageLine {
     # covered identity is a digest TREE, which has no commit ancestry to count along.
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)][string]$ProjectRoot)
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        # Feature 207 iteration 003 T024 (FR-104): the state this same hook run has already read for this project. Building
+        # the reviewed tree is the slow part, so it is taken over, but only when that run built the tree itself: a packet's
+        # line never comes from a cached tree. Any other state is as if none had been given.
+        [AllowNull()]$CoverageState
+    )
     $state = $null
-    try { $state = Get-SpecrewReviewCoverageState -ProjectRoot $ProjectRoot } catch { return '' }
+    if ($null -ne $CoverageState) {
+        $availableMark = $CoverageState.PSObject.Properties['available']
+        $builtMark = $CoverageState.PSObject.Properties['current_tree_built']
+        if ($null -ne $availableMark -and $availableMark.Value -is [bool] -and $availableMark.Value -and
+            $null -ne $builtMark -and $builtMark.Value -is [bool] -and $builtMark.Value) { $state = $CoverageState }
+    }
+    if ($null -eq $state) { try { $state = Get-SpecrewReviewCoverageState -ProjectRoot $ProjectRoot } catch { return '' } }
     if ($null -eq $state -or -not [bool]$state.available) { return '' }
     # The figure in a packet's decision slot must be the figure that governs the
     # decision. The allowance is PER CAMPAIGN, and a campaign belongs to one iteration; when the active

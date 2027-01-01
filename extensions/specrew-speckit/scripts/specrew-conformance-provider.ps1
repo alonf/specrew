@@ -2328,7 +2328,7 @@ try {
                 # W52: the one-time decision stop, in the typed-decision shape. The middle option is
                 # the crucial one - running uncovered becomes a CHOSEN, RECORDED fact the signoff gate
                 # can later distinguish from nobody noticing.
-                $w52Line = if (Get-Command Get-SpecrewReviewCoverageLine -ErrorAction SilentlyContinue) { [string](Get-SpecrewReviewCoverageLine -ProjectRoot $projectRoot) } else { '' }
+                $w52Line = if (Get-Command Get-SpecrewReviewCoverageLine -ErrorAction SilentlyContinue) { [string](Get-SpecrewReviewCoverageLine -ProjectRoot $projectRoot -CoverageState $coverageDecisionState) } else { '' }
                 # Feature 207 E157: what moved, in words that never call a plan "product source" nor code only a plan. The
                 # changed plan still counts and the three decisions below are unchanged; the advice says where such notes go.
                 $w52Wording = $null
@@ -2502,7 +2502,7 @@ try {
                 [void]$sb.AppendLine("  pwsh -File .specify/extensions/specrew-speckit/scripts/declare-turn-end.ps1 -Kind <boundary|in-flight|conversational> -Summary '<what this turn did>' -Token <the token from the latest [specrew-turn] line>")
                 [void]$sb.AppendLine("Pick the kind by what this turn actually was. -Kind boundary when the human's judgment decides what happens next, adding -Owed '<artifact>' if the stage owes something it has not produced. -Kind in-flight with -Pending '<the work>' while background work is still running. -Kind conversational when nothing material changed.")
                 [void]$sb.AppendLine('The return is for you, never your reply. Author the human-facing answer, agenda, question or packet in your reply; the script takes no draft.')
-                $w52MaterialLine = if (Get-Command Get-SpecrewReviewCoverageLine -ErrorAction SilentlyContinue) { try { [string](Get-SpecrewReviewCoverageLine -ProjectRoot $projectRoot) } catch { '' } } else { '' }
+                $w52MaterialLine = if (Get-Command Get-SpecrewReviewCoverageLine -ErrorAction SilentlyContinue) { try { [string](Get-SpecrewReviewCoverageLine -ProjectRoot $projectRoot -CoverageState $coverageDecisionState) } catch { '' } } else { '' }
                 if (-not [string]::IsNullOrWhiteSpace($w52MaterialLine)) { [void]$sb.AppendLine(('Pass this line through in -Summary: {0}' -f $w52MaterialLine)) }
             }
             elseif ($blockKind -eq 'in-flight-exhausted') {

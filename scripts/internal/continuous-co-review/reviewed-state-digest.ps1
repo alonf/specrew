@@ -612,6 +612,9 @@ function Get-ContinuousCoReviewReviewedStateDigest {
         }
 
         $digestResult = New-ContinuousCoReviewDigestResult -Ok $true -TreeId $treeId -IncludedIgnoredCount $included -MachineryPaths $machineryPaths -ExcludedPathPatterns $canonicalExclusions
+        # Feature 207 iteration 003 T024 (FR-104): only a tree built by THIS call carries the mark. An answer from the cache
+        # has none, and neither has an engine older than the mark, so a reader takes its absence as "not built here".
+        $digestResult | Add-Member -NotePropertyName built_by_this_call -NotePropertyValue $true
         if (-not [string]::IsNullOrWhiteSpace($worktreeKey)) {
             try {
                 $cacheDir = Split-Path -Parent $cachePath
