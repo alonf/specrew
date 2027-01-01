@@ -2135,7 +2135,8 @@ function Get-ReviewCampaignTypedClosureLine {
 function Add-ReviewCampaignOpenFindingsToScope {
     # The open findings, by id, appended to what the reviewer is asked to do, with the answer the controller reads back.
     [OutputType([string])]
-    param([Parameter(Mandatory)][string]$ReviewScope, [AllowEmptyCollection()][object[]]$OpenFindings = @())
+    # Feature 207 iteration 003 T016 (FR-089): one with a recorded fix (Get-ReviewCampaignFindingFixes) names the commit.
+    param([Parameter(Mandatory)][string]$ReviewScope, [AllowEmptyCollection()][object[]]$OpenFindings = @(), [AllowEmptyCollection()][object[]]$Fixes = @())
     $findings = @($OpenFindings | Where-Object { $null -ne $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.finding_id) })
     if ($findings.Count -eq 0) { return $ReviewScope }
     $lines = [Collections.Generic.List[string]]::new()
@@ -2144,7 +2145,9 @@ function Add-ReviewCampaignOpenFindingsToScope {
     foreach ($finding in $findings) {
         $location = $finding.location
         $where = if ($null -eq $location) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) }
-        $lines.Add(('- {0} ({1}) {2}{3}' -f [string]$finding.finding_id, [string]$finding.severity, [string]$finding.title, $where)) | Out-Null
+        $fix = @($Fixes | Where-Object { $null -ne $_ -and (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right ([string]$finding.finding_id)) }) | Select-Object -First 1
+        $fixed = if ($null -eq $fix) { '' } else { ' - the crew says commit {0} fixes it; check the files as they are now' -f ([string]$fix.commit_id).Substring(0, 10) }
+        $lines.Add(('- {0} ({1}) {2}{3}{4}' -f [string]$finding.finding_id, [string]$finding.severity, [string]$finding.title, $where, $fixed)) | Out-Null
     }
     return ($ReviewScope + [Environment]::NewLine + ($lines -join [Environment]::NewLine))
 }
@@ -4292,7 +4295,8 @@ function Invoke-ReviewCampaignCommand {
     # Maintainer ruling 2026-11-09: the reviewer is given the open findings by id, and only its explicit answer closes one.
     # Feature 207 iteration 003 T006 (FR-091): and the findings the human already decided, so it does not report them as new.
     try {
-        $ReviewScope = Add-ReviewCampaignOpenFindingsToScope -ReviewScope $ReviewScope -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $identity.campaign_id)
+        $ReviewScope = Add-ReviewCampaignOpenFindingsToScope -ReviewScope $ReviewScope -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $identity.campaign_id) `
+            -Fixes @(Get-ReviewCampaignFindingFixes -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id)
         $ReviewScope = Add-ReviewCampaignDecidedFindingsToScope -ReviewScope $ReviewScope -DecidedFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $identity.campaign_id -ClosedByTypedLine)
     }
     catch {
@@ -4733,9 +4737,13 @@ function Invoke-ReviewCampaignRun {
         $decidedFindingIds = $null
         try { $decidedFindingIds = [string[]]@(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine | ForEach-Object { [string]$_.finding_id }) }
         catch { $decidedFindingIds = $null }
+        # Feature 207 iteration 003 T016 (FR-089): the fixes recorded before this round, for the report; unreadable, it omits them.
+        $recordedFixes = @()
+        try { if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) { $recordedFixes = @(Get-ReviewCampaignFindingFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId) } }
+        catch { $recordedFixes = @() }
         try { $knownFindingIds = [string[]]@(Get-ReviewCampaignKnownFindingIds -StoreRoot $StoreRoot -CampaignId $CampaignId) }
         catch { $knownFindingIds = $null }
-        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path) -OutsideDurationBound:$outsideDurationBound -OpenFindingIds $openFindingIdsGiven -KnownFindingIds $knownFindingIds -DecidedFindingIds $decidedFindingIds
+        $ingress = Invoke-ReviewResultIngress -RecordedFixes $recordedFixes -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path) -OutsideDurationBound:$outsideDurationBound -OpenFindingIds $openFindingIdsGiven -KnownFindingIds $knownFindingIds -DecidedFindingIds $decidedFindingIds
         if ($ingress.published) {
             Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition released -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort) | Out-Null
             $findingCount = if ($ingress.candidate_category -ceq 'valid' -and [string]$ingress.result.completion -ceq 'complete' -and [string]$ingress.result.validation -ceq 'valid') { @($ingress.result.findings).Count } else { $null }

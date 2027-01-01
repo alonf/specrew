@@ -108,7 +108,9 @@ function ConvertTo-ReviewRunReportMarkdown {
         # Feature 207 iteration 003 T006 (FR-091): the findings the human had decided, which the reviewer is now shown.
         [AllowNull()][AllowEmptyCollection()][string[]]$DecidedFindingIds = $null,
         # Feature 207 iteration 003 T009 (FR-094): Get-ReviewCampaignReportedAgain, by finding id.
-        [AllowNull()][System.Collections.IDictionary]$ReportedAgain = $null
+        [AllowNull()][System.Collections.IDictionary]$ReportedAgain = $null,
+        # Feature 207 iteration 003 T016 (FR-085, FR-089): the fixes recorded before this round (Get-ReviewCampaignFindingFixes).
+        [AllowNull()][AllowEmptyCollection()][object[]]$RecordedFixes = @()
     )
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('# Review Result') | Out-Null; $lines.Add('') | Out-Null
@@ -160,6 +162,19 @@ function ConvertTo-ReviewRunReportMarkdown {
     $answersProperty = $Result.PSObject.Properties['finding_resolutions']
     $answers = @()
     if ($null -ne $answersProperty) { $answers = @($answersProperty.Value | ForEach-Object { $_ } | Where-Object { $null -ne $_ }) }
+    $fixes = @($RecordedFixes | Where-Object { $null -ne $_ })
+    if ($fixes.Count -gt 0) {
+        $lines.Add('') | Out-Null; $lines.Add('## Fixes Recorded Before This Round') | Out-Null; $lines.Add('') | Out-Null
+        $lines.Add('The crew recorded each fix after the round before this one. This round is the first review that has seen them.') | Out-Null; $lines.Add('') | Out-Null
+        $lines.Add('| Finding ID | Severity | Finding | Commit | Changed at its place | Answer |') | Out-Null
+        $lines.Add('| --- | --- | --- | --- | --- | --- |') | Out-Null
+        foreach ($fix in $fixes) {
+            $given = @($answers | Where-Object { [string]::Equals([string]$_.finding_id, [string]$fix.finding_id, [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.status } | Select-Object -Unique)
+            $answerText = if ($given.Count -eq 0) { 'not answered, so the finding stays open' } elseif ($given -ccontains 'still-open') { 'still-open' } else { $given[0] }
+            $changedText = if ([bool]$fix.place_checkable) { @($fix.paths | ForEach-Object { ConvertTo-ReviewReportText -Value $_ -MaxLength 300 }) -join ', ' } else { 'claimed by the crew, place not checkable' }
+            $lines.Add(('| `{0}` | {1} | {2} | `{3}` | {4} | {5} |' -f [string]$fix.finding_id, [string]$fix.severity, (ConvertTo-ReviewReportText -Value $fix.title -MaxLength 200), ([string]$fix.commit_id).Substring(0, 10), $changedText, (ConvertTo-ReviewReportText -Value $answerText -MaxLength 64))) | Out-Null
+        }
+    }
     if ($null -ne $OpenFindingIds -and $answers.Count -gt 0) {
         $openSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($id in @($OpenFindingIds)) { if ($null -ne $id) { $null = $openSet.Add([string]$id) } }
@@ -455,7 +470,9 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
         # $null (a caller that does not say, or a ledger that could not be read) matches none.
         [AllowNull()][AllowEmptyCollection()][string[]]$KnownFindingIds = $null,
         # Feature 207 iteration 003 T006 (FR-091): the ids of the findings the human had decided, for the report alone.
-        [AllowNull()][AllowEmptyCollection()][string[]]$DecidedFindingIds = $null
+        [AllowNull()][AllowEmptyCollection()][string[]]$DecidedFindingIds = $null,
+        # Feature 207 iteration 003 T016 (FR-089): see ConvertTo-ReviewRunReportMarkdown.
+        [AllowNull()][AllowEmptyCollection()][object[]]$RecordedFixes = @()
     )
     $paths = Get-ReviewRunStagingPaths -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId
     $candidateLimits = Get-ReviewAuthorityCandidateLimits
@@ -575,7 +592,7 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
     if (@($earlier | Where-Object { $_.matched }).Count -gt 0 -and (Get-Command -Name 'Get-ReviewCampaignReportedAgain' -ErrorAction SilentlyContinue)) {
         try { $reportedAgain = Get-ReviewCampaignReportedAgain -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId } catch { $reportedAgain = $null }
     }
-    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds -RefusedEarlierIds $refusedEarlier -DecidedFindingIds $DecidedFindingIds -ReportedAgain $reportedAgain)
+    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -RecordedFixes $RecordedFixes -Result $result -OpenFindingIds $OpenFindingIds -RefusedEarlierIds $refusedEarlier -DecidedFindingIds $DecidedFindingIds -ReportedAgain $reportedAgain)
     return [pscustomobject]@{
         published = $true; reason = $(if ($published.created) { 'terminal-result-published' } else { 'terminal-result-idempotent' })
         result = $result; result_path = $published.path; report_path = $report.path; candidate_category = $candidateRead.category
