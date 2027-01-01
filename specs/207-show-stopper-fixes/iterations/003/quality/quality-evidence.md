@@ -228,7 +228,9 @@ They are recorded here when measured.
     `records-only-delta-survives-its-own-round` (T012), fixed in `025301eb7`, `d9150ae29` and `1d2ff3ba4`; and two that
     are red on `bbc8ffe0a`, the head before the landing, as well: `start-recovery-flow`, the known item E67, and
     `boundary-authorization-prompt-truth`, which on this machine is red on the released beta45 too. The cause of the
-    last one is not found; it stops where its fixture project has no `.specrew` folder after an init.
+    last one was found on the same day: this crew's runs keep every host program off the PATH, and that removed `uv`
+    and `specify` from it as well, so the fixture's init ended early. The run that shows it green with only those two put back is the
+    final full run, still to come.
   - **After the three fixes**, at `1d2ff3ba4`: the 36 suites that touch what they changed, 36 green of 36.
   - **In the review layout** at `1d2ff3ba4`, all exit 0: `f207-i002-walk` 707 seconds of 1500, `f207-i002-walk-older` 656
     of 1500, `f207-i002-walk-moved` 656 of 1320. Before the three fixes, on the landing's tree: the new lane
@@ -239,3 +241,20 @@ They are recorded here when measured.
     so the case does not find its sentence; the sync is refused, as it must be.
   - Every run had a temporary home and no host program on its PATH; the home hook files were hashed before and after:
     unchanged. Not run: what T033's entry names.
+- **The repair of the two red workflows, run on 2027-01-01** (DRIFT-031), red first. At `953591240` on Windows, 4 red of 40
+  in `review-recorded-fixes` and 1 of 51 in `review-earlier-findings`. On Linux, with the product code of `47217458e`,
+  `campaign-pause-core` had the 12 red of CI.
+  - **On Windows**: at `ff30e63b0`, the fix before its last line changed, 116 suites, 115 green; the one red,
+    `git-path-reads-sweep`, asked for that line. At `1ae230a5f`: that suite and the 6 that reach the line, 7 green of 7.
+  - **In the review layout** at `ff30e63b0`, all exit 0: `f207-i002-walk` 648 seconds of 1500, `f207-i002-walk-older`
+    596 of 1500, `f207-i002-walk-moved` 601 of 1320, `f207-i003-suites` 413 of 720, `f207-i002-suites-b` 457 of 570.
+    They were not repeated for the one line, by the reviewer session's word; the final full run comes before the round.
+  - **On Linux** (WSL, a clean copy, no host program): 232 suites, chosen by reading which
+    suites of the two workflows name a changed file or a script that leads to one. The 75 nearest, at the fix before
+    its last line changed: 73 green. The other 157 at `1ae230a5f`: 150 green. The nine red have the same message on
+    `bbc8ffe0a`: six name a tool that is not on this Linux (`uv`, `npm` or markdownlint), one a switch of a newer
+    PowerShell, one starts command files made for Windows, and for one, `brownfield-conflict-handling`, the cause was
+    not looked for.
+  - **Governance** in a clean copy of `1ae230a5f`, every iteration, nothing from the cache: exit 0, 13 passed.
+  - Every Windows run had a temporary home and no host program on its PATH; the home hook files were hashed before and
+    after: unchanged. Not run on Windows: what T033's entry names.

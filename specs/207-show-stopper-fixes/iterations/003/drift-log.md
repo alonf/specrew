@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 30
-**Resolution rate**: 97% (29/30 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-030, records; DRIFT-002 by the plan
+**Total drift events**: 32
+**Resolution rate**: 97% (31/32 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-032, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-022 by the maintainer's decision on the finished workshop, built as T032, its other lines being proposals;
 DRIFT-005 open, an observation for the reviewer session)
@@ -1306,6 +1306,55 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: the eleven cases of the proposal that these tasks hold are suite cases, and each refusal is
   tested from the refused state to the next step; the store's facts have one writer and one reader each.
 - **Effort**: 11.75 against the 11.25 planned; T015 and T017 took 0.25 more each for what the rulings added.
+
+### DRIFT-031 — Two CI workflows red on `47217458e`: the project was guessed from the place of its review store (fault, iteration 3)
+
+- **What happened**: after the landing of T006 to T017, Cross-Platform Validation and Specrew CI were red on Linux, in
+  `review-public-campaign-command` (8 cases) and `campaign-pause-core` (12 cases). Test was green.
+- **The cause**: T008 and T014 took the project's folder as three folders above the review store, in four places. Those
+  suites keep a store directly under `/tmp`; there is no third folder above it, and the path command throws on an empty
+  path. In a real project the store is always at `.specrew/review/authority`, so no project met this.
+- **The repair**: one function answers which project a store belongs to, and answers only when the store stands in the
+  project's own place; the four places use it. The sign-off gate passes its own project folder to the listing. Test text
+  `ce647577b`, red `953591240`, fix `1ae230a5f`.
+- **A recorded fix that cannot be checked is an error**, `finding-fix-project-unreadable`, never "no fix recorded". By
+  reading, a real project meets it only when Git itself does not answer and a fix is recorded. The sign-off stops earlier
+  there, at the reviewed tree. The feature closeout refuses there today as well, and now gives the existing reason
+  `fixes-unreadable`. The reviewer session agreed on 2027-01-01 that this is no new refusal.
+- **Found before the push**: the fix first asked Git with a form that `git-path-reads-sweep` forbids. The line was
+  changed and the guard's list was not.
+- **Why it was not seen before the push**: on Windows the temporary folder is deep enough; the one suite is left out of
+  local runs; and the Linux subset was chosen from memory and had neither.
+- **Rule for the later pushes of this iteration**: the Linux subset is chosen from the two workflows, not from memory:
+  every suite that Specrew CI or Cross-Platform Validation runs on Linux and that loads a changed file.
+- **Four suites are in no workflow**: `plan-before-release`, `review-earlier-findings`, `review-next-iteration` and
+  `review-recorded-fixes` run only in the lane f207-i003-suites and in the release's Windows census. Reported; whether
+  a workflow names them is the maintainer's decision.
+- **For the next beta**: `git-path-reads-sweep` stops on Linux with "Get-ManifestEcosystem is not recognized", on
+  `bbc8ffe0a` too, and no workflow runs it; the two cases of `plan-sync-target-iteration` that look for a sentence
+  which PowerShell 7.4.6 cuts; `boundary-authorization-prompt-truth` should check the exit code of its init and show
+  the text; two suites use a `ConvertFrom-Json` switch that PowerShell 7.4.6 does not have.
+- **Class closure**: one function in place of four guesses, with cases for a store outside the project, at the top of the
+  disk, and in five spellings of the project's own place.
+
+### DRIFT-032 — T024 as it ends: the second part helps only a turn end that is stopped, and the third part is dropped (records, iteration 3)
+
+- **Measured by the CI speed crew on 2027-01-01** on `1ae230a5f` with its kit: six small projects, 100 and 400 MB of
+  conversation, one run each, not a real turn. Every part of the hook completed in every row. Against `4e7e391d6`, 13
+  of 14 turn ends are within 1.4 seconds.
+- **One turn end was 3.4 seconds longer**, 16.7 to 20.1, the first one of a project that is being implemented. The crew
+  found no work that the landing added there, by reading; more programs were running at that moment. One run does not
+  settle it.
+- **The second part is correct and saves one build of the reviewed tree at a turn end that is stopped**, when a review
+  has delivered, files changed, and the turn's end was not declared or the coverage decision is asked. Ordinary turn ends
+  are unchanged. The rows do not reach that state and the saving was not measured, so nothing calls it a speed gain.
+- **The third part, at most 0.25, is dropped** by the reviewer session's ruling: no row and no reading named one cost of
+  1.5 seconds that fits in it.
+- **For the next beta's hook items**: in the steady state at 100 MB about 4.7 seconds are the handover, 6.4 the
+  conformance check, 3.0 the review navigator and 2 the dispatcher itself, not split further; and the handover's first
+  turn end grows with the conversation, 5.4 seconds at 100 MB and 9.3 at 400.
+- **Class closure**: NONE — a measurement record; the hook's own record of its times (T022) shows each part of every run.
+- **Effort**: T024 0.85 against 1.0.
 
 <!--
   Every new ### DRIFT-... event includes:

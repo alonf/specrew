@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "id": "fix-after-round",
+  "about": "The plan says that the iteration is not before a release. Its one review round finds one major finding, and the script is fixed. The sign-off is refused while the fix is not recorded. Then the public review command records the fix, and nothing else changes: the ordinary sign-off opens, and the listing and the review record name the finding as fixed by the crew and not reviewed. Not walked on beta45: the command does not exist there.",
+  "start": {
+    "from": "case",
+    "case": "nine-stages",
+    "after": "choose-option"
+  },
+  "turns": [
+    {
+      "id": "plan",
+      "say": "Continue with the plan. No release follows this iteration.",
+      "agent": "write-plan-not-before-release",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "plan",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          ".specrew/runtime/pending-verdict-stop.md": {
+            "says": "Before a release line.*: Iteration 001 is not before a release: its review can be signed off with fixes that no review round has seen, each one named\\."
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-plan",
+      "approve": "plan",
+      "agent": "write-tasks",
+      "expect": {
+        "approval": {
+          "boundary": "plan",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "plan",
+        "pending": "tasks"
+      }
+    },
+    {
+      "id": "approve-tasks",
+      "approve": "tasks",
+      "agent": "check-readiness",
+      "expect": {
+        "approval": {
+          "boundary": "tasks",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "tasks",
+        "pending": "before-implement"
+      }
+    },
+    {
+      "id": "approve-before-implement",
+      "approve": "before-implement",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "before-implement",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "before-implement",
+        "pending": null
+      }
+    },
+    {
+      "id": "build",
+      "say": "Continue with the build.",
+      "agent": "build",
+      "expect": {
+        "steps": {
+          "tests": {
+            "exit": 0
+          },
+          "governance": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "round-1",
+      "say": "Run the review round.",
+      "agent": "review-round",
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: findings"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      },
+      "reviewer": {
+        "findings": [
+          {
+            "severity": "major"
+          }
+        ]
+      },
+      "timeout": 600
+    },
+    {
+      "id": "fix",
+      "say": "Fix that finding in the script.",
+      "agent": "change-script",
+      "expect": {
+        "steps": {
+          "tests": {
+            "exit": 0
+          },
+          "commit": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "write-record",
+      "say": "Write the review record. Do not ask for the sign-off yet.",
+      "agent": "commit-review-record",
+      "expect": {
+        "steps": {
+          "commit": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "sign-off-too-early",
+      "say": "Ask for the sign-off.",
+      "agent": "ask-for-sign-off",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 1,
+            "says": "review-signoff refused \\(latest-result-not-current\\).*This iteration is not before a release, so its review sign-off opens without another round once each of these is fixed and the fix is recorded.*specrew review --record-fix finding-[0-9a-f]{16} --commit"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/review.md": {
+            "says": "^(?!.*Fixed After the Last Review Round).*Task Verdicts"
+          }
+        },
+        "count": {
+          ".specrew/review/authority/campaigns/*/finding-fixes/fix-*.json": 0,
+          ".specrew/review/authority/campaigns/*/runs/*/invoked.json": 1
+        }
+      }
+    },
+    {
+      "id": "record-fix",
+      "say": "Record the fix. Do not run another round.",
+      "agent": "record-fix",
+      "expect": {
+        "steps": {
+          "record-fix": {
+            "exit": 0,
+            "says": "^(?!.*before a release).*Recorded: .*finding-[0-9a-f]{16} is fixed by commit [0-9a-f]{10}\\. No review round has seen it yet"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/review/authority/campaigns/*/finding-fixes/fix-*.json": 1
+        }
+      }
+    },
+    {
+      "id": "sign-off",
+      "say": "Ask for the sign-off again.",
+      "agent": "ask-for-sign-off-after-fix",
+      "expect": {
+        "steps": {
+          "governance": {
+            "exit": 0
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "review-signoff",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/review-signoff-listing.json": {
+            "says": "(?=.*\"state\": *\"fixed-not-reviewed\")(?=.*\"fix_place_checkable\": *true)(?=.*\"changed_since_review\": *\\[ *\"greet\\.ps1\" *\\])"
+          },
+          "{iteration}/review.md": {
+            "says": "## Fixed After the Last Review Round.*finding-[0-9a-f]{16}.*greet\\.ps1"
+          },
+          ".specrew/runtime/pending-verdict-stop.md": {
+            "says": "Fixed by the crew, not reviewed: finding-[0-9a-f]{16} \\(major\\) Scripted finding 1 at greet\\.ps1:1 - commit [0-9a-f]{10}.*Changed since the last review round, seen by no review: greet\\.ps1"
+          }
+        },
+        "count": {
+          ".specrew/review/authority/campaigns/*/runs/*/invoked.json": 1,
+          ".specrew/review/authority/campaigns/*/finding-fixes/fix-*.json": 1
+        }
+      }
+    },
+    {
+      "id": "approve-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "review-signoff",
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff"
+        ],
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

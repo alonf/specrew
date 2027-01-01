@@ -123,6 +123,21 @@ The first of the three cases of iteration 003 (T018, FR-098). It was walked by t
   committed version.
 - **How the two versions differ**: the committed one adds one expectation, exit code 0 for the review command on
   the turn of the deferral. Nothing else differs.
+
+## Iteration 003: a fix after the round
+
+The second of the three cases of iteration 003 (T018, FR-098), walked by the same crew on 1 Jan 2027 on Windows.
+
+| Case | Shows | Published beta45 | Candidate |
+| --- | --- | --- | --- |
+| `fix-after-round` | 003 T011 to T014, FR-082 to FR-085: in an iteration that is not before a release, the ordinary sign-off opens over a recorded fix and names it as not reviewed | not walked: the command to record a fix does not exist there | green on `47217458e` |
+
+- **What the case walks**: the one round finds one major finding and the crew fixes the script. The sign-off is
+  refused, and the refusal prints the command that records the fix. The crew runs it, and the same sign-off opens
+  without a second round. The listing, the review record and the packet name the finding as fixed by the crew and not
+  reviewed, and name the one changed path.
+- **One walk, twelve turns, all held.** The walking crew also read the stored fix and the listing: both hold the full id
+  of the commit that changed the script.
 - **The committed version was not walked on beta45.** The reviewer session ruled on 31 Dec 2026 that one red
   control was enough. So "red first" holds for the case through its earlier version, not for the committed bytes.
 - **The driver commit is `321e3e590`**, on the branch `devops/real-host-walk` of this repository. It was on the
@@ -206,5 +221,6 @@ The nine-stage walk passes through some of that code and proves none of these fi
 | `signoff-after-deferral-without-commit.json` | `9280d51cf6f0bb13e11d5e2281b974c271561e1bfcc26a5d80078e480186de0f` |
 | `signoff-applies-typed-deferrals.json` | `8683ddb1bc42c41c6e9d4bfacbddc5193040ca08e76d21fa7bbc1f9d8b30b61c` |
 | `signoff-after-nothing-new.json` | `b8e1a1ff759ac68fa7addfee41f3ce785015f18e2c61020439388f42e6925dc0` |
+| `fix-after-round.json` | `2e2fcee0cf01027efc3e5bdd7f8a9ad9603a48cbbf0fa3898a30cdf133ebec20` |
 | `item-deferral-lines.json` | `dc27ab59b17613e7846e179d46a8472463f56e03d384f3e76f027c9af2dc0f6b` |
 | `update-from-beta45-shows-lines.json` | `0d71fb9a8e1266597a584e8c555cffa681921bcca3570e9617e5fd8a9e97df4b` |
