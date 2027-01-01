@@ -6,6 +6,7 @@
 **Capacity**: 22.5/22.5 story_points
 **Started**: 2026-12-31
 **Completed**:
+**Before a Release**: yes
 
 ## Scope Summary
 
