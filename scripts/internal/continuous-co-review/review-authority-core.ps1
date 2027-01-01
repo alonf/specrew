@@ -482,10 +482,12 @@ function Test-ReviewAuthorityFinding {
     # itself un-demotable and keep a gate it did not earn. They exist only on the terminal shape,
     # which the ingestor alone writes.
     $allowed = if ($Kind -ceq 'candidate') {
-        @('local_id', 'severity', 'title', 'description', 'location')
+        # Feature 207 iteration 003 T007 (FR-092): earlier_finding_id is allowed here and judged by the intake alone
+        # (Resolve-ReviewEarlierFindingIds), because a wrong value in it must never cost the round. Every other field is strict.
+        @('local_id', 'severity', 'title', 'description', 'location', 'earlier_finding_id')
     }
     else {
-        @('finding_id', 'source_local_id', 'lineage_id', 'severity', 'title', 'description', 'location', 'relevance', 'resolution', 'demoted', 'demoted_from')
+        @('finding_id', 'source_local_id', 'lineage_id', 'severity', 'title', 'description', 'location', 'relevance', 'resolution', 'demoted', 'demoted_from', 'earlier_finding_id')
     }
     $nested = [System.Collections.Generic.List[string]]::new()
     if (-not (Test-ReviewAuthorityClosedShape -Object $Finding -Allowed $allowed -Errors $nested)) {
@@ -507,6 +509,10 @@ function Test-ReviewAuthorityFinding {
         # somewhere.
         Test-ReviewAuthorityBooleanField -Object $Finding -Name 'demoted' -Errors $nested -Optional
         Test-ReviewAuthorityStringField -Object $Finding -Name 'demoted_from' -Errors $nested -MaxLength 16 -Enum @('blocking', 'major', '') -Optional -AllowEmpty
+        # Written by the intake only, and only for an id it matched, so a stored one is always a finding id.
+        if ((Get-ReviewAuthorityPropertyNames -Object $Finding) -contains 'earlier_finding_id') {
+            Test-ReviewAuthorityIdField -Object $Finding -Name 'earlier_finding_id' -Kind finding -Errors $nested
+        }
     }
     Test-ReviewAuthorityStringField -Object $Finding -Name 'severity' -Errors $nested -MaxLength 16 -Enum @('blocking', 'major', 'minor', 'note')
     Test-ReviewAuthorityStringField -Object $Finding -Name 'title' -Errors $nested -MaxLength $limits.max_title_characters

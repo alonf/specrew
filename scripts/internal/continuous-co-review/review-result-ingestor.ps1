@@ -79,8 +79,33 @@ function ConvertTo-ReviewReportText {
     return $text
 }
 
+function Resolve-ReviewEarlierFindingIds {
+    # Feature 207 iteration 003 T007 (FR-092): the earlier finding each candidate finding names, matched exactly as written
+    # against the ids this review knows. One entry per finding, in order: '' as matched when it names none or none that is
+    # known, and refused = what it gave. A value that is empty or null is no id. An unknown id, or a value that is not text,
+    # never closes, hides or changes a finding and never costs the round: only the value is left out, and the report says so.
+    [OutputType([object[]])]
+    param([AllowEmptyCollection()][object[]]$Findings = @(), [AllowNull()][AllowEmptyCollection()][string[]]$KnownFindingIds = $null)
+    $known = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($id in @($KnownFindingIds)) { if (-not [string]::IsNullOrWhiteSpace($id)) { $null = $known.Add($id) } }
+    return @(foreach ($finding in @($Findings)) {
+            $value = Get-ReviewAuthorityProperty -Object $finding -Name 'earlier_finding_id'
+            $matched = ''; $refused = ''
+            if ($value -is [string]) {
+                if ($known.Contains($value)) { $matched = $value } elseif (-not [string]::IsNullOrWhiteSpace($value)) { $refused = $value }
+            }
+            elseif ($null -ne $value) { $refused = (ConvertTo-Json -InputObject $value -Depth 20 -Compress -WarningAction SilentlyContinue) }
+            [pscustomobject]@{ matched = $matched; refused = $refused }
+        })
+}
+
 function ConvertTo-ReviewRunReportMarkdown {
-    param([Parameter(Mandatory)]$Result, [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null)
+    param(
+        [Parameter(Mandatory)]$Result, [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null,
+        # Feature 207 iteration 003 T007 (FR-092): finding id to what its finding gave as an earlier id and could not be matched.
+        # The stored result has no place for it, so the report says it.
+        [System.Collections.IDictionary]$RefusedEarlierIds = @{}
+    )
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('# Review Result') | Out-Null; $lines.Add('') | Out-Null
     foreach ($pair in @(
@@ -104,6 +129,20 @@ function ConvertTo-ReviewRunReportMarkdown {
             $findingText = '{0}: {1}' -f (ConvertTo-ReviewReportText -Value $finding.title -MaxLength 200), (ConvertTo-ReviewReportText -Value $finding.description -MaxLength 1000)
             $lines.Add(('| `{0}` | {1} | {2} | {3} | {4} |' -f $finding.finding_id, $finding.severity, $finding.relevance, (ConvertTo-ReviewReportText -Value $finding.location -MaxLength 500), $findingText)) | Out-Null
         }
+    }
+    $named = @(foreach ($finding in @($Result.findings)) {
+            if ($null -eq $finding) { continue }
+            $matchedId = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'earlier_finding_id')
+            if (-not [string]::IsNullOrWhiteSpace($matchedId)) { [pscustomobject]@{ id = [string]$finding.finding_id; earlier = $matchedId; note = 'earlier finding of this review' } }
+            elseif ($RefusedEarlierIds.Contains([string]$finding.finding_id)) {
+                [pscustomobject]@{ id = [string]$finding.finding_id; earlier = [string]$RefusedEarlierIds[[string]$finding.finding_id]; note = 'unmatched: names no finding of this review exactly, so the finding is taken as a new one' }
+            }
+        })
+    if ($named.Count -gt 0) {
+        $lines.Add('') | Out-Null; $lines.Add('## Earlier Findings Named') | Out-Null; $lines.Add('') | Out-Null
+        $lines.Add('| Finding ID | Names | Matched |') | Out-Null
+        $lines.Add('| --- | --- | --- |') | Out-Null
+        foreach ($entry in $named) { $lines.Add(('| `{0}` | `{1}` | {2} |' -f $entry.id, (ConvertTo-ReviewReportText -Value $entry.earlier -MaxLength 64).Replace('`', "'"), $entry.note)) | Out-Null }
     }
     # Feature 207 round 13 (finding-3ea8cce38126191d; the reviewer session's ruling, 21:4x local, 24 Dec): each answer to an
     # earlier finding, and whether it names an open finding exactly. An unmatched answer is kept, not refused, and closes
@@ -399,7 +438,10 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
         # Feature 207 round 13 (finding-3ea8cce38126191d): the exact ids of the findings open when this run was given them, so
         # the report can list an answer that names none of them exactly as unmatched - it closes nothing. $null (a caller that
         # does not say) leaves the report as it was; the closing rule itself is in Get-ReviewCampaignOpenFindings.
-        [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null
+        [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null,
+        # Feature 207 iteration 003 T007 (FR-092): every finding id this review knows, for the earlier id a finding may name.
+        # $null (a caller that does not say, or a ledger that could not be read) matches none.
+        [AllowNull()][AllowEmptyCollection()][string[]]$KnownFindingIds = $null
     )
     $paths = Get-ReviewRunStagingPaths -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId
     $candidateLimits = Get-ReviewAuthorityCandidateLimits
@@ -420,6 +462,8 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
     # arriving at the human with the power to demand a round.
     if ($candidateFindings.Count -gt 0) { $candidateFindings = @(Resolve-ReviewFindingGatingEligibility -Findings $candidateFindings) }
     $links = if ($candidateFindings.Count -gt 0) { @(Resolve-ReviewFindingLineage -RunId $RunId -CurrentFindings $candidateFindings -PriorFindings $PriorFindings) } else { @() }
+    $earlier = @(Resolve-ReviewEarlierFindingIds -Findings $candidateFindings -KnownFindingIds $KnownFindingIds)
+    $refusedEarlier = @{}
     $terminalFindings = [System.Collections.Generic.List[object]]::new()
     for ($i = 0; $i -lt $candidateFindings.Count; $i++) {
         $candidateFinding = $candidateFindings[$i]; $link = $links[$i]
@@ -436,6 +480,8 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
             demoted = [bool]$candidateFinding.demoted
             demoted_from = [string]$candidateFinding.demoted_from
         }) | Out-Null
+        if ($earlier[$i].matched) { $terminalFindings[$i] | Add-Member -NotePropertyName earlier_finding_id -NotePropertyValue ([string]$earlier[$i].matched) }
+        elseif ($earlier[$i].refused) { $refusedEarlier[[string]$link.finding_id] = [string]$earlier[$i].refused }
     }
     $validationState = if ($candidateRead.valid) { 'valid' } elseif (-not $candidateRead.present) { 'not-produced' } else { 'invalid' }
     $derivedFailure = if (-not [string]::IsNullOrWhiteSpace($FailureReason)) { $FailureReason }
@@ -510,7 +556,7 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
         $result | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue $resolutions
     }
     $published = Publish-ReviewRunResultFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Fact $result
-    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds)
+    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds -RefusedEarlierIds $refusedEarlier)
     return [pscustomobject]@{
         published = $true; reason = $(if ($published.created) { 'terminal-result-published' } else { 'terminal-result-idempotent' })
         result = $result; result_path = $published.path; report_path = $report.path; candidate_category = $candidateRead.category

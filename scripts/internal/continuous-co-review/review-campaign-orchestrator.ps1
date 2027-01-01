@@ -1933,6 +1933,23 @@ function Get-ReviewCampaignOpenFindings {
     return $selected.ToArray()
 }
 
+function Get-ReviewCampaignKnownFindingIds {
+    # Feature 207 iteration 003 T007 (FR-092): every finding id this campaign's stored results carry, open, closed or a
+    # follow-up. It is what the earlier id a new finding may name is matched against, exactly.
+    [OutputType([string[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $ids = [Collections.Generic.HashSet[string]]::new($script:ReviewCampaignFindingIdComparer)
+    foreach ($result in @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        $findings = Get-ReviewAuthorityProperty -Object $result -Name 'findings'
+        foreach ($finding in @($findings)) {
+            $id = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'finding_id')
+            if (-not [string]::IsNullOrWhiteSpace($id)) { $null = $ids.Add($id) }
+        }
+    }
+    return [string[]]@($ids)
+}
+
 function Get-ReviewCampaignTypedClosureLine {
     # Feature 207 iteration 002 T006 follow-up (the reviewer session's ruling, 27 Dec): WHAT THE HUMAN DEFERRED OR DROPPED IS
     # COUNTED WHERE THEY SIGN OFF. With FR-064 a finding closed by its own typed line no longer holds the sign-off, whatever its
@@ -4282,7 +4299,11 @@ function Invoke-ReviewCampaignRun {
         $openFindingIdsGiven = $null
         try { $openFindingIdsGiven = [string[]]@(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | ForEach-Object { [string]$_.finding_id }) }
         catch { $openFindingIdsGiven = $null }
-        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path) -OutsideDurationBound:$outsideDurationBound -OpenFindingIds $openFindingIdsGiven
+        # Feature 207 iteration 003 T007 (FR-092): what an earlier id is matched against; unreadable, no id matches.
+        $knownFindingIds = $null
+        try { $knownFindingIds = [string[]]@(Get-ReviewCampaignKnownFindingIds -StoreRoot $StoreRoot -CampaignId $CampaignId) }
+        catch { $knownFindingIds = $null }
+        $ingress = Invoke-ReviewResultIngress -ReviewerHost $reviewerHostRan -StoreRoot $StoreRoot -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId -TargetDigest $targetDigest -HarnessId ([string]$HarnessPort.id) -RuntimeOutcome $runtimeOutcome -Invoked $true -TerminationVerified ([bool]$runtimeResult.termination_verified) -Containment $containment -Currentness ([string]$currentness.classification) -StartedAt $startedAt -EndedAt $endedAt -DurationMs $duration -FailureReason $failureReason -ControllerDegradeReason $degradeReason -TargetHasSource $targetHasSource -TargetRoot ([string]$snapshot.snapshot_path) -OutsideDurationBound:$outsideDurationBound -OpenFindingIds $openFindingIdsGiven -KnownFindingIds $knownFindingIds
         if ($ingress.published) {
             Complete-ReviewAuthorityClaim -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -TargetLineage $TargetLineage -Disposition released -ObservedAt (Read-ReviewClockUtc -ClockPort $ClockPort) | Out-Null
             $findingCount = if ($ingress.candidate_category -ceq 'valid' -and [string]$ingress.result.completion -ceq 'complete' -and [string]$ingress.result.validation -ceq 'valid') { @($ingress.result.findings).Count } else { $null }

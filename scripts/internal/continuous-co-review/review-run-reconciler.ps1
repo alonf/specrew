@@ -228,7 +228,13 @@ function Invoke-ReviewRunReconciliation {
         try { $openFindingIdsGiven = [string[]]@(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | ForEach-Object { [string]$_.finding_id }) }
         catch { $openFindingIdsGiven = $null }
     }
-    $ingress = Invoke-ReviewResultIngress -OpenFindingIds $openFindingIdsGiven -StoreRoot $StoreRoot -StagingRoot ([string]$recovery.staging_root) -CampaignId $CampaignId -RunId $RunId `
+    # Feature 207 iteration 003 T007 (FR-092): what an earlier id is matched against, as on the live path.
+    $knownFindingIds = $null
+    if (Get-Command -Name 'Get-ReviewCampaignKnownFindingIds' -ErrorAction SilentlyContinue) {
+        try { $knownFindingIds = [string[]]@(Get-ReviewCampaignKnownFindingIds -StoreRoot $StoreRoot -CampaignId $CampaignId) }
+        catch { $knownFindingIds = $null }
+    }
+    $ingress = Invoke-ReviewResultIngress -OpenFindingIds $openFindingIdsGiven -KnownFindingIds $knownFindingIds -StoreRoot $StoreRoot -StagingRoot ([string]$recovery.staging_root) -CampaignId $CampaignId -RunId $RunId `
         -TargetDigest ([string]$recovery.target_digest) -HarnessId ([string]$recovery.harness_id) -RuntimeOutcome ([string]$durationBound.runtime_outcome) -Invoked $true `
         -TerminationVerified $true -Containment ([string]$termination.containment) -Currentness ([string]$currentness.classification) `
         -StartedAt (ConvertTo-ReviewRecoveryTimestampString -Value $recovery.invocation_started_at) -EndedAt $observedAt -DurationMs ([long]$durationBound.duration_ms) -FailureReason ([string]$durationBound.failure_reason) -OutsideDurationBound:([bool]$durationBound.outside_bound)
