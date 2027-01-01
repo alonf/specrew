@@ -609,6 +609,38 @@ function Get-SpecrewWorkshopFeatureCandidates {
     return $candidates.ToArray()
 }
 
+function Test-SpecrewWorkshopCannotBeActive {
+    # Feature 207 iteration 003 T032 (FR-113): does the feature's workshop file ALONE show that its workshop cannot be
+    # active? True only when the agenda is confirmed, the selection is not empty, and every selected lens has an object
+    # record whose moved_on is the boolean true. Get-SpecrewWorkshopLifecycleState then answers 'complete' or 'invalid'
+    # and never 'active', whoever typed the answers. False means "the file does not say so", never "it is active": the
+    # caller then asks the strict reader. Nothing here accepts an answer; no gate may use this.
+    param([string]$ProjectRoot, [string]$FeatureRef)
+    try {
+        $path = Join-Path (Join-Path (Join-Path $ProjectRoot 'specs') $FeatureRef) 'lens-applicability.json'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+        $length = (Get-Item -LiteralPath $path -ErrorAction Stop).Length
+        if ($length -le 0 -or $length -gt 262144) { return $false }
+        $file = Get-Content -LiteralPath $path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -Depth 20 -ErrorAction Stop
+        if ($null -eq $file -or $file -is [System.Array]) { return $false }
+        $agendaStatus = $file.PSObject.Properties['agenda_status']
+        $selected = $file.PSObject.Properties['selected']
+        $workshop = $file.PSObject.Properties['workshop']
+        if (-not $agendaStatus -or $agendaStatus.Value -isnot [string] -or [string]$agendaStatus.Value -cne 'confirmed') { return $false }
+        if (-not $selected -or $selected.Value -isnot [System.Array] -or $selected.Value.Count -eq 0) { return $false }
+        if (-not $workshop -or $workshop.Value -isnot [System.Management.Automation.PSCustomObject]) { return $false }
+        foreach ($lens in $selected.Value) {
+            if ($lens -isnot [string] -or [string]::IsNullOrWhiteSpace($lens)) { return $false }
+            $entry = $workshop.Value.PSObject.Properties[$lens]
+            if (-not $entry -or $entry.Value -isnot [System.Management.Automation.PSCustomObject]) { return $false }
+            $movedOn = $entry.Value.PSObject.Properties['moved_on']
+            if (-not $movedOn -or $movedOn.Value -isnot [bool] -or -not $movedOn.Value) { return $false }
+        }
+        return $true
+    }
+    catch { return $false }
+}
+
 function Resolve-SpecrewWorkshopQuestionPause {
     # FR-056: controller-owned durable state is the cross-host workshop authority. Model-authored comments and
     # question-tool payloads are intentionally irrelevant: hosts may omit or swallow them. The exact active feature /
@@ -673,11 +705,27 @@ function Resolve-SpecrewWorkshopQuestionPause {
         $intakeCandidate = $null
         $candidateState = $null
         $activeCandidates = @()
+        # Feature 207 iteration 003 T032 (FR-113; the maintainer's decision of 2027-01-01; DRIFT-026): A FINISHED WORKSHOP
+        # IS NOT CHECKED AGAIN IN AN ITERATION. The strict reader verifies who typed every stored answer, and on a long
+        # conversation that holds the turn end for many seconds. This loop keeps an answer only when it is 'active', so the
+        # work is for nothing when the file alone shows that the workshop cannot be.
+        # THE CONDITION is the state .specrew/start-context.json gives: it was read, and its session state holds a boundary
+        # and an iteration number. The start-context path below then reads that ITERATION's workshop, never the feature's,
+        # so the feature-level result of the feature it names has no consumer. BEFORE THE FIRST BOUNDARY it has one, the
+        # repair message for a workshop that claims to be complete with an answer nobody typed, and nothing is left out
+        # there. Another feature, or any part of the state missing or unreadable: the full check, as before.
+        $inIterationOf = if ($StartContextState -eq 'readable' -and $HasActiveLifecycleBoundary -and
+            -not [string]::IsNullOrWhiteSpace($ActiveIterationNumber) -and -not [string]::IsNullOrWhiteSpace($ActiveFeatureRef)) { $ActiveFeatureRef.Trim() } else { $null }
         if ($null -ne $WorkshopFeatureCandidates) {
             $distinctCandidates = @($WorkshopFeatureCandidates |
                 Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
             foreach ($candidateName in $distinctCandidates) {
                 $candidateRef = ([string]$candidateName).Trim()
+                # Any failure of the question is "the file does not say so".
+                $cannotBeActive = $false
+                try { $cannotBeActive = ($null -ne $inIterationOf -and $candidateRef -ceq $inIterationOf -and (Test-SpecrewWorkshopCannotBeActive -ProjectRoot $ProjectRoot -FeatureRef $candidateRef)) }
+                catch { $cannotBeActive = $false }
+                if ($cannotBeActive) { continue }
                 $candidateProbe = $null
                 try { $candidateProbe = Get-SpecrewWorkshopLifecycleState -ProjectRoot $ProjectRoot -FeatureRef $candidateRef }
                 catch { $candidateProbe = $null }
