@@ -216,6 +216,15 @@ Describe 'Feature 207 iteration 003 T008: a decision keeps while the place is un
         (Get-ReviewCampaignLoopState -StoreRoot $case.repo.store -CampaignId $script:CampaignId).ended_clean | Should -BeTrue
     }
 
+    It 'it opens when the store tells nothing about the project: neither the typed line nor the place can be checked' {
+        $case = script:New-KeepCase -Name 'keep-apart' -Change $script:ChangeElsewhere
+        $case.open.Count | Should -Be 0
+        $apart = Join-Path $TestDrive 'keep-store-apart'
+        Copy-Item -LiteralPath $case.repo.store -Destination $apart -Recurse
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $apart -CampaignId $script:CampaignId | ForEach-Object { [string]$_.finding_id }) | Should -Contain $case.again
+        Test-ReviewFindingPlaceUnchanged -ProjectRoot '' -Location 'src/app.ps1:1' -FromTree 'HEAD' -ToTree 'HEAD' | Should -BeFalse
+    }
+
     It 'after a change at its place it opens, with the note that it was decided earlier' {
         $case = script:New-KeepCase -Name 'keep-changed' -Change $script:ChangeThere
         $case.open.Count | Should -Be 1

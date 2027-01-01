@@ -239,6 +239,76 @@ Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes
         }
     }
 
+    It 'the sign-off names a recorded fix when the review store is not in the project''s own place' {
+        # The listing worked the project's folder out from the place of the store. In another place that is a folder without
+        # the fix, which read as no fix, or no folder at all, which refused the sign-off (the Linux jobs on 47217458e).
+        $case = script:New-ForwardCase -Name 'forward-store-apart'
+        script:Add-StopFix -Repo $case.repo -Number 1
+        script:Add-ForwardFix $case
+        $apart = Join-Path $TestDrive 'store-apart'
+        Copy-Item -LiteralPath $case.repo.store -Destination $apart -Recurse
+        $packet = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $case.repo.root -StoreRoot $apart -CampaignId $script:CampaignId -TargetLineage 'lin-001-demo' -FeatureId '001-demo' -IterationNumber '007'
+        $packet.reason | Should -BeExactly 'fixed-after-the-round' -Because $packet.message
+        $open = @($packet.finding_items | Where-Object { [string]$_.kind -ceq 'not-covered' })
+        $open.Count | Should -Be 1
+        [string](Get-ReviewAuthorityProperty -Object $open[0] -Name 'state') | Should -BeExactly 'fixed-not-reviewed'
+    }
+
+    It 'the project''s own store is known as such in every form of its path: <Form>' -ForEach @(
+        @{ Id = 1; Form = 'as it is' }, @{ Id = 2; Form = 'relative to the project' }, @{ Id = 3; Form = 'with forward slashes' }
+        @{ Id = 4; Form = 'with a slash at the end' }, @{ Id = 5; Form = 'in another letter case' }
+    ) {
+        $case = script:New-ForwardCase -Name "forward-form-$Id"
+        script:Add-StopFix -Repo $case.repo -Number 1
+        script:Add-ForwardFix $case
+        $store = [string]$case.repo.store
+        $written = switch ($Form) {
+            'as it is' { $store }
+            'relative to the project' { '.specrew/review/authority' }
+            'with forward slashes' { $store.Replace([IO.Path]::DirectorySeparatorChar, [char]'/') }
+            'with a slash at the end' { $store + [IO.Path]::DirectorySeparatorChar }
+            'in another letter case' { $store.Substring(0, $store.Length - 24) + $store.Substring($store.Length - 24).ToUpperInvariant() }
+        }
+        if ($Form -ceq 'in another letter case' -and -not (Test-Path -LiteralPath $written)) { Set-ItResult -Skipped -Because 'this disk tells the two apart' ; return }
+        $before = [Environment]::CurrentDirectory
+        try {
+            [Environment]::CurrentDirectory = $case.repo.root
+            $items = @(Get-ReviewCampaignSignoffFindings -StoreRoot $written -CampaignId $script:CampaignId)
+        }
+        finally { [Environment]::CurrentDirectory = $before }
+        [string](Get-ReviewAuthorityProperty -Object $items[0] -Name 'state') | Should -BeExactly 'fixed-not-reviewed'
+    }
+
+    It 'the stop of a spent budget stays open when the store tells nothing about the project' {
+        $case = script:New-ForwardCase -Name 'forward-stop-apart' -Budget 2
+        script:Add-StopFix -Repo $case.repo -Number 1
+        $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-forward-2' -Kind still-open
+        script:Add-StopFix -Repo $case.repo -Number 2
+        script:Add-ForwardFix $case
+        $apart = Join-Path $TestDrive 'store-stop-apart'
+        Copy-Item -LiteralPath $case.repo.store -Destination $apart -Recurse
+        Get-ReviewCampaignOpenStop -StoreRoot $case.repo.store -CampaignId $script:CampaignId | Should -BeNullOrEmpty
+        Get-ReviewCampaignOpenStop -StoreRoot $apart -CampaignId $script:CampaignId | Should -Not -BeNullOrEmpty
+    }
+
+    It 'a store with no project around it is read, wherever it is on the disk' {
+        # Nothing is written here: the store does not exist, and only its place matters.
+        $top = Join-Path ([IO.Path]::GetPathRoot([IO.Path]::GetTempPath())) ('no-such-review-store-' + [guid]::NewGuid().ToString('N'))
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $top -CampaignId $script:CampaignId).Count | Should -Be 0
+        @(Get-ReviewCampaignSignoffFindings -StoreRoot $top -CampaignId $script:CampaignId).Count | Should -Be 0
+    }
+
+    It 'a recorded fix that cannot be checked because <Case> is an error, and no recorded fix is none' -ForEach @(
+        @{ Case = 'no project folder is known'; Folder = '' }, @{ Case = 'the folder holds no Git repository'; Folder = 'not-a-project' }
+    ) {
+        $fixture = script:New-ForwardCase -Name ('forward-no-project-' + $Folder.Length)
+        $wrong = if ($Folder) { (New-Item -ItemType Directory -Force -Path (Join-Path $TestDrive $Folder)).FullName } else { '' }
+        @(Get-ReviewCampaignFindingFixes -RepoRoot $wrong -StoreRoot $fixture.repo.store -CampaignId $script:CampaignId).Count | Should -Be 0
+        script:Add-StopFix -Repo $fixture.repo -Number 1
+        script:Add-ForwardFix $fixture
+        { Get-ReviewCampaignFindingFixes -RepoRoot $wrong -StoreRoot $fixture.repo.store -CampaignId $script:CampaignId } | Should -Throw -ExpectedMessage 'finding-fix-project-unreadable:*'
+    }
+
     It 'the crew is told after a round that it can go on with recorded fixes, only when that is so' {
         $case = script:New-ForwardCase -Name 'forward-told'
         $words = Get-ReviewCampaignFixForwardHint -RepoRoot $case.repo.root -StoreRoot $case.repo.store -CampaignId $script:CampaignId
