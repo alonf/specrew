@@ -2815,17 +2815,28 @@ function Get-ReviewCampaignSignoffFindings {
 function Get-ReviewCampaignSignoffDecidedFindings {
     # Feature 207 iteration 003 T009 (FR-094): what the sign-off shows beside the findings of Get-ReviewCampaignSignoffFindings,
     # and the listing stores in a field of its own ("decided"), because an older deployed retro scaffold refuses a kind it does
-    # not know. state: reported-again (kept closed, the human decided it earlier).
+    # not know. state: deferred (deferred_to says where to) or dropped, by the human's typed line (T010; FR-096); and
+    # reported-again (kept closed, the human decided it earlier).
     [OutputType([object[]])]
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
-    return @(foreach ($finding in @(Get-ReviewCampaignKeptClosedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+    return @(
+        foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine)) {
+            $deferred = [string]$finding.decision -ceq 'defer'
+            [pscustomobject][ordered]@{
+                state = $(if ($deferred) { 'deferred' } else { 'dropped' }); finding_id = [string]$finding.finding_id; title = [string]$finding.title
+                location = (Format-ReviewCampaignPlace -Location $finding.location); severity = [string]$finding.severity
+                deferred_to = $(if ($deferred) { [string]$finding.decided_to } else { '' }); decided_finding_id = ''; note = ''
+            }
+        }
+        foreach ($finding in @(Get-ReviewCampaignKeptClosedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
             [pscustomobject][ordered]@{
                 state = 'reported-again'; finding_id = [string]$finding.finding_id; title = [string]$finding.title
                 location = (Format-ReviewCampaignPlace -Location $finding.location); severity = [string]$finding.severity
-                decided_finding_id = [string]$finding.decided_finding_id; note = (Format-ReviewCampaignReportedAgainText -Finding $finding)
+                deferred_to = ''; decided_finding_id = [string]$finding.decided_finding_id; note = (Format-ReviewCampaignReportedAgainText -Finding $finding)
             }
-        })
+        }
+    )
 }
 
 function Format-ReviewCampaignSignoffDecidedLine {
@@ -2835,6 +2846,8 @@ function Format-ReviewCampaignSignoffDecidedLine {
     param([Parameter(Mandatory)]$Item)
     $at = if ([string]::IsNullOrWhiteSpace([string]$Item.location)) { '' } else { ' at ' + [string]$Item.location }
     switch -CaseSensitive ([string]$Item.state) {
+        'deferred' { return ('Deferred to {0}: {1} ({2}) {3}{4}' -f [string]$Item.deferred_to, [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at) }
+        'dropped' { return ('Dropped: {0} ({1}) {2}{3}' -f [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at) }
         'reported-again' { return ('Kept closed: {0} ({1}) {2}{3} - {4}' -f [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at, [string]$Item.note) }
         default { throw ('review-signoff-listing-unknown-state:' + [string]$Item.state) }
     }

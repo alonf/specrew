@@ -81,6 +81,48 @@ function Write-ContinuousCoReviewSignoffGateDecisionEvidence {
     }
 }
 
+function Add-ReviewCampaignSignoffLeftBehind {
+    <#
+    .SYNOPSIS
+        Feature 207 iteration 003 T010 (FR-096): what the review leaves behind, put on the decision of a partial sign-off
+        when the refusal it accepts did not carry it (a refusal for findings still open does not). Read from the same
+        readers. A store that cannot be read leaves the decision as it is: the human accepted the gap, and the retro then
+        says that no listing was recorded.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)]$Decision
+    )
+    if ($null -ne $Decision.PSObject.Properties['finding_items']) { return }
+    try {
+        $identity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $ProjectRoot -RunId 'run-gate-probe'
+        $campaignId = if ($null -ne $Decision.PSObject.Properties['campaign_id']) { [string]$Decision.campaign_id } else { '' }
+        if ([string]::IsNullOrWhiteSpace($campaignId) -or $campaignId -cne [string]$identity.campaign_id) { return }
+        $store = Join-Path $ProjectRoot '.specrew/review/authority'
+        $read = [ordered]@{
+            finding_items = @(Get-ReviewCampaignSignoffFindings -StoreRoot $store -CampaignId $campaignId)
+            decided_items = @(Get-ReviewCampaignSignoffDecidedFindings -StoreRoot $store -CampaignId $campaignId)
+            feature_id = [string]$identity.feature_id; iteration_number = [string]$identity.iteration_number
+        }
+        $Decision | Add-Member -NotePropertyMembers $read -Force
+    }
+    catch { $null = $_ }
+}
+
+function Get-ReviewCampaignSignoffLeftBehindLines {
+    # Feature 207 iteration 003 T010 (FR-096): what the sign-off stop's packet names, from the decision that released it:
+    # that the sign-off is partial, when it is, and each finding left behind, in the words of the sign-off listing.
+    [OutputType([string[]])]
+    param([Parameter(Mandatory = $true)]$Decision)
+    return [string[]]@(
+        if ([string]$Decision.reason -ceq 'human-authorized-partial-override') {
+            'This sign-off is partial: the last review does not cover the files as they are now.'
+        }
+        if ($null -ne $Decision.PSObject.Properties['finding_items']) { @($Decision.finding_items | Where-Object { $null -ne $_ }) | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ } }
+        if ($null -ne $Decision.PSObject.Properties['decided_items']) { @($Decision.decided_items | Where-Object { $null -ne $_ }) | ForEach-Object { Format-ReviewCampaignSignoffDecidedLine -Item $_ } }
+    )
+}
+
 function Write-ReviewCampaignSignoffListing {
     <#
     .SYNOPSIS
@@ -118,7 +160,7 @@ function Write-ReviewCampaignSignoffListing {
         $decided = @($Decision.decided_items | Where-Object { $null -ne $_ } | ForEach-Object {
                 [pscustomobject][ordered]@{
                     state = [string]$_.state; finding_id = [string]$_.finding_id; title = [string]$_.title; location = [string]$_.location
-                    severity = [string]$_.severity; decided_finding_id = [string]$_.decided_finding_id; note = [string]$_.note
+                    severity = [string]$_.severity; deferred_to = [string]$_.deferred_to; decided_finding_id = [string]$_.decided_finding_id; note = [string]$_.note
                 }
             })
     }
@@ -295,6 +337,7 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
                         $decision | Add-Member -NotePropertyName $carried -NotePropertyValue $refused.$carried -Force
                     }
                 }
+                Add-ReviewCampaignSignoffLeftBehind -ProjectRoot $ProjectRoot -Decision $decision
             }
         }
     }
@@ -344,8 +387,11 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     # writer of the sign-off stop's packet file in this same run (Sync-SpecrewPendingVerdictStopArtifact). A display line: a
     # count that cannot be read leaves the line out and refuses nothing.
     $script:ContinuousCoReviewSignoffTypedClosureLine = ''
+    # Feature 207 iteration 003 T010 (FR-096): and each finding the sign-off leaves behind, by name, for the same file.
+    $script:ContinuousCoReviewSignoffLeftBehindLines = @()
     if ($decision.decision -ne 'block') {
         Write-ReviewCampaignSignoffListing -ProjectRoot $ProjectRoot -Decision $decision
+        $script:ContinuousCoReviewSignoffLeftBehindLines = @(Get-ReviewCampaignSignoffLeftBehindLines -Decision $decision)
         try {
             $closureCampaign = if ($decision.PSObject.Properties['campaign_id']) { [string]$decision.campaign_id } else { '' }
             if (-not [string]::IsNullOrWhiteSpace($closureCampaign)) {

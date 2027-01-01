@@ -835,6 +835,14 @@ function Sync-SpecrewPendingVerdictStopArtifact {
             $lines.Add(('Deferred findings line (include it verbatim in the packet''s What Needs Your Review): {0}' -f $closureLine)) | Out-Null
             $lines.Add('') | Out-Null
         }
+        # Feature 207 iteration 003 T010 (FR-096): each finding the sign-off leaves behind, and that it is partial.
+        $leftVariable = Get-Variable -Name 'ContinuousCoReviewSignoffLeftBehindLines' -Scope Script -ErrorAction SilentlyContinue
+        $leftBehind = @(if ($null -ne $leftVariable) { $leftVariable.Value | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } })
+        if ($leftBehind.Count -gt 0) {
+            $lines.Add('Left behind by this sign-off (include each line verbatim in the packet''s What Needs Your Review):') | Out-Null
+            foreach ($left in $leftBehind) { $lines.Add(('- {0}' -f (([string]$left) -replace '\s+', ' '))) | Out-Null }
+            $lines.Add('') | Out-Null
+        }
     }
     $lines.Add('AUTHORITY IN FLIGHT: if the human''s immediately-preceding turn is the bare approval phrase above, that verdict IS given - the hooks may not have recorded it yet, because on some hosts capture lands only at end-of-turn. Do not ask again. Proceed on it, and verify the recorded authorization at the START of your next turn rather than blocking mid-turn. If it is still unrecorded THEN, ask once - and only then.') | Out-Null
 

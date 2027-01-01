@@ -176,7 +176,7 @@ Describe 'the retro names what the human decided (FR-096)' {
                 }
             }
         }
-        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/_load.ps1')
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/signoff-gate-wiring.ps1')
         $root = Join-Path $TestDrive 'older-reader'
         New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-demo/iterations/007') -Force | Out-Null
         $open = [pscustomobject]@{ kind = 'not-covered'; finding_id = 'finding-00000000000000b1'; title = 'Retry'; location = ''; severity = 'major'; demoted_from = '' }

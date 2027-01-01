@@ -393,12 +393,31 @@ function Get-SignoffListingLines {
                     default { throw ("an item has an unknown kind '{0}'" -f [string]$item.kind) }
                 }
             })
+        # Feature 207 iteration 003 T010 (FR-096): what the human decided, in a field of its own. A state this version does not
+        # know is shown by its name: a newer sign-off never costs the retro.
+        $decidedField = $listing.PSObject.Properties['decided']
+        $decidedLines = @(if ($null -ne $decidedField) {
+                foreach ($item in @($decidedField.Value | Where-Object { $null -ne $_ })) {
+                    $state = [string]$item.state
+                    $label = switch -CaseSensitive ($state) { 'deferred' { 'Deferred to ' + [string]$item.deferred_to } 'dropped' { 'Dropped' } 'reported-again' { 'Kept closed' } default { $state } }
+                    $at = if ([string]::IsNullOrWhiteSpace([string]$item.location)) { '' } else { ' at ' + [string]$item.location }
+                    $note = if ([string]::IsNullOrWhiteSpace([string]$item.note)) { '' } else { ' - ' + [string]$item.note }
+                    '- {0}: {1} ({2}) {3}{4}{5}' -f $label, [string]$item.finding_id, [string]$item.severity, [string]$item.title, $at, $note
+                }
+            })
+        $partial = [string]$listing.decision -ceq 'human-authorized-partial-override'
+        $lines = @(
+            if ($partial) { '- The sign-off was partial: the last review did not cover the files as they were signed off.' }
+            $lines
+            $decidedLines
+            if ($null -eq $decidedField -and $lines.Count -eq 0) { '- The sign-off listing names no finding. It was written by an older version of Specrew, which did not record what you deferred or dropped.' }
+        )
     }
     catch {
         throw ("The retro could not read what the review left behind, so it was not scaffolded. Specrew could not read '{0}': {1}" -f $listingPath, $_.Exception.Message)
     }
     if ($lines.Count -eq 0) {
-        return @('- The review left nothing behind: no finding was still open, kept as a follow-up, or demoted at sign-off.')
+        return @('- The review left nothing behind: no finding was still open, kept as a follow-up, demoted, deferred or dropped at sign-off.')
     }
     return $lines
 }
