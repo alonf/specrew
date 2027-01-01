@@ -412,10 +412,11 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $null = Invoke-FixtureReviewCli $held @('--pause-choice', 'stop-here') 'held-none'
     Add-FixtureCodeCommit $held
     $heldRecord = Invoke-FixtureReviewCli $held @('--record-fix', $findingIds[0], '--commit', 'HEAD', '--feature', $feature, '--iteration', $iteration) 'held-record'
+    $warning = 'This iteration is before a release, and these fixes have not been reviewed:'
     Assert-True ($heldRecord.ExitCode -eq 0) ("the fix is recorded (exit {0})" -f $heldRecord.ExitCode)
+    Assert-True ($heldRecord.Text.Contains($warning + ' ' + $findingIds[0])) ('and the answer says it, before any line is typed: {0}' -f (Get-FixtureShort $heldRecord.Text))
     Add-FixtureRecordsCommit $held
     $heldSync = Invoke-FixtureSignoffSync $held 'held-refused'
-    $warning = 'This iteration is before a release, and these fixes have not been reviewed:'
     Assert-True ($heldSync.ExitCode -ne 0 -and (Get-FixtureGateReason $heldSync.Text) -ceq 'fixes-not-reviewed') ("the ordinary sign-off is refused (exit {0}, reason '{1}')" -f $heldSync.ExitCode, (Get-FixtureGateReason $heldSync.Text))
     Assert-True ($heldSync.Text.Contains($warning) -and $heldSync.Text.Contains($findingIds[0]) -and $heldSync.Text.Contains('specrew review --live')) 'the refusal names the fix and the review round'
     Assert-True ($heldSync.Text -notmatch 'partial') 'and offers nothing that looks like a shortcut'
