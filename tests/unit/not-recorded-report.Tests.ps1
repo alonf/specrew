@@ -363,6 +363,7 @@ try {
         @{ Kind = 'item-deferral'; Reason = 'item-deferral-recorded'; Retype = 'defer task T003 to beta45'; Typed = 'defer task T003 to beta45'; Detail = 'task T003 of iteration 003 is deferred to beta45, by decision D-1 in .squad/decisions.md.' }
         @{ Kind = 'item-deferral'; Reason = 'missing-destination'; Retype = 'defer task T004 to <destination>'; Typed = 'defer task T004'; Detail = '' }
         @{ Kind = 'item-deferral'; Reason = 'item-deferral-refused'; Retype = 'defer task T005 to beta45'; Typed = 'defer task T005 to beta45'; Detail = 'Specrew could not confirm the line (x), so nothing was deferred.' }
+        @{ Kind = 'item-deferral'; Reason = 'item-deferral-set-aside'; Retype = 'defer task T006 to beta45'; Typed = 'defer task T006 to beta45'; Detail = 'the check did not finish in 3 hook runs' }
         @{ Kind = 'stop-answer'; Reason = 'form-unreadable'; Retype = 'approved for plan'; Typed = 'approved for plan'; Detail = '' }
         @{ Kind = 'stop-answer'; Reason = 'no-stop-waiting'; Retype = 'stop the review here'; Typed = 'stop the review here'; Detail = '' }
         @{ Kind = 'allowance-reset'; Reason = 'no-pending-crossing'; Retype = 'approved for allowance reset'; Typed = 'approved for allowance reset'; Detail = '' }

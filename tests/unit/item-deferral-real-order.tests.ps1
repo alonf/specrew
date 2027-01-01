@@ -43,6 +43,12 @@
 # into a refusal), nothing is remembered from it and no proof is stored from it; the journal gets a row for the run, and
 # the human is told once, as a note. The last case cuts the look-up with a slice of zero, in a process of its own that
 # loads the store as the hook program does, and then lands the same capture with the named slice.
+#
+# Feature 207 iteration 003 T029 (FR-110; the reviewer session's rulings of 2027-01-01). A capture whose look-up ran out of
+# the slice in three hook runs is set aside as a refused capture is, and the human is told once, in an ordinary line, how
+# to defer the item after all. The runs are counted from the journal's rows for that capture, and only runs in which its
+# own look-up ran out count: not a run that left it for another reason, and not a run in which an earlier capture had
+# used the slice before this one was reached.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
@@ -316,6 +322,9 @@ $rowOutcomes = { (@(if ([IO.File]::Exists($journal)) { [IO.File]::ReadAllLines($
 $deferEntries = { @([regex]::Matches([IO.File]::ReadAllText((Join-Path $Root '.squad/decisions.md')), '(?m)^- \*\*Type\*\*:\s*defer\s*$')).Count }
 $outcomeOf = { param($Outcomes) $mine = @(@($Outcomes) | Where-Object { $null -ne $_ -and [string]$_.fact -ceq $name }); if ($mine.Count -eq 1) { [string]$mine[0].outcome + '|' + [string]$mine[0].reason } else { 'outcomes for the capture: ' + $mine.Count } }
 $zeroClock = { [pscustomobject]@{ Watch = [Diagnostics.Stopwatch]::StartNew(); LimitMs = [long]0; Cuts = 0 } }
+# 003 T029 sets a capture aside after three runs in which its look-up ran out. This case cuts the same capture in three
+# runs, each for a point of its own, so it lifts that number in this process; the case after it holds the number itself.
+$script:SpecrewItemDeferralLookupRunsBeforeSetAside = 100
 
 Step 'slice' { Say 'slice' $script:SpecrewItemDeferralLookupSliceMilliseconds }
 Step 'parse' {
@@ -437,6 +446,106 @@ Step 'refusal' {
     Assert-True ((& $said 'writer-cut-outcome') -ceq 'pending|the check did not finish in time' -and (& $said 'writer-cut-defer-entries') -ceq '0' -and (& $said 'writer-cut-capture-kept') -ceq 'True' -and (& $said 'writer-cut-rows') -ceq 'not-finished,not-finished,not-finished') ("$label when the writer's own check of the sender is cut, the writer writes nothing and the capture waits (outcome|reason: {0}; defer entries: {1}; kept: {2}; rows: {3})" -f (& $said 'writer-cut-outcome'), (& $said 'writer-cut-defer-entries'), (& $said 'writer-cut-capture-kept'), (& $said 'writer-cut-rows'))
     Assert-True ((& $said 'refusal-outcome') -ceq 'refused' -and (& $said 'refusal-set-aside') -ceq 'True' -and (& $said 'refusal-last-row') -ceq 'refused' -and (& $said 'refusal-defer-entries') -ceq '1' -and (& $said 'refusal-said') -ceq 'True') ("$label a refusal by the writer in a run with no cut is still a refusal, set aside and told as today (outcome: {0}; set aside: {1}; last row: {2}; defer entries: {3}; told: {4})" -f (& $said 'refusal-outcome'), (& $said 'refusal-set-aside'), (& $said 'refusal-last-row'), (& $said 'refusal-defer-entries'), (& $said 'refusal-said'))
     Assert-True ((& $said 'full-outcome') -ceq 'landed' -and (& $said 'full-last-row') -ceq 'landed' -and (& $said 'full-defer-entries') -ceq '1') ("$label with the named slice the deferral on this short file lands as today (outcome: {0}; last row: {1}; defer entries: {2})" -f (& $said 'full-outcome'), (& $said 'full-last-row'), (& $said 'full-defer-entries'))
+
+    # 003 T029 (FR-110): a capture whose look-up ran out of the slice in three hook runs is set aside. As in the case above,
+    # the store is loaded in a process of its own and a look-up is cut with a slice of zero.
+    $label = '[claude, a capture that can never be checked]'
+    $line = 'defer task T002 to beta45'
+    Write-Host "Case $label '$line': set aside after three runs that ran out"
+    $root = New-FixtureProject -Name 'claude-set-aside'
+    $conversation = [pscustomobject]@{ HostKind = 'claude'; Transcript = (Join-Path $work 'tx-claude-set-aside.jsonl'); Session = 'session-claude-set-aside' }
+    [IO.File]::WriteAllText($conversation.Transcript, '', $utf8)
+    Add-HostRecord $conversation ('msg-' + [guid]::NewGuid().ToString('N').Substring(0, 12)) 'user' 'hello'
+    Add-HostRecord $conversation '' 'assistant' 'Hello.'
+    $messageId = 'msg-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+    $null = Invoke-Hook -Root $root -Conversation $conversation -Kind prompt -MessageId $messageId -Text $line
+    Add-HostRecord $conversation $messageId 'user' $line
+    Add-HostRecord $conversation '' 'assistant' 'Noted.'
+    $beforeProbe = Get-DeferralStore -Root $root
+    Assert-True ($beforeProbe.Captures.Count -eq 1 -and @($beforeProbe.Rows).Count -eq 0) ("$label the capture waits and the host has recorded the message (captures: {0}; landing rows: {1})" -f $beforeProbe.Captures.Count, @($beforeProbe.Rows).Count)
+    $probe = Join-Path $work 'set-aside-probe.ps1'
+    [IO.File]::WriteAllText($probe, @'
+param([string]$Repo, [string]$Root, [string]$Session)
+$ErrorActionPreference = 'Stop'
+$bootstrap = Join-Path $Repo 'scripts/internal/bootstrap'
+. (Join-Path $bootstrap 'ConversationCaptureAccessor.ps1')
+. (Join-Path $bootstrap 'HumanAuthorityStore.ps1')
+$ErrorActionPreference = 'Stop'
+function Say([string]$Key, $Value) { [Console]::Out.WriteLine(('{0}={1}' -f $Key, [string]$Value)) }
+# The step's label has its own name: a parameter called Name would hide the capture's name from the step's body.
+function Step([string]$StepLabel, [scriptblock]$Body) { try { & $Body } catch { Say ($StepLabel + '-error') $_.Exception.Message } }
+$store = Join-Path $Root '.specrew/authority/item-deferrals'
+$journal = Join-Path $store 'landings.jsonl'
+$capture = @([IO.Directory]::GetFiles($store, '*.json'))[0]
+$name = [IO.Path]::GetFileName($capture)
+$turn = [string]([IO.File]::ReadAllText($capture) | ConvertFrom-Json).turn_identity
+$rows = { (@(if ([IO.File]::Exists($journal)) { [IO.File]::ReadAllLines($journal) | Where-Object { $_.Trim() } | ForEach-Object { $r = $_ | ConvertFrom-Json; $(if ([string]$r.fact -ceq $name) { '' } else { 'other:' }) + [string]$r.outcome } }) -join ',') }
+$deferEntries = { @([regex]::Matches([IO.File]::ReadAllText((Join-Path $Root '.squad/decisions.md')), '(?m)^- \*\*Type\*\*:\s*defer\s*$')).Count }
+$outcomeOf = { param($Outcomes, [string]$Fact = $name) $mine = @(@($Outcomes) | Where-Object { $null -ne $_ -and [string]$_.fact -ceq $Fact }); if ($mine.Count -eq 1) { [string]$mine[0].outcome + '|' + [string]$mine[0].reason } else { 'outcomes for the capture: ' + $mine.Count } }
+$kept = { [IO.File]::Exists($capture) -and -not [IO.File]::Exists($capture + '.refused') }
+$told = { param($Recorded) [string](Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $Root -HostKind 'claude' -SessionId $Session -RecordedLines $Recorded) }
+
+Step 'runs' { Say 'runs' $script:SpecrewItemDeferralLookupRunsBeforeSetAside }
+Step 'first' {
+    # Two captures wait, and the slice is used at the first: only that one ran out. The second was not reached.
+    $second = Join-Path $store 'ffffffffffffffff.json'
+    [IO.File]::Copy($capture, $second)
+    $outcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $Root -LookupSliceMilliseconds 0)
+    Say 'first-outcome' (& $outcomeOf $outcomes)
+    Say 'first-second-outcome' (& $outcomeOf $outcomes 'ffffffffffffffff.json')
+    Say 'first-rows' (& $rows)
+    Say 'first-second-kept' ([IO.File]::Exists($second))
+    [IO.File]::Delete($second)
+    $notes = [System.Collections.Generic.List[string]]::new()
+    $null = & $told $notes
+    Say 'first-notes' $notes.Count
+}
+Step 'skipped' {
+    # A run in which the landing leaves the capture for another reason (its message was typed in this very step) does not count.
+    $outcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $Root -LookupSliceMilliseconds 0 -JustCapturedTurnIdentity $turn)
+    Say 'skipped-outcome' (& $outcomeOf $outcomes)
+    Say 'skipped-rows' (& $rows)
+}
+Step 'second' {
+    $outcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $Root -LookupSliceMilliseconds 0)
+    Say 'second-outcome' (& $outcomeOf $outcomes)
+    Say 'second-rows' (& $rows)
+    Say 'second-kept' (& $kept)
+    Say 'second-told' (& $told $null)
+}
+Step 'third' {
+    $outcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $Root -LookupSliceMilliseconds 0)
+    Say 'third-outcome' ((& $outcomeOf $outcomes) -replace '\|.*$', '')
+    Say 'third-rows' (& $rows)
+    Say 'third-set-aside' ([IO.File]::Exists($capture + '.refused') -and -not [IO.File]::Exists($capture))
+    Say 'third-defer-entries' (& $deferEntries)
+    $notes = [System.Collections.Generic.List[string]]::new()
+    Say 'third-told' (& $told $notes)
+    Say 'third-notes' $notes.Count
+    Say 'third-told-again' (& $told $null)
+}
+Step 'fourth' {
+    $outcomes = @(Invoke-SpecrewItemDeferralLanding -ProjectRoot $Root -LookupSliceMilliseconds 0)
+    Say 'fourth-outcomes' @($outcomes).Count
+    Say 'fourth-rows' (& $rows)
+}
+'@, $utf8)
+    $probeOut = @(& pwsh -NoProfile -NonInteractive -File $probe -Repo $repoRoot -Root $root -Session $conversation.Session 2>&1 | ForEach-Object { [string]$_ })
+    $probeSaid = @{}
+    foreach ($probeLine in $probeOut) { if ($probeLine -match '^([a-z0-9-]+)=(.*)$') { $probeSaid[[string]$Matches[1]] = [string]$Matches[2] } }
+    $said = { param([string]$Key) if ($probeSaid.ContainsKey($Key)) { [string]$probeSaid[$Key] } else { '(not said)' } }
+    $errors = @($probeSaid.Keys | Where-Object { $_ -match '-error$' } | Sort-Object | ForEach-Object { $_ + ': ' + $probeSaid[$_] })
+    Assert-True ($errors.Count -eq 0) ("$label every step of the probe ran ({0})" -f $(if ($errors.Count) { $errors -join '; ' } else { 'no step failed' }))
+    Assert-True ((& $said 'runs') -ceq '3') ("$label the number of runs is one named value of three (it is: {0})" -f (& $said 'runs'))
+    Assert-True ((& $said 'first-outcome') -ceq 'pending|the check did not finish in time' -and (& $said 'first-second-outcome') -ceq 'pending|the check did not finish in time' -and (& $said 'first-rows') -ceq 'not-finished' -and (& $said 'first-second-kept') -ceq 'True') ("$label of two waiting captures only the one whose look-up used the slice has a run counted; the one not reached waits with no row (first: {0}; second: {1}; rows: {2}; second kept: {3})" -f (& $said 'first-outcome'), (& $said 'first-second-outcome'), (& $said 'first-rows'), (& $said 'first-second-kept'))
+    Assert-True ((& $said 'first-notes') -ceq '2') ("$label both are told, as a note each, that their line is not yet checked (notes: {0})" -f (& $said 'first-notes'))
+    Assert-True ((& $said 'skipped-outcome') -ceq 'pending|the message is not recorded yet' -and (& $said 'skipped-rows') -ceq 'not-finished') ("$label a run that leaves the capture for another reason is not counted (outcome|reason: {0}; rows: {1})" -f (& $said 'skipped-outcome'), (& $said 'skipped-rows'))
+    Assert-True ((& $said 'second-outcome') -ceq 'pending|the check did not finish in time' -and (& $said 'second-rows') -ceq 'not-finished,not-finished' -and (& $said 'second-kept') -ceq 'True' -and (& $said 'second-told') -ceq '') ("$label after two runs that ran out the capture still waits and nothing more is said (outcome|reason: {0}; rows: {1}; kept: {2}; said: '{3}')" -f (& $said 'second-outcome'), (& $said 'second-rows'), (& $said 'second-kept'), (& $said 'second-told'))
+    Assert-True ((& $said 'third-outcome') -ceq 'refused' -and (& $said 'third-rows') -ceq 'not-finished,not-finished,not-finished,refused' -and (& $said 'third-set-aside') -ceq 'True' -and (& $said 'third-defer-entries') -ceq '0') ("$label the third run that ran out sets the capture aside as a refused one is, and nothing is deferred (outcome: {0}; rows: {1}; set aside: {2}; defer entries: {3})" -f (& $said 'third-outcome'), (& $said 'third-rows'), (& $said 'third-set-aside'), (& $said 'third-defer-entries'))
+    $setAside = "Specrew could not check your line '" + $line + "' in this long conversation, so nothing was deferred. Nothing you wrote is lost. To defer it, type the line again; if that also fails, start a fresh session in this project (not a resumed one) and type it there."
+    Assert-True ((& $said 'third-told') -ceq $setAside) ("$label the human is told in the sentence as ruled (said: {0})" -f (& $said 'third-told'))
+    Assert-True ((& $said 'third-notes') -ceq '0' -and (& $said 'third-told-again') -ceq '') ("$label it is an ordinary line, not a note, and it is said once (notes: {0}; said again: '{1}')" -f (& $said 'third-notes'), (& $said 'third-told-again'))
+    Assert-True ((& $said 'fourth-outcomes') -ceq '0' -and (& $said 'fourth-rows') -ceq 'not-finished,not-finished,not-finished,refused') ("$label a capture set aside is not tried again (outcomes: {0}; rows: {1})" -f (& $said 'fourth-outcomes'), (& $said 'fourth-rows'))
 }
 finally {
     Exit-SpecrewPrivateTestHome $privateHome
