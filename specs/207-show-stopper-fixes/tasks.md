@@ -587,12 +587,17 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   instruction not to report it again unless the code there got worse, and to name the earlier id if it does. The
   heading "Open findings from earlier rounds." and its lines stay exactly as they are. Verify: the new cases, the
   orchestrator's suites, the structural set. (Trace: FR-091)
+  **As built** (2027-01-01): The decided findings stand in the brief under "Findings the human already decided",
+  after the open ones. Past 10000 characters of brief a finding is named by id and decision only, past 13000 the
+  rest are counted; the brief and a warning to the crew say how many.
 - **003 T007** [US5] [Owner: Implementer] [Capacity: 1.0] **A finding may name an earlier finding.** Failing test
   first: a candidate finding that carries `earlier_finding_id`; today the contract has no such field. Fix: the
   contract takes the field, the intake refuses an id that no finding of the feature carries and says which, and
   the stored finding keeps it. A finding without the field behaves as today. Nothing is matched by text;
   `lineage_id` stays for display. Verify: the three cases (a known id, an unknown id, no id), the intake's and the
   contract's suites, the structural set. (Trace: FR-092; SC-005)
+  **As built** (2027-01-01): The unknown id alone is refused, and the finding opens as new (the ruling in FR-092);
+  the round report has a section "Earlier Findings Named".
 - **003 T008** [US5] [Owner: Implementer] [Capacity: 1.5] **A decision keeps while the place is unchanged.** First
   step: the stored fact's contract is read; if it does not allow the comparison against the tree the earlier
   finding was reported on, that is reported before anything is built. Failing test first, two of the eleven cases:
@@ -602,10 +607,14 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   the tree the earlier finding was reported on and in the tree now reviewed. The comparison is per path. A finding
   reported again at a higher severity than when it was decided opens. Verify: the two cases, the gate's, the
   orchestrator's and the core's suites, the structural set. (Trace: FR-093)
+  **As built** (2027-01-01): `Test-ReviewFindingPlaceUnchanged` compares both places with the files the decided
+  finding was reported on. The stored fact's contract allowed it, so nothing was changed in it.
 - **003 T009** [US5] [Owner: Implementer] [Capacity: 0.5] **"Reported again; decided earlier".** Failing test
   first: the round report, the packet and the listing show such a finding as new. Fix: they say "reported again;
   decided earlier" and never show it as new; the round report counts re-reports kept closed against re-reports
   reopened. Verify: the message cases, the report's and the packet's suites, the structural set. (Trace: FR-094)
+  **As built** (2027-01-01): The line names the decided finding and, where they differ, the earlier place and
+  severity; the report says "Reported again: N kept closed, M reopened."
 - **003 T010** [US7] [Owner: Implementer] [Capacity: 0.75] **What the sign-off leaves behind is named.** Failing
   test first: after a sign-off with one finding deferred and one dropped, the packet only counts them, the
   partial-line path leaves the listing empty, and the retro says the review left nothing behind. Fix: the packet,
@@ -615,6 +624,8 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   not read; one case reads the new listing with the older scaffold. When it lands, the listing's field names and
   the packet and retro wording go to the CI speed crew, with a copy to the reviewer session. Verify: the cases,
   the retro scaffold's suites, the mirror and its hash record, the structural set. (Trace: FR-096, FR-032)
+  **As built** (2027-01-01): The listing has the new states in the field `decided`; the packet file has "Left
+  behind by this sign-off" with one line for each finding.
 
 ### Fix forward
 
@@ -625,6 +636,9 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   before a release, so a project behaves after an upgrade as it does today. When it lands, the exact statement and
   its file go to the CI speed crew. Verify: the reader's cases (says yes, says no, does not say), the scaffold's
   and the template's suites, the mirror and its hash record, the structural set. (Trace: FR-082)
+  **As built** (2027-01-01): The statement is `**Before a Release**: yes` or `no` in the iteration's plan, or
+  `**Before a Release (iteration NNN)**` in the feature's plan; if any says yes, or none can be read, it is before
+  a release.
 - **003 T012** [US3] [Owner: Implementer] [Capacity: 1.5] **Fix forward at the gate.** Failing test first, three of
   the eleven cases: a fix after the round in an iteration that is not before a release is refused the sign-off
   today; the same before a release must ask for a round, as today; a gating finding with no deferral, drop or
@@ -633,6 +647,9 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   has a recorded fix, the sign-off opens over the changed tree, also for a blocking finding. Verify: the three
   cases in the project and in a clean clone, the gate's suites, the structural set. (Trace: FR-083, FR-086,
   FR-087; SC-003)
+  **As built** (2027-01-01): The reason is `fixed-after-the-round`. The review command tells the crew how to
+  record a fix when a finding is open and the iteration is not before a release. Since T015, the reason before a
+  release is `fixes-not-reviewed`.
 - **003 T013** [US3] [Owner: Implementer] [Capacity: 0.5] **The recorded fix.** Failing test first, one of the
   eleven cases: a recorded fix whose commit touches no path at the finding's place must not be taken; today there
   is no such record. Fix: a stored crew fact for each finding that names the fixing commit, written through a
@@ -641,6 +658,9 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   claimed by the crew, place not checkable. A recorded fix written twice leaves one fact. When it lands, the
   switch and its arguments go to the CI speed crew. Verify: the cases, the suites that count the store's writers
   and readers, the structural set. (Trace: FR-084)
+  **As built** (2027-01-01): `specrew review --record-fix <finding-id> --commit <commit>`. A later round that
+  reviewed the files ends the record. The round's own lines now print each finding's id, without which the crew
+  had no id to name.
 - **003 T014** [US3] [Owner: Implementer] [Capacity: 1.0] **The third state is shown.** Failing test first: after
   a fix-forward sign-off, the round report, the packet, the listing, the review record and the retro do not name
   the finding as fixed by the crew and not reviewed. Fix: each of them names every such finding and the product
@@ -648,16 +668,25 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   adds "it is listed" to 003 T012's first case. Verify: the cases; the governance check on a record with the new
   text, in the project and in a clean clone; the scaffolds' suites; the mirror and its hash record; the structural
   set. (Trace: FR-085)
+  **As built** (2027-01-01): The listing's item has the state `fixed-not-reviewed`. The review record gets the
+  section "Fixed After the Last Review Round" from the sign-off sync, outside the derived block, so that file
+  changes after its commit.
 - **003 T015** [US3] [Owner: Implementer] [Capacity: 0.75] **The one new refusal.** Failing test first, one of the
   eleven cases: with a fix still unreviewed, the feature closeout and the sign-off of an iteration marked before a
   release must be refused; today no step knows of such a fix. Fix: both are refused; the refusal names the fixes and the one way to clear it, a
   review round, and a case shows that the round does clear it. The message is tested from the refused state to the
   next step. Verify: the cases, the closeout's and the gate's suites, the structural set. (Trace: FR-088; SC-005)
+  **As built** (2027-01-01): In two parts. The second gives the warning its place before any line is typed: the
+  answer to `--record-fix`, and the text of the review sign-off command, which asks the crew to name each such
+  fix. The known limit is in DRIFT-030.
 - **003 T016** [US3] [Owner: Implementer] [Capacity: 0.5] **A review in the middle of an iteration.** First step:
   a run confirms that a review launched during implementation is a campaign round. Failing test first: a finding
   with a recorded fix must be in the list the same campaign's next round answers. Fix: it stays in that list, to
   be answered resolved or still open. Verify: the case, the orchestrator's suites, the structural set.
   (Trace: FR-089)
+  **As built** (2027-01-01): Confirmed by the case: a review launched during implementation is a round of the
+  iteration's own review. The round report has the section "Fixes Recorded Before This Round" with the reviewer's
+  answer to each.
 - **003 T017** [US3] [Owner: Implementer] [Capacity: 1.5] **The next iteration's review knows.** Failing test
   first, two of the eleven cases: a carried fix is not given to the next campaign of the same feature today; and a
   carried fix found wrong must become an open finding there. Fix: the next campaign is given the unreviewed fixes
@@ -666,6 +695,10 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   next campaign once. When it lands, how carried fixes appear in the reviewer's scope, and whether they are
   answered with the same ids, goes to the CI speed crew. Verify: the two cases, the orchestrator's and the core's
   suites, the structural set. (Trace: FR-090, FR-091)
+  **As built** (2027-01-01): One stored fact for each carried finding, written at a launch. A carried fix is an
+  open finding of the new review, with the same id. Deferred and dropped findings go to every later iteration,
+  once to each. A round on unchanged files is allowed when a carried fix waits. The active review's id comes from
+  `Get-ReviewCampaignIdForIteration`.
 
 ### The walk cases and the last two
 

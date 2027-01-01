@@ -220,3 +220,22 @@ They are recorded here when measured.
   same folder name; the runner's folder names now carry its process id. Every run had a temporary home and no host
   program on its PATH; the home hook files were hashed before and after: unchanged. Not run: what T033's entry
   names.
+- **T006 to T017, landed together on 2027-01-01** as 27 commits up to `c6823f5fd`, each pair red first and green at its
+  fix; the red counts are in the test commits' subjects. In T014's test commit the sign-off suite stops at the first
+  missing item and counts nothing more.
+  - **The full neighbour run** on the project's committed tree at `c6823f5fd`: 249 suites, 244 green, 2626 seconds. The
+    five red: `review-flag-whitelist-parity` and `advisory-names-the-humans-act` (T013) and
+    `records-only-delta-survives-its-own-round` (T012), fixed in `025301eb7`, `d9150ae29` and `1d2ff3ba4`; and two that
+    are red on `bbc8ffe0a`, the head before the landing, as well: `start-recovery-flow`, the known item E67, and
+    `boundary-authorization-prompt-truth`, which on this machine is red on the released beta45 too. The cause of the
+    last one is not found; it stops where its fixture project has no `.specrew` folder after an init.
+  - **After the three fixes**, at `1d2ff3ba4`: the 36 suites that touch what they changed, 36 green of 36.
+  - **In the review layout** at `1d2ff3ba4`, all exit 0: `f207-i002-walk` 707 seconds of 1500, `f207-i002-walk-older` 656
+    of 1500, `f207-i002-walk-moved` 656 of 1320. Before the three fixes, on the landing's tree: the new lane
+    `f207-i003-suites` 357 of 720, `f207-i002-suites-b` 370 of 570, `f203-i001-t008-suites` 196 of 810.
+  - **On Linux** (WSL, a clean copy of `1d2ff3ba4`, Linux-only PATH): the four new suites, `review-loop-stops`,
+    `retro-reads-signoff-listing`, `signoff-after-typed-deferrals` and `review-flag-whitelist-parity` green.
+    `plan-sync-target-iteration` has 2 red of 46, the same two as on `bbc8ffe0a`: PowerShell 7.4.6 cuts the error's line,
+    so the case does not find its sentence; the sync is refused, as it must be.
+  - Every run had a temporary home and no host program on its PATH; the home hook files were hashed before and after:
+    unchanged. Not run: what T033's entry names.

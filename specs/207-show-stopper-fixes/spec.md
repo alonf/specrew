@@ -1270,22 +1270,36 @@ is the fuller statement, and where the two differ the difference is an error of 
 - **FR-088** (224, FR-007): While a fix is still unreviewed, two steps MUST be refused: the feature closeout, and
   the review sign-off of an iteration marked before a release. The refusal MUST name the fixes and the one way to
   clear it, a review round. This is the one new refusal of the amendment; the maintainer accepted it on 2026-12-30.
+  The refusal is of the ordinary sign-off line. The human's typed partial line still works before a release, by the
+  maintainer's decision of 2027-01-01 (typed in the reviewer session's window after 16:52 UTC and relayed with the
+  words: "yes, the partial sign-off still works before a release, with the warning"). The answer to a recorded fix,
+  the refusal, the packet of a partial sign-off and the review record MUST say "This iteration is before a release,
+  and these fixes have not been reviewed", with each fix named. The refusal MUST NOT offer the partial line. The
+  feature closeout stays refused until a round has answered the fixes; a beta can be released while a feature is
+  open, so by the human's own decision a fix nobody reviewed can reach a release.
 - **FR-089** (224, FR-008): For a review in the middle of an iteration, a fixed, not reviewed finding MUST stay in
   the list that the same campaign's next round answers resolved or still open.
 - **FR-090** (224, FR-009): The next campaign of the same feature MUST be given the unreviewed fixes first, and the
   findings deferred to it. The carried paths are given by name, and the reviewer answers on the files as they are,
   resolved or not, the way it answers open findings today. A fix found wrong MUST become an open finding of that
-  campaign.
+  campaign. Clarified on 2027-01-01 by the reviewer session's ruling: findings the human dropped are carried too,
+  marked "dropped by the human", so that the next reviewer does not report them as new. A carried decision counts
+  only while the human's typed line stands in the review it came from, and FR-093 applies to it. Each finding is
+  carried into a later iteration's review once.
 - **FR-091** (224, FR-010): The reviewer MUST be given the findings the human closed in this campaign and those
   carried into it: id, title, place, what was decided and, for a deferral, where to. Its instruction: do not report
   these again unless the code at that place changed and made it worse; if you do, name the earlier id.
 - **FR-092** (224, FR-011): A candidate finding MAY carry one optional field, `earlier_finding_id`. An unknown id
   MUST be refused when the result is taken in. The engine MUST NOT match findings by text; only the reviewer's
-  explicit id matches. `lineage_id` stays for display and never closes a finding.
+  explicit id matches. `lineage_id` stays for display and never closes a finding. Clarified on 2027-01-01 by the
+  reviewer session's ruling: what is refused is the id. An id that cannot be matched, exactly as it is written, never
+  closes, hides or changes a finding, and never costs the round; the finding opens as new, and the report names both.
 - **FR-093** (224, FR-012): A finding that names a closed earlier id MUST NOT open while every path at the earlier
   finding's place is the same in the two trees compared. If a path differs, it opens as new with the note "reported
   again after a change; decided earlier as <id>". One shared reader MUST give "the paths at a finding's place" to
-  this rule and to FR-084.
+  this rule and to FR-084. Clarified on 2027-01-01 by the reviewer session's ruling: the new finding's own place MUST
+  be unchanged too; both are compared with the files the decided finding was reported on, and a place that did not
+  exist there counts as changed. A finding reported again at a higher severity opens.
 - **FR-094** (224, FR-013): Reports, the packet and the listing MUST say "reported again; decided earlier" for such
   a finding and MUST NOT show it as new. The round report counts re-reports kept closed against re-reports reopened.
 - **FR-095** (224, FR-014): A last round that reports no new gating finding MUST authorize the ordinary sign-off

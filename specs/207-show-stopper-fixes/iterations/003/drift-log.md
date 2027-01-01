@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 29
-**Resolution rate**: 97% (28/29 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-029, records; DRIFT-002 by the plan
+**Total drift events**: 30
+**Resolution rate**: 97% (29/30 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-030, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-022 by the maintainer's decision on the finished workshop, built as T032, its other lines being proposals;
 DRIFT-005 open, an observation for the reviewer session)
@@ -1274,6 +1274,38 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: the suite now types every answer of a whole workshop with blanks at its ends, and again with one
   line feed, through the shipped scripts; a receipt that is recorded and not usable fails there.
 - **Effort**: 0.5 of the 0.5 planned.
+
+### DRIFT-030 — T006 to T017 as built: a review that ends, with the rulings taken on the way and one known limit (records, iteration 3)
+
+- **Built** in the order T007, T006, T008, T009, T010, T011, T013, T012, T016, T014, T015, T017, each red first, in
+  a scratch clone, and then brought to the branch as one pair of commits for each task and a second pair for T015.
+- **Changed from the plan by the reviewer session's rulings of 2027-01-01** (spec.md, the clarified requirements): an
+  unknown earlier id costs neither the finding nor the round (FR-092); both places must be unchanged (FR-093);
+  dropped findings are carried like deferred ones (FR-090).
+- **The maintainer's decision on the partial sign-off** before a release is in FR-088 and in the plan. They were told
+  that a beta can be released while the feature is open, so that by their decision a fix nobody reviewed can reach a
+  release.
+- **Known limit, accepted**: a crew that says nothing about an unreviewed fix, and suggests the partial line without
+  trying the ordinary one, is not stopped. The warning stands in the answer to `--record-fix`, in the refusal of the
+  ordinary line and in the text of the sign-off command; no further refusal was added.
+- **Found on the way**: a round's output named no finding ids, so a crew could not name the finding it had fixed
+  (T013). The brief has a fixed limit of 16000 characters, and a long list of findings would have stopped the launch;
+  the list is now shortened with a count (T006). A fix of an earlier iteration recorded after this iteration's last
+  round would have met a refusal that asks for a round which the launch then refused on unchanged files (T017).
+- **The new cases have suites and a lane of their own**: they would have taken review-loop-stops past the limit of its
+  lane, so its project moved to one shared file and the cases went into three suites. With T011's suite they are in the
+  new lane f207-i003-suites, side by side: 357 seconds measured, limit 720. No limit was raised.
+- **The landing's full run found three faults, each named to its task before anything was changed**: `specrew review
+  --record-fix` was refused at the front door as an unsupported argument (T013), the two new flags were in no table of
+  what carries the human's authority (T013; they carry none), and the sign-off gate could not print its sentence where
+  the orchestrator is not loaded (T012). Each is fixed in a commit of its own after the pairs.
+- **For the next beta, not built**: there is no way to reopen a finding the human decided; a typed fix line on one is
+  skipped as not open, and the stop text says so.
+- **Found by the CI speed crew on `0712893b8`, not built here**: the plan sync without an iteration number is refused
+  in a project whose iteration 001 is closed. It was sized by reading at 0.5 and waits for the maintainer.
+- **Class closure**: the eleven cases of the proposal that these tasks hold are suite cases, and each refusal is
+  tested from the refused state to the next step; the store's facts have one writer and one reader each.
+- **Effort**: 11.75 against the 11.25 planned; T015 and T017 took 0.25 more each for what the rulings added.
 
 <!--
   Every new ### DRIFT-... event includes:
