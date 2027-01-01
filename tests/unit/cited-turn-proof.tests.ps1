@@ -36,6 +36,12 @@
 # must (a line that cannot be parsed; a hook record). Case 30: the seven shapes in which the proof and the full reader read
 # a message's hook chain differently, each as a generated fixture, under the property that the proof's answer equals the
 # whole-file full reader's answer or the proof is refused.
+#
+# Case 31 (feature 207 iteration 003 T025, FR-106): WITHIN ONE PROCESS THE CONVERSATION FILE IS READ ONCE. A turn end checks
+# every typed answer that binds the workshop state, each against the same file; each check read the whole file, turned it
+# to text and scanned it twice for escaped characters. The bytes, the text and the escaped characters are now one object,
+# used while the file's length and write time are unchanged. Nothing is kept on disk, and nothing about the bytes before
+# a proof is believed: a file that changed is read whole again.
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -63,10 +69,30 @@ function Get-SpecrewCitedTurnParsedWindow {
     & $script:readWindow -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes
 }
 
+# 003 T025 (FR-106): every scan of a text of the counted length for escaped characters is counted (the conversation file
+# under test; the ledger's text is shorter). The product function is called with the arguments it was given.
+$script:escapeScans = 0
+$script:countedTextLength = [long]-1
+$script:scanEscapes = ${function:Test-SpecrewCitedTurnProofEscapedAscii}
+function Test-SpecrewCitedTurnProofEscapedAscii {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [Parameter(Mandatory)][string]$Characters)
+    if ([long]$Text.Length -eq $script:countedTextLength) { $script:escapeScans++ }
+    & $script:scanEscapes @PSBoundParameters
+}
+# The one-pass form of the same scan (FR-106), counted the same way where the product has it.
+$script:scanAllEscapes = if (Test-Path -LiteralPath 'function:Get-SpecrewCitedTurnProofEscapedCharacters') { ${function:Get-SpecrewCitedTurnProofEscapedCharacters} } else { $null }
+if ($null -ne $script:scanAllEscapes) {
+    function Get-SpecrewCitedTurnProofEscapedCharacters {
+        param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+        if ([long]$Text.Length -eq $script:countedTextLength) { $script:escapeScans++ }
+        return , (& $script:scanAllEscapes @PSBoundParameters)
+    }
+}
+
 function Reset-ProcessMemo {
     # A new provider process: nothing this process remembered survives.
     foreach ($name in @('SpecrewSenderLookupMemo', 'SpecrewCitedTurnParseCache', 'SpecrewCitedTurnLineParseMemo', 'SpecrewCitedTurnEntryMemo',
-            'SpecrewApprovalFormMemo', 'SpecrewCitedTurnProofMemo')) {
+            'SpecrewApprovalFormMemo', 'SpecrewCitedTurnProofMemo', 'SpecrewCitedTurnProofFileMemo')) {
         $v = Get-Variable -Name $name -Scope Script -ErrorAction SilentlyContinue
         if ($null -ne $v -and $null -ne $v.Value -and $v.Value.PSObject.Methods['Clear']) { $v.Value.Clear() }
     }
@@ -1009,6 +1035,76 @@ try {
             Check ($byIdentity.Refused -and $byRecord.Refused) ('30 {0}: no proof is made for it under either citation (by its act identity {1}; by its record {2})' -f $shape.Name, $byIdentity.How, $byRecord.How)
         }
     }
+
+    # --- 31. 003 T025 (FR-106): within one process the conversation file is read, turned to text and scanned for escaped
+    # characters once, however many proofs are checked; and the object is used only while the file's length and write time
+    # are unchanged. Two typed answers in one conversation file, each with its proof. ---
+    function New-TwoAnswerScenario {
+        $root = New-Root
+        $transcript = Join-Path $root 'session-a.jsonl'
+        [IO.File]::WriteAllText($transcript, '', $utf8)
+        $null = Add-TypedTurn -Root $root -Transcript $transcript -Text 'start the workshop'
+        $first = Add-TypedTurn -Root $root -Transcript $transcript -Text 'approved, the agenda is right'
+        $second = Add-TypedTurn -Root $root -Transcript $transcript -Text 'yes, one service'
+        $null = Add-TypedTurn -Root $root -Transcript $transcript -Text 'continue'
+        $scenario = [pscustomobject]@{ Root = $root; Transcript = $transcript; First = $first; Second = $second }
+        # Each answer's proof, kept by a process of its own.
+        $null = Invoke-SenderCheck -Root $root -Citation $first.Base
+        $null = Invoke-SenderCheck -Root $root -Citation $second.Base
+        return $scenario
+    }
+    function Invoke-SenderCheckSameProcess([string]$Root, [string]$Citation) {
+        # No reset: what the process has kept so far is used.
+        $before = $script:windowReads
+        $r = Resolve-SpecrewAuthorizationSender -ProjectRoot $Root -TurnIdentity $Citation -Purpose 'workshop answer' -HostKind 'claude'
+        return [pscustomobject]@{ Result = $r; Reads = ($script:windowReads - $before) }
+    }
+    function Get-TodayOutcome([string]$Root, [string]$Citation) {
+        # A new process on the full path: the proof file held aside, and put back as it was.
+        $proof = Get-ProofPath $Root
+        $held = $proof + '.held'
+        $hadProof = [IO.File]::Exists($proof)
+        if ($hadProof) { [IO.File]::Move($proof, $held) }
+        $today = Invoke-SenderCheck -Root $Root -Citation $Citation
+        if ([IO.File]::Exists($proof)) { [IO.File]::Delete($proof) }
+        if ($hadProof) { [IO.File]::Move($held, $proof) }
+        return (Format-Outcome $today)
+    }
+
+    $s = New-TwoAnswerScenario
+    Check (@(Get-ProofRows -Root $s.Root -Citation $s.First.Base).Count -ge 1 -and @(Get-ProofRows -Root $s.Root -Citation $s.Second.Base).Count -ge 1) '31: both answers have a proof row before the process under test starts'
+    Reset-ProcessMemo
+    $script:countedTextLength = [long]([IO.FileInfo]::new($s.Transcript)).Length
+    $script:escapeScans = 0
+    $one = Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.First.Base
+    $scansForOne = $script:escapeScans
+    # Nobody else can open the conversation file while the second answer is checked.
+    $lock = [IO.File]::Open($s.Transcript, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    try { $two = Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Second.Base } finally { $lock.Dispose() }
+    $scansForBoth = $script:escapeScans
+    $script:countedTextLength = [long]-1
+    Check ([bool]$one.Result.accepted -and $one.Reads -eq 0) ('31: the first answer is accepted through its proof (accepted {0}, windows read {1})' -f [bool]$one.Result.accepted, $one.Reads)
+    Check ([bool]$two.Result.accepted -and $two.Reads -eq 0) ('31: the second answer of the same process is accepted through its proof while the conversation file cannot be opened: it was read once (accepted {0}, reason {1}, windows read {2})' -f [bool]$two.Result.accepted, [string]$two.Result.reason, $two.Reads)
+    Check ($scansForBoth -le 1) ('31: the conversation file is scanned for escaped characters at most once for both answers (scans counted: {0} for the first answer, {1} for both)' -f $scansForOne, $scansForBoth)
+
+    # The object is not used for a file that grew: a newer copy of the second answer's record, with other text, is seen.
+    $s = New-TwoAnswerScenario
+    Reset-ProcessMemo
+    $null = Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.First.Base
+    Add-Line $s.Transcript (ConvertTo-Line (New-TypedRecord -Uuid $s.Second.Uuid -PromptId $s.Second.PromptId -Text 'no, two services'))
+    $grown = Format-Outcome (Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Second.Base)
+    $grownToday = Get-TodayOutcome -Root $s.Root -Citation $s.Second.Base
+    Check ($grown -ceq $grownToday -and $grown.Contains('no, two services')) ('31: a line added between two checks of one process is read: the same outcome as a new process on the full path (same process: {0}; new process: {1})' -f $grown, $grownToday)
+
+    # Nor for a file rewritten in place with the same length: the second answer's text changed where it stands.
+    $s = New-TwoAnswerScenario
+    Reset-ProcessMemo
+    $null = Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.First.Base
+    $at = Find-ByteOffset -Path $s.Transcript -Ascii 'yes, one service'
+    Set-FileBytesAt -Path $s.Transcript -Offset $at -Bytes ([Text.Encoding]::ASCII.GetBytes('YES'))
+    $rewritten = Format-Outcome (Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Second.Base)
+    $rewrittenToday = Get-TodayOutcome -Root $s.Root -Citation $s.Second.Base
+    Check ($rewritten -ceq $rewrittenToday) ('31: a rewrite in place between two checks of one process is read: the same outcome as a new process on the full path (same process: {0}; new process: {1})' -f $rewritten, $rewrittenToday)
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
