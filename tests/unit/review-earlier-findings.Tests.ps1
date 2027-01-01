@@ -125,3 +125,96 @@ Describe 'Feature 207 iteration 003 T007: a finding may name the earlier finding
         }
     }
 }
+
+Describe 'Feature 207 iteration 003 T006: the reviewer is told what the human already decided (FR-091)' {
+    # A finding the human deferred or dropped left the list the next reviewer is given, and nothing said it had been decided.
+    # So the next round reported it again as new, and the human decided it again.
+    BeforeAll {
+        # What a typed `defer finding <id> to <destination>` or `drop finding <id>` leaves: the stored, applied line and the
+        # finding's disposition naming it.
+        function script:Add-StopTypedDecision([pscustomobject]$Repo, [string]$FindingId, [string]$Destination = '') {
+            $answer = if ($Destination) { 'defer' } else { 'drop' }
+            $text = if ($Destination) { "defer finding $FindingId to $Destination" } else { "drop finding $FindingId" }
+            $hash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))).ToLowerInvariant()
+            $reference = 'typed-stop-answer:' + $hash.Substring(0, 32); $turn = 'turn-' + $answer + '-' + $hash.Substring(0, 6); $now = [DateTimeOffset]::UtcNow.ToString('o')
+            $line = [pscustomobject][ordered]@{
+                schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; authorized_by = 'unattributed-human'
+                answer = $answer; finding = $FindingId; argument = $Destination; verdict_text = $text; response_hash = $hash
+                evidence_source = 'hook-captured-user-prompt'; source_event = 'UserPromptSubmit'; host_kind = 'claude'; turn_identity = $turn
+                campaign_id = $script:CampaignId; run_id = 'run-stop-1'; stop_kind = 'b-dispute-or-defer'; observed_at = $now; spent_at = $now; authorization_ref = $reference
+            }
+            $folder = Join-Path $Repo.root '.specrew/review/stop-answer/run-stop-1'
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $folder ('{0}-{1}-{2}.json' -f $answer, $hash.Substring(0, 16), $turn)), ($line | ConvertTo-Json -Depth 4), $script:Utf8)
+            $null = Add-ReviewCampaignFindingDisposition -StoreRoot $Repo.store -CampaignId $script:CampaignId -FindingKey $FindingId -Answer $answer -Argument $Destination `
+                -AuthorizationRef $reference -ObservedAt $now -TurnIdentity $turn
+        }
+
+        function script:New-StopDecidedRepo([string]$Name, [string[]]$Decide = @('defer', 'drop'), [string]$Kind = 'two-findings') {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+            script:Set-StopBudgetGrant -Repo $repo -Total 4
+            $null = script:Invoke-StopRound -Repo $repo -RunId 'run-decided-1' -Kind $Kind
+            $found = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)
+            for ($i = 0; $i -lt $Decide.Count; $i++) {
+                if ($Decide[$i] -ceq 'defer') { script:Add-StopTypedDecision -Repo $repo -FindingId ([string]$found[$i].finding_id) -Destination 'the next release' }
+                elseif ($Decide[$i] -ceq 'drop') { script:Add-StopTypedDecision -Repo $repo -FindingId ([string]$found[$i].finding_id) }
+            }
+            script:Add-StopFix -Repo $repo -Number 1
+            return [pscustomobject]@{ repo = $repo; found = $found }
+        }
+
+        $script:DecidedHeading = 'Findings the human already decided.'
+        $script:OpenHeading = 'Open findings from earlier rounds.'
+    }
+    BeforeEach { $script:StopScopes.Clear() }
+
+    It 'one deferred and one dropped finding are given by id, title, place and decision, with the instruction' {
+        $case = script:New-StopDecidedRepo -Name 'decided-both'
+        $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-decided-2' -Kind clean
+        $lines = @($script:StopScopes[-1] -split "\r?\n")
+        $heading = @($lines | Where-Object { $_.StartsWith($script:DecidedHeading, [StringComparison]::Ordinal) })
+        $heading.Count | Should -Be 1 -Because 'the decided findings stand under a heading of their own'
+        $heading[0] | Should -BeExactly 'Findings the human already decided. Do not report any of these again unless the code at its place has changed and made it worse. If you report one again, give its id in earlier_finding_id.'
+        $lines | Should -Contain ('- {0} (major) {1} at src/app.ps1:1: deferred to the next release' -f [string]$case.found[0].finding_id, [string]$case.found[0].title)
+        $lines | Should -Contain ('- {0} (major) {1} at src/app.ps1:1: dropped' -f [string]$case.found[1].finding_id, [string]$case.found[1].title)
+        $script:StopScopes[-1] | Should -Not -Match ([regex]::Escape($script:OpenHeading)) -Because 'nothing is open'
+    }
+
+    It 'a finding still open stays in its own list, whose words and lines are as before' {
+        $case = script:New-StopDecidedRepo -Name 'decided-one' -Decide @('drop')
+        $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-decided-2' -Kind clean
+        $scope = $script:StopScopes[-1]
+        $open = @(Get-ReviewCampaignOpenFindings -StoreRoot $case.repo.store -CampaignId $script:CampaignId)
+        $expected = Add-ReviewCampaignOpenFindingsToScope -ReviewScope 'X' -OpenFindings $open
+        $scope.Contains($expected.Substring(1)) | Should -BeTrue -Because 'the open list is exactly what it was'
+        $openPart = $scope.Substring($scope.IndexOf($script:OpenHeading), $scope.IndexOf($script:DecidedHeading) - $scope.IndexOf($script:OpenHeading))
+        $openPart | Should -Match ([regex]::Escape([string]$case.found[1].finding_id))
+        $openPart | Should -Not -Match ([regex]::Escape([string]$case.found[0].finding_id)) -Because 'a dropped finding is not asked about as an open one'
+        $scope.Substring($scope.IndexOf($script:DecidedHeading)) | Should -Not -Match ([regex]::Escape([string]$case.found[1].finding_id))
+    }
+
+    It 'with nothing decided the scope says nothing of it, and a decision with no stored typed line is not one' {
+        $case = script:New-StopDecidedRepo -Name 'decided-none' -Decide @()
+        $null = Add-ReviewCampaignFindingDisposition -StoreRoot $case.repo.store -CampaignId $script:CampaignId -FindingKey ([string]$case.found[0].finding_id) -Answer drop `
+            -AuthorizationRef 'typed-stop-answer:00000000000000000000000000000000' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+        $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-decided-2' -Kind clean
+        $script:StopScopes[-1] | Should -Not -Match ([regex]::Escape($script:DecidedHeading))
+        foreach ($finding in $case.found) { $script:StopScopes[-1] | Should -Match ([regex]::Escape([string]$finding.finding_id)) -Because 'both are still open' }
+    }
+
+    It 'an answer on a finding the human already decided changes nothing, and the report says why' {
+        $case = script:New-StopDecidedRepo -Name 'decided-answered'
+        $round = script:Invoke-StopRound -Repo $case.repo -RunId 'run-decided-2' -Kind resolved
+        [string]$round.result.validation | Should -BeExactly 'valid' -Because ([string]$round.result.failure_reason)
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $case.repo.store -CampaignId $script:CampaignId).Count | Should -Be 0
+        $report = [IO.File]::ReadAllText((Join-Path $case.repo.store ('campaigns/{0}/runs/run-decided-2/report.md' -f $script:CampaignId)))
+        foreach ($finding in $case.found) { $report | Should -Match ([regex]::Escape(('`{0}` | resolved | already decided by the human, so this answer changes nothing' -f [string]$finding.finding_id))) }
+    }
+
+    It 'the prompt every campaign reviewer is sent names the field and tells the two lists apart' {
+        $prompt = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/reviewer-candidate-prompt.md')) -replace '\s+', ' '
+        $prompt | Should -Match 'and optional location and earlier_finding_id'
+        $prompt | Should -Match 'earlier_finding_id = only when you report again a finding the review scope lists as already decided by the human: its id exactly as listed'
+        $prompt | Should -Match 'are not open findings: do not answer them in finding_resolutions'
+    }
+}
