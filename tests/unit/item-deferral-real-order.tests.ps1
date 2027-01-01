@@ -374,6 +374,10 @@ Step 'note' {
 }
 Step 'writer-cut' {
     # The landing's own look-up finishes; the slice runs out before the writer checks the sender again. Nothing is written.
+    # The wrapper clears the sender memo, and that is this test's doing, not the product's. Left alone, the writer's check is
+    # answered from the landing's own finished look-up and the entry is written, rightly, since a look-up did finish (run once
+    # without the clearing on 2027-01-01: landed, one defer entry). The clearing makes the writer read again, so that the cut
+    # can reach it; what the case holds is that a cut there writes nothing.
     $realWriter = ${function:Write-SpecrewDeferDecisionEntry}
     function Write-SpecrewDeferDecisionEntry {
         [CmdletBinding()]
