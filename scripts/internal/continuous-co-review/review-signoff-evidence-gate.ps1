@@ -1680,6 +1680,21 @@ function Get-ReviewCampaignVerdictPacketDecision {
         $packet.message = ([string]$packet.message + [Environment]::NewLine + ($findingLines -join [Environment]::NewLine))
         $packet | Add-Member -NotePropertyName finding_lines -NotePropertyValue $findingLines -Force
     }
+    # Feature 207 iteration 003 T015 (FR-088): THE ONE NEW REFUSAL. Before a release, a recorded fix that no review round has
+    # answered holds the sign-off, in this iteration or an earlier one of the feature, whether the files would have signed off
+    # otherwise or are refused already for the change the fix made. The human's typed partial line is theirs (maintainer, 1 January
+    # 2027): it is read before this decision, and the packet and the record then carry the same warning.
+    if ([bool]$packet.gate_allows -or [string]$packet.reason -cin @('latest-result-not-current', 'records-only-delta-over-non-authorizing-result', 'complete-current-actionable-findings')) {
+        $unreviewed = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId)
+        if ($unreviewed.Count -gt 0 -and
+            [bool](Get-ReviewCampaignFixForward -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId -FeatureId $FeatureId -IterationNumber $IterationNumber).before_release) {
+            $held = New-ReviewCampaignVerdictPacketDecision -Route 'review-stale' -Reason 'fixes-not-reviewed' `
+                -Message ('This iteration is before a release, and these fixes have not been reviewed: {0}. Run a review round: specrew review --live. The round is asked about each of them, and the sign-off can follow it.' -f (Format-ReviewUnreviewedFixes -Fixes $unreviewed)) `
+                -CampaignId $CampaignId -RunId ([string]$packet.run_id) -TargetDigest ([string]$digest.tree_id) -ImplementerAction 'request-current-digest-review'
+            $held | Add-Member -NotePropertyMembers ([ordered]@{ finding_items = $findingItems; decided_items = $decidedItems; feature_id = [string]$FeatureId; iteration_number = [string]$IterationNumber }) -Force
+            return $held
+        }
+    }
     if ([bool]$packet.render_boundary_packet -or [string]$packet.route -cin @('boundary-clean', 'review-current')) {
         $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
         # Feature 207 iteration 003 T012 (FR-083): each open finding has its recorded fix on this route, or it was not taken. With

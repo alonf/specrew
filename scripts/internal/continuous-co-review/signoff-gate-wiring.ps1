@@ -116,6 +116,7 @@ function Add-ReviewCampaignSignoffUnreviewed {
     param([Parameter(Mandatory = $true)][string]$ProjectRoot, [Parameter(Mandatory = $true)]$Decision)
     $value = { param([string]$Name) if ($null -ne $Decision.PSObject.Properties[$Name]) { [string]$Decision.$Name } else { '' } }
     $campaignId = & $value 'campaign_id'; $featureId = & $value 'feature_id'; $current = & $value 'current_tree_id'
+    if (-not $current) { $current = & $value 'covered_tree_id' }
     if (-not $campaignId -or -not $featureId -or -not $current) { return }
     $store = Join-Path $ProjectRoot '.specrew/review/authority'
     $changed = @(); $read = $true
@@ -128,6 +129,14 @@ function Add-ReviewCampaignSignoffUnreviewed {
     }
     catch { $read = $false }
     $Decision | Add-Member -NotePropertyMembers ([ordered]@{ changed_since_review = [string[]]$changed; changed_since_review_read = $read }) -Force
+    # T015 (FR-088): a sign-off by the human's partial line before a release, with fixes no review has seen, says so.
+    try {
+        $unreviewed = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $ProjectRoot -StoreRoot $store -CampaignId $campaignId)
+        if ($unreviewed.Count -gt 0 -and [bool](Get-ReviewCampaignFixForward -RepoRoot $ProjectRoot -StoreRoot $store -CampaignId $campaignId).before_release) {
+            $Decision | Add-Member -NotePropertyName release_warning -NotePropertyValue ('This iteration is before a release, and these fixes have not been reviewed: {0}.' -f (Format-ReviewUnreviewedFixes -Fixes $unreviewed)) -Force
+        }
+    }
+    catch { $Decision | Add-Member -NotePropertyName release_warning -NotePropertyValue 'This iteration may be before a release, and Specrew could not read which fixes no review has seen.' -Force }
 }
 
 function Get-ReviewCampaignSignoffUnreviewedLines {
@@ -135,6 +144,7 @@ function Get-ReviewCampaignSignoffUnreviewedLines {
     [OutputType([string[]])]
     param([Parameter(Mandatory = $true)]$Decision)
     return [string[]]@(
+        if ($null -ne $Decision.PSObject.Properties['release_warning']) { [string]$Decision.release_warning }
         if ($null -ne $Decision.PSObject.Properties['finding_items']) {
             @($Decision.finding_items | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['state'] -and [string]$_.state -ceq 'fixed-not-reviewed' }) | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ }
         }
@@ -314,6 +324,21 @@ function Invoke-ContinuousCoReviewSignoffTypedLines {
     return $outcome
 }
 
+function Invoke-ReviewUnreviewedFixesCloseoutGate {
+    # Feature 207 iteration 003 T015 (FR-088): the feature closeout is refused while a recorded fix of the feature has been
+    # answered by no review round. It reads the store and writes nothing; a project with no review store has none.
+    param([Parameter(Mandatory = $true)][string]$ProjectRoot, [AllowNull()][AllowEmptyString()][string]$FeatureRef)
+    $store = Join-Path $ProjectRoot '.specrew/review/authority'
+    if ([string]::IsNullOrWhiteSpace($FeatureRef) -or -not (Test-Path -LiteralPath (Join-Path $store 'campaigns') -PathType Container)) { return }
+    if (-not (Get-Command -Name 'Get-ReviewFeatureUnreviewedFixes' -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '_load.ps1') }
+    $feature = Split-Path -Leaf $FeatureRef
+    try { $fixes = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $ProjectRoot -StoreRoot $store -CampaignId (Get-ReviewCampaignIdForIteration -FeatureId $feature -IterationNumber '001')) }
+    catch { throw ('[continuous-co-review-gate] feature-closeout refused (fixes-unreadable): Specrew could not read whether every recorded fix has been reviewed. What could not be read: {0}' -f $_.Exception.Message) }
+    if ($fixes.Count -eq 0) { return }
+    $rounds = @($fixes | ForEach-Object { [string]$_.iteration } | Select-Object -Unique | ForEach-Object { 'specrew review --live --feature {0} --iteration {1}' -f $feature, $_ }) -join ' and '
+    throw ('[continuous-co-review-gate] feature-closeout refused (fixes-not-reviewed): these fixes have not been reviewed: {0}. Run a review round: {1}. The round is asked about each of them, and the closeout can follow it.' -f (Format-ReviewUnreviewedFixes -Fixes $fixes), $rounds)
+}
+
 function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     <#
     .SYNOPSIS
@@ -404,6 +429,8 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
                         $decision | Add-Member -NotePropertyName $carried -NotePropertyValue $refused.$carried -Force
                     }
                 }
+                # T015 (FR-088): and the files it covers, which the accepted refusal named and this decision does not.
+                $decision | Add-Member -NotePropertyName covered_tree_id -NotePropertyValue $treeId -Force
                 Add-ReviewCampaignSignoffLeftBehind -ProjectRoot $ProjectRoot -Decision $decision
             }
         }
@@ -426,6 +453,8 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
             $request = Write-SpecrewReviewSignoffOverrideRequest -ProjectRoot $ProjectRoot -TargetTreeId $treeId `
                 -CampaignId $campaignId -RunId ([string]$decision.matched_run_id)
             $decision | Add-Member -NotePropertyName override_request -NotePropertyValue $request -Force
+            # Feature 207 iteration 003 T015 (FR-088): a refusal for fixes no review has seen names one way out, a review round.
+            if ([string]$decision.reason -cne 'fixes-not-reviewed') {
             # THE MESSAGE MUST NAME THE SEQUENCE, NOT ONLY THE PHRASE.
             #
             # Measured, 2026-08-30 (DRIFT-199-I002-033/-034): a maintainer typed a valid approval three
@@ -447,6 +476,7 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
                 ' (3) run this same command again immediately.' +
                 ' Writing records - a drift entry, a plan note - between (1) and (3) moves the state your approval was bound to and it will refuse again, which is not a rejection of your reasoning.' +
                 ' Specrew captures that typed reply before the next attempt; command-line identity fields are not authority.'
+            }
         }
     }
     Write-ContinuousCoReviewSignoffGateDecisionEvidence -ProjectRoot $ProjectRoot -BoundaryType $BoundaryType -Decision $decision

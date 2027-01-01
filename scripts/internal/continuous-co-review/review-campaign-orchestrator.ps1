@@ -2991,9 +2991,10 @@ function Get-ReviewCampaignFindingFixes {
     # Feature 207 iteration 003 T013 (FR-084): THE ONE READER of the recorded fixes that count now: the newest one for each
     # finding still open, recorded after the newest review of it, and still true of the files as they are. A later round
     # answers a recorded fix, so it ends the record. What was checked when it was written is checked again here.
+    # -All (T015, FR-088) also returns a recorded fix that is no longer true of the files: no review has seen it either.
     [OutputType([object[]])]
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$All)
     $directory = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath ((Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/finding-fixes')
     if (-not [IO.Directory]::Exists($directory)) { return @() }
     $facts = @(foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) { Read-ReviewAuthorityFactFile -Path $file -ContractName FindingFixFact -ExpectedCampaignId $CampaignId })
@@ -3006,7 +3007,7 @@ function Get-ReviewCampaignFindingFixes {
             $tree = [string](Get-ReviewAuthorityProperty -Object $base -Name 'target_digest')
             foreach ($fact in @($mine | Where-Object { [string]$_.run_id -ceq [string](Get-ReviewAuthorityProperty -Object $base -Name 'run_id') })) {
                 $check = Test-ReviewFindingFixCommit -RepoRoot $RepoRoot -Location $finding.location -CommitId ([string]$fact.commit_id) -ReviewedTree $tree
-                if (-not $check.valid) { continue }
+                if (-not $check.valid -and -not $All) { continue }
                 [pscustomobject][ordered]@{
                     finding_id = [string]$finding.finding_id; finding_key = [string]$finding.finding_key; severity = [string]$finding.severity; title = [string]$finding.title
                     location = $finding.location; run_id = [string]$fact.run_id; commit_id = [string]$fact.commit_id; reviewed_tree = $tree
@@ -3015,6 +3016,36 @@ function Get-ReviewCampaignFindingFixes {
                 break
             }
         })
+}
+
+function Get-ReviewFeatureUnreviewedFixes {
+    # Feature 207 iteration 003 T015 (FR-088): every recorded fix of one feature that no review round has answered, over the
+    # reviews of all its iterations. The feature's reviews are those whose id differs from the named one only in the iteration.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    if ($CampaignId -cnotmatch '^(?<prefix>cmp-.+-i)\d{3}$') { return @() }
+    $prefix = $Matches['prefix']
+    $campaigns = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath 'campaigns'
+    if (-not [IO.Directory]::Exists($campaigns)) { return @() }
+    return @(foreach ($folder in @([IO.Directory]::EnumerateDirectories($campaigns) | Sort-Object)) {
+            $id = [IO.Path]::GetFileName($folder)
+            if (-not $id.StartsWith($prefix, [StringComparison]::Ordinal) -or $id.Substring($prefix.Length) -cnotmatch '^\d{3}$') { continue }
+            $iteration = $id.Substring($prefix.Length)
+            foreach ($fix in @(Get-ReviewCampaignFindingFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $id -All)) {
+                $fix | Add-Member -NotePropertyMembers ([ordered]@{ campaign_id = $id; iteration = $iteration }) -PassThru
+            }
+        })
+}
+
+function Format-ReviewUnreviewedFixes {
+    # The fixes no review has seen, in one sentence part: id, severity, title, place, commit, iteration.
+    [OutputType([string])]
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Fixes)
+    return (@($Fixes | ForEach-Object {
+                $place = Format-ReviewCampaignPlace -Location $_.location
+                '{0} ({1}) {2}{3} - commit {4}, iteration {5}' -f [string]$_.finding_id, [string]$_.severity, [string]$_.title, $(if ($place) { ' at ' + $place } else { '' }), ([string]$_.commit_id).Substring(0, 10), [string]$_.iteration
+            }) -join '; ')
 }
 
 function Get-ReviewCampaignFixForward {

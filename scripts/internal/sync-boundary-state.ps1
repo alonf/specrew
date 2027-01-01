@@ -2219,6 +2219,11 @@ function Invoke-SpecrewBoundaryStateSync {
         Invoke-SpecrewReviewBudgetPlanGate -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef | Out-Null
     }
 
+    # Feature 207 iteration 003 T015 (FR-088): before any state write, and in the preflight too.
+    if ($BoundaryType -eq 'feature-closeout') {
+        Invoke-ReviewUnreviewedFixesCloseoutGate -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef | Out-Null
+    }
+
     # Beta3 class closure for the "reviewer cannot catch the packet's own structural defect" class:
     # the zero-spend checks run before the ratchet, provider work, or any state write. PreflightOnly is
     # the workshop's pre-writer probe and intentionally does not demand a clean/committed artifact tree.

@@ -401,6 +401,7 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $again = Invoke-FixtureSignoffSync $fixed 'fixed-after-again'
     Assert-True ($again.ExitCode -eq 0 -and (Get-FixtureReviewRecord $fixed) -ceq $fixedRecord) ("the sync run again changes nothing in the record (exit {0})" -f $again.ExitCode)
     Assert-True ((Get-FixtureReviewRecord $both) -notmatch 'Fixed After the Last Review Round') 'a sign-off with no change after the round adds no section'
+    Invoke-FixtureGit $fixed.root @('add', '-A'); Invoke-FixtureGit $fixed.root @('commit', '-q', '--allow-empty', '-m', 'before the closeout')
     $closeout = Invoke-FixtureSignoffSync $fixed 'fixed-after-closeout' -Boundary 'feature-closeout'
     Assert-True ($closeout.ExitCode -ne 0 -and $closeout.Text -match 'feature-closeout refused' -and $closeout.Text.Contains($findingIds[0]) -and $closeout.Text.Contains('specrew review --live')) ("the feature closeout is refused and names the fix and the round (exit {0}: {1})" -f $closeout.ExitCode, (Get-FixtureShort $closeout.Text))
 
