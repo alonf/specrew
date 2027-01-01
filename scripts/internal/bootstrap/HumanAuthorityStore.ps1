@@ -72,6 +72,39 @@ $script:SpecrewCitedTurnProofLiterals = @($script:SpecrewCitedTurnAssistantRecor
     '"isMeta"', '"isSidechain"', '"attachment"', '"hookEvent":"UserPromptSubmit"', '"type":"hook_additional_context"', '"type":"queued_command"', '"prompt"',
     'specrew-prompt-event:', '"turn_id":"', '"prompt_event":"', '"content_hash":"', '"source_event":"', '"session_id":"', '"transcript_path":"', '"message_id":"')
 
+# Feature 207 iteration 003 T028 (FR-109; the reviewer session's rulings of 2027-01-01): THE LANDING'S LOOK-UP HAS ITS OWN
+# TIME SLICE. A typed item deferral is landed by looking its message up in the conversation file. Where the message has no
+# hook record the look-up reads the whole file, and on a very long conversation that alone used the hook run's budget:
+# the run was stopped, nothing was said, and the next run did the same. The landing now starts one clock for all its
+# captures (Invoke-SpecrewItemDeferralLanding), and the look-up asks it before a window is read, between the lines of
+# a window's parse and between the records of its walk. A look-up that runs out is NOT FINISHED, a third answer: it is
+# not an acceptance, not a refusal and not 'turn-not-found'; nothing is remembered from it and no proof is stored.
+# One named value, fixed, not derived from the budget. The one thing the clock cannot interrupt is the read of the
+# file's lines itself. Only the landing sets the clock: the turn-end check's own reading of a long file is not bounded.
+$script:SpecrewItemDeferralLookupSliceMilliseconds = 15000
+$script:SpecrewBoundedLookup = $null
+$script:SpecrewLookupNotFinishedMessage = 'specrew-lookup-not-finished'
+
+function Assert-SpecrewBoundedLookupTime {
+    # Throws when a bounded look-up is running and its slice is used; counts the cut, so that a caller can tell that one
+    # happened below it even where the error was caught on the way up. Does nothing when no clock is set.
+    $bounded = $script:SpecrewBoundedLookup
+    if ($null -eq $bounded) { return }
+    if ($bounded.Watch.ElapsedMilliseconds -ge $bounded.LimitMs) {
+        $bounded.Cuts++
+        throw [System.TimeoutException]::new($script:SpecrewLookupNotFinishedMessage)
+    }
+}
+
+function Get-SpecrewBoundedLookupCuts {
+    # How many times the running bounded look-up was cut so far; 0 when no clock is set.
+    [OutputType([int])]
+    param()
+    $bounded = $script:SpecrewBoundedLookup
+    if ($null -eq $bounded) { return 0 }
+    return [int]$bounded.Cuts
+}
+
 function Get-SpecrewCitedTurnParsedWindow {
     # The window's parsed records and, beside each, the line it was parsed from (E79 part A3 keys an entry by that line).
     [OutputType([pscustomobject])]
@@ -84,7 +117,11 @@ function Get-SpecrewCitedTurnParsedWindow {
     # 003 T026 (FR-107): the bytes this window reads (as Get-SpecrewTranscriptTailLines takes them), against the limit of
     # the memos keyed by a whole line.
     $lineKeyed = ([long][Math]::Min([long]$info.Length, [long][Math]::Max(4096, $MaxBytes)) -le [long]$script:SpecrewCitedTurnLineKeyLimit)
+    # 003 T028 (FR-109): the deadline of a bounded look-up is asked between lines. A cut pass leaves nothing behind: the
+    # window is put in the cache only after the loop.
+    $bounded = $script:SpecrewBoundedLookup
     foreach ($line in @(Get-SpecrewTranscriptTailLines -Path $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes)) {
+        if ($null -ne $bounded -and $bounded.Watch.ElapsedMilliseconds -ge $bounded.LimitMs) { Assert-SpecrewBoundedLookupTime }
         # 003 T026: blank by the line's own length and Trim, which is what the static IsNullOrWhiteSpace of the string
         # type answers for a string; asked once for every line of the file, the static call cost five times as much.
         if ($null -eq $line -or $line.Length -eq 0 -or $line.Trim().Length -eq 0) { continue }
@@ -2185,7 +2222,10 @@ function Read-SpecrewCitedTypedTurn {
             $slots = [System.Collections.Generic.List[object]]::new()
             $windowRecords = @($parsedWindow.Records)
             $windowLines = @($parsedWindow.Lines)
+            # 003 T028 (FR-109): the deadline of a bounded look-up is asked between records; a cut walk is not kept.
+            $bounded = $script:SpecrewBoundedLookup
             for ($recordIndex = 0; $recordIndex -lt $windowRecords.Count; $recordIndex++) {
+                if ($null -ne $bounded -and $bounded.Watch.ElapsedMilliseconds -ge $bounded.LimitMs) { Assert-SpecrewBoundedLookupTime }
                 $o = $windowRecords[$recordIndex]
                 $entryType = [string](& $prop $o 'type')
                 if ($entryType -ceq 'turn_context') { $codexTurnId = [string](& $prop (& $prop $o 'payload') 'turn_id'); continue }
@@ -3335,7 +3375,7 @@ function Write-SpecrewAuthorityNotRecordedReport {
                 session_id = [string]$SessionId; waiting = [string]$Waiting; detail = [string]$Detail; recorded_at = $NowUtc
             }) | ConvertTo-Json -Compress) | Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
         if ([string]$Shape.Kind -ceq 'item-deferral') {
-            $said = if ($Reason -ceq 'item-deferral-recorded') { 'RECORDED' } else { 'WAS NOT RECORDED' }
+            $said = if ($Reason -ceq 'item-deferral-recorded') { 'RECORDED' } elseif ($Reason -ceq 'item-deferral-not-yet-checked') { 'IS NOT YET CHECKED' } else { 'WAS NOT RECORDED' }
             [Console]::Error.WriteLine(("[specrew-authority] '{0}' {1}: {2}" -f $(if ($Typed) { $Typed } else { [string]$Shape.Retype }), $said, $(if ($Detail) { $Detail } else { $Reason })))
         }
         elseif ($Reason -ceq 'no-stop-waiting') {
@@ -3441,6 +3481,8 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
         # THE LIST STARTS WITH ONE SENTENCE: "your '<line>' is recorded", the landed item deferral. Adding another line to it
         # takes away a stop the human relies on to learn of that line, so each addition is a decision of its own (the
         # reviewer session's ruling, 31 Dec), never a tidy-up.
+        # THE SECOND SENTENCE (the reviewer session's decision of 2027-01-01, 003 T028): "Specrew has not yet checked your
+        # line" is a note. It reports no loss and asks nothing of the human, so it never stops a turn.
         [AllowNull()][System.Collections.Generic.List[string]]$RecordedLines
     )
     $session = ([string]$SessionId).Trim()
@@ -3479,7 +3521,13 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
             # Feature 203 T006 (FR-026): each reason in its own words - what Specrew looked for, and what it took the message for.
             $readsAs = if ([string]$row.phrase -ceq 'allowance-reset') { 'a reset of a spent review allowance, and no review is paused waiting for one' } else { 'an answer to a review stop, and no review stop is waiting for one' }
             $detail = if ($row.PSObject.Properties['detail']) { ([string]$row.detail).Trim() } else { '' }
-            if ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-recorded') {
+            if ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-not-yet-checked') {
+                # 003 T028 (FR-109): the reviewer session's sentence, word for word.
+                $notYetLine = ('Specrew has not yet checked your line "{0}": this conversation is long and the check did not finish in time. Nothing is deferred yet, and nothing you wrote is lost. Specrew tries again by itself; there is nothing for you to do now.' -f $typed)
+                if ($null -ne $RecordedLines) { $RecordedLines.Add($notYetLine) }
+                $notYetLine
+            }
+            elseif ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-recorded') {
                 $recordedLine = ("Specrew: your '{0}' is recorded: {1}" -f $typed, $detail)
                 if ($null -ne $RecordedLines) { $RecordedLines.Add($recordedLine) }
                 $recordedLine
@@ -4373,6 +4421,8 @@ function Resolve-SpecrewAuthorizationSender {
     $result = [pscustomobject][ordered]@{ accepted = $false; sender = 'not-found'; peer_name = ''; peer_address = ''; reason = 'turn-not-found'; message = ''; record_uuid = '' }
     $root = [IO.Path]::GetFullPath($ProjectRoot)
     $turn = $null
+    # 003 T028 (FR-109): set when a bounded look-up ran out of its slice. Not a miss and not a failure of the record.
+    $lookupNotFinished = $false
     $anyRow = $null
     $firstRow = $null
     if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) {
@@ -4453,6 +4503,7 @@ function Resolve-SpecrewAuthorizationSender {
             $exactCitation = $TurnIdentity.Trim()
             $exactWholeSpared = $false
             $messageIdReachedRecord = $false
+            $cutsBefore = Get-SpecrewBoundedLookupCuts
             try {
                 foreach ($citation in $citations) {
                     $tailHeldCandidate = $false
@@ -4464,6 +4515,8 @@ function Resolve-SpecrewAuthorizationSender {
                                 continue
                             }
                         }
+                        # 003 T028 (FR-109): asked before a window is read, the whole file above all.
+                        Assert-SpecrewBoundedLookupTime
                         $read = Read-SpecrewCitedTypedTurn -ProjectRoot $root -HostKind $HostKind -TurnIdentity $citation -TranscriptPath ([string]$row.transcript_path) -MaxLines 100000000 -MaxBytes $window
                         if ($citation -cne $exactCitation -and $null -ne $read -and $null -ne $read.Turn) { $messageIdReachedRecord = $true }
                         # Round 1 of 203 iteration 002's review (finding-80a86c770ffb9e76): in a window that does not hold the
@@ -4488,6 +4541,10 @@ function Resolve-SpecrewAuthorizationSender {
                 }
             }
             catch { $turn = $null; $lookupFailed = $true }
+            # 003 T028 (FR-109): a cut anywhere below leaves this look-up not finished, whatever it had found by then. Read
+            # from the count of cuts, so that it holds even where the error was caught on its way up. Like a failure, it is
+            # not remembered and stores no proof (the two tests of $lookupFailed below).
+            if ((Get-SpecrewBoundedLookupCuts) -gt $cutsBefore) { $turn = $null; $lookupFailed = $true; $lookupNotFinished = $true }
             if ($null -eq $proved -and -not $lookupFailed -and -not $NoRecord -and $null -ne $turn -and $hitCitation -ceq $TurnIdentity.Trim()) {
                 $null = New-SpecrewCitedTurnProof -ProjectRoot $root -HostKind $HostKind -Citation $TurnIdentity.Trim() -TranscriptPath ([string]$row.transcript_path) -Turn $turn
             }
@@ -4498,6 +4555,12 @@ function Resolve-SpecrewAuthorizationSender {
     $rowHost = if ($null -ne $anyRow -and $anyRow.PSObject.Properties['host_kind']) { ([string]$anyRow.host_kind).Trim().ToLowerInvariant() } else { '' }
     $result | Add-Member -NotePropertyName host_kind -NotePropertyValue $(if ($rowHost) { $rowHost } else { ([string]$HostKind).Trim().ToLowerInvariant() })
     $result | Add-Member -NotePropertyName turn -NotePropertyValue $turn
+    if ($lookupNotFinished) {
+        # 003 T028 (FR-109): THE THIRD ANSWER. Not accepted, not refused, not 'turn-not-found'; nothing is stored for it.
+        $result.sender = 'not-checked'; $result.reason = 'lookup-not-finished'
+        $result.message = 'Specrew has not finished checking who typed this line: the conversation is long and the check ran out of its time.'
+        return $result
+    }
     $noPathHost = ($null -eq $turn -and $null -ne $anyRow -and $null -eq $row -and -not [string]::IsNullOrWhiteSpace($rowHost) -and $rowHost -cne 'claude')
     if ($noPathHost) {
         # Maintainer ruling 2026-11-12: a host whose hook input carries no transcript path (Copilot) cannot be checked; the
@@ -5240,14 +5303,31 @@ function Invoke-SpecrewItemDeferralLanding {
     # same words could stand in for it, and the line was written before the host had recorded it. -JustCapturedTurnIdentity
     # is the turn identity of that capture (the prompt step gives it; a turn end gives none): it is left waiting here
     # without a look-up, and the turn end lands it. Every other capture is handled as before.
+    #
+    # Feature 207 iteration 003 T028 (FR-109; the reviewer session's rulings of 2027-01-01): THE LOOK-UP RUNS INSIDE ONE TIME
+    # SLICE FOR THE WHOLE LANDING ($script:SpecrewItemDeferralLookupSliceMilliseconds; -LookupSliceMilliseconds is for the
+    # tests, which cut a look-up with a slice of zero instead of a clock). A look-up that runs out is not finished: the
+    # capture stays exactly as it is, neither landed nor refused, and the 30-minute clause is not reached; the journal gets
+    # one row with the outcome 'not-finished', and the human is told once, as a note, that the line is not yet checked.
+    # The writer's own check of the sender runs inside the same slice, and a cut there is not a refusal either.
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$ProjectRoot, [string]$NowUtc = ([DateTimeOffset]::UtcNow.ToString('o')),
-        [AllowNull()][AllowEmptyString()][string]$JustCapturedTurnIdentity = '')
+        [AllowNull()][AllowEmptyString()][string]$JustCapturedTurnIdentity = '',
+        [long]$LookupSliceMilliseconds = $script:SpecrewItemDeferralLookupSliceMilliseconds)
     $outcomes = [System.Collections.Generic.List[object]]::new()
     try {
         $root = [IO.Path]::GetFullPath($ProjectRoot)
         $store = Get-SpecrewItemDeferralRoot -ProjectRoot $root
         if (-not [IO.Directory]::Exists($store)) { return @() }
+        $script:SpecrewBoundedLookup = [pscustomobject]@{ Watch = [Diagnostics.Stopwatch]::StartNew(); LimitMs = [long]$LookupSliceMilliseconds; Cuts = 0 }
+        $notFinished = {
+            param([string]$Name, [string]$Typed, [string]$HostKind, [string]$SessionId)
+            (([pscustomobject][ordered]@{ fact = $Name; outcome = 'not-finished'; reason = 'the look-up ran out of its time slice'; decision_id = ''; recorded_at = $NowUtc }) | ConvertTo-Json -Compress) |
+                Add-Content -LiteralPath $journal -Encoding UTF8
+            $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $root -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = $Typed }) -EntryKey ('item-deferral-waiting:' + $Name) `
+                -HostKind $HostKind -SessionId $SessionId -Reason 'item-deferral-not-yet-checked' -Typed $Typed -NowUtc $NowUtc
+            $outcomes.Add([pscustomobject]@{ fact = $Name; outcome = 'pending'; reason = 'the check did not finish in time' }) | Out-Null
+        }
         $journal = Join-Path $store 'landings.jsonl'
         $landed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         if ([IO.File]::Exists($journal)) {
@@ -5267,6 +5347,10 @@ function Invoke-SpecrewItemDeferralLanding {
                 continue
             }
             $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $root -TurnIdentity (& $field 'turn_identity') -Purpose 'item deferral' -HostKind (& $field 'host_kind') -NoRecord
+            if ([string]$sender.reason -ceq 'lookup-not-finished') {
+                & $notFinished $name (& $field 'verdict_text') (& $field 'host_kind') (& $field 'session_id')
+                continue
+            }
             if (-not [bool]$sender.accepted -and [string]$sender.reason -ceq 'turn-not-found') {
                 $observed = $null
                 # Feature 207 E221: the capture's time is read as an instant. ConvertFrom-Json hands a "Z" time back as a date
@@ -5276,8 +5360,17 @@ function Invoke-SpecrewItemDeferralLanding {
                 if ($null -ne $observed -and ($now - $observed).TotalMinutes -lt 30) { $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the message is not recorded yet' }) | Out-Null; continue }
             }
             $outcome = 'landed'; $why = ''; $result = $null
+            $cutsBeforeWriter = Get-SpecrewBoundedLookupCuts
             try { $result = Write-SpecrewDeferDecisionEntry -ProjectRoot $root -CapturePath $file -NowUtc $NowUtc }
             catch { $outcome = 'refused'; $why = (([string]$_.Exception.Message) -replace '^defer-entry-refused:', '') }
+            # 003 T028 (FR-109): the writer checks the sender again. A refusal that came with a cut of that check is not a
+            # refusal: the capture stays, and the next run tries again. Told apart by a count of cuts taken before and after
+            # the writer runs, not by the writer's reason: its words for a sender it could not accept are the same whether
+            # the check was cut or the human did not type the line. A refusal in a run with no cut stays a refusal.
+            if ($outcome -ceq 'refused' -and (Get-SpecrewBoundedLookupCuts) -gt $cutsBeforeWriter) {
+                & $notFinished $name (& $field 'verdict_text') (& $field 'host_kind') (& $field 'session_id')
+                continue
+            }
             # Feature 207 E211: a ledger another writer held past the writer's tries is not a refusal. The capture stays as it is,
             # unjournaled, for the next landing.
             if ($outcome -ceq 'refused' -and $why -clike 'defer-entry-busy:*') {
@@ -5307,6 +5400,7 @@ function Invoke-SpecrewItemDeferralLanding {
         }
     }
     catch { $null = $_ }
+    finally { $script:SpecrewBoundedLookup = $null }
     return $outcomes.ToArray()
 }
 
