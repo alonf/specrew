@@ -785,12 +785,19 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   lines of its parse and between the records of its walk; a look-up that runs out is not finished, a third
   answer that is never an acceptance, a refusal or "turn not found", with nothing remembered and no proof
   stored; the human is told once, as a note. The turn-end check's own reading of a very large file is not
-  bounded by this, and the read of the file's lines itself cannot be interrupted.
+  bounded by this, and the read of the file's lines itself cannot be interrupted. The sentence first quoted the
+  typed line in double quotes and was said again at every hook run; corrected to single quotes, with a census
+  of the sentences through the dispatcher's own delivery test (DRIFT-024).
 - **003 T029** [US5] [Owner: Implementer] [Capacity: 0.5] **A capture that can never be checked is set aside by
   Specrew itself.** Failing test first: such a capture is set aside after the agreed number of tries or time, the
   human gets one plain line that nothing was deferred and to type the line again, and no later hook run stalls on
   it. The threshold, with its reason, and the sentence go to the reviewer session before they are built. Verify:
-  the new cases, the authority and handover suites, the structural set. (Trace: FR-110)
+  the new cases, the authority and handover suites, the structural set. (Trace: FR-110) **As built**
+  (DRIFT-025): three hook runs in which the capture's own look-up ran out of the slice, counted from the rows
+  of the landing's journal, one named value; then the capture is set aside as a refused one is, and the human
+  is told once, in an ordinary line, to type the line again and, if that also fails, to start a fresh session
+  and type it there. A capture reached after an earlier one had used the slice is not counted. Several
+  captures waiting on one long conversation clear one after the other, which is recorded as a limit.
 - **003 T030** [US5] [Owner: Implementer] [Capacity: 0.5] **The marker comes first.** Failing tests first: a
   provider that hangs after printing its marker, stopped by the dispatcher, still gets that marker to the host
   and nothing else of its output; one queued line keeps its hook output intact. Fix: the provider prints the

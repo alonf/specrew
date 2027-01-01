@@ -164,3 +164,19 @@ They are recorded here when measured.
   of `db419cace` with its own home, the suite exit 0 with no failing line (there it runs its cases in two forced
   time zones, as it did before this task). In the hours of this task no turn end of the crew's session was judged
   by the turn-end check (DRIFT-023).
+- **The repeated note of T028 (DRIFT-024) and T029, run on 2027-01-01**, red first, every run with a temporary
+  home. In the crew's scratch clone on the same changes as commits, the text of each changed file compared with
+  the project's commits. The note: `tests/unit/not-recorded-report.Tests.ps1` 3 red of 65 and
+  `tests/unit/item-deferral-real-order.tests.ps1` 1 red of 115 on the changes of `7b1ddd97d`; 65 of 65 and 115
+  of 115 on those of `ce82d9471`. T029: 8 red of 126 and 1 red of 65 on the changes of `1b9299ca0`; 126 of 126
+  and 65 of 65 on those of `d189cfc1a`. There too, on the last: the 34 hook and handover suites, the 24
+  neighbours of the authority store, the 16 suites of the structural set and
+  `tests/integration/timestamp-read.tests.ps1`, which calls the dispatcher's delivery test, 75 of 75. On the
+  project's committed tree at `d189cfc1a`: those 75, green of 75. In the review layout at `d189cfc1a`, one lane after the
+  other, with a redirected home, all exit 0: `f207-i002-walk` 515 seconds of 1500, `f207-i002-walk-older` 486 of 1500 and `f207-i002-walk-moved` 496 of 1320. The home hook files were hashed before and after every
+  run: unchanged. The Linux subset, since the census reads two product files by path: in WSL, in a fresh copy of
+  `d189cfc1a` with its own home, `tests/unit/not-recorded-report.Tests.ps1` 65 of 65 and
+  `tests/unit/item-deferral-real-order.tests.ps1` exit 0 with no failing line. Not run locally: the five suites
+  that start real host programs, the public review command's suite, and any Codex run. An earlier form of T029,
+  with its sentence in double quotes, was green in the scratch clone and was not landed. In the hours of this
+  work no turn end of the crew's session was judged by the turn-end check (DRIFT-023).

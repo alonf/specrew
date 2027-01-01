@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 23
-**Resolution rate**: 91% (21/23 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023, records; DRIFT-002 by the plan
+**Total drift events**: 25
+**Resolution rate**: 92% (23/25 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-025, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the maintainer's decision)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -1051,7 +1051,8 @@ DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the mai
   that is cut is not kept. The journal of the landing gets one row with the outcome `not-finished` for each run
   that ran out, which is what T029 will count.
 - **What the human is told**: once for a capture, however many runs run out, in the sentence the reviewer
-  session ruled: "Specrew has not yet checked your line "<the typed line>": this conversation is long and the
+  session ruled (as first ruled; the quotes around the typed line became single quotes by DRIFT-024): "Specrew
+  has not yet checked your line "<the typed line>": this conversation is long and the
   check did not finish in time. Nothing is deferred yet, and nothing you wrote is lost. Specrew tries again by
   itself; there is nothing for you to do now." It is a note and never stops a turn (the reviewer session's
   decision, 2027-01-01, written with its date in the comment of the list of recorded lines).
@@ -1081,6 +1082,68 @@ DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the mai
 - **Class closure**: CLOSED for a landing whose look-up holds the hook run past its slice, by the cases above.
   Open beside it and named where they live: a capture that can never be checked is set aside by T029; the
   turn-end check's own reading is DRIFT-022; the turn token after a cut message step is on the bug list.
+
+### DRIFT-024 — 003 T028: the not-yet-checked note was said again at every hook run, because its sentence quoted the typed line in double quotes (records, iteration 3)
+
+- **What was wrong**: found by the CI speed crew on `9d089ca27`, on a project of about 400 MB with the hook
+  output of one turn lost: the note T028 added, ruled to be said once for a capture, was shown at a turn end, at
+  the next message and at the next turn end. The store marks a line as said when it composes it; the dispatcher
+  then decides whether the line reached the human by looking, in what it delivered, for the typed phrase in
+  single quotes, and puts a line it does not find back, to be said again. Every other sentence of the store's
+  function quotes the phrase so. The new one quoted it in double quotes, so it was put back after each showing.
+  A capture that never landed would have had the note at every message and every turn end.
+- **How it got through**: the root is the wording: the reviewer session ruled the sentence with the typed line in
+  double quotes (its own account, 2027-01-01), and the crew built it so without reading the dispatcher's test.
+  The cause it was not caught is the missing case: no case passed a sentence through that test, and T028's
+  cases read the sentence from the store's function alone.
+- **The fix** (`ce82d9471`; the test first in `7b1ddd97d`, red in 3 of 65 and 1 of 115): the sentence has the typed
+  line in single quotes (the reviewer session's ruling, 2027-01-01); its words are otherwise the same. The
+  dispatcher's rule is not changed.
+- **The case that was missing** (`tests/unit/not-recorded-report.Tests.ps1`, case 13): a census. The list of
+  sentences is held against the store's own function, read as a syntax tree: every reason the function names
+  has a sentence in the list, and the list has one sentence for each branch of the function. Each is composed
+  by the store and handed to the dispatcher's own function as delivered, and none may be put back; with nothing
+  delivered all are put back, so the case can fail. A sentence added to the function without a row in the list
+  turns the case red, and so does one that quotes the phrase another way. Case 13b: the note across three hook
+  runs is said in the first and not in the two after it.
+- **Seen beside it, and not changed**: the dispatcher looks for the phrase anywhere in what it delivered, so
+  one delivered line stands for another row with the same phrase. A typed line that itself holds a single quote
+  does not break the search, by the code; no case was built for that. Several sentences quote the typed text
+  and not the phrase the dispatcher looks for; where the crew opened the writer the two are the same or the
+  sentence holds both, and the other writers were not opened.
+- **Class closure**: CLOSED for a sentence of the not-recorded journal that the dispatcher cannot recognise as
+  delivered, by the census, which holds the next sentence too.
+
+### DRIFT-025 — 003 T029: a typed deferral whose look-up ran out of its slice in three hook runs is set aside, and the human is told how to defer it after all (records, iteration 3)
+
+- **What was wrong**: after T028 (DRIFT-023) a look-up that runs out leaves the capture waiting. A capture on a
+  conversation too long to read inside the slice would wait for ever and use the slice at every hook run.
+- **The fix** (`d189cfc1a`; the test first in `1b9299ca0`, red in 8 of 126 and 1 of 65): the landing counts,
+  from the rows of its own journal, the runs in which a capture's look-up ran out. On the third it sets the
+  capture aside as a refused capture is: the file is renamed, the journal gets a `refused` row, nothing is
+  deferred, and a later run does not try it again. The number is one named value of three (the reviewer
+  session's ruling, 2027-01-01). Only `scripts/internal/bootstrap/HumanAuthorityStore.ps1` changed.
+- **Only runs in which the capture's own look-up ran out count** (the crew's choice, accepted by the reviewer
+  session, 2027-01-01): a run that left the capture for another reason writes no such row. The clock is one for
+  all the captures of a run, so a capture reached after an earlier one had used the slice was cut without
+  having been tried. It now waits with no row and is told the not-yet-checked note, so a line is never set
+  aside without having been tried. T028's own case cuts one capture in three runs, each for a point of its own;
+  it lifts the number inside its own process, with a comment, and its 18 assertions are as they were.
+- **What the human is told**: once, as an ordinary line and not a note, in the sentence the reviewer session
+  ruled: "Specrew could not check your line '<the typed line>' in this long conversation, so nothing was
+  deferred. Nothing you wrote is lost. To defer it, type the line again; if that also fails, start a fresh
+  session in this project (not a resumed one) and type it there." The census of DRIFT-024 holds it.
+- **When the set-aside is reached** (read from the code by the CI speed crew, whose run on `9d089ca27` shows
+  it): a line whose hook output was lost once normally lands by the end of the next turn, while it is still in
+  the last two megabytes of the conversation file, because a later marker in the file lets the look-up accept
+  it from the tail. Three runs that run out need later outputs lost too, or more than two megabytes written
+  after the line.
+- **A limit, recorded and not changed** (the reviewer session, 2027-01-01): with several captures waiting on
+  the same long conversation, the one in front takes the slice for three runs before the next is tried, so N
+  such captures take up to three times N hook runs to clear, each with up to 15 seconds more in the handover
+  step. If a project shows it, the cure is an order in which the capture that ran out goes to the back.
+- **Class closure**: CLOSED for a capture that waits for ever on a look-up that cannot finish, by the cases in
+  `tests/unit/item-deferral-real-order.tests.ps1`. The limit above is open and named.
 
 <!--
   Every new ### DRIFT-... event includes:
