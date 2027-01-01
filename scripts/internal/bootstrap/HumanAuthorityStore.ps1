@@ -228,6 +228,10 @@ function New-SpecrewCitedTurnEntryTemplate {
             record_origin_kind = $recordOriginKind; record_is_meta = (& $prop $o 'isMeta') }
         $(if ($recordOriginKind -ceq 'peer') { [ordered]@{ record_peer_name = [string](& $prop $entryOrigin 'name'); record_peer_address = [string](& $prop $entryOrigin 'from') } })
     )
+    # Feature 207 iteration 003 T033 (FR-114): the text as the transcript holds it, kept only when it differs from the turn's
+    # text by blanks or line breaks at its two ends and by nothing else. A workshop receipt written before T033 has its hash.
+    $textAsHeld = @($rp.parts) -join "`n"
+    if ($textAsHeld -cne [string]$formatted.text -and $textAsHeld.Trim() -ceq [string]$formatted.text) { $parts += [ordered]@{ text_as_held = $textAsHeld } }
     $props = [ordered]@{}
     foreach ($part in $parts) { if ($null -ne $part) { foreach ($field in $part.GetEnumerator()) { $props[$field.Key] = $field.Value } } }
     $turn = [pscustomobject]$props
@@ -4741,7 +4745,7 @@ function Test-SpecrewAuthorizationRecordSender {
         # this process. It reads only the turn's host and text and the record's kind, text, hash and answer fields, so those
         # are its key; a workshop Stop asked it eight times for one record and turn, each reading the turn's approval form.
         $bindGet = { param($o, $n) if ($o -is [System.Collections.IDictionary]) { [string]$o[$n] } elseif ($o.PSObject.Properties[$n]) { [string]$o.$n } else { '' } }
-        $bindingKey = 'binding|' + (@((& $bindGet $sender.turn 'host'), (& $bindGet $sender.turn 'text'), (& $bindGet $Record 'fact_type'), (& $bindGet $Record 'to_boundary'),
+        $bindingKey = 'binding|' + (@((& $bindGet $sender.turn 'host'), (& $bindGet $sender.turn 'text'), (& $bindGet $sender.turn 'text_as_held'), (& $bindGet $Record 'fact_type'), (& $bindGet $Record 'to_boundary'),
                 (& $bindGet $Record 'proposal_id'), (& $bindGet $Record 'response_hash'), (& $bindGet $Record 'verdict_text'), (& $bindGet $Record 'answer')) -join [char]0)
         if ($script:SpecrewSenderLookupMemo.ContainsKey($bindingKey)) { $binding = [bool]$script:SpecrewSenderLookupMemo[$bindingKey] }
         else {
@@ -4808,7 +4812,9 @@ function Test-SpecrewAuthorizationRecordMatchesTurn {
         ($factType -ceq '' -or $factType -ceq 'workshop-repair')) {
         if (@($recordKinds).Count -gt 0 -and @($recordKinds) -cnotcontains $turnKind) { return $false }
         $sha = { param([string]$t) ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($t)))).ToLowerInvariant() }
-        foreach ($candidate in @($turnText, $turnText.Trim(), $own, $own.Trim())) { if ((& $sha $candidate) -ceq $recordHash) { return $true } }
+        # T033 (FR-114): and the message as its own transcript record holds it, blanks at the two ends included.
+        $asHeld = [string](& $get $Turn 'text_as_held')
+        foreach ($candidate in @($turnText, $turnText.Trim(), $own, $own.Trim()) + @(if ($asHeld) { $asHeld })) { if ((& $sha $candidate) -ceq $recordHash) { return $true } }
         return $false
     }
     $answer = [string](& $get $Record 'answer')

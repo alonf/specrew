@@ -488,7 +488,7 @@
     },
     {
       "path": "scripts/workshop-authority-store.ps1",
-      "sha256": "2e8c27a96c5ab43e4e2e5442af673d890041f844d8eafc4c0d9fad17e57a7674"
+      "sha256": "47b5637650e31f38ff4403c2ebb6526acbb4324156843bab8afa64ee24fac88f"
     },
     {
       "path": "squad-templates/agents/implementer/charter.md",

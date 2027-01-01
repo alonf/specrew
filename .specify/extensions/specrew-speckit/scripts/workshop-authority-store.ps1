@@ -1487,7 +1487,10 @@ function Write-SpecrewWorkshopAuthorityReceipt {
             $phase = 'workshop-skip'; $lens = ''
             $authority = [pscustomobject]@{ confirmation = 'human-skipped'; confirmation_scope = 'explicit-workshop-skip' }
         }
-        $responseHash = Get-SpecrewWorkshopAuthorityHash -Text $Response
+        # Feature 207 iteration 003 T033 (FR-114): the reply without blanks and line breaks at its two ends, the form in which
+        # the cited message is read when the receipt is used. Nothing inside the text changes.
+        $responseHash = Get-SpecrewWorkshopAuthorityHash -Text $Response.Trim()
+        $untrimmedHash = Get-SpecrewWorkshopAuthorityHash -Text $Response
         # T020 (FR-031, DA-4; B4F-130): which lenses this reply answers. Normally the open one. A delegation in one of
         # the exact wide forms answers every lens still open on the confirmed agenda, the open one first; lenses added
         # to the agenda later are not covered. The walk recorded one lens for "you decide the remaining lenses", and
@@ -1525,7 +1528,7 @@ function Write-SpecrewWorkshopAuthorityReceipt {
             }
             if (-not [string]::IsNullOrWhiteSpace($MessageId)) { $record['message_id'] = [string]$MessageId }
             if (-not [string]::IsNullOrWhiteSpace($TurnIdentity)) { $record['turn_identity'] = $TurnIdentity.Trim() }
-            if ($skipsWorkshop) { $record['response_text'] = $Response }
+            if ($skipsWorkshop) { $record['response_text'] = $Response.Trim() }
             if ($wideDelegation) { $record['delegation_breadth'] = 'remaining-lenses' }
             if ($unchecked) { $record['question_check'] = $unchecked }
             if ($phase -eq 'lens' -and [string]$authority.confirmation -ceq 'human-confirmed' -and (Test-SpecrewWorkshopReviewerPick -Response $Response -Question $(if ($question.PSObject.Properties['question']) { [string]$question.question } else { '' }))) { $record['answer_kind'] = 'reviewer-pick' }
@@ -1577,7 +1580,8 @@ function Write-SpecrewWorkshopAuthorityReceipt {
             # that turn's id.
             $usedFor = $null
             foreach ($existingRecord in $existingRecords) {
-                if ([string]$existingRecord.response_hash -cne $responseHash) { continue }
+                # T033: a row written before it holds the hash of the untrimmed reply, and is the same message all the same.
+                if ([string]$existingRecord.response_hash -cnotin @($responseHash, $untrimmedHash)) { continue }
                 $sameMessage = (-not [string]::IsNullOrWhiteSpace($MessageId) -and $existingRecord.PSObject.Properties['message_id'] -and [string]$existingRecord.message_id -ceq $MessageId) -or
                     (-not [string]::IsNullOrWhiteSpace($TurnIdentity) -and $existingRecord.PSObject.Properties['turn_identity'] -and [string]$existingRecord.turn_identity -ceq $TurnIdentity.Trim())
                 if (-not $sameMessage) { continue }
@@ -1600,7 +1604,7 @@ function Write-SpecrewWorkshopAuthorityReceipt {
                         if ([string]$existingRecord.lens -ceq [string]$candidate.lens -and [string]$existingRecord.phase -ceq [string]$candidate.phase -and
                             [string]$existingRecord.feature_ref -ceq [string]$candidate.feature_ref -and
                             $existingRecord.PSObject.Properties['message_id'] -and [string]$existingRecord.message_id -ceq [string]$MessageId -and
-                            [string]$existingRecord.response_hash -ceq [string]$candidate.response_hash) { $held = $existingRecord }
+                            [string]$existingRecord.response_hash -cin @([string]$candidate.response_hash, $untrimmedHash)) { $held = $existingRecord }
                     }
                 }
                 else {
@@ -1610,7 +1614,7 @@ function Write-SpecrewWorkshopAuthorityReceipt {
                         if ([string]$existingRecord.lens -ceq [string]$candidate.lens -and [string]$existingRecord.phase -ceq [string]$candidate.phase -and
                             [string]$existingRecord.feature_ref -ceq [string]$candidate.feature_ref) { $lensNewest = $existingRecord }
                     }
-                    if ($null -ne $lensNewest -and [string]$lensNewest.response_hash -ceq [string]$candidate.response_hash -and
+                    if ($null -ne $lensNewest -and [string]$lensNewest.response_hash -cin @([string]$candidate.response_hash, $untrimmedHash) -and
                         [string]$lensNewest.question_hash -ceq [string]$candidate.question_hash -and [string]$lensNewest.confirmation -ceq [string]$candidate.confirmation) { $held = $lensNewest }
                 }
                 if ($null -ne $held) { if ($baseId -ceq $receiptId) { $openExisting = $held }; continue }
