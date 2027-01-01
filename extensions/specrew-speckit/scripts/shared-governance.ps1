@@ -4695,6 +4695,49 @@ function Get-SpecrewMirrorMetadataValue {
     return $null
 }
 
+function Get-SpecrewIterationBeforeRelease {
+    # Feature 207 iteration 003 T011 (FR-082): THE ONE READER of what a plan says about a release. The line is
+    #     **Before a Release**: yes | no                       in the iteration's own plan.md
+    #     **Before a Release (iteration NNN)**: yes | no       in the feature's plan.md, one for each iteration
+    # An iteration is NOT before a release only when a line says no and no line for it says anything else. A plan that does
+    # not say, a line that is not filled in or cannot be read, and two lines that disagree are before a release: that is
+    # the stricter rule, and how a project behaved before this line existed. Lines in a comment or a code block are not
+    # statements. Reads files only; never throws.
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$FeatureRef,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$IterationNumber
+    )
+    $values = [System.Collections.Generic.List[string]]::new()
+    if (-not [string]::IsNullOrWhiteSpace($FeatureRef) -and -not [string]::IsNullOrWhiteSpace($IterationNumber)) {
+        $featureDirectory = Join-Path $ProjectRoot ('specs/' + (Split-Path -Leaf $FeatureRef))
+        $named = '[ \t]*\(iteration[ \t]+' + [regex]::Escape($IterationNumber) + '\)'
+        foreach ($source in @(
+                @{ Path = (Join-Path $featureDirectory ('iterations/{0}/plan.md' -f $IterationNumber)); Label = '(?:' + $named + ')?' },
+                @{ Path = (Join-Path $featureDirectory 'plan.md'); Label = $named })) {
+            try {
+                if (-not [System.IO.File]::Exists($source.Path)) { continue }
+                $text = [System.IO.File]::ReadAllText($source.Path) -replace "`r`n", "`n"
+                $text = [regex]::Replace($text, '(?s)<!--.*?-->', '')
+                $text = [regex]::Replace($text, '(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$', '')
+                foreach ($match in [regex]::Matches($text, '(?mi)^\*\*Before a Release' + $source.Label + '\*\*:[ \t]*(?<value>[^\n]*)$')) {
+                    $values.Add($match.Groups['value'].Value.Trim().ToLowerInvariant()) | Out-Null
+                }
+            }
+            catch { $values.Add('') | Out-Null }
+        }
+    }
+    $stated = @($values | Where-Object { $_ -cin @('yes', 'no') }).Count -gt 0
+    $before = $values.Count -eq 0 -or @($values | Where-Object { $_ -cne 'no' }).Count -gt 0
+    $asks = 'a product change after the last review round asks for another round.'
+    $sentence = if (-not $before) { 'Iteration {0} is not before a release: its review can be signed off with fixes that no review round has seen, each one named.' -f $IterationNumber }
+    elseif ($stated) { 'Iteration {0} is before a release: {1}' -f $IterationNumber, $asks }
+    else { 'The plan does not say whether iteration {0} is before a release, so it is treated as before a release: {1}' -f $IterationNumber, $asks }
+    return [pscustomobject][ordered]@{ BeforeRelease = $before; Stated = $stated; Sentence = $sentence }
+}
+
 function Resolve-SpecrewCrossingMirrorPaths {
     [CmdletBinding()]
     param(

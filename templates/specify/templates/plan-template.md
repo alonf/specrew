@@ -111,6 +111,17 @@
 - Strongest-class routing enforcement details and requested-versus-effective execution evidence remain deferred until the routed lens execution path exists.
 - Quality-drift comparison, mixed-stack override workflows, and reference-implementation checks remain deferred unless the approved slice explicitly includes them.
 
+## Before a release
+
+<!--
+  REQUIRED. One line for each iteration, yes or no; the plan approval shows it.
+  yes: a release is cut from the iteration, so a product change after its last review round asks for another round.
+  no: its review can be signed off with recorded fixes that no round has seen; the next review starts with them.
+  A plan that does not say is treated as yes.
+-->
+
+**Before a Release (iteration 001)**: [yes or no]
+
 ## Review budget
 
 <!--

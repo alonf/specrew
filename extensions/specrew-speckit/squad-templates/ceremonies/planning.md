@@ -114,7 +114,9 @@ If the plan is over capacity, record the explicit defer recommendation against t
 
 Write or update `iterations/NNN/plan.md` with:
 
-- metadata (`Schema`, `Status`, `Capacity`, `Started`, `Completed`)
+- metadata (`Schema`, `Status`, `Capacity`, `Started`, `Completed`, `Before a Release`)
+- `**Before a Release**: yes` when a release is cut from this iteration, `no` when it is not. The plan approval shows it.
+  With `no`, the review can be signed off with recorded fixes that no round has seen. A plan that does not say is `yes`
 - the task table
 - an `## Effort Model` section that snapshots the current iteration-config values
 - a `## Phase Baseline` section for planning, discovery/spikes, implementation, review, and expected rework

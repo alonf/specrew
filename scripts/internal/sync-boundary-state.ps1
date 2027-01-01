@@ -825,6 +825,14 @@ function Sync-SpecrewPendingVerdictStopArtifact {
         }
         catch { $null = $_ }
     }
+    # Feature 207 iteration 003 T011 (FR-082): the plan approval shows whether the iteration is before a release, which
+    # decides what its review sign-off will ask.
+    if ($toMarkerBoundary -ceq 'plan' -and (Get-Command -Name 'Get-SpecrewIterationBeforeRelease' -ErrorAction SilentlyContinue)) {
+        $planIteration = if ([string]::IsNullOrWhiteSpace([string]$SessionState.iteration_number)) { '001' } else { [string]$SessionState.iteration_number }
+        $releaseStatement = Get-SpecrewIterationBeforeRelease -ProjectRoot $ProjectRoot -FeatureRef ([string]$SessionState.feature_ref) -IterationNumber $planIteration
+        $lines.Add(('Before a release line (include it verbatim in the packet''s What Needs Your Review): {0}' -f $releaseStatement.Sentence)) | Out-Null
+        $lines.Add('') | Out-Null
+    }
     # Feature 207 iteration 002 T006 follow-up: at the review sign-off, the count of findings the human closed by a typed
     # defer or drop line, as the sign-off gate of this same run read it from the campaign's finding ledger. Absent when there
     # is none, and when the gate did not run.

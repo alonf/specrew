@@ -404,7 +404,7 @@
     },
     {
       "path": "scripts/scaffold-iteration-plan.ps1",
-      "sha256": "bff22f38dbcd353b850f0e2f1b9525ee8e13b8475dadb621020fc5350365ad8d"
+      "sha256": "ae18aa3e3c230bf2401424e9007fdaa5a2bdc73eccbdd34d5af2eb56d261c37b"
     },
     {
       "path": "scripts/scaffold-retro-artifact.ps1",
@@ -420,7 +420,7 @@
     },
     {
       "path": "scripts/shared-governance.ps1",
-      "sha256": "1b1b713dac5804a8010b63db1dcd70e741a9369123ed7db241cae5b319b22800"
+      "sha256": "aec9ebbde7cedba4bfe59fe072d1f93e34d6224cc845b008d1fce4381a33d9eb"
     },
     {
       "path": "scripts/specrew-bootstrap-provider.ps1",
@@ -512,7 +512,7 @@
     },
     {
       "path": "squad-templates/ceremonies/planning.md",
-      "sha256": "40b854a055ca1a6921b7582999b03d2d87377aecdab9a07adae492a8f380fd6d"
+      "sha256": "0b5ff248318a4a91608fcf60b261d96259e4035eb89f63d629fab3b42cbb937b"
     },
     {
       "path": "squad-templates/ceremonies/README.md",

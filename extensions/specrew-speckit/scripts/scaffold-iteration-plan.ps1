@@ -455,6 +455,9 @@ $phaseRows = @(
     '| Rework | TBD | Expected needs-work buffer if review finds gaps |'
 )
 
+# Feature 207 iteration 003 T011 (FR-082): what the feature plan says for this iteration, or yes, the stricter rule.
+$beforeRelease = if ((Get-SpecrewIterationBeforeRelease -ProjectRoot $projectRoot -FeatureRef (Split-Path -Leaf $specDirectory) -IterationNumber $IterationNumber).BeforeRelease) { 'yes' } else { 'no' }
+
 $planContent = @"
 # Iteration Plan: $IterationNumber (Stub)
 
@@ -464,6 +467,7 @@ $planContent = @"
 **Capacity**: 0/$($iterationConfig.capacity_per_iteration) $($iterationConfig.effort_unit)
 **Started**: $startedDate
 **Completed**:
+**Before a Release**: $beforeRelease
 
 <!--
   Validator schema (canonical, enforced by validate-governance.ps1):
@@ -475,6 +479,9 @@ $planContent = @"
   - Task Status (in the Tasks table) MUST be one of:
       planned | in-progress | done | needs-rework | deferred | blocked
     (Note ``in-progress`` uses a hyphen, not an underscore. ``done`` not ``completed``.)
+  - Before a Release MUST be ``yes`` or ``no``, and the plan approval shows it. ``yes``: a release is cut from this
+    iteration, so a product change after the last review round asks for another round. ``no``: the review can be
+    signed off with recorded fixes that no round has seen; the next review starts with them.
 -->
 
 ## Scope Summary
