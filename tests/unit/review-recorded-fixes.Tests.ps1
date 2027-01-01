@@ -129,3 +129,114 @@ Describe 'Feature 207 iteration 003 T013: the crew records which commit fixed a 
         $refused | Should -Match '--record-fix <finding-id> --commit <commit>'
     }
 }
+
+Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes when the iteration is not before a release (FR-083, FR-086, FR-087)' {
+    # One round, then fixes, then the sign-off; the next review checks the fixes. Only when the plan says that no release
+    # is cut from the iteration, and only when every blocking and major finding is fixed by a recorded commit, deferred or
+    # dropped. Before a release nothing changes: a fix asks for a round.
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+
+        # One round over a plan that says $Before ('yes', 'no', or '' for a plan that does not say).
+        function script:New-ForwardCase([string]$Name, [string]$Before = 'no', [string]$Kind = 'findings', [int]$Budget = 3, [string]$Severity = '', [string]$Place = '') {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+            $line = if ($Before) { "**Before a Release**: $Before`n" } else { '' }
+            [IO.File]::WriteAllText((Join-Path $repo.root 'specs/001-demo/iterations/007/plan.md'), "# Iteration Plan: 007`n`n**Status**: executing`n$line", $script:Utf8)
+            script:Invoke-StopGit $repo.root @('add', '-A'); script:Invoke-StopGit $repo.root @('commit', '-qm', 'plan')
+            script:Set-StopBudgetGrant -Repo $repo -Total $Budget
+            if ($Severity -or $Place) {
+                $severityNow = $Severity; $placeNow = $Place
+                $round = script:Invoke-StopNamingRound -Repo $repo -RunId 'run-forward-1' -Without -Also { param($p) if ($severityNow) { $p.findings[0].severity = $severityNow }; if ($placeNow) { $p.findings[0].location = $placeNow } }.GetNewClosure()
+            }
+            else { $round = script:Invoke-StopRound -Repo $repo -RunId 'run-forward-1' -Kind $Kind }
+            return [pscustomobject]@{ repo = $repo; round = $round; open = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId) }
+        }
+        function script:Add-ForwardFix($Case, [int]$Index = 0) {
+            $added = Add-ReviewCampaignFindingFix -RepoRoot $Case.repo.root -StoreRoot $Case.repo.store -CampaignId $script:CampaignId -FindingId ([string]$Case.open[$Index].finding_id) -Commit 'HEAD'
+            $added.written | Should -BeTrue -Because $added.message
+        }
+        function script:Add-ForwardRecord($Case) {
+            [IO.File]::WriteAllText((Join-Path $Case.repo.root 'specs/001-demo/iterations/007/review.md'), "# Review`n`nDone.`n", $script:Utf8)
+            script:Invoke-StopGit $Case.repo.root @('add', '-A'); script:Invoke-StopGit $Case.repo.root @('commit', '-qm', 'review record')
+        }
+    }
+
+    It 'opens after a recorded fix of a <Severity> finding, and after the review record is committed' -ForEach @(@{ Severity = 'major' }, @{ Severity = 'blocking' }) {
+        $case = script:New-ForwardCase -Name "forward-$Severity" -Severity $Severity
+        script:Add-StopFix -Repo $case.repo -Number 1
+        script:Add-ForwardFix $case
+        $packet = script:Get-StopSignoff -Repo $case.repo
+        $packet.gate_allows | Should -BeTrue -Because ('{0}: {1}' -f $packet.reason, $packet.message)
+        $packet.reason | Should -BeExactly 'fixed-after-the-round'
+        $packet.message | Should -Match 'no review round has seen'
+        script:Add-ForwardRecord $case
+        (script:Get-StopSignoff -Repo $case.repo).reason | Should -BeExactly 'fixed-after-the-round'
+    }
+
+    It 'asks for a round, as today, when the plan <Case>' -ForEach @(@{ Case = 'says before a release'; Before = 'yes' }, @{ Case = 'does not say'; Before = '' }) {
+        $fixture = script:New-ForwardCase -Name ('forward-before-' + $Before.Length) -Before $Before
+        script:Add-StopFix -Repo $fixture.repo -Number 1
+        script:Add-ForwardFix $fixture
+        $packet = script:Get-StopSignoff -Repo $fixture.repo
+        $packet.gate_allows | Should -BeFalse
+        $packet.reason | Should -BeExactly 'latest-result-not-current'
+        $packet.message | Should -Not -Match '--record-fix'
+    }
+
+    It 'a finding with no deferral, no drop and no recorded fix holds it, and the message says what is missing' {
+        $case = script:New-ForwardCase -Name 'forward-unrecorded' -Kind 'two-findings'
+        script:Add-StopFix -Repo $case.repo -Number 1
+        script:Add-ForwardFix $case 0
+        $packet = script:Get-StopSignoff -Repo $case.repo
+        $packet.gate_allows | Should -BeFalse
+        $packet.reason | Should -BeExactly 'latest-result-not-current'
+        $packet.message | Should -Match ([regex]::Escape('specrew review --record-fix {0} --commit <commit>' -f [string]$case.open[1].finding_id))
+        $packet.message | Should -Not -Match ([regex]::Escape('--record-fix ' + [string]$case.open[0].finding_id))
+        script:Add-StopTypedDecision -Repo $case.repo -FindingId ([string]$case.open[1].finding_id) -Destination 'the next release'
+        (script:Get-StopSignoff -Repo $case.repo).reason | Should -BeExactly 'fixed-after-the-round' -Because 'one is fixed and the human deferred the other'
+    }
+
+    It 'the crew''s claim alone, with no file changed since the round, does not open it' {
+        $case = script:New-ForwardCase -Name 'forward-claim' -Place 'the lookup as a whole'
+        script:Add-ForwardFix $case
+        (script:Get-StopSignoff -Repo $case.repo).gate_allows | Should -BeFalse
+    }
+
+    It 'a last run that is <Kind> does not open it' -ForEach @(@{ Kind = 'partial' }, @{ Kind = 'violated' }) {
+        $case = script:New-ForwardCase -Name "forward-$Kind" -Kind $Kind
+        script:Add-StopFix -Repo $case.repo -Number 1
+        for ($i = 0; $i -lt $case.open.Count; $i++) { script:Add-ForwardFix $case $i }
+        (script:Get-StopSignoff -Repo $case.repo).gate_allows | Should -BeFalse
+    }
+
+    It 'a change after a round that left nothing open is covered the same way' {
+        $case = script:New-ForwardCase -Name 'forward-clean' -Kind 'clean'
+        script:Add-StopFix -Repo $case.repo -Number 1
+        $packet = script:Get-StopSignoff -Repo $case.repo
+        $packet.gate_allows | Should -BeTrue -Because ('{0}: {1}' -f $packet.reason, $packet.message)
+        $packet.reason | Should -BeExactly 'fixed-after-the-round'
+    }
+
+    It 'the stop of a spent budget closes once every open finding has a recorded fix, and only when the iteration is not before a release' {
+        foreach ($before in @('no', 'yes')) {
+            $case = script:New-ForwardCase -Name "forward-stop-$before" -Before $before -Budget 2
+            script:Add-StopFix -Repo $case.repo -Number 1
+            $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-forward-2' -Kind still-open
+            Get-ReviewCampaignOpenStop -StoreRoot $case.repo.store -CampaignId $script:CampaignId | Should -Not -BeNullOrEmpty
+            script:Add-StopFix -Repo $case.repo -Number 2
+            script:Add-ForwardFix $case
+            $stop = Get-ReviewCampaignOpenStop -StoreRoot $case.repo.store -CampaignId $script:CampaignId
+            if ($before -ceq 'no') { $stop | Should -BeNullOrEmpty } else { $stop | Should -Not -BeNullOrEmpty }
+        }
+    }
+
+    It 'the crew is told after a round that it can go on with recorded fixes, only when that is so' {
+        $case = script:New-ForwardCase -Name 'forward-told'
+        $words = Get-ReviewCampaignFixForwardHint -RepoRoot $case.repo.root -StoreRoot $case.repo.store -CampaignId $script:CampaignId
+        $words | Should -Match 'not before a release'
+        $words | Should -Match ([regex]::Escape('--record-fix {0} --commit <commit>' -f [string]$case.open[0].finding_id))
+        $release = script:New-ForwardCase -Name 'forward-not-told' -Before 'yes'
+        Get-ReviewCampaignFixForwardHint -RepoRoot $release.repo.root -StoreRoot $release.repo.store -CampaignId $script:CampaignId | Should -BeExactly ''
+        [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'scripts/specrew-review.ps1')) | Should -Match 'Get-ReviewCampaignFixForwardHint -RepoRoot'
+    }
+}
