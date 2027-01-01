@@ -173,13 +173,13 @@ Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes
         (script:Get-StopSignoff -Repo $case.repo).reason | Should -BeExactly 'fixed-after-the-round'
     }
 
-    It 'asks for a round, as today, when the plan <Case>' -ForEach @(@{ Case = 'says before a release'; Before = 'yes' }, @{ Case = 'does not say'; Before = '' }) {
+    It 'asks for a round when the plan <Case>, and names the fix (T015)' -ForEach @(@{ Case = 'says before a release'; Before = 'yes' }, @{ Case = 'does not say'; Before = '' }) {
         $fixture = script:New-ForwardCase -Name ('forward-before-' + $Before.Length) -Before $Before
         script:Add-StopFix -Repo $fixture.repo -Number 1
         script:Add-ForwardFix $fixture
         $packet = script:Get-StopSignoff -Repo $fixture.repo
         $packet.gate_allows | Should -BeFalse
-        $packet.reason | Should -BeExactly 'latest-result-not-current'
+        $packet.reason | Should -BeExactly 'fixes-not-reviewed'
         $packet.message | Should -Not -Match '--record-fix'
     }
 
@@ -298,5 +298,69 @@ Describe 'Feature 207 iteration 003 T016: a review in the middle of an iteration
         $report = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $repo.store -Recurse -Filter '*.md' | Where-Object { $_.FullName -match 'run-middle-2' } | Select-Object -First 1).FullName)
         $report | Should -Match 'src/app\.ps1 \| not answered, so the finding stays open \|'
         @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 1
+    }
+}
+
+Describe 'Feature 207 iteration 003 T015: a fix that no review round has seen holds two steps (FR-088)' {
+    # The sign-off of an iteration before a release, by the ordinary line, and the feature closeout. The refusal names each
+    # fix and the one way out, a review round, and the round does clear it.
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+        function script:New-HeldCase([string]$Name, [string]$Before = 'yes') {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+            [IO.File]::WriteAllText((Join-Path $repo.root 'specs/001-demo/iterations/007/plan.md'), "# Iteration Plan: 007`n`n**Before a Release**: $Before`n", $script:Utf8)
+            script:Invoke-StopGit $repo.root @('add', '-A'); script:Invoke-StopGit $repo.root @('commit', '-qm', 'plan')
+            script:Set-StopBudgetGrant -Repo $repo -Total 4
+            $null = script:Invoke-StopRound -Repo $repo -RunId 'run-held-1'
+            $id = [string]@(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)[0].finding_id
+            script:Add-StopFix -Repo $repo -Number 1
+            $added = Add-ReviewCampaignFindingFix -RepoRoot $repo.root -StoreRoot $repo.store -CampaignId $script:CampaignId -FindingId $id -Commit 'HEAD'
+            $added.written | Should -BeTrue -Because $added.message
+            return [pscustomobject]@{ repo = $repo; id = $id; commit = ([string](& git -C $repo.root rev-parse HEAD)).Trim().Substring(0, 10) }
+        }
+        function script:Get-CloseoutRefusal($Case) {
+            try { Invoke-ReviewUnreviewedFixesCloseoutGate -ProjectRoot $Case.repo.root -FeatureRef '001-demo'; return '' } catch { return [string]$_.Exception.Message }
+        }
+    }
+
+    It 'the sign-off before a release is refused, names the fix and the round, and the round opens it' {
+        $case = script:New-HeldCase -Name 'held-release'
+        $packet = script:Get-StopSignoff -Repo $case.repo
+        $packet.gate_allows | Should -BeFalse
+        $packet.reason | Should -BeExactly 'fixes-not-reviewed'
+        $packet.message | Should -Match 'This iteration is before a release, and these fixes have not been reviewed:'
+        $packet.message | Should -Match ([regex]::Escape(('{0} (major) Empty store 1 at src/app.ps1:1 - commit {1}' -f $case.id, $case.commit)))
+        $packet.message | Should -Match ([regex]::Escape('Run a review round: specrew review --live'))
+        $packet.message | Should -Not -Match 'partial'
+        $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-held-2' -Kind 'resolved'
+        $after = script:Get-StopSignoff -Repo $case.repo
+        $after.gate_allows | Should -BeTrue -Because ('{0}: {1}' -f $after.reason, $after.message)
+    }
+
+    It 'the feature closeout is refused after a sign-off over the fix, and the round clears it' {
+        $case = script:New-HeldCase -Name 'held-closeout' -Before 'no'
+        (script:Get-StopSignoff -Repo $case.repo).gate_allows | Should -BeTrue
+        $refusal = script:Get-CloseoutRefusal $case
+        $refusal | Should -Match 'feature-closeout refused'
+        $refusal | Should -Match ([regex]::Escape(('{0} (major) Empty store 1 at src/app.ps1:1 - commit {1}, iteration 007' -f $case.id, $case.commit)))
+        $refusal | Should -Match ([regex]::Escape('specrew review --live --feature 001-demo --iteration 007'))
+        $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-held-2' -Kind 'resolved'
+        script:Get-CloseoutRefusal $case | Should -BeExactly ''
+    }
+
+    It 'a fix whose place was changed back later still holds the closeout: no review has seen it' {
+        $case = script:New-HeldCase -Name 'held-back' -Before 'no'
+        [IO.File]::WriteAllText((Join-Path $case.repo.root 'src/app.ps1'), "function Get-Answer { 42 }`n", $script:Utf8)
+        script:Invoke-StopGit $case.repo.root @('add', '-A'); script:Invoke-StopGit $case.repo.root @('commit', '-qm', 'back')
+        script:Get-CloseoutRefusal $case | Should -Match ([regex]::Escape($case.id))
+    }
+
+    It 'nothing is refused without a recorded fix, and a finding the human deferred after its fix holds nothing' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'held-none')
+        script:Get-CloseoutRefusal ([pscustomobject]@{ repo = $repo }) | Should -BeExactly ''
+        $case = script:New-HeldCase -Name 'held-deferred'
+        script:Add-StopTypedDecision -Repo $case.repo -FindingId $case.id -Destination 'the next release'
+        script:Get-CloseoutRefusal $case | Should -BeExactly ''
+        (script:Get-StopSignoff -Repo $case.repo).reason | Should -BeExactly 'latest-result-not-current'
     }
 }

@@ -189,10 +189,10 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
 
     # The review sign-off, asked of the boundary sync itself: the project's entry script in its own process.
     $syncScript = Join-Path $repoRoot 'extensions/specrew-speckit/scripts/sync-boundary-state.ps1'
-    function Invoke-FixtureSignoffSync($Project, [string]$Tag, [switch]$PreflightOnly) {
+    function Invoke-FixtureSignoffSync($Project, [string]$Tag, [switch]$PreflightOnly, [string]$Boundary = 'review-signoff') {
         $out = Join-Path $Work ('sync-' + $Tag)
         [IO.File]::WriteAllText("$out.in", '')
-        $argumentList = @('-NoProfile', '-NonInteractive', '-File', $syncScript, '-ProjectPath', $Project.root, '-BoundaryType', 'review-signoff', '-FeatureRef', $feature, '-IterationNumber', $iteration)
+        $argumentList = @('-NoProfile', '-NonInteractive', '-File', $syncScript, '-ProjectPath', $Project.root, '-BoundaryType', $Boundary, '-FeatureRef', $feature, '-IterationNumber', $iteration)
         if ($PreflightOnly) { $argumentList += '-PreflightOnly' }
         # The sync's lint step starts npx when a Markdown file has changed. None has here; a stand-in first on the PATH
         # makes sure that this suite starts no npm, whatever the step decides.
@@ -401,6 +401,31 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $again = Invoke-FixtureSignoffSync $fixed 'fixed-after-again'
     Assert-True ($again.ExitCode -eq 0 -and (Get-FixtureReviewRecord $fixed) -ceq $fixedRecord) ("the sync run again changes nothing in the record (exit {0})" -f $again.ExitCode)
     Assert-True ((Get-FixtureReviewRecord $both) -notmatch 'Fixed After the Last Review Round') 'a sign-off with no change after the round adds no section'
+    $closeout = Invoke-FixtureSignoffSync $fixed 'fixed-after-closeout' -Boundary 'feature-closeout'
+    Assert-True ($closeout.ExitCode -ne 0 -and $closeout.Text -match 'feature-closeout refused' -and $closeout.Text.Contains($findingIds[0]) -and $closeout.Text.Contains('specrew review --live')) ("the feature closeout is refused and names the fix and the round (exit {0}: {1})" -f $closeout.ExitCode, (Get-FixtureShort $closeout.Text))
+
+    Write-Host ''
+    Write-Host '  --- 8. before a release: the ordinary line is refused over an unreviewed fix, the partial line works with a warning (003 T015; FR-088) ---'
+    $held = New-FixtureProject 'held' -Severities @('major')
+    Set-FixtureRelease $held 'yes'
+    $null = Invoke-FixtureReviewCli $held @('--pause-choice', 'stop-here') 'held-none'
+    Add-FixtureCodeCommit $held
+    $heldRecord = Invoke-FixtureReviewCli $held @('--record-fix', $findingIds[0], '--commit', 'HEAD', '--feature', $feature, '--iteration', $iteration) 'held-record'
+    Assert-True ($heldRecord.ExitCode -eq 0) ("the fix is recorded (exit {0})" -f $heldRecord.ExitCode)
+    Add-FixtureRecordsCommit $held
+    $heldSync = Invoke-FixtureSignoffSync $held 'held-refused'
+    $warning = 'This iteration is before a release, and these fixes have not been reviewed:'
+    Assert-True ($heldSync.ExitCode -ne 0 -and (Get-FixtureGateReason $heldSync.Text) -ceq 'fixes-not-reviewed') ("the ordinary sign-off is refused (exit {0}, reason '{1}')" -f $heldSync.ExitCode, (Get-FixtureGateReason $heldSync.Text))
+    Assert-True ($heldSync.Text.Contains($warning) -and $heldSync.Text.Contains($findingIds[0]) -and $heldSync.Text.Contains('specrew review --live')) 'the refusal names the fix and the review round'
+    Assert-True ($heldSync.Text -notmatch 'partial') 'and offers nothing that looks like a shortcut'
+    Send-FixtureTypedLine $held 'approved for partial review signoff - the fix is known and small'
+    $heldPartial = Invoke-FixtureSignoffSync $held 'held-partial'
+    Assert-True ($heldPartial.ExitCode -eq 0 -and [string](Get-FixtureGateRecord $held).reason -ceq 'human-authorized-partial-override') ("the human's typed partial line still works (exit {0})" -f $heldPartial.ExitCode)
+    Assert-True ((Get-FixturePacketFile $held).Contains($warning + ' ' + $findingIds[0])) 'the packet file carries the warning with the fix named'
+    Assert-True ((Get-FixtureReviewRecord $held).Contains($warning + ' ' + $findingIds[0])) 'and so does the review record'
+    Invoke-FixtureGit $held.root @('add', '-A'); Invoke-FixtureGit $held.root @('commit', '-qm', 'the sign-off record')
+    $heldCloseout = Invoke-FixtureSignoffSync $held 'held-closeout' -Boundary 'feature-closeout'
+    Assert-True ($heldCloseout.ExitCode -ne 0 -and $heldCloseout.Text -match 'feature-closeout refused' -and $heldCloseout.Text.Contains($findingIds[0])) 'and the feature closeout is refused until a round has answered the fix'
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState
