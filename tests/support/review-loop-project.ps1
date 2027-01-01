@@ -186,3 +186,52 @@ function script:Get-StopReservationCount([pscustomobject]$Repo) {
 function script:Get-StopSignoff([pscustomobject]$Repo) {
     return Get-ReviewCampaignVerdictPacketDecision -RepoRoot $Repo.root -FeatureId '001-demo' -IterationNumber '007'
 }
+
+# A round whose reviewer brings back one finding, with $Value as its earlier_finding_id.
+function script:Invoke-StopNamingRound([pscustomobject]$Repo, [string]$RunId, $Value, [switch]$Without, [scriptblock]$Also) {
+    $ports = script:New-StopPorts -Repo $Repo -Kind reworded
+    $inner = $ports.harness.invoke; $leaveOut = [bool]$Without; $named = $Value; $more = $Also
+    $ports.harness.invoke = {
+        param($invocation, $environment)
+        $outcome = & $inner $invocation $environment
+        $payload = [IO.File]::ReadAllText([string]$invocation.candidate_result_path) | ConvertFrom-Json -Depth 20
+        if (-not $leaveOut) { $payload.findings[0] | Add-Member -NotePropertyName earlier_finding_id -NotePropertyValue $named }
+        if ($null -ne $more) { & $more $payload }
+        [IO.File]::WriteAllText([string]$invocation.candidate_result_path, ($payload | ConvertTo-Json -Depth 20 -Compress), [Text.UTF8Encoding]::new($false))
+        return $outcome
+    }.GetNewClosure()
+    return Invoke-ReviewCampaignCommand -RepoRoot $Repo.root -FeatureId '001-demo' -IterationNumber '007' -RunId $RunId -AuthorityConfigPath $Repo.config -Ports $ports
+}
+
+# What a typed `defer finding <id> to <destination>` or `drop finding <id>` leaves: the stored, applied line and the
+# finding's disposition naming it.
+function script:Add-StopTypedDecision([pscustomobject]$Repo, [string]$FindingId, [string]$Destination = '') {
+    $answer = if ($Destination) { 'defer' } else { 'drop' }
+    $text = if ($Destination) { "defer finding $FindingId to $Destination" } else { "drop finding $FindingId" }
+    $hash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))).ToLowerInvariant()
+    $reference = 'typed-stop-answer:' + $hash.Substring(0, 32); $turn = 'turn-' + $answer + '-' + $hash.Substring(0, 6); $now = [DateTimeOffset]::UtcNow.ToString('o')
+    $line = [pscustomobject][ordered]@{
+        schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; authorized_by = 'unattributed-human'
+        answer = $answer; finding = $FindingId; argument = $Destination; verdict_text = $text; response_hash = $hash
+        evidence_source = 'hook-captured-user-prompt'; source_event = 'UserPromptSubmit'; host_kind = 'claude'; turn_identity = $turn
+        campaign_id = $script:CampaignId; run_id = 'run-stop-1'; stop_kind = 'b-dispute-or-defer'; observed_at = $now; spent_at = $now; authorization_ref = $reference
+    }
+    $folder = Join-Path $Repo.root '.specrew/review/stop-answer/run-stop-1'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $folder ('{0}-{1}-{2}.json' -f $answer, $hash.Substring(0, 16), $turn)), ($line | ConvertTo-Json -Depth 4), $script:Utf8)
+    $null = Add-ReviewCampaignFindingDisposition -StoreRoot $Repo.store -CampaignId $script:CampaignId -FindingKey $FindingId -Answer $answer -Argument $Destination `
+        -AuthorizationRef $reference -ObservedAt $now -TurnIdentity $turn
+}
+
+function script:New-StopDecidedRepo([string]$Name, [string[]]$Decide = @('defer', 'drop'), [string]$Kind = 'two-findings') {
+    $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+    script:Set-StopBudgetGrant -Repo $repo -Total 4
+    $null = script:Invoke-StopRound -Repo $repo -RunId 'run-decided-1' -Kind $Kind
+    $found = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)
+    for ($i = 0; $i -lt $Decide.Count; $i++) {
+        if ($Decide[$i] -ceq 'defer') { script:Add-StopTypedDecision -Repo $repo -FindingId ([string]$found[$i].finding_id) -Destination 'the next release' }
+        elseif ($Decide[$i] -ceq 'drop') { script:Add-StopTypedDecision -Repo $repo -FindingId ([string]$found[$i].finding_id) }
+    }
+    script:Add-StopFix -Repo $repo -Number 1
+    return [pscustomobject]@{ repo = $repo; found = $found }
+}

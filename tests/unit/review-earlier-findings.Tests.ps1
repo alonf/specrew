@@ -12,22 +12,6 @@ Describe 'Feature 207 iteration 003 T007: a finding may name the earlier finding
     # field, and one unknown field refuses the whole review. The field is earlier_finding_id. Its rule: an id that cannot
     # be matched exactly as written never closes, hides or changes a finding, and never costs the round.
     BeforeAll {
-        # A round whose reviewer brings back one finding, with $Value as its earlier_finding_id.
-        function script:Invoke-StopNamingRound([pscustomobject]$Repo, [string]$RunId, $Value, [switch]$Without, [scriptblock]$Also) {
-            $ports = script:New-StopPorts -Repo $Repo -Kind reworded
-            $inner = $ports.harness.invoke; $leaveOut = [bool]$Without; $named = $Value; $more = $Also
-            $ports.harness.invoke = {
-                param($invocation, $environment)
-                $outcome = & $inner $invocation $environment
-                $payload = [IO.File]::ReadAllText([string]$invocation.candidate_result_path) | ConvertFrom-Json -Depth 20
-                if (-not $leaveOut) { $payload.findings[0] | Add-Member -NotePropertyName earlier_finding_id -NotePropertyValue $named }
-                if ($null -ne $more) { & $more $payload }
-                [IO.File]::WriteAllText([string]$invocation.candidate_result_path, ($payload | ConvertTo-Json -Depth 20 -Compress), [Text.UTF8Encoding]::new($false))
-                return $outcome
-            }.GetNewClosure()
-            return Invoke-ReviewCampaignCommand -RepoRoot $Repo.root -FeatureId '001-demo' -IterationNumber '007' -RunId $RunId -AuthorityConfigPath $Repo.config -Ports $ports
-        }
-
         function script:New-StopNamingRepo([string]$Name) {
             $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
             script:Set-StopBudgetGrant -Repo $repo -Total 3
@@ -130,39 +114,6 @@ Describe 'Feature 207 iteration 003 T006: the reviewer is told what the human al
     # A finding the human deferred or dropped left the list the next reviewer is given, and nothing said it had been decided.
     # So the next round reported it again as new, and the human decided it again.
     BeforeAll {
-        # What a typed `defer finding <id> to <destination>` or `drop finding <id>` leaves: the stored, applied line and the
-        # finding's disposition naming it.
-        function script:Add-StopTypedDecision([pscustomobject]$Repo, [string]$FindingId, [string]$Destination = '') {
-            $answer = if ($Destination) { 'defer' } else { 'drop' }
-            $text = if ($Destination) { "defer finding $FindingId to $Destination" } else { "drop finding $FindingId" }
-            $hash = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))).ToLowerInvariant()
-            $reference = 'typed-stop-answer:' + $hash.Substring(0, 32); $turn = 'turn-' + $answer + '-' + $hash.Substring(0, 6); $now = [DateTimeOffset]::UtcNow.ToString('o')
-            $line = [pscustomobject][ordered]@{
-                schema_version = '1.0'; fact_type = 'review-stop-answer'; authority_kind = 'human'; authorized_by = 'unattributed-human'
-                answer = $answer; finding = $FindingId; argument = $Destination; verdict_text = $text; response_hash = $hash
-                evidence_source = 'hook-captured-user-prompt'; source_event = 'UserPromptSubmit'; host_kind = 'claude'; turn_identity = $turn
-                campaign_id = $script:CampaignId; run_id = 'run-stop-1'; stop_kind = 'b-dispute-or-defer'; observed_at = $now; spent_at = $now; authorization_ref = $reference
-            }
-            $folder = Join-Path $Repo.root '.specrew/review/stop-answer/run-stop-1'
-            New-Item -ItemType Directory -Path $folder -Force | Out-Null
-            [IO.File]::WriteAllText((Join-Path $folder ('{0}-{1}-{2}.json' -f $answer, $hash.Substring(0, 16), $turn)), ($line | ConvertTo-Json -Depth 4), $script:Utf8)
-            $null = Add-ReviewCampaignFindingDisposition -StoreRoot $Repo.store -CampaignId $script:CampaignId -FindingKey $FindingId -Answer $answer -Argument $Destination `
-                -AuthorizationRef $reference -ObservedAt $now -TurnIdentity $turn
-        }
-
-        function script:New-StopDecidedRepo([string]$Name, [string[]]$Decide = @('defer', 'drop'), [string]$Kind = 'two-findings') {
-            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
-            script:Set-StopBudgetGrant -Repo $repo -Total 4
-            $null = script:Invoke-StopRound -Repo $repo -RunId 'run-decided-1' -Kind $Kind
-            $found = @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)
-            for ($i = 0; $i -lt $Decide.Count; $i++) {
-                if ($Decide[$i] -ceq 'defer') { script:Add-StopTypedDecision -Repo $repo -FindingId ([string]$found[$i].finding_id) -Destination 'the next release' }
-                elseif ($Decide[$i] -ceq 'drop') { script:Add-StopTypedDecision -Repo $repo -FindingId ([string]$found[$i].finding_id) }
-            }
-            script:Add-StopFix -Repo $repo -Number 1
-            return [pscustomobject]@{ repo = $repo; found = $found }
-        }
-
         $script:DecidedHeading = 'Findings the human already decided.'
         $script:OpenHeading = 'Open findings from earlier rounds.'
     }
@@ -216,5 +167,132 @@ Describe 'Feature 207 iteration 003 T006: the reviewer is told what the human al
         $prompt | Should -Match 'and optional location and earlier_finding_id'
         $prompt | Should -Match 'earlier_finding_id = only when you report again a finding the review scope lists as already decided by the human: its id exactly as listed'
         $prompt | Should -Match 'are not open findings: do not answer them in finding_resolutions'
+    }
+}
+
+Describe 'Feature 207 iteration 003 T008: a decision keeps while the place is unchanged (FR-093)' {
+    # The human decided a finding; the next round reports it again and names it. It must not ask the human the same thing
+    # twice while the code at its place is what it was, and must ask again as soon as it is not.
+    BeforeAll {
+        # Round 1 reports one finding at $Place (severity $Severity); the human answers it; $Change moves the files; round 2
+        # reports one finding again. Returns what the campaign's ledger says then.
+        function script:New-KeepCase([string]$Name, [string]$Decide = 'drop', [string]$Place = 'src/app.ps1:1', [string]$Severity = 'major', [scriptblock]$Change, [string]$AgainPlace = 'src/app.ps1:3', [string]$AgainSeverity = 'major', [switch]$Unnamed) {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+            New-Item -ItemType Directory -Path (Join-Path $repo.root 'src/part') -Force | Out-Null
+            foreach ($file in @('src/other.ps1', 'src/part/one.ps1')) { [IO.File]::WriteAllText((Join-Path $repo.root $file), "function Get-Part { 1 }`n", $script:Utf8) }
+            script:Invoke-StopGit $repo.root @('add', '-A'); script:Invoke-StopGit $repo.root @('commit', '-qm', 'parts')
+            script:Set-StopBudgetGrant -Repo $repo -Total 6
+            $placeNow = $Place; $severityNow = $Severity
+            $null = script:Invoke-StopNamingRound -Repo $repo -RunId 'run-keep-1' -Without -Also { param($p) $p.findings[0].location = $placeNow; $p.findings[0].severity = $severityNow }.GetNewClosure()
+            $first = [string]@(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)[0].finding_id
+            if ($Decide -ceq 'defer') { script:Add-StopTypedDecision -Repo $repo -FindingId $first -Destination 'the next release' }
+            elseif ($Decide -ceq 'drop') { script:Add-StopTypedDecision -Repo $repo -FindingId $first }
+            & $Change $repo.root
+            script:Invoke-StopGit $repo.root @('add', '-A'); script:Invoke-StopGit $repo.root @('commit', '-qm', 'moved')
+            return script:Add-KeepRound -Case ([pscustomobject]@{ repo = $repo; first = $first }) -RunId 'run-keep-2' -Names $(if ($Unnamed) { '' } else { $first }) -Place $AgainPlace -Severity $AgainSeverity
+        }
+
+        function script:Add-KeepRound($Case, [string]$RunId, [string]$Names, [string]$Place = 'src/app.ps1:3', [string]$Severity = 'major') {
+            $placeNow = $Place; $severityNow = $Severity
+            $round = script:Invoke-StopNamingRound -Repo $Case.repo -RunId $RunId -Value $Names -Also { param($p) $p.findings[0].location = $placeNow; $p.findings[0].severity = $severityNow }.GetNewClosure()
+            [string]$round.result.completion | Should -BeExactly 'complete' -Because ([string]$round.result.failure_reason)
+            return [pscustomobject]@{
+                repo = $Case.repo; first = $Case.first; again = [string]$round.result.findings[0].finding_id
+                open = @(Get-ReviewCampaignOpenFindings -StoreRoot $Case.repo.store -CampaignId $script:CampaignId)
+                decided = @(Get-ReviewCampaignOpenFindings -StoreRoot $Case.repo.store -CampaignId $script:CampaignId -ClosedByTypedLine | ForEach-Object { [string]$_.finding_id })
+            }
+        }
+
+        $script:ChangeElsewhere = { param($root) [IO.File]::WriteAllText((Join-Path $root 'src/new.ps1'), "function Get-New { 1 }`n", $script:Utf8) }
+        $script:ChangeThere = { param($root) [IO.File]::WriteAllText((Join-Path $root 'src/app.ps1'), "function Get-Answer { 43 }`n", $script:Utf8) }
+    }
+
+    It 'a <_> finding reported again by its id, its place unchanged, does not open, and the sign-off opens' -ForEach @('drop', 'defer') {
+        $case = script:New-KeepCase -Name ('keep-' + $_) -Decide $_ -Change $script:ChangeElsewhere
+        $case.open.Count | Should -Be 0 -Because 'the human decided it and the code there is what it was'
+        $case.decided | Should -Be @($case.first) -Because 'the decision is on the finding the human answered, and stands once'
+        $signoff = script:Get-StopSignoff -Repo $case.repo
+        [string]$signoff.reason | Should -BeExactly 'complete-current-follow-ups-only' -Because 'a round with nothing new to decide signs off'
+        (Get-ReviewCampaignLoopState -StoreRoot $case.repo.store -CampaignId $script:CampaignId).ended_clean | Should -BeTrue
+    }
+
+    It 'after a change at its place it opens, with the note that it was decided earlier' {
+        $case = script:New-KeepCase -Name 'keep-changed' -Change $script:ChangeThere
+        $case.open.Count | Should -Be 1
+        [string]$case.open[0].finding_id | Should -BeExactly $case.again
+        [string]$case.open[0].reported_again_note | Should -BeExactly ('reported again after a change; decided earlier as ' + $case.first)
+        $case.decided | Should -Be @($case.first) -Because 'the earlier decision is not undone'
+        [string](script:Get-StopSignoff -Repo $case.repo).reason | Should -Not -BeIn (@($script:Releasing) + 'complete-current-follow-ups-only')
+    }
+
+    It 'at a higher severity it opens on unchanged code, and the note names what was decided' {
+        $case = script:New-KeepCase -Name 'keep-worse' -AgainSeverity blocking -Change $script:ChangeElsewhere
+        $case.open.Count | Should -Be 1
+        [string]$case.open[0].reported_again_note | Should -BeExactly ('reported again at a higher severity; decided earlier as ' + $case.first)
+    }
+
+    It 'it opens when <name>' -ForEach @(
+        @{ name = 'it does not name the earlier finding'; with = @{ Unnamed = $true } }
+        @{ name = 'its own place is a file the decided tree did not have'; with = @{ AgainPlace = 'src/new.ps1:1' } }
+        @{ name = 'its own place is another file, which changed'; with = @{ AgainPlace = 'src/other.ps1:1' }; move = 'src/other.ps1' }
+        @{ name = 'the earlier place named no tracked path'; with = @{ Place = 'the store reader' } }
+        @{ name = 'one of two earlier places cannot be read'; with = @{ Place = 'src/app.ps1:1, src/gone.ps1:4' } }
+        @{ name = 'the earlier place steps out of the project'; with = @{ Place = '../src/app.ps1:1' } }
+        @{ name = 'the human never decided the earlier finding'; with = @{ Decide = 'none' }; also = 1 }
+    ) {
+        $arguments = @{} + $with; $moved = [string]$_['move']
+        $change = if ($moved) { { param($root) [IO.File]::WriteAllText((Join-Path $root $moved), "function Get-Part { 2 }`n", [Text.UTF8Encoding]::new($false)) }.GetNewClosure() } else { $script:ChangeElsewhere }
+        $case = script:New-KeepCase -Name ('opens-' + [guid]::NewGuid().ToString('N').Substring(0, 6)) -Change $change @arguments
+        $case.open.Count | Should -Be (1 + [int]$_['also'])
+        @($case.open | ForEach-Object { [string]$_.finding_id }) | Should -Contain $case.again
+    }
+
+    It 'the place is compared path by path: <name>' -ForEach @(
+        @{ name = 'two files, the second changed'; place = 'src/app.ps1:1, src/other.ps1:1'; file = 'src/other.ps1'; opens = $true }
+        @{ name = 'two files, a third changed'; place = 'src/app.ps1:1 and src/other.ps1:1-2'; file = 'src/third.ps1'; opens = $false }
+        @{ name = 'a folder, a file inside it changed'; place = 'src/part'; file = 'src/part/one.ps1'; opens = $true }
+        @{ name = 'a folder, a file beside it changed'; place = 'src/part/'; file = 'src/third.ps1'; opens = $false }
+        @{ name = 'backslashes, a leading ./ and a line range'; place = '.\src\app.ps1:1-4'; file = 'src/third.ps1'; opens = $false }
+    ) {
+        $changed = $file
+        $case = script:New-KeepCase -Name ('path-' + [guid]::NewGuid().ToString('N').Substring(0, 6)) -Place $place -Change { param($root) [IO.File]::WriteAllText((Join-Path $root $changed), "function Get-Part { 2 }`n", [Text.UTF8Encoding]::new($false)) }.GetNewClosure()
+        $case.open.Count | Should -Be $(if ($opens) { 1 } else { 0 })
+    }
+
+    It 'blocking decided and reported again as blocking or major stays closed' {
+        foreach ($again in @('blocking', 'major')) {
+            (script:New-KeepCase -Name ('severity-' + $again) -Severity blocking -AgainSeverity $again -Change $script:ChangeElsewhere).open.Count | Should -Be 0
+        }
+    }
+
+    It 'a report that names one kept closed is compared with the finding the human decided' {
+        $case = script:New-KeepCase -Name 'keep-chain' -Change $script:ChangeElsewhere
+        $second = $case.again
+        [IO.File]::WriteAllText((Join-Path $case.repo.root 'src/more.ps1'), "function Get-More { 1 }`n", $script:Utf8)
+        script:Invoke-StopGit $case.repo.root @('add', '-A'); script:Invoke-StopGit $case.repo.root @('commit', '-qm', 'more')
+        $case = script:Add-KeepRound -Case $case -RunId 'run-keep-3' -Names $second
+        $case.open.Count | Should -Be 0
+        & $script:ChangeThere $case.repo.root
+        script:Invoke-StopGit $case.repo.root @('add', '-A'); script:Invoke-StopGit $case.repo.root @('commit', '-qm', 'there')
+        $case = script:Add-KeepRound -Case $case -RunId 'run-keep-4' -Names $second
+        $case.open.Count | Should -Be 1
+        [string]$case.open[0].reported_again_note | Should -Match ([regex]::Escape($case.first)) -Because 'the note names what the human decided'
+    }
+
+    It 'a tree that is no longer there keeps nothing closed' {
+        $case = script:New-KeepCase -Name 'keep-no-tree' -Change $script:ChangeElsewhere
+        $case.open.Count | Should -Be 0
+        $digest = [string]@(Get-ReviewAuthorityCampaignRunResults -StoreRoot $case.repo.store -CampaignId $script:CampaignId | Where-Object { [string]$_.run_id -ceq 'run-keep-1' })[0].target_digest
+        $object = Join-Path $case.repo.root ('.git/objects/{0}/{1}' -f $digest.Substring(0, 2), $digest.Substring(2))
+        Test-Path -LiteralPath $object | Should -BeTrue
+        [IO.File]::SetAttributes($object, [IO.FileAttributes]::Normal); [IO.File]::Delete($object)
+        $seen = & pwsh -NoProfile -NonInteractive -Command ". '$($script:RepoRoot)/scripts/internal/continuous-co-review/_load.ps1'; @(Get-ReviewCampaignOpenFindings -StoreRoot '$($case.repo.store)' -CampaignId '$($script:CampaignId)').Count"
+        [int]$seen | Should -Be 1
+    }
+
+    It 'an answer on a decided finding does not take it out of what the human decided' {
+        $case = script:New-StopDecidedRepo -Name 'keep-answered'
+        $null = script:Invoke-StopRound -Repo $case.repo -RunId 'run-decided-2' -Kind resolved
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $case.repo.store -CampaignId $script:CampaignId -ClosedByTypedLine).Count | Should -Be 2
     }
 }
