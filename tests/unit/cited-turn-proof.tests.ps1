@@ -47,6 +47,10 @@
 # The entries of a parsed window are kept once per window, host and identity kind, each read still making its own turn
 # objects; no memo is keyed by a whole line for a window larger than that memo's limit; the blank-line check is made by
 # the line's own methods. What makes an entry is not touched.
+#
+# Case 33 (feature 207 iteration 003 T024 part 1, FR-104): WITHIN ONE PROCESS THE TURN LEDGER IS READ AND PARSED ONCE. Each
+# check of a typed answer read the whole ledger and parsed its rows again. Its text, its lines and its parsed rows are
+# now one object, used while the ledger's length and write time are unchanged; nothing is kept on disk.
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -97,7 +101,7 @@ if ($null -ne $script:scanAllEscapes) {
 function Reset-ProcessMemo {
     # A new provider process: nothing this process remembered survives.
     foreach ($name in @('SpecrewSenderLookupMemo', 'SpecrewCitedTurnParseCache', 'SpecrewCitedTurnLineParseMemo', 'SpecrewCitedTurnEntryMemo',
-            'SpecrewApprovalFormMemo', 'SpecrewCitedTurnProofMemo', 'SpecrewCitedTurnProofFileMemo')) {
+            'SpecrewApprovalFormMemo', 'SpecrewCitedTurnProofMemo', 'SpecrewExhaustedTurnLedgerMemo', 'SpecrewCitedTurnProofFileMemo')) {
         $v = Get-Variable -Name $name -Scope Script -ErrorAction SilentlyContinue
         if ($null -ne $v -and $null -ne $v.Value -and $v.Value.PSObject.Methods['Clear']) { $v.Value.Clear() }
     }
@@ -1213,6 +1217,77 @@ try {
     Check (@($blankWindow.Records).Count -eq $expectedRecords -and @($blankWindow.Lines).Count -eq $expectedRecords -and $expectedRecords -eq 12) ('32c: empty lines and lines of spaces, a tab or a no-break space are passed over as before (records read: {0}; lines that are no assistant record: {1})' -f @($blankWindow.Records).Count, $expectedRecords)
     $blankRead = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[2].Base)
     Check ($blankRead.StartsWith($s.Turns[2].Uuid + '|')) ('32c: and the answer in that file is still found ({0})' -f ($blankRead -replace '\|.*$', ''))
+
+    # --- 33. 003 T024 part 1 (FR-104): within one process the turn ledger is read and parsed once, however many typed
+    # answers are checked against it. Each check read the whole ledger and parsed its rows again (the sender look-up,
+    # the identity resolver of the full reader, the proof's own context), so the cost was answers times ledger lines. ---
+    # Every parse of a ledger row is counted; the counted cmdlet answers as the uncounted one.
+    $script:ledgerRowParses = 0
+    function Get-LedgerPath([string]$Root) { return (Join-Path $Root '.specrew/authority/exhausted-turns.jsonl') }
+    function Get-LedgerRowCount([string]$Root) { return @([IO.File]::ReadAllLines((Get-LedgerPath $Root)) | Where-Object { $_.Contains('"fact_type":"typed-turn-exhausted"') }).Count }
+    function Invoke-WithLedgerHeld([string]$Root, [scriptblock]$Action) {
+        # Nobody else can open the ledger while the action runs. A check that throws is a check that did not answer.
+        $lock = [IO.File]::Open((Get-LedgerPath $Root), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+        try { return (& $Action) } catch { return [pscustomobject]@{ Result = [pscustomobject]@{ accepted = $false; reason = ('threw: ' + $_.Exception.GetType().Name); sender = ''; record_uuid = ''; turn = $null }; Reads = -1 } }
+        finally { $lock.Dispose() }
+    }
+    $s = New-TwoAnswerScenario
+    Reset-ProcessMemo
+    $uncounted = Format-Outcome (Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.First.Base)
+    function ConvertFrom-Json {
+        [CmdletBinding()]
+        param([Parameter(ValueFromPipeline)][AllowNull()][AllowEmptyString()][string]$InputObject, [int]$Depth = 1024, [switch]$AsHashtable, [switch]$NoEnumerate)
+        begin { $items = [System.Collections.Generic.List[string]]::new() }
+        process { $items.Add($InputObject) }
+        end {
+            foreach ($item in $items) { if ($null -ne $item -and $item.Contains('"fact_type":"typed-turn-exhausted"')) { $script:ledgerRowParses++ } }
+            $items | Microsoft.PowerShell.Utility\ConvertFrom-Json -Depth $Depth -AsHashtable:$AsHashtable -NoEnumerate:$NoEnumerate
+        }
+    }
+    try {
+        # 33a. Two answers with their proofs, one process: the second is checked while the ledger cannot be opened.
+        $rowCount = Get-LedgerRowCount $s.Root
+        Reset-ProcessMemo
+        $script:ledgerRowParses = 0
+        $one = Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.First.Base
+        $parsesForOne = $script:ledgerRowParses
+        $two = Invoke-WithLedgerHeld $s.Root { Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Second.Base }
+        $parsesForBoth = $script:ledgerRowParses
+        Check ((Format-Outcome $one) -ceq $uncounted -and [bool]$one.Result.accepted -and $one.Reads -eq 0) ('33a: the counted check answers as the uncounted one, through its proof (same answer {0}; windows read {1})' -f ((Format-Outcome $one) -ceq $uncounted), $one.Reads)
+        Check ([bool]$two.Result.accepted -and $two.Reads -eq 0) ('33a: the second answer of the same process is accepted through its proof while the ledger cannot be opened: it was read once (accepted {0}, reason {1}, windows read {2})' -f [bool]$two.Result.accepted, [string]$two.Result.reason, $two.Reads)
+        Check ($parsesForBoth -le $rowCount) ('33a: each row of the ledger is parsed at most once for both answers (rows {0}; rows parsed for the first answer {1}, for both {2})' -f $rowCount, $parsesForOne, $parsesForBoth)
+
+        # 33b. The same on the full path: six answers with no proof yet; the second is read while the ledger cannot be opened.
+        $s = New-SixAnswerScenario
+        $rowCount = Get-LedgerRowCount $s.Root
+        Reset-ProcessMemo
+        $script:ledgerRowParses = 0
+        $one = Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Turns[1].Base
+        $parsesForOne = $script:ledgerRowParses
+        $two = Invoke-WithLedgerHeld $s.Root { Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Turns[3].Base }
+        $parsesForBoth = $script:ledgerRowParses
+        Check ([bool]$one.Result.accepted -and $one.Reads -ge 1 -and [bool]$two.Result.accepted -and [string]$two.Result.record_uuid -ceq $s.Turns[3].Uuid) ('33b: two answers with no proof yet are both accepted on the full path, the second while the ledger cannot be opened (first accepted {0}; second accepted {1}, reason {2})' -f [bool]$one.Result.accepted, [bool]$two.Result.accepted, [string]$two.Result.reason)
+        Check ($parsesForBoth -le $rowCount) ('33b: each row of the ledger is parsed at most once for both answers (rows {0}; rows parsed for the first answer {1}, for both {2})' -f $rowCount, $parsesForOne, $parsesForBoth)
+
+        # 33c. What is kept is used only while the ledger's length and write time are unchanged. A row added between two
+        # checks of one process is read: the new message is found as a new process finds it.
+        $added = Add-TypedTurn -Root $s.Root -Transcript $s.Transcript -Text 'one more answer'
+        $grown = Format-Outcome (Invoke-SenderCheckSameProcess -Root $s.Root -Citation $added.Base)
+        $grownToday = Get-TodayOutcome -Root $s.Root -Citation $added.Base
+        Check ($grown -ceq $grownToday -and $grown.StartsWith('True|human|')) ('33c: a row added to the ledger between two checks of one process is read: the same outcome as a new process on the full path (same process: {0}; new process: {1})' -f $grown, $grownToday)
+        # Nor is it used for a ledger rewritten in place with the same length: the row of an answer not yet checked loses its
+        # prompt event, and the answer is then read as a new process reads it.
+        $s = New-SixAnswerScenario
+        Reset-ProcessMemo
+        $null = Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Turns[1].Base
+        $at = Find-ByteOffset -Path (Get-LedgerPath $s.Root) -Ascii $s.Turns[4].PromptEvent
+        $other = if ($s.Turns[4].PromptEvent.StartsWith('0')) { '1' } else { '0' }
+        Set-FileBytesAt -Path (Get-LedgerPath $s.Root) -Offset $at -Bytes ([Text.Encoding]::ASCII.GetBytes($other))
+        $rewritten = Format-Outcome (Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Turns[4].Base)
+        $rewrittenToday = Get-TodayOutcome -Root $s.Root -Citation $s.Turns[4].Base
+        Check ($rewritten -ceq $rewrittenToday) ('33c: a rewrite of the ledger in place between two checks of one process is read: the same outcome as a new process on the full path (same process: {0}; new process: {1})' -f $rewritten, $rewrittenToday)
+    }
+    finally { Remove-Item -Path function:ConvertFrom-Json -ErrorAction SilentlyContinue }
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
