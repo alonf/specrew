@@ -738,7 +738,10 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   (DRIFT-019; brought forward to directly after T026 by the reviewer session on 2027-01-01): the ledger's text,
   lines and parsed rows are one object, kept for the process under the file's full path, length and write time;
   the sender look-up, the identity resolver, the full reader's prompt-text branch and the proof's context take
-  it. The second and third parts are not built yet.
+  it. **As built, the second part** (2027-01-01): the turn-end decision keeps the review-coverage state it has just
+  built, and its two lines take it. They take only a state that this very call built for the tree as it is now; one
+  read from the stored cache, or built for other files, is built again for the lines, as before. The third part is
+  sized from the CI speed crew's rows after T006 to T018, and is dropped if they show nothing worth it.
 - **003 T025** [US5] [Owner: Implementer] [Capacity: 1.5] **The stored proof holds again, and an accepted proof
   is checked with one pass.** First step, before any fix: every other reader of a conversation file in Specrew is
   read and listed with the lines it takes a hook's record or a prompt event from; the list goes to the reviewer

@@ -212,3 +212,11 @@ They are recorded here when measured.
   programs, `tests/integration/lifecycle-boundary-sync.tests.ps1` and
   `tests/integration/review-launch-stale-step-record.tests.ps1`, which are left to CI, the public review command's
   suite, and any Codex run.
+- **T024's second part, run on 2027-01-01**, red first. At `fc6e63fa9`, 3 red of 24 in
+  `tests/unit/coverage-is-a-decision.tests.ps1`; at `6d95bb703`, 24 of 24. On the project's committed tree at
+  `6d95bb703`: 72 neighbours, 72 green of 72. In the review layout at the same commit, the three lanes, all exit 0:
+  `f207-i002-walk` 853 seconds of 1500, `f207-i002-walk-older` 757 of 1500 and `f207-i002-walk-moved` 803 of 1320.
+  Two of the lanes first stopped before they ran anything, because three runs started in the same second took the
+  same folder name; the runner's folder names now carry its process id. Every run had a temporary home and no host
+  program on its PATH; the home hook files were hashed before and after: unchanged. Not run: what T033's entry
+  names.
