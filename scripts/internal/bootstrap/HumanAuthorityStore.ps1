@@ -1211,6 +1211,8 @@ function Get-SpecrewNonAuthorityFlagExemptions {
         '--propose-defer'   = 'the crew raises a review stop proposing a deferral; only the human''s typed defer line moves the finding'
         '--to'              = 'names where a proposed deferral would go; authorizes nothing'
         '--ask'             = 'the crew raises a review stop asking the human a question; authorizes nothing'
+        '--record-fix'      = 'the crew records which commit fixed a finding; the finding stays unreviewed, and only a round or the human''s typed line decides it'
+        '--commit'          = 'names the commit that fixed a finding; authorizes nothing'
         '--authorization-ref' = 'LABELS where an approval came from; it records provenance and explicitly does not stand in for one. Its own advisory says so, and the gate says command-line identity fields are not authority.'
     }
 }
