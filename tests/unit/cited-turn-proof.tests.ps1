@@ -42,6 +42,11 @@
 # to text and scanned it twice for escaped characters. The bytes, the text and the escaped characters are now one object,
 # used while the file's length and write time are unchanged. Nothing is kept on disk, and nothing about the bytes before
 # a proof is believed: a file that changed is read whole again.
+#
+# Case 32 (feature 207 iteration 003 T026, FR-107): THE WALK OVER A WHOLE FILE PAYS FOR NO BOOKKEEPING NO DECISION READS.
+# The entries of a parsed window are kept once per window, host and identity kind, each read still making its own turn
+# objects; no memo is keyed by a whole line for a window larger than that memo's limit; the blank-line check is made by
+# the line's own methods. What makes an entry is not touched.
 [CmdletBinding()]
 param([string]$ModuleRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
 Set-StrictMode -Version Latest
@@ -1105,6 +1110,109 @@ try {
     $rewritten = Format-Outcome (Invoke-SenderCheckSameProcess -Root $s.Root -Citation $s.Second.Base)
     $rewrittenToday = Get-TodayOutcome -Root $s.Root -Citation $s.Second.Base
     Check ($rewritten -ceq $rewrittenToday) ('31: a rewrite in place between two checks of one process is read: the same outcome as a new process on the full path (same process: {0}; new process: {1})' -f $rewritten, $rewrittenToday)
+
+    # --- 32. 003 T026 (FR-107): the walk over the lines of a whole conversation file pays for no bookkeeping that no
+    # decision reads. Three pieces. What makes an entry is not touched, and every answer stays as it is. ---
+    function Read-Whole([string]$Root, [string]$Transcript, [string]$Citation, [string]$MessageIdentity = '') {
+        return (Read-SpecrewCitedTypedTurn -ProjectRoot $Root -HostKind 'claude' -TurnIdentity $Citation -TranscriptPath $Transcript -MessageIdentity $MessageIdentity `
+                -MaxLines 100000000 -MaxBytes 4194304)
+    }
+    function Format-Read($Read) {
+        $t = $Read.Turn
+        if ($null -eq $t) { return ('none|' + [string]$Read.Reason) }
+        $get = { param($n) if ($t.PSObject.Properties[$n]) { [string]$t.$n } else { '' } }
+        return ('{0}|{1}|{2}|{3}|{4}' -f (& $get 'record_uuid'), (& $get 'act_identity'), (& $get 'act_identity_source'), (& $get 'message_id'), (& $get 'text'))
+    }
+    function New-SixAnswerScenario {
+        $root = New-Root
+        $transcript = Join-Path $root 'session-a.jsonl'
+        [IO.File]::WriteAllText($transcript, '', $utf8)
+        $turns = foreach ($text in @('start the workshop', 'approved, the agenda is right', 'yes, one service', 'no, two services', 'defer it', 'continue')) {
+            Add-TypedTurn -Root $root -Transcript $transcript -Text $text
+        }
+        return [pscustomobject]@{ Root = $root; Transcript = $transcript; Turns = @($turns) }
+    }
+
+    # 32a. THE ENTRIES OF A PARSED WINDOW ARE KEPT ONCE PER WINDOW, HOST AND IDENTITY KIND. The memo keyed by a record's
+    # whole line forgets everything when it is full, which on a file larger than its limit is in the middle of every
+    # walk: each answer of a turn end then built the entry of every user record of the file again (measured on a built
+    # file of 75 MB: about 2000 entries and 2.9 s for every answer after the first). Here the memo is brought to the
+    # point where the walk's second entry empties it, as the 64 millionth character of a large file does.
+    $script:templateBuilds = 0
+    $script:buildTemplate = ${function:New-SpecrewCitedTurnEntryTemplate}
+    $s = New-SixAnswerScenario
+    Reset-ProcessMemo
+    $plain = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[2].Base)
+    function New-SpecrewCitedTurnEntryTemplate {
+        param([Parameter(Mandatory)]$Object, [AllowEmptyString()][string]$EntryType, [AllowEmptyString()][string]$Uuid,
+            [AllowEmptyString()][string]$HostKey, [AllowEmptyString()][string]$IdentityKind, [AllowEmptyString()][string]$CodexTurnId)
+        $script:templateBuilds++
+        & $script:buildTemplate @PSBoundParameters
+    }
+    try {
+        $firstUserLine = [string]@([IO.File]::ReadAllLines($s.Transcript) | Where-Object { $_.Contains('"type":"user"') })[0]
+        Reset-ProcessMemo
+        $script:SpecrewCitedTurnEntryMemoChars = [long]67108864 - $firstUserLine.Length - 64
+        $script:SpecrewCitedTurnLineParseMemoChars = [long]67108864 - $firstUserLine.Length - 64
+        $first = Read-Whole $s.Root $s.Transcript $s.Turns[2].Base
+        $buildsFirst = $script:templateBuilds
+        Check ((Format-Read $first) -ceq $plain -and $plain.StartsWith($s.Turns[2].Uuid + '|') -and $buildsFirst -eq 6) ('32a: the counted reader answers as the uncounted one, and the first read builds the six entries (same answer {0}; entries built {1})' -f ((Format-Read $first) -ceq $plain), $buildsFirst)
+        $second = Read-Whole $s.Root $s.Transcript $s.Turns[4].Base
+        $buildsSecond = $script:templateBuilds - $buildsFirst
+        Check ((Format-Read $second).StartsWith($s.Turns[4].Uuid + '|') -and $buildsSecond -eq 0) ('32a: a second answer read from the same window builds no entry again (entries built for it: {0})' -f $buildsSecond)
+        $again = Read-Whole $s.Root $s.Transcript $s.Turns[2].Base
+        Check ((Format-Read $again) -ceq $plain -and -not [object]::ReferenceEquals($again.Turn, $first.Turn)) ('32a: each read makes its own turn object, with the same answer (same answer {0}; the same object {1})' -f ((Format-Read $again) -ceq $plain), [object]::ReferenceEquals($again.Turn, $first.Turn))
+        # What is kept is kept for one window, host and identity kind: another identity kind, and a file with one line more,
+        # answer as a new process does.
+        $standIn = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[2].Base 'stand-in')
+        $added = Add-TypedTurn -Root $s.Root -Transcript $s.Transcript -Text 'one more answer'
+        $grown = Format-Read (Read-Whole $s.Root $s.Transcript $added.Base)
+        $oldAfterGrowth = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[2].Base)
+        Reset-ProcessMemo
+        $grownNew = Format-Read (Read-Whole $s.Root $s.Transcript $added.Base)
+        $standInNew = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[2].Base 'stand-in')
+        Check ($standIn -ceq $standInNew -and -not $standIn.StartsWith('none|')) ('32a: another identity kind on the same window answers as a new process does (same process: {0}; new process: {1})' -f $standIn, $standInNew)
+        Check ($grown -ceq $grownNew -and $grown.StartsWith($added.Uuid + '|') -and $oldAfterGrowth -ceq $plain) ('32a: a line added between two reads of one process is read: the new message is found as a new process finds it, and the older answer is unchanged (same process: {0}; new process: {1})' -f $grown, $grownNew)
+    }
+    finally { Set-Item -Path function:New-SpecrewCitedTurnEntryTemplate -Value $script:buildTemplate }
+
+    # 32b. NO MEMO IS KEYED BY A WHOLE LINE FOR A WINDOW LARGER THAN THE MEMO'S LIMIT. Such a memo is emptied while the
+    # window is walked, so it saves nothing there and still hashes every line of the file twice. The limit is lowered
+    # under this file's size; the window is then walked with no whole-line key, and answers as it did.
+    $s = New-SixAnswerScenario
+    Reset-ProcessMemo
+    $within = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[3].Base)
+    $keysWithin = $script:SpecrewCitedTurnLineParseMemo.Count + $script:SpecrewCitedTurnEntryMemo.Count
+    Check ($within.StartsWith($s.Turns[3].Uuid + '|') -and $keysWithin -gt 0) ('32b: a window within the limit keeps its lines in the two memos, as before (keys held: {0})' -f $keysWithin)
+    $limitVariable = Get-Variable -Name SpecrewCitedTurnLineKeyLimit -Scope Script -ErrorAction SilentlyContinue
+    $limitBefore = if ($null -ne $limitVariable) { [long]$limitVariable.Value } else { [long]67108864 }
+    try {
+        Reset-ProcessMemo
+        $script:SpecrewCitedTurnLineKeyLimit = [long]256
+        $large = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[3].Base)
+        $largeOther = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[1].Base)
+        $keysLarge = $script:SpecrewCitedTurnLineParseMemo.Count + $script:SpecrewCitedTurnEntryMemo.Count
+        Check ($keysLarge -eq 0) ('32b: a window larger than the limit is walked with no whole-line key (keys held after two answers: {0})' -f $keysLarge)
+        Check ($large -ceq $within -and $largeOther.StartsWith($s.Turns[1].Uuid + '|')) ('32b: and it answers as the window within the limit does (larger: {0}; within: {1})' -f $large, $within)
+    }
+    finally { $script:SpecrewCitedTurnLineKeyLimit = $limitBefore; Reset-ProcessMemo }
+
+    # 32c. THE BLANK-LINE CHECK IS MADE BY THE LINE'S OWN METHODS. A static method asked once for every line of the file
+    # costs PowerShell about five times what the line's own length and Trim cost (200000 lines: 1.2 s against 0.24 s).
+    $staticBlankChecks = @($script:readWindow.Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $node.Static -and
+                ([string]$node.Member.Extent.Text) -ceq 'IsNullOrWhiteSpace' }, $true)).Count
+    Check ($staticBlankChecks -eq 0) ('32c: the walk over a window''s lines asks no static method whether a line is blank (static IsNullOrWhiteSpace calls in the window reader: {0})' -f $staticBlankChecks)
+    $s = New-SixAnswerScenario
+    $fileLines = [IO.File]::ReadAllLines($s.Transcript)
+    $withBlanks = [Text.StringBuilder]::new()
+    foreach ($fileLine in $fileLines) { [void]$withBlanks.Append($fileLine).Append("`n").Append("`n").Append("   `n").Append("`t`n").Append([string][char]0x00A0).Append("`n") }
+    [IO.File]::WriteAllText($s.Transcript, $withBlanks.ToString(), $utf8)
+    Reset-ProcessMemo
+    $blankWindow = & $script:readWindow -TranscriptPath $s.Transcript -MaxLines 100000000 -MaxBytes 4194304
+    $expectedRecords = @($fileLines | Where-Object { -not $_.Contains('"type":"assistant","uuid":"') }).Count
+    Check (@($blankWindow.Records).Count -eq $expectedRecords -and @($blankWindow.Lines).Count -eq $expectedRecords -and $expectedRecords -eq 12) ('32c: empty lines and lines of spaces, a tab or a no-break space are passed over as before (records read: {0}; lines that are no assistant record: {1})' -f @($blankWindow.Records).Count, $expectedRecords)
+    $blankRead = Format-Read (Read-Whole $s.Root $s.Transcript $s.Turns[2].Base)
+    Check ($blankRead.StartsWith($s.Turns[2].Uuid + '|')) ('32c: and the answer in that file is still found ({0})' -f ($blankRead -replace '\|.*$', ''))
 }
 finally {
     if ($tempRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::OrdinalIgnoreCase)) {
