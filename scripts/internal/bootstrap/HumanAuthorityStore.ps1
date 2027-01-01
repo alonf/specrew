@@ -3592,7 +3592,9 @@ function Get-SpecrewCitedTurnProofResolverVersion {
         # reader it compares instants with.
         'Test-SpecrewCitedMessageMayPrecedeTail', 'ConvertTo-SpecrewAuthorityInstant',
         # Feature 207 iteration 003 T025 (FR-105): the rule for which lines count for a stored proof.
-        'Get-SpecrewCitedTurnProofHookLine')
+        'Get-SpecrewCitedTurnProofHookLine',
+        # Feature 207 iteration 003 T025 (FR-106): the file as one object for a process, and its escaped characters.
+        'Get-SpecrewCitedTurnProofFile', 'Get-SpecrewCitedTurnProofEscapedCharacters')
     $parts = foreach ($name in $names) {
         $item = Get-Item -LiteralPath ('function:' + $name) -ErrorAction SilentlyContinue
         $name + [char]10 + $(if ($null -ne $item) { $item.ScriptBlock.ToString() } else { '<absent>' })
@@ -3635,6 +3637,51 @@ function Test-SpecrewCitedTurnProofEscapedAscii {
     }
     return $false
 }
+function Get-SpecrewCitedTurnProofEscapedCharacters {
+    # Every character the JSON text writes as a \u00XX escape, after an even run of backslashes, found in one pass: what
+    # Test-SpecrewCitedTurnProofEscapedAscii decides for any set of characters, without walking the text again for each set.
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    $found = [System.Collections.Generic.HashSet[char]]::new()
+    $at = $Text.IndexOf('\u00', [StringComparison]::Ordinal)
+    while ($at -ge 0) {
+        if ($at + 5 -lt $Text.Length) {
+            $code = 0
+            if ([int]::TryParse($Text.Substring($at + 4, 2), [Globalization.NumberStyles]::AllowHexSpecifier, [Globalization.CultureInfo]::InvariantCulture, [ref]$code)) {
+                $run = 0; $j = $at - 1
+                while ($j -ge 0 -and $Text[$j] -eq [char]'\') { $run++; $j-- }
+                if ($run % 2 -eq 0) { [void]$found.Add([char]$code) }
+            }
+        }
+        $at = $Text.IndexOf('\u00', $at + 1, [StringComparison]::Ordinal)
+    }
+    return , $found
+}
+
+function Get-SpecrewCitedTurnProofFile {
+    # Feature 207 iteration 003 T025 (FR-106): WITHIN ONE PROCESS THE CONVERSATION FILE IS READ ONCE. A turn end checks every
+    # typed answer that binds the workshop state against the same file, and each check read the whole file, turned it to
+    # text and walked it twice for escaped characters. The three results are one object here - the bytes, the text (one
+    # character a byte) and the escaped characters - used only while the file's length and write time are what they were
+    # when it was read. One file is held at a time. Nothing is kept on disk, and no proof is believed about bytes that were
+    # there before: a file that changed in any way is read whole again.
+    param([Parameter(Mandatory)][string]$FullPath)
+    if (-not (Get-Variable -Name SpecrewCitedTurnProofFileMemo -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:SpecrewCitedTurnProofFileMemo = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    }
+    $info = [IO.FileInfo]::new($FullPath)
+    if (-not $info.Exists) { return $null }
+    $key = '{0}|{1}|{2}' -f $info.FullName, $info.Length, $info.LastWriteTimeUtc.Ticks
+    $held = $null
+    if ($script:SpecrewCitedTurnProofFileMemo.TryGetValue($key, [ref]$held)) { return $held }
+    $script:SpecrewCitedTurnProofFileMemo.Clear()
+    $bytes = [IO.File]::ReadAllBytes($FullPath)
+    $text = [Text.Encoding]::Latin1.GetString($bytes)
+    $file = [pscustomobject]@{ Bytes = $bytes; Text = $text; Escaped = (Get-SpecrewCitedTurnProofEscapedCharacters -Text $text) }
+    # Kept only when what was read is the file the key names: one that grew between the two is read again next time.
+    if ([long]$bytes.Length -eq [long]$info.Length) { $script:SpecrewCitedTurnProofFileMemo[$key] = $file }
+    return $file
+}
+
 function Get-SpecrewCitedTurnProofLine {
     # The whole line holding a byte offset: its start, its length (without the newline) and the record it parses to.
     param([Parameter(Mandatory)][byte[]]$Bytes, [Parameter(Mandatory)][AllowEmptyString()][string]$Text, [Parameter(Mandatory)][long]$Offset)
@@ -3713,9 +3760,18 @@ function Get-SpecrewCitedTurnProofContext {
         [Parameter(Mandatory)][byte[]]$Bytes,
         [Parameter(Mandatory)][AllowEmptyString()][string]$Text,
         [Parameter(Mandatory)][long]$ChosenOffset,
-        [Parameter(Mandatory)][string]$RecordUuid
+        [Parameter(Mandatory)][string]$RecordUuid,
+        # 003 T025 (FR-106): the characters Text writes as escapes (Get-SpecrewCitedTurnProofEscapedCharacters), when the
+        # caller holds them with the bytes and the text; without them the text is walked here, as before.
+        [AllowNull()][System.Collections.Generic.HashSet[char]]$EscapedCharacters = $null
     )
     $refuse = { param([string]$Why) return [pscustomobject]@{ Ok = $false; Reason = $Why } }
+    $writesEscapeOf = {
+        param([string]$Characters)
+        if ($null -eq $EscapedCharacters) { return (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $Characters) }
+        foreach ($character in $Characters.ToCharArray()) { if ($EscapedCharacters.Contains($character)) { return $true } }
+        return $false
+    }
     $prop = { param($o, $n) if ($null -ne $o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
     $isAscii = { param([string]$s) return (-not [string]::IsNullOrEmpty($s) -and $s -cmatch '^[\x21-\x7E]+$' -and -not $s.Contains('"') -and -not $s.Contains('\')) }
     if ($HostKey -cne 'claude') { return (& $refuse 'host') }
@@ -3738,7 +3794,7 @@ function Get-SpecrewCitedTurnProofContext {
     # The character sets are deduplicated by ordinal char equality (Enumerable.Distinct), never by Sort-Object -Unique: a
     # culture-aware dedup can treat two distinct characters as one and drop the one an escape would spell.
     $earlyCharacters = -join [Linq.Enumerable]::Distinct([char[]](-join @(@($script:SpecrewCitedTurnProofLiterals) + @($RecordUuid, $messageId, $Citation, '0123456789abcdef-') | ForEach-Object { [string]$_ })))
-    if (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $earlyCharacters) { return (& $refuse 'escaped') }
+    if (& $writesEscapeOf $earlyCharacters) { return (& $refuse 'escaped') }
     $chosenBytes = [byte[]]::new([int]$chosen.Length); [Array]::Copy($Bytes, [long]$chosen.Start, $chosenBytes, [long]0, [long]$chosen.Length)
     $chosenSha = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($chosenBytes))).ToLowerInvariant()
 
@@ -3975,7 +4031,7 @@ function Get-SpecrewCitedTurnProofContext {
     # does), so a file holding an escape of a character those ids, or the literal patterns and fields the scans and the
     # decision read ($script:SpecrewCitedTurnProofLiterals), use could hide a line from the scan: no proof.
     $idCharacters = -join [Linq.Enumerable]::Distinct([char[]](-join @(@($keys) + @($competitorKeys) + @($names) + @($hashes) + @($missedIdentity) + @($script:SpecrewCitedTurnProofLiterals) | ForEach-Object { [string]$_ })))
-    if (Test-SpecrewCitedTurnProofEscapedAscii -Text $Text -Characters $idCharacters) { return (& $refuse 'escaped') }
+    if (& $writesEscapeOf $idCharacters) { return (& $refuse 'escaped') }
     if ($ledgerLines.Count -gt 0 -and (Test-SpecrewCitedTurnProofEscapedAscii -Text ($ledgerLines -join "`n") -Characters $idCharacters)) { return (& $refuse 'escaped') }
     $occurrences = foreach ($key in @($keys | Sort-Object -CaseSensitive)) {
         # 003 T025: a prompt event is pinned where the line rule says it counts; every other id wherever its bytes occur.
@@ -4007,8 +4063,10 @@ function New-SpecrewCitedTurnProof {
         $uuid = if ($Turn.PSObject.Properties['record_uuid']) { [string]$Turn.record_uuid } else { '' }
         if ($source -cnotin @('missed', 'bound') -or [string]::IsNullOrWhiteSpace($uuid)) { return $false }
         $full = [IO.Path]::GetFullPath($TranscriptPath)
-        $bytes = [IO.File]::ReadAllBytes($full)
-        $text = [Text.Encoding]::Latin1.GetString($bytes)
+        $file = Get-SpecrewCitedTurnProofFile -FullPath $full
+        if ($null -eq $file) { return $false }
+        $bytes = $file.Bytes
+        $text = $file.Text
         # The newest line holding the record (a host can copy a record): today's lookup takes the newest of equal matches.
         $chosenAt = -1
         foreach ($at in (Find-SpecrewCitedTurnProofOccurrences -Text $text -Key ($script:SpecrewCitedTurnUuidKeyLiteral + $uuid + '"'))) {
@@ -4017,7 +4075,7 @@ function New-SpecrewCitedTurnProof {
                 $line.Record.PSObject.Properties['uuid'] -and [string]$line.Record.uuid -ceq $uuid) { $chosenAt = $line.Start }
         }
         if ($chosenAt -lt 0) { return $false }
-        $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $ProjectRoot -HostKey $hostKey -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset $chosenAt -RecordUuid $uuid
+        $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $ProjectRoot -HostKey $hostKey -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset $chosenAt -RecordUuid $uuid -EscapedCharacters $file.Escaped
         if (-not [bool]$context.Ok) { return $false }
         $strip = { param($t) $c = [ordered]@{}; foreach ($p in $t.PSObject.Properties) { if ($p.Name -cnotin @('act_identity', 'act_identity_source')) { $c[$p.Name] = $p.Value } }; return ($c | ConvertTo-Json -Compress -Depth 8) }
         if ($context.Identity -cne [string]$Turn.act_identity -or $context.Source -cne $source -or (& $strip $context.Turn) -cne (& $strip $Turn)) { return $false }
@@ -4089,12 +4147,13 @@ function Test-SpecrewCitedTurnProof {
         }
         if ($null -eq $proof) { return $null }
         if ([string]$proof.resolver -cne (Get-SpecrewCitedTurnProofResolverVersion)) { return $null }
-        if (-not [IO.File]::Exists($full)) { return $null }
-        $bytes = [IO.File]::ReadAllBytes($full)
+        $file = Get-SpecrewCitedTurnProofFile -FullPath $full
+        if ($null -eq $file) { return $null }
+        $bytes = $file.Bytes
         $offset = [long]$proof.chosen_offset
         if ($offset -lt 0 -or $offset + [long]$proof.chosen_length -gt $bytes.Length) { return $null }
-        $text = [Text.Encoding]::Latin1.GetString($bytes)
-        $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $ProjectRoot -HostKey $hostKey -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset $offset -RecordUuid ([string]$proof.record_uuid)
+        $text = $file.Text
+        $context = Get-SpecrewCitedTurnProofContext -ProjectRoot $ProjectRoot -HostKey $hostKey -Citation $Citation -Bytes $bytes -Text $text -ChosenOffset $offset -RecordUuid ([string]$proof.record_uuid) -EscapedCharacters $file.Escaped
         if (-not [bool]$context.Ok) { return $null }
         if ($context.ChosenLength -ne [long]$proof.chosen_length -or $context.ChosenSha -cne [string]$proof.chosen_sha256) { return $null }
         if ($context.Identity -cne [string]$proof.act_identity -or $context.Source -cne [string]$proof.source -or $context.MessageId -cne [string]$proof.message_id) { return $null }
