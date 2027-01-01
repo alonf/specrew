@@ -603,6 +603,29 @@ This amendment changes the specification after iteration 3's plan, tasks and bef
 recorded here and in iteration 003's drift log. The cap changes by the maintainer's decision; no boundary is
 crossed again.
 
+## Amendment 9 — 2027-01-01: A Workshop Answer With Blanks at Its Ends Is Used, and the Cap Is 22.5
+
+A typed workshop answer that begins or ends with a blank or a line break was recorded, and then refused when it was
+used (iteration 003 DRIFT-029). The human was told that the answer was recorded, and the workshop did not go on. It
+was seen on a downstream project, where the replies typed in the Codex desktop app ended with a line feed.
+
+**The decision.** The reviewer session put both parts to the maintainer, with the crew's sizes: new answers 0.25,
+and answers already stored 0.25. The maintainer typed, in the reviewer session's window on 2027-01-01 shortly after
+14:49 UTC, "yes, add the receipt fix to beta46, cap up to 22.5". It was relayed as a scope decision. It gives no push
+word and no approval line.
+
+**What changes in this specification.**
+
+- **New**: FR-114, under "Amendment 9" in the requirements below, in iteration 3 and under User Story 5.
+- **Iteration 3 is now** 22.5 points of 22.5: the 22 of Amendment 8, plus 0.5.
+- **The limits of the decision**: only blanks and line breaks at the two ends are left out, and any change inside
+  the text is refused as before. The sender check, and where it runs, stay as they are. What an older receipt is
+  compared with comes from the cited message's own transcript record, never from the receipt or a project file.
+
+This amendment changes the specification after iteration 3's plan, tasks and before-implement verdicts. It is
+recorded here and in iteration 003's drift log. The cap changes by the maintainer's decision; no boundary is
+crossed again.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -1377,6 +1400,18 @@ is the fuller statement, and where the two differ the difference is an error of 
   any part of this is missing, unreadable or different, the full check MUST run as before. Before the first
   boundary, and in every gate, nothing changes.
 
+**Amendment 9 (2027-01-01)**
+
+- **FR-114** (the maintainer's decision of 2027-01-01, shortly after 14:49 UTC): A typed workshop answer MUST be
+  usable when it has blanks or line breaks at its two ends: the product-domain answer, the agenda confirmation, a
+  lens answer, a delegation and the phrase that skips the workshop. The receipt MUST hold the hash of the reply
+  without them, and the skip its text without them. A receipt stored before this MUST be used when its hash is that
+  of the exact text the cited message's own transcript record holds, where that text differs from the message as
+  read only at its two ends. Any difference inside the text MUST be refused, and so MUST a receipt whose transcript
+  is missing or holds another text. Where the host's hook and its transcript give different ends, an older receipt
+  does not match and the human answers again; the comparison is not widened for it. One typed message MUST still
+  answer one question, also when its first receipt was stored before this.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -1445,6 +1480,12 @@ Amendment 8 adds one row, in iteration 3:
 | Story | Sources | Requirements | Owner roles | Iteration |
 |---|---|---|---|---|
 | US5 (Amendment 8) | the maintainer's decision of 2027-01-01 (a finished workshop is not checked again at every turn end), after the CI speed crew's measurement | FR-113 | Implementer; Reviewer; the CI speed crew for the acceptance measurement | 3 |
+
+Amendment 9 adds one row, in iteration 3:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US5 (Amendment 9) | the maintainer's decision of 2027-01-01 (a workshop answer with blanks at its ends is used), after a fault on a downstream project | FR-114 | Implementer; Reviewer | 3 |
 
 ### Key Entities
 

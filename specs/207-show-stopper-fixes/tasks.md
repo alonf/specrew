@@ -494,7 +494,7 @@ after anything that could reach them.
 ### Execution order (iteration 003)
 
 003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first part; T030; T028; T029; T032;
-T031; T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part
+T031; T033; T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part
 when T022's record from a real turn exists. T019 and T021 are not built in this iteration.
 
 - T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
@@ -830,6 +830,15 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   context was read and holds a boundary and an iteration number; the candidate is the feature it names; and the
   workshop file alone says the agenda is confirmed and every selected lens is done. Any doubt in any of the three
   is the full check. The strict reader, the start-context path, the repair texts and the gates are as they were.
+- **003 T033** [US5] [Owner: Implementer] [Capacity: 0.5] **A workshop answer with blanks or line breaks at its ends
+  is used.** Failing tests first: a blank and a line break before, after and on both sides; a line break inside the
+  text kept; the product-domain answer, the agenda, a lens, a delegation of all remaining lenses and the skip; a
+  receipt stored before this with the hash of the untrimmed reply, used from its transcript and refused when the
+  transcript holds another text or is missing; another text refused. Fix: the receipt's hash and the skip's stored
+  text are made from the reply without them, and the cited turn carries its record's own text when only the ends
+  differ. Verify: the new cases, the workshop, authority and capture suites, the lifecycle lanes, the structural set.
+  (Trace: FR-114) **As built** (DRIFT-029): as above, with the rule that one typed message answers one question
+  held also for a receipt stored before this. The shared reader of transcript text is not touched.
 
 T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
 This crew does not run that measurement.
@@ -874,6 +883,7 @@ This crew does not run that measurement.
 | FR-111 | T030 |
 | FR-112 | T031 |
 | FR-113 | T032 |
+| FR-114 | T033 |
 
 | Success criterion | Tasks (iteration 003) |
 | --- | --- |

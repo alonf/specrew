@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2027-01-01T14:58:36.6758550Z"
+updated_at: "2027-01-01T16:11:27.4569745Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -194,4 +194,10 @@ tasks:
     status: "done"
     started_at: "2027-01-01T13:36:29.5044311Z"
     completed_at: "2027-01-01T14:17:39.5917295Z"
+    blocked_reason: ""
+  T033:
+    title: "A typed workshop answer with blanks or line breaks at its two ends is used: the receipt holds the hash of the reply without them, a receipt stored before this is matched with the exact text its cited message's transcript record holds, and any difference inside the text is refused as before. One typed message still answers one question. Joined on 2027-01-01 (DRIFT-029)"
+    status: "done"
+    started_at: "2027-01-01T16:11:27.4534159Z"
+    completed_at: "2027-01-01T16:11:27.4534159Z"
     blocked_reason: ""

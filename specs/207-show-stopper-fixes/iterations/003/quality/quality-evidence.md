@@ -201,3 +201,14 @@ They are recorded here when measured.
   before and after: unchanged. The five suites that start real host programs are not run on the development machine;
   they ran once under WSL at `28f9d2707`, with no host program resolved, and all five were green, with two
   cases skipped there by their own rule. Not run: the public review command's suite, and any Codex run.
+- **T033, run on 2027-01-01**, red first. At `0979144e0`, 19 red of 124 in
+  `tests/integration/specify-workshop-evidence.tests.ps1` and 1 red of 68 in
+  `tests/unit/authorization-consumers.Tests.ps1`; at `f9a9ce320`, 124 of 124 and 68 of 68. With the guard that
+  one typed message answers one question switched off, in a scratch clone, exactly its three cases fail. On the
+  project's committed tree at `f9a9ce320`: 126 neighbours, 126 green of 126. In the review layout at the same commit,
+  the three lanes side by side, all exit 0: `f207-i002-walk` 880 seconds of 1500, `f207-i002-walk-older` 818 of 1500
+  and `f207-i002-walk-moved` 831 of 1320. Every one of these runs had a temporary home and no host program on its
+  PATH; the home hook files were hashed before and after: unchanged. Not run: the five suites that start real host
+  programs, `tests/integration/lifecycle-boundary-sync.tests.ps1` and
+  `tests/integration/review-launch-stale-step-record.tests.ps1`, which are left to CI, the public review command's
+  suite, and any Codex run.

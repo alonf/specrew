@@ -132,7 +132,13 @@ effort_unit: "story_points"
 # answers are not checked again at every turn end of an iteration, 0.5; the question and the word are in
 # specs/207-show-stopper-fixes/spec.md, Amendment 8. The plan is 22. It covers F-207 iteration 003 only. The
 # obligation above is unchanged: restore 20 when F-207 iteration 003 closes.
-capacity_per_iteration: 22
+#
+# OVERRIDE 15 (2027-01-01, F-207 iteration 003): raised 22 -> 22.5 on the maintainer's decision, typed in the
+# reviewer session's window shortly after 14:49 UTC on 2027-01-01 ("yes, add the receipt fix to beta46, cap up to
+# 22.5") and relayed: a typed workshop answer with blanks or line breaks at its ends is used, 0.5; see
+# specs/207-show-stopper-fixes/spec.md, Amendment 9. The plan is 22.5. It covers F-207 iteration 003 only. The
+# obligation above is unchanged: restore 20 when F-207 iteration 003 closes.
+capacity_per_iteration: 22.5
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

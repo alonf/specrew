@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 28
-**Resolution rate**: 96% (27/28 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-028, records; DRIFT-002 by the plan
+**Total drift events**: 29
+**Resolution rate**: 97% (28/29 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-029, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-022 by the maintainer's decision on the finished workshop, built as T032, its other lines being proposals;
 DRIFT-005 open, an observation for the reviewer session)
@@ -1239,6 +1239,41 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: case 15 fails when a session start loses its text to a line for the human; case 7b fails when
   the update no longer writes the limits.
 - **Effort**: 0.5 against the 0.25 planned, which stays as planned. The reviewer session accepted it beforehand.
+
+### DRIFT-029 — T033: a workshop answer with blanks at its ends was recorded and then refused, and the cap of iteration 3 is 22.5 (fault and scope, iteration 3)
+
+- **The fault**: the receipt of a typed workshop answer held the hash of the reply exactly as the hook received it.
+  When the receipt is used, the message it cites is read from the transcript without blanks and line breaks at its
+  two ends, so the two hashes differed. The human read that the answer was recorded, and the next step refused it.
+  It is in the released beta45.
+- **Where it shows**: on a downstream project, in the Codex desktop app. The reviewer session counted the endings in
+  Codex session files: 251 typed messages in ten terminal sessions, none with a blank at the end; in the affected
+  session all three replies after it was opened again in the desktop app end with a line feed. One message in
+  another desktop session has none, so it is not proven to be always.
+- **Reach**: every receipt of that writer: the product-domain answer, the agenda, each lens, a delegation and the
+  skip. The workshop repair already stored the trimmed hash; boundary verdicts, stop answers and deferrals compare
+  their text in another way.
+- **The decision**: both parts in beta46 at 0.5, the cap from 22 to 22.5 (spec.md, Amendment 9; OVERRIDE 15 in
+  `.specrew/iteration-config.yml`). The obligation to restore 20 when the iteration closes is unchanged.
+- **As built**: the receipt's hash and the skip's text are made from the trimmed reply. The turn built from a
+  transcript record also carries that record's own text, and only when it differs from the turn's text at the two
+  ends; the match tries its exact hash last. Nothing under the project is read for it, and the sender check and the
+  shared reader of transcript text are not touched.
+- **Claude**: its transcript keeps the ends too; 9 of 71 typed messages of the crew's own session have them. That the
+  hook receives the same ends was not shown, so where they differ an older receipt does not match and the human
+  answers again.
+- **An edge closed on the way**: one typed message answers one question (E84b), and that check compared hashes
+  first. With an older receipt and an update between two deliveries of one message, the second could have been
+  recorded for the next question. The check now takes the trimmed and the untrimmed hash of the same reply; the
+  message's id or turn must still be the same. With that guard switched off its cases fail. The question-on-screen
+  check also refuses this on a host whose conversation can be read, and was not relied on.
+- **Cost**: the code that builds a cited turn is part of the version of a stored proof, so every stored proof is
+  made again once. T025 to T027 already have that effect in beta46.
+- **For the bug list, seen once by the reviewer session and not checked**: a turn that starts with a message from
+  another Codex thread gets no turn token, and its turn-end declaration then failed with several sessions active.
+- **Class closure**: the suite now types every answer of a whole workshop with blanks at its ends, and again with one
+  line feed, through the shipped scripts; a receipt that is recorded and not usable fails there.
+- **Effort**: 0.5 of the 0.5 planned.
 
 <!--
   Every new ### DRIFT-... event includes:
