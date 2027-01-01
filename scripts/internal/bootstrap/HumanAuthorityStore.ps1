@@ -36,6 +36,13 @@ if (-not (Get-Variable -Name SpecrewCitedTurnEntryMemo -Scope Script -ErrorActio
     $script:SpecrewCitedTurnEntryMemoChars = [long]0
     $script:SpecrewCitedTurnNoEntry = [object]::new()
 }
+# Feature 207 iteration 003 T026 (FR-107): the limit, in characters, of each of the two memos keyed by a whole line. A
+# window that reads more than this is walked with no whole-line key: such a memo is emptied in the middle of the walk,
+# so it saves nothing there and still hashes every line of the file. The entries of a window are kept with the window
+# instead (Read-SpecrewCitedTypedTurn), whatever its size.
+if (-not (Get-Variable -Name SpecrewCitedTurnLineKeyLimit -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:SpecrewCitedTurnLineKeyLimit = [long]67108864
+}
 
 function Add-SpecrewSenderLookupMemo {
     param([Parameter(Mandatory)][string]$Key, [AllowNull()]$Value)
@@ -74,20 +81,29 @@ function Get-SpecrewCitedTurnParsedWindow {
     if ($script:SpecrewCitedTurnParseCache.ContainsKey($key)) { return $script:SpecrewCitedTurnParseCache[$key] }
     $parsed = [System.Collections.Generic.List[object]]::new()
     $parsedLines = [System.Collections.Generic.List[string]]::new()
+    # 003 T026 (FR-107): the bytes this window reads (as Get-SpecrewTranscriptTailLines takes them), against the limit of
+    # the memos keyed by a whole line.
+    $lineKeyed = ([long][Math]::Min([long]$info.Length, [long][Math]::Max(4096, $MaxBytes)) -le [long]$script:SpecrewCitedTurnLineKeyLimit)
     foreach ($line in @(Get-SpecrewTranscriptTailLines -Path $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes)) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        # 003 T026: blank by the line's own length and Trim, which is what the static IsNullOrWhiteSpace of the string
+        # type answers for a string; asked once for every line of the file, the static call cost five times as much.
+        if ($null -eq $line -or $line.Length -eq 0 -or $line.Trim().Length -eq 0) { continue }
         # Round D finding 1: an assistant record is never a cited turn and nothing reads it, so it is not parsed (the
         # substring is the record's own top-level type; inside a JSON string it would be escaped). On this project's 53 MB
         # transcript that is a third of the bytes.
         if ($line.Contains($script:SpecrewCitedTurnAssistantRecordLiteral)) { continue }
         $o = $null
-        if ($script:SpecrewCitedTurnLineParseMemo.TryGetValue($line, [ref]$o)) {
+        if (-not $lineKeyed) {
+            try { $o = $line | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { $o = $null }
+            if ($null -eq $o) { continue }
+        }
+        elseif ($script:SpecrewCitedTurnLineParseMemo.TryGetValue($line, [ref]$o)) {
             if ([object]::ReferenceEquals($o, $script:SpecrewCitedTurnUnparsedLine)) { continue }
         }
         else {
             try { $o = $line | ConvertFrom-Json -Depth 40 -ErrorAction Stop } catch { $o = $null }
             if ($null -eq $o) { $o = $script:SpecrewCitedTurnUnparsedLine }
-            if ($script:SpecrewCitedTurnLineParseMemoChars + $line.Length -gt 67108864) {
+            if ($script:SpecrewCitedTurnLineParseMemoChars + $line.Length -gt $script:SpecrewCitedTurnLineKeyLimit) {
                 $script:SpecrewCitedTurnLineParseMemo.Clear(); $script:SpecrewCitedTurnLineParseMemoChars = [long]0
             }
             $script:SpecrewCitedTurnLineParseMemo[$line] = $o
@@ -97,7 +113,10 @@ function Get-SpecrewCitedTurnParsedWindow {
         $parsed.Add($o)
         $parsedLines.Add($line)
     }
-    $window = [pscustomobject]@{ Records = $parsed.ToArray(); Lines = $parsedLines.ToArray() }
+    # 003 T026: LineKeyed says whether this window's lines are keys of the two memos; Walks holds what one walk over its
+    # records built, for each caller host and identity kind (Read-SpecrewCitedTypedTurn), and lives as long as the window.
+    $window = [pscustomobject]@{ Records = $parsed.ToArray(); Lines = $parsedLines.ToArray(); LineKeyed = $lineKeyed
+        Walks = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal) }
     # Two windows (the tail and the whole file) of one transcript are the most a check needs; four leave room for a second.
     if ($script:SpecrewCitedTurnParseCache.Count -ge 4) { $script:SpecrewCitedTurnParseCache.Clear() }
     $script:SpecrewCitedTurnParseCache[$key] = $window
@@ -2095,63 +2114,92 @@ function Read-SpecrewCitedTypedTurn {
         # built once per process (New-SpecrewCitedTurnEntryTemplate); what the window decides is read here on every call -
         # the Codex turn_context, the attachments (hook outputs and their parents, queued messages) and the record set.
         $parsedWindow = Get-SpecrewCitedTurnParsedWindow -TranscriptPath $TranscriptPath -MaxLines $MaxLines -MaxBytes $MaxBytes
-        $windowRecords = @($parsedWindow.Records)
-        $windowLines = @($parsedWindow.Lines)
-        for ($recordIndex = 0; $recordIndex -lt $windowRecords.Count; $recordIndex++) {
-            $o = $windowRecords[$recordIndex]
-            $entryType = [string](& $prop $o 'type')
-            if ($entryType -ceq 'turn_context') { $codexTurnId = [string](& $prop (& $prop $o 'payload') 'turn_id'); continue }
-            $uuid = [string](& $prop $o 'uuid')
-            if ($entryType -ceq 'attachment') {
-                $attachment = & $prop $o 'attachment'
-                $attachmentType = [string](& $prop $attachment 'type')
-                if ($attachmentType -ceq 'queued_command') {
-                    if (-not [string]::IsNullOrWhiteSpace($uuid)) { [void]$records.Add($uuid) }
-                    # B5F-070 (maintainer ruling 2026-11-13): a message typed while the crew is working has no user record; its
-                    # turn is this attachment, its act identity resolved through the hook output under it.
-                    $queuedText = [string](& $prop $attachment 'prompt')
-                    if (-not [string]::IsNullOrWhiteSpace($uuid) -and -not [string]::IsNullOrWhiteSpace($queuedText) -and -not ($hostKey -cin @('codex'))) {
-                        $queuedOrigin = & $prop $attachment 'origin'
-                        $queuedSender = Get-SpecrewTranscriptRecordSender -RecordKind 'queued_command' -OriginKind ([string](& $prop $queuedOrigin 'kind')) `
-                            -HumanTurn (& $prop $attachment 'humanTurn') -CommandMode ([string](& $prop $attachment 'commandMode'))
-                        $queuedAt = & $prop $attachment 'timestamp'
-                        $queuedTurn = [pscustomobject]@{ host = 'claude'; message_id = ('queued:' + $uuid); message_identity = $identityKind
-                            origin = $(if ([bool]$queuedSender.accepted) { 'typed-user' } else { 'host-injected' }); text = $queuedText; record_uuid = $uuid
-                            observed_at = $(if ($queuedAt -is [datetime]) { $queuedAt.ToUniversalTime().ToString('o') } else { [string]$queuedAt })
-                            record_kind = 'queued_command'; record_origin_kind = [string](& $prop $queuedOrigin 'kind'); record_human_turn = (& $prop $attachment 'humanTurn')
-                            record_command_mode = [string](& $prop $attachment 'commandMode'); record_turn_origin = ''; record_prompt_source = ''; record_is_meta = $null }
-                        $queuedAsCited = [string](Get-SpecrewTypedActIdentity -Turn ([pscustomobject]@{ host = $hostKey; message_id = ('queued:' + $uuid); text = $queuedText })).Identity
-                        $entries.Add([pscustomobject]@{ Turn = $queuedTurn; Base = [string](Get-SpecrewTypedActIdentity -Turn $queuedTurn).Identity; AsCited = $queuedAsCited; Session = [string](& $prop $o 'sessionId')
-                                Author = (Get-SpecrewTranscriptTurnAuthor -Turn $queuedTurn) }) | Out-Null
+        # Feature 207 iteration 003 T026 (FR-107): ONE WALK PER WINDOW, CALLER HOST AND IDENTITY KIND. What the walk over the
+        # window's records builds (an entry's fields and keys for each record that makes one, the attachments' parents, the
+        # record set, the hook outputs) depends on nothing else, so it is kept with the window and lives as long as it. A
+        # turn end checks every typed answer against the same window; on a file larger than the entry memo's limit each of
+        # them walked every record and built every entry again. Each read still makes its own entry and turn objects below,
+        # because the act identity is set on a turn per read; the maps are only read (Resolve-SpecrewTranscriptEntryActIdentity).
+        $walks = if ($parsedWindow.PSObject.Properties['Walks']) { $parsedWindow.Walks } else { $null }
+        $lineKeyed = (-not $parsedWindow.PSObject.Properties['LineKeyed']) -or [bool]$parsedWindow.LineKeyed
+        $walkKey = $hostKey + [char]0 + $identityKind
+        $walk = $null
+        if ($null -eq $walks -or -not $walks.TryGetValue($walkKey, [ref]$walk)) {
+            $slots = [System.Collections.Generic.List[object]]::new()
+            $windowRecords = @($parsedWindow.Records)
+            $windowLines = @($parsedWindow.Lines)
+            for ($recordIndex = 0; $recordIndex -lt $windowRecords.Count; $recordIndex++) {
+                $o = $windowRecords[$recordIndex]
+                $entryType = [string](& $prop $o 'type')
+                if ($entryType -ceq 'turn_context') { $codexTurnId = [string](& $prop (& $prop $o 'payload') 'turn_id'); continue }
+                $uuid = [string](& $prop $o 'uuid')
+                if ($entryType -ceq 'attachment') {
+                    $attachment = & $prop $o 'attachment'
+                    $attachmentType = [string](& $prop $attachment 'type')
+                    if ($attachmentType -ceq 'queued_command') {
+                        if (-not [string]::IsNullOrWhiteSpace($uuid)) { [void]$records.Add($uuid) }
+                        # B5F-070 (maintainer ruling 2026-11-13): a message typed while the crew is working has no user record; its
+                        # turn is this attachment, its act identity resolved through the hook output under it.
+                        $queuedText = [string](& $prop $attachment 'prompt')
+                        if (-not [string]::IsNullOrWhiteSpace($uuid) -and -not [string]::IsNullOrWhiteSpace($queuedText) -and -not ($hostKey -cin @('codex'))) {
+                            $queuedOrigin = & $prop $attachment 'origin'
+                            $queuedSender = Get-SpecrewTranscriptRecordSender -RecordKind 'queued_command' -OriginKind ([string](& $prop $queuedOrigin 'kind')) `
+                                -HumanTurn (& $prop $attachment 'humanTurn') -CommandMode ([string](& $prop $attachment 'commandMode'))
+                            $queuedAt = & $prop $attachment 'timestamp'
+                            $queuedProps = [ordered]@{ host = 'claude'; message_id = ('queued:' + $uuid); message_identity = $identityKind
+                                origin = $(if ([bool]$queuedSender.accepted) { 'typed-user' } else { 'host-injected' }); text = $queuedText; record_uuid = $uuid
+                                observed_at = $(if ($queuedAt -is [datetime]) { $queuedAt.ToUniversalTime().ToString('o') } else { [string]$queuedAt })
+                                record_kind = 'queued_command'; record_origin_kind = [string](& $prop $queuedOrigin 'kind'); record_human_turn = (& $prop $attachment 'humanTurn')
+                                record_command_mode = [string](& $prop $attachment 'commandMode'); record_turn_origin = ''; record_prompt_source = ''; record_is_meta = $null }
+                            $queuedTurn = [pscustomobject]$queuedProps
+                            $queuedAsCited = [string](Get-SpecrewTypedActIdentity -Turn ([pscustomobject]@{ host = $hostKey; message_id = ('queued:' + $uuid); text = $queuedText })).Identity
+                            $slots.Add([pscustomobject]@{ Props = $queuedProps; Base = [string](Get-SpecrewTypedActIdentity -Turn $queuedTurn).Identity; AsCited = $queuedAsCited; Session = [string](& $prop $o 'sessionId')
+                                    Author = (Get-SpecrewTranscriptTurnAuthor -Turn $queuedTurn) }) | Out-Null
+                        }
+                    }
+                    elseif (-not [string]::IsNullOrWhiteSpace($uuid)) { $parentOf[$uuid] = [string](& $prop $o 'parentUuid') }
+                    if ($attachmentType -ceq 'hook_additional_context' -and [string](& $prop $attachment 'hookEvent') -ceq 'UserPromptSubmit') {
+                        $content = (@(& $prop $attachment 'content') | ForEach-Object { [string]$_ }) -join "`n"
+                        foreach ($m in [regex]::Matches($content, 'specrew-prompt-event:\s*([0-9a-f]{32})')) {
+                            $hookEvents.Add([pscustomobject]@{ Parent = [string](& $prop $o 'parentUuid'); PromptEvent = $m.Groups[1].Value }) | Out-Null
+                        }
+                    }
+                    continue
+                }
+                if ($entryType -ceq 'user' -and -not [string]::IsNullOrWhiteSpace($uuid)) { [void]$records.Add($uuid) }
+                # The record's line, caller host and identity kind decide the rest, and a Codex response_item's message ID from the
+                # turn_context before it, so that is part of its key.
+                $codexContext = if ($entryType -ceq 'response_item') { $codexTurnId } else { '' }
+                $template = $null
+                if (-not $lineKeyed) {
+                    # 003 T026 (FR-107): a window larger than the memo's limit has no whole-line key.
+                    $template = New-SpecrewCitedTurnEntryTemplate -Object $o -EntryType $entryType -Uuid $uuid -HostKey $hostKey -IdentityKind $identityKind -CodexTurnId $codexTurnId
+                    if ($null -eq $template) { $template = $script:SpecrewCitedTurnNoEntry }
+                }
+                else {
+                    $entryKey = $hostKey + [char]0 + $identityKind + [char]0 + $codexContext + [char]0 + [string]$windowLines[$recordIndex]
+                    if (-not $script:SpecrewCitedTurnEntryMemo.TryGetValue($entryKey, [ref]$template)) {
+                        $template = New-SpecrewCitedTurnEntryTemplate -Object $o -EntryType $entryType -Uuid $uuid -HostKey $hostKey -IdentityKind $identityKind -CodexTurnId $codexTurnId
+                        if ($null -eq $template) { $template = $script:SpecrewCitedTurnNoEntry }
+                        if ($script:SpecrewCitedTurnEntryMemoChars + $entryKey.Length -gt $script:SpecrewCitedTurnLineKeyLimit) {
+                            $script:SpecrewCitedTurnEntryMemo.Clear(); $script:SpecrewCitedTurnEntryMemoChars = [long]0
+                        }
+                        $script:SpecrewCitedTurnEntryMemo[$entryKey] = $template
+                        $script:SpecrewCitedTurnEntryMemoChars += $entryKey.Length
                     }
                 }
-                elseif (-not [string]::IsNullOrWhiteSpace($uuid)) { $parentOf[$uuid] = [string](& $prop $o 'parentUuid') }
-                if ($attachmentType -ceq 'hook_additional_context' -and [string](& $prop $attachment 'hookEvent') -ceq 'UserPromptSubmit') {
-                    $content = (@(& $prop $attachment 'content') | ForEach-Object { [string]$_ }) -join "`n"
-                    foreach ($m in [regex]::Matches($content, 'specrew-prompt-event:\s*([0-9a-f]{32})')) {
-                        $hookEvents.Add([pscustomobject]@{ Parent = [string](& $prop $o 'parentUuid'); PromptEvent = $m.Groups[1].Value }) | Out-Null
-                    }
-                }
-                continue
+                if ([object]::ReferenceEquals($template, $script:SpecrewCitedTurnNoEntry)) { continue }
+                $slots.Add($template) | Out-Null
             }
-            if ($entryType -ceq 'user' -and -not [string]::IsNullOrWhiteSpace($uuid)) { [void]$records.Add($uuid) }
-            # The record's line, caller host and identity kind decide the rest, and a Codex response_item's message ID from the
-            # turn_context before it, so that is part of its key.
-            $codexContext = if ($entryType -ceq 'response_item') { $codexTurnId } else { '' }
-            $entryKey = $hostKey + [char]0 + $identityKind + [char]0 + $codexContext + [char]0 + [string]$windowLines[$recordIndex]
-            $template = $null
-            if (-not $script:SpecrewCitedTurnEntryMemo.TryGetValue($entryKey, [ref]$template)) {
-                $template = New-SpecrewCitedTurnEntryTemplate -Object $o -EntryType $entryType -Uuid $uuid -HostKey $hostKey -IdentityKind $identityKind -CodexTurnId $codexTurnId
-                if ($null -eq $template) { $template = $script:SpecrewCitedTurnNoEntry }
-                if ($script:SpecrewCitedTurnEntryMemoChars + $entryKey.Length -gt 67108864) {
-                    $script:SpecrewCitedTurnEntryMemo.Clear(); $script:SpecrewCitedTurnEntryMemoChars = [long]0
-                }
-                $script:SpecrewCitedTurnEntryMemo[$entryKey] = $template
-                $script:SpecrewCitedTurnEntryMemoChars += $entryKey.Length
-            }
-            if ([object]::ReferenceEquals($template, $script:SpecrewCitedTurnNoEntry)) { continue }
-            # A turn object of this call's own: the act identity is set on it below, for this window.
-            $entries.Add([pscustomobject]@{ Turn = [pscustomobject]$template.Props; Base = $template.Base; AsCited = $template.AsCited; Session = $template.Session; Author = $template.Author }) | Out-Null
+            $walk = [pscustomobject]@{ Slots = $slots.ToArray(); ParentOf = $parentOf; Records = $records; HookEvents = $hookEvents }
+            if ($null -ne $walks) { $walks[$walkKey] = $walk }
+        }
+        $parentOf = $walk.ParentOf
+        $records = $walk.Records
+        $hookEvents = $walk.HookEvents
+        # An entry and a turn object of this call's own: the act identity is set on the turn below, for this read.
+        foreach ($slot in $walk.Slots) {
+            $entries.Add([pscustomobject]@{ Turn = [pscustomobject]$slot.Props; Base = $slot.Base; AsCited = $slot.AsCited; Session = $slot.Session; Author = $slot.Author }) | Out-Null
         }
         # Round 3 of 203 iteration 002's review (finding-be18f96e95952c83; the reviewer session's ruling, closing the class
         # T020 began for round E's finding-cf1fe81e0398f883): THE HOST'S OWN RECORDS ARE NO CITATION CANDIDATE. A compaction
