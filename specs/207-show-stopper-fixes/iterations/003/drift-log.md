@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 25
-**Resolution rate**: 92% (23/25 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-025, records; DRIFT-002 by the plan
+**Total drift events**: 26
+**Resolution rate**: 92% (24/26 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-026, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the maintainer's decision)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -1137,13 +1137,42 @@ DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the mai
   it): a line whose hook output was lost once normally lands by the end of the next turn, while it is still in
   the last two megabytes of the conversation file, because a later marker in the file lets the look-up accept
   it from the tail. Three runs that run out need later outputs lost too, or more than two megabytes written
-  after the line.
+  after the line. Measured on `ae787e1a5` by the CI speed crew at 400 MB, one run: two lost outputs in a row were
+  enough (the turn end, the next message step, the turn end after it).
 - **A limit, recorded and not changed** (the reviewer session, 2027-01-01): with several captures waiting on
   the same long conversation, the one in front takes the slice for three runs before the next is tried, so N
   such captures take up to three times N hook runs to clear, each with up to 15 seconds more in the handover
-  step. If a project shows it, the cure is an order in which the capture that ran out goes to the back.
+  step. In front is the first by file name, which is a hash, and not the one typed first: in the CI speed crew's
+  run the newer one went first. The bound is the same either way. If a project shows it, the cure is an order in
+  which the capture that ran out goes to the back.
 - **Class closure**: CLOSED for a capture that waits for ever on a look-up that cannot finish, by the cases in
   `tests/unit/item-deferral-real-order.tests.ps1`. The limit above is open and named.
+
+### DRIFT-026 — A finished workshop is not checked again at every turn end of an iteration, and the cap of iteration 3 is 22 (scope, iteration 3)
+
+- **The decision**: the reviewer session asked the maintainer whether beta46 should stop checking a finished
+  workshop's answers again at every turn end, at 0.5 points and with the cap from 21.5 to 22. The maintainer
+  asked "What do we loose?", was told the costs, and typed "yes, cap 22" in the reviewer session's window on
+  2027-01-01 at about 10:30 UTC. The time is approximate. The relayed words give no push word and no approval
+  line.
+- **What joined**: T032 at 0.5, requirement FR-113, spec.md Amendment 8. It goes before T031, of which nothing
+  was committed.
+- **The cap**: 22 for this iteration, in `.specrew/iteration-config.yml` as OVERRIDE 14, with the obligation to
+  restore 20 when the iteration closes unchanged. The plan is 22 of 22.
+- **Why**: DRIFT-022. The candidate look-up verifies every stored answer of a finished workshop at every turn
+  end and then drops the result, since only an active workshop counts there.
+- **A limit added before anything was built**: the CI speed crew read that before the first boundary the strict
+  reader's result is not dropped. There a workshop that claims to be complete with an answer nobody typed gets
+  the repair message at the turn end, through the start-context path. The reviewer session corrected its own build
+  line: before the first boundary nothing changes, and a state that is missing or unreadable means the full
+  check.
+- **Seen beside it, for the bug list, not changed here**: that repair message names the wrong cause. The reason
+  `workshop-completed-human-turn-receipt-invalid` has no text of its own and gets the one about the agreed
+  coding rules. It is the same in beta45. T032 leaves the message as it is.
+- **Nothing is built in the commit that records this.**
+- **Class closure**: NONE — a scope decision by the maintainer, recorded in the specification, the tasks, the
+  plan, the iteration configuration and here.
+- **Effort**: none for the records. T032 carries its own.
 
 <!--
   Every new ### DRIFT-... event includes:

@@ -126,7 +126,13 @@ effort_unit: "story_points"
 # limit under the budget 0.25); the question and the word are in specs/207-show-stopper-fixes/spec.md,
 # Amendment 7. The plan is 21.5. It covers F-207 iteration 003 only. OBLIGATION
 # f207-i003-cap-revert-obligation: restore 20 when F-207 iteration 003 closes.
-capacity_per_iteration: 21.5
+#
+# OVERRIDE 14 (2027-01-01, F-207 iteration 003): raised 21.5 -> 22 on the maintainer's decision, typed in the
+# reviewer session's window at about 10:30 UTC on 2027-01-01 ("yes, cap 22") and relayed: a finished workshop's
+# answers are not checked again at every turn end of an iteration, 0.5; the question and the word are in
+# specs/207-show-stopper-fixes/spec.md, Amendment 8. The plan is 22. It covers F-207 iteration 003 only. The
+# obligation above is unchanged: restore 20 when F-207 iteration 003 closes.
+capacity_per_iteration: 22
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

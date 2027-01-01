@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 21.5/21.5 story_points
+**Capacity**: 22/22 story_points
 **Started**: 2026-12-31
 **Completed**:
 
@@ -97,13 +97,15 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 | T029 | A capture that can never be checked is set aside by Specrew itself, with one plain line to the human that nothing was deferred and to type the line again; no hand in the store, no hook that stalls for good. The number of tries or the time, and the sentence, go to the reviewer session before they are built. Joined on 2026-12-31 (DRIFT-020) | FR-110 | US5 | 0.5 | Implementer | scripts/internal/bootstrap/HumanAuthorityStore.ps1, extensions/specrew-speckit/scripts/**, tests/** | done | Claude | 0.5 | |
 | T030 | The marker comes first: the provider prints the message's marker as soon as the event id is made, before the long work; the dispatcher, after it stops a provider, passes on from what had arrived only a line that is exactly that marker and drops the rest. Cases: a provider that hangs after its marker, and one queued line with its hook output intact. Joined on 2026-12-31 (DRIFT-020) | FR-111 | US5 | 0.5 | Implementer | scripts/internal/specrew-hook-dispatcher.ps1, scripts/internal/specrew-handover-provider.ps1, extensions/specrew-speckit/scripts/**, tests/** | done | Claude | 0.5 | |
 | T031 | The session start says in one line when a project's deployed hook limit for an event is under the engine's budget for it: a warning, never a stop. Joined on 2026-12-31 (DRIFT-020) | FR-112 | US5 | 0.25 | Implementer | scripts/internal/specrew-hook-dispatcher.ps1, scripts/internal/deploy-refocus-hooks.ps1, extensions/specrew-speckit/scripts/**, tests/** | planned | Claude | | |
+| T032 | A turn end does not check a finished workshop's answers again once the work is in an iteration: when the start context can be read and names this feature with a recorded boundary and iteration, and the workshop file alone shows that the workshop cannot be active, the candidate look-up leaves the answers unread, since its result has no consumer there. Anything else gets the full check as before; before the first boundary nothing changes. Joined on 2027-01-01 (DRIFT-026) | FR-113 | US5 | 0.5 | Implementer | extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1, .specify/extensions/specrew-speckit/**, tests/** | in-progress | Claude | | |
 
 **Totals.** The small items T001 to T004 and T019 to T021: 3.0. Proposal 224, T005 to T018: 12.25. Together 15.25 of
 20 at the plan verdict. Joined on 2026-12-31 by the maintainer's decision: T022 at 0.5, T023 at 1.25 and T024 at
 1.0, 2.75, which made 18.0. Later the same day, by the maintainer's decision: T025 at 1.5, T026 at 0.5 and T027
 at 0.5 joined, 2.5, and T019 and T021 moved to the next beta, 1.0, which made 19.5 of 20. By the maintainer's decision
 of 2026-12-31 (spec.md, Amendment 7; DRIFT-020): T028 at 0.75, T029 at 0.5, T030 at 0.5 and T031 at 0.25
-joined, 2.0, and the cap of this iteration is 21.5. The plan is now 21.5 of 21.5. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
+joined, 2.0, and the cap was 21.5. By the maintainer's decision of 2027-01-01 (spec.md, Amendment 8; DRIFT-026):
+T032 at 0.5 joined, and the cap of this iteration is 22. The plan is now 22 of 22. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
 and a decision keeps 4.0 (T006 to T009); what is left behind is named 0.75 (T010); fix forward 4.5 (T011, T012, T014
 to T016); the recorded fix 0.5 (T013); the slice into the next iteration's review 1.5 (T017); the walk cases 0.5
 (T018).
@@ -145,7 +147,7 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 21.5 | The cap in .specrew/iteration-config.yml: 20 at the plan verdict, 21.5 for this iteration by the maintainer's decision of 2026-12-31 (spec.md, Amendment 7). |
+| Capacity per Iteration | 22 | The cap in .specrew/iteration-config.yml: 20 at the plan verdict, 21.5 by the maintainer's decision of 2026-12-31 (spec.md, Amendment 7), 22 by the maintainer's decision of 2027-01-01 (spec.md, Amendment 8). |
 | Iteration Bounding | scope | Scope fixed by the plan verdict. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
 | Overcommit Threshold | 1.0 | 15.25 planned against the cap of 20 at the plan verdict; the plan's own target was 16 (iteration 002's retro, action 1). 18.0 since 2026-12-31, with the three tasks the maintainer's decision added. |
@@ -239,6 +241,10 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
   part, T030, T028, T029, T031, T024's second part, then T006 onward. The plan is 21.5 of 21.5, so nothing more
   joins without a decision. The thresholds of T028 and T029 and the sentences the human reads go to the reviewer
   session before they are built.
+- **The check of a finished workshop joined and the cap is 22**, by the maintainer's decision typed in the reviewer
+  session's window on 2027-01-01 at about 10:30 UTC and relayed with the words (spec.md, Amendment 8; DRIFT-026).
+  T032 comes before T031, of which nothing was committed. The plan is 22 of 22, so nothing more joins without a
+  decision.
 - **T023 gained a fourth part and a corrected sentence** on 2026-12-31 (DRIFT-017), inside its 1.25. Its first
   part was pushed red in two lifecycle walks. The reviewer session then ruled that the turn's end is stopped for
   a line that recorded nothing only when the agent has not been given it, and FR-102's sentence was corrected to

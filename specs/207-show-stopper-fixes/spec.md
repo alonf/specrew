@@ -574,6 +574,35 @@ This amendment changes the specification after iteration 3's plan, tasks and bef
 recorded here and in iteration 003's drift log with the maintainer's words and their times. The cap changes by
 the maintainer's decision; no boundary is crossed again.
 
+## Amendment 8 — 2027-01-01: A Finished Workshop Is Not Checked Again in an Iteration, and the Cap Is 22
+
+At every turn end Specrew verifies who typed each stored answer of the feature's design workshop, also when the
+workshop was finished long ago. In an iteration that result is thrown away (iteration 003 DRIFT-022). On a long
+conversation whose stored proofs have to be made again, the check holds the turn end for many seconds.
+
+**The decision.** The reviewer session put one question to the maintainer: should beta46 stop checking a finished
+workshop's answers again at every turn end, at 0.5 points and with the cap of iteration 3 raised from 21.5 to 22?
+The maintainer asked "What do we loose?" and was told the costs, among them that the trace is by reading and that
+the tests must prove it, and that a finished workshop is still checked until the first iteration starts. The
+maintainer then typed, in the reviewer session's window on 2027-01-01 at about 10:30 UTC (the time is
+approximate), "yes, cap 22". It was relayed as a scope decision. It gives no push word and no approval line.
+
+**What changes in this specification.**
+
+- **New**: FR-113, under "Amendment 8" in the requirements below, in iteration 3 and under User Story 5.
+- **Iteration 3 is now** 22 points of 22: the 21.5 of Amendment 7, plus 0.5.
+- **Two conditions of the decision**, each with its case: where the file alone says that a workshop cannot be
+  active, the strict reader never says that it is; and the specify gate still refuses an answer nobody typed in a
+  workshop file that claims to be complete.
+- **The reviewer session's limit**: before the first boundary nothing changes. There the strict reader's result
+  has a consumer, the repair message at the turn end.
+- **Accepted when** the CI speed crew's cold cases at 100 MB and 400 MB, in the implementing position, show the
+  turn end without the check, and an open workshop is still verified.
+
+This amendment changes the specification after iteration 3's plan, tasks and before-implement verdicts. It is
+recorded here and in iteration 003's drift log. The cap changes by the maintainer's decision; no boundary is
+crossed again.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -1335,6 +1364,17 @@ is the fuller statement, and where the two differ the difference is an error of 
 - **FR-112** (the same decision): At session start Specrew MUST say, in one line, when a project's deployed hook
   limit for an event is under the engine's budget for that event. It is a warning and never a stop.
 
+**Amendment 8 (2027-01-01)**
+
+- **FR-113** (the maintainer's decision of 2027-01-01, about 10:30 UTC): At a turn end, the look-up that asks
+  whether an offered feature has an active workshop MUST NOT verify the stored answers of a workshop that cannot
+  be active, where its result has no consumer. It has none when `.specrew/start-context.json` can be read and
+  its session state names that same feature, a boundary and an iteration number: the turn end then reads the
+  iteration's workshop, never the feature's. Whether the workshop can be active is read from its file alone: the
+  agenda is confirmed, the selection is not empty, and every selected lens has a record marked as moved on. When
+  any part of this is missing, unreadable or different, the full check MUST run as before. Before the first
+  boundary, and in every gate, nothing changes.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -1397,6 +1437,12 @@ Amendment 7 adds one row, in iteration 3:
 | Story | Sources | Requirements | Owner roles | Iteration |
 |---|---|---|---|---|
 | US5 (Amendment 7) | the maintainer's decision of 2026-12-31 (a typed line whose hook output is lost: the bounded look-up, the way out, the marker first, the session-start line), after the three deferrals that did not land and the CI speed crew's measurement | FR-109 to FR-112 | Implementer; Reviewer; the CI speed crew for the acceptance measurement | 3 |
+
+Amendment 8 adds one row, in iteration 3:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US5 (Amendment 8) | the maintainer's decision of 2027-01-01 (a finished workshop is not checked again at every turn end), after the CI speed crew's measurement | FR-113 | Implementer; Reviewer; the CI speed crew for the acceptance measurement | 3 |
 
 ### Key Entities
 

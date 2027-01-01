@@ -493,8 +493,8 @@ after anything that could reach them.
 
 ### Execution order (iteration 003)
 
-003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first part; T030; T028; T029; T031;
-T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part
+003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first part; T030; T028; T029; T032;
+T031; T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part
 when T022's record from a real turn exists. T019 and T021 are not built in this iteration.
 
 - T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
@@ -520,6 +520,8 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
 - T030, T028, T029 and T031 after that block and ahead of T024's second part, as the reviewer session set the
   order with the maintainer's decision of 2026-12-31 (spec.md, Amendment 7). Each is red first. The lifecycle
   lanes run before a push where the dispatcher, the deployer or the handover provider is touched.
+- T032 before T031, as the reviewer session set the order with the maintainer's decision of 2027-01-01 (spec.md,
+  Amendment 8): no commit of T031 was in progress.
 
 ### The small items first
 
@@ -812,6 +814,15 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   budget gets one line at session start, and the session starts; a project at or over the budget gets none.
   Verify: the new cases, the hook suites, the lifecycle lanes where the dispatcher or the deployer is touched, the
   structural set. (Trace: FR-112)
+- **003 T032** [US5] [Owner: Implementer] [Capacity: 0.5] **A turn end does not check a finished workshop's
+  answers again once the work is in an iteration.** Failing tests first: in the implementing position a finished
+  workshop's answers are not verified; the same file before the first boundary is verified and an answer nobody
+  typed gets the repair message as today; an open workshop is verified and stays the active one; a start context
+  that is missing, unreadable, without a boundary or an iteration, or that names another feature gets the full
+  check; where the file says that a workshop cannot be active the strict reader never says that it is; the
+  specify gate still refuses an answer nobody typed in a file that claims to be complete. The gates, the intake,
+  the start-context path and the repair texts are not touched. Verify: the new cases, the workshop, conformance
+  and authority suites, the lifecycle lanes, the structural set. (Trace: FR-113)
 
 T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
 This crew does not run that measurement.
@@ -855,6 +866,7 @@ This crew does not run that measurement.
 | FR-110 | T029 |
 | FR-111 | T030 |
 | FR-112 | T031 |
+| FR-113 | T032 |
 
 | Success criterion | Tasks (iteration 003) |
 | --- | --- |
