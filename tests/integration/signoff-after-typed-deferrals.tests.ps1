@@ -324,6 +324,45 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     Assert-True ((Get-FixtureGateReason $sameSync.Text) -cne $stopReason) ("the sync does not say a decision is outstanding (reason '{0}')" -f (Get-FixtureGateReason $sameSync.Text))
     Assert-True ($sameSync.ExitCode -eq 0 -and $sameSync.Text -match '"pending_verdict_approval_phrase": "approved for review-signoff"') ("the sync passes and offers the review sign-off: exit {0} ({1})" -f $sameSync.ExitCode, (Get-FixtureShort $sameSync.Text 200))
     Assert-True ((Get-FixturePacketFile $same) -match 'deferred or dropped by your typed lines: 1, of them blocking: 0\.') 'and the sign-off stop counts the deferred finding'
+
+    Write-Host ''
+    Write-Host '  --- 6. what the sign-off leaves behind is named (feature 207 iteration 003 T010; FR-096, FR-032) ---'
+    # The packet file, the listing and the retro name each finding the human closed: a deferred one with where it goes, a
+    # dropped one as dropped. The partial sign-off does too, and says that it is partial.
+    function Get-FixtureListing($Project) {
+        $file = Join-Path $Project.root "specs/$feature/iterations/$iteration/review-signoff-listing.json"
+        if (Test-Path -LiteralPath $file -PathType Leaf) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json } else { $null }
+    }
+    function Get-FixtureDecided($Project) { @((Get-FixtureListing $Project).PSObject.Properties['decided'].Value | ForEach-Object { '{0}:{1}:{2}' -f $_.state, $_.finding_id, $_.deferred_to }) -join ' ' }
+    $both = New-FixtureProject 'left-behind' -Severities @('major', 'major')
+    $null = Send-FixtureDeferral $both 0 'left-behind-defer'
+    Send-FixtureTypedLine $both ('drop finding {0}' -f $findingIds[1])
+    $null = Invoke-FixtureReviewCli $both $launch 'left-behind-drop'
+    Add-FixtureRecordsCommit $both
+    $bothSync = Invoke-FixtureSignoffSync $both 'left-behind-sync'
+    Assert-True ($bothSync.ExitCode -eq 0) ("one deferred and one dropped: the sign-off is offered (exit {0}, reason '{1}')" -f $bothSync.ExitCode, (Get-FixtureGateReason $bothSync.Text))
+    $deferredLine = 'Deferred to the next release: {0} (major) Empty store 0 at src/app.ps1:1' -f $findingIds[0]
+    $droppedLine = 'Dropped: {0} (major) Empty store 1 at src/app.ps1:2' -f $findingIds[1]
+    $bothPacket = Get-FixturePacketFile $both
+    Assert-True ($bothPacket.Contains($deferredLine) -and $bothPacket.Contains($droppedLine)) 'the packet file names the deferred one with where it goes, and the dropped one'
+    Assert-True ($bothPacket -notmatch 'This sign-off is partial') 'and does not say that the sign-off is partial'
+    Assert-True ((Get-FixtureDecided $both) -ceq ('deferred:{0}:the next release dropped:{1}:' -f $findingIds[0], $findingIds[1])) ("the listing holds both, by state ({0})" -f (Get-FixtureDecided $both))
+
+    $partial = New-FixtureProject 'left-behind-partial' -Severities @('major', 'major')
+    $null = Send-FixtureDeferral $partial 0 'left-behind-partial'
+    Add-FixtureCodeCommit $partial
+    Add-FixtureRecordsCommit $partial
+    $null = Invoke-FixtureSignoffSync $partial 'left-behind-partial-refused'
+    Send-FixtureTypedLine $partial 'approved for partial review signoff - the second finding is known'
+    $partialSync = Invoke-FixtureSignoffSync $partial 'left-behind-partial-sync'
+    $partialReason = [string](Get-FixtureGateRecord $partial).reason
+    Assert-True ($partialSync.ExitCode -eq 0 -and $partialReason -ceq 'human-authorized-partial-override') ("the typed partial sign-off is taken (exit {0}, reason '{1}')" -f $partialSync.ExitCode, $partialReason)
+    $partialPacket = Get-FixturePacketFile $partial
+    Assert-True ($partialPacket -match 'This sign-off is partial: the last review does not cover the files as they are now\.') 'its packet file says that the sign-off is partial'
+    Assert-True ($partialPacket.Contains($deferredLine) -and $partialPacket.Contains(('Not covered (still open): {0} (major) Empty store 1 at src/app.ps1:2' -f $findingIds[1]))) 'and names the deferred one and the open one'
+    $partialListing = Get-FixtureListing $partial
+    Assert-True ($null -ne $partialListing -and (@($partialListing.items | ForEach-Object { $_.kind + ':' + $_.finding_id }) -join ' ') -ceq ('not-covered:' + $findingIds[1])) 'its listing holds the open one'
+    Assert-True ((Get-FixtureDecided $partial) -ceq ('deferred:{0}:the next release' -f $findingIds[0])) 'and the deferred one'
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState

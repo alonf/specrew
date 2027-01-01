@@ -53,7 +53,7 @@ Describe 'the retro reads the sign-off listing stored at the review-signoff cros
     }
 
     It 'says so when the review left nothing behind' {
-        $empty = ([ordered]@{ schema_version = '1.0'; feature_id = '001-demo'; iteration = '007'; campaign_id = 'cmp-001-demo-i007'; run_id = 'run-list-1'; decision = 'complete-current-clean-result'; recorded_at = '2026-11-09T20:00:00+00:00'; items = @() } | ConvertTo-Json -Depth 6)
+        $empty = ([ordered]@{ schema_version = '1.0'; feature_id = '001-demo'; iteration = '007'; campaign_id = 'cmp-001-demo-i007'; run_id = 'run-list-1'; decision = 'complete-current-clean-result'; recorded_at = '2026-11-09T20:00:00+00:00'; items = @(); decided = @() } | ConvertTo-Json -Depth 6)
         $run = script:Invoke-RetroScaffold -Directory (script:New-RetroIteration -Name 'empty' -ListingJson $empty)
         $run.retro | Should -Match '## What the Review Left Behind'
         $run.retro | Should -Match 'The review left nothing behind'
@@ -118,5 +118,74 @@ Describe 'the retro gate reads a deferred task verdict by the rule governance ap
         $run = script:Invoke-RetroScaffold -Directory $dir
         $run.retro | Should -BeNullOrEmpty
         $run.output | Should -Match "still marked 'needs-work'"
+    }
+}
+
+# Feature 207 iteration 003 T010 (FR-096, FR-032): the retro names what the human deferred or dropped, and never says that
+# the review left nothing behind when it did. Those findings are in a field of the listing that an older deployed scaffold
+# does not read, so that scaffold reads the new listing as it reads its own.
+Describe 'the retro names what the human decided (FR-096)' {
+    BeforeAll {
+        function script:New-DecidedListing([object[]]$Items = @(), [object[]]$Decided = @(), [string]$Decision = 'complete-current-follow-ups-only', [switch]$NoDecidedField) {
+            $listing = [ordered]@{
+                schema_version = '1.0'; feature_id = '001-demo'; iteration = '007'; campaign_id = 'cmp-001-demo-i007'; run_id = ''
+                decision = $Decision; recorded_at = '2026-11-09T20:00:00+00:00'; items = $Items
+            }
+            if (-not $NoDecidedField) { $listing.decided = $Decided }
+            return ($listing | ConvertTo-Json -Depth 6)
+        }
+        $script:Decided = @(
+            [ordered]@{ state = 'deferred'; finding_id = 'finding-00000000000000c1'; title = 'Lock never released'; location = 'src/app.ps1:3'; severity = 'blocking'; deferred_to = 'the next release'; decided_finding_id = ''; note = '' },
+            [ordered]@{ state = 'dropped'; finding_id = 'finding-00000000000000c2'; title = 'Odd name'; location = ''; severity = 'major'; deferred_to = ''; decided_finding_id = ''; note = '' },
+            [ordered]@{ state = 'reported-again'; finding_id = 'finding-00000000000000c3'; title = 'Lock leaks'; location = 'src/app.ps1:3'; severity = 'major'; deferred_to = ''; decided_finding_id = 'finding-00000000000000c1'; note = 'reported again; decided earlier as finding-00000000000000c1 (deferred to the next release), then blocking' },
+            [ordered]@{ state = 'a-later-state'; finding_id = 'finding-00000000000000c4'; title = 'Later'; location = 'src/b.ps1:1'; severity = 'major'; deferred_to = ''; decided_finding_id = ''; note = '' })
+    }
+
+    It 'names each one with its state, and where a deferred one goes' {
+        $run = script:Invoke-RetroScaffold -Directory (script:New-RetroIteration -Name 'decided' -ListingJson (script:New-DecidedListing -Decided $script:Decided))
+        $run.retro | Should -Not -BeNullOrEmpty -Because $run.output
+        $run.retro | Should -Match ([regex]::Escape('- Deferred to the next release: finding-00000000000000c1 (blocking) Lock never released at src/app.ps1:3'))
+        $run.retro | Should -Match ([regex]::Escape('- Dropped: finding-00000000000000c2 (major) Odd name'))
+        $run.retro | Should -Match ([regex]::Escape('- Kept closed: finding-00000000000000c3 (major) Lock leaks at src/app.ps1:3 - reported again; decided earlier as finding-00000000000000c1'))
+        $run.retro | Should -Match ([regex]::Escape('- a-later-state: finding-00000000000000c4 (major) Later at src/b.ps1:1')) -Because 'a state this version does not know is shown, never refused or dropped'
+        $run.retro | Should -Not -Match 'left nothing behind'
+        $run.retro | Should -Not -Match 'sign-off was partial'
+    }
+
+    It 'says that the sign-off was partial' {
+        $run = script:Invoke-RetroScaffold -Directory (script:New-RetroIteration -Name 'partial' -ListingJson (script:New-DecidedListing -Decision 'human-authorized-partial-override'))
+        $run.retro | Should -Match 'The sign-off was partial: the last review did not cover the files as they were signed off\.'
+        $run.retro | Should -Not -Match 'left nothing behind'
+    }
+
+    It 'a listing of an older version that names nothing does not read as nothing left behind' {
+        $run = script:Invoke-RetroScaffold -Directory (script:New-RetroIteration -Name 'older' -ListingJson (script:New-DecidedListing -NoDecidedField))
+        $run.retro | Should -Not -Match 'left nothing behind'
+        $run.retro | Should -Match 'an older version of Specrew, which did not record what you deferred or dropped'
+    }
+
+    It 'an older deployed scaffold reads the new listing as it reads its own' {
+        # The reader of the release before this one (beta45), as it is deployed there.
+        $olderReader = {
+            param($Listing)
+            if ($null -eq $Listing -or $null -eq $Listing.PSObject.Properties['items']) { throw 'it has no items list' }
+            foreach ($item in @($Listing.items | Where-Object { $null -ne $_ })) {
+                switch -CaseSensitive ([string]$item.kind) {
+                    'not-covered' { 'open' } 'follow-up' { 'follow-up' } 'demoted' { 'demoted' }
+                    default { throw ("an item has an unknown kind '{0}'" -f [string]$item.kind) }
+                }
+            }
+        }
+        . (Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/_load.ps1')
+        $root = Join-Path $TestDrive 'older-reader'
+        New-Item -ItemType Directory -Path (Join-Path $root 'specs/001-demo/iterations/007') -Force | Out-Null
+        $open = [pscustomobject]@{ kind = 'not-covered'; finding_id = 'finding-00000000000000b1'; title = 'Retry'; location = ''; severity = 'major'; demoted_from = '' }
+        Write-ReviewCampaignSignoffListing -ProjectRoot $root -Decision ([pscustomobject]@{
+                finding_items = @($open); decided_items = @($script:Decided | ForEach-Object { [pscustomobject]$_ }); feature_id = '001-demo'; iteration_number = '007'; reason = 'complete-current-follow-ups-only'
+            })
+        $listing = Get-Content -LiteralPath (Join-Path $root 'specs/001-demo/iterations/007/review-signoff-listing.json') -Raw | ConvertFrom-Json
+        @($listing.decided).Count | Should -Be 4
+        [string]$listing.decided[0].deferred_to | Should -BeExactly 'the next release'
+        @(& $olderReader $listing) | Should -Be @('open')
     }
 }
