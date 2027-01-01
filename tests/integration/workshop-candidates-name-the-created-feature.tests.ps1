@@ -180,6 +180,153 @@ try {
     Assert-True ($null -ne $offered -and @($offered).Count -eq 2 -and @($offered) -contains $secondRef -and @($offered) -contains $thirdRef) "a feature at intake and a different feature the record names are both offered (offered: $(@($offered) -join ', '))"
     $resolved = Resolve-With -ProjectRoot $project -Offered $offered -StartContextFeature $closedRef
     Assert-True (-not [bool]$resolved.valid -and [string]$resolved.reason -eq 'workshop-resolve-ambiguous') "and the resolve refuses to pick between them (valid: $($resolved.valid); reason: '$($resolved.reason)')"
+
+    # ---------------------------------------------------------------------------------------------------------------
+    # Feature 207 iteration 003 T032 (FR-113; that iteration's drift log, DRIFT-026): a finished workshop's answers are
+    # not verified again by the candidate look-up once the work is in an iteration. Counted here: how often the product's
+    # own receipt check is called, through a wrapper with its full signature.
+    Write-Host '  --- 003 T032: a finished workshop in an iteration'
+    . (Join-Path $repoRoot 'tests/support/typed-workshop.ps1')
+    . (Join-Path $repoRoot 'extensions/specrew-speckit/scripts/workshop-authority-store.ps1')
+    . (Join-Path $repoRoot 'scripts/internal/design-analysis-gate.ps1')
+    Set-StrictMode -Off
+    $cannotText = & $functionText 'Test-SpecrewWorkshopCannotBeActive'
+    if ($null -ne $cannotText) { . ([scriptblock]::Create($cannotText)) }
+    $script:Verified = 0
+    $script:RealReceiptCheck = ${function:Test-SpecrewWorkshopAuthorityReceipt}
+    $finishedRef = '103-finished-feature'
+    $lenses = @('architecture-core', 'data-storage', 'ui-ux')
+    # A project whose workshop has three typed answers and a typed agenda. -Change edits the controller afterwards.
+    $newFinished = {
+        param([string]$Name, [scriptblock]$Change = $null)
+        $root = Join-Path $scratch ('t032-' + $Name)
+        & $write $root "specs/$finishedRef/spec.md" (& $authoredSpec $finishedRef)
+        & $write $root '.specify/feature.json' (& $record "specs/$finishedRef" $finishedRef)
+        & $write $root '.specify/extensions/specrew-speckit/knowledge/design-lenses/index.yml' ((@('lenses:') + @($lenses | ForEach-Object { "  - id: $_" })) -join "`n")
+        $map = [ordered]@{}
+        foreach ($lens in $lenses) {
+            $map[$lens] = [ordered]@{ agenda = @('q1'); decision = 'decided'; depth = 'light'; moved_on = $true; confirmation = 'human-confirmed'; confirmation_scope = 'lens-question' }
+            & $write $root "specs/$finishedRef/workshop/$lens.md" "# $lens`n`nDecided.`n"
+        }
+        $file = "specs/$finishedRef/lens-applicability.json"
+        & $write $root $file (([ordered]@{ schema_version = '1.1'; workshop_intake = $true; confirmation_required = $true; agenda_contract = 'complete-coverage-v1'; agenda_status = 'confirmed'
+                    selected = $lenses; agenda_confirmation = 'human-confirmed'; agenda_confirmation_scope = 'lens-selection'; workshop = $map }) | ConvertTo-Json -Depth 12)
+        Add-SpecrewTestTypedAnswers -ProjectRoot $root -FeatureRef $finishedRef
+        if ($null -ne $Change) {
+            $doc = Get-Content -LiteralPath (Join-Path $root $file) -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -Depth 20
+            $text = & $Change $doc
+            & $write $root $file $(if ($text -is [string]) { $text } else { $doc | ConvertTo-Json -Depth 20 })
+        }
+        return $root
+    }
+    $unproven = { param($d) $d['workshop']['ui-ux']['human_turn_receipt'] = 'receipt-nobody-typed' }
+    $open = { param($d) $d['workshop']['ui-ux']['moved_on'] = $false }
+    $state = { param([string]$Root) Get-SpecrewWorkshopLifecycleState -ProjectRoot $Root -FeatureRef $finishedRef }
+    # One resolve, as the turn end makes it, and how many answers it verified.
+    $look = {
+        param([string]$Root, [string]$Feature = $finishedRef, [string]$Iteration = '001', [bool]$Boundary = $true, [string]$Context = 'readable')
+        $script:Verified = 0
+        $answer = Resolve-SpecrewWorkshopQuestionPause -ProjectRoot $Root -BootstrapDir $bootstrapDir -ActiveFeatureRef $Feature -ActiveIterationNumber $Iteration `
+            -HasActiveLifecycleBoundary $Boundary -StartContextState $Context -LastAssistantText 'Shall I go on?' -HasPendingVerdict $false -WorkshopFeatureCandidates (Get-Offered -ProjectRoot $Root)
+        return [pscustomobject]@{ Verified = $script:Verified; Valid = [bool]$answer.valid; Reason = [string]$answer.reason; Via = [string]$answer.resolved_via; Lens = [string]$answer.lens }
+    }
+
+    $finished = & $newFinished 'finished'
+    $forged = & $newFinished 'forged' $unproven
+    $opened = & $newFinished 'open' $open
+    $plain = @($finished, $forged, $opened | ForEach-Object { $s = & $state $_; "$($s.status) $($s.reason)" }) -join '; '
+    function Test-SpecrewWorkshopAuthorityReceipt {
+        [CmdletBinding()]
+        param([Parameter(Mandatory)][string] $ProjectRoot, [Parameter(Mandatory)][string] $FeatureRef, [Parameter(Mandatory)][string] $Phase, [AllowNull()][string] $Lens,
+            [Parameter(Mandatory)][string] $ReceiptId, [Parameter(Mandatory)][string] $Confirmation, [Parameter(Mandatory)][string] $ConfirmationScope, [AllowNull()][string] $AgendaDigest)
+        $script:Verified++
+        return (& $script:RealReceiptCheck @PSBoundParameters)
+    }
+    $wrapped = @($finished, $forged, $opened | ForEach-Object { $s = & $state $_; "$($s.status) $($s.reason)" }) -join '; '
+    Assert-True ($plain -ceq 'complete workshop-complete; invalid workshop-completed-human-turn-receipt-invalid; active workshop-active' -and $wrapped -ceq $plain -and $script:Verified -gt 0) (
+        "the three files are finished, finished with an answer nobody typed, and open, and the counter changes no answer ($plain | $wrapped; counted: $($script:Verified))")
+
+    $r = & $look $finished
+    Assert-True ($r.Verified -eq 0) "in an iteration, a finished workshop's answers are not verified again (verified: $($r.Verified))"
+    Assert-True (-not $r.Valid -and $r.Reason -ceq 'workshop-applicability-absent' -and $r.Via -ceq 'start-context') "and the answer is the one of the iteration's own workshop, as before (valid: $($r.Valid); reason: '$($r.Reason)'; via: '$($r.Via)')"
+    $r = & $look $forged
+    Assert-True ($r.Verified -eq 0 -and $r.Reason -ceq 'workshop-applicability-absent') "the same with one answer nobody typed: in an iteration nothing is verified and nothing is said (verified: $($r.Verified); reason: '$($r.Reason)')"
+
+    Write-Host '  --- 003 T032: before the first boundary nothing changes'
+    $r = & $look $forged -Iteration '' -Boundary $false
+    Assert-True ($r.Verified -gt 0 -and -not $r.Valid -and $r.Reason -ceq 'workshop-completed-human-turn-receipt-invalid') "a workshop that claims to be complete with an answer nobody typed is still found out (verified: $($r.Verified); reason: '$($r.Reason)')"
+    $r = & $look $finished -Iteration '' -Boundary $false
+    Assert-True ($r.Verified -gt 0 -and $r.Reason -ceq 'workshop-complete') "and a finished one is still checked (verified: $($r.Verified); reason: '$($r.Reason)')"
+
+    Write-Host '  --- 003 T032: an open workshop is verified and stays the active one'
+    foreach ($place in @(@{ Name = 'in an iteration'; Iteration = '001'; Boundary = $true }, @{ Name = 'before the first boundary'; Iteration = ''; Boundary = $false })) {
+        $r = & $look $opened -Iteration $place.Iteration -Boundary $place.Boundary
+        Assert-True ($r.Verified -gt 0 -and $r.Valid -and $r.Lens -ceq 'ui-ux') "$($place.Name): the open lens is the one asked about (verified: $($r.Verified); valid: $($r.Valid); lens: '$($r.Lens)')"
+    }
+
+    Write-Host '  --- 003 T032: a position that is not proven gets the full check'
+    foreach ($place in @(
+            @{ Name = 'no start context'; With = @{ Context = 'absent' } },
+            @{ Name = 'no iteration number'; With = @{ Iteration = '' } },
+            @{ Name = 'no boundary recorded'; With = @{ Boundary = $false } },
+            @{ Name = 'another feature in the start context'; With = @{ Feature = $closedRef } },
+            @{ Name = 'no feature in the start context'; With = @{ Feature = '' } })) {
+        $with = $place.With
+        $r = & $look $finished @with
+        Assert-True ($r.Verified -gt 0) "$($place.Name): the answers are verified as before (verified: $($r.Verified); reason: '$($r.Reason)')"
+    }
+    $r = & $look $finished -Context 'unreadable'
+    Assert-True (-not $r.Valid -and $r.Reason -ceq 'workshop-start-context-unreadable') "a start context that cannot be read is answered as before (reason: '$($r.Reason)')"
+
+    Write-Host '  --- 003 T032: where the file says that a workshop cannot be active, the strict reader never says that it is'
+    $variants = [ordered]@{
+        'finished' = $null; 'an answer nobody typed' = $unproven; 'an open last lens' = $open
+        'an open first lens' = { param($d) $d['workshop']['architecture-core']['moved_on'] = $false }
+        'moved on as text' = { param($d) $d['workshop']['ui-ux']['moved_on'] = 'true' }
+        'moved on as a number' = { param($d) $d['workshop']['ui-ux']['moved_on'] = 1 }
+        'moved on as null' = { param($d) $d['workshop']['ui-ux']['moved_on'] = $null }
+        'no moved-on mark' = { param($d) $d['workshop']['ui-ux'].Remove('moved_on') }
+        'a lens with no record' = { param($d) $d['workshop'].Remove('ui-ux') }
+        'a lens record of null' = { param($d) $d['workshop']['ui-ux'] = $null }
+        'a lens record that is a list' = { param($d) $d['workshop']['ui-ux'] = @(@{ moved_on = $true }) }
+        'a lens record that is text' = { param($d) $d['workshop']['ui-ux'] = 'moved_on' }
+        'an empty selection' = { param($d) $d['selected'] = @() }
+        'no selection' = { param($d) $d.Remove('selected') }
+        'a selection that is text' = { param($d) $d['selected'] = 'ui-ux' }
+        'a selection with null' = { param($d) $d['selected'] = @('architecture-core', $null) }
+        'a lens selected twice' = { param($d) $d['selected'] = @('ui-ux', 'ui-ux') }
+        'an agenda not confirmed yet' = { param($d) $d['agenda_status'] = 'pending-confirmation' }
+        'a newly opened workshop' = { param($d) $openController }
+        'no agenda status' = { param($d) $d.Remove('agenda_status') }
+        'an agenda status in other letters' = { param($d) $d['agenda_status'] = 'Confirmed' }
+        'no workshop map' = { param($d) $d.Remove('workshop') }
+        'a workshop map that is a list' = { param($d) $d['workshop'] = @() }
+        'a file that is not JSON' = { param($d) '{ not json' }
+        'an empty file' = { param($d) '' }
+        'a file that is a list' = { param($d) '[]' }
+        'a file over the size limit' = { param($d) $d['filler'] = ('x' * 262144) }
+    }
+    $said = 0; $active = 0; $wrong = @(); $n = 0
+    foreach ($name in $variants.Keys) {
+        $root = & $newFinished ('v' + (++$n)) $variants[$name]
+        $cannot = if ($null -ne $cannotText) { [bool](Test-SpecrewWorkshopCannotBeActive -ProjectRoot $root -FeatureRef $finishedRef) } else { $false }
+        $strict = [string](& $state $root).status
+        if ($cannot) { $said++ }
+        if ($strict -eq 'active') { $active++ }
+        if ($cannot -and $strict -eq 'active') { $wrong += $name }
+        if ($name -in @('finished', 'an answer nobody typed')) { Assert-True $cannot "${name}: the file alone says that it cannot be active" }
+        elseif ($name -notin @('a lens selected twice')) { Assert-True (-not $cannot) "${name}: the file alone does not say so, and the full check runs" }
+    }
+    Assert-True ($wrong.Count -eq 0 -and $active -ge 4) "over $($variants.Count) files the two never disagree (said 'cannot be active': $said; active by the strict reader: $active; wrong: $($wrong -join ', '))"
+    $cannot = if ($null -ne $cannotText) { [bool](Test-SpecrewWorkshopCannotBeActive -ProjectRoot $finished -FeatureRef '199-no-such-feature') } else { $null }
+    Assert-True ($cannot -eq $false -and $null -ne $cannot) 'no workshop file: the file does not say so'
+
+    Write-Host '  --- 003 T032: the specify gate still refuses an answer nobody typed in a file that claims to be complete'
+    $gate = { param([string]$Root) @(Test-SpecrewLensWorkshopRecords -ArtifactPath (Join-Path $Root "specs/$finishedRef/lens-applicability.json") -RequireTypedAnswers) }
+    $refused = & $gate $forged
+    Assert-True (@($refused | Where-Object { $_ -match 'ui-ux' }).Count -gt 0) "it names the lens (said: $(@($refused) -join ' | '))"
+    $passed = & $gate $finished
+    Assert-True (@($passed).Count -eq 0) "and passes the finished one (said: $(@($passed) -join ' | '))"
 }
 finally {
     if ([IO.Directory]::Exists($scratch)) { [IO.Directory]::Delete($scratch, $true) }

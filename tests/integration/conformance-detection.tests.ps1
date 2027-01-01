@@ -1441,6 +1441,25 @@ try {
     if (-not $r16a4.Blocked -or $r16a4.Out -notmatch 'agreed coding rules have not been recorded' -or $r16a4.Out -notmatch 'project-provided workshop action' -or $r16a4.Out -match 'declare-turn-end\.ps1') { Fail "Case 16a4: missing code manifest needs a targeted workshop repair, not a generic packet. Out: $($r16a4.Out)" }
     Write-Pass "Case 16a4: a completed code lens cannot move on without its manifest, and no generic packet is rendered"
 
+    # ---- Case 16a5 / Feature 207 iteration 003 T032 (FR-113; DRIFT-026): BEFORE THE FIRST BOUNDARY a workshop whose file
+    #      claims to be complete, with an answer nobody typed, still stops the turn's end with the repair message. Green
+    #      before T032 and after it: the check of a finished workshop is left out only in an iteration. The message names
+    #      the coding rules, which is the wrong cause and known (DRIFT-026); what is held here is that the stop is there.
+    $p16a5 = New-Fixture -Working '' -LastAuth ''
+    New-Spec -Proj $p16a5
+    New-LensApplicability -Proj $p16a5 -Selected @('architecture-core','data-storage') -Done @('architecture-core','data-storage') -FeatureOnly
+    $controller16a5 = Join-Path $p16a5 'specs\050-host-neutral-gate\lens-applicability.json'
+    $doc16a5 = Get-Content -LiteralPath $controller16a5 -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -Depth 20
+    $doc16a5['agenda_status'] = 'confirmed'; $doc16a5['human_turn_contract'] = 'typed-turns-v1'
+    foreach ($lens16a5 in @($doc16a5['workshop'].Keys)) { $doc16a5['workshop'][$lens16a5]['human_turn_receipt'] = 'receipt-nobody-typed' }
+    Set-Content -LiteralPath $controller16a5 -Value ($doc16a5 | ConvertTo-Json -Depth 20) -Encoding UTF8
+    [IO.Directory]::CreateDirectory((Join-Path $p16a5 '.specify')) | Out-Null
+    Set-Content -LiteralPath (Join-Path $p16a5 '.specify\feature.json') -Value '{"feature_directory":"specs/050-host-neutral-gate"}' -Encoding UTF8
+    New-HandoverSnapshot -Proj $p16a5 -ChangedUserFiles 1 -FileList 'specs/050-host-neutral-gate/lens-applicability.json'
+    $r16a5 = Invoke-Conformance -Proj $p16a5 -TranscriptPath (New-Transcript -Proj $p16a5 -Turns @(@{ role = 'assistant'; text = 'The workshop is complete. Shall I write the spec?' }))
+    if (-not $r16a5.Blocked -or $r16a5.Out -notmatch 'agreed coding rules have not been recorded') { Fail "Case 16a5: before the first boundary a complete workshop with an answer nobody typed must still get the repair message. Out: $($r16a5.Out)" }
+    Write-Pass "Case 16a5: before the first boundary a workshop that claims to be complete with an answer nobody typed still gets the repair message"
+
     # ---- Case 16b / FR-056(d): lifecycle boundary state has precedence even when every workshop-question signal
     #      is otherwise valid. The six-section packet and exact boundary marker remain mandatory.
     $p16b = New-Fixture -Working 'plan' -LastAuth 'clarify'
