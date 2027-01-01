@@ -188,7 +188,7 @@ function script:Get-StopSignoff([pscustomobject]$Repo) {
 }
 
 # A round whose reviewer brings back one finding, with $Value as its earlier_finding_id.
-function script:Invoke-StopNamingRound([pscustomobject]$Repo, [string]$RunId, $Value, [switch]$Without, [scriptblock]$Also) {
+function script:Invoke-StopNamingRound([pscustomobject]$Repo, [string]$RunId, $Value, [switch]$Without, [scriptblock]$Also, [string]$Iteration = '007') {
     $ports = script:New-StopPorts -Repo $Repo -Kind reworded
     $inner = $ports.harness.invoke; $leaveOut = [bool]$Without; $named = $Value; $more = $Also
     $ports.harness.invoke = {
@@ -200,7 +200,7 @@ function script:Invoke-StopNamingRound([pscustomobject]$Repo, [string]$RunId, $V
         [IO.File]::WriteAllText([string]$invocation.candidate_result_path, ($payload | ConvertTo-Json -Depth 20 -Compress), [Text.UTF8Encoding]::new($false))
         return $outcome
     }.GetNewClosure()
-    return Invoke-ReviewCampaignCommand -RepoRoot $Repo.root -FeatureId '001-demo' -IterationNumber '007' -RunId $RunId -AuthorityConfigPath $Repo.config -Ports $ports
+    return Invoke-ReviewCampaignCommand -RepoRoot $Repo.root -FeatureId '001-demo' -IterationNumber $Iteration -RunId $RunId -AuthorityConfigPath $Repo.config -Ports $ports
 }
 
 # What a typed `defer finding <id> to <destination>` or `drop finding <id>` leaves: the stored, applied line and the

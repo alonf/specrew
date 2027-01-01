@@ -832,7 +832,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$fail = 0; $results = @('tests/unit/review-earlier-findings.Tests.ps1','tests/unit/review-recorded-fixes.Tests.ps1','tests/unit/plan-before-release.Tests.ps1') | ForEach-Object -Parallel { $s = $_; $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); [pscustomobject]@{ Suite = $s; ExitCode = $LASTEXITCODE; Tail = $tail } } -ThrottleLimit 4; foreach ($r in @($results)) { if ($r.ExitCode -ne 0) { $fail = 1; Write-Host \"f207 i003 suite FAILED: $($r.Suite)\"; $r.Tail | ForEach-Object { Write-Host ('    ' + $_) } } }; if (@($results).Count -ne 3) { $fail = 1; Write-Host \"f207 i003 suite FAILED: parallel run returned $(@($results).Count) results, expected 3\" }; exit $fail"
+        "$fail = 0; $results = @('tests/unit/review-earlier-findings.Tests.ps1','tests/unit/review-recorded-fixes.Tests.ps1','tests/unit/review-next-iteration.Tests.ps1','tests/unit/plan-before-release.Tests.ps1') | ForEach-Object -Parallel { $s = $_; $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); [pscustomobject]@{ Suite = $s; ExitCode = $LASTEXITCODE; Tail = $tail } } -ThrottleLimit 4; foreach ($r in @($results)) { if ($r.ExitCode -ne 0) { $fail = 1; Write-Host \"f207 i003 suite FAILED: $($r.Suite)\"; $r.Tail | ForEach-Object { Write-Host ('    ' + $_) } } }; if (@($results).Count -ne 4) { $fail = 1; Write-Host \"f207 i003 suite FAILED: parallel run returned $(@($results).Count) results, expected 4\" }; exit $fail"
       ],
       "timeout_seconds": 720,
       "env_refs": [

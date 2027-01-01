@@ -127,7 +127,7 @@ Describe 'Feature 207 iteration 003 T006: the reviewer is told what the human al
         $heading.Count | Should -Be 1 -Because 'the decided findings stand under a heading of their own'
         $heading[0] | Should -BeExactly 'Findings the human already decided. Do not report any of these again unless the code at its place has changed and made it worse. If you report one again, give its id in earlier_finding_id.'
         $lines | Should -Contain ('- {0} (major) {1} at src/app.ps1:1: deferred to the next release' -f [string]$case.found[0].finding_id, [string]$case.found[0].title)
-        $lines | Should -Contain ('- {0} (major) {1} at src/app.ps1:1: dropped' -f [string]$case.found[1].finding_id, [string]$case.found[1].title)
+        $lines | Should -Contain ('- {0} (major) {1} at src/app.ps1:1: dropped by the human' -f [string]$case.found[1].finding_id, [string]$case.found[1].title)
         $script:StopScopes[-1] | Should -Not -Match ([regex]::Escape($script:OpenHeading)) -Because 'nothing is open'
     }
 
