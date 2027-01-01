@@ -111,6 +111,17 @@ function Write-ReviewCampaignSignoffListing {
                 location = [string]$_.location; severity = [string]$_.severity; demoted_from = [string]$_.demoted_from
             }
         })
+    # Feature 207 iteration 003 T009 (FR-094): what the human decided goes in a field of its own. An older deployed retro
+    # scaffold reads items, and refuses a kind it does not know.
+    $decided = @()
+    if ($null -ne $Decision.PSObject.Properties['decided_items']) {
+        $decided = @($Decision.decided_items | Where-Object { $null -ne $_ } | ForEach-Object {
+                [pscustomobject][ordered]@{
+                    state = [string]$_.state; finding_id = [string]$_.finding_id; title = [string]$_.title; location = [string]$_.location
+                    severity = [string]$_.severity; decided_finding_id = [string]$_.decided_finding_id; note = [string]$_.note
+                }
+            })
+    }
     $listing = [pscustomobject][ordered]@{
         schema_version = '1.0'
         feature_id     = $featureId
@@ -120,6 +131,7 @@ function Write-ReviewCampaignSignoffListing {
         decision       = [string]$Decision.reason
         recorded_at    = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
         items          = $items
+        decided        = $decided
     }
     $json = ConvertTo-Json -InputObject $listing -Depth 8
     $path = Join-Path $iterationDirectory 'review-signoff-listing.json'
@@ -278,7 +290,7 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
                 $decision = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $ProjectRoot -OverrideAuthorization $capturedOverride -NoPublish:$PreflightOnly
                 # Correction 3: the human accepted the gap the refusal named, so the listing stored at this crossing is the
                 # refusal's own: what stays uncovered is exactly what partial coverage leaves behind.
-                foreach ($carried in @('finding_items', 'feature_id', 'iteration_number', 'campaign_id')) {
+                foreach ($carried in @('finding_items', 'decided_items', 'feature_id', 'iteration_number', 'campaign_id')) {
                     if ($null -ne $refused.PSObject.Properties[$carried] -and $null -eq $decision.PSObject.Properties[$carried]) {
                         $decision | Add-Member -NotePropertyName $carried -NotePropertyValue $refused.$carried -Force
                     }

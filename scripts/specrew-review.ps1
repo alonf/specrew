@@ -1536,7 +1536,10 @@ if ($Live) {
                         $windowText = if ($campaignRun.PSObject.Properties['resolved_timeout_seconds']) { [string]$campaignRun.resolved_timeout_seconds } else { [string]$tos }
                         Write-Host ("The review ran out of time after {0} seconds, so it produced no usable result. Reviews of this size often need a longer window: raise co_review_timeout_seconds in .specrew/config.yml, or pass --timeout-seconds on the next run, then run the review again." -f $windowText) -ForegroundColor Yellow
                     }
-                    foreach ($finding in @($campaignRun.result.findings)) { Write-Host ("  [{0}] {1}: {2}" -f $finding.severity, $finding.title, $finding.description) }
+                    # Feature 207 iteration 003 T009 (FR-094): a finding the human decided before is never printed as a new one.
+                    $reportedAgain = $null
+                    try { $reportedAgain = Get-ReviewCampaignReportedAgain -StoreRoot ([string]$campaignRun.store_root) -CampaignId ([string]$campaignRun.campaign_id) -RunId ([string]$campaignRun.run_id) } catch { $reportedAgain = $null }
+                    foreach ($finding in @($campaignRun.result.findings)) { Write-Host (Format-ReviewCampaignRoundFindingLine -Finding $finding -ReportedAgain $reportedAgain) }
                 }
                 else { Write-Host ("Reason: {0}" -f $campaignRun.reason) -ForegroundColor Yellow }
                 # FR-002/FR-003/FR-015: THE DECISION SURFACE, rendered where the human is standing.

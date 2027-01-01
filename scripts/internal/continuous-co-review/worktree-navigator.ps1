@@ -406,6 +406,7 @@ function Invoke-ContinuousCoReviewWorktreeNavigator {
             if ($null -ne $openStop) {
                 $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id))
                 $otherFindings = @(Get-ReviewCampaignStopOtherFindings -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id))
+                $keptClosed = @(Get-ReviewCampaignKeptClosedFindings -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id))
             }
         }
         catch {
@@ -436,7 +437,7 @@ function Invoke-ContinuousCoReviewWorktreeNavigator {
         $storedLines = @()
         try { $storedLines = @(Get-ReviewCampaignStopStoredAnswerLines -ProjectRoot $resolved -StoreRoot $navStore -CampaignId ([string]$navIdentity.campaign_id) -Stop $openStop -OpenFindings $openFindings) }
         catch { $storedLines = @('Specrew could not check whether you already typed a line for this stop; a line you typed may be waiting.') }
-        $decision.stop_block = (@(Format-ReviewCampaignStopSurface -Stop $openStop -OpenFindings $openFindings -OtherFindings $otherFindings -PendingCrossing $pendingCrossing -StoredAnswerLines $storedLines) -join [Environment]::NewLine)
+        $decision.stop_block = (@(Format-ReviewCampaignStopSurface -Stop $openStop -OpenFindings $openFindings -OtherFindings $otherFindings -KeptClosedFindings $keptClosed -PendingCrossing $pendingCrossing -StoredAnswerLines $storedLines) -join [Environment]::NewLine)
         $decision | Add-Member -NotePropertyName agent_directives -NotePropertyValue (Build-ReviewCampaignStopAgentDirective -PendingCrossing $pendingCrossing) -Force
         return $decision
     }

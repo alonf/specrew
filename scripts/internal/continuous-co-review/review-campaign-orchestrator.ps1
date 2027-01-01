@@ -2003,7 +2003,12 @@ function Get-ReviewCampaignOpenFindings {
                     $worse = ([string]$finding.severity -ceq 'blocking' -and [string]$decided.severity -cne 'blocking')
                     if (-not $worse -and (Test-ReviewFindingPlaceUnchanged -ProjectRoot $projectRoot -Location $decided.location -FromTree $decided.target_digest -ToTree $digest) -and
                         (Test-ReviewFindingPlaceUnchanged -ProjectRoot $projectRoot -Location $finding.location -FromTree $decided.target_digest -ToTree $digest)) {
-                        $finding | Add-Member -NotePropertyName decided_finding_id -NotePropertyValue $decidedId
+                        $given = $dispositions[[string]$decided.finding_key]
+                        $finding | Add-Member -NotePropertyMembers ([ordered]@{
+                                decided_finding_id = $decidedId; decision = [string](Get-ReviewAuthorityProperty -Object $given -Name 'answer')
+                                decided_to = [string](Get-ReviewAuthorityProperty -Object $given -Name 'argument')
+                                decided_severity = [string]$decided.severity; decided_location = $decided.location
+                            })
                         $kept[$key] = $finding
                         continue
                     }
@@ -2045,6 +2050,70 @@ function Get-ReviewCampaignKnownFindingIds {
         }
     }
     return [string[]]@($ids)
+}
+
+function Format-ReviewCampaignPlace {
+    # Where a finding is, as the reviewer wrote it; '' when it gave no place.
+    [OutputType([string])]
+    param([AllowNull()]$Location)
+    if ($null -eq $Location -or [string]::IsNullOrWhiteSpace([string]$Location)) { return '' }
+    if ($Location -is [string]) { return $Location }
+    return ($Location | ConvertTo-Json -Compress -Depth 4)
+}
+
+function Format-ReviewCampaignReportedAgainText {
+    # Feature 207 iteration 003 T009 (FR-094): ONE WORDING for a finding reported again, kept closed or opened, for the round
+    # report, the stop, the sign-off and its listing. A kept one names the decided finding, the decision and, where they
+    # differ, the severity and the place it was decided with. '' for a finding that is not a re-report.
+    [OutputType([string])]
+    param([Parameter(Mandatory)]$Finding)
+    $note = $Finding.PSObject.Properties['reported_again_note']
+    if ($null -ne $note) { return [string]$note.Value }
+    if ($null -eq $Finding.PSObject.Properties['decided_finding_id']) { return '' }
+    $decision = if ([string]$Finding.decision -ceq 'defer') { 'deferred to ' + [string]$Finding.decided_to } else { 'dropped' }
+    $text = 'reported again; decided earlier as {0} ({1})' -f [string]$Finding.decided_finding_id, $decision
+    $then = @(
+        if ([string]$Finding.decided_severity -cne [string]$Finding.severity) { [string]$Finding.decided_severity }
+        $place = Format-ReviewCampaignPlace -Location $Finding.decided_location
+        if ($place -and $place -cne (Format-ReviewCampaignPlace -Location $Finding.location)) { 'at ' + $place }
+    )
+    if ($then.Count -gt 0) { $text += ', then ' + ($then -join ' ') }
+    return $text
+}
+
+function Get-ReviewCampaignReportedAgain {
+    # The re-reports one run brought back, by their finding id: whether each is kept closed, and its words.
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)][string]$RunId)
+    $again = New-ReviewCampaignFindingIdMap
+    foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -KeptClosed | Where-Object { [string]$_.run_id -ceq $RunId })) {
+        $again[[string]$finding.finding_id] = [pscustomobject]@{ kept = $true; text = (Format-ReviewCampaignReportedAgainText -Finding $finding) }
+    }
+    foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.run_id -ceq $RunId })) {
+        $text = Format-ReviewCampaignReportedAgainText -Finding $finding
+        if ($text) { $again[[string]$finding.finding_id] = [pscustomobject]@{ kept = $false; text = $text } }
+    }
+    return , $again
+}
+
+function Get-ReviewCampaignKeptClosedFindings {
+    # The re-reports kept closed, for a stop and the sign-off: the newest one for each finding the human decided.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $newest = New-ReviewCampaignFindingIdMap
+    foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -KeptClosed)) { $newest[[string]$finding.decided_finding_id] = $finding }
+    return @($newest.Values)
+}
+
+function Format-ReviewCampaignRoundFindingLine {
+    # One finding of a round, as the review command prints it.
+    [OutputType([string])]
+    param([Parameter(Mandatory)]$Finding, [AllowNull()][System.Collections.IDictionary]$ReportedAgain = $null)
+    $id = [string](Get-ReviewAuthorityProperty -Object $Finding -Name 'finding_id')
+    $again = if ($null -ne $ReportedAgain -and $ReportedAgain.Contains($id)) { [string]$ReportedAgain[$id].text + '. ' } else { '' }
+    return ('  [{0}] {1}{2}: {3}' -f [string]$Finding.severity, $again, [string]$Finding.title, [string]$Finding.description)
 }
 
 function Get-ReviewCampaignTypedClosureLine {
@@ -2264,6 +2333,8 @@ function Format-ReviewCampaignStopSurface {
         [Parameter(Mandatory)]$Stop, [AllowEmptyCollection()][object[]]$OpenFindings = @(), [AllowNull()]$PendingCrossing = $null,
         # Feature 207 E118: Get-ReviewCampaignStopOtherFindings. Every caller passes it; left out, the stop says nothing about them.
         [AllowNull()][AllowEmptyCollection()][object[]]$OtherFindings = $null,
+        # Feature 207 iteration 003 T009 (FR-094): Get-ReviewCampaignKeptClosedFindings. Every caller passes it.
+        [AllowNull()][AllowEmptyCollection()][object[]]$KeptClosedFindings = $null,
         # One sentence per line the human already typed for this stop (Get-ReviewCampaignStopStoredAnswerLines).
         [AllowEmptyCollection()][string[]]$StoredAnswerLines = @()
     )
@@ -2325,7 +2396,15 @@ function Format-ReviewCampaignStopSurface {
     $whereOf = { param($location) if ($null -eq $location -or [string]::IsNullOrWhiteSpace([string]$location)) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) } }
     foreach ($finding in $findings) {
         $where = & $whereOf $finding.location
-        $lines.Add(('  - {0} ({1}) {2}{3}' -f $(if ($finding.finding_id) { $finding.finding_id } else { $finding.finding_key }), $finding.severity, $finding.title, $where)) | Out-Null
+        $again = Format-ReviewCampaignReportedAgainText -Finding $finding
+        $lines.Add(('  - {0} ({1}) {2}{3}{4}' -f $(if ($finding.finding_id) { $finding.finding_id } else { $finding.finding_key }), $finding.severity, $finding.title, $where, $(if ($again) { ' - ' + $again } else { '' }))) | Out-Null
+    }
+    $keptClosed = @($KeptClosedFindings | Where-Object { $null -ne $_ })
+    if ($keptClosed.Count -gt 0) {
+        $lines.Add(('Reported again and kept closed, as you decided: {0}.' -f $keptClosed.Count)) | Out-Null
+        foreach ($finding in $keptClosed) {
+            $lines.Add(('  - {0} ({1}) {2}{3} - {4}' -f [string]$finding.finding_id, [string]$finding.severity, [string]$finding.title, (& $whereOf $finding.location), (Format-ReviewCampaignReportedAgainText -Finding $finding))) | Out-Null
+        }
     }
     if ($null -ne $OtherFindings) {
         # Each finding the reviewer called serious is named; one it called minor itself is counted. No line is offered for either.
@@ -2721,7 +2800,10 @@ function Get-ReviewCampaignSignoffFindings {
         } }
     $items = [Collections.Generic.List[object]]::new()
     foreach ($open in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
-        $items.Add((& $item 'not-covered' $open ([string]$open.severity) '')) | Out-Null
+        $entry = & $item 'not-covered' $open ([string]$open.severity) ''
+        $again = Format-ReviewCampaignReportedAgainText -Finding $open
+        if ($again) { $entry | Add-Member -NotePropertyName note -NotePropertyValue $again }
+        $items.Add($entry) | Out-Null
     }
     foreach ($other in @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
         if ($other.demoted) { $items.Add((& $item 'demoted' $other $other.severity $other.demoted_from)) | Out-Null }
@@ -2730,12 +2812,42 @@ function Get-ReviewCampaignSignoffFindings {
     return @($items)
 }
 
+function Get-ReviewCampaignSignoffDecidedFindings {
+    # Feature 207 iteration 003 T009 (FR-094): what the sign-off shows beside the findings of Get-ReviewCampaignSignoffFindings,
+    # and the listing stores in a field of its own ("decided"), because an older deployed retro scaffold refuses a kind it does
+    # not know. state: reported-again (kept closed, the human decided it earlier).
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    return @(foreach ($finding in @(Get-ReviewCampaignKeptClosedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+            [pscustomobject][ordered]@{
+                state = 'reported-again'; finding_id = [string]$finding.finding_id; title = [string]$finding.title
+                location = (Format-ReviewCampaignPlace -Location $finding.location); severity = [string]$finding.severity
+                decided_finding_id = [string]$finding.decided_finding_id; note = (Format-ReviewCampaignReportedAgainText -Finding $finding)
+            }
+        })
+}
+
+function Format-ReviewCampaignSignoffDecidedLine {
+    # One line of the sign-off for one entry of Get-ReviewCampaignSignoffDecidedFindings.
+    [OutputType([string])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Item)
+    $at = if ([string]::IsNullOrWhiteSpace([string]$Item.location)) { '' } else { ' at ' + [string]$Item.location }
+    switch -CaseSensitive ([string]$Item.state) {
+        'reported-again' { return ('Kept closed: {0} ({1}) {2}{3} - {4}' -f [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at, [string]$Item.note) }
+        default { throw ('review-signoff-listing-unknown-state:' + [string]$Item.state) }
+    }
+}
+
 function Format-ReviewCampaignSignoffFindingLine {
     # One line of the sign-off listing, rendered from one structured item of Get-ReviewCampaignSignoffFindings.
     [OutputType([string])]
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Item)
     $at = if ([string]::IsNullOrWhiteSpace([string]$Item.location)) { '' } else { ' at ' + [string]$Item.location }
+    $noteProperty = $Item.PSObject.Properties['note']
+    if ($null -ne $noteProperty -and -not [string]::IsNullOrWhiteSpace([string]$noteProperty.Value)) { $at += ' - ' + [string]$noteProperty.Value }
     switch -CaseSensitive ([string]$Item.kind) {
         'not-covered' {
             # Feature 203 T022: a finding the human accepted at the stop is still not fixed, so it stays not covered; the line
@@ -2821,7 +2933,7 @@ function Add-ReviewCampaignCrewStop {
     $fact | Add-Member -NotePropertyName recommendation -NotePropertyValue $recommendation -Force
     $null = Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact
     $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
-    return [pscustomobject]@{ written = $true; reason = $Kind; message = ''; stop = $fact; surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) }
+    return [pscustomobject]@{ written = $true; reason = $Kind; message = ''; stop = $fact; surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId) -KeptClosedFindings @(Get-ReviewCampaignKeptClosedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) }
 }
 
 function Test-ReviewCampaignStopHereTurnUsed {
@@ -2916,7 +3028,8 @@ function New-ReviewCampaignOpenStopRefusal {
         unresolved_design_context = @()
         pause = $Stop; pause_decision = $null; pause_run_id = [string](Get-ReviewAuthorityProperty -Object $Stop -Name 'run_id')
         pause_surface = @(Format-ReviewCampaignStopSurface -Stop $Stop -OpenFindings $openFindings -StoredAnswerLines $storedLines `
-                -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId ([string]$Identity.campaign_id)))
+                -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId ([string]$Identity.campaign_id)) `
+                -KeptClosedFindings @(Get-ReviewCampaignKeptClosedFindings -StoreRoot $StoreRoot -CampaignId ([string]$Identity.campaign_id)))
         continuation_authorized = $false; continuation_reason = ('review-stop-open:' + $kind)
         diagnostics = @($Diagnostics)
     }
@@ -3022,7 +3135,8 @@ function Add-ReviewCampaignRoundPause {
     $recorded = $false
     try { $recorded = [bool](Write-ReviewCampaignPendingPauseFact -StoreRoot $StoreRoot -Fact $fact).created }
     catch { $recorded = $false }
-    $surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
+    $surface = @(Format-ReviewCampaignStopSurface -Stop $fact -OpenFindings $openFindings -OtherFindings @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId) `
+            -KeptClosedFindings @(Get-ReviewCampaignKeptClosedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId))
     return [pscustomobject]@{ recorded = $recorded; decision = $decision; fact = $fact; surface = $surface; stop_kind = $stopKind }
 }
 

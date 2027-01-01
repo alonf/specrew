@@ -106,7 +106,9 @@ function ConvertTo-ReviewRunReportMarkdown {
         # The stored result has no place for it, so the report says it.
         [System.Collections.IDictionary]$RefusedEarlierIds = @{},
         # Feature 207 iteration 003 T006 (FR-091): the findings the human had decided, which the reviewer is now shown.
-        [AllowNull()][AllowEmptyCollection()][string[]]$DecidedFindingIds = $null
+        [AllowNull()][AllowEmptyCollection()][string[]]$DecidedFindingIds = $null,
+        # Feature 207 iteration 003 T009 (FR-094): Get-ReviewCampaignReportedAgain, by finding id.
+        [AllowNull()][System.Collections.IDictionary]$ReportedAgain = $null
     )
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('# Review Result') | Out-Null; $lines.Add('') | Out-Null
@@ -129,8 +131,14 @@ function ConvertTo-ReviewRunReportMarkdown {
         $lines.Add('| --- | --- | --- | --- | --- |') | Out-Null
         foreach ($finding in @($Result.findings)) {
             $findingText = '{0}: {1}' -f (ConvertTo-ReviewReportText -Value $finding.title -MaxLength 200), (ConvertTo-ReviewReportText -Value $finding.description -MaxLength 1000)
+            # A finding the human decided before does not read like a new one.
+            if ($null -ne $ReportedAgain -and $ReportedAgain.Contains([string]$finding.finding_id)) { $findingText = (ConvertTo-ReviewReportText -Value $ReportedAgain[[string]$finding.finding_id].text -MaxLength 1000) + '. ' + $findingText }
             $lines.Add(('| `{0}` | {1} | {2} | {3} | {4} |' -f $finding.finding_id, $finding.severity, $finding.relevance, (ConvertTo-ReviewReportText -Value $finding.location -MaxLength 500), $findingText)) | Out-Null
         }
+    }
+    if ($null -ne $ReportedAgain -and $ReportedAgain.Count -gt 0) {
+        $keptCount = @($ReportedAgain.Values | Where-Object { $_.kept }).Count
+        $lines.Add('') | Out-Null; $lines.Add(('Reported again: {0} kept closed, {1} reopened.' -f $keptCount, ($ReportedAgain.Count - $keptCount))) | Out-Null
     }
     $named = @(foreach ($finding in @($Result.findings)) {
             if ($null -eq $finding) { continue }
@@ -562,7 +570,12 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
         $result | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue $resolutions
     }
     $published = Publish-ReviewRunResultFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Fact $result
-    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds -RefusedEarlierIds $refusedEarlier -DecidedFindingIds $DecidedFindingIds)
+    # Feature 207 iteration 003 T009 (FR-094): read from the ledger with this result in it. Unreadable, the report leaves it out.
+    $reportedAgain = $null
+    if (@($earlier | Where-Object { $_.matched }).Count -gt 0 -and (Get-Command -Name 'Get-ReviewCampaignReportedAgain' -ErrorAction SilentlyContinue)) {
+        try { $reportedAgain = Get-ReviewCampaignReportedAgain -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId } catch { $reportedAgain = $null }
+    }
+    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds -RefusedEarlierIds $refusedEarlier -DecidedFindingIds $DecidedFindingIds -ReportedAgain $reportedAgain)
     return [pscustomobject]@{
         published = $true; reason = $(if ($published.created) { 'terminal-result-published' } else { 'terminal-result-idempotent' })
         result = $result; result_path = $published.path; report_path = $report.path; candidate_category = $candidateRead.category

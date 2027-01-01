@@ -1589,7 +1589,11 @@ function Get-ReviewCampaignVerdictPacketDecision {
     # Correction 3 (DRIFT-052): the listing is structured; the lines are rendered from it, the crossing stores it, and the
     # demotion lead counts the reviewer's own severity from `demoted_from`, never by parsing a rendered line.
     $findingItems = @()
-    try { $findingItems = @(Get-ReviewCampaignSignoffFindings -StoreRoot $StoreRoot -CampaignId $CampaignId) }
+    try {
+        $findingItems = @(Get-ReviewCampaignSignoffFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+        # Feature 207 iteration 003 T009 (FR-094): and what the human decided, in a list of its own.
+        $decidedItems = @(Get-ReviewCampaignSignoffDecidedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+    }
     catch {
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'signoff-listing-unreadable' `
             -Message ('Specrew could not list the findings this review leaves behind, so it cannot ask for your sign-off yet. What could not be read: ' + $_.Exception.Message) `
@@ -1612,7 +1616,11 @@ function Get-ReviewCampaignVerdictPacketDecision {
             $item | Add-Member -NotePropertyName accepted -NotePropertyValue $true -Force
         }
     }
-    $findingLines = @($findingItems | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ })
+    $findingLines = @(
+        $findingItems | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ }
+        $decidedItems | ForEach-Object { Format-ReviewCampaignSignoffDecidedLine -Item $_ }
+    )
+    $packet | Add-Member -NotePropertyName decided_items -NotePropertyValue $decidedItems -Force
     $packet | Add-Member -NotePropertyName finding_items -NotePropertyValue $findingItems -Force
     $packet | Add-Member -NotePropertyName feature_id -NotePropertyValue ([string]$FeatureId) -Force
     $packet | Add-Member -NotePropertyName iteration_number -NotePropertyValue ([string]$IterationNumber) -Force
@@ -1709,7 +1717,7 @@ function Get-ContinuousCoReviewSignoffGateDecision {
             $decision | Add-Member -NotePropertyName $property -NotePropertyValue $packet.$property
         }
         # Correction 3: what the crossing stores. Absent on the routes that return before the listing is built.
-        foreach ($property in @('finding_items', 'feature_id', 'iteration_number')) {
+        foreach ($property in @('finding_items', 'decided_items', 'feature_id', 'iteration_number')) {
             if ($null -ne $packet.PSObject.Properties[$property]) { $decision | Add-Member -NotePropertyName $property -NotePropertyValue $packet.$property -Force }
         }
         return $decision
