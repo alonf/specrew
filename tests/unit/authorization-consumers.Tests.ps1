@@ -567,6 +567,30 @@ Describe 'a record the host wrote is never the cited human turn (round 3 finding
         $sender.turn | Should -Not -BeNullOrEmpty -Because ('the Codex record is found (sender {0}, reason {1})' -f $sender.sender, $sender.reason)
         [bool]$sender.accepted | Should -BeTrue -Because ('a Codex typed approval has no sender fields and stays accepted (sender {0}, reason {1})' -f $sender.sender, $sender.reason)
     }
+
+    # Feature 207 iteration 003 T033 (FR-114): the Codex desktop app ends a typed message with a line feed. A receipt stored with
+    # the hash of that text is used, from the words the Codex record holds; one that differs inside the text is not.
+    It 'a Codex workshop answer that ends with a line feed, <label>' -ForEach @(
+        @{ label = 'stored with the hash of the text as typed: used'; stored = "one command line tool`n"; usable = $true }
+        @{ label = 'stored with the hash of the text without it: used'; stored = 'one command line tool'; usable = $true }
+        @{ label = 'stored with the hash of other words: not used'; stored = "two command line tools`n"; usable = $false }
+    ) {
+        . (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/workshop-authority-store.ps1')
+        $root = script:New-Root
+        $t = script:New-RawTranscript -Root $root
+        $codexTurn = 'turn-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+        $typed = "one command line tool`n"
+        script:Add-Record -Transcript $t -Record ([ordered]@{ timestamp = '2026-11-12T19:00:00Z'; type = 'turn_context'; payload = [ordered]@{ turn_id = $codexTurn } })
+        script:Add-Record -Transcript $t -Record ([ordered]@{ timestamp = '2026-11-12T19:00:01Z'; type = 'response_item'; payload = [ordered]@{ type = 'message'; role = 'user'; content = @([ordered]@{ type = 'input_text'; text = $typed }) } })
+        $turnId = [string](Get-SpecrewTypedActIdentity -Turn ([pscustomobject]@{ host = 'codex'; message_id = $codexTurn; text = $typed })).Identity
+        script:Register-Cited -Root $root -TurnId $turnId -Transcript $t -MessageId $codexTurn -Text $typed -HostKind 'codex'
+        $path = Get-SpecrewWorkshopAuthorityReceiptPath -ProjectRoot $root
+        New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+        $record = [ordered]@{ schema_version = '1'; feature_ref = '001-demo'; phase = 'product-domain'; lens = ''; receipt_id = ('c' * 64); confirmation = 'human-confirmed'
+            response_hash = (Get-SpecrewWorkshopAuthorityHash -Text $stored); host_kind = 'codex'; turn_identity = $turnId }
+        [IO.File]::WriteAllText($path, (($record | ConvertTo-Json -Compress) + "`n"), [Text.UTF8Encoding]::new($false))
+        ($null -ne (Get-SpecrewWorkshopAuthorityReceipt -ProjectRoot $root -FeatureRef '001-demo' -Phase 'product-domain' 2>$null)) | Should -Be $usable
+    }
 }
 
 # Round 4 of 203 iteration 002's review, finding-d4b2f612fa8ffcf1 (major): the pending-claim order, the pick and the partial-

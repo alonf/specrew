@@ -24,6 +24,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $phrase = 'skip the design workshop'
 $base = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ('e127-' + [guid]::NewGuid().ToString('N').Substring(0, 10))))
 $script:made = 0
+$script:lead = ''; $script:trail = ''
 $savedCopilot = $env:COPILOT_HOME
 $productYaml = [IO.File]::ReadAllText((Join-Path $repoRoot 'tests/fixtures/beta4-agenda-clearing/001-mdlink-checker/workshop/product-domain.yml'))
 
@@ -60,6 +61,8 @@ function Show-Question($P, [string]$Phase, [string]$Lens = 'product-domain', [sw
 }
 function Send-Reply($P, [string]$Text) {
     # A message the human typed, in this process.
+    # 003 T033: the blanks or line breaks a case puts around every reply it sends.
+    $Text = $script:lead + $Text + $script:trail
     $turn = New-SpecrewTypedTurnFixture -ProjectRoot $P.Root -Text $Text -TranscriptPath $P.Transcript
     return (Write-SpecrewWorkshopAuthorityReceipt -ProjectRoot $P.Root -Response $Text -HostKind 'claude' -SourceEvent 'UserPromptSubmit' -TurnOrigin 'typed-user' -MessageId $turn.MessageId -TurnIdentity ([string]$turn.TurnIdentity) -TranscriptPath $P.Transcript)
 }
@@ -383,6 +386,90 @@ try {
     $out = Send-ThroughHook $p $phrase
     Check ((Get-Receipts $p 'workshop-skip').Count -eq 0 -and (Get-Receipts $p 'lens').Count -eq 0) '[typed at a lens question] neither a skip nor the lens answer is recorded'
     Check ($out -match 'you decide the remaining lenses') '[typed at a lens question] the turn says what closes the rest there'
+    # 003 T033 (FR-114): a typed answer with blanks or line breaks at its two ends was recorded, and refused when it was used:
+    # the receipt held the hash of the reply as the hook received it, and the cited message is read without them.
+    Write-Host '--- Blanks and line breaks at the two ends of an answer ---'
+    function Get-ProductReceipt($P) { return (Get-SpecrewWorkshopAuthorityReceipt -ProjectRoot $P.Root -FeatureRef $P.Ref -Phase 'product-domain' 2>$null) }
+    function Set-StoredHash($P, [string]$Text) {
+        # The receipt as a version before this one stored it: the hash of this text, not trimmed.
+        $path = Join-Path $P.Root '.specrew/runtime/workshop-authority.jsonl'
+        $row = [IO.File]::ReadAllText($path).Trim() | ConvertFrom-Json -Depth 12
+        $row.response_hash = Get-SpecrewWorkshopAuthorityHash -Text $Text
+        [IO.File]::WriteAllText($path, (($row | ConvertTo-Json -Depth 12 -Compress) + "`n"), $utf8)
+    }
+    $answer = "For one person.`n`nCommand line  only."
+    foreach ($ends in @(
+            @{ name = 'a blank before'; before = ' '; after = '' }, @{ name = 'a blank after'; before = ''; after = ' ' }, @{ name = 'a blank before and after'; before = ' '; after = ' ' }
+            @{ name = 'a line break before'; before = "`n"; after = '' }, @{ name = 'a line break after'; before = ''; after = "`n" }, @{ name = 'a line break before and after'; before = "`r`n"; after = " `r`n" })) {
+        $script:lead = $ends.before; $script:trail = $ends.after
+        $p = New-Project; Show-Question $p 'product-domain'; $null = Send-Reply $p $answer
+        Check ($null -ne (Get-ProductReceipt $p)) "[$($ends.name)] the answer is used"
+        $typed = $ends.before + $answer + $ends.after
+        $p = New-Project; Show-Question $p 'product-domain'; $null = Send-Reply $p $answer; Set-StoredHash $p $typed
+        Check ($null -ne (Get-ProductReceipt $p)) "[$($ends.name), stored before this version] the answer is used, from the words its transcript holds"
+    }
+    $script:lead = ''; $script:trail = "`n"
+    foreach ($other in ([ordered]@{ 'another text' = 'For a whole team.'; 'a line break inside taken out' = "For one person.`nCommand line  only."; 'a blank inside taken out' = "For one person.`n`nCommand line only." }).GetEnumerator()) {
+        foreach ($tail in @('', "`n")) {
+            $p = New-Project; Show-Question $p 'product-domain'; $null = Send-Reply $p $answer; Set-StoredHash $p ($other.Value + $tail)
+            Check ($null -eq (Get-ProductReceipt $p)) "[$($other.Key)$(if ($tail) { ', with a line break after it' })] the receipt is refused"
+        }
+    }
+    $p = New-Project; Show-Question $p 'product-domain'; $null = Send-Reply $p $answer; Set-StoredHash $p ($answer + ' ')
+    Check ($null -eq (Get-ProductReceipt $p)) '[stored with other blanks at the end than the transcript holds] the receipt is refused'
+    $p = New-Project; Show-Question $p 'product-domain'; $null = Send-Reply $p $answer; Set-StoredHash $p ($answer + "`n")
+    [IO.File]::WriteAllText($p.Transcript, [IO.File]::ReadAllText($p.Transcript).Replace('For one person.', 'For two persons.'), $utf8)
+    Check ($null -eq (Get-ProductReceipt $p)) '[stored before this version, the transcript holds another text] the receipt is refused'
+    $p = New-Project; Show-Question $p 'product-domain'; $null = Send-Reply $p $answer; Set-StoredHash $p ($answer + "`n")
+    Remove-Item -LiteralPath $p.Transcript -Force
+    Check ($null -eq (Get-ProductReceipt $p)) '[stored before this version, the transcript is missing] the receipt is refused'
+    $script:lead = " `n"; $script:trail = " `n"
+    $held2 = $null; $why = ''
+    try { $held2 = New-HeldWorkshop } catch { $why = [string]$_.Exception.Message }
+    Check ($null -ne $held2 -and (Get-Gate $held2) -eq '') "[every answer of a workshop] the agenda is confirmed, each lens closes and the gate passes $why"
+    $p = New-Project; Show-Question $p 'product-domain'; $null = Send-Reply $p $phrase
+    $skip = Get-SpecrewWorkshopSkipReceipt -ProjectRoot $p.Root -FeatureRef $p.Ref 2>$null
+    Check ($null -ne $skip -and [string]$skip.response_text -ceq $phrase) '[the phrase that skips the workshop] it is used, and stored without them'
+    $script:lead = ''; $script:trail = ''
+    $p = New-Project; Complete-Product $p; Complete-Agenda $p; Show-Question $p 'lens' 'architecture-core'
+    $script:lead = ' '; $script:trail = "`n"
+    $null = Send-Reply $p 'you decide the remaining lenses'
+    $script:lead = ''; $script:trail = ''
+    foreach ($lens in @('architecture-core', 'code-implementation')) {
+        $got = Get-SpecrewWorkshopAuthorityReceipt -ProjectRoot $p.Root -FeatureRef $p.Ref -Phase 'lens' -Lens $lens 2>$null
+        Check ($null -ne $got -and [string]$got.confirmation -ceq 'human-delegated') "[a delegation of all remaining lenses] it is used for $lens"
+    }
+
+    # The plain case, as a desktop app sends it: every reply is one line and one line feed.
+    $script:lead = ''; $script:trail = "`n"
+    $plain = $null; $why = ''
+    try { $plain = New-HeldWorkshop } catch { $why = [string]$_.Exception.Message }
+    Check ($null -ne $plain -and $null -ne (Get-ProductReceipt $plain)) "[one line and one line feed] the product-domain answer is used $why"
+    Check ($null -ne $plain -and (Get-Receipts $plain 'agenda').Count -eq 1 -and [string]([IO.File]::ReadAllText($plain.File) | ConvertFrom-Json -Depth 20).agenda_status -ceq 'confirmed') '[one line and one line feed] the agenda step takes the confirmation'
+    Check ($null -ne $plain -and (Get-Receipts $plain 'lens').Count -eq 2 -and (Get-Gate $plain) -eq '') '[one line and one line feed] each lens closes and the gate passes'
+    $script:lead = ''; $script:trail = ''
+    # One typed message answers one question, also when its first receipt was stored before this version. On a host whose
+    # conversation cannot be read, where the question-on-screen check decides nothing.
+    $env:COPILOT_HOME = Join-Path $base 'no-copilot'
+    $p = New-Project; Complete-Product $p; Complete-Agenda $p; Show-Question $p 'lens' 'architecture-core'
+    $reply = "Keep it in one script.`n"
+    $send = @{ ProjectRoot = $p.Root; Response = $reply; HostKind = 'copilot'; SourceEvent = 'UserPromptSubmit'; TurnOrigin = 'typed-user'; MessageId = 'prompt-t033-one' }
+    $send.TurnIdentity = Register-SpecrewTestNoTranscriptHostTurn -ProjectRoot $p.Root -Text $reply -MessageId $send.MessageId
+    $first = Write-SpecrewWorkshopAuthorityReceipt @send
+    $path = Join-Path $p.Root '.specrew/runtime/workshop-authority.jsonl'
+    [IO.File]::WriteAllText($path, [IO.File]::ReadAllText($path).Replace([string]$first.response_hash, (Get-SpecrewWorkshopAuthorityHash -Text $reply)), $utf8)
+    $again = Write-SpecrewWorkshopAuthorityReceipt @send
+    Check ($null -ne $again -and [string]$again.receipt_id -ceq [string]$first.receipt_id -and (Get-Receipts $p 'lens').Count -eq 1) "[the same message delivered again for the same lens, its receipt stored before this version] one record, and no refusal ($((Get-Receipts $p 'lens').Count) receipts)"
+    $record = Join-Path $p.Root '.specrew/handover/workshop-question.json'
+    [IO.File]::WriteAllText($record, [IO.File]::ReadAllText($record).Replace('"architecture-core"', '"code-implementation"'), $utf8)
+    $second = Write-SpecrewWorkshopAuthorityReceipt @send
+    $reason = [string]$script:SpecrewWorkshopLastReceiptOutcome.reason
+    Check ($null -ne $first -and $null -eq $second -and $reason -clike 'reply-already-used:*' -and (Get-Receipts $p 'lens').Count -eq 1) "[one message, its first receipt stored before this version, the next lens open] it is not recorded for the next lens ($((Get-Receipts $p 'lens').Count) receipts; $reason)"
+    $send.MessageId = 'prompt-t033-two'; $send.TurnIdentity = Register-SpecrewTestNoTranscriptHostTurn -ProjectRoot $p.Root -Text $reply -MessageId $send.MessageId
+    $third = Write-SpecrewWorkshopAuthorityReceipt @send
+    Check ($null -ne $third -and [string]$third.lens -ceq 'code-implementation' -and (Get-Receipts $p 'lens').Count -eq 2) '[another message with the same words, the next lens open] it is that lens''s answer, as before'
+    $env:COPILOT_HOME = $savedCopilot
+
     Write-Host '--- A host whose conversation cannot be read ---'
     foreach ($readable in @($false, $true)) {
         $name = if ($readable) { 'question checked' } else { 'question not checked' }
