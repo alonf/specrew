@@ -112,6 +112,7 @@ function Read-RefusedIterations {
     if (-not (Test-Path -LiteralPath $p)) { return @() }
     return @(Get-Content -LiteralPath $p -Encoding UTF8 | Where-Object { $_ -match 'crossing-not-minted-owed-artifacts-absent' } | ForEach-Object { [string](($_ | ConvertFrom-Json).iteration) })
 }
+function Read-PlanStop { param([string]$Root) $p = Join-Path $Root '.specrew/runtime/pending-verdict-stop.md'; if (Test-Path -LiteralPath $p) { return [IO.File]::ReadAllText($p) }; return '' }
 function Invoke-PlanSync {
     param([string]$Root)
     $head = (@(& git -C $Root rev-parse HEAD 2>&1))[0].ToString().Trim()
@@ -151,6 +152,8 @@ try {
     $crossingA = (Read-Enforcement -Root $rootA).pending_crossing
     Assert-True ($null -ne $crossingA -and [string]$crossingA.from_boundary -eq 'iteration-closeout' -and [string]$crossingA.to_boundary -eq 'plan') '(a) the crossing for 002 is MINTED: iteration-closeout -> plan'
     Assert-True ($null -ne $crossingA -and [string]$crossingA.working_boundary -eq 'plan') '(a) with the working boundary at plan'
+    # Feature 207 iteration 003 T011 (FR-082): the plan approval shows what the plan says about a release.
+    Assert-True ((Read-PlanStop -Root $rootA).Contains("Before a release line (include it verbatim in the packet's What Needs Your Review): Iteration 002 is before a release: ")) '(a) the plan stop says that iteration 002 is before a release, as its plan does'
     # R2 (PRED-BETA4-029), the reviewer's product-order probe on this very fixture: closeout 001 -> scaffold 002
     # -> plan sync 002 -> readiness. The ledger's last authorization is 001's iteration-closeout, which sorts
     # after before-implement; readiness for 002 must not borrow it.
@@ -162,6 +165,9 @@ try {
     Write-Host '  --- (b) the router-skill shape: 002 scaffolded BEFORE the closeout verdict, then the plan sync for 002 ---'
     $rootB = New-ClosedFirstIterationRepo; $roots.Add($rootB) | Out-Null
     Invoke-Scaffold002 -Root $rootB
+    $planB = Join-Path $rootB 'specs/001-fixture/iterations/002/plan.md'
+    [IO.File]::WriteAllText($planB, [IO.File]::ReadAllText($planB).Replace('**Before a Release**: yes', '**Before a Release**: no'), [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootB add -A 2>&1; $null = & git -C $rootB commit -q -m 'plan: not before a release' 2>&1
     $cite = New-SpecrewCitedVerdictTurn -Text 'approved for iteration-closeout'
     $verdictB = Add-SpecrewBoundaryAuthorization -ProjectRoot $rootB -CurrentBoundary 'retro' -AuthorizedBoundary 'iteration-closeout' -AuthorizingHuman 'Fixture Human' -VerdictText 'approved for iteration-closeout' -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null
     Assert-True ($null -ne $verdictB) '(b) the closeout verdict is recorded'
@@ -183,6 +189,7 @@ try {
     $crossingB = (Read-Enforcement -Root $rootB).pending_crossing
     Assert-True ($null -ne $crossingB -and [string]$crossingB.from_boundary -eq 'iteration-closeout' -and [string]$crossingB.to_boundary -eq 'plan') '(b) the crossing the verdict opened SURVIVES the sync - the sync did not overwrite it with null'
     Assert-True ($null -ne $crossingB -and [string]$crossingB.working_boundary -eq 'plan') '(b) and now carries the working boundary plan'
+    Assert-True ((Read-PlanStop -Root $rootB).Contains('Iteration 002 is not before a release: ')) '(b) the plan stop says that iteration 002 is not before a release, as its plan does'
 
     # ============ (c) E201: a project already holding beta43's stale crossing ===========================
     # The downstream shape: the closeout approval's rebind left the crossing at working boundary iteration-closeout, at the
