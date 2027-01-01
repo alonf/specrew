@@ -1335,7 +1335,13 @@ function Invoke-ProviderProcess {
         $errTask = $proc.StandardError.ReadToEndAsync()
         if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
             try { $proc.Kill($true) } catch { $null = $_ }  # already exited (the goal) or unkillable; we abandon it on timeout regardless
-            return @{ TimedOut = $true; ExitCode = -1; StdOut = ''; StdErr = ''; LaunchFailed = $false }
+            # Feature 207 iteration 003 T030 (FR-111): what the provider had written before it was stopped, for the ONE line
+            # the caller may pass on (Get-DispatcherStoppedProviderMarker). StdOut stays empty: nothing else of a stopped
+            # provider is used. The read settles when the stopped process's pipe closes; the wait for it is bounded by
+            # $script:DispatcherStoppedProviderPipeWaitMs, and a read that has not settled by then gives nothing.
+            $atStop = ''
+            try { if ($outTask.Wait([int]$script:DispatcherStoppedProviderPipeWaitMs) -and $outTask.IsCompletedSuccessfully) { $atStop = [string]$outTask.Result } } catch { $atStop = '' }
+            return @{ TimedOut = $true; ExitCode = -1; StdOut = ''; StdErr = ''; LaunchFailed = $false; StdOutAtStop = $atStop }
         }
         # Drain the async readers, BOUNDED: after the process exits its pipes normally close and the reads
         # settle at once (~0ms). But a provider that leaves a GRANDCHILD holding the stdout handle open can keep
@@ -1370,6 +1376,32 @@ function Invoke-ProviderProcess {
     finally {
         $proc.Dispose()
     }
+}
+
+# Feature 207 iteration 003 T030 (FR-111): how long the dispatcher waits, after it has stopped a provider, for that
+# process's output pipe to close, so that it can read what the provider had written. One named value. When it runs
+# out, nothing of that provider is passed on, not the marker either, and the hook run goes on as before; so it adds
+# at most this long to a run that was already cut at the budget.
+$script:DispatcherStoppedProviderPipeWaitMs = 2000
+
+function Get-DispatcherStoppedProviderMarker {
+    # Feature 207 iteration 003 T030 (FR-111): from what a provider had written when the dispatcher stopped it, the one
+    # line that is EXACTLY a message's marker, or '' when there is none. The marker is how the turn's end finds which
+    # message a typed line belongs to; losing it with the rest of a stopped provider's output sent every later look-up for
+    # that line to the whole conversation file. Everything else the provider wrote stays dropped: its work did not
+    # finish, so nothing it said about that work is passed on. A line with anything before or after the marker, a
+    # marker cut off by the stop, and an id of another form are not the marker. Two different markers are passed on as
+    # none: one message has one.
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    $found = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in $Text.Split([char]10)) {
+        $candidate = if ($line.EndsWith([char]13)) { $line.Substring(0, $line.Length - 1) } else { $line }
+        if ($candidate -cmatch '\A<!-- specrew-prompt-event: [0-9a-f]{32} -->\z' -and -not $found.Contains($candidate)) { $found.Add($candidate) | Out-Null }
+    }
+    if ($found.Count -ne 1) { return '' }
+    return $found[0]
 }
 
 function New-DispatcherHookGitSnapshot {
@@ -2603,6 +2635,12 @@ try {
             elseif ($result.LaunchFailed) { "failed to launch: $($result.StdErr)" }
             else { "exited $($result.ExitCode)" }
             Write-DispatcherWarn -Code 'PROVIDER_FAILED' -Message ("provider '{0}' {1}; skipped" -f $providerId, $why)
+            # Feature 207 iteration 003 T030 (FR-111): a provider stopped at the budget has its output dropped, except the
+            # one line that is exactly the message's marker.
+            if ($result.TimedOut) {
+                $stoppedMarker = Get-DispatcherStoppedProviderMarker -Text ([string]$result['StdOutAtStop'])
+                if (-not [string]::IsNullOrEmpty($stoppedMarker)) { $fragments.Add((New-DispatcherFragment -ProviderId $providerId -Text $stoppedMarker -Order $providerOrder)) | Out-Null }
+            }
             $markerReason = if ($result.TimedOut) { 'timed-out' } elseif ($result.LaunchFailed) { 'launch-failed' } else { 'exited-' + [string]$result.ExitCode }
             Write-DispatcherSkippedProviderMarker -ProjectRoot $projectRoot -ProviderId $providerId -EventName $Event -SessionId $sessionId -Reason $markerReason -BudgetMs $providerBudgetMs -ElapsedMs ([int]$providerBudget.ElapsedMilliseconds)
             if ((Test-IsBootstrapDeliveryEvent -EventName $Event -Binding $hostRuntimeBinding) -and $providerId -in @('bootstrap', 'refocus')) {

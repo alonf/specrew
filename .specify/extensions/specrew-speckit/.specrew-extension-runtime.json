@@ -436,11 +436,11 @@
     },
     {
       "path": "scripts/specrew-handover-provider.ps1",
-      "sha256": "3828becd71dd2e652f02c57a78063ae9f9df087443509f10f3ac6ee5cddd284f"
+      "sha256": "ba3e98deeda0f2f0dbc5354332407143013ab5622c5f38891d0fbd3f257ef488"
     },
     {
       "path": "scripts/specrew-hook-dispatcher.ps1",
-      "sha256": "c19fa3b06baed55565324f27c224eea5d81476bb30b4d38b9f8e4b30dff7f9e9"
+      "sha256": "d6ad0a4b3bf394d1ee6f8267e3d277393b901a7968db09a39382459cb6d62a90"
     },
     {
       "path": "scripts/sync-boundary-state.ps1",

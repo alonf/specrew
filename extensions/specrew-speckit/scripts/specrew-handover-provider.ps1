@@ -211,6 +211,12 @@ try {
     if ($source -in @('UserPromptSubmit', 'userPromptSubmit', 'user-prompt-submit') -and ([string]$hostKindArg).Trim().ToLowerInvariant() -eq 'claude' -and
         -not [string]::IsNullOrWhiteSpace($messageIdArg)) {
         $promptEvent = [guid]::NewGuid().ToString('N')
+        # Feature 207 iteration 003 T030 (FR-111): THE MARKER FIRST. It was this provider's last line, printed after the
+        # long work below, so a provider the dispatcher stopped at the budget never delivered it; the turn's end then found
+        # the message with no hook record under it and read the whole conversation file for it, at every later step.
+        # Printed here, it is on the pipe before the long work starts, and the dispatcher passes it on from a provider it
+        # stops. A marker whose id no ledger row has binds nothing: the look-up is by the id itself.
+        Write-Output ('<!-- specrew-prompt-event: {0} -->' -f $promptEvent)
     }
     $handoverResult = Update-SpecrewRollingHandover -ProjectRoot $root -HostKind $hostKindArg -Source $source `
         -TranscriptPath $transcriptPath -LastAssistantMessage $lastAssistant -LastUserMessage $lastUser -TurnOrigin $turnOriginArg -SessionId $sessionIdArg `
@@ -241,7 +247,6 @@ try {
     }
     $unsaid = @($visibleLines | Where-Object { @($disclosureLines | ForEach-Object { $_.Trim() }) -cnotcontains $_ })
     if ($unsaid.Count -gt 0) { Write-Output ((@($unsaid | ForEach-Object { $(if ($notedLines -ccontains $_) { $noteMarker } else { $marker }) + $_ })) -join "`n") }
-    if (-not [string]::IsNullOrWhiteSpace($promptEvent)) { Write-Output ('<!-- specrew-prompt-event: {0} -->' -f $promptEvent) }
     exit 0
 }
 catch {
