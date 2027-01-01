@@ -100,7 +100,7 @@ function Add-ReviewCampaignSignoffLeftBehind {
         if ([string]::IsNullOrWhiteSpace($campaignId) -or $campaignId -cne [string]$identity.campaign_id) { return }
         $store = Join-Path $ProjectRoot '.specrew/review/authority'
         $read = [ordered]@{
-            finding_items = @(Get-ReviewCampaignSignoffFindings -StoreRoot $store -CampaignId $campaignId)
+            finding_items = @(Get-ReviewCampaignSignoffFindings -StoreRoot $store -CampaignId $campaignId -RepoRoot $ProjectRoot)
             decided_items = @(Get-ReviewCampaignSignoffDecidedFindings -StoreRoot $store -CampaignId $campaignId)
             feature_id = [string]$identity.feature_id; iteration_number = [string]$identity.iteration_number
         }

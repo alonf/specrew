@@ -1897,11 +1897,24 @@ function Get-ReviewFindingPlacePaths {
     return [pscustomobject]@{ readable = ($paths.Count -gt 0 -and -not $unread); paths = $paths.ToArray() }
 }
 
+function Get-ReviewStoreProjectRoot {
+    # Feature 207 iteration 003 T014 (the Linux jobs on 47217458e): the project whose review store this is
+    # (<project>/.specrew/review/authority), or '' for a store in any other place, which tells nothing about a project.
+    # In any letter case: a disk that takes another case reaches the same store.
+    # Three folders up from there is another folder, or none near the top of the disk.
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$StoreRoot)
+    $full = [IO.Path]::GetFullPath($StoreRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    if ((($full -replace '\\', '/') -split '/' | Select-Object -Last 3) -join '/' -ine '.specrew/review/authority') { return '' }
+    return [string](Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $full)))
+}
+
 function Test-ReviewFindingPlaceUnchanged {
     # Whether every path at a finding's place is the same in the two trees. A place that cannot be read in the first tree, or
-    # a tree that is no longer there, is not unchanged.
+    # a tree that is no longer there, is not unchanged. Nor is one of a project that is not known.
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Location, [AllowEmptyString()][string]$FromTree, [AllowEmptyString()][string]$ToTree)
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$ProjectRoot, [AllowNull()]$Location, [AllowEmptyString()][string]$FromTree, [AllowEmptyString()][string]$ToTree)
+    if (-not $ProjectRoot) { return $false }
     $place = Get-ReviewFindingPlacePaths -ProjectRoot $ProjectRoot -Location $Location -TreeId $FromTree
     if (-not $place.readable) { return $false }
     foreach ($path in $place.paths) {
@@ -2040,7 +2053,7 @@ function Get-ReviewCampaignOpenFindings {
         return (Test-ReviewCampaignFindingDispositionIsTyped -Disposition $given -Finding $Finding -StoredLines $typedLines.lines)
     }
     $kept = New-ReviewCampaignFindingIdMap
-    $projectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($StoreRoot))))
+    $projectRoot = Get-ReviewStoreProjectRoot -StoreRoot $StoreRoot
     $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
             Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'runtime_outcome') -notin @('preflight-failed', 'claim-contended', 'launch-failed') } |
             Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' })
@@ -2364,7 +2377,7 @@ function Get-ReviewCampaignOpenStop {
     # A record is bound to a name first: inside a switch, $_ is the switch's own value.
     $stillOpen = @(foreach ($record in $records) {
             $fixedForward = {
-                $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($StoreRoot))))
+                $root = Get-ReviewStoreProjectRoot -StoreRoot $StoreRoot
                 try { $forward = Get-ReviewCampaignFixForward -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId } catch { return $false }
                 return (-not [bool]$forward.before_release -and @($forward.unfixed).Count -eq 0)
             }
@@ -2914,9 +2927,10 @@ function Get-ReviewCampaignSignoffFindings {
     # named with the reviewer's original severity, because a demoted blocker opens no finding and the loop can end clean on
     # it. Structured (correction 3): the sign-off renders these, the crossing stores them, and the demotion lead reads
     # `demoted_from` here rather than parsing a rendered line.
+    # -RepoRoot is the project, whose files the recorded fixes are checked against; without it, the project of the store.
     [OutputType([object[]])]
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [AllowEmptyString()][string]$RepoRoot = '')
     $where = { param($f) $l = Get-ReviewAuthorityProperty -Object $f -Name 'location'; if ($null -eq $l -or [string]::IsNullOrWhiteSpace([string]$l)) { '' } elseif ($l -is [string]) { $l } else { $l | ConvertTo-Json -Compress -Depth 4 } }
     $item = { param([string]$Kind, $f, [string]$Severity, [string]$From)
         [pscustomobject][ordered]@{
@@ -2924,7 +2938,7 @@ function Get-ReviewCampaignSignoffFindings {
             location = [string](& $where $f); severity = $Severity; demoted_from = $From
         } }
     $items = [Collections.Generic.List[object]]::new()
-    $projectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($StoreRoot))))
+    $projectRoot = if ($RepoRoot) { $RepoRoot } else { Get-ReviewStoreProjectRoot -StoreRoot $StoreRoot }
     $fixes = @(Get-ReviewCampaignFindingFixes -RepoRoot $projectRoot -StoreRoot $StoreRoot -CampaignId $CampaignId)
     foreach ($open in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
         $entry = & $item 'not-covered' $open ([string]$open.severity) ''
@@ -3111,9 +3125,10 @@ function Get-ReviewCampaignFindingFixes {
     # finding still open, recorded after the newest review of it, and still true of the files as they are. A later round
     # answers a recorded fix, so it ends the record. What was checked when it was written is checked again here.
     # -All (T015, FR-088) also returns a recorded fix that is no longer true of the files: no review has seen it either.
+    # With no Git repository to check a recorded fix against, this is an error, never "no fix recorded".
     [OutputType([object[]])]
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$All)
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$All)
     $directory = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath ((Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/finding-fixes')
     # T017: a fix carried into this review counts like one recorded here, until a round has answered it.
     $facts = @(
@@ -3121,6 +3136,9 @@ function Get-ReviewCampaignFindingFixes {
         if ([IO.Directory]::Exists($directory)) { foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) { Read-ReviewAuthorityFactFile -Path $file -ContractName FindingFixFact -ExpectedCampaignId $CampaignId } }
     )
     if ($facts.Count -eq 0) { return @() }
+    $isProject = $false
+    if ($RepoRoot) { $null = & git -C $RepoRoot rev-parse --is-inside-work-tree 2>$null; $isProject = ($LASTEXITCODE -eq 0) }
+    if (-not $isProject) { throw ("finding-fix-project-unreadable: '{0}' is not the folder of a project, so its recorded fixes cannot be checked" -f $RepoRoot) }
     $facts = @($facts | Sort-Object -Descending -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'finding-fix.observed_at' })
     return @(foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
             $mine = @($facts | Where-Object { Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right ([string]$finding.finding_id) })

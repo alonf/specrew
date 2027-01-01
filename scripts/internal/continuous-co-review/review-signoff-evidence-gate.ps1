@@ -1643,7 +1643,7 @@ function Get-ReviewCampaignVerdictPacketDecision {
     # demotion lead counts the reviewer's own severity from `demoted_from`, never by parsing a rendered line.
     $findingItems = @()
     try {
-        $findingItems = @(Get-ReviewCampaignSignoffFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+        $findingItems = @(Get-ReviewCampaignSignoffFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -RepoRoot $root)
         # Feature 207 iteration 003 T009 (FR-094): and what the human decided, in a list of its own.
         $decidedItems = @(Get-ReviewCampaignSignoffDecidedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
     }
