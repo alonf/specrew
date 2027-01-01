@@ -82,8 +82,23 @@ $script:SpecrewCitedTurnProofLiterals = @($script:SpecrewCitedTurnAssistantRecor
 # One named value, fixed, not derived from the budget. The one thing the clock cannot interrupt is the read of the
 # file's lines itself. Only the landing sets the clock: the turn-end check's own reading of a long file is not bounded.
 $script:SpecrewItemDeferralLookupSliceMilliseconds = 15000
+# Feature 207 iteration 003 T029 (FR-110; the reviewer session's rulings of 2027-01-01): A CAPTURE THAT CAN NEVER BE CHECKED
+# IS SET ASIDE. A capture whose look-up ran out of the slice in this many hook runs is set aside as a refused capture is
+# (renamed .refused, a 'refused' row in the landing's journal), and the human is told once, in an ordinary line. The runs
+# are counted from the journal's 'not-finished' rows for that capture, and only such runs count: a run that left the
+# capture for another reason (its message typed in that very step, its record not found yet, a busy ledger), and a run in
+# which the slice was used by an earlier capture before this one was reached, write no such row. One named value.
+$script:SpecrewItemDeferralLookupRunsBeforeSetAside = 3
 $script:SpecrewBoundedLookup = $null
 $script:SpecrewLookupNotFinishedMessage = 'specrew-lookup-not-finished'
+
+function Get-SpecrewItemDeferralSetAsideLine {
+    # 003 T029 (FR-110): the reviewer session's sentence for a capture set aside, word for word (wording ruled 2027-01-01). The
+    # typed line is in single quotes, as the dispatcher's delivery test looks for it (DRIFT-024).
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Typed)
+    return ('Specrew could not check your line ''{0}'' in this long conversation, so nothing was deferred. Nothing you wrote is lost. To defer it, type the line again; if that also fails, start a fresh session in this project (not a resumed one) and type it there.' -f [string]$Typed)
+}
 
 function Assert-SpecrewBoundedLookupTime {
     # Throws when a bounded look-up is running and its slice is used; counts the cut, so that a caller can tell that one
@@ -3529,6 +3544,11 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
                 if ($null -ne $RecordedLines) { $RecordedLines.Add($notYetLine) }
                 $notYetLine
             }
+            elseif ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-set-aside') {
+                # 003 T029 (FR-110): the reviewer session's sentence, word for word. An ordinary line, not a note: the human has
+                # something to do, so it is not added to the list of recorded lines.
+                Get-SpecrewItemDeferralSetAsideLine -Typed $typed
+            }
             elseif ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-recorded') {
                 $recordedLine = ("Specrew: your '{0}' is recorded: {1}" -f $typed, $detail)
                 if ($null -ne $RecordedLines) { $RecordedLines.Add($recordedLine) }
@@ -5323,18 +5343,37 @@ function Invoke-SpecrewItemDeferralLanding {
         if (-not [IO.Directory]::Exists($store)) { return @() }
         $script:SpecrewBoundedLookup = [pscustomobject]@{ Watch = [Diagnostics.Stopwatch]::StartNew(); LimitMs = [long]$LookupSliceMilliseconds; Cuts = 0 }
         $notFinished = {
-            param([string]$Name, [string]$Typed, [string]$HostKind, [string]$SessionId)
-            (([pscustomobject][ordered]@{ fact = $Name; outcome = 'not-finished'; reason = 'the look-up ran out of its time slice'; decision_id = ''; recorded_at = $NowUtc }) | ConvertTo-Json -Compress) |
-                Add-Content -LiteralPath $journal -Encoding UTF8
+            # 003 T029 (FR-110): -OwnLookupRanOut says this capture's own look-up ran out of the slice in this run; that is the run the
+            # journal counts. With it false the capture was not reached (an earlier capture used the slice): no row, no count.
+            param([string]$Name, [string]$File, [string]$Typed, [string]$HostKind, [string]$SessionId, [bool]$OwnLookupRanOut = $true)
+            if ($OwnLookupRanOut) {
+                (([pscustomobject][ordered]@{ fact = $Name; outcome = 'not-finished'; reason = 'the look-up ran out of its time slice'; decision_id = ''; recorded_at = $NowUtc }) | ConvertTo-Json -Compress) |
+                    Add-Content -LiteralPath $journal -Encoding UTF8
+                $runsBefore = 0
+                if ($ranOut.ContainsKey($Name)) { $runsBefore = [int]$ranOut[$Name] }
+                $ranOut[$Name] = $runsBefore + 1
+                $setAsideAfter = [int]$script:SpecrewItemDeferralLookupRunsBeforeSetAside
+                if (($runsBefore + 1) -ge $setAsideAfter) {
+                    $setAsideWhy = ('the check did not finish in {0} hook runs' -f $setAsideAfter)
+                    (([pscustomobject][ordered]@{ fact = $Name; outcome = 'refused'; reason = $setAsideWhy; decision_id = ''; recorded_at = $NowUtc }) | ConvertTo-Json -Compress) |
+                        Add-Content -LiteralPath $journal -Encoding UTF8
+                    try { [IO.File]::Move($File, ($File + '.refused'), $true) } catch { $null = $_ }
+                    $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $root -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = $Typed }) -EntryKey ('item-deferral:' + $Name) `
+                        -HostKind $HostKind -SessionId $SessionId -Reason 'item-deferral-set-aside' -Typed $Typed -Detail (Get-SpecrewItemDeferralSetAsideLine -Typed $Typed) -NowUtc $NowUtc
+                    $outcomes.Add([pscustomobject]@{ fact = $Name; outcome = 'refused'; reason = $setAsideWhy; decision_id = '' }) | Out-Null
+                    return
+                }
+            }
             $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $root -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = $Typed }) -EntryKey ('item-deferral-waiting:' + $Name) `
                 -HostKind $HostKind -SessionId $SessionId -Reason 'item-deferral-not-yet-checked' -Typed $Typed -NowUtc $NowUtc
             $outcomes.Add([pscustomobject]@{ fact = $Name; outcome = 'pending'; reason = 'the check did not finish in time' }) | Out-Null
         }
         $journal = Join-Path $store 'landings.jsonl'
         $landed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $ranOut = [System.Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
         if ([IO.File]::Exists($journal)) {
             foreach ($line in [IO.File]::ReadAllLines($journal)) {
-                try { $row = $line | ConvertFrom-Json -ErrorAction Stop; if ([string]$row.outcome -ceq 'landed') { [void]$landed.Add([string]$row.fact) } } catch { $null = $_ }
+                try { $row = $line | ConvertFrom-Json -ErrorAction Stop; if ([string]$row.outcome -ceq 'landed') { [void]$landed.Add([string]$row.fact) } elseif ([string]$row.outcome -ceq 'not-finished') { $ranOutFact = [string]$row.fact; $ranOutSoFar = 0; if ($ranOut.ContainsKey($ranOutFact)) { $ranOutSoFar = [int]$ranOut[$ranOutFact] }; $ranOut[$ranOutFact] = $ranOutSoFar + 1 } } catch { $null = $_ }
             }
         }
         $now = [DateTimeOffset]::Parse($NowUtc, [Globalization.CultureInfo]::InvariantCulture)
@@ -5348,9 +5387,15 @@ function Invoke-SpecrewItemDeferralLanding {
                 $outcomes.Add([pscustomobject]@{ fact = $name; outcome = 'pending'; reason = 'the message is not recorded yet' }) | Out-Null
                 continue
             }
+            # 003 T029 (FR-110): the slice was used by an earlier capture of this run, so this one was not reached. It waits, the
+            # human is told it is not yet checked, and the run is not counted against it: its own look-up did not run out.
+            if ((Get-SpecrewBoundedLookupCuts) -gt 0) {
+                & $notFinished $name $file (& $field 'verdict_text') (& $field 'host_kind') (& $field 'session_id') $false
+                continue
+            }
             $sender = Resolve-SpecrewAuthorizationSender -ProjectRoot $root -TurnIdentity (& $field 'turn_identity') -Purpose 'item deferral' -HostKind (& $field 'host_kind') -NoRecord
             if ([string]$sender.reason -ceq 'lookup-not-finished') {
-                & $notFinished $name (& $field 'verdict_text') (& $field 'host_kind') (& $field 'session_id')
+                & $notFinished $name $file (& $field 'verdict_text') (& $field 'host_kind') (& $field 'session_id')
                 continue
             }
             if (-not [bool]$sender.accepted -and [string]$sender.reason -ceq 'turn-not-found') {
@@ -5370,7 +5415,7 @@ function Invoke-SpecrewItemDeferralLanding {
             # the writer runs, not by the writer's reason: its words for a sender it could not accept are the same whether
             # the check was cut or the human did not type the line. A refusal in a run with no cut stays a refusal.
             if ($outcome -ceq 'refused' -and (Get-SpecrewBoundedLookupCuts) -gt $cutsBeforeWriter) {
-                & $notFinished $name (& $field 'verdict_text') (& $field 'host_kind') (& $field 'session_id')
+                & $notFinished $name $file (& $field 'verdict_text') (& $field 'host_kind') (& $field 'session_id')
                 continue
             }
             # Feature 207 E211: a ledger another writer held past the writer's tries is not a refusal. The capture stays as it is,
