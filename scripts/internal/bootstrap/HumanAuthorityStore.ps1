@@ -3522,8 +3522,10 @@ function Get-SpecrewAuthorityNotRecordedDisclosure {
             $readsAs = if ([string]$row.phrase -ceq 'allowance-reset') { 'a reset of a spent review allowance, and no review is paused waiting for one' } else { 'an answer to a review stop, and no review stop is waiting for one' }
             $detail = if ($row.PSObject.Properties['detail']) { ([string]$row.detail).Trim() } else { '' }
             if ([string]$row.phrase -ceq 'item-deferral' -and $reason -ceq 'item-deferral-not-yet-checked') {
-                # 003 T028 (FR-109): the reviewer session's sentence, word for word.
-                $notYetLine = ('Specrew has not yet checked your line "{0}": this conversation is long and the check did not finish in time. Nothing is deferred yet, and nothing you wrote is lost. Specrew tries again by itself; there is nothing for you to do now.' -f $typed)
+                # 003 T028 (FR-109): the reviewer session's sentence, word for word. The typed line is in single quotes, as in
+                # every sentence of this function: the dispatcher decides whether a line reached the human by looking for the
+                # phrase so quoted in what it delivered, and a line it does not find is said again at every hook run (DRIFT-024).
+                $notYetLine = ('Specrew has not yet checked your line ''{0}'': this conversation is long and the check did not finish in time. Nothing is deferred yet, and nothing you wrote is lost. Specrew tries again by itself; there is nothing for you to do now.' -f $typed)
                 if ($null -ne $RecordedLines) { $RecordedLines.Add($notYetLine) }
                 $notYetLine
             }
