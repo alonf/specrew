@@ -2225,6 +2225,8 @@ function Get-ReviewCampaignLoopState {
 function Get-ReviewCampaignOpenStop {
     # The newest stop still waiting for the human, or $null. A stop closes with the human's answer (its pause decision);
     # (a) also closes with an allowance reset after it, and (d) with a reviewer allowed after it.
+    # Feature 207 iteration 003 T012 (FR-083): and (a), in an iteration that is not before a release, when every finding
+    # still open has a recorded fix: the sign-off then opens without the round the budget no longer has.
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
     $records = @(Get-ReviewCampaignPauseRecords -StoreRoot $StoreRoot -CampaignId $CampaignId |
@@ -2244,9 +2246,14 @@ function Get-ReviewCampaignOpenStop {
     }
     # A record is bound to a name first: inside a switch, $_ is the switch's own value.
     $stillOpen = @(foreach ($record in $records) {
+            $fixedForward = {
+                $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($StoreRoot))))
+                try { $forward = Get-ReviewCampaignFixForward -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId } catch { return $false }
+                return (-not [bool]$forward.before_release -and @($forward.unfixed).Count -eq 0)
+            }
             $closed = switch ([string](Get-ReviewAuthorityProperty -Object $record.pause -Name 'stop_kind')) {
                 # (a) is about the open findings: with every one fixed, deferred or dropped there is nothing left to decide.
-                'a-budget-spent' { ($null -ne $resetAt -and $resetAt -gt $record.observed_at) -or @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId).Count -eq 0 }
+                'a-budget-spent' { ($null -ne $resetAt -and $resetAt -gt $record.observed_at) -or @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId).Count -eq 0 -or (& $fixedForward) }
                 'd-host-outside-order' { $null -ne $allowedAt -and $allowedAt -gt $record.observed_at }
                 default { $false }
             }
@@ -2994,6 +3001,70 @@ function Get-ReviewCampaignFindingFixes {
                 break
             }
         })
+}
+
+function Get-ReviewCampaignFixForward {
+    # Feature 207 iteration 003 T012 (FR-083, FR-086, FR-087): what the sign-off needs to know about fixes made after the
+    # round: whether the campaign's iteration is before a release, as its plan says (Get-SpecrewIterationBeforeRelease), the
+    # recorded fixes that count now, and the blocking and major findings still open without one. A plan that cannot be read,
+    # a reader that is not loaded, or a campaign that is not the one of the named iteration is before a release: the
+    # stricter rule. The iteration is the caller's, or the one whose campaign this is: the id is built from the feature and
+    # the iteration number, so the iteration folders answer it, whatever the session works on now.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
+        [AllowEmptyString()][string]$FeatureId = '', [AllowEmptyString()][string]$IterationNumber = ''
+    )
+    $before = $true
+    try {
+        # The turn's end loads the review engine without the shared governance functions. They are loaded here, for this call
+        # only, from the engine's own version.
+        if (-not (Get-Command -Name 'Get-SpecrewIterationBeforeRelease' -ErrorAction SilentlyContinue)) {
+            $shared = Join-Path $PSScriptRoot '../../../extensions/specrew-speckit/scripts/shared-governance.ps1'
+            if (Test-Path -LiteralPath $shared -PathType Leaf) { . $shared }
+        }
+        if (Get-Command -Name 'Get-SpecrewIterationBeforeRelease' -ErrorAction SilentlyContinue) {
+            $named = @(if ($FeatureId -and $IterationNumber) { [pscustomobject]@{ feature = $FeatureId; iteration = $IterationNumber } }
+                else {
+                    foreach ($featureFolder in [IO.Directory]::EnumerateDirectories((Join-Path $RepoRoot 'specs'))) {
+                        $iterations = Join-Path $featureFolder 'iterations'
+                        if (-not [IO.Directory]::Exists($iterations)) { continue }
+                        foreach ($iterationFolder in [IO.Directory]::EnumerateDirectories($iterations)) {
+                            [pscustomobject]@{ feature = [IO.Path]::GetFileName($featureFolder); iteration = [IO.Path]::GetFileName($iterationFolder) }
+                        }
+                    }
+                })
+            $owners = @($named | Where-Object { [string]$_.iteration -match '^\d{3}$' -and (Get-ReviewCampaignIdForIteration -FeatureId ([string]$_.feature) -IterationNumber ([string]$_.iteration)) -ceq $CampaignId })
+            if ($owners.Count -eq 1) {
+                $before = [bool](Get-SpecrewIterationBeforeRelease -ProjectRoot $RepoRoot -FeatureRef ([string]$owners[0].feature) -IterationNumber ([string]$owners[0].iteration)).BeforeRelease
+            }
+        }
+    }
+    catch { $before = $true }
+    $fixes = @(Get-ReviewCampaignFindingFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId)
+    $fixed = [string[]]@($fixes | ForEach-Object { [string]$_.finding_key })
+    return [pscustomobject][ordered]@{
+        before_release = $before; fixes = $fixes
+        unfixed = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { $fixed -cnotcontains [string]$_.finding_key })
+    }
+}
+
+function Format-ReviewCampaignFixForwardHint {
+    # What the crew does next about the open findings that have no recorded fix, when the iteration is not before a release.
+    # '' when it is, or when there is none.
+    [OutputType([string])]
+    param([AllowNull()]$FixForward)
+    if ($null -eq $FixForward -or [bool]$FixForward.before_release -or @($FixForward.unfixed).Count -eq 0) { return '' }
+    return ('This iteration is not before a release, so its review sign-off opens without another round once each of these is fixed and the fix is recorded, or the human defers or drops it. Record a fix after its commit: {0}' -f
+        (@($FixForward.unfixed | ForEach-Object { 'specrew review --record-fix {0} --commit <commit>' -f [string]$_.finding_id }) -join '; '))
+}
+
+function Get-ReviewCampaignFixForwardHint {
+    # The same, read from the store. '' when it cannot be read: a hint costs nothing.
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    try { return (Format-ReviewCampaignFixForwardHint -FixForward (Get-ReviewCampaignFixForward -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId)) }
+    catch { return '' }
 }
 
 function Add-ReviewCampaignCrewStop {

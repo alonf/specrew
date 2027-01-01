@@ -230,6 +230,15 @@ Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes
         }
     }
 
+    It 'a process that loaded only the review engine, as the turn''s end does, reads the plan the same way' {
+        foreach ($before in @('no', 'yes')) {
+            $case = script:New-ForwardCase -Name "forward-engine-$before" -Before $before
+            $engine = Join-Path $script:RepoRoot 'scripts/internal/continuous-co-review/_load.ps1'
+            $said = & pwsh -NoProfile -NonInteractive -Command "& { . '$engine'; (Get-ReviewCampaignFixForward -RepoRoot '$($case.repo.root)' -StoreRoot '$($case.repo.store)' -CampaignId '$($script:CampaignId)').before_release }"
+            [string](@($said)[-1]) | Should -BeExactly ([string]($before -ceq 'yes'))
+        }
+    }
+
     It 'the crew is told after a round that it can go on with recorded fixes, only when that is so' {
         $case = script:New-ForwardCase -Name 'forward-told'
         $words = Get-ReviewCampaignFixForwardHint -RepoRoot $case.repo.root -StoreRoot $case.repo.store -CampaignId $script:CampaignId

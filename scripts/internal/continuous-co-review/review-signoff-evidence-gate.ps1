@@ -978,6 +978,29 @@ function Test-ReviewCampaignResultIsCompleteCurrent {
     )
 }
 
+function Test-ReviewCampaignResultAuthorizesOnItsOwnTerms {
+    # Complete, valid, contained and ended, whatever files it reviewed: what the records-only rule keeps and what fix forward
+    # builds on (feature 207 iteration 003 T012). Never can_approve_current, which carries currentness (W74).
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Result)
+    return ([string](Get-ReviewAuthorityProperty -Object $Result -Name 'runtime_outcome') -ceq 'completed' -and
+        [string](Get-ReviewAuthorityProperty -Object $Result -Name 'completion') -ceq 'complete' -and
+        [string](Get-ReviewAuthorityProperty -Object $Result -Name 'validation') -ceq 'valid' -and
+        [string](Get-ReviewAuthorityProperty -Object $Result -Name 'verdict') -cin @('pass', 'findings') -and
+        [string](Get-ReviewAuthorityProperty -Object $Result -Name 'containment') -ceq 'verified' -and
+        [bool](Get-ReviewAuthorityProperty -Object $Result -Name 'termination_verified'))
+}
+
+function Test-ReviewCampaignResultCorrectionRequired {
+    # Whether the human asked for a correction of exactly this result, at the files it reviewed.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Result, [AllowNull()][AllowEmptyCollection()][object[]]$HumanDispositions = @(), [Parameter(Mandatory)][string]$CampaignId)
+    return (@($HumanDispositions | Where-Object {
+                (Test-ReviewAuthorityContractObject -ContractName HumanDispositionFact -InputObject $_ -ExpectedCampaignId $CampaignId -ExpectedRunId ([string]$Result.run_id) -ExpectedTargetDigest ([string]$Result.target_digest)).valid -and
+                [string]$_.decision -ceq 'require-correction'
+            }).Count -gt 0)
+}
+
 function Test-ReviewCampaignResultHasGatingFindingOpen {
     # Feature 207 iteration 002 T006 (FR-064, E216): ONE definition of "this result still has a blocking or major finding
     # open", for the release at the reviewed files and for the records-only rule. A result's own list keeps a finding
@@ -1103,7 +1126,10 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         [AllowNull()]$LedgerDecidedFindingKeys = $null,
         # Feature 207 iteration 002 T028 (FR-078): the pending stop is a question the crew asked, and the human deferred
         # or dropped at least one finding by a typed line since it was raised (Test-ReviewCampaignAskStopAnsweredByLines).
-        [bool]$AskStopAnsweredByLines = $false
+        [bool]$AskStopAnsweredByLines = $false,
+        # Feature 207 iteration 003 T012 (FR-083): Get-ReviewCampaignFixForward, or $null when it could not be read; the files
+        # then ask for a round after a change, as before.
+        [AllowNull()]$FixForward = $null
     )
     if (-not (Test-ReviewAuthorityIdentifier -Value $CampaignId -Kind campaign) -or [string]::IsNullOrWhiteSpace($CurrentDigest)) {
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-failure' -Reason 'campaign-or-digest-invalid' -Message 'Specrew cannot tell which review this is, or what state your files are in, so it cannot ask you for a decision yet.' -CampaignId $CampaignId -TargetDigest $CurrentDigest -ImplementerAction 'repair-review-state'
@@ -1250,6 +1276,22 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
             # record.
             return New-ReviewCampaignVerdictPacketDecision -Route 'review-current' -Reason 'signoff-gate-allow-recorded' -Message 'Your review is signed off for the files as they are now.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -GateAllows $true -ImplementerAction 'proceed'
         }
+        # Feature 207 iteration 003 T012 (FR-083): FIX FORWARD. In an iteration that is not before a release, a last result that
+        # is complete, valid and contained signs off the changed files when no blocking or major finding is open without a
+        # recorded fix. The fixes are named to the human and given to the next review. An inconsistent review and a human's
+        # require-correction for that result hold, as they do below.
+        $fixedForward = $false
+        if ($null -ne $FixForward -and -not [bool]$FixForward.before_release -and @($FixForward.unfixed).Count -eq 0 -and
+            [string]$latest.target_digest -cne $CurrentDigest -and $null -ne $ChangedPathsSinceResult -and
+            (Test-ReviewCampaignResultAuthorizesOnItsOwnTerms -Result $latest)) {
+            $forwardListed = @(@(Get-ReviewAuthorityProperty -Object $latest -Name 'findings') | ForEach-Object { $_ } | Where-Object { $null -ne $_ })
+            $forwardInconsistent = ([string]$latest.verdict -ceq 'findings' -and $forwardListed.Count -eq 0 -and
+                -not (Test-ReviewCampaignEmptyFindingsListIsExplained -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys -LedgerDecidedFindingKeys $LedgerDecidedFindingKeys))
+            $fixedForward = (-not $forwardInconsistent -and -not (Test-ReviewCampaignResultCorrectionRequired -Result $latest -HumanDispositions $HumanDispositions -CampaignId $CampaignId))
+        }
+        $fixedForwardDecision = {
+            New-ReviewCampaignVerdictPacketDecision -Route 'review-current' -Reason 'fixed-after-the-round' -Message 'The files changed after the last review round, and no review round has seen those changes. This iteration is not before a release, as its plan says, so its review can be signed off; the next review starts with the fixes.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -GateAllows $true -ImplementerAction 'proceed'
+        }
         # FR-009: only reviewable content stales a review. Machinery and the lifecycle records tree
         # are not reviewable content, so recording what a review found cannot invalidate it.
         if ($null -ne $ChangedPathsSinceResult -and
@@ -1282,14 +1324,7 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
             #
             # THE SIBLING OF THE READER FIXED ONE COMMIT EARLIER (W72), missed under method rule 10 in
             # the same commit that recorded it.
-            $recordsOnlyAuthorizes = (
-                [string](Get-ReviewAuthorityProperty -Object $latest -Name 'runtime_outcome') -ceq 'completed' -and
-                [string](Get-ReviewAuthorityProperty -Object $latest -Name 'completion') -ceq 'complete' -and
-                [string](Get-ReviewAuthorityProperty -Object $latest -Name 'validation') -ceq 'valid' -and
-                [string](Get-ReviewAuthorityProperty -Object $latest -Name 'verdict') -cin @('pass', 'findings') -and
-                [string](Get-ReviewAuthorityProperty -Object $latest -Name 'containment') -ceq 'verified' -and
-                [bool](Get-ReviewAuthorityProperty -Object $latest -Name 'termination_verified')
-            )
+            $recordsOnlyAuthorizes = Test-ReviewCampaignResultAuthorizesOnItsOwnTerms -Result $latest
             # Feature 203 T008 (cf2285d7's sibling, FR-004, FR-009): a review whose findings are all non-gating authorizes on its
             # own terms - it releases on the exact digest - so a records commit must not take it away either. Same rule as that
             # release: no open blocking or major finding, and no identity-bound require-correction for the reviewed tree. The
@@ -1302,10 +1337,7 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
                     -not (Test-ReviewCampaignEmptyFindingsListIsExplained -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys -LedgerDecidedFindingKeys $LedgerDecidedFindingKeys))
                 # Feature 207 iteration 002 T006 (FR-064, E216): open by the campaign's ledger, not by the result's own list.
                 $gatingOpen = Test-ReviewCampaignResultHasGatingFindingOpen -Result $latest -LedgerOpenFindingKeys $LedgerOpenFindingKeys
-                $correctionRequired = @($HumanDispositions | Where-Object {
-                        (Test-ReviewAuthorityContractObject -ContractName HumanDispositionFact -InputObject $_ -ExpectedCampaignId $CampaignId -ExpectedRunId $latestRunId -ExpectedTargetDigest ([string]$latest.target_digest)).valid -and
-                        [string]$_.decision -ceq 'require-correction'
-                    }).Count -gt 0
+                $correctionRequired = Test-ReviewCampaignResultCorrectionRequired -Result $latest -HumanDispositions $HumanDispositions -CampaignId $CampaignId
                 # Feature 203 T022 (F4; DRIFT-078, DRIFT-091): THE HUMAN'S STOP AUTHORIZES ON ITS OWN TERMS TOO. An accept-current
                 # disposition recorded for this result at the digest it reviewed is the human's answer to its open findings -
                 # the same answer that releases it on that exact digest - so the review record the sign-off sync itself
@@ -1321,10 +1353,12 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
                 $recordsOnlyAuthorizes = ((-not $emptyList) -and ((-not $gatingOpen -and -not $correctionRequired) -or $humanAccepted))
             }
             if (-not $recordsOnlyAuthorizes) {
+                if ($fixedForward) { return (& $fixedForwardDecision) }
                 return New-ReviewCampaignVerdictPacketDecision -Route 'review-stale' -Reason 'records-only-delta-over-non-authorizing-result' -Message 'Only governance and records files changed since your last review, but that review did not finish with a result that can sign anything off. Run a fresh review of your files as they are now: specrew review --live' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'request-current-digest-review'
             }
             return New-ReviewCampaignVerdictPacketDecision -Route 'review-current' -Reason 'records-only-delta-does-not-stale' -Message 'Only governance and records files changed since your review, so it still covers your project.' -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -GateAllows $true -ImplementerAction 'proceed'
         }
+        if ($fixedForward) { return (& $fixedForwardDecision) }
         # T010 / FR-015, FR-016. MEASURED four times in one reviewer session: every word of the old
         # sentence was true and the reader still could not act, because the two facts that resolve it
         # were missing.
@@ -1352,6 +1386,9 @@ function Resolve-ReviewCampaignVerdictPacketDecision {
         $staleMessage = 'The latest campaign result remains useful evidence but targets a moved or earlier snapshot and cannot authorize the current tree.' +
         $ownership +
         ' If you are not the person running reviews for this project, this is advisory: there is nothing here for you to run, and it does not block your work.'
+        # Feature 207 iteration 003 T012 (FR-087): what is missing for the sign-off to open without a round.
+        $forwardHint = Format-ReviewCampaignFixForwardHint -FixForward $FixForward
+        if ($forwardHint) { $staleMessage += ' ' + $forwardHint }
         return New-ReviewCampaignVerdictPacketDecision -Route 'review-stale' -Reason 'latest-result-not-current' -Message $staleMessage -CampaignId $CampaignId -RunId $latestRunId -TargetDigest $CurrentDigest -ImplementerAction 'request-current-digest-review'
     }
     if ([string]$latest.runtime_outcome -ceq 'timed-out') {
@@ -1575,12 +1612,18 @@ function Get-ReviewCampaignVerdictPacketDecision {
     try { $askStopAnsweredByLines = [bool](Test-ReviewCampaignAskStopAnsweredByLines -StoreRoot $StoreRoot -CampaignId $CampaignId -Stop $pendingPause) }
     catch { $askStopAnsweredByLines = $false }
 
+    # Feature 207 iteration 003 T012 (FR-083): the recorded fixes and what the plan says about a release. $null on any failure,
+    # and when the files are the ones the last round reviewed: there is then no change a fix could cover.
+    $fixForward = $null
+    try { if ($null -ne $latestResult -and [string]$latestResult.target_digest -cne $decisionDigest) { $fixForward = Get-ReviewCampaignFixForward -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId -FeatureId $FeatureId -IterationNumber $IterationNumber } }
+    catch { $fixForward = $null }
+
     $packet = Resolve-ReviewCampaignVerdictPacketDecision -CampaignId $CampaignId -CurrentDigest $decisionDigest `
         -RepoRoot $root -OrderedRunIds $orderedRunIds -Results $results -ActiveRun $activeRun `
         -FeatureId $FeatureId -HumanDispositions $dispositions -PendingPause $pendingPause `
         -SignoffGateDecision $recordedGateDecision -ChangedPathsSinceResult $changedSinceResult `
         -ChangedPathsSinceActiveRun $changedSinceActiveRun -LedgerOpenFindingKeys $ledgerOpenFindingKeys -LedgerDecidedFindingKeys $ledgerDecidedFindingKeys `
-        -AskStopAnsweredByLines $askStopAnsweredByLines
+        -AskStopAnsweredByLines $askStopAnsweredByLines -FixForward $fixForward
     # Feature 203 T008 step (iii) (DRIFT-052 item 3; FR-013): a finding still open - from a round, or from a run that
     # brought back only part of a review - keeps the review from counting as clean, so it cannot release the sign-off,
     # whatever the latest result says. It closes only by a fix the next round confirms, or by the human's typed line.
@@ -1639,6 +1682,9 @@ function Get-ReviewCampaignVerdictPacketDecision {
     }
     if ([bool]$packet.render_boundary_packet -or [string]$packet.route -cin @('boundary-clean', 'review-current')) {
         $openFindings = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)
+        # Feature 207 iteration 003 T012 (FR-083): each open finding has its recorded fix on this route, or it was not taken. With
+        # the record of a fix and no change since the round there is nothing to cover, so only a changed tree counts.
+        if ($null -ne $fixForward -and -not [bool]$fixForward.before_release) { $openFindings = @($fixForward.unfixed) }
         if ($openFindings.Count -gt 0 -and -not $acceptedAtStop) {
             $openMessage = ('{0} from the review {1} still open, so the review has not ended clean. A finding closes when the next round confirms its fix, or with your typed defer or drop line.' -f `
                     $(if ($openFindings.Count -eq 1) { '1 finding' } else { ('{0} findings' -f $openFindings.Count) }), $(if ($openFindings.Count -eq 1) { 'is' } else { 'are' }))

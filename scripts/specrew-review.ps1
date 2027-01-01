@@ -1571,6 +1571,11 @@ if ($Live) {
                     $reportedAgain = $null
                     try { $reportedAgain = Get-ReviewCampaignReportedAgain -StoreRoot ([string]$campaignRun.store_root) -CampaignId ([string]$campaignRun.campaign_id) -RunId ([string]$campaignRun.run_id) } catch { $reportedAgain = $null }
                     foreach ($finding in @($campaignRun.result.findings)) { Write-Host (Format-ReviewCampaignRoundFindingLine -Finding $finding -ReportedAgain $reportedAgain) }
+                    # Feature 207 iteration 003 T012 (FR-083): what the crew can do next without a round, when that is so.
+                    $forwardHint = if ($campaignRun.PSObject.Properties['store_root'] -and [string]$campaignRun.store_root) {
+                        Get-ReviewCampaignFixForwardHint -RepoRoot $resolvedProjectPath -StoreRoot ([string]$campaignRun.store_root) -CampaignId ([string]$campaignRun.campaign_id)
+                    } else { '' }
+                    if ($forwardHint) { Write-Host $forwardHint -ForegroundColor Cyan }
                 }
                 else { Write-Host ("Reason: {0}" -f $campaignRun.reason) -ForegroundColor Yellow }
                 # FR-002/FR-003/FR-015: THE DECISION SURFACE, rendered where the human is standing.
