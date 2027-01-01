@@ -22,10 +22,10 @@
 
 ## Summary
 
-**Total drift events**: 20
-**Resolution rate**: 95% (19/20 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-020, records; DRIFT-002 by the plan
+**Total drift events**: 22
+**Resolution rate**: 91% (20/22 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-021, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
-DRIFT-005 open, an observation for the reviewer session)
+DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the maintainer's decision)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -932,6 +932,104 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: NONE — a scope decision by the maintainer, recorded in the specification, the tasks, the
   plan, the iteration configuration and here.
 - **Effort**: none for the records. The four tasks carry their own.
+
+### DRIFT-021 — 003 T030: the message's marker comes first, and the marker of a stopped provider still reaches the host (records, iteration 3)
+
+- **What was wrong**: the handover provider printed the message's marker as its last line, after its long work.
+  The dispatcher drops the whole output of a provider it stops at the budget, so on a long conversation the
+  marker never reached the host's record of the hook output. A message with no hook record is read as one whose
+  hook output is still awaited, and the look-up for it goes to the whole conversation file (DRIFT-018; spec.md,
+  Amendment 7).
+- **The fix** (`436eb1514`; the test first in `bbdc70ae4`, red in 2 of 36): the provider prints the marker as
+  soon as the event id is made, before the long work. The dispatcher, after it has stopped a provider, reads what
+  that provider had written and passes on one thing from it: a line that is exactly the marker. Everything else
+  the stopped provider wrote is dropped as before. Both copies of each of the two files and the deployed mirror
+  carry the same text.
+- **Two choices, each accepted by the reviewer session and each with its case**: a marker is passed on only
+  from a provider the dispatcher stopped, never from one that ended with an error, whose output is dropped whole
+  as before (case 4d); two different exact markers from one stopped provider are passed on as none (case 4c).
+  Lines that only resemble the marker are dropped (case 4b).
+- **The wait**: after the stop the dispatcher waits for the stopped process's output pipe to close, at most
+  `$script:DispatcherStoppedProviderPipeWaitMs`, one named value of 2000 milliseconds. When the wait runs out,
+  nothing of that provider is passed on, the marker neither, and the hook run goes on as it did before this
+  change. It adds at most two seconds to a run that was already cut at the budget. In the crew's probe the
+  output a provider had written before the stop arrived 68 milliseconds after it.
+- **The queued line**: a message typed while the crew is working is found and is the human's with its hook
+  record in the order the provider now writes it (the marker, then other lines) and with the marker alone. The
+  case is in `tests/unit/authorization-sender.Tests.ps1` and was green before the fix as well as after, since
+  the reader takes the marker from anywhere in the hook record; it holds the side the reviewer session asked
+  for, that nothing about a queued line changes.
+- **What it does not do**: the ledger row that names the marker's event is still written inside the long work.
+  A provider stopped before that row exists leaves a marker no row names; it binds the message to no row, and
+  the message is then read from the tail as one the prompt step missed, not as one still awaited. A provider
+  stopped before the event id is made prints nothing. The bounded look-up and the way out are T028 and T029.
+- **A figure to read with care**: the elapsed milliseconds in a `skipped-providers` record are the whole hook
+  run's time at the moment a provider was stopped or skipped, not that provider's own time. The time of each
+  provider is in `hook-timings.jsonl` (T022).
+- **Checks**: in the quality evidence. The lifecycle lanes ran before the push, as the standing practice asks for
+  a change to the dispatcher or the handover provider.
+- **Class closure**: CLOSED for a marker lost because the provider that printed it was stopped afterwards: the
+  provider's marker is its first line (case 4e fails if a line is printed ahead of it), and the dispatcher's rule
+  for a stopped provider is one function with its cases. Not closed: a stop before the marker is printed.
+- **Effort**: 0.5 against 0.5 planned.
+
+### DRIFT-022 — A long conversation read cold: what the block measured, where the old answers are read, and what stays open (open, iteration 3)
+
+- **The measurement**: the CI speed crew ran its cases on `15e71efca` (T025, T026 and T024's first part) with the
+  real budget of 45 seconds. At 80 MB, idle, twice: all 11 old answers proven in the first turn end, which took
+  43.3 and 42.1 seconds, and later turn ends 20.7 and 20.6. At 80 MB under load: all 11 in the first run, which
+  was stopped at 48.1 seconds; the second completed in 30.2. At 400 MB with the proofs stored: 31.3 and 30.1
+  seconds. At 400 MB cold: six turn ends of 46.6 to 47.3 seconds, the conformance provider stopped each time
+  after 34 to 35 seconds, the navigator never started, and no old answer was ever proven. Cold, 160 MB recovers
+  in the second run and 240 MB never does; by lines through those points the cold limit is near 220 MB idle and
+  145 MB under load.
+- **The reviewer session's ruling on acceptance**: the target of under 30 seconds is for the steady state; the run
+  that writes the proofs must complete inside the budget. Met at 80 MB, not met at 400 MB.
+- **Where the time goes**: the first whole read of the file, 11.9, 21.9, 32.5 and 54.2 seconds at 80, 160, 240
+  and 400 MB, of which the parse is 4.8, 7.7, 10.3 and 16.4. The rest is one walk over every record that is not
+  an assistant record, an attachment or a turn context. The resolution of identities is the small part, 0.58
+  seconds at 80 MB and 3.2 at 400 MB. The crew had said the repeated resolution was the larger part; the crew's
+  counts showed that wrong, and keeping it once does not move the cold limit.
+- **A count by this crew, numbers only**: of the records the walk hands to the entry builder, 1,939 of 20,548
+  make an entry in a copy of an 80 MB fixture file, and 1,053 of 180,543 in one real conversation file of
+  540 MB. The builder finds "no message ID" as its fourth step, after it has read the role and the text.
+- **Where the old answers are read, corrected**: the crew first told the reviewer session that the turn-end check
+  reads the old workshop answers only while a workshop file is the one in view. That was wrong. The feature the
+  project's feature record names is offered as a candidate whenever it has a feature-level workshop file,
+  spec written or not (iteration 002, T023, FR-074), and every candidate is read by the strict reader, which
+  verifies the sender of the agenda answer and of every completed lens answer, before the iteration is looked
+  at. So the old answers are checked at every turn end of every stage, except while a boundary verdict is
+  pending. The CI speed crew found the route in its marked runs; this crew confirmed it from the code. A new
+  session does not help: the look-up reads the file that the answer's own ledger row names.
+- **Seen beside it, open, no action in this iteration without a decision**:
+  - A complete workshop has every answer's sender verified at every turn end, and the candidate loop then drops
+    the result, since only an active workshop counts there. Read through: no line, stop or record at a turn end
+    depends on it, and the specify gate verifies the same answers by its own route
+    (`Test-SpecrewLensWorkshopRecords`), so the check is nobody's only cover. A workshop file rewritten after the
+    specify boundary is caught by nothing today, with the check or without it. The change that would stop the
+    check for a workshop that cannot be active is a proposal item of about 0.5, the maintainer's decision, not
+    built.
+  - The stored proof's version is a hash of the text of the functions that decide it, so any change to one of
+    them makes every proof cold once, in every project, after the update.
+  - What happens to a lens answer typed for the first time in a conversation already above the limit: not
+    measured.
+  - A process that checks typed answers without shared-governance loaded pays about 0.13 seconds for each new
+    text. Seen in the crew's probe only.
+  - A session already above the cold limit when beta46 arrives stays cut until a step outside the budget
+    exists.
+- **What the reviewer session puts to the maintainer**, none of it decided and none of it built: the cheapest
+  test first in the walk together with keeping the resolution once (0.5) and a faster escape scan (0.25), for
+  beta46, over a plan that is full; as proposals, a rule version raised by hand with a guard, a step in
+  `specrew update` that writes the proofs and a second drop of lines before the parse; and, ahead of the speed
+  changes, the complete-workshop check above.
+- **A prototype for the number, on hold**: the reviewer session asked for the first read's time before and
+  after "the message ID first", from a prototype in the crew's scratch clone only, bounded to about an hour, and
+  counted it as the preparation of a decision. It then put the prototype on hold until the maintainer has
+  answered on the complete-workshop check, since without that check the first read no longer happens at a turn
+  end for a project past its workshop. Nothing was built.
+- **Class closure**: NONE — open. The cold limit is a measured fact of this block, and what is done about it is
+  the maintainer's decision.
+- **Effort**: none against a task; reading and one count.
 
 <!--
   Every new ### DRIFT-... event includes:

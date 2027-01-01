@@ -130,3 +130,21 @@ They are recorded here when measured.
   518 seconds of 1500, `f207-i002-walk-older` 486 of 1500 and `f207-i002-walk-moved` 498 of 1320; the home hook
   files unchanged. Not run locally: the five suites that start real host programs, the public review command's
   suite, and any Codex run.
+- **T030, run on 2027-01-01**, red first, every run with a temporary home. In the crew's scratch clone on the
+  same changes as commits, the text of every changed file compared with the project's commits:
+  `tests/integration/skipped-provider-marker.tests.ps1` 2 red of 36 on the changes of `bbdc70ae4` (a stopped
+  provider's marker does not reach the host; the provider's marker is line 3 of 3) and 36 of 36 on those of
+  `436eb1514`; `tests/unit/authorization-sender.Tests.ps1`, which holds the queued line's case, 38 of 38 before
+  and after. With the green count, seven neighbours green: `tests/bootstrap/DispatcherLargeStdout.Tests.ps1`,
+  `tests/integration/dispatcher-stop-block.tests.ps1`, `tests/integration/hook-budget-workshop-record.tests.ps1`,
+  `tests/unit/hook-output-journal.tests.ps1`, `tests/unit/twin-copy-parity.tests.ps1`,
+  `tests/bootstrap/ProviderMirrorParity.Tests.ps1` and `tests/unit/deployed-extension-integrity.tests.ps1`. An
+  earlier form of the fix, before the wait had its name and before the queued line's case, had 34 hook and
+  handover suites and the 24 neighbours of the authority store green in the scratch clone, 58 of 58. On the
+  project's committed tree at `436eb1514`: those 58 and the 16 suites of the structural set, 74 green of 74. In
+  the review layout at `436eb1514`, one lane after the other, with a redirected home, all exit 0:
+  `f207-i002-walk` 526 seconds of 1500, `f207-i002-walk-older` 484 of 1500 and `f207-i002-walk-moved` 468 of
+  1320. The home hook files were hashed before and after every run: unchanged. Not run locally: the five suites
+  that start real host programs, the public review command's suite, and any Codex run. The Linux subset, since
+  the dispatcher's rule for the marker strips a carriage return: in WSL, in a fresh copy of `436eb1514` with its
+  own home, the marker suite 36 of 36 and the sender suite 38 of 38.

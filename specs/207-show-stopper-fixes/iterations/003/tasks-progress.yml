@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2027-01-01T01:25:24.1169965Z"
+updated_at: "2027-01-01T04:42:01.9527748Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -179,9 +179,9 @@ tasks:
     blocked_reason: ""
   T030:
     title: "The marker comes first: the provider prints the message's marker as soon as the event id is made, before the long work; the dispatcher, after it stops a provider, passes on from what had arrived only a line that is exactly that marker and drops the rest. Cases: a provider that hangs after its marker, and one queued line with its hook output intact. Joined on 2026-12-31 (DRIFT-020)"
-    status: "pending"
-    started_at: ""
-    completed_at: ""
+    status: "done"
+    started_at: "2027-01-01T04:42:01.9445862Z"
+    completed_at: "2027-01-01T04:42:01.9445862Z"
     blocked_reason: ""
   T031:
     title: "The session start says in one line when a project's deployed hook limit for an event is under the engine's budget for it: a warning, never a stop. Joined on 2026-12-31 (DRIFT-020)"

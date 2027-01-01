@@ -791,7 +791,10 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   and nothing else of its output; one queued line keeps its hook output intact. Fix: the provider prints the
   marker as soon as the event id is made; the dispatcher passes on from a stopped provider only a line that is
   exactly that marker. Verify: the new cases, the hook and handover suites, the three lifecycle lanes, the
-  structural set. (Trace: FR-111)
+  structural set. (Trace: FR-111) **As built** (DRIFT-021): a marker is passed on only from a provider the
+  dispatcher stopped, and two different markers from one stopped provider as none; the wait for the stopped
+  process's pipe is one named value of two seconds, and when it runs out nothing is passed on and the run goes
+  on; the queued line's case is green before and after.
 - **003 T031** [US5] [Owner: Implementer] [Capacity: 0.25] **The session start says when a deployed hook limit
   is under the engine's budget.** Failing test first: a project whose deployed limit for an event is under the
   budget gets one line at session start, and the session starts; a project at or over the budget gets none.
