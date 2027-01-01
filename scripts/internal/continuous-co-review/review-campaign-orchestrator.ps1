@@ -1852,6 +1852,65 @@ function Test-ReviewCampaignFindingDispositionIsTyped {
     return $false
 }
 
+$script:ReviewTreeObjectIds = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+
+function Get-ReviewTreeObjectId {
+    # The id git has for one path in one stored tree (a file's or a folder's), '' when the tree or the path is not there.
+    # Git's own lookup, so a path is matched exactly as it is written, on every system. An id found is kept for the process:
+    # a tree never changes.
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowEmptyString()][string]$TreeId, [Parameter(Mandatory)][string]$Path)
+    if ($TreeId -cnotmatch '^([0-9a-f]{40}|[0-9a-f]{64})$') { return '' }
+    $key = $ProjectRoot + "`n" + $TreeId + ':' + $Path
+    if ($script:ReviewTreeObjectIds.ContainsKey($key)) { return $script:ReviewTreeObjectIds[$key] }
+    $id = & git -C $ProjectRoot rev-parse --verify --quiet ($TreeId + ':' + $Path) 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]$id)) { return '' }
+    $script:ReviewTreeObjectIds[$key] = [string]$id
+    return [string]$id
+}
+
+function Get-ReviewFindingPlacePaths {
+    # Feature 207 iteration 003 T008 (FR-093, FR-084): THE PATHS AT A FINDING'S PLACE, for every rule that asks. A place is
+    # the reviewer's free text, mostly "path:line"; it can name several. Each path is one git tracks in the given tree,
+    # written as git writes it. readable is $false when the text names no such path, or also something that looks like a path
+    # and is none: then the place as a whole is not known.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Location, [AllowEmptyString()][string]$TreeId)
+    $text = if ($null -eq $Location) { '' } elseif ($Location -is [string]) { $Location } else { [string](Get-ReviewAuthorityProperty -Object $Location -Name 'path') }
+    $clean = {
+        param([string]$Value)
+        $path = $Value.Trim().Trim([char[]]@([char]96, [char]34, [char]39, '(', ')', '[', ']', '<', '>')).Replace([char]92, [char]47)
+        $path = [regex]::Replace($path, '(:\d+([-:]\d+)*|#L\d+(-L?\d+)?):?$', '')
+        $path = [regex]::Replace($path, '^(\./)+', '').TrimEnd('/')
+        # A step out of the tree, or a path from the root of a disk, is not a path of the project.
+        if ($path -eq '' -or @($path -split '/' | Where-Object { $_ -cin @('', '.', '..') }).Count -gt 0) { return '' }
+        return $path
+    }
+    $whole = & $clean $text
+    if ($whole -and (Get-ReviewTreeObjectId -ProjectRoot $ProjectRoot -TreeId $TreeId -Path $whole)) { return [pscustomobject]@{ readable = $true; paths = [string[]]@($whole) } }
+    $paths = [Collections.Generic.List[string]]::new(); $unread = $false
+    foreach ($token in @([regex]::Split($text, '[\s,;]+') | Where-Object { $_ })) {
+        $path = & $clean $token
+        if ($path -and (Get-ReviewTreeObjectId -ProjectRoot $ProjectRoot -TreeId $TreeId -Path $path)) { if (-not $paths.Contains($path)) { $paths.Add($path) | Out-Null } }
+        elseif ($token -match '[\\/]|\.[A-Za-z]') { $unread = $true }
+    }
+    return [pscustomobject]@{ readable = ($paths.Count -gt 0 -and -not $unread); paths = $paths.ToArray() }
+}
+
+function Test-ReviewFindingPlaceUnchanged {
+    # Whether every path at a finding's place is the same in the two trees. A place that cannot be read in the first tree, or
+    # a tree that is no longer there, is not unchanged.
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$ProjectRoot, [AllowNull()]$Location, [AllowEmptyString()][string]$FromTree, [AllowEmptyString()][string]$ToTree)
+    $place = Get-ReviewFindingPlacePaths -ProjectRoot $ProjectRoot -Location $Location -TreeId $FromTree
+    if (-not $place.readable) { return $false }
+    foreach ($path in $place.paths) {
+        $from = Get-ReviewTreeObjectId -ProjectRoot $ProjectRoot -TreeId $FromTree -Path $path
+        if (-not $from -or $from -cne (Get-ReviewTreeObjectId -ProjectRoot $ProjectRoot -TreeId $ToTree -Path $path)) { return $false }
+    }
+    return $true
+}
+
 function Get-ReviewCampaignOpenFindings {
     # The findings still open in this campaign, oldest first. A finding opens when a round, or a run that brought back only
     # part of a review, reports it at a gating severity. It closes only when a later round that collected a complete review
@@ -1864,9 +1923,29 @@ function Get-ReviewCampaignOpenFindings {
     # typed line as before answers it.
     # -ClosedByTypedLine (feature 207 iteration 002 T006 follow-up) returns the other half of the last step instead: the
     # findings that would be open but for the human's typed `defer finding` or `drop finding` line.
+    # Feature 207 iteration 003 T008 (FR-093): a finding that names a finding the human decided does not open while the
+    # decided finding's place and its own place are both what they were in the tree the decided finding was reported on, and
+    # its severity is not higher. One that names a finding kept closed this way is compared with the finding the human
+    # decided, so small changes cannot add up. Otherwise it opens, and reported_again_note says what it was.
+    # -KeptClosed returns the ones kept closed, each with decided_finding_id. A reviewer's answer on a decided finding
+    # changes nothing: the reviewer is now shown those (FR-091).
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$ClosedByTypedLine)
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$ClosedByTypedLine, [switch]$KeptClosed)
     $open = New-ReviewCampaignFindingIdMap
+    # SPECREW-AUTHORITY-CONSUMER: finding-disposition
+    $dispositions = Get-ReviewCampaignFindingDispositions -StoreRoot $StoreRoot -CampaignId $CampaignId
+    # Read once, and only when a disposition asks to close a finding.
+    $typedLines = @{ read = $false; lines = @() }
+    $isDecided = {
+        param($Finding)
+        if (-not $dispositions.ContainsKey([string]$Finding.finding_key)) { return $false }
+        $given = $dispositions[[string]$Finding.finding_key]
+        if ([string](Get-ReviewAuthorityProperty -Object $given -Name 'answer') -cnotin @('defer', 'drop')) { return $false }
+        if (-not $typedLines.read) { $typedLines.lines = @(Get-ReviewCampaignStoredTypedLines -StoreRoot $StoreRoot -CampaignId $CampaignId); $typedLines.read = $true }
+        return (Test-ReviewCampaignFindingDispositionIsTyped -Disposition $given -Finding $Finding -StoredLines $typedLines.lines)
+    }
+    $kept = New-ReviewCampaignFindingIdMap
+    $projectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($StoreRoot))))
     $results = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
             Where-Object { [string](Get-ReviewAuthorityProperty -Object $_ -Name 'runtime_outcome') -notin @('preflight-failed', 'claim-contended', 'launch-failed') } |
             Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' })
@@ -1887,6 +1966,8 @@ function Get-ReviewCampaignOpenFindings {
                 location = Get-ReviewAuthorityProperty -Object $finding -Name 'location'
                 run_id = $runId; target_digest = $digest; source = $(if ($collected) { 'round' } else { 'partial' })
             }
+            $names = [string](Get-ReviewAuthorityProperty -Object $finding -Name 'earlier_finding_id')
+            if ($names) { $reported[$key] | Add-Member -NotePropertyName earlier_finding_id -NotePropertyValue $names }
         }
         if ($collected) {
             # The reviewer's explicit `resolved`, on files that moved since the finding was reported, is its fix.
@@ -1908,29 +1989,39 @@ function Get-ReviewCampaignOpenFindings {
             foreach ($answer in $answerList) {
                 $answeredId = [string](Get-ReviewAuthorityProperty -Object $answer -Name 'finding_id')
                 if (-not [string]::Equals([string](Get-ReviewAuthorityProperty -Object $answer -Name 'status'), 'resolved', [StringComparison]::Ordinal) -or -not $open.Contains($answeredId)) { continue }
-                if ($stillOpenIds.Contains($answeredId)) { continue }
+                if ($stillOpenIds.Contains($answeredId) -or (& $isDecided $open[$answeredId])) { continue }
                 if (-not [string]::Equals([string]$open[$answeredId].target_digest, $digest, [StringComparison]::Ordinal)) { $open.Remove($answeredId) }
             }
         }
-        foreach ($key in $reported.Keys) { $open[$key] = $reported[$key] }
+        foreach ($key in $reported.Keys) {
+            $finding = $reported[$key]
+            $names = if ($finding.PSObject.Properties['earlier_finding_id']) { [string]$finding.earlier_finding_id } else { '' }
+            if ($names) {
+                $decidedId = if ($kept.Contains($names)) { [string]$kept[$names].decided_finding_id } else { $names }
+                $decided = if ($open.Contains($decidedId)) { $open[$decidedId] } else { $null }
+                if ($null -ne $decided -and (& $isDecided $decided)) {
+                    $worse = ([string]$finding.severity -ceq 'blocking' -and [string]$decided.severity -cne 'blocking')
+                    if (-not $worse -and (Test-ReviewFindingPlaceUnchanged -ProjectRoot $projectRoot -Location $decided.location -FromTree $decided.target_digest -ToTree $digest) -and
+                        (Test-ReviewFindingPlaceUnchanged -ProjectRoot $projectRoot -Location $finding.location -FromTree $decided.target_digest -ToTree $digest)) {
+                        $finding | Add-Member -NotePropertyName decided_finding_id -NotePropertyValue $decidedId
+                        $kept[$key] = $finding
+                        continue
+                    }
+                    $note = if ($worse) { 'reported again at a higher severity; decided earlier as ' } else { 'reported again after a change; decided earlier as ' }
+                    $finding | Add-Member -NotePropertyName reported_again_note -NotePropertyValue ($note + $decidedId)
+                }
+            }
+            $open[$key] = $finding
+        }
     }
-    # SPECREW-AUTHORITY-CONSUMER: finding-disposition
-    $dispositions = Get-ReviewCampaignFindingDispositions -StoreRoot $StoreRoot -CampaignId $CampaignId
-    $storedLines = $null
+    if ($KeptClosed) { return @($kept.Values) }
     $selected = [Collections.Generic.List[object]]::new()
     foreach ($finding in @($open.Values)) {
-        $closedByLine = $false
-        if ($dispositions.ContainsKey([string]$finding.finding_key)) {
-            $disposition = $dispositions[[string]$finding.finding_key]
-            if ([string](Get-ReviewAuthorityProperty -Object $disposition -Name 'answer') -cin @('defer', 'drop')) {
-                # Read once, and only when a disposition asks to close a finding.
-                if ($null -eq $storedLines) { $storedLines = @(Get-ReviewCampaignStoredTypedLines -StoreRoot $StoreRoot -CampaignId $CampaignId) }
-                $closedByLine = Test-ReviewCampaignFindingDispositionIsTyped -Disposition $disposition -Finding $finding -StoredLines $storedLines
-            }
-        }
+        $closedByLine = [bool](& $isDecided $finding)
         if ($closedByLine -ne [bool]$ClosedByTypedLine) { continue }
         if ($closedByLine) {
             # Feature 207 iteration 003 T006 (FR-091): what the human decided, and where a deferral goes, beside the finding.
+            $disposition = $dispositions[[string]$finding.finding_key]
             $finding | Add-Member -NotePropertyName decision -NotePropertyValue ([string](Get-ReviewAuthorityProperty -Object $disposition -Name 'answer')) -Force
             $finding | Add-Member -NotePropertyName decided_to -NotePropertyValue ([string](Get-ReviewAuthorityProperty -Object $disposition -Name 'argument')) -Force
         }
