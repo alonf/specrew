@@ -249,3 +249,54 @@ Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes
         [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'scripts/specrew-review.ps1')) | Should -Match 'Get-ReviewCampaignFixForwardHint -RepoRoot'
     }
 }
+
+Describe 'Feature 207 iteration 003 T016: a review in the middle of an iteration answers the recorded fixes (FR-089, FR-085)' {
+    BeforeAll {
+        # A project in the middle of the implementation: the session names the feature and the iteration, and the last
+        # authorized boundary is before-implement. The review command is given neither.
+        function script:New-MiddleCase([string]$Name) {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+            New-Item -ItemType Directory -Path (Join-Path $repo.root '.specrew') -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $repo.root '.specrew/start-context.json'), '{"session_state":{"feature_ref":"001-demo","iteration_number":"007","boundary_enforcement":{"last_authorized_boundary":"before-implement"}}}', $script:Utf8)
+            script:Set-StopBudgetGrant -Repo $repo -Total 4
+            return $repo
+        }
+        function script:Invoke-MiddleRound($Repo, [string]$RunId, [string]$Kind = 'findings') {
+            return Invoke-ReviewCampaignCommand -RepoRoot $Repo.root -RunId $RunId -AuthorityConfigPath $Repo.config -Ports (script:New-StopPorts -Repo $Repo -Kind $Kind)
+        }
+    }
+
+    It 'is a round of the iteration''s own review, and the next round is told which commit fixes the finding; <Answer> leaves it <State>' -ForEach @(
+        @{ Answer = 'resolved'; State = 'closed'; Count = 0 }, @{ Answer = 'still-open'; State = 'open'; Count = 1 }) {
+        $repo = script:New-MiddleCase -Name "middle-$Answer"
+        $first = script:Invoke-MiddleRound -Repo $repo -RunId 'run-middle-1'
+        $first.status | Should -BeExactly 'terminal'
+        $first.campaign_id | Should -BeExactly $script:CampaignId
+        $first.authority_mode | Should -BeExactly 'campaign'
+        $id = [string]@(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)[0].finding_id
+        script:Add-StopFix -Repo $repo -Number 1
+        $added = Add-ReviewCampaignFindingFix -RepoRoot $repo.root -StoreRoot $repo.store -CampaignId $script:CampaignId -FindingId $id -Commit 'HEAD'
+        $added.written | Should -BeTrue -Because $added.message
+        $commit = ([string](& git -C $repo.root rev-parse HEAD)).Trim().Substring(0, 10)
+        $script:StopScopes.Clear()
+        $null = script:Invoke-MiddleRound -Repo $repo -RunId 'run-middle-2' -Kind $Answer
+        @($script:StopScopes[0] -split '\r?\n' | Where-Object { $_.StartsWith("- $id ") }) | Should -Be @("- $id (major) Empty store 1 at src/app.ps1:1 - the crew says commit $commit fixes it; check the files as they are now")
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be $Count
+        @(Get-ReviewCampaignFindingFixes -RepoRoot $repo.root -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 0 -Because 'the round answered the fix'
+        $report = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $repo.store -Recurse -Filter '*.md' | Where-Object { $_.FullName -match 'run-middle-2' } | Select-Object -First 1).FullName)
+        $report | Should -Match '## Fixes Recorded Before This Round'
+        $report | Should -Match ([regex]::Escape(('| `{0}` | major | Empty store 1 | `{1}` | src/app.ps1 | {2} |' -f $id, $commit, $Answer)))
+    }
+
+    It 'a round that does not answer a recorded fix says so, and the finding stays open' {
+        $repo = script:New-MiddleCase -Name 'middle-silent'
+        $null = script:Invoke-MiddleRound -Repo $repo -RunId 'run-middle-1'
+        $id = [string]@(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)[0].finding_id
+        script:Add-StopFix -Repo $repo -Number 1
+        $null = Add-ReviewCampaignFindingFix -RepoRoot $repo.root -StoreRoot $repo.store -CampaignId $script:CampaignId -FindingId $id -Commit 'HEAD'
+        $null = script:Invoke-MiddleRound -Repo $repo -RunId 'run-middle-2' -Kind 'clean'
+        $report = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $repo.store -Recurse -Filter '*.md' | Where-Object { $_.FullName -match 'run-middle-2' } | Select-Object -First 1).FullName)
+        $report | Should -Match 'src/app\.ps1 \| not answered, so the finding stays open \|'
+        @(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId).Count | Should -Be 1
+    }
+}
