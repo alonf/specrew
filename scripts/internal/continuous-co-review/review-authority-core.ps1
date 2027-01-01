@@ -528,7 +528,7 @@ function Test-ReviewAuthorityContractObject {
             'ReviewCampaign', 'ReviewRun', 'ReviewInvocation', 'ReviewerCandidate', 'ReviewResult',
             'GrantFact', 'ReservationFact', 'SpendFact', 'ReleaseFact', 'ClaimFact', 'HumanDispositionFact', 'RecoveryFact',
             'ReviewFinalizationFact', 'PendingPauseFact', 'PauseDecisionFact', 'RoundBudgetResetFact', 'BudgetGrantFact', 'AllowedReviewerFact',
-            'FindingDispositionFact', 'FindingFixFact'
+            'FindingDispositionFact', 'FindingFixFact', 'CarriedFindingFact'
         )][string]$ContractName,
         [Parameter(Mandatory)]$InputObject,
         [string]$ExpectedCampaignId,
@@ -555,6 +555,9 @@ function Test-ReviewAuthorityContractObject {
         # Feature 207 iteration 003 T013 (FR-084): the commit the crew says fixed a finding after the round run_id. A crew fact:
         # it closes nothing by itself. place says whether Specrew saw a change at the finding's place.
         'FindingFixFact' { @('schema_version', 'fact_type', 'campaign_id', 'run_id', 'finding_id', 'commit_id', 'reviewed_tree', 'place', 'authority_kind', 'observed_at') }
+        # Feature 207 iteration 003 T017 (FR-090): what this review was given from an earlier iteration's review: a fix no round
+        # has answered (an open finding here), or a decision, defer or drop (told to the reviewer; the line stays in its own review).
+        'CarriedFindingFact' { @('schema_version', 'fact_type', 'campaign_id', 'source_campaign_id', 'kind', 'finding_id', 'severity', 'title', 'location', 'run_id', 'target_digest', 'commit_id', 'observed_at') }
         # Feature 203 T007 (FR-003): the review budget, snapshotted from the plan when the before-implement verdict is recorded.
         'BudgetGrantFact' { @(
             'schema_version', 'fact_type', 'campaign_id', 'grant_id', 'budget_total', 'host_order', 'host_order_stated',
@@ -821,6 +824,16 @@ function Test-ReviewAuthorityContractObject {
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'reviewed_tree' -Errors $errors -MaxLength 64
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'place' -Errors $errors -MaxLength 16 -Enum @('changed', 'not-checkable')
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'authority_kind' -Errors $errors -MaxLength 16 -Enum @('crew')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
+        }
+        'CarriedFindingFact' {
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 16 -Enum @('carried-finding')
+            Test-ReviewAuthorityIdField -Object $InputObject -Name 'source_campaign_id' -Kind campaign -Errors $errors
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'kind' -Errors $errors -MaxLength 16 -Enum @('fix', 'decided')
+            Test-ReviewAuthorityIdField -Object $InputObject -Name 'finding_id' -Kind finding -Errors $errors
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'severity' -Errors $errors -MaxLength 16 -Enum @('blocking', 'major')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'target_digest' -Errors $errors -MaxLength 64
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'commit_id' -Errors $errors -MaxLength 64 -Optional
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
         }
         'RecoveryFact' {

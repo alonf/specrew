@@ -1685,7 +1685,7 @@ function Get-ReviewCampaignVerdictPacketDecision {
     # otherwise or are refused already for the change the fix made. The human's typed partial line is theirs (maintainer, 1 January
     # 2027): it is read before this decision, and the packet and the record then carry the same warning.
     if ([bool]$packet.gate_allows -or [string]$packet.reason -cin @('latest-result-not-current', 'records-only-delta-over-non-authorizing-result', 'complete-current-actionable-findings')) {
-        $unreviewed = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId)
+        $unreviewed = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId -UpToThisIteration)
         if ($unreviewed.Count -gt 0 -and
             [bool](Get-ReviewCampaignFixForward -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $CampaignId -FeatureId $FeatureId -IterationNumber $IterationNumber).before_release) {
             $held = New-ReviewCampaignVerdictPacketDecision -Route 'review-stale' -Reason 'fixes-not-reviewed' `

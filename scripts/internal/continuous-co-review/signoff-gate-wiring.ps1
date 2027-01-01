@@ -131,7 +131,7 @@ function Add-ReviewCampaignSignoffUnreviewed {
     $Decision | Add-Member -NotePropertyMembers ([ordered]@{ changed_since_review = [string[]]$changed; changed_since_review_read = $read }) -Force
     # T015 (FR-088): a sign-off by the human's partial line before a release, with fixes no review has seen, says so.
     try {
-        $unreviewed = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $ProjectRoot -StoreRoot $store -CampaignId $campaignId)
+        $unreviewed = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $ProjectRoot -StoreRoot $store -CampaignId $campaignId -UpToThisIteration)
         if ($unreviewed.Count -gt 0 -and [bool](Get-ReviewCampaignFixForward -RepoRoot $ProjectRoot -StoreRoot $store -CampaignId $campaignId).before_release) {
             $Decision | Add-Member -NotePropertyName release_warning -NotePropertyValue ('This iteration is before a release, and these fixes have not been reviewed: {0}.' -f (Format-ReviewUnreviewedFixes -Fixes $unreviewed)) -Force
         }

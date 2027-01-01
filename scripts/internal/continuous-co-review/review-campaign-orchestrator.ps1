@@ -1911,6 +1911,78 @@ function Test-ReviewFindingPlaceUnchanged {
     return $true
 }
 
+function Get-ReviewCampaignEarlierCampaignIds {
+    # The reviews of the same feature's earlier iterations, oldest first: ids that differ from this one only in a lower
+    # iteration number. -All returns every review of the feature.
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$All)
+    if ($CampaignId -cnotmatch '^(?<prefix>cmp-.+-i)(?<number>\d{3})$') { return @() }
+    $prefix = $Matches['prefix']; $number = [int]$Matches['number']
+    $campaigns = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath 'campaigns'
+    if (-not [IO.Directory]::Exists($campaigns)) { return @() }
+    return [string[]]@([IO.Directory]::EnumerateDirectories($campaigns) | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object | Where-Object {
+            $_.StartsWith($prefix, [StringComparison]::Ordinal) -and $_.Substring($prefix.Length) -cmatch '^\d{3}$' -and ($All -or [int]$_.Substring($prefix.Length) -lt $number)
+        })
+}
+
+function Get-ReviewCampaignCarriedFindings {
+    # Feature 207 iteration 003 T017 (FR-090): THE ONE READER of what this review was given from earlier ones, as it was stored.
+    # A fact that does not name a review of an earlier iteration of the same feature is not one of them.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $directory = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath ((Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/carried-findings')
+    if (-not [IO.Directory]::Exists($directory)) { return @() }
+    $earlier = @(Get-ReviewCampaignEarlierCampaignIds -StoreRoot $StoreRoot -CampaignId $CampaignId)
+    $facts = @(foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) { Read-ReviewAuthorityFactFile -Path $file -ContractName CarriedFindingFact -ExpectedCampaignId $CampaignId })
+    return @($facts | Where-Object { $earlier -ccontains [string]$_.source_campaign_id } | Sort-Object -Property source_campaign_id, finding_id)
+}
+
+function Get-ReviewCampaignFindingsToCarry {
+    # Feature 207 iteration 003 T017 (FR-090): what the earlier iterations' reviews leave for this one and it does not have yet:
+    # each recorded fix no round has answered, first, and each finding the human deferred or dropped. Reads only.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $earlier = @(Get-ReviewCampaignEarlierCampaignIds -StoreRoot $StoreRoot -CampaignId $CampaignId)
+    if ($earlier.Count -eq 0) { return @() }
+    $have = [string[]]@(Get-ReviewCampaignCarriedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | ForEach-Object { [string]$_.finding_id })
+    $new = {
+        param([string]$Kind, [string]$Source, $Finding, [string]$Tree, [string]$Commit)
+        [pscustomobject][ordered]@{
+            schema_version = '1.0'; fact_type = 'carried-finding'; campaign_id = $CampaignId; source_campaign_id = $Source; kind = $Kind
+            finding_id = [string]$Finding.finding_id; severity = [string]$Finding.severity; title = [string]$Finding.title; location = $Finding.location
+            run_id = [string]$Finding.run_id; target_digest = $Tree; commit_id = $(if ($Commit) { $Commit } else { $null }); observed_at = ''
+        }
+    }
+    return @(
+        foreach ($fix in @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+            if ($earlier -ccontains [string]$fix.campaign_id -and $have -cnotcontains [string]$fix.finding_id) { & $new 'fix' ([string]$fix.campaign_id) $fix ([string]$fix.reviewed_tree) ([string]$fix.commit_id) }
+        }
+        foreach ($source in $earlier) {
+            foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $source -ClosedByTypedLine -OwnDecisions)) {
+                if ($have -cnotcontains [string]$finding.finding_id) { & $new 'decided' $source $finding ([string]$finding.target_digest) '' }
+            }
+        }
+    )
+}
+
+function Add-ReviewCampaignCarriedFindings {
+    # Feature 207 iteration 003 T017 (FR-090): THE ONE WRITER, at a launch. Each finding is carried into a review once.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    foreach ($fact in @(Get-ReviewCampaignFindingsToCarry -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        $fact.observed_at = [DateTimeOffset]::UtcNow.ToString('o')
+        $token = Get-ReviewCampaignStableToken -Value ('{0}/{1}' -f [string]$fact.source_campaign_id, [string]$fact.finding_id) -Length 20
+        $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + "/carried-findings/carried-$token.json"
+        try { $null = Write-ReviewAuthorityImmutableFact -StoreRoot $StoreRoot -RelativePath $relative -Fact $fact -ContractName CarriedFindingFact -ExpectedCampaignId $CampaignId }
+        catch {
+            # A concurrent launch carried the same finding first.
+            if ($_.Exception.Message -notlike 'review-store-corruption:conflicting-immutable-fact:*') { throw }
+        }
+    }
+}
+
 function Get-ReviewCampaignOpenFindings {
     # The findings still open in this campaign, oldest first. A finding opens when a round, or a run that brought back only
     # part of a review, reports it at a gating severity. It closes only when a later round that collected a complete review
@@ -1929,15 +2001,38 @@ function Get-ReviewCampaignOpenFindings {
     # decided, so small changes cannot add up. Otherwise it opens, and reported_again_note says what it was.
     # -KeptClosed returns the ones kept closed, each with decided_finding_id. A reviewer's answer on a decided finding
     # changes nothing: the reviewer is now shown those (FR-091).
+    # Feature 207 iteration 003 T017 (FR-090): what was carried from earlier reviews comes first. A carried fix is open here and
+    # is answered like any open finding. A carried decision, defer or drop, counts while the human's line stands in the review it came from,
+    # read there each time; carried_decision marks it. -OwnDecisions leaves those out: they were named where the line was typed.
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$ClosedByTypedLine, [switch]$KeptClosed)
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$ClosedByTypedLine, [switch]$KeptClosed, [switch]$OwnDecisions)
     $open = New-ReviewCampaignFindingIdMap
     # SPECREW-AUTHORITY-CONSUMER: finding-disposition
     $dispositions = Get-ReviewCampaignFindingDispositions -StoreRoot $StoreRoot -CampaignId $CampaignId
     # Read once, and only when a disposition asks to close a finding.
     $typedLines = @{ read = $false; lines = @() }
+    $carriedDecisions = New-ReviewCampaignFindingIdMap
+    foreach ($carried in @(Get-ReviewCampaignCarriedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+        $id = [string]$carried.finding_id; $source = [string]$carried.source_campaign_id
+        if ($OwnDecisions -and [string]$carried.kind -ceq 'decided') { continue }
+        $seed = [pscustomobject][ordered]@{
+            finding_key = $id; finding_id = $id; severity = [string]$carried.severity; title = [string]$carried.title; location = (Get-ReviewAuthorityProperty -Object $carried -Name 'location')
+            run_id = [string]$carried.run_id; target_digest = [string]$carried.target_digest; source = 'carried'
+            carried_from = $source.Substring($source.Length - 3); carried_at = (Get-ReviewAuthorityProperty -Object $carried -Name 'observed_at'); carried_commit = [string](Get-ReviewAuthorityProperty -Object $carried -Name 'commit_id')
+        }
+        if ([string]$carried.kind -ceq 'decided') {
+            $there = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $source -ClosedByTypedLine -OwnDecisions | Where-Object { Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right $id }) | Select-Object -First 1
+            if ($null -ne $there) {
+                $carriedDecisions[$id] = [pscustomobject]@{ answer = [string]$there.decision; argument = [string]$there.decided_to }
+                $seed | Add-Member -NotePropertyName carried_decision -NotePropertyValue $true
+            }
+        }
+        $open[$id] = $seed
+    }
+    $decisionOf = { param([string]$Key) if ($dispositions.ContainsKey($Key)) { $dispositions[$Key] } else { $carriedDecisions[$Key] } }
     $isDecided = {
         param($Finding)
+        if ($carriedDecisions.Contains([string]$Finding.finding_key)) { return $true }
         if (-not $dispositions.ContainsKey([string]$Finding.finding_key)) { return $false }
         $given = $dispositions[[string]$Finding.finding_key]
         if ([string](Get-ReviewAuthorityProperty -Object $given -Name 'answer') -cnotin @('defer', 'drop')) { return $false }
@@ -2003,7 +2098,7 @@ function Get-ReviewCampaignOpenFindings {
                     $worse = ([string]$finding.severity -ceq 'blocking' -and [string]$decided.severity -cne 'blocking')
                     if (-not $worse -and (Test-ReviewFindingPlaceUnchanged -ProjectRoot $projectRoot -Location $decided.location -FromTree $decided.target_digest -ToTree $digest) -and
                         (Test-ReviewFindingPlaceUnchanged -ProjectRoot $projectRoot -Location $finding.location -FromTree $decided.target_digest -ToTree $digest)) {
-                        $given = $dispositions[[string]$decided.finding_key]
+                        $given = & $decisionOf ([string]$decided.finding_key)
                         $finding | Add-Member -NotePropertyMembers ([ordered]@{
                                 decided_finding_id = $decidedId; decision = [string](Get-ReviewAuthorityProperty -Object $given -Name 'answer')
                                 decided_to = [string](Get-ReviewAuthorityProperty -Object $given -Name 'argument')
@@ -2026,7 +2121,7 @@ function Get-ReviewCampaignOpenFindings {
         if ($closedByLine -ne [bool]$ClosedByTypedLine) { continue }
         if ($closedByLine) {
             # Feature 207 iteration 003 T006 (FR-091): what the human decided, and where a deferral goes, beside the finding.
-            $disposition = $dispositions[[string]$finding.finding_key]
+            $disposition = & $decisionOf ([string]$finding.finding_key)
             $finding | Add-Member -NotePropertyName decision -NotePropertyValue ([string](Get-ReviewAuthorityProperty -Object $disposition -Name 'answer')) -Force
             $finding | Add-Member -NotePropertyName decided_to -NotePropertyValue ([string](Get-ReviewAuthorityProperty -Object $disposition -Name 'argument')) -Force
         }
@@ -2049,6 +2144,8 @@ function Get-ReviewCampaignKnownFindingIds {
             if (-not [string]::IsNullOrWhiteSpace($id)) { $null = $ids.Add($id) }
         }
     }
+    # T017: and every id carried into it, which the reviewer is shown.
+    foreach ($carried in @(Get-ReviewCampaignCarriedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) { $null = $ids.Add([string]$carried.finding_id) }
     return [string[]]@($ids)
 }
 
@@ -2126,7 +2223,7 @@ function Get-ReviewCampaignTypedClosureLine {
     [OutputType([string])]
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
-    $closed = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine)
+    $closed = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine -OwnDecisions)
     if ($closed.Count -eq 0) { return '' }
     $blocking = @($closed | Where-Object { [string]$_.severity -ceq 'blocking' }).Count
     return ('Findings of this review deferred or dropped by your typed lines: {0}, of them blocking: {1}.' -f $closed.Count, $blocking)
@@ -2146,7 +2243,11 @@ function Add-ReviewCampaignOpenFindingsToScope {
         $location = $finding.location
         $where = if ($null -eq $location) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) }
         $fix = @($Fixes | Where-Object { $null -ne $_ -and (Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right ([string]$finding.finding_id)) }) | Select-Object -First 1
-        $fixed = if ($null -eq $fix) { '' } else { ' - the crew says commit {0} fixes it; check the files as they are now' -f ([string]$fix.commit_id).Substring(0, 10) }
+        $fixed = if ($null -eq $fix) { '' } else {
+            # T017 (FR-090): a fix carried from an earlier iteration names its files too: this review may not list them as changed.
+            ' - the crew says commit {0} fixes it{1}; check the files as they are now' -f ([string]$fix.commit_id).Substring(0, 10),
+            $(if ([string]$fix.carried_from) { ', after the last review of iteration {0}{1}' -f [string]$fix.carried_from, $(if (@($fix.paths).Count -gt 0) { '; files: ' + (@($fix.paths) -join ', ') } else { '' }) } else { '' })
+        }
         $lines.Add(('- {0} ({1}) {2}{3}{4}' -f [string]$finding.finding_id, [string]$finding.severity, [string]$finding.title, $where, $fixed)) | Out-Null
     }
     return ($ReviewScope + [Environment]::NewLine + ($lines -join [Environment]::NewLine))
@@ -2155,6 +2256,9 @@ function Add-ReviewCampaignOpenFindingsToScope {
 function Add-ReviewCampaignDecidedFindingsToScope {
     # Feature 207 iteration 003 T006 (FR-091): the findings the human deferred or dropped, under a heading of their own after
     # the open ones, so the reviewer does not report them again as new. Each line: id, severity, title, place, the decision.
+    # T017: earlier iterations' decisions join them. The whole brief has a limit (16000 characters, with what the verification
+    # adds), so past 10000 characters a finding is named by id and decision only, and past 13000 the rest are counted. The brief
+    # and a warning to the crew say so; nothing is left out in silence.
     [OutputType([string])]
     param([Parameter(Mandatory)][string]$ReviewScope, [AllowEmptyCollection()][object[]]$DecidedFindings = @())
     $findings = @($DecidedFindings | Where-Object { $null -ne $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.finding_id) })
@@ -2162,11 +2266,21 @@ function Add-ReviewCampaignDecidedFindingsToScope {
     $lines = [Collections.Generic.List[string]]::new()
     $lines.Add('') | Out-Null
     $lines.Add('Findings the human already decided. Do not report any of these again unless the code at its place has changed and made it worse. If you report one again, give its id in earlier_finding_id.') | Out-Null
+    $length = $ReviewScope.Length + $lines[1].Length; $short = 0; $left = 0
     foreach ($finding in $findings) {
         $location = $finding.location
         $where = if ($null -eq $location) { '' } elseif ($location -is [string]) { (' at ' + $location) } else { (' at ' + ($location | ConvertTo-Json -Compress -Depth 4)) }
-        $decision = if ([string]$finding.decision -ceq 'defer') { 'deferred to ' + [string]$finding.decided_to } else { 'dropped' }
-        $lines.Add(('- {0} ({1}) {2}{3}: {4}' -f [string]$finding.finding_id, [string]$finding.severity, [string]$finding.title, $where, $decision)) | Out-Null
+        $decision = if ([string]$finding.decision -ceq 'defer') { 'deferred to ' + [string]$finding.decided_to } else { 'dropped by the human' }
+        $line = '- {0} ({1}) {2}{3}: {4}' -f [string]$finding.finding_id, [string]$finding.severity, [string]$finding.title, $where, $decision
+        if (($length + $line.Length) -gt 10000) { $line = '- {0}: {1}' -f [string]$finding.finding_id, $(if ([string]$finding.decision -ceq 'defer') { 'deferred' } else { 'dropped by the human' }); $short++ }
+        if (($length + $line.Length) -gt 13000) { $left++; $short--; continue }
+        $length += $line.Length + [Environment]::NewLine.Length
+        $lines.Add($line) | Out-Null
+    }
+    if ($short -gt 0 -or $left -gt 0) {
+        $note = 'The list of decided findings is long: {0} named by id only, {1} not listed.' -f $short, $left
+        $lines.Add($note) | Out-Null
+        Write-Warning ('What the reviewer is told is near its size limit. ' + $note)
     }
     return ($ReviewScope + [Environment]::NewLine + ($lines -join [Environment]::NewLine))
 }
@@ -2319,7 +2433,7 @@ function Get-ReviewCampaignNotOpenFindingExplanation {
             sentence = ('Finding {0} is a follow-up ({1}), not an open finding. It does not hold the review open, so there is nothing to {2}: the sign-off lists it as a follow-up. {3}' -f $FindingId, [string]$followUp.severity, $nothing, $only)
         }
     }
-    $known = $false
+    $known = @(Get-ReviewCampaignCarriedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right $FindingId }).Count -gt 0
     foreach ($result in @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
         foreach ($reported in @(Get-ReviewAuthorityProperty -Object $result -Name 'findings' | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
             if ((Test-ReviewCampaignFindingIdEquals -Left ([string](Get-ReviewAuthorityProperty -Object $reported -Name 'finding_id')) -Right $FindingId) -or (Test-ReviewCampaignFindingIdEquals -Left (Get-ReviewCampaignFindingKey -Finding $reported) -Right $FindingId)) { $known = $true; break }
@@ -2838,7 +2952,7 @@ function Get-ReviewCampaignSignoffDecidedFindings {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
     return @(
-        foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine)) {
+        foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId -ClosedByTypedLine -OwnDecisions)) {
             $deferred = [string]$finding.decision -ceq 'defer'
             [pscustomobject][ordered]@{
                 state = $(if ($deferred) { 'deferred' } else { 'dropped' }); finding_id = [string]$finding.finding_id; title = [string]$finding.title
@@ -2909,13 +3023,18 @@ function Get-ReviewCampaignSignoffFindingLines {
 
 function Get-ReviewCampaignFindingFixBase {
     # The review a fix of this open finding has to follow: the newest run that brought back a complete review, or the run
-    # that reported the finding when that is newer. Its tree is what the fix is compared with.
+    # that reported the finding when that is newer. Its tree is what the fix is compared with. For a carried finding (T017) only
+    # a run after it was carried counts; until one has, it is the run and the tree it was carried with.
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)]$Finding)
-    return @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
+    $carriedAt = if ($Finding.PSObject.Properties['carried_at']) { ConvertTo-ReviewAuthorityTimestamp -Value $Finding.carried_at -FieldName 'carried-finding.observed_at' } else { $null }
+    $base = @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
+            Where-Object { $null -eq $carriedAt -or (ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at') -ge $carriedAt } |
             Where-Object { (Test-ReviewResultSpendsRound -Result $_) -or [string](Get-ReviewAuthorityProperty -Object $_ -Name 'run_id') -ceq [string]$Finding.run_id } |
             Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' } |
             Select-Object -Last 1)
+    if ($base.Count -eq 0 -and $null -ne $carriedAt) { return [pscustomobject]@{ run_id = [string]$Finding.run_id; target_digest = [string]$Finding.target_digest } }
+    return $base
 }
 
 function Test-ReviewFindingFixCommit {
@@ -2996,8 +3115,11 @@ function Get-ReviewCampaignFindingFixes {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$All)
     $directory = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath ((Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/finding-fixes')
-    if (-not [IO.Directory]::Exists($directory)) { return @() }
-    $facts = @(foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) { Read-ReviewAuthorityFactFile -Path $file -ContractName FindingFixFact -ExpectedCampaignId $CampaignId })
+    # T017: a fix carried into this review counts like one recorded here, until a round has answered it.
+    $facts = @(
+        foreach ($carried in @(Get-ReviewCampaignCarriedFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { [string]$_.kind -ceq 'fix' })) { $carried }
+        if ([IO.Directory]::Exists($directory)) { foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) { Read-ReviewAuthorityFactFile -Path $file -ContractName FindingFixFact -ExpectedCampaignId $CampaignId } }
+    )
     if ($facts.Count -eq 0) { return @() }
     $facts = @($facts | Sort-Object -Descending -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'finding-fix.observed_at' })
     return @(foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
@@ -3011,28 +3133,37 @@ function Get-ReviewCampaignFindingFixes {
                 [pscustomobject][ordered]@{
                     finding_id = [string]$finding.finding_id; finding_key = [string]$finding.finding_key; severity = [string]$finding.severity; title = [string]$finding.title
                     location = $finding.location; run_id = [string]$fact.run_id; commit_id = [string]$fact.commit_id; reviewed_tree = $tree
-                    place_checkable = ($check.place -ceq 'changed'); paths = $check.paths
+                    place_checkable = ($check.place -ceq 'changed'); paths = $check.paths; still_true = [bool]$check.valid
+                    carried_from = $(if ([string]$fact.fact_type -ceq 'carried-finding') { [string]$finding.carried_from } else { '' })
                 }
                 break
             }
         })
 }
 
-function Get-ReviewFeatureUnreviewedFixes {
-    # Feature 207 iteration 003 T015 (FR-088): every recorded fix of one feature that no review round has answered, over the
-    # reviews of all its iterations. The feature's reviews are those whose id differs from the named one only in the iteration.
+function Get-ReviewCampaignFixesForRound {
+    # The recorded fixes the next round is asked about: those that count now, and each carried one (T017) whatever happened to
+    # its files since, because no review has seen it.
     [OutputType([object[]])]
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
-    if ($CampaignId -cnotmatch '^(?<prefix>cmp-.+-i)\d{3}$') { return @() }
-    $prefix = $Matches['prefix']
-    $campaigns = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath 'campaigns'
-    if (-not [IO.Directory]::Exists($campaigns)) { return @() }
-    return @(foreach ($folder in @([IO.Directory]::EnumerateDirectories($campaigns) | Sort-Object)) {
-            $id = [IO.Path]::GetFileName($folder)
-            if (-not $id.StartsWith($prefix, [StringComparison]::Ordinal) -or $id.Substring($prefix.Length) -cnotmatch '^\d{3}$') { continue }
-            $iteration = $id.Substring($prefix.Length)
+    return @(Get-ReviewCampaignFindingFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -All | Where-Object { [bool]$_.still_true -or [string]$_.carried_from })
+}
+
+function Get-ReviewFeatureUnreviewedFixes {
+    # Feature 207 iteration 003 T015 (FR-088): every recorded fix of one feature that no review round has answered, over the
+    # reviews of all its iterations. The feature's reviews are those whose id differs from the named one only in the iteration.
+    # T017: a fix carried into a later review is that review's to answer. -UpToThisIteration leaves out later iterations' fixes.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [switch]$UpToThisIteration)
+    $campaignIds = @(Get-ReviewCampaignEarlierCampaignIds -StoreRoot $StoreRoot -CampaignId $CampaignId -All)
+    $handedOn = @(foreach ($id in $campaignIds) { foreach ($carried in @(Get-ReviewCampaignCarriedFindings -StoreRoot $StoreRoot -CampaignId $id)) { if ([string]$carried.kind -ceq 'fix') { [string]$carried.source_campaign_id + '/' + [string]$carried.finding_id } } })
+    return @(foreach ($id in $campaignIds) {
+            $iteration = $id.Substring($id.Length - 3)
+            if ($UpToThisIteration -and [string]::CompareOrdinal($id, $CampaignId) -gt 0) { continue }
             foreach ($fix in @(Get-ReviewCampaignFindingFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $id -All)) {
+                if ($handedOn -ccontains ($id + '/' + [string]$fix.finding_id)) { continue }
                 $fix | Add-Member -NotePropertyMembers ([ordered]@{ campaign_id = $id; iteration = $iteration }) -PassThru
             }
         })
@@ -4222,7 +4353,15 @@ function Invoke-ReviewCampaignCommand {
         # Fail-open on an unreadable digest: the snapshot that follows refuses on its own, and the budget still bounds it.
         $currentState = $null
         try { $currentState = Get-ContinuousCoReviewReviewedStateDigest -RepoRoot $root } catch { $currentState = $null }
-        if ($null -ne $currentState -and [bool]$currentState.ok -and [string]$currentState.tree_id -ceq [string]$loopState.last_spent_digest) {
+        # Feature 207 iteration 003 T017 (FR-088, FR-090): a fix of an earlier iteration that no round has answered is something new
+        # to ask on the same files, and a sign-off or a closeout that waits for it names this round.
+        $carriedFixWaits = $false
+        try {
+            $carriedFixWaits = @(Get-ReviewCampaignFindingsToCarry -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id | Where-Object { [string]$_.kind -ceq 'fix' }).Count -gt 0 -or
+            @(Get-ReviewCampaignFixesForRound -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id | Where-Object { [string]$_.carried_from }).Count -gt 0
+        }
+        catch { $carriedFixWaits = $false }
+        if (-not $carriedFixWaits -and $null -ne $currentState -and [bool]$currentState.ok -and [string]$currentState.tree_id -ceq [string]$loopState.last_spent_digest) {
             $unchangedDetail = if ([bool]$loopState.ended_clean) {
                 'Specrew did not start another review round, because the review of these files has ended clean: the last round reviewed them as they are now and nothing is open. Nothing was launched, recorded or spent.'
             }
@@ -4336,9 +4475,11 @@ function Invoke-ReviewCampaignCommand {
     }
     # Maintainer ruling 2026-11-09: the reviewer is given the open findings by id, and only its explicit answer closes one.
     # Feature 207 iteration 003 T006 (FR-091): and the findings the human already decided, so it does not report them as new.
+    # T017 (FR-090): and, once, what the earlier iterations' reviews left: fixes no round has seen first, and the human's decisions.
     try {
+        Add-ReviewCampaignCarriedFindings -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id
         $ReviewScope = Add-ReviewCampaignOpenFindingsToScope -ReviewScope $ReviewScope -OpenFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $identity.campaign_id) `
-            -Fixes @(Get-ReviewCampaignFindingFixes -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id)
+            -Fixes @(Get-ReviewCampaignFixesForRound -RepoRoot $root -StoreRoot $StoreRoot -CampaignId $identity.campaign_id)
         $ReviewScope = Add-ReviewCampaignDecidedFindingsToScope -ReviewScope $ReviewScope -DecidedFindings @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $identity.campaign_id -ClosedByTypedLine)
     }
     catch {
@@ -4781,7 +4922,7 @@ function Invoke-ReviewCampaignRun {
         catch { $decidedFindingIds = $null }
         # Feature 207 iteration 003 T016 (FR-089): the fixes recorded before this round, for the report; unreadable, it omits them.
         $recordedFixes = @()
-        try { if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) { $recordedFixes = @(Get-ReviewCampaignFindingFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId) } }
+        try { if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) { $recordedFixes = @(Get-ReviewCampaignFixesForRound -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId) } }
         catch { $recordedFixes = @() }
         try { $knownFindingIds = [string[]]@(Get-ReviewCampaignKnownFindingIds -StoreRoot $StoreRoot -CampaignId $CampaignId) }
         catch { $knownFindingIds = $null }
