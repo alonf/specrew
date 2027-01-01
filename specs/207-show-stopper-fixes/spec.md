@@ -520,6 +520,60 @@ This amendment changes the specification after iteration 3's plan, tasks and bef
 recorded here and in iteration 003's drift log with the maintainer's words and their time. No verdict is asked for
 it: the total stays under the cap, and no boundary is crossed again.
 
+## Amendment 7 — 2026-12-31: Four Small Fixes Join Iteration 3, and Its Cap Is 21.5
+
+Three typed deferrals of 2026-12-31 did not land in the crew's own project (iteration 003 DRIFT-018), and the CI
+speed crew then measured what a line whose hook output is lost costs, on the commit that carries FR-108, with a
+simulated host, the real budget of 45 seconds and one run for each case:
+
+- On an 80 MB conversation file the line lands at its own turn end; the handover provider takes 17.4 seconds
+  there on an idle machine and 25.2 under the crew's load of six loops.
+- On a 400 MB file, idle, the line's own message step takes 5.8 seconds. After it the handover provider is
+  stopped at the budget at every turn end and at each of the next three message steps. A stopped provider gives
+  no output at all, so those steps' markers are lost as well, the two providers after it never start, and no
+  line reaches the human in any of twelve hook runs. The capture stays in its folder and nothing lands.
+
+**The decision.** The reviewer session put four fixes to the maintainer as one decision: add them to beta46 and
+raise the cap of iteration 3 from 20 to 21.5 points, and it named the line to type for it ("yes, cap 21.5"). The
+maintainer's words, typed in the reviewer session's window and relayed with their times: at 23:43:37 UTC on
+2026-12-31, "What should I agree for 207?", and at 23:44:01 UTC, "Yes". The reviewer session reads the answer as
+yes to all four fixes and to the cap of 21.5, and relayed it as a scope decision. It gives no push word and no
+approval line.
+
+**The four fixes.**
+
+- **The landing's look-up has its own time slice** (FR-109). When it cannot finish inside it, the capture stays
+  pending, the human is told once, and the rest of the hook is never held by it.
+- **A capture that can never be checked is set aside by Specrew itself** (FR-110), with one plain line to the
+  human that nothing was deferred and to type the line again. Never a hand in the store, and never a hook that
+  stalls for good.
+- **The marker comes first** (FR-111). The provider prints the message's marker as soon as the event id is made,
+  before the long work. When the dispatcher stops a provider, it passes on, from what had arrived, only a line
+  that is exactly that marker, and drops the rest.
+- **The session start says when a project's deployed hook limit is under the engine's budget** (FR-112). A
+  warning, never a stop.
+
+**The bounds the reviewer session set.** No new typed form, no gate and no limit change: the budget of 45
+seconds and the hosts' limits are not touched. The size of the time slice in the first fix, and the number of
+tries or the time after which the second fix sets a capture aside, go to the reviewer session with their reasons
+before they are built; so do the sentences the human reads in both.
+
+**What changes in this specification.**
+
+- **New**: FR-109 to FR-112, under "Amendment 7" in the requirements below, all in iteration 3 and under User
+  Story 5.
+- **Iteration 3 is now** 21.5 points of 21.5: the 19.5 of Amendment 6, plus 0.75, 0.5, 0.5 and 0.25 for the four
+  fixes. The reviewer session sized the second fix at 0.25 to 0.5; the plan carries the upper figure.
+- **Accepted when** the CI speed crew's case of a typed deferral whose hook output is lost, on its 80 MB and
+  400 MB files, shows that the hook is no longer held, that the human gets one line, and that a later marker is
+  kept when a provider is stopped after printing it. Its measurement above is the picture before.
+- **The freeze continues** in the sense of Amendment 6: no gate, form, typed line or refusal is added. The two
+  new lines to the human say what happened and what to do; they refuse nothing that was accepted before.
+
+This amendment changes the specification after iteration 3's plan, tasks and before-implement verdicts. It is
+recorded here and in iteration 003's drift log with the maintainer's words and their times. The cap changes by
+the maintainer's decision; no boundary is crossed again.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -1266,6 +1320,21 @@ is the fuller statement, and where the two differ the difference is an error of 
   session's ruling of 2026-12-31, DRIFT-018 of iteration 3); this narrows what the requirement saves and widens
   nothing it allows.
 
+**Amendment 7 (2026-12-31)**
+
+- **FR-109** (the maintainer's decision of 23:44:01 UTC on 2026-12-31): The look-up that decides who sent a
+  captured typed line, when that line is landed, MUST run inside a time slice of its own. When it cannot finish
+  inside it, the capture MUST stay pending, the human MUST be told once in plain words, and the rest of the hook
+  run MUST NOT be held by it. Nothing is accepted that the full look-up would not accept.
+- **FR-110** (the same decision): A capture that can never be checked MUST be set aside by Specrew itself, with
+  one plain line to the human that nothing was deferred and that the line is to be typed again. No step by hand
+  in the store is asked of anyone, and no hook run stalls on such a capture again.
+- **FR-111** (the same decision): A provider MUST print the message's marker as soon as the event id is made,
+  before its long work. When the dispatcher stops a provider, it MUST pass on, from what had arrived, a line that
+  is exactly that marker, and MUST drop everything else that had arrived.
+- **FR-112** (the same decision): At session start Specrew MUST say, in one line, when a project's deployed hook
+  limit for an event is under the engine's budget for that event. It is a warning and never a stop.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -1322,6 +1391,12 @@ Amendment 6 adds one row, in iteration 3, and moves FR-099 (US3, Amendment 4) to
 | Story | Sources | Requirements | Owner roles | Iteration |
 |---|---|---|---|---|
 | US5 (Amendment 6) | the maintainer's decision of 2026-12-31 (the stored proof, its check, the first proof, the prompt step's look-up), after the CI speed crew's measurements | FR-105 to FR-108 | Implementer; Reviewer; the CI speed crew for the acceptance measurement | 3 |
+
+Amendment 7 adds one row, in iteration 3:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US5 (Amendment 7) | the maintainer's decision of 2026-12-31 (a typed line whose hook output is lost: the bounded look-up, the way out, the marker first, the session-start line), after the three deferrals that did not land and the CI speed crew's measurement | FR-109 to FR-112 | Implementer; Reviewer; the CI speed crew for the acceptance measurement | 3 |
 
 ### Key Entities
 

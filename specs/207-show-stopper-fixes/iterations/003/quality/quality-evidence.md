@@ -110,3 +110,19 @@ They are recorded here when measured.
   seconds of 1500, `f207-i002-walk-older` 477 of 1500 and `f207-i002-walk-moved` 511 of 1320. The home hook
   files were hashed before and after every run: unchanged. Not run locally: the five suites that start real
   host programs, the public review command's suite, and any Codex run.
+- **T025, T026 and T024's first part, run on 2027-01-01**, each part red first, every run with a temporary
+  home. The red and green counts are of `tests/unit/cited-turn-proof.tests.ps1`, taken in the crew's scratch
+  clone on the same changes as commits; the text of the two changed files was compared with the project's
+  commits each time. T025, the line rule and the chain: 23 red of 145 on `51e4f1c26`, 27 red of 159 on
+  `3c4f9671b`, 14 red left on `bfb8991ba`, 159 of 159 on `1587e7fd9`. T025, read once in a process: 2 red of
+  165 on `b2e72a542`; 165 of 165 on `1d04aad60`. T026: 3 red of 176 on `453aa32ed`; 176 of 176 on
+  `2cb5f6993`. T024's first part: 4 red of 183 on `7268f37dd`; 183 of 183 on `04809562e`. With each green
+  count, `tests/unit/cited-typed-act-proof.tests.ps1` 73 of 73, `tests/unit/authorization-consumers.Tests.ps1`
+  65 of 65 and `tests/unit/authorization-sender.tests.ps1` 37 of 37. The 24 neighbour suites of the authority
+  store, in the scratch clone on the same changes as `1587e7fd9`, `1d04aad60`, `2cb5f6993` and `04809562e`:
+  24 green of 24 each time. On the project's committed tree at `1587e7fd9`, at `1d04aad60` and at `2cb5f6993`:
+  the proof suite and the 16 suites of the structural set, 17 green of 17 each time. In the scratch clone one
+  structural suite was red in 1 of 97 for two old probe files on that clone's disk (DRIFT-019). The timings
+  are in DRIFT-019; they were taken in the scratch area on a built file, one run each. The home hook files
+  were hashed before and after every run: unchanged. Not run locally: the five suites that start real host
+  programs, the public review command's suite, and any Codex run.

@@ -493,9 +493,9 @@ after anything that could reach them.
 
 ### Execution order (iteration 003)
 
-003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first two parts; T006; T007; T008;
-T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part when T022's record from a real turn
-exists. T019 and T021 are not built in this iteration.
+003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first part; T030; T028; T029; T031;
+T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part
+when T022's record from a real turn exists. T019 and T021 are not built in this iteration.
 
 - T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
   first review round and changes no product file.
@@ -515,6 +515,11 @@ exists. T019 and T021 are not built in this iteration.
   first step is the reading of the other readers of a conversation file, with the list sent to the reviewer
   session before any fix. T025 and T026 are built together and measured together: the proof written again does not
   reach the acceptance without the cheaper check and the sooner first proof.
+- T024's first part directly after T026, as the reviewer session set it on 2027-01-01 after the crew's timing: a
+  stored proof still paid for two passes over the ledger, so the three are pushed and measured as one block.
+- T030, T028, T029 and T031 after that block and ahead of T024's second part, as the reviewer session set the
+  order with the maintainer's decision of 2026-12-31 (spec.md, Amendment 7). Each is red first. The lifecycle
+  lanes run before a push where the dispatcher, the deployer or the handover provider is touched.
 
 ### The small items first
 
@@ -727,7 +732,11 @@ exists. T019 and T021 are not built in this iteration.
   one process, a provider started with nothing to do; no restructuring of the providers. Not in this task: the
   stored proof of an already checked typed answer (1.0 by the crew's reading), which waits for the maintainer's
   answer; and skipping old workshop answers at a turn end, dropped for this iteration. Verify: the new cases, the
-  authority, conformance and coverage suites, the structural set. (Trace: FR-104)
+  authority, conformance and coverage suites, the structural set. (Trace: FR-104) **As built, the first part**
+  (DRIFT-019; brought forward to directly after T026 by the reviewer session on 2027-01-01): the ledger's text,
+  lines and parsed rows are one object, kept for the process under the file's full path, length and write time;
+  the sender look-up, the identity resolver, the full reader's prompt-text branch and the proof's context take
+  it. The second and third parts are not built yet.
 - **003 T025** [US5] [Owner: Implementer] [Capacity: 1.5] **The stored proof holds again, and an accepted proof
   is checked with one pass.** First step, before any fix: every other reader of a conversation file in Specrew is
   read and listed with the lines it takes a hook's record or a prompt event from; the list goes to the reviewer
@@ -740,13 +749,19 @@ exists. T019 and T021 are not built in this iteration.
   turned to text and scanned for escaped characters once per process, and the three are kept as one object keyed
   by the file's length and write time; nothing on disk; no form that believes a proof about the bytes before it.
   Verify: the new cases, the proof and authority suites, the workshop sender-check suite, the structural set.
-  (Trace: FR-105, FR-106)
+  (Trace: FR-105, FR-106) **As built** (DRIFT-019, the reviewer session's rulings of 2027-01-01): the reading of
+  the other readers found none that takes a hook's record from another kind of line; the line rule is one
+  function used by the chain scan, the event scan and the pins; six of seven shapes in which the proof read a
+  message's hook chain differently from the full reader are closed by refusal, and the seventh answers as the
+  whole-file reader; a prompt event that equals an id of its own chain or the message ID gets no proof.
 - **003 T026** [US5] [Owner: Implementer] [Capacity: 0.5] **The first proof comes sooner.** Three pieces of
   bookkeeping, each red first where a count can show it: the blank-line check by the line's own methods; no memo
   keyed by a whole line for a window larger than the memo's limit; the entries of a parsed window kept once per
   window, host and identity kind, with each read still making its own turn objects. What makes an entry is not
   touched. Verify: the answers of the cited-turn and proof suites unchanged, one case each that the whole-file
-  window is walked with no whole-line key, the structural set. (Trace: FR-107)
+  window is walked with no whole-line key, the structural set. (Trace: FR-107) **As built** (DRIFT-019): the
+  entries of a parsed window are kept with the window, each read still making its own entry and turn objects; the
+  limit of the two line memos has a name and the same value.
 - **003 T027** [US5] [Owner: Implementer] [Capacity: 0.5] **The prompt step does not read the whole conversation
   file for a line just typed.** Failing tests first: an old approval that lies before the tail is still found;
   a capture whose record arrives one run later is then found in the tail, and the whole file was not read for
@@ -760,6 +775,28 @@ exists. T019 and T021 are not built in this iteration.
   capture it has just made; where the rule spared the whole file and the message ID then reaches a record, the
   whole file is read for the cited message first; and the rule applies only to a first ledger row that the
   message's own prompt step wrote, every other row reading the whole file as before.
+- **003 T028** [US5] [Owner: Implementer] [Capacity: 0.75] **The landing's look-up has its own time slice.**
+  Failing test first: a look-up that cannot finish leaves the capture pending, tells the human once, and does not
+  hold the rest of the hook run. The size of the slice, with its reason, and the sentence the human reads go to
+  the reviewer session before they are built. No new typed form, no gate, no limit change. Verify: the new cases,
+  the authority and handover suites, the item-deferral suite in the real order, the lifecycle lanes where the
+  dispatcher or the handover provider is touched, the structural set. (Trace: FR-109)
+- **003 T029** [US5] [Owner: Implementer] [Capacity: 0.5] **A capture that can never be checked is set aside by
+  Specrew itself.** Failing test first: such a capture is set aside after the agreed number of tries or time, the
+  human gets one plain line that nothing was deferred and to type the line again, and no later hook run stalls on
+  it. The threshold, with its reason, and the sentence go to the reviewer session before they are built. Verify:
+  the new cases, the authority and handover suites, the structural set. (Trace: FR-110)
+- **003 T030** [US5] [Owner: Implementer] [Capacity: 0.5] **The marker comes first.** Failing tests first: a
+  provider that hangs after printing its marker, stopped by the dispatcher, still gets that marker to the host
+  and nothing else of its output; one queued line keeps its hook output intact. Fix: the provider prints the
+  marker as soon as the event id is made; the dispatcher passes on from a stopped provider only a line that is
+  exactly that marker. Verify: the new cases, the hook and handover suites, the three lifecycle lanes, the
+  structural set. (Trace: FR-111)
+- **003 T031** [US5] [Owner: Implementer] [Capacity: 0.25] **The session start says when a deployed hook limit
+  is under the engine's budget.** Failing test first: a project whose deployed limit for an event is under the
+  budget gets one line at session start, and the session starts; a project at or over the budget gets none.
+  Verify: the new cases, the hook suites, the lifecycle lanes where the dispatcher or the deployer is touched, the
+  structural set. (Trace: FR-112)
 
 T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
 This crew does not run that measurement.
@@ -799,6 +836,10 @@ This crew does not run that measurement.
 | FR-106 | T025 |
 | FR-107 | T026 |
 | FR-108 | T027 |
+| FR-109 | T028 |
+| FR-110 | T029 |
+| FR-111 | T030 |
+| FR-112 | T031 |
 
 | Success criterion | Tasks (iteration 003) |
 | --- | --- |

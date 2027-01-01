@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 18
-**Resolution rate**: 94% (17/18 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-018, records; DRIFT-002 by the plan
+**Total drift events**: 20
+**Resolution rate**: 95% (19/20 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-020, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -819,6 +819,119 @@ DRIFT-005 open, an observation for the reviewer session)
   those and wait for the maintainer.
 - **Effort**: 1.0 against 0.5 planned. The planned half point is left as it is in the plan row. The second half
   is part 3, part 5 and the guard, which the plan did not foresee.
+
+### DRIFT-019 — 003 T025, T026 and T024's first part: the stored proof holds again, and the conversation file and the ledger are read once in a process (records, iteration 3)
+
+- **T025's first step, the other readers**: every reader of a conversation file in Specrew was read for the
+  lines it takes a hook's record or a prompt event from. Two do: the full reader and the proof's own context,
+  both in `scripts/internal/bootstrap/HumanAuthorityStore.ps1`. The list went to the reviewer session, which
+  checked by search that the four words a hook's record is known by are read in that file only. The stop
+  condition of the task was not met.
+- **What real files hold**, counts only, read with scripts that print numbers: Claude Code writes one line of a
+  request kind for about every message, which repeats that message's hook text. One real conversation file of
+  506 MB holds 1842 of them, none with the words an assistant record starts with. The two generated files of
+  76 MB used for measuring hold none. None of the seven shapes below occurs in any of the three files, and the
+  new scan, simulated for every typed message in them, refuses none of 1036, 1876 and 1876.
+- **The line rule**, as the reviewer session ruled it on 2027-01-01: one function says of a raw line whether the
+  full reader could take a hook's record from it (it parses; it does not hold the assistant literal; it is an
+  attachment of that type and hook event). The chain scan, the scan for the message's prompt events and the
+  pinned positions all use it. A line that cannot be parsed and holds the event's id still cancels the proof.
+  The request lines above no longer cancel one.
+- **Seven shapes in which the proof read a message's hook chain differently from the full reader**, found by
+  reading the two side by side, each built as a generated fixture under one property: the proof answers as the
+  whole-file reader, or it is refused. Where the proof took more, it is now refused: a hook record or a link of
+  the chain on a line that holds the assistant literal (closed by the line rule); a chain deeper than 32; an
+  attachment with two different parents; an attachment whose id is also a message's id. Where it took less, it is
+  refused too: a hook record with no id of its own under the chain; a line read before its parent joined the
+  chain. The seventh, a hook record that lies before the tail of the file, the proof answers as the whole-file
+  reader does; the look-up's tail window reads that shape differently from the whole file with or without a
+  proof, and it is not changed here.
+- **A corner the crew reported wrongly first**: the two shapes where the proof took less were reported green.
+  A probe in the scratch area, with the event's ledger row under another key and another session, showed the
+  proof answering "not recorded by the hook" where the whole-file reader says bound. It was reported before
+  anything was built; the reviewer session ruled both closed by refusal, with the two fixtures red first.
+- **One refusal more**: a prompt event that equals an id of its own chain or the message ID gets no proof. One
+  case holds it.
+- **Read once in a process** (T025's second part): the conversation file's bytes, its text and the set of
+  characters it writes as real escapes are one object, kept for the process, one file at a time, under the
+  file's full path, length and write time, and only when the bytes read have the length the key names. Nothing
+  is kept on disk and nothing is read incrementally.
+- **T026, three pieces of bookkeeping**: the entries of a parsed window are kept with the window, once per
+  caller host and identity kind, each read still making its own entry and turn objects; no memo is keyed by a
+  whole line for a window larger than that memo's limit, which has a name now and the same value; the blank-line
+  check uses the line's own length and Trim. The first of the three was the cost: the memo keyed by a whole line
+  forgets everything at 64 million characters, so on a larger file every answer built the entry of every user
+  record again.
+- **T024's first part, brought forward** by the reviewer session on 2027-01-01 after the timing below: the turn
+  ledger's text, lines and parsed rows are one object of the same form. Four readers take it: the sender
+  look-up, the identity resolver of the full reader, the full reader's prompt-text branch and the proof's
+  context. The context now finds the rows that hold one of its keys by searching the text for each key and
+  taking the line a hit lies wholly inside. The ledger's other readers are the writers' own checks of what is
+  already recorded; they run once for a message and are not changed.
+- **Timings**, in the scratch area, on a built conversation file of 75.5 MB with 1000 typed messages, 1000 ledger
+  rows and a tool result of 78 KB between the messages, twelve answers spread over the file, one process, idle
+  machine. With no proof yet: 39 s before T026 (7.2 s the first answer, 2.9 s each of the others), 15.6 s with
+  T026 (5.7 s, then 0.9 s), 11.7 s with the ledger read once (5.8 s, then 0.52 s). Through stored proofs, with
+  the file that defines the coverage phrase loaded as the turn-end provider loads it: 0.28 s each before the
+  ledger part and 0.13 s after. The once-per-process read of the conversation file saved 0.04 s a proof on this
+  file, which has almost no escapes; on a generated 76 MB file with 47616 of them the pieces it removes, timed
+  alone, are about 0.5 s a proof.
+- **What a process without that file pays**: a process that reads the approval form of a typed text without the
+  file that defines the coverage phrase loaded pays 0.13 s for each new text, in a command look-up that fails.
+  The turn-end provider loads the file. Named to the reviewer session, not changed.
+- **Three traps in the crew's own probes**, each corrected before a number was reported: a built file whose
+  records carried one fixed old time, so that the look-up rightly did not read the whole file for them; wrappers
+  around product functions that changed the proof's version, which is a hash of function text, and sent every
+  check to the full path; and a measuring fixture of another crew whose ledger names messages that are not in
+  its conversation file, which that crew was told.
+- **A red that belonged to the scratch clone**: on the scratch clone one structural suite,
+  `tests/unit/every-suite-is-named-by-a-lane.tests.ps1`, was red in 1 of 97. It named two old probe files that
+  lie on that clone's disk, ignored and in no commit. On the project's committed tree it is 99 of 99.
+- **Commits**: T025 `51e4f1c26` and `3c4f9671b` (tests, red 23 of 145 and 27 of 159), `bfb8991ba` (the line
+  rule, 14 red left), `1587e7fd9` (the chain, 159 of 159), `b2e72a542` (test, red 2 of 165), `1d04aad60` (read
+  once, 165 of 165); T026 `453aa32ed` (test, red 3 of 176), `2cb5f6993` (176 of 176); T024's first part
+  `7268f37dd` (test, red 4 of 183), `04809562e` (183 of 183).
+- **Accepted by** the CI speed crew's measuring kit, on its fixture with one request line for each message, at
+  the real budget (spec.md, Amendment 6). This crew does not run it. From the timings the crew expects every
+  proof to be written in the first run; whether a completed turn end is under 30 seconds is not claimed.
+- **Class closure**: CLOSED for the proof and the full reader reading a message's hook chain differently, on the
+  sixteen generated fixtures of case 30 and the rows of case 24b, by the property that the proof answers as the
+  whole-file reader or is refused; and for the three costs, by counts that a test reads (windows read and escape
+  scans in case 31, entries built and whole-line keys held in case 32, ledger rows parsed in case 33). NONE for a
+  shape nobody has generated: the property is held for the fixtures, not proved for every file.
+- **Effort**: T025 1.5 against 1.5 planned; T026 0.5 against 0.5; T024's first part about 0.35 against 0.25.
+
+### DRIFT-020 — Four small fixes join for a typed line whose hook output is lost, and the cap of iteration 3 is 21.5 (scope, iteration 3)
+
+- **The decision**: the reviewer session put four fixes to the maintainer as one decision, to add them to
+  beta46 and raise the cap of iteration 3 from 20 to 21.5 points, and named the line to type for it ("yes, cap
+  21.5"). The maintainer's words, typed in the reviewer session's window and relayed with their times: at
+  23:43:37 UTC on 2026-12-31, "What should I agree for 207?", and at 23:44:01 UTC, "Yes". The reading that "Yes"
+  is yes to all four fixes and to the cap of 21.5 is the reviewer session's; the crew records it as relayed. The
+  relayed words give no push word and no approval line.
+- **What joined**: T028 (the landing's look-up inside its own time slice, 0.75), T029 (a capture that can never
+  be checked is set aside by Specrew itself, 0.5), T030 (the marker first, 0.5) and T031 (the session-start line
+  about a deployed hook limit under the engine's budget, 0.25). Requirements FR-109 to FR-112, spec.md
+  Amendment 7. The reviewer session sized T029 at 0.25 to 0.5; the plan carries 0.5.
+- **The cap**: 21.5 for this iteration, in `.specrew/iteration-config.yml` with the obligation to restore 20
+  when the iteration closes. The plan is 21.5 of 21.5, so nothing more joins without a decision.
+- **Why**: three typed deferrals of 2026-12-31 did not land (DRIFT-018), and the CI speed crew then measured a
+  line whose hook output is lost on a 400 MB conversation file: after it every turn end and the next three
+  message steps stop at the budget with no output at all, and no line reaches the human (spec.md, Amendment 7).
+- **The reviewer session's bounds**: no new typed form, no gate and no limit change; the budget and the hosts'
+  limits are not touched. The size of T028's time slice, T029's number of tries or time, and the sentences the
+  human reads in both go to the reviewer session before they are built. Each of the four is red first; the
+  lifecycle lanes run before a push where the dispatcher, the deployer or the handover provider is touched; for
+  the marker, the cases are a provider that hangs after its marker and one queued line with its hook output
+  intact.
+- **The order** the reviewer session set: T025 and T026, then T024's first part, then T030, T028, T029 and T031,
+  then T024's second part, then T006 onward.
+- **Accepted by** the CI speed crew's case of a typed deferral whose hook output is lost, on its 80 MB and
+  400 MB files. Its measurement of 2027-01-01 is the picture before. This crew does not run it.
+- **Nothing is built for the four in the commit that records this.**
+- **Class closure**: NONE — a scope decision by the maintainer, recorded in the specification, the tasks, the
+  plan, the iteration configuration and here.
+- **Effort**: none for the records. The four tasks carry their own.
 
 <!--
   Every new ### DRIFT-... event includes:
