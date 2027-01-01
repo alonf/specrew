@@ -1800,7 +1800,10 @@ function ConvertTo-DispatcherInjectionOutput {
     # (RefocusHookBindings.DispatcherRuntime.OutputShape). The dispatcher only
     # knows generic envelope strategies; adding or changing a host updates the
     # manifest, not this core switch.
-    param([string]$EventName, [AllowEmptyString()][string]$Payload, $Binding)
+    # -WithVisibleLine (feature 207 T031): a line for the human goes into the same output. A session start is plain text
+    # on the hosts of the default shape, and a visible field makes the output JSON; the text then has to travel inside it
+    # as the model's context, or the whole orientation would be replaced by the one line.
+    param([string]$EventName, [AllowEmptyString()][string]$Payload, $Binding, [switch]$WithVisibleLine)
     $renderedOutput = $null
     if (Test-DispatcherEventInList -EventName $EventName -Events @(Get-DispatcherMapValue -Map $Binding -Key 'DecisionOnlyEvents' -Default @())) {
         $renderedOutput = @{} | ConvertTo-Json -Depth 3 -Compress
@@ -1825,7 +1828,7 @@ function ConvertTo-DispatcherInjectionOutput {
             $renderedOutput = @{ additional_context = $Payload } | ConvertTo-Json -Depth 3 -Compress
         }
         default {
-            if ($EventName -in @('PostToolUse', 'UserPromptSubmit')) {
+            if ($EventName -in @('PostToolUse', 'UserPromptSubmit') -or ($WithVisibleLine -and (Test-DispatcherIsSessionStartEvent -EventName $EventName))) {
                 $renderedOutput = @{ hookSpecificOutput = @{ hookEventName = $EventName; additionalContext = $Payload } } | ConvertTo-Json -Depth 4 -Compress
             }
             else {
@@ -1871,9 +1874,10 @@ function Write-InjectionOutput {
     if (-not [string]::IsNullOrEmpty($Payload) -and $Payload.Length -gt 10000) {
         Write-DispatcherWarn -Code 'PAYLOAD_OVERSIZE' -Message ("assembled {0} payload is {1} chars (> the 10000 host hook-output cap); the host will drop it to a file + preview and the directive may not reach the model - a provider's inlined content needs tightening (F-174 P2)" -f $EventName, $Payload.Length)
     }
-    $renderedOutput = ConvertTo-DispatcherInjectionOutput -EventName $EventName -Payload $Payload -Binding $Binding
     $visibleField = [string](Get-DispatcherMapValue -Map $Binding -Key 'VisibleLineField' -Default '')
-    if (-not [string]::IsNullOrWhiteSpace($visibleField) -and @($VisibleLines).Count -gt 0) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $visibleField -Lines $VisibleLines }
+    $withVisibleLine = (-not [string]::IsNullOrWhiteSpace($visibleField) -and @($VisibleLines).Count -gt 0)
+    $renderedOutput = ConvertTo-DispatcherInjectionOutput -EventName $EventName -Payload $Payload -Binding $Binding -WithVisibleLine:$withVisibleLine
+    if ($withVisibleLine) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $visibleField -Lines $VisibleLines }
     $decisionOnly = Test-DispatcherEventInList -EventName $EventName -Events @(Get-DispatcherMapValue -Map $Binding -Key 'DecisionOnlyEvents' -Default @())
     $script:DispatcherRecordingDegradedThisFire = $false
     $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text $Payload -EventName $EventName -OutputKind 'payload'
@@ -1887,8 +1891,8 @@ function Write-InjectionOutput {
         $disclosure = Get-DispatcherRecordingDisclosure -ProjectRoot $ProjectRoot
         if (-not [string]::IsNullOrWhiteSpace($disclosure)) {
             $Payload = ([string]$Payload).TrimEnd() + "`n`n" + $disclosure
-            $renderedOutput = ConvertTo-DispatcherInjectionOutput -EventName $EventName -Payload $Payload -Binding $Binding
-            if (-not [string]::IsNullOrWhiteSpace($visibleField) -and @($VisibleLines).Count -gt 0) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $visibleField -Lines $VisibleLines }
+            $renderedOutput = ConvertTo-DispatcherInjectionOutput -EventName $EventName -Payload $Payload -Binding $Binding -WithVisibleLine:$withVisibleLine
+            if ($withVisibleLine) { $renderedOutput = Add-DispatcherVisibleLineField -Rendered $renderedOutput -Field $visibleField -Lines $VisibleLines }
             $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text $Payload -EventName $EventName -OutputKind 'payload'
             if ($recorded -and ([string]$renderedOutput).Trim() -cne ([string]$Payload).Trim()) {
                 $recorded = Write-DispatcherHookOutputAuthorityRecord -ProjectRoot $ProjectRoot -Text ([string]$renderedOutput) -EventName $EventName -OutputKind 'envelope'
@@ -2184,8 +2188,8 @@ function Resolve-DispatcherHookHealthModulePath {
     # not the extension tree), the same fail-open way Find-DispatcherHostManifestPath resolves
     # a host manifest: walk SPECREW_MODULE_PATH / PSScriptRoot / ProjectRoot up to a dir that
     # holds it, then fall back to the installed module base. Returns $null if it is not found.
-    param([AllowNull()][string]$ProjectRoot)
-    $rel = 'scripts/internal/continuous-co-review/hook-health-receipt.ps1'
+    # -Rel: another helper of the module tree, found the same way (the hook limits' reader, feature 207 T031).
+    param([AllowNull()][string]$ProjectRoot, [string]$Rel = 'scripts/internal/continuous-co-review/hook-health-receipt.ps1')
     # Feature 203 T002: a configured live-engine pin is the only source; an unusable one resolves nothing.
     $liveEngine = Get-DispatcherLiveEngine -ProjectRoot $ProjectRoot
     if ($null -ne $liveEngine -and [bool]$liveEngine.Pin.Configured) {
@@ -2213,6 +2217,24 @@ function Resolve-DispatcherHookHealthModulePath {
     }
     catch { $null = $_ }
     return $null
+}
+
+function Get-DispatcherHookLimitWarning {
+    # Feature 207 iteration 003 T031 (FR-112): the line about a deployed hook limit under this run's budget, or ''. The
+    # dispatcher asks because only it knows the budget it was started with. In a scope of its own, so that what the helper
+    # loads reaches nothing after it; a helper that is missing, older or failing says nothing.
+    param([AllowNull()][string]$ProjectRoot, [string]$HostKind, [int]$BudgetSeconds)
+    try {
+        $helper = Resolve-DispatcherHookHealthModulePath -ProjectRoot $ProjectRoot -Rel 'scripts/internal/specrew-hook-health.ps1'
+        if ([string]::IsNullOrWhiteSpace([string]$helper)) { return '' }
+        $userHome = if (-not [string]::IsNullOrWhiteSpace($env:SPECREW_USER_HOME_OVERRIDE)) { $env:SPECREW_USER_HOME_OVERRIDE } else { [Environment]::GetFolderPath('UserProfile') }
+        return [string](& {
+                param($Helper, $Kind, $Root, $UserHome, $Budget)
+                . $Helper
+                if (Get-Command Get-SpecrewHookLimitWarning -ErrorAction SilentlyContinue) { Get-SpecrewHookLimitWarning -HostKind $Kind -ProjectPath $Root -UserHome $UserHome -BudgetSeconds $Budget }
+            } $helper $HostKind $ProjectRoot $userHome $BudgetSeconds)
+    }
+    catch { return '' }
 }
 
 function Test-DispatcherIsLifecycleReceiptEvent {
@@ -2706,6 +2728,17 @@ try {
         $hasBootstrap = @($fragments | Where-Object { [string]$_.ProviderId -eq 'bootstrap' }).Count -gt 0
         if (-not $hasBootstrap) {
             $fragments.Add((New-DispatcherFragment -ProviderId 'fallback' -Text (New-GovernedProviderFailureFallback -HostKind $HostKind -FailedProviders $failedSessionStartProviders.ToArray()) -Order 0)) | Out-Null
+        }
+    }
+
+    # Feature 207 iteration 003 T031 (FR-112): a deployed hook limit under this run's budget is said at every session start
+    # while it holds, as a note: shown where the host has a field for the human, context only where it has none, never a stop.
+    if (Test-DispatcherIsSessionStartEvent -EventName $Event) {
+        $hookLimitLine = Get-DispatcherHookLimitWarning -ProjectRoot $projectRoot -HostKind $HostKind -BudgetSeconds ([int]($providerBudgetMs / 1000))
+        if (-not [string]::IsNullOrWhiteSpace($hookLimitLine)) {
+            if (-not $visibleLines.Contains($hookLimitLine)) { $visibleLines.Add($hookLimitLine) | Out-Null }
+            if (-not $noteLines.Contains($hookLimitLine)) { $noteLines.Add($hookLimitLine) | Out-Null }
+            $fragments.Add((New-DispatcherFragment -ProviderId 'hook-limit' -Text $hookLimitLine -Order 1000)) | Out-Null
         }
     }
 

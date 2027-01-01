@@ -155,27 +155,11 @@ function Get-SpecrewHookInspectionText {
     return ($text + "`n" + ($decoded.ToArray() -join "`n"))
 }
 
-function Get-SpecrewHookMissingEventRegistrations {
-    # T004 / FR-010 - THE WIRING-DRIFT CHECK, and the gap it closes was diagnosed live on 2026-08-10.
-    #
-    # Event names were folded into the required-token set only for `named-definition` config shapes. On an
-    # EVENT-MAP host (Claude) the probe asked one question - "is the dispatcher mentioned anywhere in this
-    # file?" - and a file registering Specrew for SessionStart and Stop answered yes even after the manifest
-    # grew UserPromptSubmit. `specrew hooks status` reported `installed` while a newly registered event was
-    # not wired at all, which is precisely the condition a status surface exists to catch: the config was
-    # written by an older Specrew and nothing told the consumer it had drifted.
-    #
-    # Checked STRUCTURALLY, per event, rather than by searching the whole file for the event NAME: a user's
-    # own unrelated hook on that event would satisfy a name search and report wired when Specrew is absent.
-    # Returns the declared events that have NO Specrew-owned entry; empty means fully wired.
-    [OutputType([string[]])]
-    param(
-        [Parameter(Mandatory)][AllowNull()]$ParsedConfig,
-        [Parameter(Mandatory)][AllowNull()]$Bindings
-    )
-
-    $missing = New-Object System.Collections.Generic.List[string]
-    if ($null -eq $ParsedConfig -or $null -eq $Bindings) { return $missing.ToArray() }
+function Get-SpecrewDeployedHookEventMap {
+    # The object of a deployed hook file that holds its entries by event name, in the shape the host's manifest names;
+    # $null when there is none.
+    param([Parameter(Mandatory)][AllowNull()]$ParsedConfig, [Parameter(Mandatory)][AllowNull()]$Bindings)
+    if ($null -eq $ParsedConfig -or $null -eq $Bindings) { return $null }
     $configShape = [string](Get-ManifestValue -Map $Bindings -Key 'ConfigShape' -Default 'event-map')
     $eventMap = $null
     if ($configShape -eq 'event-map') {
@@ -202,7 +186,105 @@ function Get-SpecrewHookMissingEventRegistrations {
             }
         }
     }
+    return $eventMap
+}
 
+function Get-SpecrewOwnHookEntries {
+    # Specrew's own entries below one node of a deployed hook file: the objects that carry a Specrew command themselves,
+    # whatever lists and groups the host's shape puts around them. A hook of the user's is never returned.
+    param([AllowNull()]$Node)
+    if ($null -eq $Node -or $Node -is [string] -or $Node -is [ValueType]) { return }
+    if ($Node -is [System.Collections.IEnumerable]) { foreach ($item in $Node) { Get-SpecrewOwnHookEntries -Node $item }; return }
+    foreach ($property in $Node.PSObject.Properties) {
+        if ($property.Value -isnot [string]) { continue }
+        $text = Get-SpecrewHookInspectionText -Value $property.Value
+        if ($text.Contains('specrew-hook-dispatcher.ps1') -or $text.Contains('specrew-hook-launch.ps1')) { $Node; return }
+    }
+    foreach ($property in $Node.PSObject.Properties) { Get-SpecrewOwnHookEntries -Node $property.Value }
+}
+
+function Get-SpecrewDeployedHookLimits {
+    # Feature 207 iteration 003 T031 (FR-112): for each event whose registration in the host's manifest names a limit, the
+    # limit in Specrew's own deployed entry, in seconds: a number, or $null when the entry names none. An event with no
+    # Specrew entry, or with a limit that is not a number, is left out. The key is the one the registration names.
+    param([Parameter(Mandatory)][string]$HostKind, [Parameter(Mandatory)][string]$ProjectPath, [Parameter(Mandatory)][string]$UserHome)
+    $bindings = Get-SpecrewHookHealthBindings -HostKind $HostKind
+    if ($null -eq $bindings) { return }
+    $path = Get-SpecrewHostHookConfigPath -HostKind $HostKind -ProjectPath $ProjectPath -UserHome $UserHome
+    if ([string]::IsNullOrWhiteSpace($path) -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    $config = Get-Content -LiteralPath $path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $eventMap = Get-SpecrewDeployedHookEventMap -ParsedConfig $config -Bindings $bindings
+    if ($null -eq $eventMap) { return }
+    foreach ($registration in @(Get-ManifestValue -Map $bindings -Key 'Registrations')) {
+        $eventName = [string](Get-ManifestValue -Map $registration -Key 'Event')
+        $key = if (Test-ManifestKey -Map $registration -Key 'TimeoutSec') { 'timeoutSec' } elseif (Test-ManifestKey -Map $registration -Key 'Timeout') { 'timeout' } else { $null }
+        if ($null -eq $key -or [string]::IsNullOrWhiteSpace($eventName) -or -not $eventMap.PSObject.Properties[$eventName]) { continue }
+        foreach ($entry in @(Get-SpecrewOwnHookEntries -Node $eventMap.PSObject.Properties[$eventName].Value)) {
+            $seconds = $null
+            if ($entry.PSObject.Properties[$key] -and $null -ne $entry.PSObject.Properties[$key].Value) {
+                $number = 0.0
+                if (-not [double]::TryParse([string]$entry.PSObject.Properties[$key].Value, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { continue }
+                $seconds = $number
+            }
+            [pscustomobject]@{ Event = $eventName; Seconds = $seconds }
+        }
+    }
+}
+
+function Get-SpecrewHookLimitWarning {
+    # Feature 207 iteration 003 T031 (FR-112; the reviewer session's ruling of 2027-01-01): the one line the session start
+    # says when a deployed hook limit is under the seconds a Specrew hook run may take, or when the deployed entry names no
+    # limit where the host's manifest names one (the host's own default then applies, which Specrew does not know and which
+    # can be shorter). '' when there is nothing to say. A warning and never a stop: what cannot be read says nothing.
+    # 'specrew update' rewrites the limits: tests/integration/update-replaces-released-hooks.tests.ps1, case 7b.
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$HostKind, [Parameter(Mandatory)][string]$ProjectPath, [Parameter(Mandatory)][string]$UserHome, [Parameter(Mandatory)][int]$BudgetSeconds)
+    try {
+        $limits = @(Get-SpecrewDeployedHookLimits -HostKind $HostKind -ProjectPath $ProjectPath -UserHome $UserHome)
+        $list = {
+            param([string[]]$Names)
+            if ($Names.Count -eq 1) { return $Names[0] }
+            return (($Names[0..($Names.Count - 2)] -join ', ') + ' and ' + $Names[-1])
+        }
+        $none = @($limits | Where-Object { $null -eq $_.Seconds } | ForEach-Object { $_.Event } | Select-Object -Unique)
+        $low = @($limits | Where-Object { $null -ne $_.Seconds -and $_.Seconds -lt $BudgetSeconds })
+        if ($none.Count -eq 0 -and $low.Count -eq 0) { return '' }
+        $tail = "Run 'specrew update' in this project to write the limits Specrew expects."
+        if ($low.Count -eq 0) {
+            return ("Specrew: this project's hook settings name no time limit for {0}, so the host's own default applies, and it may be shorter than the {1} seconds a Specrew hook run may take. {2}" -f (& $list $none), $BudgetSeconds, $tail)
+        }
+        $seen = [System.Collections.Generic.List[string]]::new()
+        foreach ($item in $low) { $n = $item.Seconds.ToString([Globalization.CultureInfo]::InvariantCulture); if (-not $seen.Contains($n)) { $seen.Add($n) } }
+        $parts = @(foreach ($n in $seen) { 'for {0} is {1} seconds' -f (& $list @($low | Where-Object { $_.Seconds.ToString([Globalization.CultureInfo]::InvariantCulture) -ceq $n } | ForEach-Object { $_.Event } | Select-Object -Unique)), $n })
+        $line = "Specrew: this project's hook limit {0}, under the {1} seconds a Specrew hook run may take. The host can stop a hook run before Specrew finishes, and what it had to say is then lost." -f (& $list $parts), $BudgetSeconds
+        if ($none.Count -gt 0) { $line += " The hook settings name no time limit for {0}, so the host's own default applies, and it may be shorter too." -f (& $list $none) }
+        return ($line + ' ' + $tail)
+    }
+    catch { return '' }
+}
+
+function Get-SpecrewHookMissingEventRegistrations {
+    # T004 / FR-010 - THE WIRING-DRIFT CHECK, and the gap it closes was diagnosed live on 2026-08-10.
+    #
+    # Event names were folded into the required-token set only for `named-definition` config shapes. On an
+    # EVENT-MAP host (Claude) the probe asked one question - "is the dispatcher mentioned anywhere in this
+    # file?" - and a file registering Specrew for SessionStart and Stop answered yes even after the manifest
+    # grew UserPromptSubmit. `specrew hooks status` reported `installed` while a newly registered event was
+    # not wired at all, which is precisely the condition a status surface exists to catch: the config was
+    # written by an older Specrew and nothing told the consumer it had drifted.
+    #
+    # Checked STRUCTURALLY, per event, rather than by searching the whole file for the event NAME: a user's
+    # own unrelated hook on that event would satisfy a name search and report wired when Specrew is absent.
+    # Returns the declared events that have NO Specrew-owned entry; empty means fully wired.
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)][AllowNull()]$ParsedConfig,
+        [Parameter(Mandatory)][AllowNull()]$Bindings
+    )
+
+    $missing = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $ParsedConfig -or $null -eq $Bindings) { return $missing.ToArray() }
+    $eventMap = Get-SpecrewDeployedHookEventMap -ParsedConfig $ParsedConfig -Bindings $Bindings
     foreach ($registration in @(Get-ManifestValue -Map $Bindings -Key 'Registrations')) {
         $eventName = [string](Get-ManifestValue -Map $registration -Key 'Event')
         if ([string]::IsNullOrWhiteSpace($eventName)) { continue }
