@@ -104,7 +104,9 @@ function ConvertTo-ReviewRunReportMarkdown {
         [Parameter(Mandatory)]$Result, [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null,
         # Feature 207 iteration 003 T007 (FR-092): finding id to what its finding gave as an earlier id and could not be matched.
         # The stored result has no place for it, so the report says it.
-        [System.Collections.IDictionary]$RefusedEarlierIds = @{}
+        [System.Collections.IDictionary]$RefusedEarlierIds = @{},
+        # Feature 207 iteration 003 T006 (FR-091): the findings the human had decided, which the reviewer is now shown.
+        [AllowNull()][AllowEmptyCollection()][string[]]$DecidedFindingIds = $null
     )
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('# Review Result') | Out-Null; $lines.Add('') | Out-Null
@@ -153,12 +155,14 @@ function ConvertTo-ReviewRunReportMarkdown {
     if ($null -ne $OpenFindingIds -and $answers.Count -gt 0) {
         $openSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($id in @($OpenFindingIds)) { if ($null -ne $id) { $null = $openSet.Add([string]$id) } }
+        $decidedSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($id in @($DecidedFindingIds)) { if (-not [string]::IsNullOrWhiteSpace($id)) { $null = $decidedSet.Add($id) } }
         $lines.Add('') | Out-Null; $lines.Add('## Answers to Earlier Findings') | Out-Null; $lines.Add('') | Out-Null
         $lines.Add('| Finding ID | Answer | Matched |') | Out-Null
         $lines.Add('| --- | --- | --- |') | Out-Null
         foreach ($answer in $answers) {
             $answerId = [string]$answer.finding_id
-            $matched = if ($openSet.Contains($answerId)) { 'open finding' } else { 'unmatched: names no open finding exactly, so it closes nothing' }
+            $matched = if ($openSet.Contains($answerId)) { 'open finding' } elseif ($decidedSet.Contains($answerId)) { 'already decided by the human, so this answer changes nothing' } else { 'unmatched: names no open finding exactly, so it closes nothing' }
             $lines.Add(('| `{0}` | {1} | {2} |' -f (ConvertTo-ReviewReportText -Value $answerId -MaxLength 64), (ConvertTo-ReviewReportText -Value ([string]$answer.status) -MaxLength 16), $matched)) | Out-Null
         }
     }
@@ -441,7 +445,9 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
         [AllowNull()][AllowEmptyCollection()][string[]]$OpenFindingIds = $null,
         # Feature 207 iteration 003 T007 (FR-092): every finding id this review knows, for the earlier id a finding may name.
         # $null (a caller that does not say, or a ledger that could not be read) matches none.
-        [AllowNull()][AllowEmptyCollection()][string[]]$KnownFindingIds = $null
+        [AllowNull()][AllowEmptyCollection()][string[]]$KnownFindingIds = $null,
+        # Feature 207 iteration 003 T006 (FR-091): the ids of the findings the human had decided, for the report alone.
+        [AllowNull()][AllowEmptyCollection()][string[]]$DecidedFindingIds = $null
     )
     $paths = Get-ReviewRunStagingPaths -StagingRoot $StagingRoot -CampaignId $CampaignId -RunId $RunId
     $candidateLimits = Get-ReviewAuthorityCandidateLimits
@@ -556,7 +562,7 @@ function Invoke-ReviewResultIngress {    [CmdletBinding()]
         $result | Add-Member -NotePropertyName finding_resolutions -NotePropertyValue $resolutions
     }
     $published = Publish-ReviewRunResultFact -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Fact $result
-    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds -RefusedEarlierIds $refusedEarlier)
+    $report = Write-ReviewRunReportCreateNew -StoreRoot $StoreRoot -CampaignId $CampaignId -RunId $RunId -Content (ConvertTo-ReviewRunReportMarkdown -Result $result -OpenFindingIds $OpenFindingIds -RefusedEarlierIds $refusedEarlier -DecidedFindingIds $DecidedFindingIds)
     return [pscustomobject]@{
         published = $true; reason = $(if ($published.created) { 'terminal-result-published' } else { 'terminal-result-idempotent' })
         result = $result; result_path = $published.path; report_path = $report.path; candidate_category = $candidateRead.category

@@ -36,7 +36,9 @@ target_digest = "__TARGET_DIGEST__"
 completion = "complete" or "partial"
 verdict = "pass", "findings", or "incomplete"
 summary = concise plain text
-findings = array of objects with exactly: local_id, severity, title, description, and optional location
+findings = array of objects with exactly: local_id, severity, title, description, and optional location and earlier_finding_id
+earlier_finding_id = only when you report again a finding the review scope lists as already decided by the
+human: its id exactly as listed
 examined_paths = array of the repo-relative paths you actually opened and read
 finding_resolutions = only when the review scope lists open findings from earlier rounds: an array of objects with
 exactly finding_id (the id as listed) and status ("resolved" or "still-open"), one per listed finding
@@ -58,6 +60,8 @@ When the review scope lists open findings from earlier rounds and you have no ne
 follows your finding_resolutions answers: `verdict="pass"` when every listed finding is resolved, or
 `verdict="findings"` with an empty findings array when any is still-open. A still-open answer keeps that
 finding open whatever the verdict.
+Findings the review scope lists as already decided by the human are not open findings: do not answer them in
+finding_resolutions, and do not report them again unless the code at their place has changed and made them worse.
 Report only code-review findings grounded in the frozen workspace. Never invent a clean result to satisfy
 the schema.
 
