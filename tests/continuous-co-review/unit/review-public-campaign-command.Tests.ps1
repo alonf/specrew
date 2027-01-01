@@ -363,7 +363,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $gate = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $root -AuthorityConfigPath $config -CampaignId $run.campaign_id `
             -TargetLineage $run.target_lineage -CampaignStoreRoot $store
         $gate.decision | Should -Be 'allow' -Because ("reason={0}; message={1}" -f $gate.reason, $gate.message)
-        $gate.route | Should -Be 'boundary-clean'
+        $gate.route | Should -Be 'boundary-clean' -Because ('{0}: {1}' -f $gate.reason, $gate.message)
         $gate.render_verdict_marker | Should -BeTrue
 
         $reused = Invoke-ReviewCampaignCommand -RepoRoot $root -FeatureId '001-demo' -IterationNumber '007' -RunId 'run-public-two' `
@@ -683,7 +683,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
 
         $gate = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $root
         $gate.decision | Should -Be 'allow' -Because ("reason={0}; message={1}" -f $gate.reason, $gate.message)
-        $gate.route | Should -Be 'boundary-finalized'
+        $gate.route | Should -Be 'boundary-finalized' -Because ('{0}: {1}' -f $gate.reason, $gate.message)
         $gate.reason | Should -Be 'complete-clean-finalized-result'
         $gate.render_boundary_packet | Should -BeTrue
         $gate.reviewed_digest | Should -Be $reviewed.digest
@@ -697,7 +697,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         { Invoke-ContinuousCoReviewSignoffGateIfEnabled -ProjectRoot $root -BoundaryType review-signoff } | Should -Not -Throw
         $wired = (Get-Content -LiteralPath (Join-Path $root '.specrew/review/signoff-gate/latest.json') -Raw | ConvertFrom-Json).decision
         $wired.decision | Should -Be 'allow'
-        $wired.route | Should -Be 'boundary-finalized'
+        $wired.route | Should -Be 'boundary-finalized' -Because ('{0}: {1}' -f $wired.reason, $wired.message)
         $wired.reviewed_commit | Should -Be $reviewed.commit
         $wired.finalization_commit | Should -Be $finalizationCommit
         $wired.message | Should -Match 'reviewed commit.+finalized.+commit'
@@ -724,7 +724,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $decision = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-001-demo-i007' -TargetLineage 'lin-001-demo' `
             -StoreRoot $store -FeatureId '001-demo' -IterationNumber '007'
 
-        $decision.route | Should -Be $expected
+        $decision.route | Should -Be $expected -Because ('{0}: {1}' -f $decision.reason, $decision.message)
         if ($expected -eq 'boundary-finalized') {
             (Get-ReviewCampaignFinalizationFact -StoreRoot $store -CampaignId 'cmp-001-demo-i007') | Should -Not -BeNullOrEmpty
         }
@@ -745,7 +745,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
 
         $decision = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -StoreRoot $store
 
-        $decision.route | Should -Be 'review-failure'
+        $decision.route | Should -Be 'review-failure' -Because ('{0}: {1}' -f $decision.reason, $decision.message)
         $decision.reason | Should -Be 'scope-identity-unresolvable'
         $decision.render_boundary_packet | Should -BeFalse
         Test-Path -LiteralPath $store | Should -BeFalse -Because 'empty scope cannot reach digest, validation, or fact publication'
@@ -772,7 +772,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $gate = Get-ContinuousCoReviewSignoffGateDecision -RepoRoot $root
 
         $gate.decision | Should -Be 'allow' -Because ("reason={0}; message={1}" -f $gate.reason, $gate.message)
-        $gate.route | Should -Be 'boundary-finalized'
+        $gate.route | Should -Be 'boundary-finalized' -Because ('{0}: {1}' -f $gate.reason, $gate.message)
         $gate.reviewed_commit | Should -Be $reviewed.commit
         $gate.finalization_commit | Should -Be $finalizationCommit
     }
@@ -799,7 +799,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $decision = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-demo-i007' `
             -TargetLineage 'lin-demo' -StoreRoot $store
 
-        $decision.route | Should -Be 'review-failure'
+        $decision.route | Should -Be 'review-failure' -Because ('{0}: {1}' -f $decision.reason, $decision.message)
         $decision.reason | Should -Be 'scope-identity-unresolvable'
         $decision.render_boundary_packet | Should -BeFalse
         Get-ReviewCampaignFinalizationFact -StoreRoot $store -CampaignId 'cmp-demo-i007' | Should -BeNullOrEmpty
@@ -827,7 +827,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $decision = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-demo-i007' -TargetLineage 'lin-demo' `
             -StoreRoot $store -FeatureId '001-demo' -IterationNumber '007'
 
-        $decision.route | Should -Be 'boundary-finalized'
+        $decision.route | Should -Be 'boundary-finalized' -Because ('{0}: {1}' -f $decision.reason, $decision.message)
         $decision.finalization_commit | Should -Be $finalizationCommit
         Assert-MockCalled -CommandName Write-ReviewCampaignFinalizationFact -Times 1 -Exactly
         Assert-MockCalled -CommandName Get-ReviewCampaignFinalizationFact -Times 2 -Exactly
@@ -899,7 +899,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
 
         $decision = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-demo-i007' -TargetLineage 'lin-demo' `
             -StoreRoot $store -FeatureId '001-demo' -IterationNumber '007'
-        $decision.route | Should -Be $expected
+        $decision.route | Should -Be $expected -Because ('{0}: {1}' -f $decision.reason, $decision.message)
         $decision.render_boundary_packet | Should -BeFalse -Because 'no non-review-evidence path may release the boundary packet, whatever the route'
         $decision.render_verdict_marker | Should -BeFalse -Because 'nor may it produce a capturable lifecycle authorization'
         Get-ReviewCampaignFinalizationFact -StoreRoot $store -CampaignId 'cmp-demo-i007' | Should -BeNullOrEmpty
@@ -921,7 +921,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         # this one), so the chain refusal is still doing its work.
         $decision = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-demo-i007' -TargetLineage 'lin-demo' `
             -StoreRoot $store -FeatureId '001-demo' -IterationNumber '007'
-        $decision.route | Should -Be 'review-current'
+        $decision.route | Should -Be 'review-current' -Because ('{0}: {1}' -f $decision.reason, $decision.message)
         $decision.render_boundary_packet | Should -BeFalse -Because 'a two-hop chain never releases the boundary packet, whatever the route says about currency'
         $decision.render_verdict_marker | Should -BeFalse
         Get-ReviewCampaignFinalizationFact -StoreRoot $store -CampaignId 'cmp-demo-i007' | Should -BeNullOrEmpty
@@ -934,12 +934,12 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $null = Add-PublicCampaignCommit -Root $root -RelativePath 'specs/001-demo/iterations/007/review.md' -Content '# Final evidence'
         $first = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-demo-i007' -TargetLineage 'lin-demo' `
             -StoreRoot $store -FeatureId '001-demo' -IterationNumber '007'
-        $first.route | Should -Be 'boundary-finalized'
+        $first.route | Should -Be 'boundary-finalized' -Because ('{0}: {1}' -f $first.reason, $first.message)
 
         [IO.File]::WriteAllText((Join-Path $root 'specs/001-demo/iterations/007/review.md'), '# Uncommitted drift', [Text.UTF8Encoding]::new($false))
         $blocked = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-demo-i007' -TargetLineage 'lin-demo' `
             -StoreRoot $store -FeatureId '001-demo' -IterationNumber '007'
-        $blocked.route | Should -Be 'review-failure'
+        $blocked.route | Should -Be 'review-failure' -Because ('{0}: {1}' -f $blocked.reason, $blocked.message)
         $blocked.reason | Should -Be 'review-finalization-invalid:current-state-not-finalization-commit'
         $blocked.render_boundary_packet | Should -BeFalse
     }
@@ -949,7 +949,7 @@ Describe 'Public campaign review delegation and campaign-aware packet gate (T051
         $store = Join-Path $TestDrive 'missing-active-run-store'
         Request-ReviewAuthorityClaim -StoreRoot $store -CampaignId 'cmp-demo-i007' -RunId 'run-missing-state' -TargetLineage 'lin-demo' -ObservedAt '2026-07-16T00:00:00Z' | Out-Null
         $decision = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $root -CampaignId 'cmp-demo-i007' -TargetLineage 'lin-demo' -StoreRoot $store
-        $decision.route | Should -Be 'review-failure'
+        $decision.route | Should -Be 'review-failure' -Because ('{0}: {1}' -f $decision.reason, $decision.message)
         $decision.reason | Should -Be 'active-claim-run-state-missing'
         $decision.render_verdict_marker | Should -BeFalse
     }
