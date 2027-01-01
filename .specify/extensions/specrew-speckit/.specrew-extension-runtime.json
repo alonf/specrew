@@ -408,7 +408,7 @@
     },
     {
       "path": "scripts/scaffold-retro-artifact.ps1",
-      "sha256": "cd7a9063f433b4c5c43060fbbfadad0e51acad104dfe94eb0d00496b749bf551"
+      "sha256": "28ea3e908c59f49252fc85ffa78a475881d08ca8a1ba40331eae1dd1d93e28f0"
     },
     {
       "path": "scripts/scaffold-review-artifact.ps1",

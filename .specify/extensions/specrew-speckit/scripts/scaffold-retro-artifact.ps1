@@ -387,6 +387,12 @@ function Get-SignoffListingLines {
         $lines = @(foreach ($item in @($listing.items | Where-Object { $null -ne $_ })) {
                 $at = if ([string]::IsNullOrWhiteSpace([string]$item.location)) { '' } else { ' at ' + [string]$item.location }
                 switch -CaseSensitive ([string]$item.kind) {
+                    { $_ -ceq 'not-covered' -and $null -ne $item.PSObject.Properties['state'] -and [string]$item.state -ceq 'fixed-not-reviewed' } {
+                        # Feature 207 iteration 003 T014 (FR-085): fixed by the crew after the last round.
+                        '- Fixed by the crew, not reviewed: {0} ({1}) {2}{3} - commit {4}{5}' -f [string]$item.finding_id, [string]$item.severity, [string]$item.title, $at, ([string]$item.fix_commit -replace '^(.{10}).*$', '$1'),
+                            $(if ([bool]$item.fix_place_checkable) { '' } else { ' (claimed by the crew, place not checkable)' })
+                        break
+                    }
                     'not-covered' { '- Not covered (still open): {0} ({1}) {2}{3}' -f [string]$item.finding_id, [string]$item.severity, [string]$item.title, $at }
                     'follow-up' { '- Follow-up: {0} ({1}) {2}{3}' -f [string]$item.finding_id, [string]$item.severity, [string]$item.title, $at }
                     'demoted' { '- Demoted: {0} {1}{2} - the reviewer reported it as {3}; it was recorded as {4} because it states no concrete failure scenario.' -f [string]$item.finding_id, [string]$item.title, $at, [string]$item.demoted_from, [string]$item.severity }
@@ -410,6 +416,11 @@ function Get-SignoffListingLines {
             if ($partial) { '- The sign-off was partial: the last review did not cover the files as they were signed off.' }
             $lines
             $decidedLines
+            $changedField = $listing.PSObject.Properties['changed_since_review']
+            if ($null -ne $changedField) {
+                if ($null -eq $changedField.Value) { '- Specrew could not read which files changed since the last review round.' }
+                elseif (@($changedField.Value).Count -gt 0) { '- Changed since the last review round, seen by no review: {0}' -f (@($changedField.Value) -join ', ') }
+            }
             if ($null -eq $decidedField -and $lines.Count -eq 0) { '- The sign-off listing names no finding. It was written by an older version of Specrew, which did not record what you deferred or dropped.' }
         )
     }

@@ -383,7 +383,7 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $fixedReason = [string](Get-FixtureGateRecord $fixed).reason
     Assert-True ($fixedSync.ExitCode -eq 0 -and $fixedReason -ceq 'fixed-after-the-round') ("the sign-off is offered (exit {0}, reason '{1}')" -f $fixedSync.ExitCode, $fixedReason)
     $fixedLine = 'Fixed by the crew, not reviewed: {0} (blocking) Empty store 0 at src/app.ps1:1 - commit {1}' -f $findingIds[0], $fixCommit
-    $changedLine = 'Changed since the last review round, seen by no review: src/app.ps1, specs/{0}/plan.md' -f $feature
+    $changedLine = 'Changed since the last review round, seen by no review: specs/{0}/plan.md, src/app.ps1' -f $feature
     $fixedPacket = Get-FixturePacketFile $fixed
     Assert-True ($fixedPacket.Contains($fixedLine)) 'the packet file names the fix, with its commit'
     Assert-True ($fixedPacket.Contains($changedLine)) 'and every file that changed since the round'
@@ -392,10 +392,12 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $fixedListing = Get-FixtureListing $fixed
     $fixedItem = @($fixedListing.items)[0]
     Assert-True ([string]$fixedItem.finding_id -ceq $findingIds[0] -and [string]$fixedItem.PSObject.Properties['state'].Value -ceq 'fixed-not-reviewed' -and [string]$fixedItem.PSObject.Properties['fix_commit'].Value -match ('^' + $fixCommit)) 'the listing holds its state and its commit'
-    Assert-True ((@($fixedListing.PSObject.Properties['changed_since_review'].Value) -join ' ') -ceq "src/app.ps1 specs/$feature/plan.md") 'and the files'
+    Assert-True ((@($fixedListing.PSObject.Properties['changed_since_review'].Value) -join ' ') -ceq "specs/$feature/plan.md src/app.ps1") 'and the files'
     $fixedRecord = Get-FixtureReviewRecord $fixed
     Assert-True ($fixedRecord.Contains('The review ended with every finding deferred.') -and $fixedRecord.Contains('## Fixed After the Last Review Round') -and $fixedRecord.Contains($fixedLine) -and $fixedRecord.Contains($changedLine)) 'the review record names both, in a section of its own after what the crew wrote'
     Assert-True (-not ($fixedRecord -match '(?s)SPECREW-DERIVED-INDEPENDENT-REVIEW v1.*Fixed by the crew')) 'and not in the derived block'
+    # The crew commits the record and the listing, as after every sign-off sync, and runs the sync once more.
+    Invoke-FixtureGit $fixed.root @('add', '-A'); Invoke-FixtureGit $fixed.root @('commit', '-qm', 'the sign-off record')
     $again = Invoke-FixtureSignoffSync $fixed 'fixed-after-again'
     Assert-True ($again.ExitCode -eq 0 -and (Get-FixtureReviewRecord $fixed) -ceq $fixedRecord) ("the sync run again changes nothing in the record (exit {0})" -f $again.ExitCode)
     Assert-True ((Get-FixtureReviewRecord $both) -notmatch 'Fixed After the Last Review Round') 'a sign-off with no change after the round adds no section'

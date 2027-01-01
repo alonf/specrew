@@ -109,6 +109,63 @@ function Add-ReviewCampaignSignoffLeftBehind {
     catch { $null = $_ }
 }
 
+function Add-ReviewCampaignSignoffUnreviewed {
+    # Feature 207 iteration 003 T014 (FR-085): the product files that changed since the last review round, put on the decision
+    # that releases the sign-off, and whether the iteration is before a release. A file is left out only when the gate's own
+    # rule calls a change to it a record. What cannot be read is said, never left out in silence.
+    param([Parameter(Mandatory = $true)][string]$ProjectRoot, [Parameter(Mandatory = $true)]$Decision)
+    $value = { param([string]$Name) if ($null -ne $Decision.PSObject.Properties[$Name]) { [string]$Decision.$Name } else { '' } }
+    $campaignId = & $value 'campaign_id'; $featureId = & $value 'feature_id'; $current = & $value 'current_tree_id'
+    if (-not $campaignId -or -not $featureId -or -not $current) { return }
+    $store = Join-Path $ProjectRoot '.specrew/review/authority'
+    $changed = @(); $read = $true
+    try {
+        $reviewed = [string](Get-ReviewCampaignLoopState -StoreRoot $store -CampaignId $campaignId).last_spent_digest
+        $paths = Get-ReviewCampaignChangedPathsSinceResult -RepoRoot $ProjectRoot -ReviewedDigest $reviewed -CurrentDigest $current
+        if ($null -eq $paths -and $reviewed -cne $current) { $read = $false }
+        $changed = @($paths | Where-Object { $null -ne $_ -and
+                -not (Test-ReviewCampaignDeltaIsRecordsOnly -ChangedPaths @($_) -RepoRoot $ProjectRoot -FeatureId $featureId -ReviewedTree $reviewed -CurrentTree $current) })
+    }
+    catch { $read = $false }
+    $Decision | Add-Member -NotePropertyMembers ([ordered]@{ changed_since_review = [string[]]$changed; changed_since_review_read = $read }) -Force
+}
+
+function Get-ReviewCampaignSignoffUnreviewedLines {
+    # The fixes and the changed files no review round has seen, in the words of the packet file and of the review record.
+    [OutputType([string[]])]
+    param([Parameter(Mandatory = $true)]$Decision)
+    return [string[]]@(
+        if ($null -ne $Decision.PSObject.Properties['finding_items']) {
+            @($Decision.finding_items | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['state'] -and [string]$_.state -ceq 'fixed-not-reviewed' }) | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ }
+        }
+        if ($null -ne $Decision.PSObject.Properties['changed_since_review']) {
+            if (-not [bool]$Decision.changed_since_review_read) { 'Specrew could not read which files changed since the last review round.' }
+            elseif (@($Decision.changed_since_review).Count -gt 0) { 'Changed since the last review round, seen by no review: ' + (@($Decision.changed_since_review) -join ', ') }
+        }
+    )
+}
+
+function Update-ReviewCampaignSignoffRecordSection {
+    # Feature 207 iteration 003 T014 (FR-085): the review record names them too, as plain text in a section of its own at its
+    # end, outside the derived independent-review block. Written at the crossing with the listing; the same answer writes
+    # nothing, and a sign-off after a round that saw everything takes the section out again.
+    param([Parameter(Mandatory = $true)][string]$ProjectRoot, [Parameter(Mandatory = $true)]$Decision)
+    foreach ($required in @('feature_id', 'iteration_number', 'changed_since_review')) { if ($null -eq $Decision.PSObject.Properties[$required]) { return } }
+    $path = Join-Path $ProjectRoot ('specs/{0}/iterations/{1}/review.md' -f [string]$Decision.feature_id, [string]$Decision.iteration_number)
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    $before = [IO.File]::ReadAllText($path)
+    $newline = if ($before.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $heading = '## Fixed After the Last Review Round'
+    $text = [regex]::Replace($before, '(?ms)(\r?\n)*^' + [regex]::Escape($heading) + '[ \t]*\r?$.*?(?=^## |\z)', $newline + $newline).TrimEnd() + $newline
+    $lines = @(Get-ReviewCampaignSignoffUnreviewedLines -Decision $Decision)
+    if ($lines.Count -gt 0) {
+        $section = @('', $heading, '', 'Written by Specrew at the review sign-off. No review round has seen what is named here.', '') + @($lines | ForEach-Object { '- ' + ($_ -replace '\s+', ' ') })
+        $text += ($section -join $newline) + $newline
+    }
+    elseif ($before -cnotmatch ('(?m)^' + [regex]::Escape($heading))) { return }
+    if ($text -cne $before) { [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false)) }
+}
+
 function Get-ReviewCampaignSignoffLeftBehindLines {
     # Feature 207 iteration 003 T010 (FR-096): what the sign-off stop's packet names, from the decision that released it:
     # that the sign-off is partial, when it is, and each finding left behind, in the words of the sign-off listing.
@@ -118,8 +175,12 @@ function Get-ReviewCampaignSignoffLeftBehindLines {
         if ([string]$Decision.reason -ceq 'human-authorized-partial-override') {
             'This sign-off is partial: the last review does not cover the files as they are now.'
         }
+        if ([string]$Decision.reason -ceq 'fixed-after-the-round') {
+            'This iteration is not before a release, as its plan says, so no further review round was asked for. The next review starts with the fixes.'
+        }
         if ($null -ne $Decision.PSObject.Properties['finding_items']) { @($Decision.finding_items | Where-Object { $null -ne $_ }) | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ } }
         if ($null -ne $Decision.PSObject.Properties['decided_items']) { @($Decision.decided_items | Where-Object { $null -ne $_ }) | ForEach-Object { Format-ReviewCampaignSignoffDecidedLine -Item $_ } }
+        @(Get-ReviewCampaignSignoffUnreviewedLines -Decision $Decision | Where-Object { $_ -cnotmatch '^Fixed by the crew' })
     )
 }
 
@@ -151,6 +212,10 @@ function Write-ReviewCampaignSignoffListing {
             [pscustomobject][ordered]@{
                 kind = [string]$_.kind; finding_id = [string]$_.finding_id; title = [string]$_.title
                 location = [string]$_.location; severity = [string]$_.severity; demoted_from = [string]$_.demoted_from
+                # Feature 207 iteration 003 T014 (FR-085): 'fixed-not-reviewed' with the crew's commit, or empty.
+                state = $(if ($null -ne $_.PSObject.Properties['state']) { [string]$_.state } else { '' })
+                fix_commit = $(if ($null -ne $_.PSObject.Properties['fix_commit']) { [string]$_.fix_commit } else { '' })
+                fix_place_checkable = $(if ($null -ne $_.PSObject.Properties['fix_place_checkable']) { [bool]$_.fix_place_checkable } else { $true })
             }
         })
     # Feature 207 iteration 003 T009 (FR-094): what the human decided goes in a field of its own. An older deployed retro
@@ -174,6 +239,8 @@ function Write-ReviewCampaignSignoffListing {
         recorded_at    = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
         items          = $items
         decided        = $decided
+        # The product files no review round has seen; null when they could not be read.
+        changed_since_review = $(if ($null -ne $Decision.PSObject.Properties['changed_since_review'] -and [bool]$Decision.changed_since_review_read) { , [string[]]@($Decision.changed_since_review) } else { $null })
     }
     $json = ConvertTo-Json -InputObject $listing -Depth 8
     $path = Join-Path $iterationDirectory 'review-signoff-listing.json'
@@ -390,7 +457,9 @@ function Invoke-ContinuousCoReviewSignoffGateIfEnabled {
     # Feature 207 iteration 003 T010 (FR-096): and each finding the sign-off leaves behind, by name, for the same file.
     $script:ContinuousCoReviewSignoffLeftBehindLines = @()
     if ($decision.decision -ne 'block') {
+        Add-ReviewCampaignSignoffUnreviewed -ProjectRoot $ProjectRoot -Decision $decision
         Write-ReviewCampaignSignoffListing -ProjectRoot $ProjectRoot -Decision $decision
+        Update-ReviewCampaignSignoffRecordSection -ProjectRoot $ProjectRoot -Decision $decision
         $script:ContinuousCoReviewSignoffLeftBehindLines = @(Get-ReviewCampaignSignoffLeftBehindLines -Decision $decision)
         try {
             $closureCampaign = if ($decision.PSObject.Properties['campaign_id']) { [string]$decision.campaign_id } else { '' }

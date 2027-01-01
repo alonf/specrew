@@ -2810,10 +2810,16 @@ function Get-ReviewCampaignSignoffFindings {
             location = [string](& $where $f); severity = $Severity; demoted_from = $From
         } }
     $items = [Collections.Generic.List[object]]::new()
+    $projectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($StoreRoot))))
+    $fixes = @(Get-ReviewCampaignFindingFixes -RepoRoot $projectRoot -StoreRoot $StoreRoot -CampaignId $CampaignId)
     foreach ($open in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
         $entry = & $item 'not-covered' $open ([string]$open.severity) ''
         $again = Format-ReviewCampaignReportedAgainText -Finding $open
         if ($again) { $entry | Add-Member -NotePropertyName note -NotePropertyValue $again }
+        # Feature 207 iteration 003 T014 (FR-085): THE THIRD STATE, fixed by the crew and not reviewed. The kind stays
+        # not-covered, which is true and which an older deployed retro scaffold can read; the state says which of the two it is.
+        $fix = @($fixes | Where-Object { Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right ([string]$open.finding_id) }) | Select-Object -First 1
+        if ($null -ne $fix) { $entry | Add-Member -NotePropertyMembers ([ordered]@{ state = 'fixed-not-reviewed'; fix_commit = [string]$fix.commit_id; fix_place_checkable = [bool]$fix.place_checkable }) }
         $items.Add($entry) | Out-Null
     }
     foreach ($other in @(Get-ReviewCampaignStopOtherFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
@@ -2874,6 +2880,11 @@ function Format-ReviewCampaignSignoffFindingLine {
     if ($null -ne $noteProperty -and -not [string]::IsNullOrWhiteSpace([string]$noteProperty.Value)) { $at += ' - ' + [string]$noteProperty.Value }
     switch -CaseSensitive ([string]$Item.kind) {
         'not-covered' {
+            $stateProperty = $Item.PSObject.Properties['state']
+            if ($null -ne $stateProperty -and [string]$stateProperty.Value -ceq 'fixed-not-reviewed') {
+                return ('Fixed by the crew, not reviewed: {0} ({1}) {2}{3} - commit {4}{5}' -f [string]$Item.finding_id, [string]$Item.severity, [string]$Item.title, $at, ([string]$Item.fix_commit).Substring(0, 10),
+                    $(if ([bool]$Item.fix_place_checkable) { '' } else { ' (claimed by the crew, place not checkable)' }))
+            }
             # Feature 203 T022: a finding the human accepted at the stop is still not fixed, so it stays not covered; the line
             # says the human answered it, so the sign-off does not read as if the stop had been ignored.
             $acceptedFlag = $Item.PSObject.Properties['accepted']
