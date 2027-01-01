@@ -134,7 +134,7 @@ function Write-ReviewAuthorityImmutableFact {
             'ReviewCampaign', 'ReviewRun', 'ReviewInvocation', 'ReviewerCandidate', 'ReviewResult',
             'GrantFact', 'ReservationFact', 'SpendFact', 'ReleaseFact', 'ClaimFact', 'HumanDispositionFact', 'RecoveryFact',
             'ReviewFinalizationFact', 'PendingPauseFact', 'PauseDecisionFact', 'RoundBudgetResetFact', 'BudgetGrantFact', 'AllowedReviewerFact',
-            'FindingDispositionFact'
+            'FindingDispositionFact', 'FindingFixFact'
         )][string]$ContractName,
         [string]$ExpectedCampaignId,
         [string]$ExpectedRunId,
@@ -202,7 +202,7 @@ function Read-ReviewAuthorityFactFile {
             'ReviewCampaign', 'ReviewRun', 'ReviewInvocation', 'ReviewerCandidate', 'ReviewResult',
             'GrantFact', 'ReservationFact', 'SpendFact', 'ReleaseFact', 'ClaimFact', 'HumanDispositionFact', 'RecoveryFact',
             'ReviewFinalizationFact', 'PendingPauseFact', 'PauseDecisionFact', 'RoundBudgetResetFact', 'BudgetGrantFact', 'AllowedReviewerFact',
-            'FindingDispositionFact'
+            'FindingDispositionFact', 'FindingFixFact'
         )][string]$ContractName,
         [AllowEmptyString()][string]$ExpectedCampaignId = '',
         [AllowEmptyString()][string]$ExpectedRunId = '',

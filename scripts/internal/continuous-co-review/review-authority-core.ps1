@@ -528,7 +528,7 @@ function Test-ReviewAuthorityContractObject {
             'ReviewCampaign', 'ReviewRun', 'ReviewInvocation', 'ReviewerCandidate', 'ReviewResult',
             'GrantFact', 'ReservationFact', 'SpendFact', 'ReleaseFact', 'ClaimFact', 'HumanDispositionFact', 'RecoveryFact',
             'ReviewFinalizationFact', 'PendingPauseFact', 'PauseDecisionFact', 'RoundBudgetResetFact', 'BudgetGrantFact', 'AllowedReviewerFact',
-            'FindingDispositionFact'
+            'FindingDispositionFact', 'FindingFixFact'
         )][string]$ContractName,
         [Parameter(Mandatory)]$InputObject,
         [string]$ExpectedCampaignId,
@@ -552,6 +552,9 @@ function Test-ReviewAuthorityContractObject {
         # Feature 203 T008 step (iii) (FR-011): the human's typed `defer finding <id> to <destination>`, `drop finding <id>` or
         # `fix finding <id>` for one open finding. Defer and drop close it; fix keeps it open for the crew.
         'FindingDispositionFact' { @('schema_version', 'fact_type', 'campaign_id', 'finding_key', 'answer', 'argument', 'authority_kind', 'authorization_ref', 'observed_at', 'turn_identity') }
+        # Feature 207 iteration 003 T013 (FR-084): the commit the crew says fixed a finding after the round run_id. A crew fact:
+        # it closes nothing by itself. place says whether Specrew saw a change at the finding's place.
+        'FindingFixFact' { @('schema_version', 'fact_type', 'campaign_id', 'run_id', 'finding_id', 'commit_id', 'reviewed_tree', 'place', 'authority_kind', 'observed_at') }
         # Feature 203 T007 (FR-003): the review budget, snapshotted from the plan when the before-implement verdict is recorded.
         'BudgetGrantFact' { @(
             'schema_version', 'fact_type', 'campaign_id', 'grant_id', 'budget_total', 'host_order', 'host_order_stated',
@@ -809,6 +812,15 @@ function Test-ReviewAuthorityContractObject {
             }
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'authority_kind' -Errors $errors -MaxLength 16 -Enum @('human')
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'authorization_ref' -Errors $errors -MaxLength 256
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
+        }
+        'FindingFixFact' {
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'fact_type' -Errors $errors -MaxLength 16 -Enum @('finding-fix')
+            Test-ReviewAuthorityIdField -Object $InputObject -Name 'finding_id' -Kind finding -Errors $errors
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'commit_id' -Errors $errors -MaxLength 64
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'reviewed_tree' -Errors $errors -MaxLength 64
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'place' -Errors $errors -MaxLength 16 -Enum @('changed', 'not-checkable')
+            Test-ReviewAuthorityStringField -Object $InputObject -Name 'authority_kind' -Errors $errors -MaxLength 16 -Enum @('crew')
             Test-ReviewAuthorityStringField -Object $InputObject -Name 'observed_at' -Errors $errors -MaxLength 64
         }
         'RecoveryFact' {

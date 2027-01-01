@@ -2113,7 +2113,8 @@ function Format-ReviewCampaignRoundFindingLine {
     param([Parameter(Mandatory)]$Finding, [AllowNull()][System.Collections.IDictionary]$ReportedAgain = $null)
     $id = [string](Get-ReviewAuthorityProperty -Object $Finding -Name 'finding_id')
     $again = if ($null -ne $ReportedAgain -and $ReportedAgain.Contains($id)) { [string]$ReportedAgain[$id].text + '. ' } else { '' }
-    return ('  [{0}] {1}{2}: {3}' -f [string]$Finding.severity, $again, [string]$Finding.title, [string]$Finding.description)
+    # The id is what --record-fix, --dispute and the human's typed lines name (T013).
+    return ('  [{0}] {1} {2}{3}: {4}' -f [string]$Finding.severity, $id, $again, [string]$Finding.title, [string]$Finding.description)
 }
 
 function Get-ReviewCampaignTypedClosureLine {
@@ -2883,6 +2884,116 @@ function Get-ReviewCampaignSignoffFindingLines {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
     return @(@(Get-ReviewCampaignSignoffFindings -StoreRoot $StoreRoot -CampaignId $CampaignId) | ForEach-Object { Format-ReviewCampaignSignoffFindingLine -Item $_ })
+}
+
+function Get-ReviewCampaignFindingFixBase {
+    # The review a fix of this open finding has to follow: the newest run that brought back a complete review, or the run
+    # that reported the finding when that is newer. Its tree is what the fix is compared with.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [Parameter(Mandatory)]$Finding)
+    return @(Get-ReviewAuthorityCampaignRunResults -StoreRoot $StoreRoot -CampaignId $CampaignId |
+            Where-Object { (Test-ReviewResultSpendsRound -Result $_) -or [string](Get-ReviewAuthorityProperty -Object $_ -Name 'run_id') -ceq [string]$Finding.run_id } |
+            Sort-Object -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'started_at') -FieldName 'review-result.started_at' } |
+            Select-Object -Last 1)
+}
+
+function Test-ReviewFindingFixCommit {
+    # Feature 207 iteration 003 T013 (FR-084): what Specrew can check of a fix the crew names. The commit is in the history of
+    # the files as they are, and a path at the finding's place differs from the reviewed tree, in that commit and still now.
+    # A place that names no path git tracks, in the reviewed tree or in the commit, cannot be checked: place not-checkable.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [AllowNull()]$Location, [Parameter(Mandatory)][string]$CommitId, [Parameter(Mandatory)][string]$ReviewedTree)
+    $no = { param([string]$Reason, [string[]]$Paths = @()) [pscustomobject]@{ valid = $false; reason = $Reason; place = ''; paths = $Paths } }
+    $null = & git -C $RepoRoot merge-base --is-ancestor $CommitId HEAD 2>$null
+    if ($LASTEXITCODE -ne 0) { return (& $no 'commit-not-in-history') }
+    $fixedTree = [string](& git -C $RepoRoot rev-parse --verify --quiet ($CommitId + '^{tree}') 2>$null)
+    $headTree = [string](& git -C $RepoRoot rev-parse --verify --quiet 'HEAD^{tree}' 2>$null)
+    $paths = [string[]]@(@((Get-ReviewFindingPlacePaths -ProjectRoot $RepoRoot -Location $Location -TreeId $ReviewedTree).paths) +
+        @((Get-ReviewFindingPlacePaths -ProjectRoot $RepoRoot -Location $Location -TreeId $fixedTree).paths) | Where-Object { $_ } | Select-Object -Unique)
+    if ($paths.Count -eq 0) { return [pscustomobject]@{ valid = $true; reason = ''; place = 'not-checkable'; paths = $paths } }
+    foreach ($path in $paths) {
+        $reviewed = Get-ReviewTreeObjectId -ProjectRoot $RepoRoot -TreeId $ReviewedTree -Path $path
+        if ($reviewed -cne (Get-ReviewTreeObjectId -ProjectRoot $RepoRoot -TreeId $fixedTree -Path $path) -and
+            $reviewed -cne (Get-ReviewTreeObjectId -ProjectRoot $RepoRoot -TreeId $headTree -Path $path)) {
+            return [pscustomobject]@{ valid = $true; reason = ''; place = 'changed'; paths = $paths }
+        }
+    }
+    return (& $no 'place-unchanged' $paths)
+}
+
+function Add-ReviewCampaignFindingFix {
+    # Feature 207 iteration 003 T013 (FR-084): THE ONE WRITER of a recorded fix, for `specrew review --record-fix <finding-id>
+    # --commit <commit>`. It closes no finding: a round or the human does that. A refusal says why and writes nothing. The same
+    # finding, round and commit give one fact, however often they are recorded.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
+        [AllowEmptyString()][string]$FindingId = '', [AllowEmptyString()][string]$Commit = '',
+        [string]$ObservedAt = ([DateTimeOffset]::UtcNow.ToString('o'))
+    )
+    $refuse = { param([string]$Reason, [string]$Message) [pscustomobject]@{ written = $false; reason = $Reason; message = ($Message + ' Nothing was recorded.'); fact = $null } }
+    $FindingId = ([string]$FindingId).Trim(); $Commit = ([string]$Commit).Trim()
+    if ($FindingId -eq '' -or $Commit -eq '') { return (& $refuse 'finding-and-commit-required' 'A recorded fix names the finding and the commit that fixed it: --record-fix <finding-id> --commit <commit>.') }
+    $finding = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right $FindingId }) | Select-Object -First 1
+    if ($null -eq $finding) {
+        $why = Get-ReviewCampaignNotOpenFindingExplanation -StoreRoot $StoreRoot -CampaignId $CampaignId -FindingId $FindingId -Action fix
+        return (& $refuse $why.reason $why.sentence)
+    }
+    $commitId = if ($Commit.StartsWith('-')) { '' } else { [string](& git -C $RepoRoot rev-parse --verify --quiet ($Commit + '^{commit}') 2>$null) }
+    if ([string]::IsNullOrWhiteSpace($commitId)) { return (& $refuse 'commit-unknown' ('This project has no commit {0}.' -f $Commit)) }
+    $base = Get-ReviewCampaignFindingFixBase -StoreRoot $StoreRoot -CampaignId $CampaignId -Finding $finding
+    $tree = [string](Get-ReviewAuthorityProperty -Object $base -Name 'target_digest')
+    $check = Test-ReviewFindingFixCommit -RepoRoot $RepoRoot -Location $finding.location -CommitId $commitId -ReviewedTree $tree
+    $short = $commitId.Substring(0, 10)
+    if (-not $check.valid) {
+        $sentence = if ($check.reason -ceq 'commit-not-in-history') { 'Commit {0} is not in the history of the files as they are now.' -f $short }
+        else { 'Nothing at the place of finding {0} ({1}) is different from what the last review saw, in commit {2} or in the files as they are now.' -f $FindingId, ($check.paths -join ', '), $short }
+        return (& $refuse $check.reason $sentence)
+    }
+    $runId = [string](Get-ReviewAuthorityProperty -Object $base -Name 'run_id')
+    $message = 'Recorded: finding {0} is fixed by commit {1}{2}. No review round has seen it yet.' -f $FindingId, $short, $(if ($check.place -ceq 'not-checkable') { ' (claimed by the crew, place not checkable)' } else { '' })
+    $token = Get-ReviewCampaignStableToken -Value ('{0}/{1}/{2}' -f $runId, $FindingId, $commitId) -Length 20
+    $relative = (Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + "/finding-fixes/fix-$token.json"
+    $path = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath $relative
+    if ([IO.File]::Exists($path)) {
+        return [pscustomobject]@{ written = $true; reason = 'already-recorded'; message = $message; fact = (Read-ReviewAuthorityFactFile -Path $path -ContractName FindingFixFact -ExpectedCampaignId $CampaignId) }
+    }
+    $fact = [pscustomobject][ordered]@{
+        schema_version = '1.0'; fact_type = 'finding-fix'; campaign_id = $CampaignId; run_id = $runId; finding_id = $FindingId
+        commit_id = $commitId; reviewed_tree = $tree; place = $check.place; authority_kind = 'crew'; observed_at = $ObservedAt
+    }
+    $null = Write-ReviewAuthorityImmutableFact -StoreRoot $StoreRoot -RelativePath $relative -Fact $fact -ContractName FindingFixFact -ExpectedCampaignId $CampaignId
+    return [pscustomobject]@{ written = $true; reason = 'recorded'; message = $message; fact = $fact }
+}
+
+function Get-ReviewCampaignFindingFixes {
+    # Feature 207 iteration 003 T013 (FR-084): THE ONE READER of the recorded fixes that count now: the newest one for each
+    # finding still open, recorded after the newest review of it, and still true of the files as they are. A later round
+    # answers a recorded fix, so it ends the record. What was checked when it was written is checked again here.
+    [OutputType([object[]])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $directory = Get-ReviewAuthorityStorePath -StoreRoot $StoreRoot -RelativePath ((Get-ReviewAuthorityCampaignRelativeRoot -CampaignId $CampaignId) + '/finding-fixes')
+    if (-not [IO.Directory]::Exists($directory)) { return @() }
+    $facts = @(foreach ($file in [IO.Directory]::EnumerateFiles($directory, '*.json', [IO.SearchOption]::TopDirectoryOnly)) { Read-ReviewAuthorityFactFile -Path $file -ContractName FindingFixFact -ExpectedCampaignId $CampaignId })
+    if ($facts.Count -eq 0) { return @() }
+    $facts = @($facts | Sort-Object -Descending -Property { ConvertTo-ReviewAuthorityTimestamp -Value (Get-ReviewAuthorityProperty -Object $_ -Name 'observed_at') -FieldName 'finding-fix.observed_at' })
+    return @(foreach ($finding in @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId)) {
+            $mine = @($facts | Where-Object { Test-ReviewCampaignFindingIdEquals -Left ([string]$_.finding_id) -Right ([string]$finding.finding_id) })
+            if ($mine.Count -eq 0) { continue }
+            $base = Get-ReviewCampaignFindingFixBase -StoreRoot $StoreRoot -CampaignId $CampaignId -Finding $finding
+            $tree = [string](Get-ReviewAuthorityProperty -Object $base -Name 'target_digest')
+            foreach ($fact in @($mine | Where-Object { [string]$_.run_id -ceq [string](Get-ReviewAuthorityProperty -Object $base -Name 'run_id') })) {
+                $check = Test-ReviewFindingFixCommit -RepoRoot $RepoRoot -Location $finding.location -CommitId ([string]$fact.commit_id) -ReviewedTree $tree
+                if (-not $check.valid) { continue }
+                [pscustomobject][ordered]@{
+                    finding_id = [string]$finding.finding_id; finding_key = [string]$finding.finding_key; severity = [string]$finding.severity; title = [string]$finding.title
+                    location = $finding.location; run_id = [string]$fact.run_id; commit_id = [string]$fact.commit_id; reviewed_tree = $tree
+                    place_checkable = ($check.place -ceq 'changed'); paths = $check.paths
+                }
+                break
+            }
+        })
 }
 
 function Add-ReviewCampaignCrewStop {

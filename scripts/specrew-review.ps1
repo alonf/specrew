@@ -41,6 +41,11 @@ param(
     [string]$DeferTo,
     [Alias('ask')]
     [string]$AskText,
+    # Feature 207 iteration 003 T013 (FR-084): the crew records the commit that fixed an open finding.
+    [Alias('record-fix')]
+    [string]$RecordFixFinding,
+    [Alias('commit')]
+    [string]$RecordFixCommit,
     [Alias('code-writer-host')]
     [string]$CodeWriterHost,
     [Alias('fallback-policy')]
@@ -175,6 +180,10 @@ Options:
                          Raise a review stop: the crew proposes to defer an open finding (with --to)
   --to <destination>     The backlog item or iteration a proposed deferral would move the finding to
   --ask <question>       Raise a review stop that asks the human for a judgment call
+  --record-fix <finding-id>
+                         Record the commit that fixed an open finding (with --commit). It closes nothing:
+                         the next review round confirms it
+  --commit <commit>      The commit that fixed the finding named by --record-fix
   --authorization-ref    With --host, records that reviewer host as authorized, under your own label
                          (who authorized it). It never pays for a round: the review budget
                          approved with the implementation does.
@@ -239,6 +248,8 @@ function Convert-UnixStyleArguments {
         ProposeDeferFinding = $null
         DeferTo         = $null
         AskText         = $null
+        RecordFixFinding = $null
+        RecordFixCommit = $null
         CodeWriterHost  = $null
         TimeoutSeconds  = 0
         FallbackPolicy  = 'none'
@@ -263,7 +274,7 @@ function Convert-UnixStyleArguments {
     for ($index = 0; $index -lt $CliArgs.Count; $index++) {
         $argument = $CliArgs[$index]
         switch -Regex ($argument) {
-            '^--(?<name>baseline-ref|trunk|checkpoint-id|run-id|reconcile-run|host|model|effort|authorization-ref|code-writer-host|fallback-policy|reviewer-config|schema-root|run-root|timeout-seconds|design-context-ref|allowed-path|forbidden-path|exclude-path|remediate|scope|fix-evidence-ref|dispute|reason|propose-defer|to|ask)(?:=(?<value>.+))?$' {
+            '^--(?<name>baseline-ref|trunk|checkpoint-id|run-id|reconcile-run|host|model|effort|authorization-ref|code-writer-host|fallback-policy|reviewer-config|schema-root|run-root|timeout-seconds|design-context-ref|allowed-path|forbidden-path|exclude-path|remediate|scope|fix-evidence-ref|dispute|reason|propose-defer|to|ask|record-fix|commit)(?:=(?<value>.+))?$' {
                 $name = $Matches['name']
                 $value = $Matches['value']
                 if ([string]::IsNullOrWhiteSpace($value)) {
@@ -296,6 +307,8 @@ function Convert-UnixStyleArguments {
                     'propose-defer' { $result.ProposeDeferFinding = $value }
                     'to' { $result.DeferTo = $value }
                     'ask' { $result.AskText = $value }
+                    'record-fix' { $result.RecordFixFinding = $value }
+                    'commit' { $result.RecordFixCommit = $value }
                     'design-context-ref' { $result.DesignContextRefs = @($result.DesignContextRefs) + @($value) }
                     'allowed-path' { $result.AllowedPaths = @($result.AllowedPaths) + @($value) }
                     'forbidden-path' { $result.ForbiddenPaths = @($result.ForbiddenPaths) + @($value) }
@@ -792,6 +805,8 @@ if ($PSBoundParameters.ContainsKey('DisputeReason')) { $parsedArgs.DisputeReason
 if ($PSBoundParameters.ContainsKey('ProposeDeferFinding')) { $parsedArgs.ProposeDeferFinding = $ProposeDeferFinding }
 if ($PSBoundParameters.ContainsKey('DeferTo')) { $parsedArgs.DeferTo = $DeferTo }
 if ($PSBoundParameters.ContainsKey('AskText')) { $parsedArgs.AskText = $AskText }
+if ($PSBoundParameters.ContainsKey('RecordFixFinding')) { $parsedArgs.RecordFixFinding = $RecordFixFinding }
+if ($PSBoundParameters.ContainsKey('RecordFixCommit')) { $parsedArgs.RecordFixCommit = $RecordFixCommit }
 if (-not [string]::IsNullOrWhiteSpace($CodeWriterHost)) { $parsedArgs.CodeWriterHost = $CodeWriterHost }
 if (-not [string]::IsNullOrWhiteSpace($FallbackPolicy)) { $parsedArgs.FallbackPolicy = $FallbackPolicy }
 if (-not [string]::IsNullOrWhiteSpace($ReviewerConfigPath)) { $parsedArgs.ReviewerConfigPath = $ReviewerConfigPath }
@@ -846,7 +861,8 @@ $crewStopKinds = @(@(
         $(if ($null -ne $parsedArgs.ProposeDeferFinding) { 'propose-defer' })
         $(if ($null -ne $parsedArgs.AskText) { 'ask' })
     ) | Where-Object { $_ })
-$requiresReviewEngine = $Live -or ($crewStopKinds.Count -gt 0) -or
+$recordsFix = $null -ne $parsedArgs.RecordFixFinding -or $null -ne $parsedArgs.RecordFixCommit
+$requiresReviewEngine = $Live -or ($crewStopKinds.Count -gt 0) -or $recordsFix -or
     (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.ReconcileRunId)) -or
     (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.AckDegradedRunId)) -or
     (-not [string]::IsNullOrWhiteSpace([string]$parsedArgs.Remediate))
@@ -939,6 +955,21 @@ if ($crewStopKinds.Count -gt 0) {
             foreach ($line in @($raised.surface)) { Write-Host $line }
         }
         exit 0
+    }
+    catch { Write-Error $_.Exception.Message; exit 1 }
+}
+
+# Feature 207 iteration 003 T013 (FR-084): THE CREW RECORDS A FIX, then the command exits. It names an open finding and the
+# commit that fixed it; Specrew checks what it can, stores one fact and closes nothing. It launches nothing and spends nothing.
+if ($recordsFix) {
+    try {
+        . (Join-Path $reviewEngineRoot '_load.ps1')
+        $fixIdentity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $resolvedProjectPath -FeatureId ([string]$FeatureId) -IterationNumber ([string]$IterationNumber) -RunId 'run-crew-probe'
+        $recordedFix = Add-ReviewCampaignFindingFix -RepoRoot $resolvedProjectPath -StoreRoot (Join-Path $resolvedProjectPath '.specrew/review/authority') -CampaignId ([string]$fixIdentity.campaign_id) `
+            -FindingId ([string]$parsedArgs.RecordFixFinding) -Commit ([string]$parsedArgs.RecordFixCommit)
+        if ($Json) { $recordedFix | ConvertTo-Json -Depth 12 }
+        else { Write-Host ([string]$recordedFix.message) -ForegroundColor $(if ([bool]$recordedFix.written) { 'Green' } else { 'Yellow' }) }
+        exit $(if ([bool]$recordedFix.written) { 0 } else { 1 })
     }
     catch { Write-Error $_.Exception.Message; exit 1 }
 }
