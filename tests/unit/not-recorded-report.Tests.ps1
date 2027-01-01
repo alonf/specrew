@@ -17,7 +17,9 @@
 # dispatcher's visible field (case 8); keep the line as context only on a host with no visible field (case 9); block more
 # than once for one line (case 9); stop the turn's end for a line that was written, or lose it (cases 9b to 9g); let a line
 # that was not written pass without a stop (case 9c); tell a boundary already approved to send it again (case 10); write the old confirmation or
-# accept the new one without its turn (case 11); say "the reason you gave" (case 11); throw a launcher refusal (case 12).
+# accept the new one without its turn (case 11); say "the reason you gave" (case 11); throw a launcher refusal (case 12);
+# quote the typed phrase in a sentence any other way than in single quotes, or add a sentence the list does not hold (case 13);
+# say the not-yet-checked note again at a later hook run (case 13b).
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -338,6 +340,96 @@ try {
     $launcher = [regex]::Match($deploy, '(?s)function Install-ProjectHookLauncher \{.*?\n\}').Value
     Assert-True ($pinText -match '__REFUSAL__' -and $pinText -notmatch 'throw ''__' -and $pinText -match '\[Console\]::Error\.WriteLine\(''__REFUSAL__''\); exit 1') 'the pin refusals write plain text and exit 1'
     Assert-True ($launcher -match 'could not find its hook dispatcher' -and $launcher -notmatch 'throw "Specrew dispatcher not found') 'the project launcher''s missing-dispatcher refusal too'
+
+    Write-Host 'Case 13 (003 T028, DRIFT-024): every sentence of the not-recorded journal is one the dispatcher takes as delivered'
+    # The store marks a line as said when it composes it. The dispatcher then decides whether the line reached the human by
+    # looking, in what it delivered, for the typed phrase in single quotes; a line it does not find is put back and said again
+    # at the next message and the next turn end. A sentence that quotes the phrase any other way is therefore said for ever.
+    # A census: the list below is held against the store's own function, so a sentence added there is held by this case too.
+    $storeAst13 = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'scripts\internal\bootstrap\HumanAuthorityStore.ps1'), [ref]$null, [ref]$null)
+    $disclosure13 = @($storeAst13.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-SpecrewAuthorityNotRecordedDisclosure' }, $true))[0]
+    $chain13 = @($disclosure13.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] }, $true) | Sort-Object { $_.Clauses.Count } -Descending)[0]
+    $branches13 = $chain13.Clauses.Count + $(if ($null -ne $chain13.ElseClause) { 1 } else { 0 })
+    $named13 = @($chain13.FindAll({ param($n) $n -is [System.Management.Automation.Language.BinaryExpressionAst] -and $n.Operator -eq 'Ceq' -and $n.Left.Extent.Text -match '(?i)(\$reason|\$row\.reason)$' -and $n.Right -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) |
+            ForEach-Object { [string]$_.Right.Value } | Sort-Object -Unique)
+    $dispatcherAst13 = [System.Management.Automation.Language.Parser]::ParseFile($dispatcherSource, [ref]$null, [ref]$null)
+    foreach ($fn13 in $dispatcherAst13.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in @('Restore-DispatcherUndeliveredNotRecordedLine', 'ConvertTo-DispatcherInstant', 'Write-DispatcherWarn') }, $true)) {
+        . ([scriptblock]::Create($fn13.Extent.Text))
+    }
+    $script:Banner = '[nrr]'
+    $item13 = 'defer task T002 to beta45'
+    $sentences13 = @(
+        @{ Kind = 'item-deferral'; Reason = 'item-deferral-not-yet-checked'; Retype = $item13; Typed = $item13; Detail = '' }
+        @{ Kind = 'item-deferral'; Reason = 'item-deferral-recorded'; Retype = 'defer task T003 to beta45'; Typed = 'defer task T003 to beta45'; Detail = 'task T003 of iteration 003 is deferred to beta45, by decision D-1 in .squad/decisions.md.' }
+        @{ Kind = 'item-deferral'; Reason = 'missing-destination'; Retype = 'defer task T004 to <destination>'; Typed = 'defer task T004'; Detail = '' }
+        @{ Kind = 'item-deferral'; Reason = 'item-deferral-refused'; Retype = 'defer task T005 to beta45'; Typed = 'defer task T005 to beta45'; Detail = 'Specrew could not confirm the line (x), so nothing was deferred.' }
+        @{ Kind = 'stop-answer'; Reason = 'form-unreadable'; Retype = 'approved for plan'; Typed = 'approved for plan'; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'no-stop-waiting'; Retype = 'stop the review here'; Typed = 'stop the review here'; Detail = '' }
+        @{ Kind = 'allowance-reset'; Reason = 'no-pending-crossing'; Retype = 'approved for allowance reset'; Typed = 'approved for allowance reset'; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'retired-act'; Retype = 'abandon this review campaign'; Typed = 'abandon this review campaign'; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'retired-act'; Retype = 'approved for review round'; Typed = 'approved for review round'; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'missing-destination'; Retype = 'defer finding finding-1 to <destination>'; Typed = 'defer finding finding-1'; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'no-writer'; Retype = 'accept the residual risk'; Typed = 'accept the residual risk'; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'no-identity'; Retype = 'approved for tasks'; Typed = 'approved for tasks'; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'not-saved'; Retype = 'approved for review-signoff'; Typed = ''; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'not-taken'; Retype = 'approved for retro'; Typed = ''; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'origin-unconfirmed'; Retype = 'approved for before-implement'; Typed = ''; Detail = '' }
+        @{ Kind = 'stop-answer'; Reason = 'message-hook-did-not-record'; Retype = 'approved for iteration-closeout'; Typed = ''; Detail = '' }
+    )
+    $listed13 = @($sentences13 | ForEach-Object { [string]$_.Reason } | Sort-Object -Unique)
+    $unlisted13 = @($named13 | Where-Object { $_ -cnotin $listed13 })
+    Assert-True ($named13.Count -ge 12 -and $unlisted13.Count -eq 0) ("every reason the store's function names has a sentence in the list (named: {0}; not listed: {1})" -f $named13.Count, $(if ($unlisted13.Count) { $unlisted13 -join ', ' } else { 'none' }))
+    Assert-True ($branches13 -eq $sentences13.Count) ("the list has one sentence for each branch of the store's function (branches: {0}; listed: {1})" -f $branches13, $sentences13.Count)
+    $r13 = New-ReportFixture
+    $journal13 = Join-Path $r13 '.specrew\runtime\authority-capture-drops.jsonl'
+    $base13 = [DateTimeOffset]::UtcNow.AddMinutes(-10)
+    for ($i13 = 0; $i13 -lt $sentences13.Count; $i13++) {
+        $s13 = $sentences13[$i13]
+        $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $r13 -Shape ([pscustomobject]@{ Kind = [string]$s13.Kind; Retype = [string]$s13.Retype }) -EntryKey ('census-{0:d2}' -f $i13) -HostKind claude -SessionId 'nrr-census' `
+            -Reason ([string]$s13.Reason) -Typed ([string]$s13.Typed) -Detail ([string]$s13.Detail) -NowUtc $base13.ToString('o') 2>$null
+    }
+    $said13 = ''
+    try { $said13 = [string](Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $r13 -HostKind claude -SessionId 'nrr-census' -NowUtc $base13.AddSeconds(2).ToString('o')) } catch { $said13 = 'THREW: ' + $_.Exception.Message }
+    $lines13 = @($said13 -split "`n" | Where-Object { $_.Trim() })
+    Assert-True ($lines13.Count -eq $sentences13.Count -and @($lines13 | Sort-Object -Unique).Count -eq $sentences13.Count) ("each is said, in words of its own (lines: {0} of {1}; different: {2})" -f $lines13.Count, $sentences13.Count, @($lines13 | Sort-Object -Unique).Count)
+    $script:DispatcherStartedUtc = $base13.AddSeconds(1)
+    $script:DispatcherNotRecordedReconciled = $false
+    $script:DispatcherOutputWithheldThisFire = $false
+    Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $r13 -SessionId 'nrr-census' -DeliveredPayload $said13 2>$null
+    $putBack13 = @([IO.File]::ReadAllLines($journal13) | Where-Object { $_ -match 'not-recorded-undelivered' } | ForEach-Object { [string]($_ | ConvertFrom-Json).entry_key } | Sort-Object)
+    $putBackWhat13 = @($putBack13 | ForEach-Object { $n13 = [int]($_ -replace '^census-', ''); '{0}/{1}' -f [string]$sentences13[$n13].Kind, [string]$sentences13[$n13].Reason })
+    Assert-True ($putBack13.Count -eq 0) ("delivered as composed, none is taken for undelivered and put back (put back: {0})" -f $(if ($putBack13.Count) { $putBackWhat13 -join ', ' } else { 'none' }))
+    $script:DispatcherStartedUtc = $base13.AddSeconds(1)
+    $script:DispatcherNotRecordedReconciled = $false
+    $r13w = New-ReportFixture
+    $journal13w = Join-Path $r13w '.specrew\runtime\authority-capture-drops.jsonl'
+    foreach ($s13 in $sentences13) {
+        $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $r13w -Shape ([pscustomobject]@{ Kind = [string]$s13.Kind; Retype = [string]$s13.Retype }) -EntryKey ('withheld-' + [string]$s13.Reason + '-' + [string]$s13.Retype) -HostKind claude -SessionId 'nrr-census' `
+            -Reason ([string]$s13.Reason) -Typed ([string]$s13.Typed) -Detail ([string]$s13.Detail) -NowUtc $base13.ToString('o') 2>$null
+    }
+    $null = Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $r13w -HostKind claude -SessionId 'nrr-census' -NowUtc $base13.AddSeconds(2).ToString('o')
+    Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $r13w -SessionId 'nrr-census' -DeliveredPayload '' 2>$null
+    $putBack13w = @([IO.File]::ReadAllLines($journal13w) | Where-Object { $_ -match 'not-recorded-undelivered' })
+    Assert-True ($putBack13w.Count -eq $sentences13.Count) ("and the same test does put every one of them back when nothing was delivered (put back: {0} of {1})" -f $putBack13w.Count, $sentences13.Count)
+
+    Write-Host 'Case 13b (003 T028, DRIFT-024): the not-yet-checked note is said once across a turn end, the next message and the next turn end'
+    $r13b = New-ReportFixture
+    $null = Write-SpecrewAuthorityNotRecordedReport -ProjectRoot $r13b -Shape ([pscustomobject]@{ Kind = 'item-deferral'; Retype = $item13 }) -EntryKey 'item-deferral-waiting:a.json' -HostKind claude -SessionId 'nrr-census' `
+        -Reason 'item-deferral-not-yet-checked' -Typed $item13 -NowUtc $base13.ToString('o') 2>$null
+    $shown13b = @(foreach ($fire13b in 1..3) {
+            # One hook run: it starts, the store composes what it has to say and marks it said, the dispatcher delivers that
+            # and then puts back whatever it does not find in what it delivered.
+            $script:DispatcherStartedUtc = $base13.AddSeconds(10 * $fire13b)
+            $script:DispatcherNotRecordedReconciled = $false
+            $script:DispatcherOutputWithheldThisFire = $false
+            $line13b = ''
+            try { $line13b = [string](Get-SpecrewAuthorityNotRecordedDisclosure -ProjectRoot $r13b -HostKind claude -SessionId 'nrr-census' -NowUtc $base13.AddSeconds(10 * $fire13b + 1).ToString('o')) } catch { $line13b = 'THREW: ' + $_.Exception.Message }
+            Restore-DispatcherUndeliveredNotRecordedLine -ProjectRoot $r13b -SessionId 'nrr-census' -DeliveredPayload $line13b 2>$null
+            $line13b
+        })
+    $notYet13b = "Specrew has not yet checked your line '" + $item13 + "': this conversation is long and the check did not finish in time. Nothing is deferred yet, and nothing you wrote is lost. Specrew tries again by itself; there is nothing for you to do now."
+    Assert-True ($shown13b[0] -ceq $notYet13b) ("the first of the three runs says it, in the sentence as ruled (said: '{0}')" -f $shown13b[0])
+    Assert-True ([string]::IsNullOrEmpty($shown13b[1]) -and [string]::IsNullOrEmpty($shown13b[2])) ("and the two runs after it say nothing (second: '{0}'; third: '{1}')" -f $shown13b[1], $shown13b[2])
 }
 finally {
     ${function:Resolve-SpecrewApprovalForm} = $originalForm
