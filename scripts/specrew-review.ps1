@@ -967,8 +967,16 @@ if ($recordsFix) {
         $fixIdentity = Resolve-ReviewCampaignPublicIdentity -RepoRoot $resolvedProjectPath -FeatureId ([string]$FeatureId) -IterationNumber ([string]$IterationNumber) -RunId 'run-crew-probe'
         $recordedFix = Add-ReviewCampaignFindingFix -RepoRoot $resolvedProjectPath -StoreRoot (Join-Path $resolvedProjectPath '.specrew/review/authority') -CampaignId ([string]$fixIdentity.campaign_id) `
             -FindingId ([string]$parsedArgs.RecordFixFinding) -Commit ([string]$parsedArgs.RecordFixCommit)
+        # T015 (FR-088): before a release, the answer to a recorded fix says what the sign-off will say, so the human sees it with
+        # the crew's report of the fix, before any sign-off line is typed.
+        $releaseWarning = ''
+        if ([bool]$recordedFix.written) {
+            $releaseWarning = Get-ReviewReleaseWarning -RepoRoot $resolvedProjectPath -StoreRoot (Join-Path $resolvedProjectPath '.specrew/review/authority') -CampaignId ([string]$fixIdentity.campaign_id)
+            if ($releaseWarning) { $releaseWarning += ' Say so to the human when you report the fix and when you present the review sign-off.' }
+            $recordedFix | Add-Member -NotePropertyName release_warning -NotePropertyValue $releaseWarning -Force
+        }
         if ($Json) { $recordedFix | ConvertTo-Json -Depth 12 }
-        else { Write-Host ([string]$recordedFix.message) -ForegroundColor $(if ([bool]$recordedFix.written) { 'Green' } else { 'Yellow' }) }
+        else { Write-Host ([string]$recordedFix.message) -ForegroundColor $(if ([bool]$recordedFix.written) { 'Green' } else { 'Yellow' }); if ($releaseWarning) { Write-Host $releaseWarning -ForegroundColor Yellow } }
         exit $(if ([bool]$recordedFix.written) { 0 } else { 1 })
     }
     catch { Write-Error $_.Exception.Message; exit 1 }

@@ -25,6 +25,11 @@ If the sync fails, stop and report the exact file-write error before continuing.
 refused because an earlier crossing is still unapproved (the ratchet), that refusal IS the stop —
 surface it and wait for the human; do not work around it.
 
+When you present the sign-off, and before the human types any line for it, name every finding that was fixed after the
+last review round, with its commit: no review has seen those fixes. Record each one first, with
+`specrew review --record-fix <finding-id> --commit <commit>`. When the answer says that the iteration is before a release,
+show the human that sentence too.
+
 ## Advancement gate (after the arrival is recorded)
 
 The gate BLOCKS until the human's verdict authorizes this crossing:

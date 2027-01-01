@@ -3179,6 +3179,18 @@ function Format-ReviewUnreviewedFixes {
             }) -join '; ')
 }
 
+function Get-ReviewReleaseWarning {
+    # Feature 207 iteration 003 T015 (FR-088; the maintainer's decision of 1 January 2027): THE ONE SENTENCE for an iteration
+    # before a release with fixes no review has seen. It stands in the answer to a recorded fix, in the refusal of the
+    # ordinary sign-off, and in the packet and the record of a partial one. '' when it does not apply.
+    [OutputType([string])]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId, [AllowEmptyString()][string]$FeatureId = '', [AllowEmptyString()][string]$IterationNumber = '')
+    $fixes = @(Get-ReviewFeatureUnreviewedFixes -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -UpToThisIteration)
+    if ($fixes.Count -eq 0 -or -not [bool](Get-ReviewCampaignFixForward -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId -FeatureId $FeatureId -IterationNumber $IterationNumber).before_release) { return '' }
+    return ('This iteration is before a release, and these fixes have not been reviewed: {0}.' -f (Format-ReviewUnreviewedFixes -Fixes $fixes))
+}
+
 function Get-ReviewCampaignFixForward {
     # Feature 207 iteration 003 T012 (FR-083, FR-086, FR-087): what the sign-off needs to know about fixes made after the
     # round: whether the campaign's iteration is before a release, as its plan says (Get-SpecrewIterationBeforeRelease), the
