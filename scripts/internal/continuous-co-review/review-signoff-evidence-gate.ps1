@@ -1077,6 +1077,16 @@ function Test-ReviewCampaignDispositionAcceptsResult {
     return (@($matching | Where-Object { [string]$_.decision -ceq 'accept-current' }).Count -gt 0)
 }
 
+function Format-ReviewCampaignFixForwardHint {
+    # What the crew does next about the open findings that have no recorded fix, when the iteration is not before a release.
+    # '' when it is, or when there is none.
+    [OutputType([string])]
+    param([AllowNull()]$FixForward)
+    if ($null -eq $FixForward -or [bool]$FixForward.before_release -or @($FixForward.unfixed).Count -eq 0) { return '' }
+    return ('This iteration is not before a release, so its review sign-off opens without another round once each of these is fixed and the fix is recorded, or the human defers or drops it. Record a fix after its commit: {0}' -f
+        (@($FixForward.unfixed | ForEach-Object { 'specrew review --record-fix {0} --commit <commit>' -f [string]$_.finding_id }) -join '; '))
+}
+
 function Resolve-ReviewCampaignVerdictPacketDecision {
     [CmdletBinding()]
     param(
