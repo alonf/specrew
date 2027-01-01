@@ -296,3 +296,98 @@ Describe 'Feature 207 iteration 003 T008: a decision keeps while the place is un
         @(Get-ReviewCampaignOpenFindings -StoreRoot $case.repo.store -CampaignId $script:CampaignId -ClosedByTypedLine).Count | Should -Be 2
     }
 }
+
+Describe 'Feature 207 iteration 003 T009: a finding reported again is never shown as new (FR-094)' {
+    # A re-report kept closed is not silent: its line names the decided finding and, where they differ, the place and the
+    # severity it was decided with. One that opened says what it was. Neither reads like a new finding.
+    BeforeAll {
+        # Round 1: one finding at $Place, decided. Round 2 reports it again at src/app.ps1:3 as major.
+        function script:New-AgainCase([string]$Name, [string]$Destination = '', [string]$Severity = 'major', [switch]$ChangeThere, [int]$Budget = 4) {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+            script:Set-StopBudgetGrant -Repo $repo -Total $Budget
+            $severityNow = $Severity
+            $null = script:Invoke-StopNamingRound -Repo $repo -RunId 'run-again-1' -Without -Also { param($p) $p.findings[0].location = 'src/app.ps1:1'; $p.findings[0].severity = $severityNow }.GetNewClosure()
+            $first = [string]@(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)[0].finding_id
+            script:Add-StopTypedDecision -Repo $repo -FindingId $first -Destination $Destination
+            if ($ChangeThere) { script:Add-StopFix -Repo $repo -Number 7 }
+            else {
+                [IO.File]::WriteAllText((Join-Path $repo.root 'src/new.ps1'), "function Get-New { 1 }`n", $script:Utf8)
+                script:Invoke-StopGit $repo.root @('add', '-A'); script:Invoke-StopGit $repo.root @('commit', '-qm', 'elsewhere')
+            }
+            $round = script:Invoke-StopNamingRound -Repo $repo -RunId 'run-again-2' -Value $first
+            return [pscustomobject]@{
+                repo = $repo; first = $first; round = $round; again = [string]$round.result.findings[0].finding_id
+                report = [IO.File]::ReadAllText((Join-Path $repo.store ('campaigns/{0}/runs/run-again-2/report.md' -f $script:CampaignId)))
+            }
+        }
+    }
+
+    It 'the round report says a kept one was decided earlier, with what differs, and counts it' {
+        $case = script:New-AgainCase -Name 'again-report' -Destination 'the next release' -Severity blocking
+        $row = @($case.report -split "`n" | Where-Object { $_.StartsWith(('| `{0}` | major |' -f $case.again)) })
+        $row.Count | Should -Be 1
+        $words = 'reported again; decided earlier as {0} (deferred to the next release), then blocking at src/app.ps1:1' -f $case.first
+        $row[0] | Should -Match ([regex]::Escape('| ' + $words + '. Store lookup throws when empty: ')) -Because 'its own row does not read like a new finding'
+        $case.report | Should -Match ([regex]::Escape('Reported again: 1 kept closed, 0 reopened.'))
+    }
+
+    It 'the round report says a reopened one was decided earlier, and counts it' {
+        $case = script:New-AgainCase -Name 'again-reopened' -ChangeThere
+        $case.report | Should -Match ([regex]::Escape(('| reported again after a change; decided earlier as {0}. Store lookup throws when empty: ' -f $case.first)))
+        $case.report | Should -Match ([regex]::Escape('Reported again: 0 kept closed, 1 reopened.'))
+    }
+
+    It 'a report with no re-report counts none' {
+        $repo = script:New-StopRepo -Root (Join-Path $TestDrive 'again-none')
+        script:Set-StopBudgetGrant -Repo $repo -Total 3
+        $null = script:Invoke-StopRound -Repo $repo -RunId 'run-again-1' -Kind findings
+        [IO.File]::ReadAllText((Join-Path $repo.store ('campaigns/{0}/runs/run-again-1/report.md' -f $script:CampaignId))) | Should -Not -Match '(?i)reported again'
+    }
+
+    It 'the lines the review command prints for a round say it too' {
+        $case = script:New-AgainCase -Name 'again-printed'
+        $again = Get-ReviewCampaignReportedAgain -StoreRoot $case.repo.store -CampaignId $script:CampaignId -RunId 'run-again-2'
+        $line = Format-ReviewCampaignRoundFindingLine -Finding $case.round.result.findings[0] -ReportedAgain $again
+        $line | Should -Match ([regex]::Escape(('reported again; decided earlier as {0} (dropped)' -f $case.first)))
+        [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'scripts/specrew-review.ps1')) | Should -Match 'Format-ReviewCampaignRoundFindingLine -Finding'
+    }
+
+    It 'the sign-off packet and its listing name a kept one apart from what is open or a follow-up' {
+        $case = script:New-AgainCase -Name 'again-signoff'
+        $packet = script:Get-StopSignoff -Repo $case.repo
+        $line = 'Kept closed: {0} (major) Store lookup throws when empty at src/app.ps1:3 - reported again; decided earlier as {1} (dropped), then at src/app.ps1:1' -f $case.again, $case.first
+        @([string]$packet.message -split "\r?\n") | Should -Contain $line
+        @($packet.finding_items | ForEach-Object { [string]$_.finding_id }) | Should -Not -Contain $case.again -Because 'the kinds an older retro scaffold knows do not fit it'
+        Write-ReviewCampaignSignoffListing -ProjectRoot $case.repo.root -Decision $packet
+        $listing = Get-Content -LiteralPath (Join-Path $case.repo.root 'specs/001-demo/iterations/007/review-signoff-listing.json') -Raw | ConvertFrom-Json
+        $entry = @($listing.decided | Where-Object { [string]$_.finding_id -ceq $case.again })
+        $entry.Count | Should -Be 1
+        [string]$entry[0].state | Should -BeExactly 'reported-again'
+        [string]$entry[0].decided_finding_id | Should -BeExactly $case.first
+    }
+
+    It 'the sign-off refusal and its listing say that an open one was decided earlier' {
+        $case = script:New-AgainCase -Name 'again-open' -ChangeThere
+        $packet = script:Get-StopSignoff -Repo $case.repo
+        $packet.message | Should -Match ([regex]::Escape(('Not covered (still open): {0} (major) Store lookup throws when empty at src/app.ps1:3 - reported again after a change; decided earlier as {1}' -f $case.again, $case.first)))
+    }
+
+    It 'a review stop says both' {
+        $case = script:New-AgainCase -Name 'again-stop' -ChangeThere -Budget 2
+        (@($case.round.pause.surface) -join "`n") | Should -Match ([regex]::Escape(('  - {0} (major) Store lookup throws when empty at src/app.ps1:3 - reported again after a change; decided earlier as {1}' -f $case.again, $case.first)))
+        $kept = script:New-AgainCase -Name 'again-stop-kept' -Budget 4
+        $stop = Add-ReviewCampaignCrewStop -StoreRoot $kept.repo.store -CampaignId $script:CampaignId -Kind ask -Text 'Is this enough?' -ObservedAt ([DateTimeOffset]::UtcNow.ToString('o'))
+        $text = @($stop.surface) -join "`n"
+        $text | Should -Match 'Reported again and kept closed, as you decided: 1\.'
+        $text | Should -Match ([regex]::Escape(('  - {0} (major) Store lookup throws when empty at src/app.ps1:3 - reported again; decided earlier as {1} (dropped)' -f $kept.again, $kept.first)))
+    }
+
+    It 'no caller in the product leaves the kept ones out of a stop' {
+        $calls = @(foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'scripts') -Recurse -File -Filter '*.ps1')) {
+                $ast = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Format-ReviewCampaignStopSurface' }, $true)
+            })
+        $calls.Count | Should -BeGreaterOrEqual 4
+        @($calls | Where-Object { $_.Extent.Text -cnotmatch ' -KeptClosedFindings ' }).Count | Should -Be 0
+    }
+}
