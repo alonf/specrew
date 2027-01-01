@@ -21,6 +21,12 @@
 #     run's time, the time before the providers, each provider's id with its time and how it ended, the budget and whether
 #     it was used up; ids, event names and numbers only; the file keeps its last 300 lines; a write that fails is one
 #     warning and never fails the hook.
+# Part 4 (feature 207 iteration 003 T030, FR-111), through the real dispatcher with stub providers, and the real handover
+# provider at the message step:
+#   - a provider stopped after printing the message's marker: the marker reaches the host and nothing else it wrote does;
+#     a line that is not exactly the marker, and two different markers, are dropped with the rest; a provider that ends
+#     with an exit code or completes is treated as before;
+#   - the real provider prints the marker as its first line, ahead of what its long work has to say.
 $ErrorActionPreference = 'Stop'
 $script:Failures = 0
 function Assert-True { param([bool]$Condition, [string]$Message) if ($Condition) { Write-Host ('  PASS: ' + $Message) } else { Write-Host ('  FAIL: ' + $Message); $script:Failures++ } }
@@ -259,6 +265,79 @@ try {
     $exit7 = Invoke-Dispatch -Project $t7 -Event 'Stop'
     $err7 = if (Test-Path -LiteralPath (Join-Path $t7 'd.err') -PathType Leaf) { [string](Get-Content -LiteralPath (Join-Path $t7 'd.err') -Raw -Encoding UTF8) } else { '' }
     Assert-True ($exit7 -eq 0 -and @([regex]::Matches($err7, 'HOOK_TIMING')).Count -eq 1) ("a record that cannot be written is one warning, and the hook still ends with exit code 0 (exit $exit7, warnings $(@([regex]::Matches($err7, 'HOOK_TIMING')).Count))")
+
+    Write-Host '  --- part 4: the message''s marker comes first, and it survives a provider that is stopped after printing it ---'
+    # Feature 207 iteration 003 T030 (FR-111). The marker is the line by which the turn's end finds which message a typed
+    # line belongs to. It was the provider's last line, printed after its long work, and a provider the dispatcher stopped
+    # had all of its output dropped: on a very large conversation file the marker never reached the host, and the look-up
+    # for the line then read the whole file at every later step.
+    function Get-DispatchText {
+        # Every string the dispatcher handed the host on stdout, whatever field the host's form puts it in.
+        param([string]$Project)
+        $path = Join-Path $Project 'd.out'
+        $raw = if (Test-Path -LiteralPath $path -PathType Leaf) { [string](Get-Content -LiteralPath $path -Raw -Encoding UTF8) } else { '' }
+        if ([string]::IsNullOrWhiteSpace($raw)) { return '' }
+        $found = [System.Collections.Generic.List[string]]::new()
+        $walk = {
+            param($Node)
+            if ($Node -is [string]) { $found.Add($Node) | Out-Null; return }
+            if ($null -eq $Node -or $Node -is [ValueType]) { return }
+            if ($Node -is [System.Collections.IEnumerable]) { foreach ($item in $Node) { & $walk $item }; return }
+            foreach ($property in $Node.PSObject.Properties) { & $walk $property.Value }
+        }
+        try { & $walk ($raw | ConvertFrom-Json -ErrorAction Stop) } catch { $found.Add($raw) | Out-Null }
+        return ($found -join "`n")
+    }
+    $eventId = '0123456789abcdef0123456789abcdef'
+    $markerLine = "<!-- specrew-prompt-event: $eventId -->"
+    $hang = 'Start-Sleep -Seconds 60; exit 0'
+
+    # 4a. A provider prints its marker and one more line, and then hangs. The dispatcher stops it at the budget.
+    $m1 = New-DispatchProject
+    Set-TimedProviders -Project $m1 -Rows @(@{ id = 'handover'; body = "Write-Output '$markerLine'; Write-Output 'a line the stopped provider also wrote'; $hang" })
+    $exitM1 = Invoke-Dispatch -Project $m1 -Event 'UserPromptSubmit' -TimeoutSeconds 6
+    $textM1 = Get-DispatchText $m1
+    Assert-True ($exitM1 -eq 0 -and @($textM1 -split '\r?\n') -ccontains $markerLine) 'a provider stopped after printing the marker: the marker reaches the host'
+    Assert-True (-not $textM1.Contains('a line the stopped provider also wrote')) 'nothing else that provider wrote reaches the host'
+    Assert-True (Test-MarkerShape -Marker (Get-Marker $m1 'handover') -Provider 'handover' -Event 'UserPromptSubmit' -Reason 'timed-out' -BudgetMs 6000) 'the provider is still recorded as stopped'
+
+    # 4b. Only a line that is exactly the marker: a short id, upper-case hex, text before it or after it, and a marker
+    # inside a longer line are not passed on.
+    $m2 = New-DispatchProject
+    $near = @("<!-- specrew-prompt-event: $($eventId.Substring(0, 31)) -->", "<!-- specrew-prompt-event: $($eventId.ToUpperInvariant()) -->", " $markerLine", "$markerLine and more", "said first $markerLine")
+    Set-TimedProviders -Project $m2 -Rows @(@{ id = 'handover'; body = ((@($near | ForEach-Object { "Write-Output '$_'" }) -join '; ') + "; $hang") })
+    $exitM2 = Invoke-Dispatch -Project $m2 -Event 'UserPromptSubmit' -TimeoutSeconds 6
+    $textM2 = Get-DispatchText $m2
+    Assert-True ($exitM2 -eq 0 -and -not $textM2.Contains('specrew-prompt-event')) 'a line that is not exactly the marker is dropped with the rest'
+
+    # 4c. Two different markers from one stopped provider: neither is passed on, since no one message can own both.
+    $m3 = New-DispatchProject
+    $otherLine = "<!-- specrew-prompt-event: $('f' * 32) -->"
+    Set-TimedProviders -Project $m3 -Rows @(@{ id = 'handover'; body = "Write-Output '$markerLine'; Write-Output '$otherLine'; $hang" })
+    $exitM3 = Invoke-Dispatch -Project $m3 -Event 'UserPromptSubmit' -TimeoutSeconds 6
+    Assert-True ($exitM3 -eq 0 -and -not (Get-DispatchText $m3).Contains('specrew-prompt-event')) 'two different markers from one stopped provider: neither is passed on'
+
+    # 4d. Unchanged: a provider that ends with an exit code has all of its output dropped, and one that completes has all
+    # of it passed on.
+    $m4 = New-DispatchProject
+    Set-TimedProviders -Project $m4 -Rows @(@{ id = 'handover'; body = "Write-Output '$markerLine'; exit 3" })
+    $null = Invoke-Dispatch -Project $m4 -Event 'UserPromptSubmit'
+    Assert-True (-not (Get-DispatchText $m4).Contains('specrew-prompt-event')) 'a provider that ends with an exit code has its output dropped, as before'
+    $m5 = New-DispatchProject
+    Set-TimedProviders -Project $m5 -Rows @(@{ id = 'handover'; body = "Write-Output '$markerLine'; Write-Output 'a line of a provider that completed'; exit 0" })
+    $null = Invoke-Dispatch -Project $m5 -Event 'UserPromptSubmit'
+    $textM5 = Get-DispatchText $m5
+    Assert-True (@($textM5 -split '\r?\n') -ccontains $markerLine -and $textM5.Contains('a line of a provider that completed')) 'a provider that completes has all of its output passed on, as before'
+
+    # 4e. The real provider at the message step: the marker is its first line, ahead of what its long work has to say.
+    $r5 = New-WorkshopFixture -QuestionRecordedAt $asked
+    Set-Marker -Root $r5 -Provider 'conformance' -Session 's-five' -Time $asked.AddMinutes(5)
+    $shown5 = Add-SpecrewTestShownQuestion -ProjectRoot $r5
+    $lines5 = @(& pwsh -NoProfile -File $script:handoverProvider --project-root $r5 --host-kind claude --source-event UserPromptSubmit --last-user-message $reply --session-id 's-five' --transcript-path $shown5 --message-id 'message-five' 2>$null |
+            ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $markerAt = @(0..([Math]::Max(0, $lines5.Count - 1)) | Where-Object { $lines5.Count -gt 0 -and $lines5[$_] -cmatch '^<!-- specrew-prompt-event: [0-9a-f]{32} -->$' })
+    Assert-True ($lines5.Count -ge 2 -and $markerAt.Count -eq 1) ("the real provider prints one marker and has more to say (lines $($lines5.Count), markers $($markerAt.Count))")
+    Assert-True ($markerAt.Count -eq 1 -and $markerAt[0] -eq 0) ("the marker is the provider's first line (it is line $(if ($markerAt.Count -eq 1) { $markerAt[0] + 1 } else { 'none' }) of $($lines5.Count))")
 }
 finally {
     foreach ($r in $roots) {

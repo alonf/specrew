@@ -206,6 +206,26 @@ Describe 'a message typed while the crew is working: a queued_command record (B5
         $r.accepted | Should -BeFalse
         [string]$r.sender | Should -BeExactly 'task-notification'
     }
+
+    It 'the same queued message with its hook output as the provider now writes it, and with the marker alone, is found and is the human''s (003 T030)' {
+        # Feature 207 iteration 003 T030 (FR-111): the handover provider prints the message's marker first, ahead of what
+        # its long work says, and a provider stopped after it leaves the marker alone in the hook's record.
+        foreach ($form in 'marker-then-lines', 'marker-alone') {
+            $p = script:New-QueuedProject
+            $transcript = Join-Path $p.Root 'session.jsonl'
+            $lines = @(Get-Content -LiteralPath $transcript)
+            $hook = $lines[1] | ConvertFrom-Json -Depth 40
+            $marker = [regex]::Match((@($hook.attachment.content) -join "`n"), '<!-- specrew-prompt-event: [0-9a-f]{32} -->').Value
+            $marker | Should -Not -BeNullOrEmpty
+            $hook.attachment.content = if ($form -ceq 'marker-alone') { @($marker) }
+            else { @(($marker, 'a line the provider says after its long work', 'and what another provider says') -join "`n") }
+            $lines[1] = $hook | ConvertTo-Json -Depth 40 -Compress
+            [IO.File]::WriteAllText($transcript, (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+            $r = Resolve-SpecrewAuthorizationSender -ProjectRoot $p.Root -TurnIdentity $p.TurnIdentity -Purpose 'workshop answer'
+            $r.accepted | Should -BeTrue -Because ($form + ': ' + [string]$r.message)
+            [string]$r.sender | Should -BeExactly 'human'
+        }
+    }
 }
 
 Describe 'the check loads where a project runs it: the deployed .specify copy of shared-governance' {
