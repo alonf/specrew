@@ -824,6 +824,39 @@
         "source": ".specrew/verification-plan.json"
       },
       "label": "Feature 207 iteration 002 T026 (FR-076), the lifecycle walk with the conversation file moved away, in a lane of its own: split from f207-i002-walk-older on 2026-12-28, before the iteration's first review round. On the stored project of the older release (tests/fixtures/beta44) a second feature is walked to the end of its build, the conversation file is moved away and a new conversation starts; the review round still starts, the before-implement approval it cannot check is journaled as unverified, and on Windows the round and the four crossings to the feature closeout go through in the new conversation; on a Linux with no cgroup the walk ends where the review runtime refuses, after the approval was accepted. Measured on Windows: about 500 s alone outside the review's layout; in the layout the two walks of the undivided lane took 1306 s together, half of that is 653 s, and the limit is twice that, rounded up, 1320 s. Private home; no real host or reviewer program can start."
+    },
+    {
+      "command_id": "f207-i003-suites",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$fail = 0; $results = @('tests/unit/review-earlier-findings.Tests.ps1') | ForEach-Object -Parallel { $s = $_; $tail = @(& pwsh -NoProfile -NonInteractive -File $s *>&1 | ForEach-Object { [string]$_ } | Select-Object -Last 12); [pscustomobject]@{ Suite = $s; ExitCode = $LASTEXITCODE; Tail = $tail } } -ThrottleLimit 4; foreach ($r in @($results)) { if ($r.ExitCode -ne 0) { $fail = 1; Write-Host \"f207 i003 suite FAILED: $($r.Suite)\"; $r.Tail | ForEach-Object { Write-Host ('    ' + $_) } } }; if (@($results).Count -ne 1) { $fail = 1; Write-Host \"f207 i003 suite FAILED: parallel run returned $(@($results).Count) results, expected 1\" }; exit $fail"
+      ],
+      "timeout_seconds": 720,
+      "env_refs": [
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMDATA",
+        "PSModulePath"
+      ],
+      "provenance": {
+        "kind": "project-config",
+        "source": ".specrew/verification-plan.json"
+      },
+      "label": "Feature 207 iteration 003, the suites of the review that ends (proposal 224), run side by side: review-earlier-findings (T006 to T009), review-recorded-fixes (T012, T013, T015, T016) and review-next-iteration (T017) hold the cases that would have taken review-loop-stops past the limit of its lane, f203-i001-t008-suites; plan-before-release (T011) holds the reader of the plan's statement and the planning step that writes it. The limit is twice the lane's measured time in the review layout, rounded up to the next 30 seconds: 357 seconds measured on 2027-01-01, so 720."
     }
   ]
 }
