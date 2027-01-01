@@ -822,7 +822,11 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   check; where the file says that a workshop cannot be active the strict reader never says that it is; the
   specify gate still refuses an answer nobody typed in a file that claims to be complete. The gates, the intake,
   the start-context path and the repair texts are not touched. Verify: the new cases, the workshop, conformance
-  and authority suites, the lifecycle lanes, the structural set. (Trace: FR-113)
+  and authority suites, the lifecycle lanes, the structural set. (Trace: FR-113) **As built** (DRIFT-027): the
+  candidate look-up leaves one candidate's answers unread, and only when three things hold together: the start
+  context was read and holds a boundary and an iteration number; the candidate is the feature it names; and the
+  workshop file alone says the agenda is confirmed and every selected lens is done. Any doubt in any of the three
+  is the full check. The strict reader, the start-context path, the repair texts and the gates are as they were.
 
 T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
 This crew does not run that measurement.

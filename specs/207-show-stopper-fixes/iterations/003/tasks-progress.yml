@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2027-01-01T13:36:29.5132375Z"
+updated_at: "2027-01-01T14:17:39.6060047Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -191,7 +191,7 @@ tasks:
     blocked_reason: ""
   T032:
     title: "A turn end does not check a finished workshop's answers again once the work is in an iteration: when the start context can be read and names this feature with a recorded boundary and iteration, and the workshop file alone shows that the workshop cannot be active, the candidate look-up leaves the answers unread, since its result has no consumer there. Anything else gets the full check as before; before the first boundary nothing changes. Joined on 2027-01-01 (DRIFT-026)"
-    status: "in-progress"
+    status: "done"
     started_at: "2027-01-01T13:36:29.5044311Z"
-    completed_at: ""
+    completed_at: "2027-01-01T14:17:39.5917295Z"
     blocked_reason: ""

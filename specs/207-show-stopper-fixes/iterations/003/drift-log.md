@@ -22,10 +22,11 @@
 
 ## Summary
 
-**Total drift events**: 26
-**Resolution rate**: 92% (24/26 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-026, records; DRIFT-002 by the plan
+**Total drift events**: 27
+**Resolution rate**: 96% (26/27 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-027, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
-DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the maintainer's decision)
+DRIFT-022 by the maintainer's decision on the finished workshop, built as T032, its other lines being proposals;
+DRIFT-005 open, an observation for the reviewer session)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
 
 ## Events
@@ -973,7 +974,7 @@ DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the mai
   for a stopped provider is one function with its cases. Not closed: a stop before the marker is printed.
 - **Effort**: 0.5 against 0.5 planned.
 
-### DRIFT-022 — A long conversation read cold: what the block measured, where the old answers are read, and what stays open (open, iteration 3)
+### DRIFT-022 — A long conversation read cold: what the block measured, where the old answers are read, and what stays open (decided, iteration 3)
 
 - **The measurement**: the CI speed crew ran its cases on `15e71efca` (T025, T026 and T024's first part) with the
   real budget of 45 seconds. At 80 MB, idle, twice: all 11 old answers proven in the first turn end, which took
@@ -1022,6 +1023,8 @@ DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the mai
   beta46, over a plan that is full; as proposals, a rule version raised by hand with a guard, a step in
   `specrew update` that writes the proofs and a second drop of lines before the parse; and, ahead of the speed
   changes, the complete-workshop check above.
+- **Decided since**: the maintainer chose the complete-workshop change for beta46 (DRIFT-026), and it is built as
+  T032 (DRIFT-027). The other lines above are not in this iteration.
 - **A prototype for the number, on hold**: the reviewer session asked for the first read's time before and
   after "the message ID first", from a prototype in the crew's scratch clone only, bounded to about an hour, and
   counted it as the preparation of a decision. It then put the prototype on hold until the maintainer has
@@ -1173,6 +1176,33 @@ DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the mai
 - **Class closure**: NONE — a scope decision by the maintainer, recorded in the specification, the tasks, the
   plan, the iteration configuration and here.
 - **Effort**: none for the records. T032 carries its own.
+
+### DRIFT-027 — T032 as built: when a finished workshop's answers are left unread at a turn end (records, iteration 3)
+
+- **What is left out**: in the candidate look-up of the turn-end check, the strict reader is not asked about one
+  candidate. The strict reader verifies who typed every stored answer, and the loop keeps its result only when it
+  is "active".
+- **The condition, and the state it is read from**: `.specrew/start-context.json` was read, and its session state
+  holds a boundary and an iteration number; the candidate is the feature that file names; and the candidate's
+  `lens-applicability.json` alone says that the agenda is confirmed and that every selected lens is done. Then the
+  start-context path reads the iteration's workshop, and the feature-level result has no consumer.
+- **Everything else is the full check, as before**: before the first boundary; another feature; a start context
+  that is missing, unreadable, without a boundary or without an iteration; a workshop file that is missing, too
+  large, not readable or unclear in any field.
+- **The two conditions of the decision, each with its cases** in
+  `tests/integration/workshop-candidates-name-the-created-feature.tests.ps1`: over 27 forms of the workshop file,
+  where the file says that the workshop cannot be active the strict reader never says that it is; and the specify
+  gate still refuses an answer nobody typed in a file that claims to be complete. The repair message before the
+  first boundary is held by case 16a5 of `tests/integration/conformance-detection.tests.ps1`, green before and
+  after the change.
+- **Not touched**: the strict reader, the start-context path, the intake, the nudge after a tool call, the repair
+  texts and the gates.
+- **What is given up**, as the maintainer was told: nothing that a turn end says, stops or records. A workshop file
+  rewritten after the specify boundary was caught by nothing before this change and is caught by nothing after it.
+- **Not measured by this crew**: the time it saves on a long conversation. The CI speed crew measures it at the
+  real budget.
+- **Class closure**: NONE — one wasted reading removed under a named condition; the cases above hold the condition.
+- **Effort**: 0.5, as planned.
 
 <!--
   Every new ### DRIFT-... event includes:

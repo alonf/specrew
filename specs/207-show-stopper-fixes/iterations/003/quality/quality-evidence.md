@@ -180,3 +180,15 @@ They are recorded here when measured.
   that start real host programs, the public review command's suite, and any Codex run. An earlier form of T029,
   with its sentence in double quotes, was green in the scratch clone and was not landed. In the hours of this
   work no turn end of the crew's session was judged by the turn-end check (DRIFT-023).
+- **T032, run on 2027-01-01**, red first, every run with a temporary home, on the project's committed tree.
+  `tests/integration/workshop-candidates-name-the-created-feature.tests.ps1` 5 red of 65 at `8c0cf0f82` and 65 of
+  65 at `b08bee1d7`; `tests/integration/conformance-detection.tests.ps1` exit 0 with no failing line before and
+  after, its new case 16a5 among them. On the project's committed tree at `b08bee1d7`: 87 neighbours, the hook and handover suites, those of the
+  authority store, the structural set and the workshop, conformance and design-gate suites, 87 green of 87. The
+  first 81 ran on the machine's own PATH, so a session start in one of them may have started a real host program
+  for its version at most; the last six and the lanes ran with no host program on the PATH. In the review
+  layout at `b08bee1d7`, the three lanes side by side, with a redirected home, all exit 0: `f207-i002-walk` 869
+  seconds of 1500, `f207-i002-walk-older` 804 of 1500 and `f207-i002-walk-moved` 817 of 1320; one after the
+  other they had taken about 500 each. The home hook files were hashed before and after every
+  run: unchanged. Not run locally: the five suites that start real host programs, the public review command's
+  suite, and any Codex run. No Linux run: the change holds no path, launch or line-ending rule of its own.
