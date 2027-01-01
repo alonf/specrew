@@ -209,6 +209,41 @@ try {
     $row = Get-ClaudeStatusRow -Project $p1 -Extra @{ ClaudeCodeVersion = [string]$bound.ClaudeCodeVersion }
     Assert-True ([string]$row.State -eq 'installed') ("after the update the health check reads installed (got {0}: {1})" -f $row.State, $row.Detail)
 
+    # ---- Case 7b: the update writes the limits Specrew expects (Feature 207 iteration 003 T031, FR-112) ------------------
+    # The session start's warning about a hook limit names the update as the way out, so the update has to be one: where
+    # a deployed entry names no limit (the released form) and where it names a lower one, in both config shapes.
+    Write-Host 'Case 7b: after the update every Specrew hook entry names the limit its host''s manifest names'
+    $limitHosts = @(foreach ($m in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'hosts') -Recurse -Filter 'host.psd1') {
+            $b = (Import-PowerShellDataFile -LiteralPath $m.FullName)['RefocusHookBindings']
+            if ($null -ne $b -and @($b['Registrations'] | Where-Object { $_.ContainsKey('Timeout') -or $_.ContainsKey('TimeoutSec') }).Count -gt 0) { [pscustomobject]@{ Kind = $m.Directory.Name; Bindings = $b } }
+        })
+    Assert-True ($limitHosts.Count -ge 2) ("hosts whose manifest names limits: {0}" -f (($limitHosts | ForEach-Object Kind) -join ', '))
+    # Every object in a deployed file that carries Specrew's command, whatever the shape around it.
+    function Get-SpecrewEntries($Node) {
+        if ($null -eq $Node -or $Node -is [string] -or $Node -is [ValueType]) { return }
+        if ($Node -is [Collections.IEnumerable]) { foreach ($x in $Node) { Get-SpecrewEntries $x }; return }
+        $own = @(foreach ($k in 'command', 'bash', 'powershell') { if ($Node.PSObject.Properties[$k] -and (Test-SpecrewCommand ([string]$Node.$k))) { $k } })
+        if ($own.Count -gt 0) { $Node; return }
+        foreach ($p in $Node.PSObject.Properties) { Get-SpecrewEntries $p.Value }
+    }
+    foreach ($h in $limitHosts) {
+        $project = New-ReleasedProject ('limits-' + $h.Kind)
+        $null = @(Invoke-RefocusHookDeployment -ProjectPath $project -DeployScriptPath $deployer -UserHomeOverride $privateTestHome.Path)
+        $file = Resolve-SpecrewHookHealthPath -PathFromManifest ([string]$h.Bindings['SettingsFile']) -ProjectPath $project -UserHome $privateTestHome.Path
+        if (-not (Test-Path -LiteralPath $file)) { Write-Host ("SKIP: {0}: this update deploys no hook file for it here" -f $h.Kind) -ForegroundColor Yellow; continue }
+        $key = if ($h.Bindings['Registrations'][0].ContainsKey('TimeoutSec')) { 'timeoutSec' } else { 'timeout' }
+        $want = [int]$(if ($key -eq 'timeoutSec') { $h.Bindings['Registrations'][0]['TimeoutSec'] } else { $h.Bindings['Registrations'][0]['Timeout'] })
+        foreach ($state in 'none', 'lower') {
+            $config = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+            $entries = @(Get-SpecrewEntries $config)
+            foreach ($e in $entries) { if ($state -eq 'none') { $e.PSObject.Properties.Remove($key) } else { $e | Add-Member -NotePropertyName $key -NotePropertyValue 5 -Force } }
+            [IO.File]::WriteAllText($file, ($config | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+            $null = @(Invoke-RefocusHookDeployment -ProjectPath $project -DeployScriptPath $deployer -UserHomeOverride $privateTestHome.Path)
+            $limits = @(Get-SpecrewEntries (Get-Content -LiteralPath $file -Raw | ConvertFrom-Json) | ForEach-Object { if ($_.PSObject.Properties[$key]) { [string]$_.$key } else { 'none' } })
+            Assert-True ($entries.Count -gt 0 -and $limits.Count -eq $entries.Count -and @($limits | Where-Object { $_ -ne [string]$want }).Count -eq 0) ("{0}: a deployed limit of '{1}' is {2} after the update, in each of its {3} entries ({4})" -f $h.Kind, $state, $want, $entries.Count, ($limits -join ', '))
+        }
+    }
+
     # ---- Cases 8 to 10: a hook step that fails is not swallowed (the reviewer session's ruling of 7 Dec) -------------
     # The hook step fails open: a deployer failure became one summary line and the update completed, leaving a released
     # project's four 8,000+ commands in place - E01's own failure, reported nowhere the person looks.
@@ -288,6 +323,145 @@ try {
     Assert-True ([string]$row.Detail -match '(?i)peer-session rule' -and [string]$row.Detail -match '(?i)another Claude session' -and [string]$row.Detail -match 'specrew update') ("it names the missing peer-session rule and the update (got: {0})" -f $row.Detail)
     $row = Get-ClaudeStatusRow -Project $p1 -Extra @{ ClaudeCodeVersion = [string]$bound.ClaudeCodeVersion }
     Assert-True ([string]$row.Detail -notmatch '(?i)peer-session rule') ("after the update it does not (got: {0})" -f $row.Detail)
+
+    # ---- Cases 13 to 15: the session start says when a deployed hook limit is under the budget (Feature 207 iteration
+    # 003 T031, FR-112; the reviewer session's ruling of 2027-01-01). Last night's case was the one with NO limit in the
+    # file: the host's own default applied and cut the hook. The sentences are the ruled ones, word for word.
+    $tail13 = "Run 'specrew update' in this project to write the limits Specrew expects."
+    $lowLine = { param([string]$Events, [string]$N) "Specrew: this project's hook limit for $Events is $N seconds, under the 45 seconds a Specrew hook run may take. The host can stop a hook run before Specrew finishes, and what it had to say is then lost. $tail13" }
+    $noneLine = { param([string]$Events) "Specrew: this project's hook settings name no time limit for $Events, so the host's own default applies, and it may be shorter than the 45 seconds a Specrew hook run may take. $tail13" }
+    # A deployed project, and its Specrew entries' limits set by event name: a number, 'none', or left as deployed.
+    function Set-DeployedLimits([string]$File, [string]$Key, [hashtable]$Limits, [object[]]$Registrations) {
+        $config = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json
+        foreach ($event in @($Limits.Keys)) {
+            foreach ($holder in @($config.PSObject.Properties | ForEach-Object Value | Where-Object { $_ -is [psobject] -and $_.PSObject.Properties[$event] })) {
+                foreach ($e in @(Get-SpecrewEntries $holder.$event)) { if ($Limits[$event] -eq 'none') { $e.PSObject.Properties.Remove($Key) } else { $e | Add-Member -NotePropertyName $Key -NotePropertyValue $Limits[$event] -Force } }
+            }
+        }
+        [IO.File]::WriteAllText($File, ($config | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+    }
+    function Get-LimitLine([string]$Kind, [string]$Project, [int]$Budget = 45) {
+        if (-not (Get-Command Get-SpecrewHookLimitWarning -ErrorAction SilentlyContinue)) { return '<no such function>' }
+        try { return [string](Get-SpecrewHookLimitWarning -HostKind $Kind -ProjectPath $Project -UserHome $privateTestHome.Path -BudgetSeconds $Budget) } catch { return "<threw: $($_.Exception.Message)>" }
+    }
+    Write-Host 'Case 13: the line, by what the deployed entry says, on every host whose manifest names limits'
+    foreach ($h in $limitHosts) {
+        $regs = @($h.Bindings['Registrations']); $events = @($regs | ForEach-Object { [string]$_['Event'] })
+        $key = if ($regs[0].ContainsKey('TimeoutSec')) { 'timeoutSec' } else { 'timeout' }
+        $project = New-ReleasedProject ('line-' + $h.Kind)
+        $null = @(Invoke-RefocusHookDeployment -ProjectPath $project -DeployScriptPath $deployer -UserHomeOverride $privateTestHome.Path)
+        $file = Resolve-SpecrewHookHealthPath -PathFromManifest ([string]$h.Bindings['SettingsFile']) -ProjectPath $project -UserHome $privateTestHome.Path
+        $got = Get-LimitLine $h.Kind $project
+        Assert-True ($got -ceq '') ("{0}: as the update deploys it, nothing is said (got '{1}')" -f $h.Kind, $got)
+        $deployed = [IO.File]::ReadAllText($file)
+        $last = $events[-1]; $first = $events[0]
+        foreach ($case in @(
+                @{ Name = 'one event at 30'; Limits = @{ $last = 30 }; Want = (& $lowLine $last '30') }
+                @{ Name = 'one event with no limit'; Limits = @{ $last = 'none' }; Want = (& $noneLine $last) }
+                @{ Name = 'one event exactly at the budget'; Limits = @{ $last = 45 }; Want = '' }
+                @{ Name = 'two events at 30'; Limits = @{ $first = 30; $last = 30 }; Want = (& $lowLine "$first and $last" '30') }
+                @{ Name = 'two events at two limits'; Limits = @{ $first = 20; $last = 30 }; Want = ((& $lowLine $first '20').Replace('is 20 seconds, under', "is 20 seconds and for $last is 30 seconds, under")) }
+                @{ Name = 'one event at 30 and one with no limit'; Limits = @{ $first = 30; $last = 'none' }
+                    Want = ((& $lowLine $first '30').Replace($tail13, "The hook settings name no time limit for $last, so the host's own default applies, and it may be shorter too. $tail13")) })) {
+            [IO.File]::WriteAllText($file, $deployed, [Text.UTF8Encoding]::new($false))
+            Set-DeployedLimits -File $file -Key $key -Limits $case.Limits -Registrations $regs
+            $got = Get-LimitLine $h.Kind $project
+            Assert-True ($got -ceq $case.Want) ("{0}: {1} (got '{2}')" -f $h.Kind, $case.Name, $got)
+        }
+        $null = @(Invoke-RefocusHookDeployment -ProjectPath $project -DeployScriptPath $deployer -UserHomeOverride $privateTestHome.Path)
+        $got = Get-LimitLine $h.Kind $project
+        Assert-True ($got -ceq '') ("{0}: and after the update the line names, nothing is said (got '{1}')" -f $h.Kind, $got)
+    }
+
+    Write-Host 'Case 14: what is not Specrew''s, or cannot be read, says nothing'
+    $claude13 = @($limitHosts | Where-Object { $_.Kind -eq 'claude' })[0]
+    $project = New-ReleasedProject 'line-quiet'
+    $null = @(Invoke-RefocusHookDeployment -ProjectPath $project -DeployScriptPath $deployer -UserHomeOverride $privateTestHome.Path)
+    $file = Join-Path $project '.claude/settings.local.json'
+    $config = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    $userEntries = @(foreach ($g in @($config.hooks.Stop)) { foreach ($e in @($g.hooks)) { if (-not (Test-SpecrewCommand ([string]$e.command))) { $e } } })
+    foreach ($e in $userEntries) { $e | Add-Member -NotePropertyName 'timeout' -NotePropertyValue 5 -Force }
+    [IO.File]::WriteAllText($file, ($config | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+    $got = Get-LimitLine 'claude' $project
+    Assert-True ($userEntries.Count -ge 1 -and $got -ceq '') ("the user's own hook at 5 seconds is not Specrew's business (got '{0}')" -f $got)
+    foreach ($bad in @(@{ Name = 'a file that is not JSON'; Text = '{ not json' }, @{ Name = 'an empty file'; Text = '' }, @{ Name = 'a file with no hooks'; Text = '{}' }, @{ Name = 'hooks that are a list'; Text = '{"hooks":[]}' })) {
+        [IO.File]::WriteAllText($file, $bad.Text, [Text.UTF8Encoding]::new($false))
+        $got = Get-LimitLine 'claude' $project
+        Assert-True ($got -ceq '') ("{0}: nothing (got '{1}')" -f $bad.Name, $got)
+    }
+    [IO.File]::Delete($file)
+    $got = Get-LimitLine 'claude' $project
+    Assert-True ($got -ceq '') ("no deployed file: nothing (got '{0}')" -f $got)
+    $got = Get-LimitLine 'no-such-host' $project
+    Assert-True ($got -ceq '') ("a host with no manifest: nothing (got '{0}')" -f $got)
+    $silent = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'hosts') -Recurse -Filter 'host.psd1' | Where-Object { $_.Directory.Name -notin @($limitHosts | ForEach-Object Kind) } | ForEach-Object { $_.Directory.Name })
+    foreach ($kind in $silent) { $got = Get-LimitLine $kind $project; Assert-True ($got -ceq '') ("{0}: its manifest names no limit, so nothing is said (got '{1}')" -f $kind, $got) }
+    $limitFunctions = @($healthAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -match 'HookLimit' }, $true))
+    $named = @($limitFunctions | Where-Object { $_.Extent.Text -match '(?i)\b(claude|codex|copilot|cursor|antigravity)\b' } | ForEach-Object Name)
+    Assert-True ($limitFunctions.Count -ge 1 -and $named.Count -eq 0) ("the reader names no host in its code ({0} functions; naming one: {1})" -f $limitFunctions.Count, ($named -join ', '))
+
+    Write-Host 'Case 15: the dispatcher says it at the session start, and the session starts'
+    # No real host program can run: a session start probes the host's version by its bare name, so the child gets a PATH
+    # without any folder that holds a host program, proven before the run (tests/support/reviewer-stub.ps1).
+    . (Join-Path $repoRoot 'tests/support/reviewer-stub.ps1')
+    $noHostBin = Join-Path $privateTestHome.Path 'no-host-bin'
+    [IO.Directory]::CreateDirectory($noHostBin) | Out-Null
+    $noHostPath = Get-SpecrewTestReviewerSafePath -StubDirectory $noHostBin
+    Assert-SpecrewTestReviewerStubResolves -StubDirectory $noHostBin -Path $noHostPath -CommandName @() -RepoRoot $repoRoot
+    function Invoke-Start([string]$Project, [string]$Kind, [string]$Event, [string]$Payload, [string]$Budget = '') {
+        $psi = [Diagnostics.ProcessStartInfo]::new('pwsh')
+        foreach ($a in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Project '.specify/extensions/specrew-speckit/scripts/specrew-hook-dispatcher.ps1'), '-Event', $Event, '-HostKind', $Kind)) { $psi.ArgumentList.Add($a) }
+        if ($Budget) { $psi.ArgumentList.Add('-ProviderTimeoutSeconds'); $psi.ArgumentList.Add($Budget) }
+        $psi.WorkingDirectory = $Project; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        foreach ($name in @($psi.Environment.Keys)) { if ($name -match '^(CLAUDE|CODEX|COPILOT|CURSOR|GEMINI|ANTIGRAVITY|SPECREW_)') { $null = $psi.Environment.Remove($name) } }
+        $psi.Environment['PATH'] = $noHostPath
+        foreach ($name in 'SPECREW_USER_HOME_OVERRIDE', 'HOME', 'USERPROFILE') { $psi.Environment[$name] = $privateTestHome.Path }
+        $psi.Environment['SPECREW_MODULE_PATH'] = $repoRoot
+        foreach ($var in 'CLAUDE_PROJECT_DIR', 'COPILOT_PROJECT_DIR', 'CURSOR_PROJECT_DIR') { $psi.Environment[$var] = $Project }
+        $p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEndAsync(); $null = $p.StandardError.ReadToEndAsync()
+        $p.StandardInput.Write($Payload); $p.StandardInput.Close()
+        if (-not $p.WaitForExit(60000)) { $p.Kill($true); throw 'dispatcher timed out' }
+        return [pscustomobject]@{ Exit = $p.ExitCode; Out = [string]$o.Result }
+    }
+    $catalog15 = '{"schema_version":"1","providers":[{"id":"stub-start","kind":"inject","events":["SessionStart","UserPromptSubmit","Stop"],"order":40,"budget_share":1.0,"command":"stub-start.ps1"}]}'
+    $newStart = {
+        param([string]$Name, [string]$Kind, [hashtable]$Limits)
+        $root = New-ReleasedProject $Name
+        [IO.File]::WriteAllText((Join-Path $root '.specify/extensions/specrew-speckit/refocus-scopes.json'), $catalog15, [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText((Join-Path $root '.specify/extensions/specrew-speckit/scripts/stub-start.ps1'), "Write-Output 'context for the model'`nexit 0", [Text.UTF8Encoding]::new($false))
+        $null = @(Invoke-RefocusHookDeployment -ProjectPath $root -DeployScriptPath $deployer -UserHomeOverride $privateTestHome.Path)
+        $b = @($limitHosts | Where-Object { $_.Kind -eq $Kind })[0].Bindings
+        $f = Resolve-SpecrewHookHealthPath -PathFromManifest ([string]$b['SettingsFile']) -ProjectPath $root -UserHome $privateTestHome.Path
+        if ($Limits.Count -gt 0) { Set-DeployedLimits -File $f -Key 'timeout' -Limits $Limits -Registrations @($b['Registrations']) }
+        return $root
+    }
+    $startPayload = '{"session_id":"lim-s","hook_event_name":"SessionStart","source":"startup"}'
+    $p15 = & $newStart 'start-none' 'claude' @{ SessionStart = 'none'; UserPromptSubmit = 'none'; Stop = 'none'; PostToolUse = 'none' }
+    $want15 = & $noneLine 'SessionStart, UserPromptSubmit, Stop and PostToolUse'
+    foreach ($time in 'first', 'second') {
+        $r = Invoke-Start $p15 'claude' 'SessionStart' $startPayload
+        $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { $null = $_ }
+        $shown = if ($null -ne $j -and $j.PSObject.Properties['systemMessage']) { [string]$j.systemMessage } else { '' }
+        Assert-True ($r.Exit -eq 0 -and $shown -ceq $want15) ("the {0} session start shows the human the line, exit {1} (got '{2}')" -f $time, $r.Exit, $r.Out)
+        Assert-True ($r.Out.Contains('context for the model') -and $r.Out -notmatch '"decision"') 'and the session starts as it would: the providers'' context is there and nothing blocks'
+    }
+    $r = Invoke-Start $p15 'claude' 'UserPromptSubmit' '{"session_id":"lim-s","prompt":"go on","prompt_id":"p15","hook_event_name":"UserPromptSubmit"}'
+    Assert-True ($r.Out -notmatch 'time limit') ("a message step does not say it (got '{0}')" -f $r.Out)
+    $r = Invoke-Start $p15 'claude' 'Stop' '{"session_id":"lim-s","hook_event_name":"Stop","stop_hook_active":false}'
+    Assert-True ($r.Out -notmatch 'time limit' -and $r.Out -notmatch '"decision"') ("a turn end neither says it nor stops for it (got '{0}')" -f $r.Out)
+    $p15b = & $newStart 'start-deployed' 'claude' @{}
+    $r = Invoke-Start $p15b 'claude' 'SessionStart' $startPayload
+    Assert-True ($r.Out.Contains('context for the model') -and $r.Out -notmatch 'hook limit|time limit') ("with the limits the update writes, nothing is said (got '{0}')" -f $r.Out)
+    $r = Invoke-Start $p15b 'claude' 'SessionStart' $startPayload '100'
+    Assert-True ($r.Out.Contains('90 seconds, under the 100 seconds')) ("the budget is the one the dispatcher was started with (got '{0}')" -f $r.Out)
+    $p15c = & $newStart 'start-context' 'codex' @{ Stop = 30 }
+    $r = Invoke-Start $p15c 'codex' 'SessionStart' '{"session_id":"lim-c","hook_event_name":"SessionStart","source":"startup","permission_mode":"default","cwd":"x","transcript_path":null,"model":"m"}'
+    Assert-True ($r.Exit -eq 0 -and $r.Out.Contains((& $lowLine 'Stop' '30')) -and -not $r.Out.Contains('systemMessage')) ("a host with no field for the human gets it as context (got '{0}')" -f $r.Out)
+    $r = Invoke-Start $p15c 'codex' 'Stop' '{"session_id":"lim-c","turn_id":"t1","hook_event_name":"Stop","stop_hook_active":false,"permission_mode":"default","cwd":"x","transcript_path":null,"model":"m"}'
+    Assert-True ($r.Out -notmatch 'hook limit') ("and its turn end is not stopped for it (got '{0}')" -f $r.Out)
+    $versions = @(foreach ($p in $p15, $p15b, $p15c) { Get-ChildItem -LiteralPath (Join-Path $p '.specrew/runtime/hook-health') -Filter '*sessionstart.json' -ErrorAction SilentlyContinue | ForEach-Object { [string](Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).observed_host_version } })
+    Assert-True ($versions.Count -eq 3 -and @($versions | Where-Object { $_ -cne 'unknown' }).Count -eq 0) ("no real host program answered the version probe of these session starts (recorded: {0})" -f ($versions -join ', '))
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $privateTestHome
