@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 27
-**Resolution rate**: 96% (26/27 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-027, records; DRIFT-002 by the plan
+**Total drift events**: 28
+**Resolution rate**: 96% (27/28 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-028, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-022 by the maintainer's decision on the finished workshop, built as T032, its other lines being proposals;
 DRIFT-005 open, an observation for the reviewer session)
@@ -1203,6 +1203,42 @@ DRIFT-005 open, an observation for the reviewer session)
   real budget.
 - **Class closure**: NONE — one wasted reading removed under a named condition; the cases above hold the condition.
 - **Effort**: 0.5, as planned.
+
+### DRIFT-028 — T031 as built: the session start says when a deployed hook limit is missing or too low (records, iteration 3)
+
+- **What was added to the requirement**: FR-112 spoke of a limit under the budget. The case that lost the human's
+  output had no limit in the deployed entry at all, so the host's own default applied. By the reviewer session's
+  ruling of 2027-01-01 that is said too, where the host's manifest names a limit for the event. FR-112 has one
+  sentence more.
+- **As built**: at every session start the dispatcher asks `Get-SpecrewHookLimitWarning` in
+  `scripts/internal/specrew-hook-health.ps1`, with the budget it was started with. The reader takes the key and the
+  events from the host's manifest and looks at Specrew's own entries only, never at a hook of the user's. One line
+  names all the events concerned. It is a note: shown where the host has a field for the human, context only where
+  it has none, never a stop. A file that cannot be read, a missing helper or an older one says nothing.
+- **The remedy was proven first**: the line sends the human to `specrew update`. In a temporary project with a
+  private home the update's hook step writes the manifest's limit into every Specrew entry, from no limit and
+  from 5 seconds, on the four hosts whose manifest names limits
+  (`tests/integration/update-replaces-released-hooks.tests.ps1`, case 7b).
+- **Found on the way and fixed in the same change**: on a host whose session start is plain text, a line for the
+  human turned the output into an object that held that line alone, so the orientation would have been lost. The
+  text now travels in the same output as the model's context; case 15 holds it. No earlier line was said at a
+  session start, so nothing released did this.
+- **The crew's own worktree** has deployed entries with no limit, so its next session starts on this code say the
+  line. Nobody runs the update there; that redeploy is the maintainer's. No special case was written for it.
+- **Cost**: one call took 0.34 seconds in a new process and 0.03 to 0.05 after that, measured alone.
+- **A slip of the crew's while building it**: the new session-start case first ran twice without keeping the host
+  programs off the PATH, so the dispatcher's version probe probably started the real claude and codex programs,
+  with `--version` at most; the output was not captured. The case now runs on a PATH without any host program,
+  proven before the run, and asserts that the recorded version is "unknown"; the crew's own suite runner does the
+  same for every suite and stops when one still resolves. Reported to the reviewer session at once.
+- **Two gaps seen by reading, for the bug list, nothing built**: (1) a message Codex wraps in its
+  `codex_delegation` tag has no sender rule in the Codex manifest or in the dispatcher's own fallback table; a gap in
+  the rules, not a proven fault. (2) After a resume Codex on Windows can name its transcript with the `\\?\` prefix,
+  which the location check for stored transcripts would read as outside the host's folder. The one mode that makes
+  that check has no caller in the product today.
+- **Class closure**: case 15 fails when a session start loses its text to a line for the human; case 7b fails when
+  the update no longer writes the limits.
+- **Effort**: 0.5 against the 0.25 planned, which stays as planned. The reviewer session accepted it beforehand.
 
 <!--
   Every new ### DRIFT-... event includes:

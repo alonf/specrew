@@ -813,7 +813,10 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   is under the engine's budget.** Failing test first: a project whose deployed limit for an event is under the
   budget gets one line at session start, and the session starts; a project at or over the budget gets none.
   Verify: the new cases, the hook suites, the lifecycle lanes where the dispatcher or the deployer is touched, the
-  structural set. (Trace: FR-112)
+  structural set. (Trace: FR-112) **As built** (DRIFT-028): the dispatcher asks at every session start, through a
+  new reader in the hook-health module that reads Specrew's own entries only; a limit that is missing where the
+  host's manifest names one is said too; one line for all the events concerned, shown to the human where the host
+  has a field for it and given as context where it has none. Whatever cannot be read says nothing.
 - **003 T032** [US5] [Owner: Implementer] [Capacity: 0.5] **A turn end does not check a finished workshop's
   answers again once the work is in an iteration.** Failing tests first: in the implementing position a finished
   workshop's answers are not verified; the same file before the first boundary is verified and an answer nobody

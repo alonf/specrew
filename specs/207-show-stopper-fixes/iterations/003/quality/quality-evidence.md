@@ -192,3 +192,12 @@ They are recorded here when measured.
   other they had taken about 500 each. The home hook files were hashed before and after every
   run: unchanged. Not run locally: the five suites that start real host programs, the public review command's
   suite, and any Codex run. No Linux run: the change holds no path, launch or line-ending rule of its own.
+- **T031, run on 2027-01-01**, red first. `tests/integration/update-replaces-released-hooks.tests.ps1` 45 red of 122
+  at `82afd163a` and 122 of 122 at `28f9d2707`. On the project's committed tree at `28f9d2707`: 95 neighbours, those
+  of T032 and the suites that name the dispatcher or the hook-health module, 95 green of 95, and the same in a
+  scratch clone before. In the review layout at the same commit, the three lanes side by side, all exit 0:
+  `f207-i002-walk` 933 seconds of 1500, `f207-i002-walk-older` 873 of 1500 and `f207-i002-walk-moved` 885 of 1320.
+  Every one of these runs had a temporary home and no host program on its PATH; the home hook files were hashed
+  before and after: unchanged. The five suites that start real host programs are not run on the development machine;
+  they ran once under WSL at `28f9d2707`, with no host program resolved, and all five were green, with two
+  cases skipped there by their own rule. Not run: the public review command's suite, and any Codex run.

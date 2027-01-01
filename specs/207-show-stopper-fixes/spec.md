@@ -1362,7 +1362,9 @@ is the fuller statement, and where the two differ the difference is an error of 
   before its long work. When the dispatcher stops a provider, it MUST pass on, from what had arrived, a line that
   is exactly that marker, and MUST drop everything else that had arrived.
 - **FR-112** (the same decision): At session start Specrew MUST say, in one line, when a project's deployed hook
-  limit for an event is under the engine's budget for that event. It is a warning and never a stop.
+  limit for an event is under the engine's budget for that event. It is a warning and never a stop. The same
+  line MUST say when the deployed entry names no limit for an event whose limit the host's manifest names, since
+  the host's own default then applies (the reviewer session's ruling of 2027-01-01, DRIFT-028).
 
 **Amendment 8 (2027-01-01)**
 
