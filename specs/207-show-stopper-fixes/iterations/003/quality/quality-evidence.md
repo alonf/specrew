@@ -148,3 +148,19 @@ They are recorded here when measured.
   that start real host programs, the public review command's suite, and any Codex run. The Linux subset, since
   the dispatcher's rule for the marker strips a carriage return: in WSL, in a fresh copy of `436eb1514` with its
   own home, the marker suite 36 of 36 and the sender suite 38 of 38.
+- **T028, run on 2027-01-01**, red first, every run with a temporary home. In the crew's scratch clone on the
+  same changes as commits, the text of each changed file compared with the project's commits:
+  `tests/unit/item-deferral-real-order.tests.ps1` 15 red of 115 on the changes of `c42cf8993` and 115 of 115 on
+  those of `79e902540`. There too, on the fix: the 34 hook and handover suites, the 24 neighbours of the
+  authority store and the 16 suites of the structural set, 74 of 74; one of them,
+  `tests/unit/every-suite-is-named-by-a-lane.tests.ps1`, was red on the run and green on a second, because two
+  untracked probe files of the crew's were lying in the scratch clone and it counts files on disk; the project
+  does not hold them. On the project's committed tree at `79e902540`: those 74, green of 74. On `db419cace`, which adds a comment to one case: the suite 115 of 115 and the census suite 99 of 99. In the review
+  layout at `db419cace`, one lane after the other, with a redirected home, all exit 0: `f207-i002-walk` 510 seconds of 1500, `f207-i002-walk-older` 487 of 1500 and `f207-i002-walk-moved` 496 of 1320. The home hook
+  files were hashed before and after every run: unchanged. The read that the slice cannot interrupt, measured
+  alone, one run each: 0.31 seconds for 76.2 MB and 1.23 seconds for 518.8 MB; a single very large line was not
+  measured. Not run locally: the five suites that start real host programs, the public review command's suite,
+  and any Codex run. The Linux subset, since the new case starts a process of its own: in WSL, in a fresh copy
+  of `db419cace` with its own home, the suite exit 0 with no failing line (there it runs its cases in two forced
+  time zones, as it did before this task). In the hours of this task no turn end of the crew's session was judged
+  by the turn-end check (DRIFT-023).

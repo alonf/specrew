@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 22
-**Resolution rate**: 91% (20/22 resolved; DRIFT-001, DRIFT-003 and DRIFT-006 to DRIFT-021, records; DRIFT-002 by the plan
+**Total drift events**: 23
+**Resolution rate**: 91% (21/23 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the maintainer's decision)
 **Specification drift**: Amendment 4 (2026-12-31), shown at this iteration's plan boundary and approved with the plan
@@ -1030,6 +1030,57 @@ DRIFT-005 open, an observation for the reviewer session; DRIFT-022 open, the mai
 - **Class closure**: NONE — open. The cold limit is a measured fact of this block, and what is done about it is
   the maintainer's decision.
 - **Effort**: none against a task; reading and one count.
+
+### DRIFT-023 — 003 T028: the landing looks a typed deferral's message up inside a time slice of its own, and a look-up that runs out is not finished (records, iteration 3)
+
+- **What was wrong**: a typed item deferral is landed by looking its message up in the conversation file. Where
+  the message has no hook record the look-up reads the whole file. On a very long conversation that took the
+  hook run's whole budget: the run was stopped with nothing said, the capture stayed, and every later run did
+  the same (DRIFT-018; spec.md, Amendment 7).
+- **The fix** (`79e902540`; the test first in `c42cf8993`, red in 15 of 115; a comment on one case in
+  `db419cace`): the landing starts one clock for all its captures, and the look-up asks it in three places:
+  before a window of the file is read, between the lines of a window's parse, and between the records of its
+  walk. The slice is one named value of 15 seconds, fixed and not derived from the budget. The dispatcher, the
+  45-second budget and the hosts' limits are not touched. Only `scripts/internal/bootstrap/HumanAuthorityStore.ps1`
+  changed.
+- **"Not finished" is a third answer** (the reviewer session's ruling, 2027-01-01), each part with its case in
+  `tests/unit/item-deferral-real-order.tests.ps1`: it is not an acceptance; it is not a refusal, so the capture
+  keeps its name; it is not "turn not found", so the 30 minutes a missing record is waited for cannot turn it
+  into a refusal (a capture two hours old still waits); nothing is remembered from it, so the next look-up in
+  the same process finds the message; no proof is stored from it. A parse that is cut keeps no window and a walk
+  that is cut is not kept. The journal of the landing gets one row with the outcome `not-finished` for each run
+  that ran out, which is what T029 will count.
+- **What the human is told**: once for a capture, however many runs run out, in the sentence the reviewer
+  session ruled: "Specrew has not yet checked your line "<the typed line>": this conversation is long and the
+  check did not finish in time. Nothing is deferred yet, and nothing you wrote is lost. Specrew tries again by
+  itself; there is nothing for you to do now." It is a note and never stops a turn (the reviewer session's
+  decision, 2027-01-01, written with its date in the comment of the list of recorded lines).
+- **The writer's own check**: the writer of the deferral checks the sender again, inside the same slice. A
+  refusal by the writer that came with a cut of that check is treated as not finished, and nothing is written.
+  The two are told apart by a count of cuts taken before and after the writer runs, not by the writer's words,
+  which are the same for a sender it could not accept whatever the reason. A refusal in a run with no cut stays
+  a refusal, with its case. The case for the cut clears the sender memo before the writer runs, and that is the
+  test's doing: run once without the clearing (2027-01-01), the writer's check was answered from the landing's
+  own finished look-up and the entry was written, rightly, since a look-up did finish. No way was seen for an
+  entry to be written with no finished look-up.
+- **What this does not bound**: the turn-end check's own reading of a very large conversation file (DRIFT-022)
+  is not bounded by this; only the landing sets the clock. The read of the file's lines itself cannot be
+  interrupted. Measured alone, one run each: 0.31 seconds for a file of 76.2 MB (32,595 lines) and 1.23 seconds
+  for one of 518.8 MB (232,881 lines). The parse of one line and the step for one record are not interrupted
+  either; a single very large line was not measured.
+- **Seen beside it, and not changed** (the reviewer session recorded it for the bug list, 2027-01-01): when the
+  previous turn's end completed and the message step is then cut, no new turn token exists. A declaration with
+  the older token is refused with a sentence that points at a line the agent was never given, and a turn end
+  with changes blocks once in that turn (up to three times on a host without the continued-stop signal) until a
+  message step runs the check again. It is not a loop. From the code only and not tried: a declaration with no
+  token, while exactly one other session is live, is stored under that other session. In the crew's own session
+  the other branch applied: the token issued at 2026-12-31T20:31:32Z was never used up, because no turn end of
+  that session completed the turn-end check after 2026-12-31T20:18:30Z, so no turn end of it was judged in the
+  hours in which T030 and T028 were built. Each push of those hours was held by the suites, the lanes, the
+  linters, governance, the clean clone and CI; no review round was launched and no boundary crossed.
+- **Class closure**: CLOSED for a landing whose look-up holds the hook run past its slice, by the cases above.
+  Open beside it and named where they live: a capture that can never be checked is set aside by T029; the
+  turn-end check's own reading is DRIFT-022; the turn token after a cut message step is on the bug list.
 
 <!--
   Every new ### DRIFT-... event includes:

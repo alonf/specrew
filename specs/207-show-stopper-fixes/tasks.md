@@ -780,7 +780,12 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   hold the rest of the hook run. The size of the slice, with its reason, and the sentence the human reads go to
   the reviewer session before they are built. No new typed form, no gate, no limit change. Verify: the new cases,
   the authority and handover suites, the item-deferral suite in the real order, the lifecycle lanes where the
-  dispatcher or the handover provider is touched, the structural set. (Trace: FR-109)
+  dispatcher or the handover provider is touched, the structural set. (Trace: FR-109) **As built** (DRIFT-023):
+  one named slice of 15 seconds for all the captures of a hook run, asked before a window is read, between the
+  lines of its parse and between the records of its walk; a look-up that runs out is not finished, a third
+  answer that is never an acceptance, a refusal or "turn not found", with nothing remembered and no proof
+  stored; the human is told once, as a note. The turn-end check's own reading of a very large file is not
+  bounded by this, and the read of the file's lines itself cannot be interrupted.
 - **003 T029** [US5] [Owner: Implementer] [Capacity: 0.5] **A capture that can never be checked is set aside by
   Specrew itself.** Failing test first: such a capture is set aside after the agreed number of tries or time, the
   human gets one plain line that nothing was deferred and to type the line again, and no later hook run stalls on
