@@ -3209,26 +3209,6 @@ function Get-ReviewReleaseWarning {
     return ('This iteration is before a release, and these fixes have not been reviewed: {0}.' -f (Format-ReviewUnreviewedFixes -Fixes $fixes))
 }
 
-function Get-ReviewRecordBlockReminder {
-    # Feature 207 iteration 003 (the reviewer session's ruling, 2 January 2027): the answer to a recorded fix tells the crew when
-    # the review record was written before it. The record's derived block then names a round that no longer covers the source,
-    # and the governance check refuses the record after the sign-off. Only said when the block differs from the one derived
-    # now: a record written after the fix is right. '' otherwise, and when anything cannot be read. Nothing is written.
-    [OutputType([string])]
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$RepoRoot, [AllowEmptyString()][string]$FeatureId = '', [AllowEmptyString()][string]$IterationNumber = '')
-    try {
-        if (-not $FeatureId -or -not $IterationNumber -or -not (Get-Command -Name 'Get-SpecrewEmbeddedIndependenceBlock' -ErrorAction SilentlyContinue)) { return '' }
-        $iterationPath = 'specs/{0}/iterations/{1}' -f $FeatureId, $IterationNumber
-        $record = Join-Path $RepoRoot ($iterationPath + '/review.md')
-        if (-not [IO.File]::Exists($record)) { return '' }
-        $held = [string](Get-SpecrewEmbeddedIndependenceBlock -ReviewLines ([IO.File]::ReadAllLines($record)))
-        if (-not $held -or $held -ceq [string](Get-SpecrewDerivedIndependenceBlock -ProjectRoot $RepoRoot)) { return '' }
-        return ('The review record was written before this fix, so its independent-review block is out of date. Renew it before you ask for the review sign-off: run pwsh -File .specify/extensions/specrew-speckit/scripts/validate-governance.ps1 -ProjectPath . -IterationPath {0} and replace the block in {0}/review.md with the one it prints.' -f $iterationPath)
-    }
-    catch { return '' }
-}
-
 function Get-ReviewCampaignFixForward {
     # Feature 207 iteration 003 T012 (FR-083, FR-086, FR-087): what the sign-off needs to know about fixes made after the
     # round: whether the campaign's iteration is before a release, as its plan says (Get-SpecrewIterationBeforeRelease), the
