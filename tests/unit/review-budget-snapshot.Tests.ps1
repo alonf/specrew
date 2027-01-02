@@ -311,6 +311,91 @@ Describe 'no grant, no verdict: an approval the snapshot cannot ground is refuse
     }
 }
 
+Describe 'the iteration the grant goes to, without reading an earlier approval again (207/003 T035, FR-116)' {
+    # Feature 207 iteration 003 T035. To tell whether the step record is out of date, the snapshot confirmed who typed the
+    # PREVIOUS before-implement approval, by a full read of its conversation. On a project whose earlier conversation was
+    # long that took the hook's whole time limit, three times, and the approval just typed was never recorded. The reading
+    # can only name the newest iteration folder, so a session that names that folder already has no use for it.
+    BeforeAll {
+        function script:Add-EarlierApproval {
+            # One approval of an earlier step, in the shape the writer stores, on a conversation of its own.
+            param([string]$Root, [Collections.IList]$History, [hashtable]$Shape, [string]$From, [string]$To, [string]$Commit)
+            $cite = New-SpecrewCitedVerdictTurn -Text ('approved for ' + $To)
+            $identity = Register-SpecrewTestTypedTurn -ProjectRoot $Root -Text ('approved for ' + $To) -MessageId $cite.TurnIdentity -TranscriptPath $cite.TranscriptPath
+            $entry = [ordered]@{}
+            foreach ($key in $Shape.Keys) { $entry[$key] = $Shape[$key] }
+            $entry['from_boundary'] = $From; $entry['to_boundary'] = $To; $entry['verdict_text'] = 'approved for ' + $To
+            $entry['turn_identity'] = $identity; $entry['auth_commit_hash'] = $Commit
+            $entry['authorization_id'] = Get-SpecrewBoundaryAuthorizationEntryId -Entry $entry -Derive
+            $null = $History.Add($entry)
+        }
+        function script:New-SecondIterationFixture {
+            # Iteration 001 is closed, each step with its typed approval; iteration 002 has its plan and tasks approved and
+            # waits for before-implement. -Session* is what the lifecycle state's session names.
+            param([string]$SessionIteration, [string]$SessionBoundary)
+            $root = New-BudgetFixture -Budget "rounds: 3`nhost_order: [codex]" -SessionIteration '001'
+            $first = Invoke-BeforeImplementApproval -Root $root -Cite (New-SpecrewCitedVerdictTurn -Text 'approved for before-implement' -ProjectRoot $root)
+            $first.AuthorizedBoundary | Should -Be 'before-implement'
+            $path = Join-Path $root '.specrew/start-context.json'
+            $context = [IO.File]::ReadAllText($path) | ConvertFrom-Json -AsHashtable -Depth 32
+            $shape = @($context['boundary_enforcement']['verdict_history'])[0]
+            $commit = [string]$shape['auth_commit_hash']
+            $history = [Collections.ArrayList]::new(); $null = $history.Add($shape)
+            $steps = @('before-implement', 'review-signoff', 'retro', 'iteration-closeout', 'plan', 'tasks')
+            for ($i = 1; $i -lt $steps.Count; $i++) { Add-EarlierApproval -Root $root -History $history -Shape $shape -From $steps[$i - 1] -To $steps[$i] -Commit $commit }
+            $context['boundary_enforcement']['verdict_history'] = @($history)
+            $context['boundary_enforcement']['last_authorized_boundary'] = 'tasks'
+            $context['boundary_enforcement']['pending_next_boundary'] = 'before-implement'
+            $context['boundary_enforcement'].Remove('pending_crossing')
+            $context['session_state']['iteration_number'] = $SessionIteration
+            $context['session_state']['boundary_type'] = $SessionBoundary
+            $context['session_state']['auth_commit_hash'] = $commit
+            [IO.File]::WriteAllText($path, ($context | ConvertTo-Json -Depth 32), $script:Utf8)
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $root 'specs/001-fixture/iterations/002')
+            [IO.File]::WriteAllText((Join-Path $root 'specs/001-fixture/iterations/002/plan.md'), "# Iteration Plan: 002`n`n**Status**: planned`n", $script:Utf8)
+            return $root
+        }
+        function script:Get-GrantCampaigns([string]$Root) {
+            $base = Join-Path $Root '.specrew/review/authority/campaigns'
+            return @(Get-ChildItem -LiteralPath $base -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'budget-grants') } | ForEach-Object Name | Sort-Object)
+        }
+    }
+
+    It 'the session names the newest iteration: the grant is that iteration''s, and no earlier approval is looked up' {
+        $root = New-SecondIterationFixture -SessionIteration '002' -SessionBoundary 'before-implement'
+        # Every look-up of who typed a stored approval goes through this one function; the new approval does not.
+        Mock Test-SpecrewAuthorizationSenderForUse { return $true }
+        $verdict = Invoke-BeforeImplementApproval -Root $root
+        $verdict.AuthorizedBoundary | Should -Be 'before-implement'
+        Get-GrantCampaigns $root | Should -Contain 'cmp-001-fixture-i002'
+        Should -Invoke Test-SpecrewAuthorizationSenderForUse -Times 0 -Exactly
+    }
+
+    It 'the step record is out of date: the grant still goes to the newest iteration (E220)' {
+        $root = New-SecondIterationFixture -SessionIteration '001' -SessionBoundary 'iteration-closeout'
+        $before = @(Get-BudgetGrants -Root $root).Count
+        $null = Invoke-BeforeImplementApproval -Root $root
+        Get-GrantCampaigns $root | Should -Contain 'cmp-001-fixture-i002'
+        @(Get-BudgetGrants -Root $root).Count | Should -Be $before -Because 'the closed iteration gets no second grant'
+    }
+
+    It 'the session names an older iteration and the step record is not out of date: the grant is the session''s, as before' {
+        $root = New-BudgetFixture -Budget "rounds: 3`nhost_order: [codex]" -SessionIteration '001'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $root 'specs/001-fixture/iterations/002')
+        $null = Invoke-BeforeImplementApproval -Root $root
+        Get-GrantCampaigns $root | Should -Be @('cmp-001-fixture-i001')
+    }
+
+    It 'an iteration number written differently from the folder is read in full, as before' {
+        $root = New-SecondIterationFixture -SessionIteration '002' -SessionBoundary 'before-implement'
+        Mock Get-SpecrewWorkingBoundaryReading { return [pscustomobject]@{ Unreconciled = $null; Stale = $null } }
+        $null = Get-SpecrewStaleStepRecordIteration -ProjectRoot $root -FeatureRef '001-fixture' -SessionIteration '2'
+        Should -Invoke Get-SpecrewWorkingBoundaryReading -Times 1 -Exactly
+        $null = Get-SpecrewStaleStepRecordIteration -ProjectRoot $root -FeatureRef '001-fixture' -SessionIteration '002'
+        Should -Invoke Get-SpecrewWorkingBoundaryReading -Times 1 -Exactly -Because 'the exact name needs no reading'
+    }
+}
+
 Describe 'new plans carry the section (FR-001)' {
     It 'ships the Review budget section in the plan template, and the reader takes the template''s own budget as written' {
         $template = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'templates/specify/templates/plan-template.md') -Raw -Encoding UTF8
