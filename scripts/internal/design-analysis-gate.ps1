@@ -846,7 +846,7 @@ function Invoke-SpecrewDesignAnalysisPlanBoundaryGate {
     $result = Test-SpecrewDesignAnalysisArtifact -ProjectRoot $ProjectRoot -FeatureRef $feature -IterationNumber $IterationNumber
     if (-not $result.Valid) {
         $messageLines = New-Object System.Collections.Generic.List[string]
-        $messageLines.Add(("[design-analysis-gate] Plan boundary cannot advance for active substantive feature '{0}'." -f $feature)) | Out-Null
+        $messageLines.Add(("[design-analysis-gate] Plan boundary cannot advance for iteration {1} of active substantive feature '{0}'." -f $feature, (Normalize-SpecrewDesignAnalysisIterationNumber -IterationNumber $IterationNumber))) | Out-Null
         $messageLines.Add(("Required artifact: {0}" -f $result.ArtifactPath)) | Out-Null
         $messageLines.Add($script:SpecrewDesignAnalysisProducerText) | Out-Null   # T013: the step that fixes it
         $messageLines.Add('Every gap is listed below, in one pass:') | Out-Null

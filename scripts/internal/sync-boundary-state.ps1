@@ -1182,11 +1182,18 @@ function Invoke-SpecrewIterationStateTruthGate {
     }
 
     $issues = @(Get-SpecrewIterationStateTruthIssues -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber -RequireStateFile:($BoundaryType -eq 'review-signoff'))
+    $stateIssueCount = $issues.Count
     if ($BoundaryType -ne 'feature-closeout' -and (Get-Command -Name 'Get-SpecrewCrossingMirrorIssues' -ErrorAction SilentlyContinue)) {
         $issues = @($issues) + @(Get-SpecrewCrossingMirrorIssues -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber -BoundaryCeiling $BoundaryType)
     }
     if ($issues.Count -eq 0) {
         return
+    }
+
+    # Feature 207 iteration 003 T034 (FR-115): a closed iteration whose copies match its closeout has nothing to repair.
+    if ($stateIssueCount -eq 0 -and (Get-Command -Name 'Get-SpecrewClosedIterationSyncSentence' -ErrorAction SilentlyContinue)) {
+        $closedSentence = Get-SpecrewClosedIterationSyncSentence -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber -Boundary $BoundaryType
+        if ($closedSentence) { throw ("[iteration-state-truth-gate] Boundary sync '{0}' for iteration {1} refused: {2}" -f $BoundaryType, $IterationNumber, $closedSentence) }
     }
 
     $messageLines = [System.Collections.Generic.List[string]]::new()

@@ -4942,7 +4942,8 @@ function Get-SpecrewCrossingMirrorIssues {
         }
         $iterationStatus = Get-SpecrewMirrorMetadataValue -Path $paths.StatePath -Label 'Iteration Status'
         if (-not [string]::IsNullOrWhiteSpace($iterationStatus) -and $iterationStatus.Trim().ToLowerInvariant() -eq 'complete' -and $lastAuthorized -ne 'iteration-closeout' -and $pendingTo -ne 'iteration-closeout') {
-            $issues.Add(("state.md for iteration {0} says Iteration Status 'complete', but the last authorized boundary is '{1}'{2} and no closeout is pending: an iteration is complete only when its closeout is authorized or being asked for. {3}" -f $paths.Iteration, $recordedLast, ($approvedText + $capText), $action)) | Out-Null
+            if ($capText) { $issues.Add(("state.md for iteration {0} says Iteration Status 'complete', and the last authorized boundary is '{1}'{2}{3}, where an iteration is not complete yet. {4}" -f $paths.Iteration, $recordedLast, $approvedText, $capText, $action)) | Out-Null }
+            else { $issues.Add(("state.md for iteration {0} says Iteration Status 'complete', but the last authorized boundary is '{1}'{2} and no closeout is pending: an iteration is complete only when its closeout is authorized or being asked for. {3}" -f $paths.Iteration, $recordedLast, $approvedText, $action)) | Out-Null }
         }
     }
     if ((Test-Path -LiteralPath $paths.PlanPath -PathType Leaf) -and -not [string]::IsNullOrWhiteSpace([string]$mapLast.PlanStatus)) {
@@ -4956,6 +4957,38 @@ function Get-SpecrewCrossingMirrorIssues {
         }
     }
     return $issues.ToArray()
+}
+
+function Get-SpecrewClosedIterationSyncSentence {
+    # Feature 207 iteration 003 T034 (FR-115): what the truth gate says when the step being synced is an earlier one than the
+    # closeout and the iteration is closed, with copies that say so: its files are right, and the step belongs to a later
+    # iteration. '' for anything else, a closed iteration with a copy that says something else included. The scaffold takes its
+    # number from the caller, so no number is made up here.
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [AllowNull()][string]$FeatureRef,
+        [AllowNull()][string]$IterationNumber,
+        [Parameter(Mandatory = $true)][string]$Boundary
+    )
+    $paths = Resolve-SpecrewCrossingMirrorPaths -ProjectRoot $ProjectRoot -FeatureRef $FeatureRef -IterationNumber $IterationNumber
+    if ($null -eq $paths) { return '' }
+    $order = @(Get-SpecrewBoundaryOrder)
+    $step = [Array]::IndexOf($order, [string](Normalize-SpecrewCanonicalBoundaryType -Boundary $Boundary))
+    if ($step -lt 0 -or $step -ge [Array]::IndexOf($order, 'iteration-closeout')) { return '' }
+    $last = ''
+    try { $last = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string](Get-SpecrewBoundaryEnforcementState -ProjectRoot $ProjectRoot).EffectiveState['last_authorized_boundary']) } catch { $last = '' }
+    if ($last -ne 'iteration-closeout' -and -not (Test-SpecrewIterationSealed -IterationDirectory $paths.IterationDir)) { return '' }
+    $closed = Get-SpecrewCrossingMirrorMap -Boundary 'iteration-closeout'
+    $phase = [string](Get-SpecrewMirrorMetadataValue -Path $paths.StatePath -Label 'Current Phase')
+    if ([string]::IsNullOrWhiteSpace($phase) -or (Normalize-SpecrewCanonicalBoundaryType -Boundary $phase) -ne [string]$closed.CurrentPhase) { return '' }
+    if ([string](Get-SpecrewMirrorMetadataValue -Path $paths.StatePath -Label 'Iteration Status') -ne [string]$closed.IterationStatus) { return '' }
+    if ([string](Get-SpecrewMirrorMetadataValue -Path $paths.PlanPath -Label 'Status') -ne [string]$closed.PlanStatus) { return '' }
+    $feature = Split-Path -Leaf ([string]$paths.Feature)
+    $newest = @(Get-ChildItem -LiteralPath (Split-Path -Parent $paths.IterationDir) -Directory | Sort-Object Name -Descending | Select-Object -First 1)[0].Name
+    $keep = 'iteration {0} is closed, and its files stay as they are.' -f $paths.Iteration
+    if ($newest -ne [string]$paths.Iteration) { return ("{0} The newest iteration is {1}: run this sync for that one, or leave the iteration number out." -f $keep, $newest) }
+    return ("{0} '{1}' belongs to the next iteration, which has no folder yet. Create it with its own number: pwsh -File .specify/extensions/specrew-speckit/scripts/scaffold-iteration-plan.ps1 -SpecPath specs/{2}/spec.md -IterationNumber <NNN> - then sync its plan step." -f $keep, $Boundary, $feature)
 }
 
 function Get-SpecrewReviewEngineLoadPath {
