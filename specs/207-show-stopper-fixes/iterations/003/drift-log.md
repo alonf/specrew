@@ -1386,6 +1386,34 @@ DRIFT-005 open, an observation for the reviewer session)
   without a number at two steps, and fail when any step works in another iteration.
 - **Effort**: 0.5 of the 0.5 planned.
 
+### DRIFT-034 — A sentence on the way this iteration opens, a second one built and taken back, and what stays for the next beta (fault and records, iteration 3)
+
+- **How they were found**: the reviewer session asked for a run, not a reading, of the two states in which the line that
+  ends a review is refused, before the release notes name them. The second came from a walk by the CI speed crew.
+- **The refused ending line**: after a round with a blocking finding whose fix is recorded, in an iteration that is not
+  before a release, the refusal named another round and not the ordinary sign-off, which opens. Red `355bcf725`, fix
+  `4810c5882`: same refusal, and the sign-off's own function is asked whether it opens. One finding without a recorded fix
+  is named, and nothing is promised.
+- **The review record's block, built and taken back**: by reading, a fix recorded after the review record leaves the
+  record's block out of date. A reminder in the answer to `--record-fix` was built (`f0b2bfa90`, `7a7badb0f`) and reverted
+  before any push. Two faults, each found by running the real check where the first cases had called its rule alone: the
+  check does not look at the record before the review boundary, so the command the reminder named printed nothing; and
+  in a project that uses Specrew the check cannot read the files as they are now, because it looks for that reader in the
+  project's own `scripts/internal`. There it goes on accepting the block that names the round, and refuses the one the
+  reminder printed. Only in Specrew's own repository is it the other way round.
+- **What remains true**: when another round runs after the record was written, the block is out of date, the sign-off does
+  not say so, and the check refuses the record afterwards with the right block in its message. The same in beta45; a
+  known issue in the release notes.
+- **Not changed, by ruling**: the ending line stays refused at a stop the crew raised with a question, and after a round
+  with a blocking finding that was deferred. Both are in the release notes.
+- **For the next beta, not built**: the sign-off step judges the block itself, before the human approves; the governance
+  check reads the current files the same way in every project, so that a fix after the round shows in the block; the two
+  states of the ending line; a typed line captured on one release and applied on the next has no case of its own;
+  `design-analysis-gate` gives the product a Windows drive path on Linux and is red there, and no workflow names it.
+- **Class closure**: for the ending line, the cases compare the text with what the sign-off itself answers, so the two
+  cannot part. For the block, NONE — it needs the sign-off step and the check's reader, which is the next beta's work.
+- **Effort**: about 0.3, taken inside T013 and T018; no task and no requirement was added.
+
 <!--
   Every new ### DRIFT-... event includes:
 

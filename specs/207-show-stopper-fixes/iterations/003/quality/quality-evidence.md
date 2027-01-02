@@ -286,3 +286,24 @@ They are recorded here when measured.
   `carried-fix-is-resolved` fourteen, all held, one run each, by the CI speed crew. This crew read the stored records of
   both: the recorded fix, the two sign-off listings, the carried record, the round's result and the twelve typed
   approvals agree. What the walks do not show is in `tests/real-host/cases/207/README.md`.
+- **The final full run, 2027-01-02, on `e9c579341`** (the release text, the last head before DRIFT-034): 263 suites on
+  Windows, 262 green. The one red is `start-recovery-flow`, the known issue the release notes name (207 E67).
+  `boundary-authorization-prompt-truth` is green with `uv` and `specify` available. `release-script-refuses-unasked-publish`
+  was left to CI, because it runs the release script; not run on Windows besides: what T033's entry names.
+  - On Linux, twelve suites that reach the version label and the plan step: ten green. `version-label-one-resolver` runs
+    the real init, whose tools are not there; `design-analysis-gate` passes a Windows drive path (DRIFT-034).
+- **After that run came one product change**, the refused ending line (DRIFT-034): red `355bcf725`, 2 of 5 new cases in
+  `review-recorded-fixes` and 1 of 33 in `review-stop-here-after-major`; fix `4810c5882`, 45 of 45 and 33 of 33. On
+  `d0ade3094`, the 42 suites that reach it or guard the structure: all green on Windows; 14 of 14 on Linux. The full run
+  was not repeated for it, by the reviewer session's ruling.
+- **The reminder built after it was reverted before any push** (DRIFT-034). The product and the tests are `d0ade3094`'s, file
+  for file; what follows that commit is records and release text.
+- **In the review layout, on `d0ade3094`, one lane after the other on a quiet machine**, all exit 0: `f207-i002-walk` 625
+  seconds of 1500, `f207-i002-walk-older` 442 of 1500, `f207-i002-walk-moved` 455 of 1320, `f207-i003-suites` 394 of 720,
+  `f207-i002-suites` 365 of 720, `f207-i002-suites-b` 401 of 570. Beside the full run the three walks had taken 1382, 1301
+  and 1320 seconds on `e9c579341`; the review's own preflight runs its lanes one after the other.
+- **Governance** in a clean copy of `d0ade3094`, every iteration, nothing from the cache: exit 0. The stale-state probe:
+  nothing late, nothing stale.
+- **CI on `d0ade3094`**: all three workflows green at the first attempt, no job skipped, 2027-01-02.
+- Every Windows run had a temporary home and no host program on its PATH; the home hook files were hashed before and after:
+  unchanged.
