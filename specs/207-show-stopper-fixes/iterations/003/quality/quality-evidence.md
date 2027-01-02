@@ -258,3 +258,24 @@ They are recorded here when measured.
   - **Governance** in a clean copy of `1ae230a5f`, every iteration, nothing from the cache: exit 0, 13 passed.
   - Every Windows run had a temporary home and no host program on its PATH; the home hook files were hashed before and
     after: unchanged. Not run on Windows: what T033's entry names.
+- **CI on `1ae230a5f`, the repair of the two red workflows**: all three workflows green at the first attempt, 2027-01-02.
+- **T034, run on 2027-01-02** (DRIFT-033), red first. At `37aebceb6`, 9 red of 66 in `plan-sync-target-iteration` and 2 of 41
+  in `crossing-mirrors`; at `6e9b78b11` all green. For the two texts, at `20ae10b58`: 6 red of 71, 1 of 42, and the
+  refusal case of `design-analysis-gate`; at `cdbe20977` all green. The last code commit is `8b804bad7`.
+  - **On Windows**: 160 suites at `6e9b78b11`, 157 green; then, at `e2c340762`, the 73 that reach the changed texts or
+    guard the structure and CI, 71 green. The reds have three causes, none of them this change.
+    `boundary-authorization-prompt-truth` needs `uv` and `specify`, which these runs leave out; with only those two
+    added it is green at `e2c340762`. `start-recovery-flow` is red in the one case the release notes name as a known
+    issue, and the same on `e4a3a0846`. `closeout-gate-git-warnings` was red in the first run only, because that run
+    switched git's long paths on.
+  - **In the review layout** at `e2c340762`, beside other suites, all exit 0: `f207-i002-walk` 951 seconds of 1500,
+    `f207-i002-walk-older` 896 of 1500, `f207-i002-walk-moved` 904 of 1320, `f207-i003-suites` 404 of 720,
+    `f207-i002-suites-b` 470 of 570.
+  - **On Linux** (WSL, a clean copy of `e2c340762`, no host program): 227 suites, 217 green, `plan-sync-target-iteration`
+    among them, whose two reds are gone. Nine reds are those named above for `1ae230a5f`. The tenth,
+    `journal-fault-injection`, was red in case (e) only, one wait for the lock longer than its second while ten suites ran
+    at once; no line was lost, and alone it is green.
+  - **Governance** in a clean copy of `e2c340762`, every iteration, nothing from the cache: exit 0. The stale-state
+    probe: nothing late, nothing stale.
+  - Every Windows run had a temporary home and no host program on its PATH; the home hook files were hashed before and
+    after: unchanged. Not run on Windows: what T033's entry names.
