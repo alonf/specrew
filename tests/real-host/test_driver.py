@@ -1130,6 +1130,26 @@ class TwoModules(unittest.TestCase):
                 self.assertFalse(one.update_record["candidate_in"][name])
                 self.assertFalse((self.root.project / "updated.txt").exists())
 
+    def test_a_start_version_that_is_named_must_be_the_one_given(self):
+        given = walk.dataclasses.replace(self.earlier, version="0.40.0-beta45")
+        named, free = {"id": "one", "start": {"from_version": "0.40.0-beta45"}}, {"id": "two", "start": {}}
+        other = walk.dataclasses.replace(given, version="0.40.0-beta44")
+        self.assertIsNone(walk.wrong_start([named, free], None, given))
+        self.assertIsNone(walk.wrong_start([free], "beta46", given))
+        self.assertIsNone(walk.wrong_start([free], "beta45", None))  # that set names no version
+        for cases, name, earlier, said in (([named], None, other, "one starts from"), ([free], "beta46", other, "set beta46 starts from"), ([named], None, None, "no earlier module")):
+            with self.subTest(said=said):
+                self.assertIn(said, walk.wrong_start(cases, name, earlier))
+
+    def test_a_run_from_another_version_starts_nothing(self):
+        arguments = ["walk.py", "--module", "new", "--from-module", "old", "--case", "one", "--root", str(self.root.path.parent / "other")]
+        case = {"id": "one", "start": {"from_version": "0.40.0-beta45"}}
+        with mock.patch.object(sys, "argv", arguments), mock.patch.object(walk, "load_case", return_value=case), mock.patch.object(walk, "packed", side_effect=[self.candidate, self.earlier]):
+            with mock.patch.object(walk, "Walk") as started, mock.patch("builtins.print") as said:
+                self.assertEqual(walk.main(), walk.BAD_CASE)
+        started.assert_not_called()
+        self.assertIn("one starts from 0.40.0-beta45, and --from-module gives", str(said.call_args.args[0]))
+
     def test_two_names_for_one_module_are_refused(self):
         with self.assertRaisesRegex(walk.BadCase, "same"):
             walk.tell_apart(self.candidate, self.candidate)

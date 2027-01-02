@@ -1,5 +1,6 @@
 {
   "about": "The release test for 0.40.0-beta46. Every case must hold before the tag: this run, with the published 0.40.0-beta45 as --from-module, and each separate command.",
+  "from_version": "0.40.0-beta45",
   "cases": [
     "nine-stages",
     "carried-fix-is-resolved",

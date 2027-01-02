@@ -79,6 +79,19 @@ def cases_of_set(name):
     return names
 
 
+def wrong_start(cases, set_name, earlier):
+    """Why this earlier module is not the version that a case or the set names, or None. A green under another version's name proves nothing."""
+    wanted = [(case["id"], case["start"]["from_version"]) for case in cases if "from_version" in case.get("start", {})]
+    if set_name:
+        chosen = json.loads((HERE / "sets" / f"{set_name}.json").read_text(encoding="utf-8"))
+        wanted += [(f"set {set_name}", chosen["from_version"])] if "from_version" in chosen else []
+    for name, version in wanted:
+        found = earlier.version if earlier else "no earlier module"
+        if found != version:
+            return f"{name} starts from {version}, and --from-module gives {found}"
+    return None
+
+
 def is_pattern(text):
     try:
         return isinstance(text, str) and bool(re.compile(text))
@@ -128,6 +141,7 @@ def load_case(name):
     need(start.get("from") in ("new", "case"), "start.from must be new or case")
     need("module" not in start or (start["from"], start["module"]) == ("case", "earlier"), "start.module can only be earlier, on a stored start")
     need("update" not in start or (start["update"] is True and start.get("module") == "earlier"), "start.update needs a project of the earlier module")
+    need("from_version" not in start or (isinstance(start["from_version"], str) and start.get("module") == "earlier"), "start.from_version needs a project of the earlier module")
     need("keeps_review" not in start or (start["keeps_review"] is True and start.get("update")), "start.keeps_review needs an update")
     need(start["from"] == "new" or (start.get("case") and start.get("after")), "a stored start needs case and after")
     need(case.get("turns"), "no turns")
@@ -618,6 +632,9 @@ def main():
         earlier = packed(root, options.from_module, options.from_work_around) if options.from_module else None
         if earlier:
             tell_apart(module, earlier)
+        wrong = wrong_start(cases, options.set, earlier)
+        if wrong:
+            raise BadCase(wrong)
     except (BadCase, SafetyError) as error:
         print(error)
         return BAD_CASE if isinstance(error, BadCase) else UNSAFE

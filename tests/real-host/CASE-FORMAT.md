@@ -52,6 +52,8 @@ and what must be true in the stored records afterwards. JSON, because Python and
   `"module": "earlier"` on this start means that an earlier module made the project: the one that `--from-module` names. Each module has
   its own workarounds. With `"update": true` the driver then commits what is open, runs the candidate's `specrew update`, commits that,
   and starts a new host conversation. An update that ends with another exit state than 0 fails the case before the host starts.
+  `"from_version": "0.40.0-beta45"` names the version of that earlier module. A run that gives another one, or none, ends with exit 2 before
+  anything starts. A set can name it too, for all its cases.
   With `"keeps_review": true` too, the case fails unless every file of the stored review is still there, byte for byte, when the new
   conversation has started and before the first line is typed. A project without a stored review fails it as well.
 - `change` then makes the bad state: `write` (path and `text`), `delete` (path), or `json` (path, `set`: key path to value). `commit: true`
