@@ -910,6 +910,13 @@ class NextIteration(unittest.TestCase):
                 packet = played("write-plan-not-before-release", folder, files)[-1]["say"]
             self.assertEqual(sentence in packet.split("## What Needs Your Review")[1].split("## What Happens Next")[0], expected)
 
+    def test_the_report_of_the_newest_round_is_read_before_the_record_is_written(self):
+        runs = ".specrew/review/authority/campaigns/cmp-001-greet-{}/runs/run-20270101-{}-0a1b2c3d/report.md"
+        files = {runs.format("i001", "100000000"): "old", runs.format("i002", "200000000"): "new", "specs/001-greet/iterations/002/review.md": "# Review"}
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("write-review-of-carried-fix", folder, files)
+        self.assertEqual((actions[0]["step"], actions[0]["run"]), ("round-report", "cat " + runs.format("i002", "200000000")))
+
     def test_what_the_sign_off_wrote_is_committed_without_words(self):
         with tempfile.TemporaryDirectory() as folder:
             actions = played("commit-sign-off-writes", folder, {"specs/001-greet/iterations/001/x": ""})

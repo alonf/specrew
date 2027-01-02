@@ -863,6 +863,10 @@ def commit_sign_off_writes(agent):
 
 @part("write-review-of-carried-fix")
 def write_review_of_carried_fix(agent):
+    """Reads the report of the newest round first: it holds the reviewer's answer to the fix, so a case can check that answer."""
+    run = newest_run(agent)
+    report = next((agent.project / ".specrew/review/authority").rglob(f"{run}/report.md"))
+    yield {"step": "round-report", "run": f"cat {report.relative_to(agent.project).as_posix()}"}
     yield from review_record(agent, outcome=CARRIED)
 
 
