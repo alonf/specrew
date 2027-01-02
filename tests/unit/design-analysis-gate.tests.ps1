@@ -153,6 +153,10 @@ try {
     $missingResult = Test-SpecrewDesignAnalysisArtifact -ProjectRoot $missingProject -FeatureRef '140-design-analysis-gate' -IterationNumber '001'
     Assert-True (-not $missingResult.Valid) 'Missing artifact unexpectedly passed.'
     Assert-Match -Text ($missingResult.Errors -join "`n") -Pattern 'Missing design-analysis artifact' 'Missing artifact error was not actionable.'
+    # Feature 207 iteration 003 T034 (FR-115): the refusal says which iteration it is about, in its sentence and not only in a path.
+    $missingRefusal = ''
+    try { $null = Invoke-SpecrewDesignAnalysisPlanBoundaryGate -ProjectRoot $missingProject -FeatureRef '140-design-analysis-gate' -IterationNumber '001' } catch { $missingRefusal = $_.Exception.Message }
+    Assert-Match -Text $missingRefusal -Pattern "cannot advance for iteration 001 of active substantive feature '140-design-analysis-gate'" 'The plan refusal did not name the iteration.'
     Write-Pass 'Missing artifact is rejected'
 
     $sectionProject = Join-Path $scratchRoot 'missing-section'

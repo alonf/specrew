@@ -121,6 +121,7 @@ $i4b = @(Get-SpecrewCrossingMirrorIssues -ProjectRoot $f4b.Root -FeatureRef '001
 Assert-True ($i4b.Count -eq 3) ('the three copies of a closed iteration are out of step with its plan step ({0})' -f $i4b.Count)
 Assert-True (@($i4b | Where-Object { $_ -match "the last authorized boundary is 'iteration-closeout'" -and $_ -match "compared only up to 'plan', the step being synced" }).Count -eq 3) 'each line gives iteration-closeout as the last boundary and says that the copies were compared only up to plan'
 Assert-True (($i4b -join ' ') -notmatch "the last authorized boundary is 'plan'") 'and none says that plan is the last boundary'
+Assert-True (($i4b -join ' ') -notmatch 'complete only when its closeout is authorized') 'and the Iteration Status line does not ask for a closeout that is authorized'
 $i4c = @(Get-SpecrewCrossingMirrorIssues -ProjectRoot $f4.Root -FeatureRef '001-feat' -IterationNumber '001' -BoundaryCeiling 'before-implement')
 Assert-True ($i4c.Count -eq 2 -and ($i4c -join ' ') -notmatch 'compared only up to') 'a check that is not capped says nothing about a cap'
 

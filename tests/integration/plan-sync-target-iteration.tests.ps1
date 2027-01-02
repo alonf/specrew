@@ -393,12 +393,23 @@ Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'ru
     [IO.File]::WriteAllText((Join-Path $rootE5 'specs/001-fixture/iterations/002/notes.md'), "# Notes`n", [Text.UTF8Encoding]::new($false))
     $null = & git -C $rootE5 add -A 2>&1; $null = & git -C $rootE5 commit -q -m '002 without a plan' 2>&1
     $closedE5 = Get-IterationBytes -Root $rootE5 -Iteration '001'
+    # No folder for the next iteration yet, so the newest one is the closed 001: the refusal must not send anyone to edit it.
+    $rootE6 = New-ClosedFirstIterationRepo; $roots.Add($rootE6) | Out-Null
+    Approve-FixtureBoundary -Root $rootE6 -From 'retro' -To 'iteration-closeout'
+    $closedE6 = Get-IterationBytes -Root $rootE6 -Iteration '001'
+    # A closed iteration whose copies do not match its closeout: that is a record to repair, so each copy is still named.
+    $rootE7 = New-ClosedFirstIterationRepo; $roots.Add($rootE7) | Out-Null
+    Approve-FixtureBoundary -Root $rootE7 -From 'retro' -To 'iteration-closeout'
+    $stateE7 = Join-Path $rootE7 'specs/001-fixture/iterations/001/state.md'
+    [IO.File]::WriteAllText($stateE7, [IO.File]::ReadAllText($stateE7).Replace('**Current Phase**: iteration-closeout', '**Current Phase**: retro'), [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootE7 add -A 2>&1; $null = & git -C $rootE7 commit -q -m 'a copy of the closed 001 changed' 2>&1
 
-    # The six syncs are of six projects, so they run side by side.
+    # The eight syncs are of eight projects, so they run side by side.
     $jobsE = @(
         @{ Name = 'E'; Root = $rootE; Iteration = ''; Boundary = 'plan' }, @{ Name = 'E2'; Root = $rootE2; Iteration = ''; Boundary = 'tasks' }
         @{ Name = 'E3'; Root = $rootE3; Iteration = ''; Boundary = 'plan' }, @{ Name = 'E3n'; Root = $rootE3n; Iteration = '001'; Boundary = 'plan' }
-        @{ Name = 'E4'; Root = $rootE4; Iteration = '001'; Boundary = 'plan' }, @{ Name = 'E5'; Root = $rootE5; Iteration = ''; Boundary = 'plan' })
+        @{ Name = 'E4'; Root = $rootE4; Iteration = '001'; Boundary = 'plan' }, @{ Name = 'E5'; Root = $rootE5; Iteration = ''; Boundary = 'plan' }
+        @{ Name = 'E6'; Root = $rootE6; Iteration = ''; Boundary = 'plan' }, @{ Name = 'E7'; Root = $rootE7; Iteration = ''; Boundary = 'plan' })
     $flatten = ${function:ConvertTo-FlatText}.ToString(); $sync = ${function:Invoke-PlanSync}.ToString()
     $resultsE = @{}
     $jobsE | ForEach-Object -ThrottleLimit 3 -Parallel {
@@ -406,7 +417,7 @@ Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'ru
         ${function:ConvertTo-FlatText} = $using:flatten; ${function:Invoke-PlanSync} = $using:sync
         [pscustomobject]@{ Name = $_.Name; Result = (Invoke-PlanSync -Root $_.Root -Iteration $_.Iteration -Boundary $_.Boundary) }
     } | ForEach-Object { $resultsE[$_.Name] = $_.Result }
-    $syncE = $resultsE['E']; $syncE2 = $resultsE['E2']; $syncE3 = $resultsE['E3']; $syncE3n = $resultsE['E3n']; $syncE4 = $resultsE['E4']; $syncE5 = $resultsE['E5']
+    $syncE = $resultsE['E']; $syncE2 = $resultsE['E2']; $syncE3 = $resultsE['E3']; $syncE3n = $resultsE['E3n']; $syncE4 = $resultsE['E4']; $syncE5 = $resultsE['E5']; $syncE6 = $resultsE['E6']; $syncE7 = $resultsE['E7']
     Assert-True ($syncE.ExitCode -eq 0) ('(e1) the plan sync without a number goes through while 001 is closed (exit {0}): {1}' -f $syncE.ExitCode, $(if ($syncE.ExitCode -eq 0) { '' } else { $syncE.Flat.Substring(0, [Math]::Min(700, $syncE.Flat.Length)) }))
     Assert-True ((Read-SessionIteration -Root $rootE) -eq '002') '(e1) and the record says 002'
     Assert-True ((Get-IterationBytes -Root $rootE -Iteration '001') -ceq $closedE) '(e1) and no file of the closed 001 changed'
@@ -414,14 +425,19 @@ Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'ru
     Assert-True ((Read-SessionIteration -Root $rootE2) -eq '002' -and (Get-IterationBytes -Root $rootE2 -Iteration '001') -ceq $closedE2) '(e2) the record says 002 and no file of 001 changed'
     Assert-True ($syncE3.ExitCode -eq 0 -and $syncE3n.ExitCode -eq 0) ('(e3) a first iteration syncs without a number as with it (exits {0} and {1}): {2}' -f $syncE3.ExitCode, $syncE3n.ExitCode, $(if ($syncE3.ExitCode -eq 0) { '' } else { $syncE3.Flat.Substring(0, [Math]::Min(700, $syncE3.Flat.Length)) }))
     Assert-True ((Read-SessionIteration -Root $rootE3) -eq '001' -and (Read-SessionIteration -Root $rootE3n) -eq '001' -and (Get-IterationBytes -Root $rootE3 -Iteration '001') -ceq (Get-IterationBytes -Root $rootE3n -Iteration '001')) '(e3) both records say 001 and both leave the same files'
-    Assert-True ($syncE4.ExitCode -ne 0 -and $syncE4.Flat.Contains('plan.md for iteration 001 says Status')) ('(e4) a plan sync that names the closed 001 is judged on 001 (exit {0})' -f $syncE4.ExitCode)
+    Assert-True ($syncE4.ExitCode -ne 0 -and $syncE4.Flat.Contains('iteration 001 is closed, and its files stay as they are.')) ('(e4) a plan sync that names the closed 001 is judged on 001 (exit {0})' -f $syncE4.ExitCode)
     Assert-True ((Get-IterationBytes -Root $rootE4 -Iteration '002') -ceq $newestE4 -and (Read-SessionIteration -Root $rootE4) -eq '001') '(e4) and neither 002 nor the record is touched'
     Assert-True ($syncE4.Flat.Contains("Boundary sync 'plan' for iteration 001 refused")) '(e4) the heading names the iteration'
-    Assert-True ($syncE4.Flat.Contains("the last authorized boundary is 'iteration-closeout'") -and -not $syncE4.Flat.Contains("the last authorized boundary is 'plan'")) '(e4) the message gives the real last boundary of the record'
-    Assert-True ($syncE4.Flat.Contains("compared only up to 'plan'")) '(e4) and says how far the copies were compared'
+    Assert-True ($syncE4.Flat.Contains('The newest iteration is 002') -and -not $syncE4.Flat.Contains('by hand')) '(e4) the message names the newest iteration, and sends nobody to edit the closed one'
     Assert-True ($syncE5.Flat -match "plan\.md.{0,40}iteration 002") ('(e5) with no plan.md in 002 the message says that plan.md of iteration 002 is missing (exit {0}): {1}' -f $syncE5.ExitCode, $syncE5.Flat.Substring(0, [Math]::Min(900, $syncE5.Flat.Length)))
     Assert-True (-not $syncE5.Flat.Contains('for iteration 001') -and (Get-IterationBytes -Root $rootE5 -Iteration '001') -ceq $closedE5) '(e5) and the closed 001 is neither judged nor changed'
     Assert-True ($null -eq (Read-Enforcement -Root $rootE5).pending_crossing) '(e5) and no approval is asked for a plan that does not exist'
+    Assert-True ($syncE6.ExitCode -ne 0 -and $syncE6.Flat.Contains('iteration 001 is closed, and its files stay as they are.') -and (Get-IterationBytes -Root $rootE6 -Iteration '001') -ceq $closedE6) ('(e6) with no folder for the next iteration the sync is refused, and the message says first that the closed 001 stays as it is (exit {0})' -f $syncE6.ExitCode)
+    Assert-True ($syncE6.Flat.Contains('scaffold-iteration-plan.ps1 -SpecPath specs/001-fixture/spec.md -IterationNumber <NNN>') -and -not $syncE6.Flat.Contains('iteration 002')) '(e6) it gives the command that creates the next iteration, and invents no number'
+    Assert-True (-not $syncE6.Flat.Contains('by hand') -and -not $syncE6.Flat.Contains('says Current Phase')) '(e6) and it sends nobody to edit the closed iteration'
+    Assert-True ($syncE7.ExitCode -ne 0 -and $syncE7.Flat.Contains("state.md for iteration 001 says Current Phase 'retro'") -and -not $syncE7.Flat.Contains('its files stay as they are')) ('(e7) a closed iteration whose copies do not match its closeout still has each copy named (exit {0})' -f $syncE7.ExitCode)
+    Assert-True ($syncE7.Flat.Contains("the last authorized boundary is 'iteration-closeout'") -and -not $syncE7.Flat.Contains("the last authorized boundary is 'plan'") -and $syncE7.Flat.Contains("compared only up to 'plan'")) '(e7) with the real last boundary of the record, and how far the copies were compared'
+    Assert-True (-not $syncE7.Flat.Contains('complete only when its closeout is authorized')) '(e7) and the Iteration Status line does not ask for a closeout that is authorized'
 
     # ============ the check itself, both callers' shapes ==============================================
     Write-Host '  --- the check derives nothing; the constructor resolves the target from the working boundary ---'
