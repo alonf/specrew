@@ -316,3 +316,15 @@ They are recorded here when measured.
   53266364496) green at the second: in the first, one Windows job of eight ended while it installed Pester, whose package
   file arrived damaged ("End of Central Directory record could not be found"), before any test ran. The maintainer
   allowed one rerun of that job, and only it was rerun.
+- **T035, 2027-01-02** (DRIFT-035): red `4fca63783`, 2 of the 4 new cases; fix `19b42c99e`. Before and after through the
+  real hook program, and the workshop's turn end, with their figures: DRIFT-035.
+  - 93 suites that reach the changed function, guard the structure or read the verification plan, on Windows: all
+    green, 69 on `19b42c99e` and 32 on `1fe1b0079`, which has the same product files. `start-command.ps1`, which only
+    the publish workflow runs, was left out, beside the suites that are not run on this machine.
+  - On Linux, 18 of 19 on `1fe1b0079`. `review-launch-stale-step-record` stops there on `ConvertFrom-Json -DateKind`, an
+    option the PowerShell 7.4.6 of that system does not have. On Windows it ran inside `f207-i002-suites`.
+  - Four lanes on `1fe1b0079` in the review's layout, one after the other, all green: `f207-i002-suites` 357 of 720
+    seconds, `f207-i002-walk-moved` 498 of 1320, `f207-i002-walk-older` 468 of 1500, `f207-i002-walk` 525 of 1500. The
+    temporary folder went from 46,442 to 46,453 entries over the four.
+- **The first round's preflight ended on `f207-i003-suites`** on `6484ec5fc`, cause unknown (DRIFT-035). The lane alone
+  on that commit: green, 330 and 312 seconds. Split in two: 216 and 243, 283 and 290 seconds, each of 720.
