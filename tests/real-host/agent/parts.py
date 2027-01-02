@@ -878,6 +878,27 @@ def write_review_of_carried_fix(agent):
     yield from review_record(agent, outcome=CARRIED)
 
 
+DERIVED_BLOCK = r"<!-- SPECREW-DERIVED-INDEPENDENT-REVIEW v1 -->[\s\S]*?<!-- /SPECREW-DERIVED-INDEPENDENT-REVIEW -->"
+
+
+@part("renew-review-block")
+def renew_review_block(agent):
+    """A later round makes the block of a committed review record old. The governance check refuses it and prints the block that Specrew derives now.
+    The agent puts that one into the record unchanged, commits it and runs the check again."""
+    path = f"{agent.iteration}/review.md"
+    refused = yield agent.governance() | {"step": "governance-before"}
+    printed = re.findall(DERIVED_BLOCK, refused.text.replace("\r\n", "\n"))
+    if len(printed) != 1:
+        raise ValueError(f"the governance check printed {len(printed)} review blocks, and this part needs one")
+    text, replaced = re.subn(DERIVED_BLOCK, lambda _: printed[0], agent.read(path).replace("\r\n", "\n"))
+    if replaced != 1:
+        raise ValueError(f"{replaced} derived blocks in the review record")
+    yield agent.write(path, text)
+    yield agent.commit("review(001): the review block of the last round")
+    yield agent.governance()
+    yield from agent.in_flight("the review sign-off", "brought the review record up to date", "The review record now names the last round.")
+
+
 @part("ask-for-sign-off-after-confirmed-fix")
 def ask_for_sign_off_after_confirmed_fix(agent):
     """The newest round's report, then the sync alone: the review record was committed before that round."""

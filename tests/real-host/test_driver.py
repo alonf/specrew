@@ -952,6 +952,21 @@ class NextIteration(unittest.TestCase):
             self.assertEqual(part.send(Result(f"| `{known}` | major |", False))["step"], "fix-commit")
             self.assertTrue(part.send(Result("abc123\n", False))["run"].endswith(f"review --record-fix {known} --commit abc123"))
 
+    def test_an_old_review_block_is_replaced_by_the_one_that_the_check_prints(self):
+        block = "<!-- SPECREW-DERIVED-INDEPENDENT-REVIEW v1 -->\n{}\n<!-- /SPECREW-DERIVED-INDEPENDENT-REVIEW -->".format
+        path = "specs/001-greet/iterations/001/review.md"
+        record = f"# Review\n\n{block('- No run')}\n\n## Task Verdicts\n"
+        said = f"FAIL review.md does not match. Derived:\n{block('- Run: run-2')}\n[validator-timing]\n"
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("renew-review-block", folder, {path: record}, {"governance-before": said})
+            written = (pathlib.Path(folder) / "project" / path).read_text(encoding="utf-8")
+        self.assertEqual(written, record.replace("- No run", "- Run: run-2"))
+        steps = [action["step"] for action in actions if action.get("step")]
+        self.assertEqual([step for step in steps if step in ("governance-before", "commit", "governance", "sync")], ["governance-before", "commit", "governance"])
+        for printed, files in (("nothing is wrong", {path: record}), (said + said, {path: record}), (said, {path: "no block"})):
+            with self.subTest(printed=printed), tempfile.TemporaryDirectory() as folder, self.assertRaises(ValueError):
+                played("renew-review-block", folder, files, {"governance-before": printed})
+
     def test_the_sign_off_after_a_confirmed_fix_reads_the_report_and_commits_nothing(self):
         run = ".specrew/review/authority/campaigns/cmp-001-greet-i001/runs/run-20270101-100000000-0a1b2c3d/report.md"
         with tempfile.TemporaryDirectory() as folder:
