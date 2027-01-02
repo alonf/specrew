@@ -3221,7 +3221,7 @@ function Get-ReviewCampaignFixForward {
         [Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId,
         [AllowEmptyString()][string]$FeatureId = '', [AllowEmptyString()][string]$IterationNumber = ''
     )
-    $before = $true
+    $before = $true; $owners = @()
     try {
         # The turn's end loads the review engine without the shared governance functions. They are loaded here, for this call
         # only, from the engine's own version.
@@ -3251,6 +3251,7 @@ function Get-ReviewCampaignFixForward {
     $fixed = [string[]]@($fixes | ForEach-Object { [string]$_.finding_key })
     return [pscustomobject][ordered]@{
         before_release = $before; fixes = $fixes
+        feature_id = $(if ($owners.Count -eq 1) { [string]$owners[0].feature } else { '' }); iteration_number = $(if ($owners.Count -eq 1) { [string]$owners[0].iteration } else { '' })
         unfixed = @(Get-ReviewCampaignOpenFindings -StoreRoot $StoreRoot -CampaignId $CampaignId | Where-Object { $fixed -cnotcontains [string]$_.finding_key })
     }
 }
@@ -3261,6 +3262,24 @@ function Get-ReviewCampaignFixForwardHint {
     param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
     try { return (Format-ReviewCampaignFixForwardHint -FixForward (Get-ReviewCampaignFixForward -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId)) }
     catch { return '' }
+}
+
+function Get-ReviewCampaignRecordedFixWay {
+    # Feature 207 iteration 003 (the reviewer session's ruling, 2 January 2027): what the refused line that ends a review says
+    # when the crew recorded a fix and the iteration is not before a release. `opens` is the sign-off's own answer, asked of the
+    # function the sign-off asks, so that the two cannot disagree. `missing` names the findings without a recorded fix. Both
+    # empty: the refusal keeps its text, also when anything here cannot be read.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$StoreRoot, [Parameter(Mandatory)][string]$CampaignId)
+    $none = [pscustomobject]@{ opens = $false; missing = '' }
+    try {
+        $forward = Get-ReviewCampaignFixForward -RepoRoot $RepoRoot -StoreRoot $StoreRoot -CampaignId $CampaignId
+        if ([bool]$forward.before_release -or @($forward.fixes).Count -eq 0) { return $none }
+        if (@($forward.unfixed).Count -gt 0) { return [pscustomobject]@{ opens = $false; missing = [string](Format-ReviewCampaignFixForwardHint -FixForward $forward) } }
+        $signoff = Get-ReviewCampaignVerdictPacketDecision -RepoRoot $RepoRoot -StoreRoot $StoreRoot -FeatureId $forward.feature_id -IterationNumber $forward.iteration_number -NoPublish
+        return [pscustomobject]@{ opens = ([bool]$signoff.gate_allows -and [string]$signoff.campaign_id -ceq $CampaignId); missing = '' }
+    }
+    catch { return $none }
 }
 
 function Add-ReviewCampaignCrewStop {
@@ -3730,12 +3749,21 @@ function Invoke-ReviewCampaignStopHereLanding {
             # ARM 1 - BLOCKING ALWAYS REFUSES. Accepting a blocking finding as a residual defeats what
             # the severity means. No summary agreement can license it.
             if ($blocking -gt 0) {
+                $way = Get-ReviewCampaignRecordedFixWay -RepoRoot $ctx.project_root -StoreRoot $ctx.store_root -CampaignId $ctx.campaign_id
+                if ($way.opens) {
+                    return [pscustomobject]@{
+                        ok = $false; reason = ('stop-here-refused-blocking-findings:blocking={0}' -f $blocking)
+                        diagnosis = ('This review round found {0} blocking finding{1}, so this line cannot end the review. It is not needed: every finding still open has a recorded fix, and this iteration is not before a release, as its plan says, so the ordinary review sign-off opens over the recorded fixes, without another round. The sign-off names each fix as not reviewed, and the next review starts with them.' -f $blocking, $(if ($blocking -eq 1) { '' } else { 's' }))
+                        next_step = 'go on with the review sign-off; this line is not needed again.'
+                    }
+                }
                 return [pscustomobject]@{
                     ok = $false; reason = ('stop-here-refused-blocking-findings:blocking={0}' -f $blocking)
                     # Feature 207 iteration 002 (the reviewer session's ruling, 27 Dec): the text named "option 1 and a new
                     # authorization reference", a numbered menu that no longer exists. It names the routes that exist. What is
                     # refused is unchanged.
-                    diagnosis = ('This review round found {0} finding{1} that must be fixed before sign-off, so this line cannot end the review. What works: fix {2} and run another round; or answer each blocking finding by its own typed line, as the review stop lists them (a finding you defer or drop by its id is closed here), and the review sign-off is then offered without this line.' -f $blocking, $(if ($blocking -eq 1) { '' } else { 's' }), $(if ($blocking -eq 1) { 'it' } else { 'them' }))
+                    diagnosis = ('This review round found {0} finding{1} that must be fixed before sign-off, so this line cannot end the review. What works: fix {2} and run another round; or answer each blocking finding by its own typed line, as the review stop lists them (a finding you defer or drop by its id is closed here), and the review sign-off is then offered without this line.' -f $blocking, $(if ($blocking -eq 1) { '' } else { 's' }), $(if ($blocking -eq 1) { 'it' } else { 'them' })) +
+                    $(if ($way.missing) { ' ' + $way.missing } else { '' })
                 }
             }
 
@@ -3811,6 +3839,7 @@ function Invoke-ReviewCampaignStopHereLanding {
     $failedStep = $null
     $failureReason = $null
     $failureDiagnosis = ''
+    $failureNextStep = ''
     $verificationLabels = @()
     foreach ($step in $ordered) {
         $outcome = $null
@@ -3832,6 +3861,7 @@ function Invoke-ReviewCampaignStopHereLanding {
             # Read defensively: most ports return {ok, reason} only, and a missing property must not
             # throw under StrictMode.
             $failureDiagnosis = [string](Get-ReviewAuthorityProperty -Object $outcome -Name 'diagnosis')
+            $failureNextStep = [string](Get-ReviewAuthorityProperty -Object $outcome -Name 'next_step')
             break
         }
     }
@@ -3875,7 +3905,7 @@ function Invoke-ReviewCampaignStopHereLanding {
         else { ([Environment]::NewLine * 2) + 'What the check reported:' + [Environment]::NewLine + $failureDiagnosis + ([Environment]::NewLine * 2) }
         ('Stopping here did not finish: {0} ({1}). Nothing was signed off, and your review findings are unchanged. ' -f $whatFailed, $failureReason) +
         $diagnosisSection +
-        'What to do next: fix what the message above names, then choose "stop here" again - the whole landing runs as one step, so there is nothing else for you to reconcile by hand.'
+        $(if ($failureNextStep) { 'What to do next: ' + $failureNextStep } else { 'What to do next: fix what the message above names, then choose "stop here" again - the whole landing runs as one step, so there is nothing else for you to reconcile by hand.' })
     }
 
     return [pscustomobject]@{
