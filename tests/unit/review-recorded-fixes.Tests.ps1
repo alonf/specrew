@@ -367,6 +367,75 @@ Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes
     }
 }
 
+Describe 'Feature 207 iteration 003: the answer to a recorded fix says when the review record''s block is out of date (FR-084)' {
+    # The derived block names a round only while that round covers the source as it is. A record written before the fix holds
+    # the old block: the sign-off opens over the recorded fix, and the governance check refused the record afterwards.
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/shared-governance.ps1')
+        # The governance check's own rule, from the shipped script.
+        $tokens = $null; $problems = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'extensions/specrew-speckit/scripts/validate-governance.ps1'), [ref]$tokens, [ref]$problems)
+        foreach ($name in @('Test-ReviewDerivedIndependenceBlock', 'Write-TrustHardeningWarning')) {
+            $rule = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) | Select-Object -First 1
+            . ([scriptblock]::Create(($rule.Extent.Text -replace "^function $name", "function script:$name")))
+        }
+        function script:New-BlockCase([string]$Name) {
+            $repo = script:New-StopRepo -Root (Join-Path $TestDrive $Name)
+            [IO.File]::WriteAllText((Join-Path $repo.root 'specs/001-demo/iterations/007/plan.md'), "# Iteration Plan: 007`n`n**Before a Release**: no`n", $script:Utf8)
+            script:Invoke-StopGit $repo.root @('add', '-A'); script:Invoke-StopGit $repo.root @('commit', '-qm', 'plan')
+            script:Set-StopBudgetGrant -Repo $repo -Total 3
+            $null = script:Invoke-StopRound -Repo $repo -RunId 'run-block-1'
+            return [pscustomobject]@{ repo = $repo; record = (Join-Path $repo.root 'specs/001-demo/iterations/007/review.md'); id = [string]@(Get-ReviewCampaignOpenFindings -StoreRoot $repo.store -CampaignId $script:CampaignId)[0].finding_id }
+        }
+        function script:Write-BlockRecord($Case, [string]$Block) {
+            [IO.File]::WriteAllText($Case.record, "# Review`n`n$Block`n`nDone.`n", $script:Utf8)
+            script:Invoke-StopGit $Case.repo.root @('add', '-A'); script:Invoke-StopGit $Case.repo.root @('commit', '-qm', 'review record')
+        }
+        function script:Invoke-BlockRecordFix($Case, [string]$Commit) {
+            $output = & pwsh -NoProfile -NonInteractive -File (Join-Path $script:RepoRoot 'scripts/specrew-review.ps1') --project-path $Case.repo.root --feature 001-demo --iteration 007 --record-fix $Case.id --commit $Commit 2>&1 | Out-String
+            $LASTEXITCODE | Should -Be 0 -Because $output
+            $output | Should -Match ('Recorded: finding {0} is fixed by commit' -f $Case.id)
+            return $output
+        }
+        function script:Get-BlockErrors($Case) {
+            $errors = [System.Collections.Generic.List[string]]::new()
+            Test-ReviewDerivedIndependenceBlock -ReviewLines ([IO.File]::ReadAllLines($Case.record)) -ProjectRoot $Case.repo.root -IterationDirectory (Split-Path -Parent $Case.record) -Errors $errors
+            return , $errors
+        }
+    }
+
+    It 'round, record, fix, recorded fix, sign-off: the answer says so, the check refuses the old block and takes the new one' {
+        $case = script:New-BlockCase -Name 'block-order'
+        $old = Get-SpecrewDerivedIndependenceBlock -ProjectRoot $case.repo.root
+        $old | Should -Match 'run-block-1'
+        script:Write-BlockRecord $case $old
+        (script:Get-BlockErrors $case).Count | Should -Be 0 -Because 'the record is right when it is written'
+        script:Add-StopFix -Repo $case.repo -Number 1
+        $before = [IO.File]::ReadAllText($case.record)
+        $output = script:Invoke-BlockRecordFix $case 'HEAD'
+        (script:Get-StopSignoff -Repo $case.repo).reason | Should -BeExactly 'fixed-after-the-round' -Because 'the ordinary sign-off opens here without another round'
+        $refused = script:Get-BlockErrors $case
+        $refused.Count | Should -Be 1
+        $refused[0] | Should -Match 'does not match what this project''s review store derives'
+        ($output -replace '\s+', ' ') | Should -Match 'written before this fix.*before you ask for the review sign-off.*validate-governance\.ps1 -ProjectPath \. -IterationPath specs/001-demo/iterations/007'
+        [IO.File]::ReadAllText($case.record) | Should -BeExactly $before -Because 'Specrew does not write the record here'
+        $printed = $refused[0].Substring($refused[0].IndexOf('Derived:') + 'Derived:'.Length).Trim()
+        script:Write-BlockRecord $case $printed
+        (script:Get-BlockErrors $case).Count | Should -Be 0 -Because 'the block the check printed is the one it takes'
+    }
+
+    It 'says nothing when <Case>' -ForEach @(
+        @{ Id = 1; Case = 'there is no record yet' }, @{ Id = 2; Case = 'the record holds no block' }, @{ Id = 3; Case = 'the record was written after the fix and its block is right' }
+    ) {
+        $fixture = script:New-BlockCase -Name "block-quiet-$Id"
+        if ($Id -eq 2) { script:Write-BlockRecord $fixture 'Reviewed by the crew.' }
+        script:Add-StopFix -Repo $fixture.repo -Number 1
+        $commit = (@(& git -C $fixture.repo.root rev-parse HEAD))[0]
+        if ($Id -eq 3) { script:Write-BlockRecord $fixture (Get-SpecrewDerivedIndependenceBlock -ProjectRoot $fixture.repo.root) }
+        (script:Invoke-BlockRecordFix $fixture $commit) | Should -Not -Match 'written before this fix|independent-review block'
+    }
+}
+
 Describe 'Feature 207 iteration 003 T016: a review in the middle of an iteration answers the recorded fixes (FR-089, FR-085)' {
     BeforeAll {
         # A project in the middle of the implementation: the session names the feature and the iteration, and the last
