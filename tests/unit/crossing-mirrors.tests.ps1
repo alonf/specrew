@@ -115,6 +115,15 @@ $i4 = @(Get-SpecrewCrossingMirrorIssues -ProjectRoot $f4.Root -FeatureRef '001-f
 Assert-True ($i4.Count -eq 2) 'the truth check names both ahead copies'
 Assert-True (($i4 -join ' ') -match "state.md for iteration 001 says Current Phase 'retro', but the last authorized boundary is 'before-implement'" -and ($i4 -join ' ') -match 'correct the line by hand and record why in the drift log') 'the message names the file, the value, the authority, and the one action'
 
+Write-Host 'Case 4b (feature 207 iteration 003 T034, FR-115): a check capped at the step being synced still gives the record''s real last boundary'
+$f4b = New-MirrorFixture -LastAuthorized 'iteration-closeout' -WorkingBoundary 'iteration-closeout' -CurrentPhase 'iteration-closeout' -IterationStatus 'complete' -PlanStatus 'complete'
+$i4b = @(Get-SpecrewCrossingMirrorIssues -ProjectRoot $f4b.Root -FeatureRef '001-feat' -IterationNumber '001' -BoundaryCeiling 'plan')
+Assert-True ($i4b.Count -eq 3) ('the three copies of a closed iteration are out of step with its plan step ({0})' -f $i4b.Count)
+Assert-True (@($i4b | Where-Object { $_ -match "the last authorized boundary is 'iteration-closeout'" -and $_ -match "compared only up to 'plan', the step being synced" }).Count -eq 3) 'each line gives iteration-closeout as the last boundary and says that the copies were compared only up to plan'
+Assert-True (($i4b -join ' ') -notmatch "the last authorized boundary is 'plan'") 'and none says that plan is the last boundary'
+$i4c = @(Get-SpecrewCrossingMirrorIssues -ProjectRoot $f4.Root -FeatureRef '001-feat' -IterationNumber '001' -BoundaryCeiling 'before-implement')
+Assert-True ($i4c.Count -eq 2 -and ($i4c -join ' ') -notmatch 'compared only up to') 'a check that is not capped says nothing about a cap'
+
 Write-Host 'Case 5: a copy may lead the store by exactly the pending crossing (the arrival-to-verdict window)'
 $f5 = New-MirrorFixture -LastAuthorized 'review-signoff' -WorkingBoundary 'retro' -CurrentPhase 'retro' -PlanStatus 'retro' -Extra @('review.md', 'retro.md')
 $null = Set-SpecrewPendingBoundaryCrossingScope -ProjectRoot $f5.Root -WorkingBoundary 'retro' -BoundaryCommitHash $f5.Head -RecordedAt '2026-08-29T00:00:01Z' 2>$null

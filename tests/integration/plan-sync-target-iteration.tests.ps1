@@ -113,11 +113,33 @@ function Read-RefusedIterations {
     return @(Get-Content -LiteralPath $p -Encoding UTF8 | Where-Object { $_ -match 'crossing-not-minted-owed-artifacts-absent' } | ForEach-Object { [string](($_ | ConvertFrom-Json).iteration) })
 }
 function Read-PlanStop { param([string]$Root) $p = Join-Path $Root '.specrew/runtime/pending-verdict-stop.md'; if (Test-Path -LiteralPath $p) { return [IO.File]::ReadAllText($p) }; return '' }
+function ConvertTo-FlatText {
+    # PowerShell prints an error inside the width of its console and cuts a long line, each further piece behind a '|'.
+    # The width differs by system (80 columns on Linux without a terminal), so a message is read here as one line.
+    param([AllowEmptyString()][string]$Text)
+    $plain = [regex]::Replace($Text, '\x1b\[[0-9;]*m', '')
+    return [regex]::Replace([regex]::Replace($plain, '\r?\n\s*\|\s?', ' '), '\s+', ' ')
+}
 function Invoke-PlanSync {
-    param([string]$Root)
+    # -Iteration '' leaves the number out, as the sync-plan command does.
+    param([string]$Root, [string]$Iteration = '002', [string]$Boundary = 'plan')
     $head = (@(& git -C $Root rev-parse HEAD 2>&1))[0].ToString().Trim()
-    $out = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $syncWrapper -ProjectPath $Root -BoundaryType plan -FeatureRef 001-fixture -IterationNumber 002 -AuthCommitHash $head 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
-    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $out }
+    $number = @(if ($Iteration) { '-IterationNumber'; $Iteration })
+    $out = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $syncWrapper -ProjectPath $Root -BoundaryType $Boundary -FeatureRef 001-fixture @number -AuthCommitHash $head 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $out; Flat = (ConvertTo-FlatText -Text $out) }
+}
+function Read-SessionIteration { param([string]$Root) return [string](Get-Content -LiteralPath (Join-Path $Root '.specrew/start-context.json') -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 12).session_state.iteration_number }
+function Get-IterationBytes {
+    # Every file of one iteration folder by its content, to show that a sync left the folder alone.
+    param([string]$Root, [string]$Iteration)
+    $folder = Join-Path $Root ('specs/001-fixture/iterations/' + $Iteration)
+    return (@(Get-ChildItem -LiteralPath $folder -Recurse -File | Sort-Object FullName | ForEach-Object { $_.Name + '=' + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join ';')
+}
+function Approve-FixtureBoundary {
+    param([string]$Root, [string]$From, [string]$To)
+    $cite = New-SpecrewCitedVerdictTurn -Text ('approved for ' + $To) -ProjectRoot $Root
+    $null = Add-SpecrewBoundaryAuthorization -ProjectRoot $Root -CurrentBoundary $From -AuthorizedBoundary $To -AuthorizingHuman 'Fixture Human' -VerdictText ('approved for ' + $To) -EvidenceSource 'hook-captured-from-transcript' @cite 2>$null
+    $null = & git -C $Root add -A 2>&1; $null = & git -C $Root commit -q -m ($To + ' authorized') 2>&1
 }
 function Invoke-Scaffold002 {
     param([string]$Root)
@@ -284,6 +306,7 @@ try {
         $headD = (@(& git -C $probe rev-parse HEAD 2>&1))[0].ToString().Trim()
         $skipOut = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $syncWrapper -ProjectPath $probe -BoundaryType $skip -FeatureRef 001-fixture -AuthCommitHash $headD 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
         $skipCode = $LASTEXITCODE
+        $skipOut = ConvertTo-FlatText -Text $skipOut
         Assert-True ($skipCode -ne 0 -and $skipOut.Contains("the earlier 'review-signoff' step is still waiting for your approval")) ('(d) a {0} sync is refused with the waiting-step message naming review-signoff (exit {1}): {2}' -f $skip, $skipCode, $(if ($skipCode -ne 0 -and $skipOut.Contains('still waiting')) { '' } else { $skipOut.Substring(0, [Math]::Min(400, $skipOut.Length)) }))
     }
     # A completed, clean review round of this tree, as the human's review round leaves it (the sign-off gate reads it).
@@ -318,6 +341,87 @@ Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'ru
     $enfD = Read-Enforcement -Root $rootC
     Assert-True ($null -ne $landed -and [string]$enfD.last_authorized_boundary -eq 'review-signoff') ('(d) the human''s typed review-signoff approval lands (cursor: {0})' -f [string]$enfD.last_authorized_boundary)
     Assert-True ($null -eq (Get-SpecrewUnreconciledBoundary -ProjectRoot $rootC)) '(d) and nothing is left waiting'
+
+    # ============ (e) feature 207 iteration 003 T034 (FR-115): the number left out =====================
+    # Seen on a downstream project: the plan command gives no number, so the sync for 002 read the copies of the iteration
+    # its session still named, the closed 001, and refused. One sync works in one iteration: the one given, else the
+    # newest folder.
+    Write-Host '  --- (e) the number left out: the sync works in the newest iteration, in every one of its steps ---'
+    $rootE = New-ClosedFirstIterationRepo; $roots.Add($rootE) | Out-Null
+    Approve-FixtureBoundary -Root $rootE -From 'retro' -To 'iteration-closeout'
+    Invoke-Scaffold002 -Root $rootE
+    $closedE = Get-IterationBytes -Root $rootE -Iteration '001'
+    Assert-True ((Read-SessionIteration -Root $rootE) -eq '001') '(e) before the sync the session still names the closed 001'
+    # A later step: 002's plan was approved on the crossing the closeout approval opened, so the session names 001 still.
+    $rootE2 = New-ClosedFirstIterationRepo; $roots.Add($rootE2) | Out-Null
+    Invoke-Scaffold002 -Root $rootE2
+    Approve-FixtureBoundary -Root $rootE2 -From 'retro' -To 'iteration-closeout'
+    Approve-FixtureBoundary -Root $rootE2 -From 'iteration-closeout' -To 'plan'
+    [IO.File]::WriteAllText((Join-Path $rootE2 'specs/001-fixture/iterations/002/tasks.md'), "# Tasks`n`n- [ ] T-001 Do the thing`n", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $rootE2 'specs/001-fixture/tasks.md'), "# Tasks`n`n- [ ] T-001 Do the thing`n", [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootE2 add -A 2>&1; $null = & git -C $rootE2 commit -q -m 'tasks 002' 2>&1
+    Assert-True ([string](Read-Enforcement -Root $rootE2).last_authorized_boundary -eq 'plan' -and (Read-SessionIteration -Root $rootE2) -eq '001') '(e2) the plan of 002 is approved and the session still names 001'
+    $closedE2 = Get-IterationBytes -Root $rootE2 -Iteration '001'
+    # A feature's first iteration: the same with the number and without it.
+    $rootE3 = New-ClosedFirstIterationRepo; $roots.Add($rootE3) | Out-Null
+    $iterE3 = Join-Path $rootE3 'specs/001-fixture/iterations/001'
+    foreach ($name in 'review.md', 'retro.md', 'dashboard.md', 'tasks.md', 'tasks-progress.yml') { [IO.File]::Delete((Join-Path $iterE3 $name)) }
+    foreach ($name in 'plan.md', 'state.md') {
+        $pathE3 = Join-Path $iterE3 $name
+        $textE3 = [IO.File]::ReadAllText($pathE3).Replace('**Status**: retro', '**Status**: planning').Replace('**Current Phase**: retro', '**Current Phase**: plan').Replace('**Iteration Status**: retro', '**Iteration Status**: planning').Replace('**Last Completed Task**: T-001', '**Last Completed Task**: (none)')
+        [IO.File]::WriteAllText($pathE3, $textE3, [Text.UTF8Encoding]::new($false))
+    }
+    # No version in the config: the design-analysis gate, which a first plan also meets, is not what this case is about.
+    [IO.File]::WriteAllText((Join-Path $rootE3 '.specrew/config.yml'), "project_name: fixture`nbootstrap_date: `"2026-09-01`"`n", [Text.UTF8Encoding]::new($false))
+    $ctxPathE3 = Join-Path $rootE3 '.specrew/start-context.json'
+    $ctxE3 = Get-Content -LiteralPath $ctxPathE3 -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable -Depth 12
+    $ctxE3['session_state']['boundary_type'] = 'plan'; $ctxE3['session_state']['iteration_number'] = $null
+    $ctxE3['boundary_enforcement']['last_authorized_boundary'] = 'clarify'; $ctxE3['boundary_enforcement']['pending_next_boundary'] = 'plan'
+    [IO.File]::WriteAllText($ctxPathE3, ($ctxE3 | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootE3 add -A 2>&1; $null = & git -C $rootE3 commit -q -m 'first iteration planned' 2>&1
+    $rootE3n = Join-Path ([IO.Path]::GetTempPath()) ('psti-first-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); $roots.Add($rootE3n) | Out-Null
+    Copy-Item -LiteralPath $rootE3 -Destination $rootE3n -Recurse -Force
+    # A number that is given wins, also for an older iteration; the refusal names that iteration and the record's real step.
+    $rootE4 = New-ClosedFirstIterationRepo; $roots.Add($rootE4) | Out-Null
+    Approve-FixtureBoundary -Root $rootE4 -From 'retro' -To 'iteration-closeout'
+    Invoke-Scaffold002 -Root $rootE4
+    $newestE4 = Get-IterationBytes -Root $rootE4 -Iteration '002'
+    # The newest folder exists and has no plan.md yet: what is missing is named, and the closed iteration is not judged.
+    $rootE5 = New-ClosedFirstIterationRepo; $roots.Add($rootE5) | Out-Null
+    Approve-FixtureBoundary -Root $rootE5 -From 'retro' -To 'iteration-closeout'
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $rootE5 'specs/001-fixture/iterations/002')
+    [IO.File]::WriteAllText((Join-Path $rootE5 'specs/001-fixture/iterations/002/notes.md'), "# Notes`n", [Text.UTF8Encoding]::new($false))
+    $null = & git -C $rootE5 add -A 2>&1; $null = & git -C $rootE5 commit -q -m '002 without a plan' 2>&1
+    $closedE5 = Get-IterationBytes -Root $rootE5 -Iteration '001'
+
+    # The six syncs are of six projects, so they run side by side.
+    $jobsE = @(
+        @{ Name = 'E'; Root = $rootE; Iteration = ''; Boundary = 'plan' }, @{ Name = 'E2'; Root = $rootE2; Iteration = ''; Boundary = 'tasks' }
+        @{ Name = 'E3'; Root = $rootE3; Iteration = ''; Boundary = 'plan' }, @{ Name = 'E3n'; Root = $rootE3n; Iteration = '001'; Boundary = 'plan' }
+        @{ Name = 'E4'; Root = $rootE4; Iteration = '001'; Boundary = 'plan' }, @{ Name = 'E5'; Root = $rootE5; Iteration = ''; Boundary = 'plan' })
+    $flatten = ${function:ConvertTo-FlatText}.ToString(); $sync = ${function:Invoke-PlanSync}.ToString()
+    $resultsE = @{}
+    $jobsE | ForEach-Object -ThrottleLimit 3 -Parallel {
+        $syncWrapper = $using:syncWrapper
+        ${function:ConvertTo-FlatText} = $using:flatten; ${function:Invoke-PlanSync} = $using:sync
+        [pscustomobject]@{ Name = $_.Name; Result = (Invoke-PlanSync -Root $_.Root -Iteration $_.Iteration -Boundary $_.Boundary) }
+    } | ForEach-Object { $resultsE[$_.Name] = $_.Result }
+    $syncE = $resultsE['E']; $syncE2 = $resultsE['E2']; $syncE3 = $resultsE['E3']; $syncE3n = $resultsE['E3n']; $syncE4 = $resultsE['E4']; $syncE5 = $resultsE['E5']
+    Assert-True ($syncE.ExitCode -eq 0) ('(e1) the plan sync without a number goes through while 001 is closed (exit {0}): {1}' -f $syncE.ExitCode, $(if ($syncE.ExitCode -eq 0) { '' } else { $syncE.Flat.Substring(0, [Math]::Min(700, $syncE.Flat.Length)) }))
+    Assert-True ((Read-SessionIteration -Root $rootE) -eq '002') '(e1) and the record says 002'
+    Assert-True ((Get-IterationBytes -Root $rootE -Iteration '001') -ceq $closedE) '(e1) and no file of the closed 001 changed'
+    Assert-True ($syncE2.ExitCode -eq 0) ('(e2) the tasks sync without a number goes through too (exit {0}): {1}' -f $syncE2.ExitCode, $(if ($syncE2.ExitCode -eq 0) { '' } else { $syncE2.Flat.Substring(0, [Math]::Min(700, $syncE2.Flat.Length)) }))
+    Assert-True ((Read-SessionIteration -Root $rootE2) -eq '002' -and (Get-IterationBytes -Root $rootE2 -Iteration '001') -ceq $closedE2) '(e2) the record says 002 and no file of 001 changed'
+    Assert-True ($syncE3.ExitCode -eq 0 -and $syncE3n.ExitCode -eq 0) ('(e3) a first iteration syncs without a number as with it (exits {0} and {1}): {2}' -f $syncE3.ExitCode, $syncE3n.ExitCode, $(if ($syncE3.ExitCode -eq 0) { '' } else { $syncE3.Flat.Substring(0, [Math]::Min(700, $syncE3.Flat.Length)) }))
+    Assert-True ((Read-SessionIteration -Root $rootE3) -eq '001' -and (Read-SessionIteration -Root $rootE3n) -eq '001' -and (Get-IterationBytes -Root $rootE3 -Iteration '001') -ceq (Get-IterationBytes -Root $rootE3n -Iteration '001')) '(e3) both records say 001 and both leave the same files'
+    Assert-True ($syncE4.ExitCode -ne 0 -and $syncE4.Flat.Contains('plan.md for iteration 001 says Status')) ('(e4) a plan sync that names the closed 001 is judged on 001 (exit {0})' -f $syncE4.ExitCode)
+    Assert-True ((Get-IterationBytes -Root $rootE4 -Iteration '002') -ceq $newestE4 -and (Read-SessionIteration -Root $rootE4) -eq '001') '(e4) and neither 002 nor the record is touched'
+    Assert-True ($syncE4.Flat.Contains("Boundary sync 'plan' for iteration 001 refused")) '(e4) the heading names the iteration'
+    Assert-True ($syncE4.Flat.Contains("the last authorized boundary is 'iteration-closeout'") -and -not $syncE4.Flat.Contains("the last authorized boundary is 'plan'")) '(e4) the message gives the real last boundary of the record'
+    Assert-True ($syncE4.Flat.Contains("compared only up to 'plan'")) '(e4) and says how far the copies were compared'
+    Assert-True ($syncE5.Flat -match "plan\.md.{0,40}iteration 002") ('(e5) with no plan.md in 002 the message says that plan.md of iteration 002 is missing (exit {0}): {1}' -f $syncE5.ExitCode, $syncE5.Flat.Substring(0, [Math]::Min(900, $syncE5.Flat.Length)))
+    Assert-True (-not $syncE5.Flat.Contains('for iteration 001') -and (Get-IterationBytes -Root $rootE5 -Iteration '001') -ceq $closedE5) '(e5) and the closed 001 is neither judged nor changed'
+    Assert-True ($null -eq (Read-Enforcement -Root $rootE5).pending_crossing) '(e5) and no approval is asked for a plan that does not exist'
 
     # ============ the check itself, both callers' shapes ==============================================
     Write-Host '  --- the check derives nothing; the constructor resolves the target from the working boundary ---'
