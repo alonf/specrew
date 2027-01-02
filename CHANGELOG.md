@@ -4,6 +4,56 @@ Retroactive alpha release history for shipped Specrew features. `.specrew\config
 is the canonical source for the active version; this file records the feature
 baseline that each release number represents.
 
+## [0.40.0-beta46] - unreleased
+
+Feature 207, the show-stopper fixes, iteration 3, after beta45: a review that ends, and typed lines that arrive.
+**BETA** - this prerelease is not a stable promotion. The full notes, including what to do if beta45 stopped you and the
+known open issues, are in
+[docs/release-notes-v0.40.0-beta46.md](https://github.com/alonf/specrew/blob/v0.40.0-beta46/docs/release-notes-v0.40.0-beta46.md).
+
+### Install the module, then update each project
+
+Install `0.40.0-beta46`, then in each project commit or stash your work, run `specrew update`, and commit what it
+changed. A project that skips the update has its next review refused with `review-engine-version-mismatch` until it runs
+it, and keeps the old hook command.
+
+### Changed
+
+- **A plan says whether its iteration comes before a release.** When it says no, a fix the crew records after the last
+  review round no longer forces another round. A plan that does not say counts as yes, as in beta45. (207 FR-082 to FR-084)
+- **What no reviewer saw is always named**: in the sign-off packet, its listing, the review record and the retro.
+  (207 FR-085)
+- **One new refusal**: while such a fix is unreviewed, the feature closeout and the ordinary sign-off of an iteration
+  before a release are refused. (207 FR-088)
+- **A finding you deferred or dropped stays decided** on unchanged files, and is shown as reported again. (207 FR-091 to
+  FR-094)
+- **Without an iteration number, the plan step's design-analysis check reads the newest iteration.** (207 FR-115)
+
+### Fixed
+
+#### Review
+
+- **A last round with nothing new ends the review** with the ordinary sign-off. (207 FR-095)
+- **The next iteration's review starts with the unreviewed fixes.** (207 FR-089, FR-090)
+- **The sign-off packet and the retro name every finding left behind.** (207 FR-096)
+- **The review command ends with success when it only applied your typed lines.** (207 FR-100)
+- **A review record with the derived independent-review block passes the governance check in a clean checkout.**
+  (207 FR-081)
+
+#### Typed lines and the end of a turn
+
+- **A typed deferral is acknowledged at once**, and in a very long conversation it is no longer lost without a word.
+  (207 FR-102, FR-109, FR-110)
+- **A workshop answer with a blank or an empty line at its end is accepted.** (207 FR-114)
+- **The turn-end check of a long conversation is much faster**, and each part's time is recorded. (207 FR-103 to FR-108,
+  FR-113)
+- **A session start warns when the project's hook settings are too old.** (207 FR-112)
+
+#### Steps and records
+
+- **The plan step of a second iteration works after the first was closed.** (207 FR-115)
+- **A refused boundary step undoes only its own writes.** (207 FR-060)
+
 ## [0.40.0-beta45] - 2026-12-30
 
 Feature 207, the show-stopper fixes, iteration 2, after beta44: what beta44 met on real projects. **BETA** - this
