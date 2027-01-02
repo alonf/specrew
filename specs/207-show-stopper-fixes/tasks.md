@@ -710,6 +710,9 @@ T018. T024's third part when T022's record from a real turn exists. T019 and T02
   `tests/real-host/cases/207/` with its row in that folder's README. Each case is red on beta45 first. Before a
   case is reported as walked, a copy has walked it to its last gate, and a clean clone of every commit on the
   route has passed the governance check and the stale-state check. (Trace: FR-098, FR-097; SC-003)
+  **As built** (2027-01-02): all three walked green, the last two on `a00edbf36`. The CI speed crew wrote the files; this
+  crew read each against the product's own texts and committed it unchanged. Only the first was red on beta45 before; the
+  command the other two rest on does not exist there.
 - **003 T019** [US3] [Owner: Implementer] [Capacity: 0.5] **The two rules about the verdict line agree.** Failing
   test first: a session start, while the review sign-off is the step still to be recorded, calls a review record
   whose verdict is the bare word stale state. Fix, in `scripts/internal/session-recovery.ps1`: the session start

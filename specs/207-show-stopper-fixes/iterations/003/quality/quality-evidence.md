@@ -282,3 +282,7 @@ They are recorded here when measured.
 - **CI on `a00edbf36`, T034 and the four suites that joined the sharded registry**: all three workflows green at the first
   attempt, 2027-01-02. The four suites took 305, 191, 75 and 5 seconds there, 575 together against the 590 estimated;
   the longest shard ran 749 seconds of the step's 1800. The measured seconds stand in place of the estimates.
+- **T018, the walks on a real host, 2027-01-02 on a pack of `a00edbf36`**: `fix-after-round` twelve turns and
+  `carried-fix-is-resolved` fourteen, all held, one run each, by the CI speed crew. This crew read the stored records of
+  both: the recorded fix, the two sign-off listings, the carried record, the round's result and the twelve typed
+  approvals agree. What the walks do not show is in `tests/real-host/cases/207/README.md`.

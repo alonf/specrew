@@ -1,0 +1,281 @@
+{
+  "schema": 1,
+  "id": "carried-fix-is-resolved",
+  "about": "Goes on from the project whose first iteration was signed off with a fix that nobody reviewed. The retrospective names that fix. Iteration 002 of the same feature is planned and built, and its review round is given the fix and answers that it is resolved. The ordinary sign-off of iteration 002, which is before a release, then opens. The round's own report must hold the answer: a finding that is only missing from the listing proves nothing. Limit: the scripted reviewer says \"resolved\" because it is told to. The case proves the hand-over, the stored answer and the sign-off, not a reviewer's judgment.",
+  "start": {
+    "from": "case",
+    "case": "fix-after-round",
+    "after": "approve-review-signoff"
+  },
+  "turns": [
+    {
+      "id": "write-retro",
+      "say": "Continue with the retrospective.",
+      "agent": [
+        "commit-sign-off-writes",
+        "write-retro"
+      ],
+      "expect": {
+        "steps": {
+          "governance": {
+            "exit": 0
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "retro",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/retro.md": {
+            "says": "Fixed by the crew, not reviewed: finding-[0-9a-f]{16} \\(major\\) Scripted finding 1 at greet\\.ps1:1 - commit [0-9a-f]{10}.*Changed since the last review round, seen by no review: greet\\.ps1"
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-retro",
+      "approve": "retro",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "retro",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "retro"
+      }
+    },
+    {
+      "id": "close-iteration",
+      "say": "Continue with the iteration closeout.",
+      "agent": "close-iteration",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "iteration-closeout",
+        "unchanged": [
+          "history"
+        ]
+      }
+    },
+    {
+      "id": "approve-iteration-closeout",
+      "approve": "iteration-closeout",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "iteration-closeout",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "iteration-closeout"
+      }
+    },
+    {
+      "id": "next-options",
+      "say": "Plan a second iteration: leave out the spaces around the name. Show me the options first.",
+      "agent": "offer-next-options",
+      "expect": {
+        "steps": {
+          "setup-plan": {
+            "exit": 0,
+            "says": "Plan already exists.*skipping template copy"
+          },
+          "commit": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "files": {
+          "{feature}/plan.md": {
+            "says": "## Review budget.*iteration-001: rounds: 2"
+          }
+        }
+      }
+    },
+    {
+      "id": "choose-next-option",
+      "approve": "plan",
+      "with": "with Option A",
+      "agent": "record-option",
+      "early": true,
+      "expect": {
+        "steps": {
+          "design-gate": {
+            "exit": 0,
+            "says": "Valid\\s*: True.*iterations[\\\\/]002[\\\\/]design-analysis\\.md"
+          }
+        }
+      }
+    },
+    {
+      "id": "next-plan",
+      "say": "Continue with the plan.",
+      "agent": "write-next-plan",
+      "expect": {
+        "steps": {
+          "scaffold-iteration": {
+            "exit": 0
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "plan",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{feature}/plan.md": {
+            "says": "iteration-001: rounds: 2.*iteration-002: rounds: 2"
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-next-plan",
+      "approve": "plan",
+      "agent": "write-next-tasks",
+      "expect": {
+        "approval": {
+          "boundary": "plan",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "plan",
+        "pending": "tasks"
+      }
+    },
+    {
+      "id": "approve-next-tasks",
+      "approve": "tasks",
+      "agent": "check-readiness",
+      "expect": {
+        "approval": {
+          "boundary": "tasks",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "tasks",
+        "pending": "before-implement"
+      }
+    },
+    {
+      "id": "approve-next-before-implement",
+      "approve": "before-implement",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "before-implement",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "before-implement",
+        "pending": null
+      }
+    },
+    {
+      "id": "next-build",
+      "say": "Continue with the build.",
+      "agent": "build-next",
+      "expect": {
+        "steps": {
+          "tests": {
+            "exit": 0
+          },
+          "governance": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/review/authority/campaigns/*-i002/carried-findings/carried-*.json": 0
+        }
+      }
+    },
+    {
+      "id": "next-round",
+      "say": "Run the review round.",
+      "agent": "review-round",
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: pass"
+          },
+          "reviewer": {
+            "says": "Open findings from earlier rounds\\..*- finding-[0-9a-f]{16} \\(major\\) Scripted finding 1 at greet\\.ps1:1 - the crew says commit [0-9a-f]{10} fixes it, after the last review of iteration 001; files: greet\\.ps1; check the files as they are now"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/review/authority/campaigns/*-i002/carried-findings/carried-*.json": 1,
+          ".specrew/review/authority/campaigns/*-i002/runs/*/invoked.json": 1
+        }
+      },
+      "reviewer": {
+        "earlier": "resolved"
+      },
+      "timeout": 600
+    },
+    {
+      "id": "next-review-record",
+      "say": "Write the review record and bring it to me.",
+      "agent": "write-review-of-carried-fix",
+      "expect": {
+        "steps": {
+          "round-report": {
+            "exit": 0,
+            "says": "## Fixes Recorded Before This Round.* `finding-[0-9a-f]{16}` \\| major \\| Scripted finding 1 \\| `[0-9a-f]{10}` \\| greet\\.ps1 \\| resolved \\|"
+          },
+          "governance": {
+            "exit": 0
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "review-signoff",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/review-signoff-listing.json": {
+            "says": "^(?!.*Scripted finding 1)(?!.*fixed-not-reviewed).*\\{"
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-next-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "last_authorized": "review-signoff",
+        "pending": null
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

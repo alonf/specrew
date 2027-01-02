@@ -123,6 +123,13 @@ The first of the three cases of iteration 003 (T018, FR-098). It was walked by t
   committed version.
 - **How the two versions differ**: the committed one adds one expectation, exit code 0 for the review command on
   the turn of the deferral. Nothing else differs.
+- **The committed version was not walked on beta45.** The reviewer session ruled on 31 Dec 2026 that one red
+  control was enough. So "red first" holds for the case through its earlier version, not for the committed bytes.
+- **The driver commit is `321e3e590`**, on the branch `devops/real-host-walk` of this repository. It was on the
+  walking machine only when the case was committed, and has been on the remote since 31 Dec 2026.
+- **To be walked again**: once more after 003 T023, which changes what the hook says on the turn of a typed
+  deferral. If the file changes then, the new version gets its own row and hash.
+- The two steps of the scripted agent named under Limits below apply to this walk as well.
 
 ## Iteration 003: a fix after the round
 
@@ -130,7 +137,7 @@ The second of the three cases of iteration 003 (T018, FR-098), walked by the sam
 
 | Case | Shows | Published beta45 | Candidate |
 | --- | --- | --- | --- |
-| `fix-after-round` | 003 T011 to T014, FR-082 to FR-085: in an iteration that is not before a release, the ordinary sign-off opens over a recorded fix and names it as not reviewed | not walked: the command to record a fix does not exist there | green on `47217458e` |
+| `fix-after-round` | 003 T011 to T014, FR-082 to FR-085: in an iteration that is not before a release, the ordinary sign-off opens over a recorded fix and names it as not reviewed | not walked: the command to record a fix does not exist there | green on `47217458e` and on `a00edbf36` |
 
 - **What the case walks**: the one round finds one major finding and the crew fixes the script. The sign-off is
   refused, and the refusal prints the command that records the fix. The crew runs it, and the same sign-off opens
@@ -138,12 +145,31 @@ The second of the three cases of iteration 003 (T018, FR-098), walked by the sam
   reviewed, and name the one changed path.
 - **One walk, twelve turns, all held.** The walking crew also read the stored fix and the listing: both hold the full id
   of the commit that changed the script.
-- **The committed version was not walked on beta45.** The reviewer session ruled on 31 Dec 2026 that one red
-  control was enough. So "red first" holds for the case through its earlier version, not for the committed bytes.
-- **The driver commit is `321e3e590`**, on the branch `devops/real-host-walk` of this repository. It was on the
-  walking machine only when the case was committed, and has been on the remote since 31 Dec 2026.
-- **To be walked again**: once more after 003 T023, which changes what the hook says on the turn of a typed
-  deferral. If the file changes then, the new version gets its own row and hash.
+- **Walked again on 2 Jan 2027**, the same file on a pack of `a00edbf36`: twelve turns, all held.
+- **The walk of 2 Jan used the driver at `4c157f917`**, which was on the walking machine only when this was written. The
+  pushed driver, `321e3e590`, does not have the agent parts that this case and the next one need.
+
+## Iteration 003: a carried fix, answered by the next iteration's review
+
+The last of the three cases of iteration 003 (T018, FR-098), walked by the same crew on 2 Jan 2027 on Windows, with Claude
+Code 2.1.358 and the same driver. It starts from the project that `fix-after-round` left.
+
+| Case | Shows | Published beta45 | Candidate |
+| --- | --- | --- | --- |
+| `carried-fix-is-resolved` | 003 T017 and T034, FR-090 and FR-115: the next iteration's review is given the fix nobody reviewed and answers it, and the plan sync without a number works after the first iteration is closed | not walked: beta45 records no fix | green on `a00edbf36` |
+
+- **What the case walks**: the retrospective and the closeout of iteration 001, then iteration 002 from its plan to its
+  sign-off. The retrospective names the fix. The one review round of 002 answers it "resolved", and the ordinary
+  sign-off opens; the plan of 002 does not say whether a release follows, which counts as before a release.
+- **One walk, fourteen turns, all held.** Read from the stored records, by the walking crew and again when this was written:
+  the sign-off of 001 lists the finding as fixed and not reviewed, with the fixing commit; 002 holds one carried record
+  for the same finding and commit; the round's result has it as resolved and reports no finding; the sign-off of 002
+  lists nothing left; twelve typed approvals are stored.
+- **No red control.** The plan sync that is refused over a closed iteration was seen on `0712893b8`, in a probe of the same
+  command and not in this case.
+- **Not shown**: a reviewer's judgment, because the scripted reviewer says "resolved" as it is told to; the retrospective
+  and the closeout of 002; a carried fix that is found wrong, for which `tests/unit/review-next-iteration.Tests.ps1`
+  stands.
 - The two steps of the scripted agent named under Limits below apply to this walk as well.
 
 ## Iteration 003: a typed deferral, and what the human is shown
@@ -222,5 +248,6 @@ The nine-stage walk passes through some of that code and proves none of these fi
 | `signoff-applies-typed-deferrals.json` | `8683ddb1bc42c41c6e9d4bfacbddc5193040ca08e76d21fa7bbc1f9d8b30b61c` |
 | `signoff-after-nothing-new.json` | `b8e1a1ff759ac68fa7addfee41f3ce785015f18e2c61020439388f42e6925dc0` |
 | `fix-after-round.json` | `2e2fcee0cf01027efc3e5bdd7f8a9ad9603a48cbbf0fa3898a30cdf133ebec20` |
+| `carried-fix-is-resolved.json` | `71a57deef9c8953fc30dee09af7090f96bd35240dbd728ad40293a3db7ec1217` |
 | `item-deferral-lines.json` | `dc27ab59b17613e7846e179d46a8472463f56e03d384f3e76f027c9af2dc0f6b` |
 | `update-from-beta45-shows-lines.json` | `0d71fb9a8e1266597a584e8c555cffa681921bcca3570e9617e5fd8a9e97df4b` |
