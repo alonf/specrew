@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2027-01-01T22:14:01.4580144Z"
+updated_at: "2027-01-02T03:01:23.9078860Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -200,4 +200,10 @@ tasks:
     status: "done"
     started_at: "2027-01-01T16:11:27.4534159Z"
     completed_at: "2027-01-01T16:11:27.4534159Z"
+    blocked_reason: ""
+  T034:
+    title: "One boundary sync works in one iteration: the one given, else the newest folder, resolved before the plan gates. Its refusal names that iteration and the record's real last boundary; over a closed iteration it says that the files stay as they are and where the step belongs; and the design-analysis refusal names its iteration. Joined on 2027-01-02 (DRIFT-033)"
+    status: "done"
+    started_at: "2027-01-02T03:01:23.9037894Z"
+    completed_at: "2027-01-02T03:01:23.9037894Z"
     blocked_reason: ""

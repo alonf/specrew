@@ -494,8 +494,8 @@ after anything that could reach them.
 ### Execution order (iteration 003)
 
 003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first part; T030; T028; T029; T032;
-T031; T033; T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T018. T024's third part
-when T022's record from a real turn exists. T019 and T021 are not built in this iteration.
+T031; T033; T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T034;
+T018. T024's third part when T022's record from a real turn exists. T019 and T021 are not built in this iteration.
 
 - T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
   first review round and changes no product file.
@@ -876,6 +876,13 @@ when T022's record from a real turn exists. T019 and T021 are not built in this 
   differ. Verify: the new cases, the workshop, authority and capture suites, the lifecycle lanes, the structural set.
   (Trace: FR-114) **As built** (DRIFT-029): as above, with the rule that one typed message answers one question
   held also for a receipt stored before this. The shared reader of transcript text is not touched.
+- **003 T034** [US5] [Owner: Implementer] [Capacity: 0.5] **One boundary sync works in one iteration.** Failing tests
+  first: the plan sync for 002 without a number while 001 is closed; a later step without one; a first iteration, the
+  same with the number and without it; a number that is given wins, also for an older iteration; the newest folder with no
+  plan.md; no folder for the next iteration; a closed iteration whose copies do not match its closeout. Fix: the
+  iteration is resolved once, before the plan gates, and the condition that it be done only after a stale crossing record
+  (E201) is gone. Verify: the new cases, every suite that reaches the sync and the two gates, the Linux subset, the
+  lifecycle lanes, the structural set. (Trace: FR-115) **As built** (DRIFT-033): as above. No command text changed.
 
 T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
 This crew does not run that measurement.
@@ -921,6 +928,7 @@ This crew does not run that measurement.
 | FR-112 | T031 |
 | FR-113 | T032 |
 | FR-114 | T033 |
+| FR-115 | T034 |
 
 | Success criterion | Tasks (iteration 003) |
 | --- | --- |

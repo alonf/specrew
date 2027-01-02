@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 32
-**Resolution rate**: 97% (31/32 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-032, records; DRIFT-002 by the plan
+**Total drift events**: 33
+**Resolution rate**: 97% (32/33 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-033, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-022 by the maintainer's decision on the finished workshop, built as T032, its other lines being proposals;
 DRIFT-005 open, an observation for the reviewer session)
@@ -1329,7 +1329,7 @@ DRIFT-005 open, an observation for the reviewer session)
   every suite that Specrew CI or Cross-Platform Validation runs on Linux and that loads a changed file.
 - **Four suites are in no workflow**: `plan-before-release`, `review-earlier-findings`, `review-next-iteration` and
   `review-recorded-fixes` run only in the lane f207-i003-suites and in the release's Windows census. Reported; whether
-  a workflow names them is the maintainer's decision.
+  a workflow names them is the maintainer's decision (taken on 2027-01-02, DRIFT-033).
 - **For the next beta**: `git-path-reads-sweep` stops on Linux with "Get-ManifestEcosystem is not recognized", on
   `bbc8ffe0a` too, and no workflow runs it; the two cases of `plan-sync-target-iteration` that look for a sentence
   which PowerShell 7.4.6 cuts; `boundary-authorization-prompt-truth` should check the exit code of its init and show
@@ -1355,6 +1355,36 @@ DRIFT-005 open, an observation for the reviewer session)
   turn end grows with the conversation, 5.4 seconds at 100 MB and 9.3 at 400.
 - **Class closure**: NONE — a measurement record; the hook's own record of its times (T022) shows each part of every run.
 - **Effort**: T024 0.85 against 1.0.
+
+### DRIFT-033 — T034: a plan sync without an iteration number judged the closed iteration, and the cap of iteration 3 is 23 (fault and scope, iteration 3)
+
+- **The fault**: with iteration 001 closed, the plan sync of 002 was refused over the files of 001, and its message told the
+  agent to correct a closed record by hand. The sync-plan command gives no number. The check of the copies then read the
+  iteration the session still named; every other step took the newest folder. Found by the CI speed crew on
+  `0712893b8` while it walked T018's third case; it is in the released beta45 too.
+- **Reach**: every step the check runs for, when the number is left out. Of Specrew's own command texts only sync-plan
+  leaves it out. E201 (iteration 001) had repaired it for one case only, a stale crossing record.
+- **The decision**: fixed in beta46 at 0.5, the cap from 22.5 to 23 (spec.md, Amendment 10; OVERRIDE 16 in
+  `.specrew/iteration-config.yml`). The obligation to restore 20 when the iteration closes is unchanged.
+- **As built**: red `37aebceb6`, fix `6e9b78b11`; for the two texts red `20ae10b58`, fix `cdbe20977`. The iteration is
+  resolved once, before the plan gates: the one given, else the newest folder.
+- **A visible effect**: without a number the design-analysis gate now reads the newest iteration's analysis, where it read
+  that of iteration 001. With the number it already did. Its refusal names the iteration.
+- **The refusal over a closed iteration**: the reviewer session asked what an agent reads when there is no folder 002 yet.
+  Measured: it was sent to edit the closed iteration. Same refusal, other words now: the files stay as they are, and the
+  message names the newest iteration or the command that creates the next one. The scaffold takes its number from the
+  caller, so the message makes none up.
+- **The record's real last boundary**: the message gave the step being synced as the last authorized one. It now gives the
+  real one and says how far the copies were compared.
+- **The two Linux reds of `plan-sync-target-iteration`** (DRIFT-031) were the error line that PowerShell cuts to the width
+  of the console. The suite reads a message as one line now.
+- **The four suites that no workflow named** (DRIFT-031) joined the sharded registry in a commit of their own, by the
+  maintainer's decision, typed in the reviewer session's window on 2027-01-02 at about 02:31 UTC and relayed with the
+  words "yes, add the four new test files to CI". No existing limit, job or exclusion changed. Their prices are estimates
+  until a CI run has measured them. The other test files that no push workflow names stay as they are: for the next beta.
+- **Class closure**: one resolution in front of every step in place of one fallback in each; the cases run the real sync
+  without a number at two steps, and fail when any step works in another iteration.
+- **Effort**: 0.5 of the 0.5 planned.
 
 <!--
   Every new ### DRIFT-... event includes:

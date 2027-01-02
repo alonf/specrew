@@ -626,6 +626,28 @@ This amendment changes the specification after iteration 3's plan, tasks and bef
 recorded here and in iteration 003's drift log. The cap changes by the maintainer's decision; no boundary is
 crossed again.
 
+## Amendment 10 — 2027-01-02: One Boundary Sync Works in One Iteration, and the Cap Is 23
+
+After iteration 001 of a feature was closed, the plan sync of iteration 002 was refused (iteration 003 DRIFT-033). The
+sync-plan command gives no iteration number. One step of the sync then judged the files of the closed iteration, which
+the session still named, and told the agent to correct them. Every other step of it worked in the newest iteration.
+
+**The decision.** The reviewer session put the fault to the maintainer with the crew's size of 0.5. The maintainer
+typed, in the reviewer session's window on 2027-01-02 local time, after 22:00 UTC on 2027-01-01, "yes, fix the
+second-iteration bug in beta46, cap up to 23". It was relayed as a scope decision. It gives no push word and no
+approval line.
+
+**What changes in this specification.**
+
+- **New**: FR-115, under "Amendment 10" in the requirements below, in iteration 3 and under User Story 5.
+- **Iteration 3 is now** 23 points of 23: the 22.5 of Amendment 9, plus 0.5.
+- **The limits of the decision**: no command text changes, no sync that was refused before is let through except the one
+  that was judged on the wrong iteration, and there is no new refusal. Two refusals get other words.
+
+This amendment changes the specification after iteration 3's plan, tasks and before-implement verdicts. It is
+recorded here and in iteration 003's drift log. The cap changes by the maintainer's decision; no boundary is
+crossed again.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -1426,6 +1448,17 @@ is the fuller statement, and where the two differ the difference is an error of 
   does not match and the human answers again; the comparison is not widened for it. One typed message MUST still
   answer one question, also when its first receipt was stored before this.
 
+**Amendment 10 (2027-01-02)**
+
+- **FR-115** (the maintainer's decision of 2027-01-02, local time): One boundary sync MUST work in one iteration in all
+  of its steps: the iteration it is given, also an older one, else the newest iteration folder of the feature, resolved
+  before the plan gates. The specify and clarify syncs, and a feature with no iteration folder, stay as they were. A
+  refusal over an iteration's copies MUST name that iteration, MUST give the real last boundary of the record, and MUST
+  say how far the copies were compared when that is less. Where the iteration is closed and its copies match its
+  closeout, the refusal MUST say first that its files stay as they are, and then where the step belongs: the newest
+  iteration by its number, or the command that creates the next one, without a number made up. The refusal of the
+  design-analysis gate MUST name its iteration.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -1500,6 +1533,12 @@ Amendment 9 adds one row, in iteration 3:
 | Story | Sources | Requirements | Owner roles | Iteration |
 |---|---|---|---|---|
 | US5 (Amendment 9) | the maintainer's decision of 2027-01-01 (a workshop answer with blanks at its ends is used), after a fault on a downstream project | FR-114 | Implementer; Reviewer | 3 |
+
+Amendment 10 adds one row, in iteration 3:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US5 (Amendment 10) | the maintainer's decision of 2027-01-02 (one boundary sync works in one iteration), after the CI speed crew's walk | FR-115 | Implementer; Reviewer | 3 |
 
 ### Key Entities
 

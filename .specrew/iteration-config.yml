@@ -138,7 +138,13 @@ effort_unit: "story_points"
 # 22.5") and relayed: a typed workshop answer with blanks or line breaks at its ends is used, 0.5; see
 # specs/207-show-stopper-fixes/spec.md, Amendment 9. The plan is 22.5. It covers F-207 iteration 003 only. The
 # obligation above is unchanged: restore 20 when F-207 iteration 003 closes.
-capacity_per_iteration: 22.5
+#
+# OVERRIDE 16 (2027-01-02, F-207 iteration 003): raised 22.5 -> 23 on the maintainer's decision, typed in the
+# reviewer session's window after 22:00 UTC on 2027-01-01 ("yes, fix the second-iteration bug in beta46, cap up
+# to 23") and relayed: one boundary sync works in one iteration, 0.5; see
+# specs/207-show-stopper-fixes/spec.md, Amendment 10. The plan is 23. It covers F-207 iteration 003 only. The
+# obligation above is unchanged: restore 20 when F-207 iteration 003 closes.
+capacity_per_iteration: 23
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)
