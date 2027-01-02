@@ -1190,7 +1190,8 @@ function Invoke-SpecrewIterationStateTruthGate {
     }
 
     $messageLines = [System.Collections.Generic.List[string]]::new()
-    $messageLines.Add(("[iteration-state-truth-gate] Boundary sync '{0}' refused because iteration state.md is stale or internally inconsistent." -f $BoundaryType)) | Out-Null
+    $forIteration = if ([string]::IsNullOrWhiteSpace($IterationNumber)) { '' } else { ' for iteration ' + $IterationNumber }
+    $messageLines.Add(("[iteration-state-truth-gate] Boundary sync '{0}'{1} refused because iteration state.md is stale or internally inconsistent." -f $BoundaryType, $forIteration)) | Out-Null
     foreach ($issue in $issues) {
         $messageLines.Add(("  - {0}" -f $issue)) | Out-Null
     }
@@ -2199,6 +2200,20 @@ function Invoke-SpecrewBoundaryStateSync {
         }
     }
 
+    # Feature 207 E201, and iteration 003 T034 (FR-115): ONE SYNC WORKS IN ONE ITERATION, resolved here, before the plan gates:
+    # the iteration given, else the newest folder, as the review campaign and the session resolve it. Without this the steps
+    # below each found their own: the truth gate read the copies of the iteration the session still named, so after a closed
+    # iteration 001 the plan sync for 002, which the sync-plan command runs without a number, was refused over 001's files.
+    # specify and clarify come before any iteration, and a feature with no iteration folder stays unresolved as before.
+    if ([string]::IsNullOrWhiteSpace($effectiveIterationNumber) -and -not [string]::IsNullOrWhiteSpace($effectiveFeatureRef) -and $BoundaryType -notin @('specify', 'clarify')) {
+        try {
+            $activeFeaturePath = Resolve-SpecrewFeatureDirectory -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
+            $activeIterationDir = Resolve-SpecrewIterationStateTruthDirectory -FeaturePath $activeFeaturePath -IterationNumber $null
+            if ($null -ne $activeIterationDir) { $effectiveIterationNumber = Normalize-SpecrewIterationNumber -IterationNumber $activeIterationDir.Name }
+        }
+        catch { $null = $_ }
+    }
+
     if ($BoundaryType -eq 'specify') {
         # FR-027 (A3): the lens-applicability intake must complete before the specify boundary is
         # synced, so the accepted spec is lens-informed. Enforced here (not prompt-only): refuses
@@ -2272,20 +2287,10 @@ function Invoke-SpecrewBoundaryStateSync {
         -RequestedBoundary $BoundaryType | Out-Null
 
     # Feature 207 E201: a crossing record left at a step the human approved and a later iteration cycle has moved past
-    # (the ratchet read it as clean above) names the closed iteration in the session too. Unless an iteration was given,
-    # this sync works in the active iteration - the newest folder, as the review campaign resolves it - so the copies
-    # it checks and the session it writes are the ones the work is in. The crossing itself is re-recorded below at
-    # this sync's commit, and the repair is journaled once.
+    # (the ratchet read it as clean above) names the closed iteration in the session too. This sync works in the iteration
+    # resolved above. The crossing itself is re-recorded below at this sync's commit, and the repair is journaled once.
     $staleWorking = $null
     try { $staleWorking = (Get-SpecrewWorkingBoundaryReading -ProjectRoot $paths.ProjectRoot).Stale } catch { $staleWorking = $null }
-    if ($null -ne $staleWorking -and [string]::IsNullOrWhiteSpace($effectiveIterationNumber) -and -not [string]::IsNullOrWhiteSpace($effectiveFeatureRef)) {
-        try {
-            $staleFeaturePath = Resolve-SpecrewFeatureDirectory -ProjectRoot $paths.ProjectRoot -FeatureRef $effectiveFeatureRef
-            $activeIterationDir = Resolve-SpecrewIterationStateTruthDirectory -FeaturePath $staleFeaturePath -IterationNumber $null
-            if ($null -ne $activeIterationDir) { $effectiveIterationNumber = Normalize-SpecrewIterationNumber -IterationNumber $activeIterationDir.Name }
-        }
-        catch { $null = $_ }
-    }
 
     # Feature 207 iteration 002 T002 (FR-060, E220): A REFUSED SYNC CHANGES NO FILE. The truth gate below first brings the
     # iteration's copies (state.md Current Phase, plan.md Status) forward from the approval ledger, and three refusals can

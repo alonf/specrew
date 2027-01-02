@@ -4901,12 +4901,17 @@ function Get-SpecrewCrossingMirrorIssues {
     try { $enforcement = Get-SpecrewBoundaryEnforcementState -ProjectRoot $ProjectRoot } catch { return @() }
     if ($null -eq $enforcement -or $null -eq $enforcement.EffectiveState) { return @() }
     $lastAuthorized = Normalize-SpecrewCanonicalBoundaryType -Boundary ([string]$enforcement.EffectiveState['last_authorized_boundary'])
+    # Feature 207 iteration 003 T034 (FR-115): the cap decides what is compared; the message still gives the record's real last
+    # boundary, and says how far the copies were compared. It used to give the capped step as the last authorized one.
+    $recordedLast = $lastAuthorized
+    $capText = ''
     if (-not [string]::IsNullOrWhiteSpace($BoundaryCeiling)) {
         $ceilingOrder = @(Get-SpecrewCanonicalBoundaryTypes)
         $lastIdx = [Array]::IndexOf($ceilingOrder, $lastAuthorized)
         $ceilIdx = [Array]::IndexOf($ceilingOrder, (Normalize-SpecrewCanonicalBoundaryType -Boundary $BoundaryCeiling))
         if ($lastIdx -ge 0 -and $ceilIdx -ge 0 -and $lastIdx -gt $ceilIdx) {
             $lastAuthorized = Normalize-SpecrewCanonicalBoundaryType -Boundary $BoundaryCeiling
+            $capText = "; the copies were compared only up to '{0}', the step being synced" -f $lastAuthorized
         }
     }
     if ([string]::IsNullOrWhiteSpace($lastAuthorized)) { return @() }
@@ -4932,12 +4937,12 @@ function Get-SpecrewCrossingMirrorIssues {
             $allowed = @([string]$mapLast.CurrentPhase)
             if ($null -ne $mapPending -and -not [string]::IsNullOrWhiteSpace([string]$mapPending.CurrentPhase)) { $allowed += [string]$mapPending.CurrentPhase }
             if (-not [string]::IsNullOrWhiteSpace($currentCanonical) -and $currentCanonical -notin $allowed) {
-                $issues.Add(("state.md for iteration {0} says Current Phase '{1}', but the last authorized boundary is '{2}'{3}. The page a human opens to learn where the work stands is behind the authority record. {4}" -f $paths.Iteration, $currentPhase, $lastAuthorized, $approvedText, $action)) | Out-Null
+                $issues.Add(("state.md for iteration {0} says Current Phase '{1}', but the last authorized boundary is '{2}'{3}. The page a human opens to learn where the work stands is behind the authority record. {4}" -f $paths.Iteration, $currentPhase, $recordedLast, ($approvedText + $capText), $action)) | Out-Null
             }
         }
         $iterationStatus = Get-SpecrewMirrorMetadataValue -Path $paths.StatePath -Label 'Iteration Status'
         if (-not [string]::IsNullOrWhiteSpace($iterationStatus) -and $iterationStatus.Trim().ToLowerInvariant() -eq 'complete' -and $lastAuthorized -ne 'iteration-closeout' -and $pendingTo -ne 'iteration-closeout') {
-            $issues.Add(("state.md for iteration {0} says Iteration Status 'complete', but the last authorized boundary is '{1}'{2} and no closeout is pending: an iteration is complete only when its closeout is authorized or being asked for. {3}" -f $paths.Iteration, $lastAuthorized, $approvedText, $action)) | Out-Null
+            $issues.Add(("state.md for iteration {0} says Iteration Status 'complete', but the last authorized boundary is '{1}'{2} and no closeout is pending: an iteration is complete only when its closeout is authorized or being asked for. {3}" -f $paths.Iteration, $recordedLast, ($approvedText + $capText), $action)) | Out-Null
         }
     }
     if ((Test-Path -LiteralPath $paths.PlanPath -PathType Leaf) -and -not [string]::IsNullOrWhiteSpace([string]$mapLast.PlanStatus)) {
@@ -4946,7 +4951,7 @@ function Get-SpecrewCrossingMirrorIssues {
             $allowedPlan = @([string]$mapLast.PlanStatus)
             if ($null -ne $mapPending -and -not [string]::IsNullOrWhiteSpace([string]$mapPending.PlanStatus)) { $allowedPlan += [string]$mapPending.PlanStatus }
             if ($planStatus.Trim().ToLowerInvariant() -notin $allowedPlan) {
-                $issues.Add(("plan.md for iteration {0} says Status '{1}', but the last authorized boundary is '{2}'{3}, which reads '{4}' in plan.md's own vocabulary. The page a human opens to learn where the work stands is out of step with the authority record. {5}" -f $paths.Iteration, $planStatus, $lastAuthorized, $approvedText, $mapLast.PlanStatus, $action)) | Out-Null
+                $issues.Add(("plan.md for iteration {0} says Status '{1}', but the last authorized boundary is '{2}'{3}, and '{5}' reads '{4}' in plan.md's own vocabulary. The page a human opens to learn where the work stands is out of step with the authority record. {6}" -f $paths.Iteration, $planStatus, $recordedLast, ($approvedText + $capText), $mapLast.PlanStatus, $lastAuthorized, $action)) | Out-Null
             }
         }
     }
