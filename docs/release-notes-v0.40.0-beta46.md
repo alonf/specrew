@@ -11,7 +11,8 @@ As for beta45, both halves must move together.
 
 1. Install the module: `Install-Module Specrew -AllowPrerelease -RequiredVersion 0.40.0-beta46` (or `Update-Module
    Specrew -AllowPrerelease`).
-2. In each project, commit or stash your work first, then run `specrew update`, and commit what it changed.
+2. In each project, commit or stash your work first, then run `specrew update`, and commit what it changed. If a
+   review is waiting for your answer, answer it and let the crew apply the answer before you run `specrew update`.
 
 A project that skips step 2 keeps beta45's copies of Specrew's project scripts and its old hook command. Its next
 review is refused with `review-engine-version-mismatch`, and the message names `specrew update`. Nothing is lost; run
@@ -166,13 +167,14 @@ Unchanged from beta45 or earlier:
 - **The line that ends a review is still refused in two states.** At a stop the crew raised with a question it is
   refused, because that stop has no review result of its own ("Specrew cannot find the saved result for this review
   round"). And when the last round reported a blocking finding it is refused, also after you deferred or dropped that
-  finding by its typed line or the crew recorded a fix for it, because the line counts what the round reported. In
-  both states, answer each open finding by its own line; the review sign-off is then offered with the ordinary
-  approval or, when it refuses, with the partial sign-off line it prints. There is a shorter way out, walked on a real
-  host in three states: run the review sign-off step directly. It names every finding still open and prints the
-  partial sign-off line; type that line, then the ordinary approval, and no line per finding is asked for up to the
-  retrospective. On beta45's own sign-off, where the one open finding already had its line, the step printed the
-  partial line, and that line and the ordinary approval were accepted.
+  finding by its typed line, because the line counts what the round reported. (When the crew recorded a fix for every
+  open finding and the iteration is not before a release, the refusal says that the ordinary review sign-off opens; go
+  on with that.) In both states, answer each open finding by its own line; the review sign-off is then offered with
+  the ordinary approval or, when it refuses, with the partial sign-off line it prints. There is a shorter way out,
+  walked on a real host in three states: run the review sign-off step directly. It names every finding still open and
+  prints the partial sign-off line; type that line, then the ordinary approval, and no line per finding is asked for
+  up to the retrospective. On beta45's own sign-off, where the one open finding already had its line, the step printed
+  the partial line, and that line and the ordinary approval were accepted.
 - **Between writing the review record and the review sign-off, `specrew start` reports stale state when the record's
   `Overall Verdict` line is the bare word `accepted`** ("Late boundary sync mismatch: review.md is accepted ... but
   the recorded boundary is ... instead of review-signoff or later"). After the sign-off, the retrospective scaffold
