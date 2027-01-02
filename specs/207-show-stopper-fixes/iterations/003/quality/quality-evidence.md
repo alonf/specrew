@@ -312,3 +312,7 @@ They are recorded here when measured.
   files unchanged, up to the sign-off. Two earlier walks were red through the order of steps in the case. Not proven: a
   reviewer's judgment, an update while a review stop waits for the human, a reminder that the record's block is old,
   `Update-Module`, and what follows the sign-off. The case and the full text are in `tests/real-host/cases/207/`.
+- **CI on `eb067f6bd`, 2027-01-02**: Test and Specrew CI green at the first attempt. Cross-Platform Validation (run
+  53266364496) green at the second: in the first, one Windows job of eight ended while it installed Pester, whose package
+  file arrived damaged ("End of Central Directory record could not be found"), before any test ran. The maintainer
+  allowed one rerun of that job, and only it was rerun.

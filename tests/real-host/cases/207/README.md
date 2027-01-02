@@ -146,8 +146,8 @@ The second of the three cases of iteration 003 (T018, FR-098), walked by the sam
 - **One walk, twelve turns, all held.** The walking crew also read the stored fix and the listing: both hold the full id
   of the commit that changed the script.
 - **Walked again on 2 Jan 2027**, the same file on a pack of `a00edbf36`: twelve turns, all held.
-- **The walk of 2 Jan used the driver at `4c157f917`**, which was on the walking machine only when this was written. The
-  pushed driver, `321e3e590`, does not have the agent parts that this case and the next one need.
+- **The walk of 2 Jan used the driver at `4c157f917`**, on the remote since 2 Jan 2027 as part of `39908dd26`. The driver
+  at `321e3e590` does not have the agent parts that this case and the next one need.
 
 ## Iteration 003: a carried fix, answered by the next iteration's review
 
@@ -201,7 +201,7 @@ on an older version.
 ## Iteration 003: an update in the middle of a review
 
 One case beside the three of T018, walked by the same crew on 2 Jan 2027 on Windows, with Claude Code 2.1.358 and the
-driver at `39908dd26`, which was on the walking machine only when this was written.
+driver at `39908dd26`, which is on the remote, on the branch `devops/real-host-walk`. An older driver cannot run it.
 
 | Case | Shows | Published beta45 | Candidate |
 | --- | --- | --- | --- |
