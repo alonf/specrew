@@ -495,7 +495,7 @@ after anything that could reach them.
 
 003 T001; T002; T003; T004; T005; T020; T022; T023; T025; T026; T027; T024's first part; T030; T028; T029; T032;
 T031; T033; T024's second part; T006; T007; T008; T009; T010; T011; T012; T013; T014; T015; T016; T017; T034;
-T018. T024's third part when T022's record from a real turn exists. T019 and T021 are not built in this iteration.
+T018; T035. T024's third part when T022's record from a real turn exists. T019 and T021 are not built in this iteration.
 
 - T001 and T002 first: T001 makes the release check's two files honest on this branch, and T002 is owed before the
   first review round and changes no product file.
@@ -886,6 +886,13 @@ T018. T024's third part when T022's record from a real turn exists. T019 and T02
   iteration is resolved once, before the plan gates, and the condition that it be done only after a stale crossing record
   (E201) is gone. Verify: the new cases, every suite that reaches the sync and the two gates, the Linux subset, the
   lifecycle lanes, the structural set. (Trace: FR-115) **As built** (DRIFT-033): as above. No command text changed.
+- **003 T035** [US5] [Owner: Implementer] [Capacity: 0.5] **An approval is not lost to an earlier conversation.** Failing
+  tests first: the session names the newest iteration, and no earlier approval is looked up; the step record is out of
+  date, and the grant still goes to the newest iteration; the session rightly names an older iteration; a number written
+  differently from the folder. Fix: the newest folder is looked up first, and a session that names it needs no reading of
+  the step record. Verify: the new cases, one measured row with an earlier conversation of 100 MB before and after, every
+  suite that reaches the function, the Linux subset, the lifecycle lanes, the structural set. (Trace: FR-116) **As
+  built** (DRIFT-035): as above.
 
 T025 to T027 are accepted together by the CI speed crew's measurement at the real budget (spec.md, Amendment 6).
 This crew does not run that measurement.
@@ -932,6 +939,7 @@ This crew does not run that measurement.
 | FR-113 | T032 |
 | FR-114 | T033 |
 | FR-115 | T034 |
+| FR-116 | T035 |
 
 | Success criterion | Tasks (iteration 003) |
 | --- | --- |

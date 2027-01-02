@@ -648,6 +648,27 @@ This amendment changes the specification after iteration 3's plan, tasks and bef
 recorded here and in iteration 003's drift log. The cap changes by the maintainer's decision; no boundary is
 crossed again.
 
+## Amendment 11 — 2027-01-02: An Approval Is Not Lost to an Earlier Conversation, and the Cap Is 23.5
+
+On a project with a long earlier conversation, a typed "approved for before-implement" was not recorded (iteration 003
+DRIFT-035). Before the approval was stored, the hook looked up who had typed the earlier approvals, several times, and
+its time ran out.
+
+**The decision.** The reviewer session put the fault to the maintainer with the crew's size of 0.5. The maintainer
+typed, in the reviewer session's window on 2027-01-02 at about 15:30 UTC, "yes, fix the long-conversation approval in
+beta46, cap up to 23.5". It was relayed as a scope decision. It gives no push word and no approval line.
+
+**What changes in this specification.**
+
+- **New**: FR-116, under "Amendment 11" in the requirements below, in iteration 3 and under User Story 5.
+- **Iteration 3 is now** 23.5 points of 23.5: the 23 of Amendment 10, plus 0.5.
+- **The limits of the decision**: the new approval's own sender check stays as it is, and so does the correction of a
+  step record that is out of date (E220), which still reads the earlier approvals.
+
+This amendment changes the specification after iteration 3's plan, tasks and before-implement verdicts. It is
+recorded here and in iteration 003's drift log. The cap changes by the maintainer's decision; no boundary is
+crossed again.
+
 ## Clarifications
 
 ### Session 2026-12-03
@@ -1459,6 +1480,14 @@ is the fuller statement, and where the two differ the difference is an error of 
   iteration by its number, or the command that creates the next one, without a number made up. The refusal of the
   design-analysis gate MUST name its iteration.
 
+**Amendment 11 (2027-01-02)**
+
+- **FR-116** (the maintainer's decision of 2027-01-02): Storing a typed before-implement approval MUST NOT read the
+  conversation of an earlier approval to decide which iteration the review budget belongs to, when the session names the
+  newest iteration folder of the feature by its exact name. In every other case the iteration is decided as before: a
+  step record that is out of date is still corrected to the newest iteration, and an older iteration the session
+  rightly names is kept. The check of who typed the new approval MUST stay as it is.
+
 ### Traceability & Governance Requirements *(mandatory)*
 
 - **TG-001**: Each user story MUST map to one or more functional requirements (table below).
@@ -1539,6 +1568,12 @@ Amendment 10 adds one row, in iteration 3:
 | Story | Sources | Requirements | Owner roles | Iteration |
 |---|---|---|---|---|
 | US5 (Amendment 10) | the maintainer's decision of 2027-01-02 (one boundary sync works in one iteration), after the CI speed crew's walk | FR-115 | Implementer; Reviewer | 3 |
+
+Amendment 11 adds one row, in iteration 3:
+
+| Story | Sources | Requirements | Owner roles | Iteration |
+|---|---|---|---|---|
+| US5 (Amendment 11) | the maintainer's decision of 2027-01-02 (an approval is not lost to an earlier conversation), after a fault on a project with a long conversation | FR-116 | Implementer; Reviewer | 3 |
 
 ### Key Entities
 

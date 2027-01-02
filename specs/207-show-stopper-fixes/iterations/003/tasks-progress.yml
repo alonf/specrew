@@ -1,7 +1,7 @@
 schema: "v1"
 feature: "207-show-stopper-fixes"
 iteration: "003"
-updated_at: "2027-01-02T04:32:14.2973575Z"
+updated_at: "2027-01-02T17:16:21.3697752Z"
 tasks:
   T001:
     title: "The release-check tests judge their closed fixtures again. The hardening test is taken as the release branch has it: two files and one support file, with the same names and content, and the support file's validator helper passes `-IncludeClosed`; the four validator calls of the boundary-discipline test pass it too. Fourteen checks that are red in the release check pass, and three cases that pass today without judging anything judge again. Tests only; the two entries of the release check's limit table travel with the two files"
@@ -206,4 +206,10 @@ tasks:
     status: "done"
     started_at: "2027-01-02T03:01:23.9037894Z"
     completed_at: "2027-01-02T03:01:23.9037894Z"
+    blocked_reason: ""
+  T035:
+    title: "The before-implement approval is stored without reading an earlier approval's conversation: when the session already names the newest iteration folder, the step record is not read for the grant's iteration, since the answer cannot change. The new approval's own sender check is unchanged. Joined on 2027-01-02 (DRIFT-035)"
+    status: "done"
+    started_at: "2027-01-02T17:16:21.3666606Z"
+    completed_at: "2027-01-02T17:16:21.3666606Z"
     blocked_reason: ""

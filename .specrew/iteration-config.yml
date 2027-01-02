@@ -144,7 +144,13 @@ effort_unit: "story_points"
 # to 23") and relayed: one boundary sync works in one iteration, 0.5; see
 # specs/207-show-stopper-fixes/spec.md, Amendment 10. The plan is 23. It covers F-207 iteration 003 only. The
 # obligation above is unchanged: restore 20 when F-207 iteration 003 closes.
-capacity_per_iteration: 23
+#
+# OVERRIDE 17 (2027-01-02, F-207 iteration 003): raised 23 -> 23.5 on the maintainer's decision, typed in the
+# reviewer session's window at about 15:30 UTC on 2027-01-02 ("yes, fix the long-conversation approval in beta46,
+# cap up to 23.5") and relayed: an approval is not lost to an earlier conversation, 0.5; see
+# specs/207-show-stopper-fixes/spec.md, Amendment 11. The plan is 23.5. It covers F-207 iteration 003 only. The
+# obligation above is unchanged: restore 20 when F-207 iteration 003 closes.
+capacity_per_iteration: 23.5
 
 # Iteration bounding strategy
 # - scope: Iteration completes when planned tasks are done (time varies)

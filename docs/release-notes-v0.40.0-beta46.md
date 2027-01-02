@@ -28,6 +28,8 @@ conversation once in full and stores what it checked.
 - **You typed a deferral in a very long conversation and nothing was recorded.** After the update Specrew says when it
   could not check a line yet and tries again; after three tries it says that nothing was deferred and how to do it.
   Type the line again. (207 FR-109, FR-110)
+- **You typed "approved for before-implement" in a new conversation and it was not recorded**, while an earlier
+  conversation of the project was very long. After the update, type it again. (207 FR-116)
 - **A workshop answer was refused as not typed by you**, because it ended in a blank or an empty line. After the
   update the answer you already typed is accepted. (207 FR-114)
 - **The governance check failed in CI on a review record with the derived independent-review block.** After the
@@ -82,6 +84,9 @@ conversation once in full and stores what it checked.
 - **A typed deferral is acknowledged at once.** On Claude Code the result is shown to you directly, and a line that
   was written no longer makes the agent answer a second time. (207 FR-102)
 - **A typed deferral in a very long conversation is no longer lost without a word.** (207 FR-109, FR-110)
+- **The approval of the implementation no longer waits for an earlier, very long conversation.** In a downstream project
+  with an earlier conversation of about 130 MB it ran out of time and was not recorded; whether that happens depends on
+  the machine. Measured here with 100 MB, one run each: 25 seconds before, 8 now. (207 FR-116)
 - **A workshop answer with a blank or an empty line at its end is accepted.** (207 FR-114)
 
 ### The end of a turn
@@ -134,6 +139,12 @@ New in this list:
   reviewers other than the agent that writes the code.
 - **The end of a turn can still be cut off at its time limit** the first time a very long conversation is read, and in
   conversations much larger than 100 MB.
+- **An approval of the implementation can still be lost to a very long earlier conversation when the project's step
+  record is out of date**, that is, when it still names a closed iteration. You see that the approval is not recorded,
+  and the hook reports that it ran out of time. Typing it again in the same conversation can fail the same way.
+- **In an open design workshop, a turn end can run out of time when the earlier answers are in a very long
+  conversation.** At 133 MB it took 29 of 45 seconds here; a slower machine can need more. The hook then reports that it
+  ran out of time, or your next typed answer is not recorded. A repeat in the same conversation can fail the same way.
 
 Unchanged from beta45 or earlier:
 

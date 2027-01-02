@@ -44,6 +44,7 @@ it, and keeps the old hook command.
 
 - **A typed deferral is acknowledged at once**, and in a very long conversation it is no longer lost without a word.
   (207 FR-102, FR-109, FR-110)
+- **The approval of the implementation no longer waits for an earlier, very long conversation.** (207 FR-116)
 - **A workshop answer with a blank or an empty line at its end is accepted.** (207 FR-114)
 - **The turn-end check of a long conversation is much faster**, and each part's time is recorded. (207 FR-103 to FR-108,
   FR-113)

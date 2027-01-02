@@ -22,8 +22,8 @@
 
 ## Summary
 
-**Total drift events**: 33
-**Resolution rate**: 97% (32/33 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-033, records; DRIFT-002 by the plan
+**Total drift events**: 35
+**Resolution rate**: 97% (34/35 resolved; DRIFT-001, DRIFT-003, DRIFT-006 to DRIFT-021 and DRIFT-023 to DRIFT-035, records; DRIFT-002 by the plan
 approval, which showed the figure of 15.25; DRIFT-004 by the maintainer's word to push, typed in the crew's window;
 DRIFT-022 by the maintainer's decision on the finished workshop, built as T032, its other lines being proposals;
 DRIFT-005 open, an observation for the reviewer session)
@@ -1415,6 +1415,42 @@ DRIFT-005 open, an observation for the reviewer session)
 - **Class closure**: for the ending line, the cases compare the text with what the sign-off itself answers, so the two
   cannot part. For the block, NONE — it needs the sign-off step and the check's reader, which is the next beta's work.
 - **Effort**: about 0.3, taken inside T013 and T018; no task and no requirement was added.
+
+### DRIFT-035 — T035: a typed approval lost to the reading of an earlier conversation, the cap of iteration 3 is 23.5, and a review round that did not start (fault, scope and records, iteration 3)
+
+- **How it was found**: in a downstream project with an earlier conversation of about 130 MB, a typed "approved for
+  before-implement" was not recorded: the hook's handover step was stopped at its limit of 45 seconds.
+- **The cause**: before an approval is stored, the iteration its review budget belongs to is decided, with a correction
+  for a step record that is out of date (E220). To know whether it is, the sender of the earlier approvals was looked
+  up, five times in the test, each in the older conversation. The correction can only name the newest iteration folder.
+  Where the session names that folder already, the answer cannot change, and the reading was for nothing.
+- **Fix**: the newest folder is looked up first, and a session that names it by its exact name ends the question. Red
+  `4fca63783` (2 of 4 cases), fix `19b42c99e` (4 of 4; five look-ups, now none). The new approval's own sender check is
+  unchanged.
+- **Measured** through the real hook program, one run each, an earlier conversation of 100 MB: 24.6 seconds before, 8.0
+  after; at 3 MB, 10.1 and 7.7. The approval was stored in all four runs: **the row shows the time saved, not the
+  loss**, which depends on the machine.
+- **Not covered**: a step record that is out of date is still read in full.
+- **A neighbour, measured and not changed**: in an open design workshop, the turn end checks the earlier answers again
+  before it stores the question on screen. In a new conversation with three answers in the older one: 10.5 seconds at 7
+  MB, 24.7 at 105 MB, 29.2 at 133 MB, of 45. The question and the next answer were stored each time. A slower machine can
+  pass the limit at that size. A known limit in the release notes.
+- **Scope**: the maintainer's decision of 2027-01-02, about 15:30 UTC, relayed with the words (spec.md, Amendment 11).
+  T035 at 0.5 joined; the cap of this iteration is 23.5.
+- **The first review round did not start**: launched on `6484ec5fc` on 2027-01-02 at 12:49 UTC; after 11,692 seconds,
+  with 25 lanes passed, the preflight ended on `f207-i003-suites`. The reviewer never ran, no round was used, and the
+  start is not charged. The engine's printed answer gives neither the lane's time nor its output. **The cause is
+  unknown.** Two readings: the lane reached its 720 seconds, which its files' times suggest, or a case failed. Alone,
+  on the same commit, in the review's layout, it is green in 330 and 312 seconds. Looked at and ruled out as far as it
+  could be: the host programs on the PATH (stand-ins were called 0 times); the large temporary folder (nothing lists it,
+  and making files there is not slower).
+- **The lane is split in two**: `review-earlier-findings`, the longest suite, has a lane of its own. Quiet times, twice
+  each: 216 and 243 seconds, 283 and 290. Each has 720 seconds, by the maintainer's word of 2027-01-02, about 16:54
+  UTC: "yes, 720 seconds for each of the two groups". No other limit changed.
+- **For the next beta**: an earlier approval that can be read without a full read; the reason and the time of a failed
+  lane in the record and in the printed answer; passed lanes that need not run again.
+- **Class closure**: for the approval, the case asserts that no earlier approval is looked up, not a time. For the two
+  neighbours and the preflight, NONE — next beta's work.
 
 <!--
   Every new ### DRIFT-... event includes:

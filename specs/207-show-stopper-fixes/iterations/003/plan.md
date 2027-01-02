@@ -3,7 +3,7 @@
 **Schema**: v1
 **Spec**: [../../spec.md](../../spec.md)
 **Status**: executing
-**Capacity**: 23/23 story_points
+**Capacity**: 23.5/23.5 story_points
 **Started**: 2026-12-31
 **Completed**:
 **Before a Release**: yes
@@ -101,6 +101,7 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 | T032 | A turn end does not check a finished workshop's answers again once the work is in an iteration: when the start context can be read and names this feature with a recorded boundary and iteration, and the workshop file alone shows that the workshop cannot be active, the candidate look-up leaves the answers unread, since its result has no consumer there. Anything else gets the full check as before; before the first boundary nothing changes. Joined on 2027-01-01 (DRIFT-026) | FR-113 | US5 | 0.5 | Implementer | extensions/specrew-speckit/scripts/specrew-conformance-provider.ps1, .specify/extensions/specrew-speckit/**, tests/** | done | Claude | 0.5 | |
 | T033 | A typed workshop answer with blanks or line breaks at its two ends is used: the receipt holds the hash of the reply without them, a receipt stored before this is matched with the exact text its cited message's transcript record holds, and any difference inside the text is refused as before. One typed message still answers one question. Joined on 2027-01-01 (DRIFT-029) | FR-114 | US5 | 0.5 | Implementer | extensions/specrew-speckit/scripts/workshop-authority-store.ps1, scripts/internal/bootstrap/HumanAuthorityStore.ps1, tests/** | done | Claude | 0.5 | |
 | T034 | One boundary sync works in one iteration: the one given, else the newest folder, resolved before the plan gates. Its refusal names that iteration and the record's real last boundary; over a closed iteration it says that the files stay as they are and where the step belongs; and the design-analysis refusal names its iteration. Joined on 2027-01-02 (DRIFT-033) | FR-115 | US5 | 0.5 | Implementer | scripts/internal/sync-boundary-state.ps1, scripts/internal/design-analysis-gate.ps1, extensions/specrew-speckit/scripts/**, tests/** | done | Claude | 0.5 | |
+| T035 | The before-implement approval is stored without reading an earlier approval's conversation: when the session already names the newest iteration folder, the step record is not read for the grant's iteration, since the answer cannot change. The new approval's own sender check is unchanged. Joined on 2027-01-02 (DRIFT-035) | FR-116 | US5 | 0.5 | Implementer | extensions/specrew-speckit/scripts/shared-governance.ps1, .specify/extensions/specrew-speckit/**, tests/** | done | Claude | 0.5 | |
 
 **Totals.** The small items T001 to T004 and T019 to T021: 3.0. Proposal 224, T005 to T018: 12.25. Together 15.25 of
 20 at the plan verdict. Joined on 2026-12-31 by the maintainer's decision: T022 at 0.5, T023 at 1.25 and T024 at
@@ -108,7 +109,7 @@ commit that touches `extensions/specrew-speckit` updates the `.specify` copy and
 at 0.5 joined, 2.5, and T019 and T021 moved to the next beta, 1.0, which made 19.5 of 20. By the maintainer's decision
 of 2026-12-31 (spec.md, Amendment 7; DRIFT-020): T028 at 0.75, T029 at 0.5, T030 at 0.5 and T031 at 0.25
 joined, 2.0, and the cap was 21.5. By the maintainer's decision of 2027-01-01 (spec.md, Amendment 8; DRIFT-026):
-T032 at 0.5 joined, and the cap was 22. By the maintainer's second decision of that day (spec.md, Amendment 9; DRIFT-029): T033 at 0.5 joined, and the cap was 22.5. By the maintainer's decision of 2027-01-02 (spec.md, Amendment 10; DRIFT-033): T034 at 0.5 joined, and the cap of this iteration is 23. The plan is now 23 of 23. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
+T032 at 0.5 joined, and the cap was 22. By the maintainer's second decision of that day (spec.md, Amendment 9; DRIFT-029): T033 at 0.5 joined, and the cap was 22.5. By the maintainer's decision of 2027-01-02 (spec.md, Amendment 10; DRIFT-033): T034 at 0.5 joined, and the cap was 23. By the maintainer's second decision of that day (spec.md, Amendment 11; DRIFT-035): T035 at 0.5 joined, and the cap of this iteration is 23.5. The plan is now 23.5 of 23.5. Against the proposal's own lines: the sign-off after a round with nothing new 0.5 (T005); the reviewer is told
 and a decision keeps 4.0 (T006 to T009); what is left behind is named 0.75 (T010); fix forward 4.5 (T011, T012, T014
 to T016); the recorded fix 0.5 (T013); the slice into the next iteration's review 1.5 (T017); the walk cases 0.5
 (T018).
@@ -150,7 +151,7 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
 | Effort Unit | story_points | Unit used in task effort, capacity, and retro variance. |
-| Capacity per Iteration | 23 | The cap in .specrew/iteration-config.yml: 20 at the plan verdict, 21.5 by the maintainer's decision of 2026-12-31 (spec.md, Amendment 7), 22 and then 22.5 by the maintainer's decisions of 2027-01-01 (spec.md, Amendments 8 and 9), 23 by the maintainer's decision of 2027-01-02 (spec.md, Amendment 10). |
+| Capacity per Iteration | 23.5 | The cap in .specrew/iteration-config.yml: 20 at the plan verdict, 21.5 by the maintainer's decision of 2026-12-31 (spec.md, Amendment 7), 22 and then 22.5 by the maintainer's decisions of 2027-01-01 (spec.md, Amendments 8 and 9), 23 and then 23.5 by the maintainer's decisions of 2027-01-02 (spec.md, Amendments 10 and 11). |
 | Iteration Bounding | scope | Scope fixed by the plan verdict. |
 | Time Limit (hours) | n/a | Only applies when iteration bounding is `time`. |
 | Overcommit Threshold | 1.0 | 15.25 planned against the cap of 20 at the plan verdict; the plan's own target was 16 (iteration 002's retro, action 1). 18.0 since 2026-12-31, with the three tasks the maintainer's decision added. |
@@ -255,6 +256,9 @@ to T016); the recorded fix 0.5 (T013); the slice into the next iteration's revie
 - **One boundary sync works in one iteration, and the cap is 23**, by the maintainer's decision typed in the reviewer
   session's window after 22:00 UTC on 2027-01-01 and relayed with the words (spec.md, Amendment 10; DRIFT-033). T034 comes
   before T018's third case, which walks over it. The plan is 23 of 23, so nothing more joins without a decision.
+- **An approval is not lost to an earlier conversation, and the cap is 23.5**, by the maintainer's decision typed in the
+  reviewer session's window on 2027-01-02 at about 15:30 UTC and relayed with the words (spec.md, Amendment 11;
+  DRIFT-035). T035 comes after every other task and before the first review round. The plan is 23.5 of 23.5.
 - **The partial sign-off still works before a release, with a warning**, by the maintainer's decision typed in the
   reviewer session's window on 2027-01-01 after 16:52 UTC and relayed with the words "yes, the partial sign-off still
   works before a release, with the warning" (spec.md, FR-088; DRIFT-030). The ordinary line stays refused there until
