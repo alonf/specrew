@@ -62,6 +62,14 @@
       "mode": "shards 2 and 3 of 3, ubuntu",
       "suites": 4,
       "note": "four rows, a single measurement each and no median: the four lifecycle walks from one run, the first with the two walks on the stored older project in one shard (tests/integration/lifecycle-walk-older-beta.tests.ps1 397.4, tests/integration/lifecycle-walk-moved-conversation.tests.ps1 390.7) and the first-layer and stored-times walks in another (tests/integration/lifecycle-walk-layer1.tests.ps1 473.8, tests/integration/lifecycle-walk-stored-times.tests.ps1 187.0); these four replace the walks' earlier single measurements above, which were taken beside another walk or before the walk grew (207 iteration 002 T026)"
+    },
+    {
+      "source": "local",
+      "commit": "1ae230a5f725f051a30510196955064ecf3f7e20",
+      "started_at": "2027-01-01T21:41:22Z",
+      "mode": "estimate for ubuntu from a local Linux run",
+      "suites": 4,
+      "note": "four rows, estimates and no CI measurement: the suites added with 207 iteration 003's review that ends. Local Linux seconds (tests/unit/review-earlier-findings.Tests.ps1 121, measured a little earlier on the same suite; tests/unit/review-recorded-fixes.Tests.ps1 83, tests/unit/review-next-iteration.Tests.ps1 49, tests/unit/plan-before-release.Tests.ps1 4) times about 2.3, what comparable suites took in Specrew CI run 53193019424 against the same local machine; replace them with the first green run's measured seconds"
     }
   ],
   "suites": {
@@ -191,12 +199,16 @@
     "tests/unit/local-host-config-ignore.tests.ps1": 4.9,
     "tests/unit/methodology-gate-template.tests.ps1": 1.4,
     "tests/unit/module-wrapper-windows-drive-equals.tests.ps1": 5.0,
+    "tests/unit/plan-before-release.Tests.ps1": 10.0,
     "tests/unit/pretag-slice2-smalls.tests.ps1": 3.6,
     "tests/unit/pretag-slice3-certify-findings.tests.ps1": 43.3,
     "tests/unit/pretag-slice4-capture-containment.tests.ps1": 11.6,
     "tests/unit/regression-harness-isolation.tests.ps1": 1.1,
     "tests/unit/release-model.tests.ps1": 6.1,
+    "tests/unit/review-earlier-findings.Tests.ps1": 280.0,
     "tests/unit/review-engine-resolution.tests.ps1": 2.4,
+    "tests/unit/review-next-iteration.Tests.ps1": 110.0,
+    "tests/unit/review-recorded-fixes.Tests.ps1": 190.0,
     "tests/unit/self-leak-lint.tests.ps1": 46.8,
     "tests/unit/spec-kit-preflight-path.Tests.ps1": 3.6,
     "tests/unit/task-progress-managed-summary.tests.ps1": 1.6,
