@@ -135,6 +135,19 @@ function Get-IterationBytes {
     $folder = Join-Path $Root ('specs/001-fixture/iterations/' + $Iteration)
     return (@(Get-ChildItem -LiteralPath $folder -Recurse -File | Sort-Object FullName | ForEach-Object { $_.Name + '=' + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join ';')
 }
+function Copy-FixtureRepo {
+    # A project that was built once, for another case: its stored absolute paths are moved to the copy.
+    param([string]$Root)
+    $copy = Join-Path ([IO.Path]::GetTempPath()) ('psti-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+    Copy-Item -LiteralPath $Root -Destination $copy -Recurse -Force
+    $context = Join-Path $copy '.specrew/start-context.json'
+    $quote = { param([string]$Path) (ConvertTo-Json -InputObject $Path -Compress).Trim('"') }
+    $text = [IO.File]::ReadAllText($context).Replace((& $quote $Root), (& $quote $copy))
+    if ($text.Contains((Split-Path -Leaf $Root))) { throw 'the copied project still names the one it was copied from' }
+    [IO.File]::WriteAllText($context, $text, [Text.UTF8Encoding]::new($false))
+    $null = & git -C $copy add -A 2>&1; $null = & git -C $copy commit -q -m 'copied for a case' 2>&1
+    return $copy
+}
 function Approve-FixtureBoundary {
     param([string]$Root, [string]$From, [string]$To)
     $cite = New-SpecrewCitedVerdictTurn -Text ('approved for ' + $To) -ProjectRoot $Root
@@ -347,8 +360,10 @@ Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'ru
     # its session still named, the closed 001, and refused. One sync works in one iteration: the one given, else the
     # newest folder.
     Write-Host '  --- (e) the number left out: the sync works in the newest iteration, in every one of its steps ---'
-    $rootE = New-ClosedFirstIterationRepo; $roots.Add($rootE) | Out-Null
-    Approve-FixtureBoundary -Root $rootE -From 'retro' -To 'iteration-closeout'
+    # 001 closed by its approval, built once; most cases below work in a copy of it.
+    $closedFirst = New-ClosedFirstIterationRepo; $roots.Add($closedFirst) | Out-Null
+    Approve-FixtureBoundary -Root $closedFirst -From 'retro' -To 'iteration-closeout'
+    $rootE = Copy-FixtureRepo -Root $closedFirst; $roots.Add($rootE) | Out-Null
     Invoke-Scaffold002 -Root $rootE
     $closedE = Get-IterationBytes -Root $rootE -Iteration '001'
     Assert-True ((Read-SessionIteration -Root $rootE) -eq '001') '(e) before the sync the session still names the closed 001'
@@ -382,24 +397,19 @@ Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'ru
     $rootE3n = Join-Path ([IO.Path]::GetTempPath()) ('psti-first-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); $roots.Add($rootE3n) | Out-Null
     Copy-Item -LiteralPath $rootE3 -Destination $rootE3n -Recurse -Force
     # A number that is given wins, also for an older iteration; the refusal names that iteration and the record's real step.
-    $rootE4 = New-ClosedFirstIterationRepo; $roots.Add($rootE4) | Out-Null
-    Approve-FixtureBoundary -Root $rootE4 -From 'retro' -To 'iteration-closeout'
-    Invoke-Scaffold002 -Root $rootE4
+    $rootE4 = Copy-FixtureRepo -Root $rootE; $roots.Add($rootE4) | Out-Null
     $newestE4 = Get-IterationBytes -Root $rootE4 -Iteration '002'
     # The newest folder exists and has no plan.md yet: what is missing is named, and the closed iteration is not judged.
-    $rootE5 = New-ClosedFirstIterationRepo; $roots.Add($rootE5) | Out-Null
-    Approve-FixtureBoundary -Root $rootE5 -From 'retro' -To 'iteration-closeout'
+    $rootE5 = Copy-FixtureRepo -Root $closedFirst; $roots.Add($rootE5) | Out-Null
     $null = New-Item -ItemType Directory -Force -Path (Join-Path $rootE5 'specs/001-fixture/iterations/002')
     [IO.File]::WriteAllText((Join-Path $rootE5 'specs/001-fixture/iterations/002/notes.md'), "# Notes`n", [Text.UTF8Encoding]::new($false))
     $null = & git -C $rootE5 add -A 2>&1; $null = & git -C $rootE5 commit -q -m '002 without a plan' 2>&1
     $closedE5 = Get-IterationBytes -Root $rootE5 -Iteration '001'
     # No folder for the next iteration yet, so the newest one is the closed 001: the refusal must not send anyone to edit it.
-    $rootE6 = New-ClosedFirstIterationRepo; $roots.Add($rootE6) | Out-Null
-    Approve-FixtureBoundary -Root $rootE6 -From 'retro' -To 'iteration-closeout'
+    $rootE6 = Copy-FixtureRepo -Root $closedFirst; $roots.Add($rootE6) | Out-Null
     $closedE6 = Get-IterationBytes -Root $rootE6 -Iteration '001'
     # A closed iteration whose copies do not match its closeout: that is a record to repair, so each copy is still named.
-    $rootE7 = New-ClosedFirstIterationRepo; $roots.Add($rootE7) | Out-Null
-    Approve-FixtureBoundary -Root $rootE7 -From 'retro' -To 'iteration-closeout'
+    $rootE7 = Copy-FixtureRepo -Root $closedFirst; $roots.Add($rootE7) | Out-Null
     $stateE7 = Join-Path $rootE7 'specs/001-fixture/iterations/001/state.md'
     [IO.File]::WriteAllText($stateE7, [IO.File]::ReadAllText($stateE7).Replace('**Current Phase**: iteration-closeout', '**Current Phase**: retro'), [Text.UTF8Encoding]::new($false))
     $null = & git -C $rootE7 add -A 2>&1; $null = & git -C $rootE7 commit -q -m 'a copy of the closed 001 changed' 2>&1
@@ -412,7 +422,7 @@ Complete-ReviewAuthorityClaim -StoreRoot $store -CampaignId $campaign -RunId 'ru
         @{ Name = 'E6'; Root = $rootE6; Iteration = ''; Boundary = 'plan' }, @{ Name = 'E7'; Root = $rootE7; Iteration = ''; Boundary = 'plan' })
     $flatten = ${function:ConvertTo-FlatText}.ToString(); $sync = ${function:Invoke-PlanSync}.ToString()
     $resultsE = @{}
-    $jobsE | ForEach-Object -ThrottleLimit 3 -Parallel {
+    $jobsE | ForEach-Object -ThrottleLimit 4 -Parallel {
         $syncWrapper = $using:syncWrapper
         ${function:ConvertTo-FlatText} = $using:flatten; ${function:Invoke-PlanSync} = $using:sync
         [pscustomobject]@{ Name = $_.Name; Result = (Invoke-PlanSync -Root $_.Root -Iteration $_.Iteration -Boundary $_.Boundary) }
