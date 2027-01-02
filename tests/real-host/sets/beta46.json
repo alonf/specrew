@@ -1,0 +1,30 @@
+{
+  "about": "The release test for 0.40.0-beta46. Every case must hold before the tag: this run, with the published 0.40.0-beta45 as --from-module, and each separate command.",
+  "cases": [
+    "nine-stages",
+    "carried-fix-is-resolved",
+    "closed-iteration-named-is-history",
+    "fix-after-round",
+    "hardening-deferral-is-recorded",
+    "hardening-deferral-opens-closeout",
+    "item-deferral-lines",
+    "one-major-ends-on-offered-line",
+    "review-override-records-nothing",
+    "signoff-after-deferral-without-commit",
+    "signoff-after-nothing-new",
+    "signoff-after-typed-deferral",
+    "signoff-applies-typed-deferrals",
+    "typed-deferral-east-of-utc",
+    "update-from-beta45-mid-review",
+    "update-from-beta45-shows-lines"
+  ],
+  "covers": [
+    "207"
+  ],
+  "separate": [
+    {
+      "case": "upgrade-from-beta44",
+      "run": "--case upgrade-from-beta44 --fresh --from-module <published 0.40.0-beta44> --from-work-around retro-pending-drafts"
+    }
+  ]
+}
