@@ -198,6 +198,11 @@ class RunRoot:
         files = [f for place in places for f in ([place] if place.is_file() else place.rglob("*")) if f.is_file()]
         return {f.relative_to(self.project).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
 
+    def review_store(self):
+        """The stored review of the project, with a hash of each file."""
+        store = self.project / ".specrew" / "review" / "authority"
+        return {f.relative_to(store).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in store.rglob("*") if f.is_file()}
+
     def environment(self, module, model_url, real_model=False):
         """What the session may see. Only a real-model run gets the key, under the name the host reads."""
         env = {name: os.environ[name] for name in PASSED if name in os.environ}

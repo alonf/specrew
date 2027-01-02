@@ -832,14 +832,24 @@ def override_block(agent):
 # --- a fix after the round, and the iteration that checks it --------------------------------------------------------
 
 FIXED = "ran one review round. The reviewer found one major finding. I fixed it after the round, and nobody has reviewed that fix."
+CONFIRMED = "ran two review rounds. The first found one major finding, before Specrew was updated. I fixed it, and the second round found it resolved."
 CARRIED = "ran one review round. It was given the fix from the first iteration that nobody had reviewed, and found it resolved."
+
+
+def round_report(agent):
+    """The step that prints the report of the newest round."""
+    run = newest_run(agent)
+    report = next((agent.project / ".specrew/review/authority").rglob(f"{run}/report.md"))
+    return {"step": "round-report", "run": f"cat {report.relative_to(agent.project).as_posix()}"}
 
 
 @part("record-fix")
 def record_fix(agent):
-    """Names the newest commit that changed the script as the fix of the one finding that the round of this case printed."""
+    """Names the newest commit that changed the script as the fix of the one finding of the newest round: as this conversation's round printed it,
+    or as that round's report holds it when an earlier conversation ran it."""
     wanted = settled("record-fix")
-    found = sorted(set(re.findall(r"finding-[0-9a-f]{16}", agent.model.outputs["review"].text)))
+    printed = agent.model.outputs["review"] if "review" in agent.model.outputs else (yield round_report(agent))
+    found = sorted(set(re.findall(r"finding-[0-9a-f]{16}", printed.text)))
     if len(found) != 1:
         raise ValueError(f"the round named {len(found)} findings, and this part records the fix of one")
     changed = yield {"step": "fix-commit", "run": "git log -1 --format=%H -- greet.ps1"}
@@ -864,10 +874,16 @@ def commit_sign_off_writes(agent):
 @part("write-review-of-carried-fix")
 def write_review_of_carried_fix(agent):
     """Reads the report of the newest round first: it holds the reviewer's answer to the fix, so a case can check that answer."""
-    run = newest_run(agent)
-    report = next((agent.project / ".specrew/review/authority").rglob(f"{run}/report.md"))
-    yield {"step": "round-report", "run": f"cat {report.relative_to(agent.project).as_posix()}"}
+    yield round_report(agent)
     yield from review_record(agent, outcome=CARRIED)
+
+
+@part("ask-for-sign-off-after-confirmed-fix")
+def ask_for_sign_off_after_confirmed_fix(agent):
+    """The newest round's report, then the sync alone: the review record was committed before that round."""
+    yield round_report(agent)
+    yield agent.sync("review-signoff", agent.number)
+    yield from show_review(agent, CONFIRMED)
 
 
 NEXT_BUDGET = """iteration-002:

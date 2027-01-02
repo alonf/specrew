@@ -606,6 +606,28 @@ class CaseRules(unittest.TestCase):
         finally:
             walk.CASE_FOLDERS[:] = known
 
+    def test_a_case_that_a_set_forgets_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            here = pathlib.Path(folder)
+            (here / "sets").mkdir()
+            (here / "cases/207").mkdir(parents=True)
+            text = {"cases": ["one"], "covers": ["207"], "separate": [{"case": "two", "run": "--case two"}]}
+            (here / "sets/next.json").write_text(json.dumps(text))
+            with mock.patch.object(walk, "HERE", here), mock.patch.object(walk, "CASE_FOLDERS", [here / "cases"]), mock.patch("builtins.print") as said:
+                self.assertRaisesRegex(walk.BadCase, "no cases in folder", walk.cases_of_set, "next")
+                for name in ("one", "two"):
+                    (here / f"cases/207/{name}.json").write_text("{}")
+                self.assertEqual(walk.cases_of_set("next"), ["one"])
+                self.assertIn("two is not in this run. It must be green too: --case two", said.call_args.args[0])
+                (here / "cases/207/three.json").write_text("{}")
+                self.assertRaisesRegex(walk.BadCase, "three is in folder 207", walk.cases_of_set, "next")
+
+    def test_the_beta46_set_names_every_case_of_its_folder(self):
+        if not (walk.HERE / "cases/207").is_dir():
+            self.skipTest("the cases of feature 207 are not on this branch; a run of the set makes the same check")
+        with mock.patch("builtins.print"):
+            self.assertIn("nine-stages", walk.cases_of_set("beta46"))
+
 
 class OfferedLine(unittest.TestCase):
     def offer(self, text, **more):
@@ -917,6 +939,26 @@ class NextIteration(unittest.TestCase):
             actions = played("write-review-of-carried-fix", folder, files)
         self.assertEqual((actions[0]["step"], actions[0]["run"]), ("round-report", "cat " + runs.format("i002", "200000000")))
 
+    def test_a_fix_of_a_round_that_an_earlier_conversation_ran_is_named_from_its_report(self):
+        known, run = "finding-0123456789abcdef", ".specrew/review/authority/campaigns/cmp-001-greet-i001/runs/run-20270101-100000000-0a1b2c3d/report.md"
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder) / "project"
+            for path in (run, "specs/001-greet/iterations/001/x"):
+                (root / path).parent.mkdir(parents=True)
+                (root / path).write_text("x")
+            model = types.SimpleNamespace(token="t", outputs={})
+            part = walk.PARTS["record-fix"](Agent(root, pathlib.Path("module"), pathlib.Path(folder) / "scripts", Records(root), model))
+            self.assertEqual(next(part), {"step": "round-report", "run": f"cat {run}"})
+            self.assertEqual(part.send(Result(f"| `{known}` | major |", False))["step"], "fix-commit")
+            self.assertTrue(part.send(Result("abc123\n", False))["run"].endswith(f"review --record-fix {known} --commit abc123"))
+
+    def test_the_sign_off_after_a_confirmed_fix_reads_the_report_and_commits_nothing(self):
+        run = ".specrew/review/authority/campaigns/cmp-001-greet-i001/runs/run-20270101-100000000-0a1b2c3d/report.md"
+        with tempfile.TemporaryDirectory() as folder:
+            actions = played("ask-for-sign-off-after-confirmed-fix", folder, {run: "x", "specs/001-greet/iterations/001/x": ""})
+        self.assertEqual([action["step"] for action in actions if action.get("step")][:2], ["round-report", "sync"])
+        self.assertNotIn("commit", [action.get("step") for action in actions])
+
     def test_what_the_sign_off_wrote_is_committed_without_words(self):
         with tempfile.TemporaryDirectory() as folder:
             actions = played("commit-sign-off-writes", folder, {"specs/001-greet/iterations/001/x": ""})
@@ -1003,6 +1045,7 @@ class TwoModules(unittest.TestCase):
         (self.root.home / ".gitconfig").write_text("[user]\nname = walk\nemail = walk@example.invalid\n[core]\nautocrlf = true\n")
         (self.root.project / "old.txt").write_text("old\n")
         for name, text in (files or {}).items():
+            (self.root.project / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root.project / name).write_text(text, newline="")
         self.git("init", "-q")
         first.keep(walk.load_case("nine-stages"), "ask", used)
@@ -1027,6 +1070,29 @@ class TwoModules(unittest.TestCase):
         self.assertTrue(record.pop("output").endswith("the last word\n"))
         self.assertIn("the update says something", (one.folder / "update.txt").read_text(encoding="utf-8"))  # said before 4000 other characters
         self.assertEqual(record, {"exit": 0, "changed_files": 2, "only_line_endings": 1, "real_installs": {"files": 2, "versions": ["squad 1"], "changes": 0}, "candidate_in": {"SPECREW_MODULE_PATH": True, "PSModulePath": True}})
+
+    def test_a_stored_review_must_come_through_the_update_unchanged(self):
+        stored = ".specrew/review/authority/campaigns/c/runs/r/result.json"
+        later = self.root.project / ".specrew/review/authority/later.json"
+        for files, harm, problem in (
+            ({stored: "one"}, None, None),
+            ({stored: "one"}, lambda: later.write_text("new"), None),  # a new file takes nothing away
+            ({stored: "one"}, lambda: (self.root.project / stored).write_text("two"), "runs/r/result.json"),
+            ({stored: "one"}, lambda: (self.root.project / stored).unlink(), "runs/r/result.json"),
+            ({}, None, "there was none"),
+        ):
+            with self.subTest(files=files, problem=problem), mock.patch("builtins.print"):
+                self.saved(files=files)
+                one = self.second(earlier=self.earlier)
+                one.prepare(self.UPDATED)
+                if harm:
+                    harm()
+                one.check_stored_review(False)  # recorded in any case, and a fault only where the case asks for it
+                self.assertEqual(one.update_record["review_store"]["files"], len(files))
+                if problem:
+                    self.assertRaisesRegex(walk.UpdateFailed, problem, one.check_stored_review, True)
+                else:
+                    one.check_stored_review(True)
 
     def test_an_update_that_touches_the_real_installs_stops_the_walk(self):
         self.saved()

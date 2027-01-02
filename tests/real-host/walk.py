@@ -54,7 +54,8 @@ def find_case(name):
 
 
 def cases_of_set(name):
-    """The listed cases and every case in the listed folders. A folder that is missing or empty is an error, never a smaller set."""
+    """The listed cases and every case in the listed folders. A folder that is missing or empty is an error, never a smaller set.
+    Each case of a folder in `covers` must be in the set or in `separate`, the cases that need a command of their own: none can be forgotten."""
     path = HERE / "sets" / f"{name}.json"
     if not path.is_file():
         raise BadCase(f"no set {name}")
@@ -65,6 +66,16 @@ def cases_of_set(name):
         if not found:
             raise BadCase(f"set {name}: no cases in folder {wanted}")
         names += found
+    separate = [entry["case"] for entry in chosen.get("separate", [])]
+    for wanted in chosen.get("covers", []):
+        found = {p.stem for folder in CASE_FOLDERS for p in (folder / wanted).glob("*.json")}
+        if not found:
+            raise BadCase(f"set {name}: no cases in folder {wanted}")
+        forgotten = sorted(found - {*names, *separate})
+        if forgotten:
+            raise BadCase(f"set {name}: {', '.join(forgotten)} is in folder {wanted}, and neither in the set nor among its separate commands")
+    for entry in chosen.get("separate", []):
+        print(f"set {name}: {entry['case']} is not in this run. It must be green too: {entry['run']}")
     return names
 
 
@@ -117,6 +128,7 @@ def load_case(name):
     need(start.get("from") in ("new", "case"), "start.from must be new or case")
     need("module" not in start or (start["from"], start["module"]) == ("case", "earlier"), "start.module can only be earlier, on a stored start")
     need("update" not in start or (start["update"] is True and start.get("module") == "earlier"), "start.update needs a project of the earlier module")
+    need("keeps_review" not in start or (start["keeps_review"] is True and start.get("update")), "start.keeps_review needs an update")
     need(start["from"] == "new" or (start.get("case") and start.get("after")), "a stored start needs case and after")
     need(case.get("turns"), "no turns")
     seen = set()
@@ -257,6 +269,7 @@ class Walk:
         self.root = root
         self.run_name, self.fresh, self.earlier_project = run or folder.as_posix(), fresh, None
         self.update_record, self.asked_before, self.logged = None, 0, 0
+        self.stored_review = None  # the review files of the earlier module, just before the update
         self.module, self.earlier = module, earlier
         self.folder = folder
         self.folder.mkdir(parents=True)
@@ -402,6 +415,7 @@ class Walk:
         if wrong:
             raise Refused(f"{' and '.join(wrong)} does not lead to the candidate, so the update could run the earlier module")
         self.root.commit("the state before the update", env)
+        self.stored_review = self.root.review_store()
         before = real_installs()
         began = time.time()
         done = self.root.specrew(self.module.path, "update", env)
@@ -424,6 +438,19 @@ class Walk:
         print(f"  updated the project: exit {done.returncode}, {self.update_record['seconds']} s, {self.update_record['changed_files']} files changed; {self.update_record['real_installs']['files']} files of the real installs unchanged")
         if done.returncode:
             raise UpdateFailed(f"the update ended with {done.returncode}")
+
+    def check_stored_review(self, must_keep):
+        """After the update and the new conversation's start: is each stored review file of the earlier module still there, byte for byte?"""
+        if self.stored_review is None:
+            return
+        now = self.root.review_store()
+        lost = sorted(name for name, content in self.stored_review.items() if now.get(name) != content)
+        self.update_record["review_store"] = {"files": len(self.stored_review), "changed_or_gone": lost, "new": len(set(now) - set(self.stored_review))}
+        self.event("review-store", **self.update_record["review_store"])
+        if must_keep and (lost or not self.stored_review):
+            raise UpdateFailed(f"the update did not keep the stored review: {', '.join(lost) or 'there was none before it'}")
+        if must_keep:
+            print(f"  the {len(self.stored_review)} files of the stored review are unchanged")
 
     def change(self, change):
         name = change.get("write") or change.get("delete") or change.get("json")
@@ -462,6 +489,7 @@ class Walk:
             self.root.check_stand_ins(env)
             terminal = Terminal(HOST + (["--continue"] if resume else []), str(self.root.project), env, self.event)
             terminal.wait_first_prompt()
+            self.check_stored_review(case["start"].get("keeps_review", False))
             agent = self.agent(model)
             _, hooks = self.hook_times(0)
             for turn in case["turns"]:

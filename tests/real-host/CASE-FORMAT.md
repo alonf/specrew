@@ -52,6 +52,8 @@ and what must be true in the stored records afterwards. JSON, because Python and
   `"module": "earlier"` on this start means that an earlier module made the project: the one that `--from-module` names. Each module has
   its own workarounds. With `"update": true` the driver then commits what is open, runs the candidate's `specrew update`, commits that,
   and starts a new host conversation. An update that ends with another exit state than 0 fails the case before the host starts.
+  With `"keeps_review": true` too, the case fails unless every file of the stored review is still there, byte for byte, when the new
+  conversation has started and before the first line is typed. A project without a stored review fails it as well.
 - `change` then makes the bad state: `write` (path and `text`), `delete` (path), or `json` (path, `set`: key path to value). `commit: true`
   on the start commits the change.
 
@@ -174,8 +176,9 @@ facts for the earlier one, whose own result is in the folder `earlier/` when thi
 `update` holds the exit state, the seconds, how many files changed (`changed_files`: what git's commit of the update holds), how many more differ
 only in line endings (`only_line_endings`: no change of the product), the end of its output (all of it
 is in `update.txt` beside the result), `real_installs`:
-how many files of the real npm and uv folders were compared around the update, the versions found, and how many lines changed, and `candidate_in`:
-whether `SPECREW_MODULE_PATH` and `PSModulePath` both led to the candidate. If one does not, nothing is updated and the exit is 8.
+how many files of the real npm and uv folders were compared around the update, the versions found, and how many lines changed, `candidate_in`:
+whether `SPECREW_MODULE_PATH` and `PSModulePath` both led to the candidate (if one does not, nothing is updated and the exit is 8), and
+`review_store`: how many files the stored review had, which of them changed or are gone, and how many are new.
 
 `blocked` lists each start of `codex`, `copilot` or `gh` that a stand-in refused: program, arguments and time. It is empty when there was none.
 `left_running` lists each program that still ran after the host, `init` or the governance check had ended and that the driver then ended: program and start time.
