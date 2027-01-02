@@ -4371,17 +4371,24 @@ function Get-SpecrewStaleStepRecordIteration {
     # feature's newest iteration folder, as the sync's repair and the review campaign resolve it. $null when the record
     # is not stale, the feature has no iteration folder, or the reading cannot be made: the caller keeps the session's
     # iteration. A read; it changes nothing.
+    # Feature 207 iteration 003 T035 (FR-116): -SessionIteration is the iteration the caller would keep. When it is the newest
+    # folder already, both answers name that iteration, so the reading is not made. The reading confirms who typed an EARLIER
+    # approval, by a full read of that approval's conversation; on a project with a long one it used the hook's whole time
+    # limit, and the approval just typed was never recorded. No check of the new approval is left out: it was made before. With no
+    # iteration folder the answer was always null, so there is nothing to read for either.
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
-        [AllowNull()][AllowEmptyString()][string]$FeatureRef
+        [AllowNull()][AllowEmptyString()][string]$FeatureRef,
+        [AllowNull()][AllowEmptyString()][string]$SessionIteration
     )
     if ([string]::IsNullOrWhiteSpace($FeatureRef)) { return $null }
     try {
-        if ($null -eq (Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot).Stale) { return $null }
         $iterationsRoot = Join-Path (Join-Path (Resolve-ProjectPath -Path $ProjectRoot) ('specs/' + (Split-Path -Leaf $FeatureRef.Trim()))) 'iterations'
         if (-not (Test-Path -LiteralPath $iterationsRoot -PathType Container)) { return $null }
         $newest = @(Get-ChildItem -LiteralPath $iterationsRoot -Directory | Where-Object { $_.Name -match '^\d{3,}$' } | Sort-Object Name -Descending | Select-Object -First 1)
         if ($newest.Count -eq 0) { return $null }
+        if (-not [string]::IsNullOrWhiteSpace($SessionIteration) -and [string]$newest[0].Name -ceq $SessionIteration) { return $null }
+        if ($null -eq (Get-SpecrewWorkingBoundaryReading -ProjectRoot $ProjectRoot).Stale) { return $null }
         return [string]$newest[0].Name
     }
     catch { return $null }
@@ -5377,7 +5384,7 @@ function Add-SpecrewBoundaryAuthorization {
         # and a review started with no iteration named ran on the closed one's. The approval is for the iteration the
         # work is in, so that iteration's campaign gets the grant.
         if (-not [string]::IsNullOrWhiteSpace($budgetIteration)) {
-            $budgetWorkIteration = Get-SpecrewStaleStepRecordIteration -ProjectRoot $ProjectRoot -FeatureRef $budgetFeature
+            $budgetWorkIteration = Get-SpecrewStaleStepRecordIteration -ProjectRoot $ProjectRoot -FeatureRef $budgetFeature -SessionIteration $budgetIteration
             if (-not [string]::IsNullOrWhiteSpace($budgetWorkIteration)) { $budgetIteration = $budgetWorkIteration }
         }
         $null = Invoke-SpecrewReviewBudgetSnapshot -ProjectRoot $ProjectRoot -FeatureRef $authorizationFeatureRef -IterationNumber $budgetIteration `
