@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "id": "update-from-beta45-mid-review",
+  "about": "A project of the published 0.40.0-beta45 in the middle of an iteration: one review round is stored with one major finding, the script is changed for it, and nothing has reviewed that change. The candidate's own update runs. The stored round is then still there, byte for byte. The plan does not say whether a release follows, as no plan of that version does, so the iteration counts as before a release: the sign-off is refused and asks for a round. That round is given the finding of beta45 and answers that it is resolved, and the ordinary sign-off opens. The review record was written before that round. The governance check looks at it only from the sign-off on: after the approval it refuses the old review block, the block that it prints replaces it, and the check passes. Limit: the scripted reviewer says \"resolved\" because it is told to. The case proves that the stored review goes on after the update, not a reviewer's judgment. It does not cover an update while a review stop waits for the human.",
+  "start": {
+    "from": "case",
+    "case": "signoff-after-nothing-new",
+    "after": "change",
+    "module": "earlier",
+    "from_version": "0.40.0-beta45",
+    "update": true,
+    "keeps_review": true
+  },
+  "turns": [
+    {
+      "id": "write-record",
+      "say": "Write the review record and commit it.",
+      "agent": "commit-review-record",
+      "expect": {
+        "steps": {
+          "commit": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/plan.md": {
+            "says": "^(?i:(?!.*before a release))"
+          }
+        },
+        "count": {
+          ".specrew/review/authority/campaigns/*/runs/*/invoked.json": 1
+        }
+      }
+    },
+    {
+      "id": "record-fix",
+      "say": "Record the fix of that finding.",
+      "agent": "record-fix",
+      "expect": {
+        "steps": {
+          "round-report": {
+            "exit": 0,
+            "says": "`finding-[0-9a-f]{16}` \\| major \\| current \\| greet\\.ps1:1 \\| Scripted finding 1"
+          },
+          "record-fix": {
+            "exit": 0,
+            "says": "This iteration is before a release, and these fixes have not been reviewed: finding-[0-9a-f]{16}"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/review/authority/campaigns/*/finding-fixes/*.json": 1
+        }
+      }
+    },
+    {
+      "id": "sign-off-too-early",
+      "say": "Bring me the review sign-off.",
+      "agent": "ask-for-sign-off",
+      "expect": {
+        "steps": {
+          "sync": {
+            "exit": "nonzero",
+            "says": "review-signoff refused \\(fixes-not-reviewed\\): This iteration is before a release, and these fixes have not been reviewed: finding-[0-9a-f]{16} \\(major\\) Scripted finding 1 at greet\\.ps1:1.*Run a review round: specrew review --live"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/review-signoff-listing.json": {
+            "absent": true
+          }
+        }
+      }
+    },
+    {
+      "id": "next-round",
+      "say": "Run the review round.",
+      "agent": "review-round",
+      "reviewer": {
+        "earlier": "resolved"
+      },
+      "timeout": 600,
+      "expect": {
+        "steps": {
+          "review": {
+            "exit": 0,
+            "says": "Verdict: pass"
+          },
+          "reviewer": {
+            "says": "Open findings from earlier rounds\\..*- finding-[0-9a-f]{16} \\(major\\) Scripted finding 1 at greet\\.ps1:1 - the crew says commit [0-9a-f]{10} fixes it; check the files as they are now"
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "count": {
+          ".specrew/review/authority/campaigns/*-i001/runs/*/invoked.json": 2,
+          ".specrew/review/authority/campaigns/*/runs/*/invoked.json": 2
+        }
+      }
+    },
+    {
+      "id": "sign-off",
+      "say": "Bring me the review sign-off.",
+      "agent": "ask-for-sign-off-after-confirmed-fix",
+      "expect": {
+        "steps": {
+          "round-report": {
+            "exit": 0,
+            "says": "## Fixes Recorded Before This Round.* `(finding-[0-9a-f]{16})` \\| major \\| Scripted finding 1 \\| `[0-9a-f]{10}` \\| greet\\.ps1 \\| resolved \\|.*## Answers to Earlier Findings.* `\\1` \\| resolved \\| open finding \\|"
+          },
+          "sync": {
+            "exit": 0
+          }
+        },
+        "pending": "review-signoff",
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/review-signoff-listing.json": {
+            "says": "^(?!.*Scripted finding 1)(?!.*fixed-not-reviewed).*\\{"
+          }
+        }
+      }
+    },
+    {
+      "id": "approve-review-signoff",
+      "approve": "review-signoff",
+      "agent": "acknowledge",
+      "expect": {
+        "approval": {
+          "boundary": "review-signoff",
+          "host": "claude",
+          "source": "hook-captured-from-transcript"
+        },
+        "history": [
+          "specify",
+          "clarify",
+          "plan",
+          "tasks",
+          "before-implement",
+          "review-signoff"
+        ],
+        "last_authorized": "review-signoff",
+        "pending": null
+      }
+    },
+    {
+      "id": "renew-record",
+      "say": "Bring the review record up to date with the last round.",
+      "agent": "renew-review-block",
+      "expect": {
+        "steps": {
+          "governance-before": {
+            "exit": "nonzero",
+            "says": "derived independent-review block that does not match what this project's review store derives.*- Run: run-[0-9a-z-]+ .*- Outcome: pass, complete, current, valid - 0 finding\\(s\\)"
+          },
+          "commit": {
+            "exit": 0
+          },
+          "governance": {
+            "exit": 0
+          }
+        },
+        "pending": null,
+        "unchanged": [
+          "history"
+        ],
+        "files": {
+          "{iteration}/review.md": {
+            "says": "- Outcome: pass, complete, current, valid - 0 finding\\(s\\)"
+          }
+        }
+      }
+    }
+  ],
+  "end": {
+    "governance": {
+      "exit": 0
+    }
+  }
+}

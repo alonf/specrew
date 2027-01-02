@@ -198,6 +198,32 @@ on an older version.
 - **Not shown by either**: a deferral that is captured at the message and refused at the turn's end. An item that
   is already deferred is refused at the message.
 
+## Iteration 003: an update in the middle of a review
+
+One case beside the three of T018, walked by the same crew on 2 Jan 2027 on Windows, with Claude Code 2.1.358 and the
+driver at `39908dd26`, which was on the walking machine only when this was written.
+
+| Case | Shows | Published beta45 | Candidate |
+| --- | --- | --- | --- |
+| `update-from-beta45-mid-review` | a review that beta45 began goes on after the update to this version, up to its sign-off | does not apply: the walk starts there | green on `eb067f6bd` |
+
+- **What the case walks**: a project made with the published beta45 holds one review round with one major finding, and the
+  script was changed for it. The candidate's update runs and leaves the 14 files of the stored review unchanged. The
+  crew records the fix; the sign-off is refused and asks for a round, because a plan that does not say whether a release
+  follows counts as before a release. The round answers the finding "resolved", and the ordinary sign-off opens. After
+  the approval the governance check refuses the record's old review block, and the block it prints puts it right.
+- **One green walk of the committed file, seven turns and the check at the end, all held.**
+- **Two earlier walks ended red, both through the order of steps in the case and not through the product.** On
+  `a00edbf36` all six turns held, and the governance check at the end was red: the record was written before the second
+  round and its block was never renewed. On `d0ade3094` the added turn that renews the block was red: it stood before the
+  sign-off, where the governance check does not look at the record yet. The turn now comes after the approval; what the
+  other turns expect did not change.
+- **Not shown**: a reviewer's judgment, because the scripted reviewer says "resolved" as it is told to; an update while
+  a review stop waits for the human's answer; any reminder before the sign-off that the block is old; `Update-Module`,
+  because the walk runs `specrew update` with the new package in a folder beside the old one; the retrospective and the
+  closeout after such an update.
+- The two steps of the scripted agent named under Limits below apply to this walk as well.
+
 ## Limits
 
 - **`closed-iteration-named-is-history`**: the candidate's governance check exits 0, but the driver kept that check's
@@ -251,3 +277,4 @@ The nine-stage walk passes through some of that code and proves none of these fi
 | `carried-fix-is-resolved.json` | `71a57deef9c8953fc30dee09af7090f96bd35240dbd728ad40293a3db7ec1217` |
 | `item-deferral-lines.json` | `dc27ab59b17613e7846e179d46a8472463f56e03d384f3e76f027c9af2dc0f6b` |
 | `update-from-beta45-shows-lines.json` | `0d71fb9a8e1266597a584e8c555cffa681921bcca3570e9617e5fd8a9e97df4b` |
+| `update-from-beta45-mid-review.json` | `a451d117a5d3c5e0ca9a80b2b7954cffdbe6ebc72d792ecb5a050ef034ed1fb6` |

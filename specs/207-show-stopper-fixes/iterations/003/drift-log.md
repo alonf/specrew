@@ -1406,9 +1406,11 @@ DRIFT-005 open, an observation for the reviewer session)
   known issue in the release notes.
 - **Not changed, by ruling**: the ending line stays refused at a stop the crew raised with a question, and after a round
   with a blocking finding that was deferred. Both are in the release notes.
-- **For the next beta, not built**: the sign-off step judges the block itself, before the human approves; the governance
-  check reads the current files the same way in every project, so that a fix after the round shows in the block; the two
-  states of the ending line; a typed line captured on one release and applied on the next has no case of its own;
+- **For the next beta, not built, the first one high**: the governance check reads the current files the same way in every
+  project. Today a record in a user's project can show a round as covering files that changed after it, which is a wrong
+  statement to the human. It is no way through the gate: in a walk on a real host the sign-off itself refused there
+  and asked for a round. Then: the sign-off step judges the block itself, before the human approves; the two states of
+  the ending line; a typed line captured on one release and applied on the next has no case of its own;
   `design-analysis-gate` gives the product a Windows drive path on Linux and is red there, and no workflow names it.
 - **Class closure**: for the ending line, the cases compare the text with what the sign-off itself answers, so the two
   cannot part. For the block, NONE — it needs the sign-off step and the check's reader, which is the next beta's work.

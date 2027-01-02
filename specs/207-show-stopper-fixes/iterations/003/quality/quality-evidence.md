@@ -307,3 +307,8 @@ They are recorded here when measured.
 - **CI on `d0ade3094`**: all three workflows green at the first attempt, no job skipped, 2027-01-02.
 - Every Windows run had a temporary home and no host program on its PATH; the home hook files were hashed before and after:
   unchanged.
+- **An update in the middle of a review, on a real host, 2027-01-02, on a pack of `eb067f6bd`**: seven turns and the
+  governance check at the end, all held. A review that the published beta45 began goes on after the update, its 14 stored
+  files unchanged, up to the sign-off. Two earlier walks were red through the order of steps in the case. Not proven: a
+  reviewer's judgment, an update while a review stop waits for the human, a reminder that the record's block is old,
+  `Update-Module`, and what follows the sign-off. The case and the full text are in `tests/real-host/cases/207/`.
