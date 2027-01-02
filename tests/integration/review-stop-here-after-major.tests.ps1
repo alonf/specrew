@@ -278,6 +278,22 @@ Invoke-SpecrewTypedAuthorityCapture -ProjectRoot $Root -Response $Text -HostKind
     $afterOverride = Invoke-FixtureReviewCli $override $relay 'override-then-typed'
     $afterRecords = @(Get-FixtureAcceptances $override)
     Assert-True ($afterOverride.ExitCode -eq 0 -and $afterRecords.Count -eq 1 -and [string]$afterRecords[0].authorization_ref -notmatch 'override-block') ("the line the human types at the stop records the acceptance, once, and it is the only record (exit {0}; {1} record(s))" -f $afterOverride.ExitCode, $afterRecords.Count)
+
+    Write-Host ''
+    Write-Host '  --- 6. the same line after the crew recorded a fix for the blocking finding, not before a release (207 003) ---'
+    # The line stays refused. The ordinary sign-off opens over the recorded fix, so the refusal must not send the human into
+    # another round.
+    $fixed = New-FixtureProject 'blocking-fixed' -Severity 'blocking'
+    [IO.File]::WriteAllText((Join-Path $fixed.root "specs/$feature/iterations/$iteration/plan.md"), "# Plan`n`n**Before a Release**: no`n", $utf8)
+    [IO.File]::WriteAllText((Join-Path $fixed.root 'src/app.ps1'), "function Get-Answer { 43 }`n", $utf8)
+    Invoke-FixtureGit $fixed.root @('add', '-A'); Invoke-FixtureGit $fixed.root @('commit', '-qm', 'fix')
+    $fixCommit = (@(& git -C $fixed.root rev-parse HEAD))[0]
+    $recordedFix = Invoke-FixtureReviewCli $fixed @('--record-fix', $findingId, '--commit', $fixCommit, '--feature', $feature, '--iteration', $iteration) 'fixed-record'
+    Assert-True ($recordedFix.ExitCode -eq 0) ("the fix is recorded (exit {0}; {1})" -f $recordedFix.ExitCode, (Get-FixtureShort $recordedFix.Text))
+    Send-FixtureTypedLine $fixed 'stop the review here'
+    $afterFix = Invoke-FixtureReviewCli $fixed $relay 'fixed-typed'
+    Assert-True ($afterFix.ExitCode -ne 0 -and $afterFix.Text -match 'stop-here-refused-blocking-findings:blocking=1' -and @(Get-FixtureAcceptances $fixed).Count -eq 0) ("the line is still refused and accepts nothing (exit {0})" -f $afterFix.ExitCode)
+    Assert-True ($afterFix.Text -match 'the ordinary review sign-off opens over' -and $afterFix.Text -notmatch 'run another round') ("the refusal names the ordinary sign-off, not another round ({0})" -f (Get-FixtureShort $afterFix.Text 900))
 }
 finally {
     Exit-SpecrewPrivateTestHome -State $homeState

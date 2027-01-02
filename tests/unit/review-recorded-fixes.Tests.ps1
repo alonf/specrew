@@ -144,7 +144,16 @@ Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes
             [IO.File]::WriteAllText((Join-Path $repo.root 'specs/001-demo/iterations/007/plan.md'), "# Iteration Plan: 007`n`n**Status**: executing`n$line", $script:Utf8)
             script:Invoke-StopGit $repo.root @('add', '-A'); script:Invoke-StopGit $repo.root @('commit', '-qm', 'plan')
             script:Set-StopBudgetGrant -Repo $repo -Total $Budget
-            if ($Severity -or $Place) {
+            if ($Kind -ceq 'two-blocking') {
+                $round = script:Invoke-StopNamingRound -Repo $repo -RunId 'run-forward-1' -Without -Also {
+                    param($p)
+                    $p.findings[0].severity = 'blocking'
+                    $second = $p.findings[0] | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
+                    $second.local_id = 'local-2'; $second.title = 'Answer is wrong for a negative store'
+                    $p.findings = @($p.findings[0], $second)
+                }
+            }
+            elseif ($Severity -or $Place) {
                 $severityNow = $Severity; $placeNow = $Place
                 $round = script:Invoke-StopNamingRound -Repo $repo -RunId 'run-forward-1' -Without -Also { param($p) if ($severityNow) { $p.findings[0].severity = $severityNow }; if ($placeNow) { $p.findings[0].location = $placeNow } }.GetNewClosure()
             }
@@ -317,6 +326,44 @@ Describe 'Feature 207 iteration 003 T012: the sign-off opens over recorded fixes
         $release = script:New-ForwardCase -Name 'forward-not-told' -Before 'yes'
         Get-ReviewCampaignFixForwardHint -RepoRoot $release.repo.root -StoreRoot $release.repo.store -CampaignId $script:CampaignId | Should -BeExactly ''
         [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'scripts/specrew-review.ps1')) | Should -Match 'Get-ReviewCampaignFixForwardHint -RepoRoot'
+    }
+
+    It 'the line that ends a review, refused over a blocking finding: <Case>' -ForEach @(
+        @{ Id = 1; Case = 'its fix is recorded, and the refusal names the ordinary sign-off'; Before = 'no'; Fixes = 1; Kind = ''; Change = $true; Opens = $true }
+        @{ Id = 2; Case = 'before a release the text stays as it was'; Before = 'yes'; Fixes = 1; Kind = ''; Change = $true; Opens = $false }
+        @{ Id = 3; Case = 'without a recorded fix the text stays as it was'; Before = 'no'; Fixes = 0; Kind = ''; Change = $true; Opens = $false }
+        @{ Id = 4; Case = 'a fix of one of two findings names the other and promises nothing'; Before = 'no'; Fixes = 1; Kind = 'two-blocking'; Change = $true; Opens = $false }
+        @{ Id = 5; Case = 'a claim without a changed file, over which the sign-off does not open, promises nothing'; Before = 'no'; Fixes = 1; Kind = ''; Change = $false; Opens = $false }
+    ) {
+        # The refusal is the same in every case; only its text differs, and it says what the sign-off itself answers.
+        $place = if ($Change) { '' } else { 'the lookup as a whole' }
+        $fixture = if ($Kind) { script:New-ForwardCase -Name "line-$Id" -Before $Before -Kind $Kind } else { script:New-ForwardCase -Name "line-$Id" -Before $Before -Severity 'blocking' -Place $place }
+        if ($Change) { script:Add-StopFix -Repo $fixture.repo -Number 1 }
+        for ($i = 0; $i -lt $Fixes; $i++) { script:Add-ForwardFix $fixture $i }
+        $never = { param($ctx) throw 'nothing may run after the refusal' }
+        $landing = Invoke-ReviewCampaignStopHereLanding -ProjectRoot $fixture.repo.root -StoreRoot $fixture.repo.store -CampaignId $script:CampaignId -RunId 'run-forward-1' `
+            -AuthorizedBy 'human' -AuthorizationRef 'fixture' -Rationale 'fixture' -VerifyPort $never -AcceptPort $never -GateSyncPort $never
+        $landing.landed | Should -BeFalse
+        [string]$landing.reason | Should -BeExactly ('stop-here-refused-blocking-findings:blocking={0}' -f $(if ($Kind) { 2 } else { 1 }))
+        $signoff = script:Get-StopSignoff -Repo $fixture.repo
+        $signoff.gate_allows | Should -Be $Opens -Because 'the case says what the sign-off answers'
+        $text = [string]$landing.message
+        if ($Opens) {
+            $text | Should -Match 'the ordinary review sign-off opens over'
+            $text | Should -Match 'not before a release'
+            $text | Should -Not -Match 'run another round'
+            $text | Should -Not -Match 'then choose "stop here" again'
+        }
+        else {
+            $text | Should -Not -Match 'the ordinary review sign-off opens over'
+            $text | Should -Match 'run another round'
+            $text | Should -Match 'then choose "stop here" again'
+        }
+        if ($Id -eq 4) {
+            $text | Should -Match ([regex]::Escape('--record-fix {0} --commit <commit>' -f [string]$fixture.open[1].finding_id))
+            $text | Should -Not -Match ([regex]::Escape('--record-fix ' + [string]$fixture.open[0].finding_id))
+        }
+        else { $text | Should -Not -Match '--record-fix' }
     }
 }
 
