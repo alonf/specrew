@@ -279,3 +279,6 @@ They are recorded here when measured.
     probe: nothing late, nothing stale.
   - Every Windows run had a temporary home and no host program on its PATH; the home hook files were hashed before and
     after: unchanged. Not run on Windows: what T033's entry names.
+- **CI on `a00edbf36`, T034 and the four suites that joined the sharded registry**: all three workflows green at the first
+  attempt, 2027-01-02. The four suites took 305, 191, 75 and 5 seconds there, 575 together against the 590 estimated;
+  the longest shard ran 749 seconds of the step's 1800. The measured seconds stand in place of the estimates.
