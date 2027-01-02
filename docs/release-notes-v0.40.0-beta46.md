@@ -182,6 +182,10 @@ Unchanged from beta45 or earlier:
   start a session in that window, or a check of yours runs `specrew start` on the committed files, write the line as
   the word, a colon and a sentence until the sign-off, and change it to the bare word in the commit of the sign-off's
   records. Found on beta45's own review.
+- **When a review round or a fix comes after the review record was written, the record's independent-review block is
+  out of date.** The sign-off does not say so; the governance check refuses the record afterwards and prints the right
+  block. Let the crew renew the block before you ask for the sign-off. When the crew records a fix, Specrew's answer
+  reminds it.
 - **At a review stop, each finding takes its own typed line, sent as its own message.** A stop answer is one line: a
   message with a line break in it is read as a reply of several lines and never as a deferral. Ten findings to defer
   are ten messages with sixteen-character ids; copy the ids from the terminal.
